@@ -189,9 +189,12 @@ describe('GitHub workflows', () => {
               assert.match(endpoint, /^[\w*.-]+:(443|80)$/, name);
             }
             // Jobs that start containers (docker, or a container action) keep them and lose only sudo.
+            // The job on the oldest Git has to install it first, and gives
+            // sudo up itself: its own test below holds it to that.
             assert.ok(
               options['disable-sudo-and-containers'] === true ||
-                options['disable-sudo'] === true,
+                options['disable-sudo'] === true ||
+                (path === '.github/workflows/ci.yml' && name === 'oldest-git'),
               `${name} keeps sudo`
             );
           } else {
@@ -339,6 +342,27 @@ describe('GitHub workflows', () => {
     );
     for (const script of ['lint', 'format:check', 'typecheck']) {
       assert.ok(runs.has(`node --run ${script}`), `CI does not run ${script}`);
+    }
+  });
+
+  it('runs what starts Git on the oldest supported one too, with a working sandbox', async () => {
+    const ci = await readYaml('.github/workflows/ci.yml');
+    const job = ci.jobs['oldest-git'];
+    // On the runner itself: a container there cannot make the sandbox.
+    assert.equal(job['runs-on'], 'ubuntu-24.04');
+    assert.equal(job.container, undefined);
+    // Sudo is for the step right after Harden-Runner, before the checkout.
+    const [, install, ...later] = job.steps;
+    assert.match(install.run, /--allow-downgrades/);
+    assert.match(install.run, /rm \/etc\/sudoers\.d\/runner\nif sudo -n true/);
+    const script = later
+      .map((/** @type {any} */ step) => step.run ?? '')
+      .join('\n');
+    assert.doesNotMatch(script, /\bsudo\b|\bdocker\b/);
+    assert.match(script, /MIN_GIT_VERSION/);
+    assert.match(script, /^bwrap --unshare-user /m);
+    for (const area of ['git', 'executor', 'janitor', 'sources']) {
+      assert.ok(script.includes(`"src/${area}/**/*.test.mjs"`), area);
     }
   });
 

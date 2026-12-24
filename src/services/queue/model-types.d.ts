@@ -1,6 +1,11 @@
 export interface LeaseRequest {
   nodeId: string;
   capacity?: number | null;
+  /**
+   * The node is at its job limit: it takes nothing but a merge queue
+   * candidate that only it may sign.
+   */
+  signedOnly?: boolean;
   memory?: import('zod').output<
     typeof import('#config/sections/capacity.mjs').memoryOfferSchema
   >;

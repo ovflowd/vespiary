@@ -2,6 +2,7 @@ import { InvalidArgumentError } from 'commander';
 
 import { SESSION_COOKIE, SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { invalid } from '#core/errors.mjs';
+import { cutText } from '#core/text.mjs';
 import { agoInWords } from '#core/time.mjs';
 
 import { enc, intArg } from '../arguments.mjs';
@@ -225,9 +226,8 @@ export function compact(lanes) {
       ]
         .filter(Boolean)
         .join('  ')
-        .replaceAll(/\s+/g, ' ')
-        .slice(0, 160);
-      return [line, ...notes(e)].join('  ');
+        .replaceAll(/\s+/g, ' ');
+      return [cutText(line, 160), ...notes(e)].join('  ');
     });
     const reason = lane.pauseReason ? `: ${lane.pauseReason}` : '';
     const paused = lane.paused ? ` (paused${reason})` : '';

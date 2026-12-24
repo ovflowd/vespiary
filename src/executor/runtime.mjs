@@ -12,6 +12,7 @@ import { protectsWrappers } from './controls.mjs';
 import { NO_DEBUG_SIGNAL } from './debug-signal.mjs';
 import { createGitGrants } from './git-access.mjs';
 import { gitEnvironmentFrom } from './git.mjs';
+import { jobActivity } from './job-activity.mjs';
 import { jobGroups } from './job-group.mjs';
 import { poolGroup } from './pool-cgroup.mjs';
 import { sampleCapacityHost, sampleSlice } from './pool.mjs';
@@ -124,6 +125,7 @@ export const createRuntime = (ctx, options, { release }) => {
     getSlice: options.getSlice ?? poolGroup,
     sampleCapacityHost: options.sampleCapacityHost ?? sampleCapacityHost,
     sampleSlice: options.sampleSlice ?? sampleSlice,
+    sampleJobActivity: options.sampleJobActivity ?? jobActivity,
     jobGroups: options.jobGroups ?? jobGroups,
     protectsWrappers: options.protectsWrappers ?? protectsWrappers,
     gitEnvironment,

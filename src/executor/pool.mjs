@@ -42,6 +42,9 @@ export const sampleCapacityHost = async () => {
   };
 };
 
+/** Why a node that runs as many jobs as it may takes no more. */
+export const JOB_LIMIT = 'Concurrent job limit';
+
 /**
  * Explain the first constraint that currently holds admission.
  * @param {{memory:ReturnType<typeof assessMemory>,slots:{cpu:number,limit:number},ramping:boolean}} snapshot - Current guards
@@ -57,7 +60,7 @@ const admissionConstraint = ({ memory, slots, ramping }) => {
     return 'CPU load';
   }
   if (slots.limit === 0) {
-    return 'Concurrent job limit';
+    return JOB_LIMIT;
   }
   return ramping ? 'Job starting' : null;
 };

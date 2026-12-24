@@ -6,6 +6,8 @@ import { ACCOUNT_DIR } from './constants.mjs';
 import { AccountHoldError, PermanentJobError } from './errors.mjs';
 import { errorKind } from './failure-kind.mjs';
 import { requestAgent } from './isolation.mjs';
+import { jailBroke } from './jail-health.mjs';
+import { LauncherAway } from './launcher-health.mjs';
 import { removeTree } from './remove-tree.mjs';
 import { parentReview } from './review-export.mjs';
 import { readsHistory, removeHistory } from './review-history.mjs';
@@ -137,7 +139,8 @@ export const cleanup = async (runtime, item) => {
 
 /**
  * Fails a job that could not be prepared (retryable unless it can never run)
- * and cleans up after it.
+ * and cleans up after it. It keeps its attempt where the node could not start
+ * any job: the Git jail does not work, or the agent launcher is away.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
@@ -153,12 +156,15 @@ export const failPreparation = async (runtime, item, error, kind) => {
     permanent ? 'job cannot run' : 'job preparation failed'
   );
 
+  const broke = await jailBroke(runtime, error);
+  // Neither says anything about the job, which waits for the node instead.
+  const waits = broke || error instanceof LauncherAway;
   try {
     await runtime.queue.fail(item.id, item.token, {
       error: message,
       kind: kind ?? errorKind(error) ?? (permanent ? 'refused' : 'start'),
       retryable: !permanent,
-      ...(error instanceof AccountHoldError && {
+      ...((waits || error instanceof AccountHoldError) && {
         usageLimited: { availableAt: runtime.ctx.clock.now() },
       }),
     });

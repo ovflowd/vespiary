@@ -1,6 +1,7 @@
 import { hash } from 'node:crypto';
 
 import { scrubText } from '#core/scrub.mjs';
+import { truncate } from '#core/text.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 
 import { chatView } from './chat-view.mjs';
@@ -127,7 +128,10 @@ export const detectDecision = async (runtime, { text, turn }) => {
       await runtime.services.approvals.createDecision(
         {
           ...clarify(scrubText(text, 12_000)),
-          title: scrubText(question.replaceAll(/\s+/gu, ' '), 200),
+          title: truncate(
+            scrubText(question.replaceAll(/\s+/gu, ' '), Infinity),
+            200
+          ),
         },
         { by, key, detected: true }
       );

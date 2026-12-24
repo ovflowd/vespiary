@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { scrubText } from '#core/scrub.mjs';
+import { truncate } from '#core/text.mjs';
 
 export const hostKind = z.enum(['github', 'gitlab', 'gitea']);
 export const itemKind = z.enum(['issue', 'pull', 'commit', 'repo']);
@@ -137,7 +138,7 @@ export const issueContext = items => {
   const entries = items.slice(0, 5).map(item =>
     JSON.stringify({
       key: item.key,
-      title: scrubText(item.title, 250),
+      title: truncate(scrubText(item.title, Infinity), 250),
       body: scrubText(item.body, 3000),
       comments: item.comments.slice(0, 3).map(text => scrubText(text, 500)),
     })

@@ -284,10 +284,10 @@ describe('node tunnel', () => {
           })
         );
     const short = await jobOutput({ tail: 1 });
-    assert.equal(
-      short?.text,
-      `[truncated] ${long.slice(long.length - MAX_OUTPUT_CHARS)}`
-    );
+    const [mark, kept] = String(short?.text).split(' … ');
+    assert.match(String(mark), /^\(cut, \d+ characters before\)$/);
+    assert.ok(long.endsWith(String(kept)));
+    assert.ok(String(short?.text).length <= MAX_OUTPUT_CHARS);
     let stitched = '';
     let next = Number.MAX_SAFE_INTEGER;
     while (next) {

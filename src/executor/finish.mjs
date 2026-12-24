@@ -2,21 +2,20 @@ import { createHash } from 'node:crypto';
 
 import { isVespiaryError } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
-import { prepareTransport } from '#git/transport.mjs';
 import { mainModel } from '#providers/usage.mjs';
-import { MAX_BASE_REQUEUES } from '#services/constants.mjs';
 
 import { returnLogin } from './account-lending.mjs';
 import { cleanup, removeCredentials } from './cleanup.mjs';
-import { STALE_BASE, SUMMARY_CHARS } from './constants.mjs';
+import { SUMMARY_CHARS } from './constants.mjs';
 import { fail, wasSignedOut } from './finish-failure.mjs';
-import { integrationBase, isIntegration } from './integration-job.mjs';
+import { integrationBase } from './integration-job.mjs';
+import { canFinish, endWaits, holdUnsaved } from './jail-health.mjs';
 import { reportForged, waitForEnd } from './job-end.mjs';
 import { readStatus } from './job-files.mjs';
 import { saveUsage } from './job-usage.mjs';
 import { named } from './landing-rule.mjs';
-import { UnresolvedMerge } from './merge-work.mjs';
-import { reap } from './reap.mjs';
+import { stopLeft } from './leftovers.mjs';
+import { checkTarget } from './moved-target.mjs';
 import { bestEffort } from './runtime.mjs';
 import { alert, deliverBranch, saveBranch } from './save-branch.mjs';
 import { settle } from './settle.mjs';
@@ -32,8 +31,6 @@ import { saveState } from './state.mjs';
  *   Workspace,
  * } from './types.d.ts'
  */
-/** @typedef {{targetCommit:string,targetConflicts?:string[]}} Moved */
-
 /**
  * Records the job's usage once: a restart that finishes the job again must not
  * count it twice.
@@ -83,6 +80,23 @@ const recordWindows = async (runtime, item, status) => {
 };
 
 /**
+ * Returns the login a job had to its account.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {JobStatus | null} status - Its status, or null when the wrapper died
+ * without one
+ * @returns {Promise<void>}
+ */
+const loginBack = async (runtime, item, status) => {
+  let signedOut = false;
+  if (!succeeded(item, status)) {
+    signedOut = await wasSignedOut(runtime, item, status);
+  }
+  await returnLogin(runtime, item, { signedOut });
+};
+
+/**
  * What happens whatever the outcome once the agent exited: its leftovers are
  * stopped, its login and usage are kept, and the shared repository is repaired.
  *
@@ -94,20 +108,11 @@ const recordWindows = async (runtime, item, status) => {
  */
 const afterExit = async (runtime, item, status) => {
   const { workspace, guard } = item.state;
-  if (!status) {
-    await reap(runtime, item);
-  }
-
+  await stopLeft(runtime, item, status);
   await bestEffort(
     runtime,
     { what: "return the job's login", jobId: item.id },
-    async () => {
-      let signedOut = false;
-      if (!succeeded(item, status)) {
-        signedOut = await wasSignedOut(runtime, item, status);
-      }
-      await returnLogin(runtime, item, { signedOut });
-    }
+    () => loginBack(runtime, item, status)
   );
   await removeCredentials(runtime, item);
   await recordUsage(runtime, item, status);
@@ -138,104 +143,6 @@ const releaseGit = async (runtime, item) => {
     () => runtime.git.release(item)
   );
 };
-
-/** Finished work goes back to its agent only for something the agent can do.
- * When a review or the merge queue follows, that is a conflict. Otherwise
- * nothing checks the work together with the newer target but the agent.
- * @param {ExecutorRuntime} runtime - Executor
- * @param {TrackedJob} item - Finished job
- * @param {string} target - Newest target commit, which the work lacks
- * @param {boolean|undefined} checkedLater - Whether another check follows
- * @returns {Promise<{failure?:Failure,moved?:Moved}>} Why it goes back, or
- * how it relates to the target */
-async function movedTarget(runtime, item, target, checkedLater) {
-  const { job } = item.state;
-  const workspace = /** @type {Workspace} */ (item.state.workspace);
-  if (!checkedLater) {
-    return sentBack(target, 'Recheck work on the updated base.');
-  }
-  const { tested, conflicts } = await runtime.workspaces.compareTarget(
-    workspace,
-    job,
-    target
-  );
-  if (
-    conflicts.length &&
-    (job.metadata.baseRequeues ?? 0) < MAX_BASE_REQUEUES
-  ) {
-    return sentBack(
-      target,
-      `Resolve the conflicts with the target in ${named(conflicts)}.`
-    );
-  }
-  workspace.baseCommit = tested;
-  return {
-    moved: {
-      targetCommit: target,
-      targetConflicts: conflicts.length ? conflicts : undefined,
-    },
-  };
-}
-
-/** @param {string} target - Newest target commit
- * @param {string} task - What the agent has to do
- * @returns {{failure:Failure}} A retry that uses no attempt */
-const sentBack = (target, task) => ({
-  failure: {
-    error: `${STALE_BASE} (${target}). ${task}`,
-    baseMoved: true,
-    retryable: true,
-  },
-});
-
-/** Recheck the target after the agent and its checks have stopped.
- * @param {ExecutorRuntime} runtime - Executor
- * @param {TrackedJob} item - Job holding the worktree
- * @returns {Promise<{failure?:Failure,unasked?:string,moved?:Moved}>} Why the
- * agent has to run again, why nobody could say, or where the target is now */
-async function checkTarget(runtime, item) {
-  const { workspace, job } = item.state;
-  if (
-    !workspace?.isGit ||
-    !job.project ||
-    job.mode !== 'rw' ||
-    isIntegration(job) ||
-    !runtime.workspaces.refreshBase ||
-    !['path', 'git'].includes(job.project.sourceKind)
-  ) {
-    return {};
-  }
-  try {
-    const grant = await runtime.git.grant(item, 'job');
-    const transport = await prepareTransport(
-      runtime.paths.home,
-      grant.transport
-    );
-    let target;
-    try {
-      target = await runtime.workspaces.refreshBase(
-        workspace,
-        job,
-        job.project,
-        transport.env
-      );
-    } finally {
-      await transport.dispose();
-    }
-    if (!target) {
-      return {};
-    }
-    const result = await movedTarget(runtime, item, target, grant.checkedLater);
-    return result;
-  } catch (error) {
-    const reason = scrubError(error, 1000);
-    if (error instanceof UnresolvedMerge) {
-      return { failure: { error: reason, retryable: true } };
-    }
-    runtime.log.warn({ jobId: item.id, reason }, 'could not check the target');
-    return { unasked: reason };
-  }
-}
 
 /** @param {TrackedJob} item - Job
  * @param {JobStatus} status - Wrapper result
@@ -279,6 +186,7 @@ const succeed = async (runtime, item, { status, metadata }) => {
     failure = await saveBranch(runtime, item, metadata, target.unasked);
   }
   if (failure) {
+    await holdUnsaved(runtime, item, failure);
     await releaseGit(runtime, item);
     return settle(runtime, item, usage =>
       runtime.queue.fail(item.id, item.token, {
@@ -377,10 +285,69 @@ const succeeded = (item, status) =>
   item.stopping === null;
 
 /**
+ * Records how a job ended that nobody stopped.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {{ status: JobStatus | null, metadata: Record<string, unknown> }} outcome
+ * - Its status and result metadata
+ * @returns {Promise<boolean>} Whether the result was recorded
+ */
+const conclude = async (runtime, item, { status, metadata }) => {
+  const { state } = item;
+  Object.assign(metadata, {
+    accountId: state.accountId,
+    model: state.model,
+    sessionId: status?.sessionId ?? null,
+    launcher: state.launcher,
+    worktree: state.workspace?.cwd ?? null,
+  });
+
+  if (succeeded(item, status)) {
+    return succeed(runtime, item, { status, metadata });
+  }
+  await releaseGit(runtime, item);
+  return fail(runtime, item, status);
+};
+
+/**
+ * Leaves a job that ended as it is, with its lease, until Git runs in its
+ * sandbox again. The monitor asks again, and takes it for no job that hangs.
+ * That can take long and nothing of the job runs any more, so its token and its
+ * copy of a login end here. A login that cannot be returned now, as on a full
+ * disk, stays until the job is finished.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @returns {Promise<void>}
+ */
+const putOff = async (runtime, item) => {
+  if (!item.waitsForGit) {
+    await bestEffort(
+      runtime,
+      { what: 'end the access of a job that waits for Git', jobId: item.id },
+      async () => {
+        const { tokenId } = item.state;
+        if (tokenId) {
+          await runtime.ctx.services.tokens.revoke(tokenId);
+          item.state.tokenId = null;
+        }
+        const status = await readStatus(runtime.paths, item);
+        await loginBack(runtime, item, status);
+        await removeCredentials(runtime, item);
+      }
+    );
+  }
+  item.waitsForGit = true;
+  item.finishing = false;
+};
+
+/**
  * The agent has exited (status.json written, or the process is gone), or an
  * isolated job was stopped: once nothing of it runs any more, record, repair,
  * commit, push, settle. A job whose result could not be recorded before the
- * daemon stopped stays on disk for the next start.
+ * daemon stopped stays on disk for the next start, and one that ended while Git
+ * cannot run in its sandbox, as on a full disk, waits until it can.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
@@ -399,9 +366,22 @@ export const finish = async (runtime, item) => {
     return;
   }
 
+  if (runtime.ctx.clock.now() < (item.nextEndAt ?? 0)) {
+    item.finishing = false;
+
+    return;
+  }
+  const ready = await canFinish(runtime);
+  if (!ready) {
+    await putOff(runtime, item);
+
+    return;
+  }
+
   /** @type {Record<string, unknown>} */
   const metadata = {};
   let recorded = true;
+  let waits = false;
   try {
     const status = await readStatus(runtime.paths, item);
     await reportForged(runtime, item);
@@ -420,25 +400,16 @@ export const finish = async (runtime, item) => {
       return;
     }
 
-    const { state } = item;
-    Object.assign(metadata, {
-      accountId: state.accountId,
-      model: state.model,
-      sessionId: status?.sessionId ?? null,
-      launcher: state.launcher,
-      worktree: state.workspace?.cwd ?? null,
-    });
-
-    if (succeeded(item, status)) {
-      recorded = await succeed(runtime, item, { status, metadata });
-    } else {
-      await releaseGit(runtime, item);
-      recorded = await fail(runtime, item, status);
-    }
+    recorded = await conclude(runtime, item, { status, metadata });
   } catch (error) {
-    await finishFailed(runtime, item, { error, metadata });
+    waits = await endWaits(runtime, item, error);
+    if (!waits) {
+      await finishFailed(runtime, item, { error, metadata });
+    }
   } finally {
-    if (recorded) {
+    if (waits) {
+      await putOff(runtime, item);
+    } else if (recorded) {
       await cleanup(runtime, item);
     } else {
       runtime.release(item);

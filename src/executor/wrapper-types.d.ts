@@ -82,6 +82,8 @@ export interface ProcStat {
   utime: number;
   /** Clock ticks. */
   stime: number;
+  /** Clock ticks of the children it waited for, and of theirs. */
+  waitedTime?: number;
   /** Clock ticks after boot (stable identity of a pid). */
   startTime: number;
   threads?: number;

@@ -7,7 +7,7 @@ import { assertJobBranch } from '#services/job-branch.mjs';
 import { scrubText } from '#services/logs.mjs';
 
 import { hasChanges, stageLeftovers } from './base-freshness.mjs';
-import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
+import { GIT_TIMEOUTS } from './constants.mjs';
 import { errorKind } from './failure-kind.mjs';
 import { integrationBase } from './integration-job.mjs';
 import { named } from './landing-rule.mjs';
@@ -16,6 +16,7 @@ import { publishRound, UNKNOWN_REPOSITORY } from './publish.mjs';
 import { PushSecurityError } from './push.mjs';
 import { applyApproved, repairCommit, replay, squash } from './replay.mjs';
 import { assertStillLockedDown } from './repo-guard.mjs';
+import { committerSettings, SAME_CANDIDATE } from './same-commit.mjs';
 import { retain, unanswered } from './unpushed.mjs';
 
 /**
@@ -30,8 +31,8 @@ import { retain, unanswered } from './unpushed.mjs';
 /** @param {FinalizeInput} input - Commit identity and signing configuration */
 const identityArgs = input =>
   [
-    ['user.name', input.gitUser.name],
-    ['user.email', input.gitUser.email ?? DEFAULT_GIT_EMAIL],
+    ...committerSettings(input.gitUser),
+    ...(input.job.createdBy === 'merge-queue' ? SAME_CANDIDATE : []),
     ...(input.signing ?? []),
   ].flatMap(([key, value]) => ['-c', `${key}=${value}`]);
 
@@ -254,7 +255,8 @@ export const finalizeWorkspace = async (context, input) => {
     return result;
   }
 
-  const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
+  const { root: cwd, branch } = workspace;
+  const options = { cwd, branch, env: context.worktreeEnv(workspace) };
   try {
     if (!workspace.branch) {
       result.error = await detachedError(context, options);
@@ -367,7 +369,10 @@ async function integrate(context, input, options) {
  * @param {boolean} committed - Executor made a commit */
 async function subjectBody(context, options, committed) {
   if (committed) {
-    const body = await context.run(['log', '-1', '--format=%B'], options);
+    const body = await context.run(
+      ['log', '--no-show-signature', '-1', '--format=%B'],
+      options
+    );
     return body.split('\n\nVespiary-Job:')[0].trim();
   }
 }
@@ -415,7 +420,7 @@ async function recordCommits(context, workspace, options, result) {
 async function readMessages(context, options, base) {
   try {
     const messages = await context.run(
-      ['log', '-100', '--format=%B', `${base}..HEAD`],
+      ['log', '--no-show-signature', '-100', '--format=%B', `${base}..HEAD`],
       options
     );
     return messages.slice(0, 64_000);

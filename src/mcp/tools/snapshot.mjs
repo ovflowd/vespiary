@@ -9,7 +9,7 @@ import { ACTIVE_STATES, USAGE_LIMITED_KV } from '#services/constants.mjs';
 import { scrubText } from '#services/logs.mjs';
 
 import { QUEUE_HEAD, UNACKED_SHOWN } from '../constants.mjs';
-import { clip, isoTime, jobLine, jobSummary } from './shared.mjs';
+import { clip, isoTime, jobLine, jobSummary, WHOLE_JOB } from './shared.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Job, UsageTotals } from '#services/types.d.ts' */
@@ -300,7 +300,8 @@ export const renderSnapshot = (snapshot, names) => {
     ...section(
       'Parked',
       snapshot.parked.map(
-        job => `${line(job)}${job.error ? `: ${clip(job.error, 160)}` : ''}`
+        job =>
+          `${line(job)}${job.error ? `: ${clip(job.error, 160, { where: WHOLE_JOB })}` : ''}`
       )
     ),
     ...section(
@@ -313,7 +314,7 @@ export const renderSnapshot = (snapshot, names) => {
       'Pending approvals',
       snapshot.approvals.map(
         approval =>
-          `- ${approval.ref} (${quoteData(approval.kind)}): ${quoteData(clip(approval.summary, 200))}`
+          `- ${approval.ref} (${quoteData(approval.kind)}): ${clip(approval.summary, 200, { where: 'approvals_pending shows more', wrap: quoteData })}`
       )
     ),
     '',

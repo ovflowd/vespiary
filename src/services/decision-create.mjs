@@ -1,5 +1,6 @@
 import { invalid, notFound } from '#core/errors.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
+import { cutText } from '#core/text.mjs';
 
 import { create } from './approval-create.mjs';
 import { DECISION_KIND } from './constants.mjs';
@@ -82,6 +83,10 @@ const validateChoices = (data, origin) => {
   }
 };
 
+/** @param {string} context - What the decision is about */
+const escalationReason = context =>
+  cutText(context, 2000, { where: 'the approval has the whole text' });
+
 /** @param {ApprovalsDeps} deps - Approval store
  * @param {import('zod').z.input<typeof decisionInput>} input - Decision, without trusted metadata
  * @param {DecisionOrigin} origin - Trusted filing context
@@ -131,7 +136,7 @@ export const createDecision = async (deps, input, origin) => {
     if (request && work) {
       await deps.store.run(
         "UPDATE requests SET kind = 'approval', waiting_on = 'human', approval_ref = ?, escalation_reason = ?, updated_at = ? WHERE id = ?",
-        [approval.ref, detail.context.slice(0, 2000), deps.clock.now(), work]
+        [approval.ref, escalationReason(detail.context), deps.clock.now(), work]
       );
       await deps.tx.append(
         'request.escalated',

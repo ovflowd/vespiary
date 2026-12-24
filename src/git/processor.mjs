@@ -188,7 +188,7 @@ function park({ lane, entry }, policy, error) {
   // Only the stored candidate failed right before the push. An older version
   // may have built it, and a new one can still land.
   entry.settled =
-    entry.state === 'landing' ? undefined : settledWith(reason, policy);
+    entry.state === 'landing' ? undefined : settledWith(reason, policy, error);
   entry.state = 'failed';
   // What outlived its own retries is no fault of the work either.
   if (needsPerson(error) || transient(error)) {

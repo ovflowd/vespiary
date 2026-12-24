@@ -139,6 +139,9 @@ write_files:
       # What the daemon makes for a job stays open to its group; master.key, the database and the socket stay private.
       UMask=0007
       LimitNOFILE=65536
+      # Git on the work of jobs counts here. If the kernel ends one for lack of memory, systemd
+      # leaves the daemon running.
+      OOMPolicy=continue
       NoNewPrivileges=yes
       ProtectSystem=full
       ProtectKernelTunables=yes

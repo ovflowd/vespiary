@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
+import { cutText } from '../lib/cut.mjs';
 import { html } from '../lib/html.mjs';
 import { referenceLabel } from '../lib/references.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
@@ -53,7 +54,7 @@ const Details = ({ item, id }) =>
     ${item.roles?.length ? html`<span>${item.roles.join(', ')}</span>` : null}
     ${item.labels?.length ? html`<span>Labels · ${item.labels.join(', ')}</span>` : null}
     ${item.assignee ? html`<span>Assignee · ${item.assignee}</span>` : null}
-    ${item.body ? html`<span>${item.body.slice(0, 240)}</span>` : null}
+    ${item.body ? html`<span>${cutText(item.body, 240)}</span>` : null}
   </span>`;
 
 /**

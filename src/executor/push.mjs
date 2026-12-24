@@ -66,7 +66,7 @@ const unadvertised = error => {
   if (error.message === 'git transport failed: rejected') {
     return null;
   }
-  throw /^git transport failed: (?:authentication failed|network error)/.test(
+  throw /^git transport failed: (?:authentication failed|network error|certificate not trusted)/.test(
     error.message
   )
     ? unavailable(error.message, error)

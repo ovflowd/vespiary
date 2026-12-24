@@ -1,3 +1,5 @@
+import { cutText } from './cut.mjs';
+
 /** The longest string a recorded entry keeps. */
 export const MAX_LOG_TEXT = 300;
 
@@ -46,5 +48,5 @@ export const scrubText = (text, max = MAX_LOG_TEXT) => {
     .replaceAll(TOKEN_HEADER, '$1 [redacted]')
     .replaceAll(SECRET_ASSIGNMENT, '$1=[redacted]');
 
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+  return cutText(clean, max);
 };

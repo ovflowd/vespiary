@@ -34,6 +34,8 @@ describe('parseProcStat', () => {
     }
     fields[11] = '150';
     fields[12] = '50';
+    fields[13] = '7';
+    fields[14] = '3';
     fields.push('1234567', '0', '321');
     const stat = parseProcStat(`4243 (weird ) (name) ${fields.join(' ')}`);
     assert.deepEqual(stat, {
@@ -43,6 +45,7 @@ describe('parseProcStat', () => {
       pgrp: 4242,
       utime: 150,
       stime: 50,
+      waitedTime: 10,
       startTime: 1234567,
       threads: 0,
       rssPages: 321,

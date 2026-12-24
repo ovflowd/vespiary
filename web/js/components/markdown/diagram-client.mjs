@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { onColoursChange } from '../../lib/colours.mjs';
+import { cutText } from '../../lib/cut.mjs';
 import { MARKDOWN_LIMITS } from './limits.mjs';
 
 /** @typedef {{ svg: string, title: string, description: string, width: number, height: number }} Diagram */
@@ -60,7 +61,7 @@ const palette = () => {
  */
 const response = data => {
   if (typeof data?.error === 'string') {
-    return { error: data.error.slice(0, 400) };
+    return { error: cutText(data.error, 400) };
   }
   if (
     typeof data?.svg !== 'string' ||

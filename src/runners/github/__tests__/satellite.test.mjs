@@ -922,7 +922,11 @@ describe('GitHub Actions pools on a satellite', () => {
     await tunnel.call(SATELLITE, 'ci.release', release);
     const answer = await tunnel.call(SATELLITE, 'ci.release', release);
 
-    assert.equal(answer.error, failure.slice(0, 500));
+    assert.ok(answer.error.length <= 500);
+    assert.match(
+      answer.error,
+      /^No space left.* … \(cut, \d+ more characters\)$/s
+    );
   });
 
   it('keeps Claude and Codex pools off satellites', async () => {

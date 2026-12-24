@@ -1,3 +1,5 @@
+import { cutText } from '#core/text.mjs';
+
 import { MAX_DETAIL_LENGTH } from './constants.mjs';
 
 /**
@@ -18,7 +20,7 @@ import { MAX_DETAIL_LENGTH } from './constants.mjs';
  * @returns {string} The first line, or an empty string
  */
 export const firstLine = text =>
-  text.split('\n', 1)[0]?.trim().slice(0, MAX_DETAIL_LENGTH) ?? '';
+  cutText(text.split('\n', 1)[0]?.trim() ?? '', MAX_DETAIL_LENGTH);
 
 export { parseJsonLine } from '#web/lib/provider-lines.mjs';
 

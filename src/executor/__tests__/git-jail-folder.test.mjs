@@ -297,18 +297,15 @@ describe('a project folder whose .git is a file', () => {
       return;
     }
     const { folder, options } = await linkedWorktree(t, h);
-    // Git's own switch for this: nothing counts as the user's.
-    const env = { ...options.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' };
-    // Some machines, such as the runners of GitHub, call every folder safe for all users.
-    const system = await runCommand(
-      'git',
-      ['config', '--system', '--get-all', 'safe.directory'],
-      {}
-    );
+    // Git's own switch for this: nothing counts as the user's. The system config
+    // is left out, as some machines call every folder safe there.
+    const env = {
+      ...options.env,
+      GIT_TEST_ASSUME_DIFFERENT_OWNER: '1',
+      GIT_CONFIG_NOSYSTEM: '1',
+    };
     const asked = await runGit(TOP, { ...options, env });
-    if (!system.stdout.split('\n').includes('*')) {
-      assert.match(asked.stderr, /dubious ownership/);
-    }
+    assert.match(asked.stderr, /dubious ownership/);
     await writeFile(
       join(h.home, '.gitconfig'),
       `[safe]\n\tdirectory = ${folder}\n`

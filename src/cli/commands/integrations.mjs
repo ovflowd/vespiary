@@ -41,7 +41,7 @@ const INTEGRATION_COLUMNS = [
   { key: 'name', max: 30 },
   { key: 'status' },
   { key: 'usedBy', label: 'used by', get: usersCell, max: 40 },
-  { key: 'detail', max: 60 },
+  { key: 'detail', max: 70, format: 'said' },
 ];
 
 /** @type {Column[]} */

@@ -766,6 +766,7 @@ describe(
             ...lent.runtime,
             paths: createPaths(lent.home),
             isolated: true,
+            flags: { jailBroken: false },
             release() {},
           })
         );

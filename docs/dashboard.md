@@ -193,7 +193,9 @@ history.
 
 A job's page has its live log, stderr, the setup command's log and the result, its timeline, tokens and cost, CPU and memory,
 the job it reviews or reruns, the approvals it waits for and why its branch was not pushed, with
-Rerun and Delete. When the project keeps branches local, the message beside the branch links to
+Rerun and Delete. A job that succeeded without a push has a **Not pushed** badge beside its state, in
+the queue and on its page. The page names the node that has the work, the reason and the next step
+for that cause. When the project keeps branches local, the message beside the branch links to
 its settings. If the target [moved while the job ran](review-convergence.md#completion-checks-and-moving-bases),
 the page names the commit the work was checked on, the newer target and any files in conflict. An owner can choose **Push branch** to publish that job's commit once. This works
 for earlier jobs too, provided the node still has the commit.
@@ -371,7 +373,10 @@ See [Tunnel status](cluster.md#tunnel-status) for how the counters work.
 
 **Import project** runs one search over the repositories of every Git account and the file
 remotes, narrowed to one account with its chip; pick a result, then its branch or folder and the
-settings. You can also type a git URL or a local folder. Each project shows its source's icon, and
+settings. You can also type a git URL or a local folder. Use your own folder only for jobs you
+trust: jobs can leave things in its `.git` that
+[Git you run there later](security.md#your-own-commands-where-jobs-write) acts on, so a git URL,
+where jobs work in a clone, is safer. Each project shows its source's icon, and
 can be edited, pulled and removed; a file project's edit form has its sync options and last
 snapshot. The **File remotes** tab adds SFTP, SCP and Samba servers, pins their host keys and tests
 them. The **Write-backs** tab shows each write back, how many files it adds, changes, deletes and

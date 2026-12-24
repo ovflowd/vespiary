@@ -154,9 +154,7 @@ export const JobRow = ({
       <div class="job-notes">
         <${MergeBadge} job=${job} /><${CiChip} ci=${job.ci} />
         ${job.reviewStopped ? html`<div class="muted small">Review series stopped by owner</div>` : null}
-        <${PushBadge}
-          reason=${job.pushError ?? (job.pushSkipped ? 'Project keeps job branches local.' : null)}
-        />
+        <${PushBadge} job=${job} />
       </div>
     </td>
     ${linked ? html`<td class="job-issues"><${IssueLinks} links=${job.links} /></td>` : null}

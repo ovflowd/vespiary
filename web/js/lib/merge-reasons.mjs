@@ -59,7 +59,7 @@ const failures = [
     'Git cannot run in its sandbox where the merge queue runs. Follow the alert of that node, then retry.',
   ],
   [
-    /^(?:git \S+ failed: [^]*)?(?:ENOSPC\b|No space left on device)[^]*/,
+    /^(?:git \S+ failed: [^]*)?(?:ENOSPC\b|No space left on device)[^]*/i,
     'The disk where the merge queue runs is full. Free up space there, then retry.',
   ],
   [

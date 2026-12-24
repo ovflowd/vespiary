@@ -10,7 +10,8 @@ import { pinChild } from '#cluster/files/directory.mjs';
 import { conflict } from '#core/errors.mjs';
 import { lstatOrNull } from '#core/fs.mjs';
 
-import { HARDENED_GIT } from './constants.mjs';
+import { HARDENED_GIT, OWN_GIT } from './constants.mjs';
+import { pathForHand } from './git-jail-fixed.mjs';
 
 /** @import { GitOptions, WorkspaceContext } from './types.d.ts' */
 /** @typedef {Map<string, { id: string, link: string }>} Refs */
@@ -18,6 +19,7 @@ import { HARDENED_GIT } from './constants.mjs';
 /** Where a clone keeps the branches of its host. */
 export const TRACKING = 'refs/remotes/origin/';
 
+const TRACKED = TRACKING.slice(0, -1);
 const TRACKED_HEAD = `${TRACKING}HEAD`;
 const TAGS = 'refs/tags/';
 
@@ -122,10 +124,57 @@ const refuseLinks = async (gitDir, refs) => {
     const info = await lstatOrNull(join(gitDir, path));
     if (info?.isSymbolicLink()) {
       throw conflict(
-        `${join(gitDir, path)} is a link, so Vespiary does not write the host's branches there. A job can have made it. Delete the link and run the job again`
+        `${pathForHand(join(gitDir, path)).shown} is a link, so Vespiary does not write the host's branches there. A job can have made it. While no job runs, the owner must remove the link (${OWN_GIT}). Then run the job again`
       );
     }
   }
+};
+
+/**
+ * What Git says first, without the names in it. A job can have chosen those, and
+ * Git does not mark a quote that is in one. So its name could pass for a command.
+ * Git allows no space in a name, so each is in one word with its folder.
+ *
+ * @param {string} said - Git's message
+ * @returns {string} The reason alone
+ */
+const withoutNames = said =>
+  said
+    .split('\n')[0]
+    .split(' ')
+    .map(word => (/^[\w'()-]+[.,:;]?$/.test(word) ? word : '…'))
+    .join(' ')
+    .replace(/\.$/, '');
+
+/** The locks of Git that are in the git dir itself. */
+const LOCKS = ['packed-refs.lock', 'HEAD.lock'];
+
+/**
+ * What can be in the way of the host's refs, by paths that no job chose a part
+ * of. The time to remove them comes before the word to do so: a job's error is
+ * also shown cut short.
+ *
+ * @param {string} gitDir - The shared git dir
+ * @param {string} said - Git's message
+ * @returns {Promise<string>} Where it is, and what the owner has to do
+ */
+const whatToRemove = async (gitDir, said) => {
+  /** @param {string} name - What is in the git dir */
+  const at = name => pathForHand(join(gitDir, name)).shown;
+  for (const name of LOCKS) {
+    const lock = await lstatOrNull(join(gitDir, name));
+    if (lock) {
+      return `${at(name)} is in the way. While no job of this project runs, the owner must remove it (${OWN_GIT})`;
+    }
+  }
+
+  const folders = [TRACKED, join('logs', TRACKED)];
+  const tag = /^[^']*'refs\/tags\//.test(said);
+  if (tag) {
+    folders.push(TAGS.slice(0, -1));
+  }
+
+  return `A job can have left something in ${folders.map(at).join(' or ')}. While no job of this project runs, the owner must remove those folders (${OWN_GIT}): a job can lead these paths elsewhere. What the host has comes back with the next fetch${tag ? ', but not the tags that only this clone has' : ''}`;
 };
 
 /**
@@ -145,8 +194,10 @@ const write = async (context, repoDir, refs, { args, input }) => {
       input,
     });
   } catch (error) {
+    const { message } = /** @type {Error} */ (error);
+    const advice = await whatToRemove(join(repoDir, '.git'), message);
     throw conflict(
-      `could not write the host's branches into ${repoDir}: ${/** @type {Error} */ (error).message}. A job can have left the file or folder it names. When no job of this project runs, delete that and run the job again`,
+      `could not write the host's branches into ${pathForHand(repoDir).shown}: ${withoutNames(message)}. ${advice}. Then run the job again`,
       undefined,
       error
     );

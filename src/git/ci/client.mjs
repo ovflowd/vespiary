@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { MINUTE_MS } from '#core/constants.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
-import { collapseWhitespace, parseJsonOrNull } from '#core/text.mjs';
+import { collapseWhitespace, cutStart, parseJsonOrNull } from '#core/text.mjs';
 
 import { HOST_TIMEOUT_MS } from '../constants.mjs';
 import { httpsToken } from '../credentials.mjs';
@@ -139,7 +139,7 @@ export function excerpt(raw, failure, token) {
     const time = Date.parse(line.split(' ', 1)[0]);
     return time >= step.start && time < step.end + 1000;
   });
-  return lines.join('\n').slice(-4000);
+  return cutStart(lines.join('\n'), 4000);
 }
 
 /** @param {Context} ctx - Daemon

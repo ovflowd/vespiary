@@ -1,4 +1,5 @@
 import { scrubText } from '#core/scrub.mjs';
+import { cutText } from '#core/text.mjs';
 
 import { leaderOf } from './batch.mjs';
 
@@ -20,9 +21,10 @@ export const readable = reason => {
 
 /** @param {unknown} error - Failure to store on an entry */
 export const failureText = error =>
-  readable(
-    scrubText(error instanceof Error ? error.message : String(error))
-  ).slice(0, 500);
+  cutText(
+    readable(scrubText(error instanceof Error ? error.message : String(error))),
+    500
+  );
 
 /** @param {Entry} entry - Persisted queue row */
 export function group({ state, stackedOn, leader }) {

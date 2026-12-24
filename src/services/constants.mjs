@@ -17,7 +17,8 @@ export const ACTIVE_STATES = /** @type {const} */ (['leased', 'running']);
  * `sandbox` Git cannot run in its sandbox there, `git` a Git command got no
  * answer, `start` the job could not be prepared and `refused` it never can.
  * `memory`, `tasks` and `timeout` are limits of the job, and `setup` is the
- * project's setup command.
+ * project's setup command. `stalled` is a job that was stopped because it
+ * neither wrote output nor used the processor.
  */
 export const FAILURE_KINDS = /** @type {const} */ ([
   'memory',
@@ -32,6 +33,7 @@ export const FAILURE_KINDS = /** @type {const} */ ([
   'tasks',
   'timeout',
   'setup',
+  'stalled',
 ]);
 /** ACTIVE_STATES as an SQL list, for `state IN ${ACTIVE_STATES_SQL}`. */
 export const ACTIVE_STATES_SQL = `(${ACTIVE_STATES.map(state => `'${state}'`).join(', ')})`;

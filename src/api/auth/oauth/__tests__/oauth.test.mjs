@@ -1366,6 +1366,55 @@ describe('OAuth for /mcp', () => {
     }
   });
 
+  it('keeps what a client asked to confirm its own across a refresh, and apart from another client of one name', async () => {
+    const one = await signInClient({ name: 'Patient' });
+    const two = await signInClient({ name: 'Patient' });
+    const first = await connect(d.url, one.tokens.access_token);
+    const asked = await ok(first, 'queue_clear', {});
+    const withdrawn = await ok(first, 'queue_clear', {});
+    await first.close();
+    assert.equal(asked.data.status, 'pending');
+    const approved = await d.httpFetch(
+      `/api/v1/approvals/${asked.data.ref}/approve`,
+      { method: 'POST', headers: { cookie, origin: d.url } }
+    );
+    assert.equal(approved.status, 200);
+
+    const refreshed = await token({
+      grant_type: 'refresh_token',
+      refresh_token: one.tokens.refresh_token,
+      client_id: one.clientId,
+    });
+    assert.equal(refreshed.status, 200);
+    const again = await connect(d.url, refreshed.body.access_token);
+    const other = await connect(d.url, two.tokens.access_token);
+    try {
+      for (const ref of [asked.data.ref, withdrawn.data.ref]) {
+        const refused = await call(other, 'approval_cancel', { ref });
+        assert.equal(refused.isError, true);
+        assert.match(refused.text, /requested by someone else/);
+      }
+      const borrowed = await call(other, 'queue_clear', {
+        approval_ref: asked.data.ref,
+      });
+      assert.equal(borrowed.isError, true);
+      assert.match(borrowed.text, /requested by someone else/);
+
+      const cancelled = await ok(again, 'approval_cancel', {
+        ref: withdrawn.data.ref,
+      });
+      assert.equal(cancelled.data.approval.state, 'cancelled');
+      const done = await call(again, 'queue_clear', {
+        approval_ref: asked.data.ref,
+      });
+      assert.equal(done.isError, false, done.text);
+      assert.doesNotMatch(done.text, /pending|nothing was done/);
+    } finally {
+      await again.close();
+      await other.close();
+    }
+  });
+
   it('drops OAuth state that expired every hour while the module runs', async t => {
     const store = createOAuthStore(d.daemon.ctx);
     await store.saveClient({

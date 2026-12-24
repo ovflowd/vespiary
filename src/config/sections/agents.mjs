@@ -128,6 +128,11 @@ export const spawnPolicy = z.strictObject({
   maxPerProject: z.number().int().nonnegative().default(100),
   perMinute: z.number().int().nonnegative().default(10),
 });
+/**
+ * Minutes a job may neither write output nor use the processor before it is
+ * stopped and tried again. Zero never stops one for that.
+ */
+export const stallTimeoutMin = nonNegativeInt.max(7 * 24 * 60);
 export const swarmSchema = z
   .strictObject({
     mergeQueue: z
@@ -190,6 +195,7 @@ export const swarmSchema = z
     maxAttempts: positiveInt.max(MAX_JOB_ATTEMPTS).default(3),
     defaultMode: z.enum(['rw', 'ro']).default('rw'),
     jobTimeoutMin: positiveInt.max(7 * 24 * 60).default(240),
+    stallTimeoutMin: stallTimeoutMin.default(45),
     review: z
       .strictObject({
         enabled: z.boolean().default(true),

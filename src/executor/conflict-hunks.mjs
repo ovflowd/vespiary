@@ -3,6 +3,7 @@ import { basename, dirname, join } from 'node:path';
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 
 import { pinFolder, readPinned, replacePinned } from './checkout-files.mjs';
+import { linesBefore, markedConflicts } from './conflict-markers.mjs';
 import { MergeConflictError } from './git.mjs';
 
 /** @typedef {{path:string,main:string,incoming:string,base?:string,before:string,after:string,resolution?:string}} Hunk */
@@ -61,15 +62,22 @@ function listEntries(text) {
   return complete ? parts.map(part => part.trimEnd()) : undefined;
 }
 
+/** @param {string} line - Of the list of migrations
+ * @returns {boolean} Whether it imports or names one */
+function isMigrationLine(line) {
+  const file = /^import [^'"]* from ['"]([^'"]*)['"];?$/.exec(line)?.[1];
+  return file ? /\d_/.test(file) : /^\s*\w+,$/.test(line);
+}
+
 /** @param {Hunk} h - Conflict in which both sides only add something
  * @returns {string|undefined} The entries of the target as they are, then the new ones */
 function combined({ path, main, incoming, after }) {
   if (path === 'src/store/migrations/index.mjs') {
     const left = main.trimEnd().split(/\r?\n/);
     const right = incoming.trimEnd().split(/\r?\n/);
-    const known = /^(?:import .* from ['"].*\d+_.*|\s*\w+,)$/;
-    return [...left, ...right].every(s => known.test(s))
-      ? `${[...left, ...right.filter(s => !left.includes(s))].join('\n')}\n`
+    const known = new Set(left);
+    return [...left, ...right].every(isMigrationLine)
+      ? `${[...left, ...right.filter(s => !known.has(s))].join('\n')}\n`
       : undefined;
   }
   // Git leaves out what both sides end with, which can be the rest of an entry.
@@ -79,12 +87,27 @@ function combined({ path, main, incoming, after }) {
   const left = listEntries(main);
   const right = listEntries(incoming);
   if (left && right) {
-    const added = right.filter(entry => !left.includes(entry));
+    const known = new Set(left);
+    const added = right.filter(entry => !known.has(entry));
     const end = main.trimEnd().length;
     const all = end ? [main.slice(0, end), ...added] : added;
     return all.join('\n') + (main.slice(end) || '\n');
   }
 }
+
+/** @returns {Promise<typeof import('oxfmt')|null>} Only a development checkout has it */
+async function loadFormatter() {
+  try {
+    const formatter = await import('oxfmt');
+    return formatter;
+  } catch {
+    return null;
+  }
+}
+
+/** Looked for once and not for each conflict.
+ * @type {ReturnType<typeof loadFormatter>|undefined} */
+let formatting;
 
 /** @param {Hunk} h - Two conflicting edits
  * @param {string} base - What both sides changed, empty for two additions */
@@ -106,7 +129,8 @@ async function deterministic(h, base) {
   ) {
     return main;
   }
-  const formatter = await import('oxfmt').catch(() => null);
+  formatting ??= loadFormatter();
+  const formatter = await formatting;
   if (formatter) {
     const a = await formatter.format(path, main);
     const b = await formatter.format(path, incoming);
@@ -204,23 +228,19 @@ function checkAnswer(resolution, h, base) {
  * @param {Hunk[]} hunks - Evidence
  * @param {string[]} answers - Ordered replacements */
 export async function resolveHunks(text, path, hunks, answers) {
-  const pattern =
-    /^<<<<<<< [^\n]*\n([\s\S]*?)^\|{7}(?: [^\n]*)?\r?\n([\s\S]*?)^=======\r?\n([\s\S]*?)^>>>>>>> [^\n]*(?:\n|$)/gm;
   let cursor = 0,
     out = '';
-  for (const match of text.matchAll(pattern)) {
-    const [block, main, base, incoming] = match;
-    if (/^(?:<{7}|\|{7}|={7}|>{7})(?: |\r?$)/m.test(main + base + incoming)) {
-      throw conflict('Ambiguous nested conflict markers');
-    }
-    const end = match.index + block.length;
+  for (const [ours, middle, divider, theirs] of markedConflicts(text)) {
+    const { start } = ours;
+    const { end } = theirs;
+    const base = text.slice(middle.end, divider.start);
     const h = {
       path,
-      main,
-      incoming,
+      main: text.slice(ours.end, middle.start),
+      incoming: text.slice(divider.end, theirs.start),
       base,
-      before: text.slice(0, match.index).split('\n').slice(-4).join('\n'),
-      after: text.slice(end).split('\n').slice(0, 3).join('\n'),
+      before: linesBefore(text, start),
+      after: text.slice(end).split('\n', 3).join('\n'),
     };
     const automatic = await deterministic(h, base);
     const resolution = automatic ?? answers.shift();
@@ -228,11 +248,12 @@ export async function resolveHunks(text, path, hunks, answers) {
       checkAnswer(resolution, h, base);
     }
     hunks.push({ ...h, resolution });
-    out += text.slice(cursor, match.index) + terminated(resolution, block);
+    const block = text.slice(start, end);
+    out += text.slice(cursor, start) + terminated(resolution, block);
     cursor = end;
   }
   out += text.slice(cursor);
-  if (!cursor || /^(?:<{7}|\|{7}|={7}|>{7})(?:\s|$)/m.test(out)) {
+  if (/^(?:<{7}|\|{7}|={7}|>{7})(?:\s|$)/m.test(out)) {
     throw conflict('Unsupported conflict markers');
   }
   return out;

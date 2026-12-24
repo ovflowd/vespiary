@@ -3,11 +3,18 @@ import { basename, dirname, join } from 'node:path';
 import { pathExists } from '#core/fs.mjs';
 
 import { chooseBranch, resolveBase, resolveCommit } from './branches.mjs';
-import { addCheckout, dropDeletedCheckouts } from './checkouts.mjs';
+import {
+  addCheckout,
+  dropDeletedCheckouts,
+  dropUnfinished,
+  refuseUsed,
+  takeBack,
+} from './checkouts.mjs';
 import { loadFiles, mkdirShared } from './clone.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { commitById } from './git.mjs';
 import { isIntegration } from './integration-job.mjs';
+import { retainedBranch } from './own-branch.mjs';
 import { hasChanges } from './stage-files.mjs';
 
 export { syncClone, loadFiles, locateFolder, commonDirOf } from './clone.mjs';
@@ -194,6 +201,9 @@ const addBranchWorktree = async (context, request, baseCommit) => {
     );
   }
   await loadFiles(context, repoDir, [local ?? start, baseCommit], auth);
+  if (local) {
+    await refuseUsed(context, request, branch);
+  }
   const args = local
     ? [worktree, branch]
     : ['-b', branch, worktree, commitById(start)];
@@ -286,6 +296,7 @@ const verifyFixRetry = async (
 export const addWorktree = async (context, request) => {
   const { job, repoDir, worktree, remote, commonDir } = request;
   const gitDir = join(commonDir, 'worktrees', basename(worktree));
+  await dropUnfinished(request);
   const existing = await pathExists(join(worktree, '.git'));
   // Only a recorded commit pins a review. Reviews queued by an earlier
   // release, or of work that recorded no commit, start from their base ref.
@@ -325,12 +336,15 @@ export const addWorktree = async (context, request) => {
     return { branch: job.branch, baseCommit, created: !existing, gitDir };
   }
   if (existing) {
-    const branch = await checkedOutBranch(context, request, gitDir);
+    const named = await checkedOutBranch(context, request, gitDir);
+    const branch = await takeBack(context, request, gitDir, named);
     const retained = { branch, baseCommit, created: false, gitDir };
     if (isFix(job)) {
       await verifyFixRetry(context, request, retained);
     }
-    return retained;
+    return context.isolated
+      ? { ...retained, branch: retainedBranch(job, branch) }
+      : retained;
   }
 
   if (job.mode === 'ro') {

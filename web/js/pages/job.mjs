@@ -178,10 +178,10 @@ const Overview = ({ job, reload, tab, setTab }) => {
             <//>`
           : null
       }
+      ${!job.autopilot?.reason?.includes(job.pushError) && html`<${PushNotice} reason=${job.pushError} commit=${job.metadata?.commits > 0 && job.metadata.pushed === false ? job.metadata.commit : null} />`}
       <${ReviewHistory} job=${job} reload=${reload} approval=${approval} />
       <${JobApprovals} pending=${pending} />
       ${job.catalog ? html`<${JobCatalog} catalog=${job.catalog} />` : null}
-      ${!job.autopilot?.reason?.includes(job.pushError) && html`<${PushNotice} reason=${job.pushError} commit=${job.metadata?.commits > 0 && job.metadata.pushed === false ? job.metadata.commit : null} />`}
       <div class="grid pair">
         ${job.links?.issues.length || job.links?.board || job.links?.milestone ? html`<${Card} title="Linked issues"><${IssueLinks} links=${job.links} grouping=${true} /><//>` : null}
         <${JobDetails} job=${job} reload=${reload} />

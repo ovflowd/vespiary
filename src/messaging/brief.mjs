@@ -1,5 +1,5 @@
 import { DAY_MS } from '#core/constants.mjs';
-import { truncate } from '#core/text.mjs';
+import { cutText } from '#core/text.mjs';
 import { LEVELS } from '#janitor/constants.mjs';
 import { pressureLevel } from '#janitor/janitor.mjs';
 import { countedAlerts } from '#services/alerts.mjs';
@@ -188,7 +188,11 @@ const boardSection = async services => {
 
   const excerpt = text.split('\n').slice(0, BRIEF_BOARD_LINES).join('\n');
 
-  return ['', '**Board**', truncate(excerpt, BRIEF_BOARD_CHARS)];
+  return [
+    '',
+    '**Board**',
+    cutText(text, Math.min(BRIEF_BOARD_CHARS, excerpt.length)),
+  ];
 };
 
 /**
@@ -230,7 +234,7 @@ export const buildBrief = async (services, { now, timezone }) => {
     );
   }
 
-  return truncate([...lines, ...board].join('\n'), NOTIFICATION_CHARS);
+  return cutText([...lines, ...board].join('\n'), NOTIFICATION_CHARS);
 };
 
 /**

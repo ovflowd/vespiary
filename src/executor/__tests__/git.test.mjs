@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { createServer as httpsServer } from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { HARDENED_GIT } from '../constants.mjs';
@@ -119,6 +124,96 @@ it('tells an SSH key without access from a host that is away', async () => {
     );
   }
 });
+
+it('tells a certificate Git does not trust from a host that is away', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'vespiary-git-tls-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const files = { key: join(home, 'key.pem'), cert: join(home, 'cert.pem') };
+  execFileSync(
+    'openssl',
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'ec',
+      '-nodes',
+      '-days',
+      '1',
+      '-pkeyopt',
+      'ec_paramgen_curve:prime256v1',
+      '-keyout',
+      files.key,
+      '-out',
+      files.cert,
+      '-subj',
+      '/CN=127.0.0.1',
+      '-addext',
+      'subjectAltName=IP:127.0.0.1',
+    ],
+    { stdio: 'ignore' }
+  );
+  const key = await readFile(files.key);
+  const cert = await readFile(files.cert);
+  const server = httpsServer({ key, cert }, (_req, res) => res.end()).listen(
+    0,
+    '127.0.0.1'
+  );
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const { port } = /** @type {import('node:net').AddressInfo} */ (
+    server.address()
+  );
+  const url = `https://127.0.0.1:${port}/o/r.git`;
+  await assert.rejects(git(['ls-remote', url], { env: gitEnv(process.env) }), {
+    message: 'git transport failed: certificate not trusted',
+  });
+  // A Git built with GnuTLS words it differently.
+  const said =
+    "fatal: unable to access 'https://example.org/o/r/': server certificate verification failed. CAfile: none CRLfile: none";
+  const env = {
+    ...gitEnv(process.env),
+    GIT_SSH_COMMAND: `echo "${said}" >&2; false`,
+  };
+  await assert.rejects(
+    git(['ls-remote', 'ssh://git@example.org/o/r'], { env }),
+    { message: 'git transport failed: certificate not trusted' }
+  );
+});
+
+it('takes a refusal for one, also if its page names a certificate', async t => {
+  const server = createServer((_req, res) => {
+    res.writeHead(403, { 'content-type': 'text/plain' });
+    res.end('client certificate verification failed');
+  }).listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const { port } = /** @type {import('node:net').AddressInfo} */ (
+    server.address()
+  );
+  await assert.rejects(
+    git(['ls-remote', `http://127.0.0.1:${port}/o/r.git`], {
+      env: gitEnv(process.env),
+    }),
+    { message: /^git transport failed: permission denied: / }
+  );
+});
+
+for (const said of [
+  'error adding trust anchors from file: /etc/ssl/missing.pem',
+  'error setting certificate verify locations: CAfile: /etc/ssl/missing.pem CApath: none',
+  'error setting certificate file: /etc/ssl/missing.pem',
+]) {
+  it(`tells a trust store Git cannot read from a host that is away: ${said.split(':')[0]}`, async () => {
+    const env = {
+      ...gitEnv(process.env),
+      GIT_SSH_COMMAND: `echo "fatal: unable to access 'https://example.org/o/r/': ${said}" >&2; false`,
+    };
+    await assert.rejects(
+      git(['ls-remote', 'ssh://git@example.org/o/r'], { env }),
+      { message: 'git transport failed: certificate not trusted' }
+    );
+  });
+}
 
 it('classifies an HTTP error by the transport and still shows its body', async t => {
   let answer = { code: 500, body: 'Internal Server Error' };

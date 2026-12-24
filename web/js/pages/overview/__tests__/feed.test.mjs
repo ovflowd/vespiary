@@ -52,6 +52,17 @@ const event = (id, type, data = {}, subject = null) => ({
 const jobEvent = (id, type, job, data = {}) =>
   event(id, type, { jobId: job, ...data }, { kind: 'job', id: job });
 
+/**
+ * The note of a job that succeeded.
+ *
+ * @param {Record<string, any>} data - What the event says of the branch
+ * @returns {string | undefined} The note
+ */
+const doneNote = data =>
+  activityTimeline([
+    jobEvent(1, 'job.succeeded', 'j1', { title: 'One', ...data }),
+  ])[0]?.note;
+
 describe('activity feed', () => {
   it('leaves orchestrator state changes out, so they cannot push job events away', () => {
     assert.ok(!ACTIVITY_TYPES.includes('orchestrator.state'));
@@ -245,6 +256,24 @@ describe('activity timeline', () => {
       jobEvent(1, 'job.parked', 'j1', { title: 'One', reason: 'held' }),
     ]);
     assert.equal(held?.label, 'Job held');
+  });
+
+  it('says of a job that succeeded without a push why, and which node has the work', () => {
+    assert.equal(doneNote({}), undefined);
+    assert.equal(
+      doneNote({
+        branchNotPushed: true,
+        pushCause: 'certificate',
+        savedOn: 'n1',
+      }),
+      'Not pushed: certificate not trusted. Work saved on node n1'
+    );
+    assert.equal(
+      doneNote({ branchNotPushed: true, pushSkipped: 'project-disabled' }),
+      'Not pushed: project keeps branches local'
+    );
+    // An older node says only that it was not pushed.
+    assert.equal(doneNote({ branchNotPushed: true }), 'Not pushed');
   });
 
   it('links each entry to its job, request, approval, node or orchestrator', () => {

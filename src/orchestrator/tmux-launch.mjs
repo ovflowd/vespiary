@@ -3,6 +3,7 @@ import { lstat, readdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { isNotFound, writeJsonAtomic } from '#core/fs.mjs';
+import { cutStart } from '#core/text.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 
 import { emptyPrompt } from './pane.mjs';
@@ -82,7 +83,7 @@ export const describeQuickExit = (exitStatus, text) => {
     .map(line => line.trim())
     .filter(line => line && !line.startsWith('Pane is dead'));
   const status = exitStatus === null ? '' : ` with status ${exitStatus}`;
-  const output = lines.slice(-3).join(' | ').slice(-400);
+  const output = cutStart(lines.slice(-3).join(' | '), 400);
 
   return `the session exited right after it started${status}${output ? `: ${output}` : ''}`;
 };

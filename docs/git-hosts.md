@@ -112,7 +112,35 @@ address, and rejects redirects. Link-local and known metadata destinations
 remain blocked. The hostname still has to match the server's certificate. For a
 private or self-signed CA, start the daemon with Node's existing
 `NODE_EXTRA_CA_CERTS` pointing to the PEM trust file. Install the CA on each node that performs git operations and include it in
-the system trust store used by Git. A folder that `SSL_CERT_DIR` names should hold only certificates.
+the system trust store used by Git.
+
+A push to a host whose certificate Git does not trust sends nothing. The job still succeeds, flagged
+**Not pushed**, with its commit saved on the node that ran it and `certificate not trusted` as the
+reason. Add the CA on that node as described here, then use **Push again** on the job's page or
+`vespiary jobs push <id>`. Signing in again does not help. A satellite cannot push saved work later,
+so run its job again instead. Do not push with Git in the clone yourself
+([why](security.md#your-own-commands-where-jobs-write)).
+
+With an [agent user](security.md#agent-user), Git runs in a sandbox without the files of the daemon's
+user. It gets the certificates that these name:
+
+- `http.sslCAInfo`, `http.sslCAPath` and `http.proxySSLCAInfo` in the Git settings of that user
+- `SSL_CERT_FILE` and `SSL_CERT_DIR` for Git LFS, and `NODE_EXTRA_CA_CERTS` for signing a commit
+
+Give a full path. In Git settings, `~/` works too. Only the certificates get in, not a key in the same
+file. A push does not read these Git settings: for it, the CA has to be in the system's trust store.
+
+From a folder, Git gets every file with a certificate. A Git with OpenSSL finds them only under the names
+that `openssl rehash` gives. Vespiary reads up to 1,000 files out of the first 50,000 entries of a folder,
+those named like certificates first. A certificate that you change in place counts after at most five
+seconds. A file with certificates can have up to 4 MiB.
+
+Jobs must not be able to change any of it: neither the file nor a folder it is in may belong to the agent
+user, or be writable for everybody or for a group of the daemon's user. In the home of that user, Vespiary
+takes such access away from folders, and from files called `.pem`, `.crt`, `.cer` or `.cert`. A folder that
+others can write to with the sticky bit, such as `/tmp`, is refused everywhere: name the file itself there.
+
+If a clone or fetch fails, its message says what is missing and why.
 
 If the daemon needs a proxy, start it with `HTTPS_PROXY` and `NODE_USE_ENV_PROXY=1`, and with
 `NO_PROXY=localhost,127.0.0.1` so that local requests don't go through it. Put no login in the

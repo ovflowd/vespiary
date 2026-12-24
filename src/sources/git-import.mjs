@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { invalid } from '#core/errors.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { shownGit } from '#executor/git-said.mjs';
 import { accountSecret, httpsToken, transportFor } from '#git/credentials.mjs';
 import {
   apiBase,
@@ -329,8 +330,10 @@ const lsRemoteBranches = async (deps, account, url) => {
     );
 
     if (result.code !== 0) {
+      const password = transport?.kind === 'https' ? transport.password : null;
+      const said = (result.error ?? result.stderr).trim();
       throw invalid(
-        `git could not read ${scrubText(url)} with ${account.label}: ${scrubText((result.error ?? result.stderr).trim(), 300, transport?.kind === 'https' ? transport.password : null)}`
+        `git could not read ${scrubText(url)} with ${account.label}: ${shownGit(scrubText(said, Infinity, password), 'fetch')}`
       );
     }
 

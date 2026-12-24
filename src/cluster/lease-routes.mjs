@@ -286,6 +286,19 @@ const heartbeat = async (ctx, request) => {
 };
 
 /**
+ * What a satellite's job waits for here: its sub-jobs and approvals.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} How many of each are open
+ */
+const waits = async (ctx, request) => {
+  const body = await leasedBody(ctx, request, leaseRefBody);
+
+  return ctx.services.queue.waits(body.jobId, body.leaseToken);
+};
+
+/**
  * Marks a satellite's leased job as running.
  *
  * @param {ModuleContext} ctx - The module context
@@ -387,6 +400,7 @@ export const leaseRoutes = node =>
     ['POST', '/cluster/lease', leaseJob],
     ['GET', '/cluster/leased', leasedJobs],
     ['POST', '/cluster/heartbeat', heartbeat],
+    ['POST', '/cluster/waits', waits],
     ['POST', '/cluster/running', markRunning],
     ['POST', '/cluster/complete', complete],
     ['POST', '/cluster/fail', fail],

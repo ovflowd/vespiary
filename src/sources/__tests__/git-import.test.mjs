@@ -423,6 +423,27 @@ describe('importing from Git accounts', () => {
       'https://git.example/team/r.git'
     );
     assert.deepEqual(branches, { branches: ['dev'], defaultBranch: 'dev' });
+
+    await writeFile(
+      fakeGit,
+      "#!/bin/sh\necho 'x: Permission denied (publickey).' >&2\necho 'fatal: Could not read from remote repository.' >&2\nexit 128\n"
+    );
+    await assert.rejects(
+      repoBranches(
+        {
+          services: t.services,
+          host: {
+            fetch: createFakeHost({}).fetch,
+            now: () => 0,
+            git: fakeGit,
+          },
+          home: t.paths.home,
+        },
+        'forge',
+        'https://git.example/team/r.git'
+      ),
+      /with forge: fatal: Could not read.*permission denied \(publickey\)\.$/
+    );
   });
 });
 

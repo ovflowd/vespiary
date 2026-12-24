@@ -1,14 +1,16 @@
 import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
-import { truncate } from '#core/text.mjs';
+import { cutText, truncate } from '#core/text.mjs';
 import { orchestratorOf } from '#services/events-log.mjs';
 import { publicEventData } from '#services/logs.mjs';
+import { PUSH_CAUSES } from '#web/lib/push-outcome.mjs';
 
 import { DETAIL_CHARS, PROGRESS_CHARS, TITLE_CHARS } from './constants.mjs';
 import { shortId } from './format.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
+/** @import { PushCause } from '#web/lib/push-outcome.mjs' */
 
 /** @typedef {[level: number, line: string]} ProgressLine */
 /** @typedef {Record<string, any>} EventData */
@@ -28,7 +30,7 @@ export const short = id => `\`${shortId(id)}\``;
  * @returns {string} ": detail", cut short, or nothing
  */
 const suffix = value =>
-  value ? `: ${truncate(String(value), DETAIL_CHARS)}` : '';
+  value ? `: ${cutText(String(value), DETAIL_CHARS)}` : '';
 
 /**
  * A node's capabilities as chat shows them.
@@ -38,6 +40,29 @@ const suffix = value =>
  */
 const capabilityText = value =>
   Array.isArray(value) && value.length > 0 ? value.join(', ') : 'nothing';
+
+/**
+ * A job that ended well. One whose work stayed on its node is not delivered,
+ * so its line warns instead of ticking it off.
+ *
+ * @param {EventData} data - Event data
+ * @param {string} job - The job's short id and title
+ * @returns {string} The line
+ */
+const doneLine = (data, job) => {
+  if (data.pushSkipped === 'project-disabled') {
+    return `\u2705 Done ${job} (branch not pushed: this project keeps branches local)`;
+  }
+  if (!data.branchNotPushed) {
+    return `\u2705 Done ${job}`;
+  }
+  const cause = PUSH_CAUSES[/** @type {PushCause} */ (data.pushCause)];
+  const where =
+    typeof data.savedOn === 'string'
+      ? `. Work saved on node ${truncate(data.savedOn, TITLE_CHARS)}`
+      : '';
+  return `\u26A0\uFE0F Done ${job}, branch not pushed${cause ? `: ${cause}` : ''}${where}`;
+};
 
 /**
  * The line for a job event.
@@ -56,19 +81,10 @@ const jobLine = (type, data, job) => {
     case 'job.progress':
       return [
         2,
-        `\u{1F4AC} ${typeof data.jobId === 'string' ? short(data.jobId) : ''}: ${truncate(String(data.text ?? ''), PROGRESS_CHARS)}`,
+        `\u{1F4AC} ${typeof data.jobId === 'string' ? short(data.jobId) : ''}: ${cutText(String(data.text ?? ''), PROGRESS_CHARS)}`,
       ];
     case 'job.succeeded':
-      if (data.pushSkipped === 'project-disabled') {
-        return [
-          1,
-          `✅ Done ${job} (branch not pushed: this project keeps branches local)`,
-        ];
-      }
-      return [
-        1,
-        `\u2705 Done ${job}${data.branchNotPushed ? ' (branch not pushed)' : ''}`,
-      ];
+      return [1, doneLine(data, job)];
     case 'job.failed':
       return [1, `\u274C Failed ${job}${suffix(data.error)}`];
     case 'job.requeued':

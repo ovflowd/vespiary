@@ -289,6 +289,9 @@ export const AGENT_SANDBOX = SANDBOX;
  */
 export const SYSTEM_HARDENING = Object.freeze([
   'LimitNOFILE=65536',
+  // Git on the work of jobs counts here. If the kernel ends one for lack of memory, systemd
+  // leaves the daemon running.
+  'OOMPolicy=continue',
   '',
   ...SANDBOX,
 ]);

@@ -34,9 +34,9 @@ export interface Column {
   from?: string;
   /** Computes the cell from the whole row instead of reading a field. */
   get?: (row: any) => unknown;
-  format?: ColumnFormat;
+  format?: ColumnFormat | 'said';
   align?: 'left' | 'right';
-  /** Cells longer than this are cut with an ellipsis. */
+  /** Cells longer than this are cut; with the format `said`, in words. */
   max?: number;
 }
 

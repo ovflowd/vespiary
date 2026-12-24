@@ -7,6 +7,7 @@ import {
   runCommand,
 } from '#core/process.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { cutText } from '#core/text.mjs';
 import { ASKPASS_PASSWORD_ENV, WORKFLOW_PERMISSION } from '#git/constants.mjs';
 
 import {
@@ -17,6 +18,7 @@ import {
 } from './constants.mjs';
 import { NoRepositoryError } from './git-jail-places.mjs';
 import { jailed, JailError } from './git-jail.mjs';
+import { GitFailure, shownGit } from './git-said.mjs';
 
 /** @import { CommandResult } from '#core/types.d.ts' */
 /** @import { GitConfigPair, GitOptions } from './types.d.ts' */
@@ -90,13 +92,20 @@ export const gitConfigEnv = (pairs, offset = 0) => {
   };
 };
 
+/** Nothing was sent: Git does not trust who answered, or cannot read the
+ * certificates it was told to trust. Curl says so with OpenSSL, GnuTLS and
+ * Schannel in other words. */
+const CERTIFICATE =
+  /SSL certificate problem|certificate verif(?:y|ication) failed|certificate subject name|self[- ]signed certificate|local issuer certificate|SSL peer certificate|schannel:[^\n]*certificate|trust anchors|error setting certificate (?:file|verify locations)/i;
+
 /**
  * Remote diagnostics can contain arbitrary secrets, even outside headers.
  *
  * @param {string} diagnostic - Transient Git output
+ * @param {string} own - What Git itself wrote, without the words of the host
  * @returns {string} Public reason
  */
-const pushFailure = diagnostic => {
+const pushFailure = (diagnostic, own) => {
   if (/GH013/.test(diagnostic)) {
     return 'rejected (GH013)';
   }
@@ -105,6 +114,9 @@ const pushFailure = diagnostic => {
   }
   if (/non-fast-forward|fetch first/i.test(diagnostic)) {
     return 'non-fast-forward';
+  }
+  if (CERTIFICATE.test(own)) {
+    return 'certificate not trusted';
   }
   // The host knows the login or the key and still refuses it, so waiting does
   // not help. A body can mention authentication all the same.
@@ -145,15 +157,17 @@ function refusal(stdout, stderr, password) {
   if (
     /refusing to allow .*workflow|workflow.*(?:permission|scope)/i.test(detail)
   ) {
-    return `${WORKFLOW_PERMISSION} ${detail.slice(0, GIT_ERROR_MAX)}`;
+    return `${WORKFLOW_PERMISSION} ${cutText(detail, GIT_ERROR_MAX)}`;
   }
   // A ref the server refused is final. Otherwise the transport's own error
   // decides, since an HTTP error body is also printed as `remote:` lines.
   const refused = status && /^\[(?:remote )?rejected\]/.test(status);
   // A repository name can contain words such as "network".
   const errors = stderr.replaceAll(/'[^'\s]*[/:][^'\s]*'|\w+:\/\/\S+/g, '');
-  const reason = pushFailure(refused ? detail : `${detail}\n${errors}`);
-  return detail ? `${reason}: ${detail.slice(0, GIT_ERROR_MAX)}` : reason;
+  // An error page can name a certificate too, such as one the client lacks.
+  const own = refused ? '' : errors.replaceAll(/^remote:.*$/gm, '');
+  const reason = pushFailure(refused ? detail : `${detail}\n${errors}`, own);
+  return detail ? `${reason}: ${cutText(detail, GIT_ERROR_MAX)}` : reason;
 }
 
 /** A merge-tree conflict is distinct from a Git invocation failure. */
@@ -275,7 +289,8 @@ export const readGit = async (args, options) => {
 };
 
 /**
- * What a failed git tells its caller.
+ * What a failed git tells its caller. People read its first line and what
+ * Vespiary knows about the failure. All it wrote stays on the error.
  *
  * @param {string[]} args - git's arguments
  * @param {GitOptions} options - Its environment
@@ -292,9 +307,11 @@ const failed = (args, options, result) => {
     );
   }
   const command = args.find((arg, i) => arg !== '-c' && args[i - 1] !== '-c');
-  return new VespiaryError(
-    'E_INTERNAL',
-    `git ${command ?? ''} failed: ${scrubText(diagnostic, GIT_ERROR_MAX, password)}`
+  // Vespiary's own notes come last: what is shown is chosen from all of it.
+  const whole = scrubText(diagnostic, Infinity, password);
+  return new GitFailure(
+    `git ${command ?? ''} failed: ${shownGit(whole, command)}`,
+    scrubText(diagnostic, GIT_ERROR_MAX, password)
   );
 };
 
@@ -304,7 +321,8 @@ const failed = (args, options, result) => {
  * @param {string[]} args - git's arguments
  * @param {GitOptions} options - Working directory, environment and timeout
  * @returns {Promise<string>} git's stdout
- * @throws {VespiaryError} E_INTERNAL with git's stderr on a non-zero exit
+ * @throws {VespiaryError} E_INTERNAL with the first line of git's stderr on a
+ * non-zero exit, and all of it as `said`
  */
 export const git = async (args, options) => {
   const result = await runGit(args, options);
@@ -403,8 +421,10 @@ export const recoveryName = (id, commit) =>
  * @param {string} commit - Saved object
  * @param {boolean} [remove] - Release only this exact object
  */
-export const recoveryRef = (options, id, commit, remove = false) =>
-  gitTry(
+export const recoveryRef = (options, id, commit, remove = false) => {
+  // A checkout's own folder can name another repository: the job writes in it.
+  const { GIT_COMMON_DIR: common } = options.env;
+  return gitTry(
     [
       ...HARDENED_GIT,
       'update-ref',
@@ -413,5 +433,6 @@ export const recoveryRef = (options, id, commit, remove = false) =>
       recoveryName(id, commit),
       commit,
     ],
-    options
+    common ? { ...options, env: { ...options.env, GIT_DIR: common } } : options
   );
+};

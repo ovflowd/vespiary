@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { dayLabel, plainText, sameDay } from '../../lib/chat.mjs';
-import { truncate } from '../../lib/format.mjs';
+import { cutText } from '../../lib/cut.mjs';
 import { html } from '../../lib/html.mjs';
 import { ChatMessageItem } from './message.mjs';
 import { ChatWaiting, delayText } from './waiting.mjs';
@@ -30,7 +30,7 @@ export const Announcer = ({ messages, waiting }) => {
   useEffect(() => {
     if (last && last.id > seen.current) {
       seen.current = last.id;
-      setText(`Vespiary: ${truncate(plainText(last.text), ANNOUNCED_CHARS)}`);
+      setText(`Vespiary: ${cutText(plainText(last.text), ANNOUNCED_CHARS)}`);
     }
   }, [last?.id]);
 

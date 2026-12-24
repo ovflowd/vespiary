@@ -3,6 +3,8 @@ import { dirname } from 'node:path';
 
 import { z } from 'zod';
 
+import { cutText } from '#core/text.mjs';
+
 import { describeCall } from './call-text.mjs';
 import {
   AUDIT_COMMAND_CHARS,
@@ -47,7 +49,7 @@ const auditFields = ({ scope, input, result, error }) => {
         error instanceof Error
           ? `${error.name}: ${error.message}`
           : String(error),
-      cmd: maskSecrets(JSON.stringify(input).slice(0, AUDIT_INPUT_CHARS)),
+      cmd: cutText(maskSecrets(JSON.stringify(input)), AUDIT_INPUT_CHARS),
     };
   }
 

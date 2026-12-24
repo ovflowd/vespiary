@@ -66,6 +66,18 @@ export const jobLimit = (item, usage, memory, { now, threshold }) => {
 };
 
 /**
+ * Whether a job still starts, which holds back the next one. One that was
+ * stopped while its preparation goes on starts nothing any more.
+ *
+ * @param {TrackedJob} item - The lease
+ * @param {number | null} current - The memory it uses, if that can be read
+ * @param {number} now - Sampling time
+ * @returns {boolean} True while the next job waits for it
+ */
+const starting = (item, current, now) =>
+  item.pid ? current !== null && rampingUp(item, now) : !item.stopping;
+
+/**
  * Sample a lease, leaving its ceiling reserved when the sampler fails.
  * @param {TrackedJob} item - Local attempt
  * @param {SampleContext} context - Shared by every job of this sample
@@ -103,7 +115,7 @@ const observeJob = async (item, context) => {
     startedAt: item.state.launchedAt,
     anonymous: cap === null ? null : anonymous,
     peak: item.memoryPeak,
-    ramping: !item.pid || (current !== null && rampingUp(item, now)),
+    ramping: starting(item, current, now),
     progress: stats?.cpuUsec ?? null,
     priority: job.priority,
   };
@@ -121,6 +133,7 @@ export const observeJobs = async (runtime, context) => {
     runtime.tracked.values().map(item => observeJob(item, context))
   );
   for (const job of deferred) {
+    const before = runtime.tracked.get(job.id);
     jobs.push({
       id: job.id,
       projectId: job.projectId,
@@ -146,7 +159,7 @@ export const observeJobs = async (runtime, context) => {
       progress: null,
       priority: job.priority,
       growing: false,
-      ramping: true,
+      ramping: !before || before.pid !== null || !before.stopping,
       paused: false,
     });
   }

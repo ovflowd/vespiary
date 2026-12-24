@@ -5,6 +5,11 @@ leader lands one eligible entry, or one [batch](#land-entries-in-batches), at a 
 arrival order within each priority.
 The integration and check jobs run on the executor fleet.
 
+A folder project, whose source is a folder on the server, has no merge queue: jobs work in that
+folder too, and the queue does not run Git there. It starts no job for such a project and refuses to
+add, approve or retry its work, also when a review decision says to land it. To use the queue, add
+the project with a Git address, so that Vespiary works on a clone of its own.
+
 ## Configure a project
 
 Set a default branch and enable job branch pushes. Configure a signing identity and make
@@ -29,6 +34,15 @@ project's [profile](cli.md#git), whichever node makes them. The leader looks at 
 the checks run. If it is missing or from another key, for example because a node runs an older
 version, the entry fails and the reason names the node. With `requireSignature` off, each node signs
 with its own signer as in other jobs.
+For a `signer` profile whose key only the primary's signer holds, the primary signs the commits of a
+candidate that applies cleanly, for whichever node builds it, and builds the others itself. A
+primary that is drained or has a job limit of 0 still builds those that need only Git, such as a
+candidate with a repaired conflict. It runs no command of the project then: an entry whose files a
+`regenerate` command has to write fails with a reason that says so. To land it, let the primary
+take jobs, or turn off `requireSignature` so that another node builds it with its own key. With
+`agents` switched off on the primary, an entry that the primary would have to build fails as well.
+[Git accounts and signing](security.md#git-accounts-and-signing) says what the primary checks
+before it signs.
 
 Keep speculative group size at 1, the only supported value in 0.3.0. Configured bases
 remain protected from ordinary job pushes even if the queue is off.
@@ -415,7 +429,9 @@ generated. The queue pushes a candidate before it asks, so if the page is missin
 The queue builds the address from the project's source and its own two commit ids, never from a
 text. It knows GitHub, GitLab, Bitbucket Cloud, Codeberg and gitea.com by name, and your own host by
 the [Git account](git-hosts.md) connected to it. For a local repository or any other host, the
-request names the two commits and the `git diff` command that compares them.
+request names the two commits and the `git diff` command that compares them. Run it in a clone of
+your own, not in the project's folder or in Vespiary's clone
+([why](security.md#your-own-commands-where-jobs-write)).
 
 If the candidate changes, the queue withdraws the request and asks again for the new one.
 
@@ -432,9 +448,41 @@ paused when you change a setting. New checks, a new merge method or other rules 
 start open work over: its candidate, check results and approvals no longer count, running workers
 stop, and a standing approval ends. Grant it again if you still want it.
 
-With `approvalMode` set to `standing`, the repair settings are such rules too, because they decide
-what a grant may land: changing `autoLandAfterRepair`, `requireLightweightReview`,
-`gateRepairAttempts`, `repairModels` or `regenerate` ends the grant.
+With `approvalMode` set to `standing`, more settings are such rules, because they decide what a
+grant may land:
+
+- The repair settings `autoLandAfterRepair`, `requireLightweightReview`, `gateRepairAttempts`,
+  `repairModels` and `regenerate`.
+- While `autoLandAfterRepair` is on, also `conflicts`, `maxRepairAttempts` and, for a project
+  without `repairModels` of its own, the instance's `swarm.mergeQueue.repair.models`.
+- The review settings that make work reviewed, from the project or the instance: `enabled`,
+  `convergence`, `autoShipWhenTriaged`, the project's `reviewer` and its `template`, `triage` and
+  `checks` texts. While `autoShipWhenTriaged` is on, also `maxRounds` and `softLimit`.
+- For a project whose `reviewer` names no provider, the provider that reviews instead: the
+  instance's `swarm.review.provider`, or `swarm.provider` where that is not set.
+
+Changing one of them ends the grant and starts open work over, whoever changes it and wherever.
+A setting that was never changed from the value Vespiary ships adds nothing, so an update does not
+end a grant for it.
+
+A grant does not follow the other settings a review job runs with. Changing one of these leaves
+the grant in place:
+
+- The model and effort where the review names none: `swarm.model` and `swarm.effort`, a node's
+  preference in `swarm.nodeModels`, a provider's preferred models, its `model` and its
+  `defaultEffort`, and the project's own model and effort for a provider in `providerOverrides`,
+  which come before all of those.
+- A provider's own settings, such as `providers.<id>.command`, the program that runs as the
+  provider, its `extraArgs` and `env`, which every run gets, and `providers.<id>.enabled`: the
+  jobs of a provider that is turned off move to a fallback.
+- The review account, `swarm.fallbacks` (where a job moves when its provider or model is not
+  available) with `swarm.fallbackEfforts`, and the accounts that are enabled, from which a second
+  reviewer is picked for a triage or a disputed finding.
+- For a repair where neither the project nor the instance names repair models, what picks them
+  instead: whether `ollama`, `codex` and `claude` are enabled, the `model` of `ollama`, the
+  preferred models of the other two and their enabled accounts.
+
+Revoke the grant before you change one of those, if the change matters for what you trust to land.
 
 A push that is already under way finishes. If the settings change before the push, nothing lands
 and the entry waits for the new checks. Another remote or target branch has a queue of its own.

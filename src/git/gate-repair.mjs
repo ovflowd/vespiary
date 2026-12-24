@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { providerId } from '#config/fields.mjs';
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { cutText } from '#core/text.mjs';
 import { policyFor as reviewPolicyFor } from '#services/review/policy.mjs';
 import { reviewPrompt } from '#src/review/review-prompt.mjs';
 
@@ -55,9 +56,7 @@ export async function startRepair(scope, e, failure) {
     base: e.base,
     candidate: e.candidate,
     check: e.checks?.[1],
-    failure: scrubText(failure)
-      .replace(/^\w+Error: /, '')
-      .slice(0, 500),
+    failure: cutText(scrubText(failure).replace(/^\w+Error: /, ''), 500),
   };
   delete e.approved;
   delete e.decisionRef;
@@ -223,7 +222,9 @@ async function conclude(queue, e, gate, job) {
       await dismiss(ctx, report.id);
       return review(queue, gate, job);
     }
-    const summary = (report.resultSummary ?? report.error ?? '').slice(0, 2000);
+    const summary = cutText(report.resultSummary ?? report.error ?? '', 2000, {
+      where: "the review job's page has the whole report",
+    });
     const outcome = decided ? 'rejected it' : 'gave no verdict';
     return again(queue, e, gate, `Repair review ${outcome}. ${summary}`);
   }
@@ -245,7 +246,7 @@ function unusable(job, e, gate, source) {
     m.pushed !== true
   ) {
     const reason = m.gitError ?? job.error ?? job.resultSummary;
-    return `Repair produced no commit. ${String(reason ?? '').slice(0, 1000)}`;
+    return `Repair produced no commit. ${cutText(String(reason ?? ''), 1000, { where: "the repair job's page has it all" })}`;
   }
   if (
     job.createdBy !== actor.by ||

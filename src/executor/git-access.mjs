@@ -201,7 +201,7 @@ export const sshsigKey = armored => {
  * @param {string} socket - The signer socket
  * @returns {Promise<string | null>} The key blob, or null without an answer
  */
-const signerKey = async socket => {
+export const signerKey = async socket => {
   try {
     const signature = await requestSignature(socket, SIGNER_PROBE);
 
@@ -343,6 +343,8 @@ const NO_ACCESS = Object.freeze({
 /**
  * The API access the executor's own commit signs with, for a key Vespiary
  * holds: the job's agent token on a satellite, else a short-lived job token.
+ * The token of the lease goes with it, because the signer of another node
+ * signs a candidate only for the node that holds the job.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
@@ -361,6 +363,7 @@ export const commitAccess = async (runtime, item, needed) => {
       env: {
         VESPIARY_URL: agent.mcpUrl.replace(/\/mcp\/?$/, ''),
         VESPIARY_TOKEN: agent.token,
+        VESPIARY_LEASE: item.token,
       },
       revoke: NO_ACCESS.revoke,
     };
@@ -380,7 +383,11 @@ export const commitAccess = async (runtime, item, needed) => {
   });
 
   return {
-    env: { VESPIARY_URL: url, VESPIARY_TOKEN: created.token },
+    env: {
+      VESPIARY_URL: url,
+      VESPIARY_TOKEN: created.token,
+      VESPIARY_LEASE: item.token,
+    },
     /**
      * Revokes the commit's token.
      *

@@ -197,10 +197,10 @@ describe('MCP confirmations through elicitation', () => {
           true,
           "a ticked box is only the client's word"
         );
-        const tool = await listed(client, 'approval_deny');
-        assert.deepEqual(Object.keys(tool.inputSchema.properties), ['ref']);
       }
     }
+    const tool = await listed(admin, 'approval_deny');
+    assert.deepEqual(Object.keys(tool.inputSchema.properties), ['ref']);
     assert.equal(asked.length, count, 'nobody is even asked');
     for (const approval of [agents, gate, own]) {
       const unchanged = await d.services.approvals.get(approval.ref);
@@ -209,7 +209,9 @@ describe('MCP confirmations through elicitation', () => {
 
     const denied = await ok(admin, 'approval_deny', { ref: agents.ref });
     assert.equal(denied.data.approval.state, 'denied');
-    const ownDenied = await ok(operator, 'approval_deny', { ref: own.ref });
+    const refused = await call(operator, 'approval_deny', { ref: own.ref });
+    assert.equal(refused.isError, true, 'as over the REST API');
+    const ownDenied = await ok(admin, 'approval_deny', { ref: own.ref });
     assert.equal(ownDenied.data.approval.state, 'denied');
     assert.equal(asked.length, count, 'a denial needs no confirmation');
     await d.services.approvals.cancel(gate.ref, { by: 'test' });

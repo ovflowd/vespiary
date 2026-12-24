@@ -23,6 +23,8 @@ import {
 } from '#core/fs.mjs';
 import { GIT_DIR as OWN_FILES } from '#git/constants.mjs';
 
+import { keepList } from './checkout-list.mjs';
+import { OWN_GIT } from './constants.mjs';
 import { chmodNoFollow } from './files.mjs';
 import {
   assertStays,
@@ -31,6 +33,7 @@ import {
   SETTINGS,
   within,
 } from './git-jail-fixed.mjs';
+import { toBranch } from './git-jail-head.mjs';
 import { copyGitFile } from './git-jail-settings.mjs';
 
 /** @import { Paths } from '#core/types.d.ts' */
@@ -175,7 +178,7 @@ const keepCommondir = async common => {
     } catch (error) {
       if (!['EEXIST', 'ENOENT'].includes(/** @type {any} */ (error).code)) {
         throw conflict(
-          `${path} makes Git use another folder. Git never puts it there: remove it`
+          `${path} makes Git use another folder. Git never puts it there. While no job runs, the owner must remove it, after a look (${OWN_GIT})`
         );
       }
     }
@@ -281,13 +284,24 @@ export const ownersRepository = async (homes, folder) => {
  * The place of a command whose Git folders the daemon pinned.
  *
  * @param {Paths[]} homes - The homes
+ * @param {string} command - The git command
+ * @param {string[]} args - Its arguments
  * @param {GitOptions} options - The command's options
  * @returns {Promise<JailPlace | null>} The place, or null for another command
  */
-const pinnedPlace = async (homes, { cwd, env }) => {
+const pinnedPlace = async (homes, command, args, { cwd, env }) => {
   const { GIT_COMMON_DIR, GIT_OBJECT_DIRECTORY, GIT_DIR } = env;
   if (GIT_COMMON_DIR) {
     const common = await checkCommon(homes, GIT_COMMON_DIR);
+    // What only reads HEAD names no branch.
+    const [name, branch] = args;
+    if (command === 'symbolic-ref' && name === 'HEAD' && branch) {
+      await keepList(common);
+      return toBranch(
+        { common, gitDir: GIT_DIR, tree: env.GIT_WORK_TREE },
+        branch
+      );
+    }
     return { common, tree: env.GIT_WORK_TREE, cwd: cwd ?? common };
   }
   if (GIT_OBJECT_DIRECTORY && GIT_DIR) {
@@ -419,7 +433,7 @@ const findPlace = async (homes, command, args, options) => {
       : null;
   }
 
-  const pinned = await pinnedPlace(homes, options);
+  const pinned = await pinnedPlace(homes, command, args, options);
   if (pinned) {
     return pinned;
   }
@@ -464,6 +478,7 @@ export const placeOf = async (homes, command, args, options) => {
     own: [...(place.own ?? []), ...own],
     read: [...(place.read ?? []), ...read],
     noCheckouts: command === 'maintenance',
+    list: options.list,
     // A commit takes everything from the index, so it gets no files.
     closedTree: command === 'commit',
     settings: place.settings || (command === 'remote' && args[0] === 'set-url'),

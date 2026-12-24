@@ -9,6 +9,7 @@ import {
   FormLock,
   TextField,
 } from '../../components/fields.mjs';
+import { FOLDER_TRUST } from '../../components/forms/project-form.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { ModelPreferences } from '../../components/model-picker.mjs';
 import { FormError, Time } from '../../components/ui.mjs';
@@ -129,6 +130,7 @@ const SourceFields = ({ project, icon, git, draft, set }) => html`
     value=${draft.source}
     onInput=${set('source')}
     mono=${true}
+    hint=${project.sourceKind === 'path' ? FOLDER_TRUST : undefined}
   />
   <${EditAccountField}
     source=${gitSource(project, draft.source)}

@@ -193,6 +193,11 @@ export interface RemoteQueueClient {
     id: string,
     leaseToken: string
   ): Promise<{ leaseExpiresAt: number }>;
+  /** What the job waits for on the primary; null when it cannot say. */
+  waits(
+    id: string,
+    leaseToken: string
+  ): Promise<{ subJobs: number; approvals: number } | null>;
   markRunning(
     id: string,
     leaseToken: string,

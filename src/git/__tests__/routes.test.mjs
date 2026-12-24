@@ -798,6 +798,24 @@ describe('git routes', () => {
     assert.equal(signed.status, 200);
     const body = await signed.json();
     assert.match(body.signature, /BEGIN SSH SIGNATURE/);
+    const own = await d.httpFetch('/api/v1/git/sign', {
+      method: 'POST',
+      token: agent.token,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        format: 'ssh',
+        data,
+        leaseToken: leased?.leaseToken,
+      }),
+    });
+    assert.equal(own.status, 200, "the executor's own commit sends its lease");
+    const rows = await d.services.audit.list({ action: 'git.sign' });
+    assert.equal(rows.length, 2);
+    for (const row of rows) {
+      const signedData = /** @type {Record<string, unknown>} */ (row.data);
+      assert.equal(signedData.jobId, job.id);
+      assert.match(String(signedData.sha256), /^[0-9a-f]{64}$/);
+    }
     const other = await d.httpFetch('/api/v1/git/sign', {
       method: 'POST',
       token: agent.token,

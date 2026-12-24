@@ -10,7 +10,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { REAL_COMMITS_ENV, SECOND_MS } from '#core/constants.mjs';
-import { conflict, VespiaryError } from '#core/errors.mjs';
+import { VespiaryError } from '#core/errors.mjs';
 import { runCommand } from '#core/process.mjs';
 import { keepGroupOut } from '#core/umask.mjs';
 import { GIT_DIR as OWN_FILES } from '#git/constants.mjs';
@@ -23,8 +23,10 @@ import { assertFixed, jobsRunAs, within } from './git-jail-fixed.mjs';
 import { guardShared, placeOf, touchesJobs } from './git-jail-places.mjs';
 import { openRemote } from './git-jail-remote.mjs';
 import { fileSettings, splitEnv } from './git-jail-settings.mjs';
-import { signedCommit, signingNeeds } from './git-jail-signing.mjs';
+import { separateCommit, signingNeeds, WHERE } from './git-jail-signing.mjs';
 import { settingsEnv, userSettings } from './git-jail-user.mjs';
+import { gitConflict } from './git-said.mjs';
+import { assertMayMove } from './own-branch.mjs';
 import { userId } from './user-id.mjs';
 
 /** @import { CommandResult, Paths } from '#core/types.d.ts' */
@@ -223,10 +225,10 @@ const joinPlaces = (place, more) => ({
  * Reads the outcome of a jailed command.
  *
  * @param {number} timeoutMs - The command's time limit
- * @param {() => string} said - What a program outside printed
+ * @param {Pick<JailRemote, 'said' | 'missing'>} more - What else there is to say
  * @returns {JailedCommand['read']} The reader
  */
-const reader = (timeoutMs, said) => result => {
+const reader = (timeoutMs, more) => result => {
   if (
     result.code === 126 ||
     result.code === 127 ||
@@ -252,7 +254,9 @@ const reader = (timeoutMs, said) => result => {
     result.code !== 0 && FILTER_FAILED.test(result.stderr)
       ? 'Filters run in the sandbox of Git, which shows only programs in /usr.\n'
       : '';
-  return { ...result, stderr: [said(), result.stderr, hint].join('') };
+  // Of long messages only the start is shown, and Git's reason matters more.
+  const words = [more.said?.(), result.stderr, hint, more.missing];
+  return { ...result, stderr: words.join('') };
 };
 
 /**
@@ -268,6 +272,26 @@ const sortedJails = place => {
   );
   return own ? [own, ...all.filter(jail => jail !== own)] : all;
 };
+
+/**
+ * Whether a command works on a checkout, whose own Git folder jobs can write.
+ *
+ * @param {GitFolders | undefined} at - Its Git folders
+ * @returns {at is GitFolders} False for the repository itself
+ */
+const isCheckout = at => at !== undefined && at.gitDir !== at.common;
+
+/**
+ * Whether a command gets a new Git folder: a commit in a checkout, or one that
+ * Vespiary signs.
+ *
+ * @param {string} command - The git command
+ * @param {GitFolders | undefined} at - Its Git folders
+ * @param {Partial<JailPlace>} place - What it needs besides
+ * @returns {boolean} True for these commits
+ */
+const isSeparate = (command, at, { sockets }) =>
+  command === 'commit' && (isCheckout(at) || Boolean(sockets));
 
 /**
  * What a command needs besides its folders: settings, and a login or signature
@@ -287,8 +311,9 @@ const needsOf = async (homes, { command, args, rest }, { env, given, at }) => {
   const own = given.filter(([key]) => !/^(credential|http)\./.test(key));
   const theirs =
     at && !homes.some(({ reposDir }) => within(reposDir, at.common));
+  const copies = join(homes[0].home, OWN_FILES);
   const user = await localSettings(command, env, {
-    copies: join(homes[0].home, OWN_FILES),
+    copies,
     at,
     common: theirs ? at.common : undefined,
   });
@@ -299,17 +324,22 @@ const needsOf = async (homes, { command, args, rest }, { env, given, at }) => {
       place: { read: user.read },
     };
   }
-  const signing = await signingNeeds(args, env);
+  const signing = await signingNeeds(args, env, copies);
   // Vespiary's own signing takes nothing from the user's.
   let usual = /** @type {GitConfigPair[]} */ ([]);
   if (!signing.place.read) {
     usual = await userSettings(env, 'commit', at);
+    if (isCheckout(at)) {
+      // The folder that the commit is made in has none of the repository's.
+      usual.push(['include.path', join(at.common, 'config')]);
+    }
   }
   const read = [...user.read, ...(signing.place.read ?? [])];
   return {
     env: { GIT_NO_LAZY_FETCH: '1', ...signing.env },
     pairs: [...user.pairs, ...usual, ...own],
     place: { ...signing.place, read },
+    missing: signing.missing,
   };
 };
 
@@ -360,27 +390,26 @@ export const jailed = async (args, options) => {
   await guardShared(all, found);
   await guardList(found);
   const { variables, ...split } = splitEnv(options.env);
+  const at = gitFolders(found, options.env);
   const more = await needsOf(
     all,
     { command, args, rest },
-    {
-      env: options.env,
-      given: split.given,
-      at: gitFolders(found, options.env),
-    }
+    { env: options.env, given: split.given, at }
   );
   try {
     const timeoutMs = options.timeoutMs ?? GIT_TIMEOUTS.default;
     const plain = command === 'config' || command === 'maintenance';
-    const argv = ['git', ...(plain ? [] : DEFAULTS), ...args];
+    const git = ['git', ...(plain ? [] : DEFAULTS), ...args];
+    const argv = found.argv ?? git;
     const env = { ...BASE_ENV, ...variables, ...found.env };
-    if (command === 'commit' && more.place.sockets) {
-      const signed = await signingJail(jail, found, more, {
+    if (isSeparate(command, at, more.place)) {
+      const commit = await commitJail(jail, found, more, {
         argv,
         env,
         timeoutMs,
+        branch: options.branch ?? '',
       });
-      return signed;
+      return commit;
     }
     const built = await buildJail(jail, joinPlaces(found, more.place), {
       argv: more.env.JAIL_CONFIG ? withConfig(argv) : argv,
@@ -392,7 +421,7 @@ export const jailed = async (args, options) => {
       env: { ...env, ...settingsEnv(more.pairs), ...more.env },
       cwd: '/',
       timeoutMs: timeoutMs + SLACK_MS,
-      read: reader(timeoutMs, more.said ?? (() => '')),
+      read: reader(timeoutMs, more),
       close: more.close ?? (async () => {}),
     };
   } catch (error) {
@@ -464,48 +493,46 @@ const runShort = async (jail, place, { argv, env = BASE_ENV }) => {
     env,
     timeoutMs: SHORT_MS + SLACK_MS,
   });
-  return reader(SHORT_MS, () => '')(result);
+  return reader(SHORT_MS, {})(result);
 };
 
 /**
- * Prepares a commit that Vespiary signs: see `signedCommit`.
+ * Prepares a commit in a checkout: see `separateCommit`.
  *
  * @param {Jail} jail - The home's jail
  * @param {JailPlace} place - The checkout
- * @param {JailRemote} more - What the signing program needs
- * @param {{ argv: string[], env: Record<string, string>, timeoutMs: number }} command
- * - The commit
+ * @param {JailRemote} more - Its settings, and what a signing program needs
+ * @param {{ argv: string[], env: Record<string, string>, timeoutMs: number, branch: string }} command
+ * - The commit, and the job's branch
  * @returns {Promise<JailedCommand>} What to run
  */
-const signingJail = async (jail, place, more, { argv, env, timeoutMs }) => {
-  const { common = '' } = place;
+const commitJail = async (jail, place, more, command) => {
+  const { argv, env, timeoutMs, branch } = command;
+  const { common = '', tree: root = '' } = place;
   const { GIT_DIR: gitDir = common, GIT_COMMON_DIR: _, ...rest } = env;
   const git = ['git', ...DEFAULTS];
-  // A part of a split index would be left behind.
-  const whole = [...git, 'update-index', '--no-split-index'].join(' ');
   const at = await runShort(jail, place, {
-    argv: [
-      '/bin/sh',
-      '-c',
-      `${whole} 2>/dev/null; exec "$@"`,
-      'sh',
-      ...git,
-      'rev-parse',
-      '--verify',
-      'HEAD^{commit}',
-    ],
+    argv: ['/bin/sh', '-c', WHERE, 'sh', ...git],
     env,
   });
-  const head = at.stdout.trim();
+  const [head = '', ref = 'HEAD'] = at.stdout.trim().split('\n').toReversed();
   if (!OBJECT_ID.test(head)) {
-    throw conflict(`the checkout has no commit: ${at.stderr.trim()}`);
+    throw gitConflict('the checkout has no commit', at.stderr);
   }
-  const first = await signedCommit({ common, gitDir, head }, argv);
+  if (gitDir !== common && ref !== 'HEAD') {
+    await assertMayMove({ common, root, ref, branch }, () =>
+      runShort(jail, place, {
+        argv: [...git, 'worktree', 'list', '--porcelain', '-z'],
+        env: { ...env, GIT_DIR: common },
+      })
+    );
+  }
+  const first = await separateCommit({ common, gitDir, head, ref, root }, argv);
   const built = await buildJail(jail, joinPlaces(first.place, more.place), {
     argv: first.argv,
     seconds: Math.ceil(timeoutMs / SECOND_MS),
   });
-  const read = reader(timeoutMs, () => '');
+  const read = reader(timeoutMs, more);
   return {
     command: built[0],
     args: built.slice(1),

@@ -3,6 +3,7 @@ import { getQueue, getRemoteQueue } from '#cluster/queue.mjs';
 import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { shellJoin } from '#core/shell.mjs';
+import { cutStart } from '#core/text.mjs';
 import { stripHomeWrites } from '#executor/home-writes.mjs';
 import { orchestratorSpecs } from '#orchestrator/instances.mjs';
 
@@ -154,7 +155,7 @@ const installAgent = async (deps, item, version) => {
   return {
     ok: result.ok,
     version: extractVersion(result.version),
-    ...(result.error ? { error: result.error.slice(-MAX_ERROR_CHARS) } : {}),
+    ...(result.error ? { error: cutStart(result.error, MAX_ERROR_CHARS) } : {}),
   };
 };
 
@@ -285,7 +286,7 @@ const tryInstallAgent = async (deps, item, version) => {
     return {
       ok: false,
       version: null,
-      error: message.slice(-MAX_ERROR_CHARS),
+      error: cutStart(message, MAX_ERROR_CHARS),
     };
   }
 };
@@ -400,7 +401,7 @@ const systemOutcome = async (ctx, { deps, pending }) => {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
 
-    outcome = { ok: false, error: message.slice(-MAX_ERROR_CHARS) };
+    outcome = { ok: false, error: cutStart(message, MAX_ERROR_CHARS) };
   }
 
   return { request, outcome: { to: null, ...outcome } };

@@ -9,8 +9,12 @@ import { gaveNoAnswer } from './git.mjs';
 
 const FULL_CODES = new Set(['ENOSPC', 'EDQUOT']);
 
-/** The code ENOSPC alone does not count: a limit on file watchers has it too. */
-export const FULL_DISK = /no space left on device|disk quota exceeded/i;
+/**
+ * The code ENOSPC alone does not count: a limit on file watchers has it too.
+ * Git and SQLite have words of their own for a write that found no room.
+ */
+export const FULL_DISK =
+  /no space left on device|disk quota exceeded|out of diskspace|database or disk is full/i;
 
 /** A check that fails with less free space than this ran on a full disk. */
 const LOW_DISK_BYTES = 256 * 2 ** 20;
@@ -61,6 +65,9 @@ export const exitKind = (item, status, { resource, message }) => {
   if (item.stopping === 'memory-pause') {
     return 'pressure';
   }
+  if (item.stopping === 'stalled') {
+    return 'stalled';
+  }
   if (timedOut(item, status)) {
     return 'timeout';
   }
@@ -91,6 +98,16 @@ const freeBytes = async folder => {
 };
 
 /**
+ * @param {string[]} folders - Where something writes
+ * @param {(folder: string) => Promise<number>} [free] - Free bytes there
+ * @returns {Promise<boolean>} Whether one of them has next to no room
+ */
+export const lowOnDisk = async (folders, free = freeBytes) => {
+  const left = await Promise.all(folders.map(free));
+  return left.some(bytes => bytes < LOW_DISK_BYTES);
+};
+
+/**
  * Whether a check failed because the disk was full. Its output alone does not
  * say so, since a test can print the same words.
  *
@@ -103,6 +120,6 @@ export const metFullDisk = async (streams, folders, free = freeBytes) => {
   if (!FULL_DISK.test(streams.join('\n'))) {
     return false;
   }
-  const left = await Promise.all(folders.map(free));
-  return left.some(bytes => bytes < LOW_DISK_BYTES);
+  const low = await lowOnDisk(folders, free);
+  return low;
 };

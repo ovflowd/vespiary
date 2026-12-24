@@ -78,7 +78,7 @@ it('limits both review tools to completed evidence in the same project and base 
   assert.equal(leased?.id, review.id);
   assert.match(
     leased.prompt,
-    /Previous review .*BLOCKER: fix the parser.*\[truncated/s
+    /Previous review .*BLOCKER: fix the parser.* … \(cut, \d+ more characters: job_result/s
   );
   assert.doesNotMatch(leased.prompt, /xend/);
   const client = await worker(review.id);

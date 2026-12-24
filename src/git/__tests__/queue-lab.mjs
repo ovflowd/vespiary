@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { commandFailure, runCommand } from '#core/process.mjs';
 import { finalizeWorkspace } from '#executor/finalize.mjs';
 import { git, gitTry } from '#executor/git.mjs';
 
@@ -12,10 +13,24 @@ import { digest } from '../queue-policy.mjs';
 import { group } from '../queue-summary.mjs';
 import { repository } from './merge-repo.mjs';
 
+/** @import {FinalizeResult} from '#executor/types.d.ts' */
 /** @import {Job,JobFailure} from '#services/types.d.ts' */
 /** @typedef {JobFailure|undefined} MaybeEnd */
 
 const actor = { by: 'test' };
+
+/** Git as the developer of the fixture runs it, where a test gave a daemon a
+ * sandbox: that one is for the daemon's own Git, which the checkout of the
+ * fixture is not.
+ * @param {string[]} args - Git arguments
+ * @param {{cwd:string,env:Record<string,string>}} options - Where, with what */
+async function outside(args, options) {
+  const result = await runCommand('git', args, options);
+  if (result.code !== 0) {
+    throw new Error(`git ${args[0]} failed: ${commandFailure(result)}`);
+  }
+  return result.stdout;
+}
 
 /** Real repositories, queue and executor integration. Only model replies and
  * check results are scripted.
@@ -27,7 +42,9 @@ export async function lab(t, policy) {
   /** Scripted parts. Checks see the tested commit, a repair edits the failing
    * checkout, a node can sign, and a push can fail. No result means that the worker crashed. `end` fails a job
    * before it does anything.
-   * @type {{authorize?:()=>Promise<void>,check:(ref:string,job:Job)=>Promise<string|undefined>,crash?:string,end?:(job:Job)=>MaybeEnd|Promise<MaybeEnd>,repair?:(job:Job)=>Promise<void>,signing?:string[][],problem?:string,publish?:(job:Job)=>string|undefined,verdict:(job:Job)=>Promise<string|undefined>}} */
+   * `nodes` take the queued workers in turn, and `signing` can depend on the worker.
+   * `build` makes a candidate in the place of this fixture's own checkout, and `sandboxed` says that its Git runs in a sandbox.
+   * @type {{authorize?:()=>Promise<void>,sandboxed?:boolean,build?:(job:Job & {leaseToken:string},signing?:string[][])=>Promise<{result:FinalizeResult,from:string}>,check:(ref:string,job:Job)=>Promise<string|undefined>,crash?:string,end?:(job:Job)=>MaybeEnd|Promise<MaybeEnd>,nodes?:string[],repair?:(job:Job)=>Promise<void>,signing?:string[][]|((job:Job & {leaseToken:string})=>string[][]|undefined),problem?:string,publish?:(job:Job)=>string|undefined,verdict:(job:Job)=>Promise<string|undefined>}} */
   const hooks = {
     check: async () => 'ok',
     verdict: async () => 'APPROVED',
@@ -77,7 +94,10 @@ export async function lab(t, policy) {
   await run('clone', '-q', source, root);
   /** @param {string[]} args - Checkout command */
   const work = async (...args) => {
-    const out = await git(args, { cwd: root, env });
+    const out = await (hooks.sandboxed ? outside : git)(args, {
+      cwd: root,
+      env,
+    });
     return out.trim();
   };
   /** @param {string} name - Subject
@@ -144,8 +164,10 @@ export async function lab(t, policy) {
   }
   /** @param {string} name - Target branch commit to publish */
   const publish = name => work('push', '-qf', 'origin', `${name}:main`);
-  /** @param {import('#services/types.d.ts').Job} job - Integration */
-  async function integrate(job) {
+  /** The candidate as this fixture's own checkout builds it.
+   * @param {Job & {leaseToken:string}} job - Integration
+   * @param {string[][]} [signing] - Settings that sign its commits */
+  async function build(job, signing) {
     const baseCommit = String(job.baseRef);
     const branch = `vespiary/${job.id}`;
     await work('fetch', '-q', 'origin');
@@ -159,16 +181,33 @@ export async function lab(t, policy) {
         workspace: { root, isGit: true, branch, baseCommit },
         job,
         gitUser: { name: 'Queue', email: 'queue@example.org' },
-        signing: hooks.signing,
+        signing,
       })
     );
+    return { result, from: root };
+  }
+  /** @param {Job & {leaseToken:string}} job - Integration */
+  async function integrate(job) {
+    const { signing } = hooks;
+    const baseCommit = String(job.baseRef);
+    const branch = `vespiary/${job.id}`;
+    const settings = typeof signing === 'function' ? signing(job) : signing;
+    const { result, from } = await (hooks.build ?? build)(job, settings);
     const { error: failure, ...evidence } = result;
     if (!result.commit) {
       return { failure: failure ?? 'No commit', committed: false };
     }
     const error = failure ?? hooks.publish?.(job) ?? null;
     if (result.committed && !error) {
-      await work('push', '-q', 'origin', `HEAD:refs/heads/${branch}`);
+      if (from !== root) {
+        await work('fetch', '-q', from, result.commit);
+      }
+      await work(
+        'push',
+        '-q',
+        'origin',
+        `${result.commit}:refs/heads/${branch}`
+      );
     }
     return {
       ...evidence,
@@ -230,14 +269,16 @@ export async function lab(t, policy) {
    * @param {(job:Job)=>Promise<string|undefined>} [reply] - Model answers
    * @param {(job:Job)=>boolean} [hold] - Workers that keep running */
   async function serve(reply, hold) {
-    let job = await queue.lease({ nodeId: 'node' });
-    while (job) {
-      if (hold?.(job)) {
-        held.push(job);
-      } else {
-        await perform(job, reply);
+    for (const nodeId of hooks.nodes ?? ['node']) {
+      let job = await queue.lease({ nodeId });
+      while (job) {
+        if (hold?.(job)) {
+          held.push(job);
+        } else {
+          await perform(job, reply);
+        }
+        job = await queue.lease({ nodeId });
       }
-      job = await queue.lease({ nodeId: 'node' });
     }
   }
   /** Finish the workers that kept running. */

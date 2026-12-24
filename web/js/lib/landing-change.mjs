@@ -12,7 +12,7 @@ export const CHANGE_ADVICE =
   'Look at it there before you approve. Large changes are cut there. If the page is missing, do not approve.';
 export const NO_CHANGE_PAGE = 'Vespiary has no link to this change.';
 export const COMPARE_ADVICE =
-  'To check it before you approve, fetch the repository and run';
+  'To check it before you approve, fetch the repository into a clone of your own and run this there';
 
 /**
  * The page the merge queue attached to its own landing decision. No other

@@ -4,7 +4,9 @@ import fs, {
   chmod,
   lstat,
   mkdir,
+  mkdtemp,
   readdir,
+  readFile,
   realpath,
   rename,
   rm,
@@ -14,6 +16,7 @@ import fs, {
   writeFile,
 } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { it } from 'node:test';
 
@@ -21,6 +24,7 @@ import { pathExists } from '#core/fs.mjs';
 import { git } from '#test/executor.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { moveEntry } from '../checkout-list.mjs';
 import { runGit } from '../git.mjs';
 import { createWorkspaceContext, pinnedEnv } from '../workspace-context.mjs';
 import { syncClone } from '../worktree.mjs';
@@ -355,4 +359,43 @@ it('keeps the objects that only a checkout uses', async t => {
     env: pinnedEnv(work, h.deps.env),
   });
   assert.equal(stdout, 'staged long ago\n');
+});
+
+it('says what is in the way of a new entry, and leaves it', async t => {
+  const common = await mkdtemp(join(tmpdir(), 'vsp-entry-'));
+  t.after(() => rm(common, { recursive: true, force: true }));
+  const place = join(listOf(common), 'j_new');
+  const entry = join(common, 'closed/j_new');
+  for (const [dir, text] of [
+    [place, 'of a job\n'],
+    [entry, 'new\n'],
+  ]) {
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, 'HEAD'), text);
+  }
+  await assert.rejects(
+    moveEntry(common, entry),
+    /worktrees\/j_new is in the way of a new checkout.*retry the job$/
+  );
+  const text = await readFile(join(place, 'HEAD'), 'utf8');
+  assert.equal(text, 'of a job\n');
+});
+
+it('says so if no new entry can be moved into the list', async t => {
+  const common = await mkdtemp(join(tmpdir(), 'vsp-entry-'));
+  t.after(() => rm(common, { recursive: true, force: true }));
+  await mkdir(listOf(common));
+  // As for a list that is a mount of its own.
+  t.mock.method(fs, 'rename', async () => {
+    throw Object.assign(new Error('EXDEV'), { code: 'EXDEV' });
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  await assert.rejects(
+    moveEntry(common, join(common, 'new-j_new/j_new')),
+    /worktrees is a mount of its own.*unmount it/
+  );
 });

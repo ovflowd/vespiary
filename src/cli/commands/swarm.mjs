@@ -119,6 +119,13 @@ const SETTERS = [
     toPatch: fieldPatch('jobTimeoutMin'),
   },
   {
+    name: 'stall',
+    description:
+      'minutes without output or processor use before a job is stopped and tried again, 0 for never',
+    args: [['<minutes>', 'minutes', intArg({ min: 0, max: MAX_TIMEOUT_MIN })]],
+    toPatch: fieldPatch('stallTimeoutMin'),
+  },
+  {
     name: 'mode',
     description: 'default job mode',
     args: [['<mode>', 'rw|ro', choice(['rw', 'ro'], 'mode')]],

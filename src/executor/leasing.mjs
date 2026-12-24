@@ -7,7 +7,7 @@ import { accountReasons } from '#services/queue/fallbacks.mjs';
 import { ownJobCapacity } from './capacity.mjs';
 import { launch } from './launch.mjs';
 import { poolSlots } from './pool-model.mjs';
-import { setPoolReason, updatePool } from './pool.mjs';
+import { JOB_LIMIT, setPoolReason, updatePool } from './pool.mjs';
 import { tryReady } from './readiness.mjs';
 import { hold, track } from './runtime.mjs';
 
@@ -131,7 +131,10 @@ export const fill = async runtime => {
   try {
     const limit = await capacity(runtime);
     const pool = await updatePool(runtime, limit);
-    if (pool.reason) {
+    // At its job limit the node with the store still asks: the queue gives
+    // it nothing but a merge queue candidate that only it may sign.
+    const signsOnly = pool.reason === JOB_LIMIT && !('remote' in runtime.queue);
+    if (pool.reason && !signsOnly) {
       return;
     }
     const limits = await providerLimits(runtime);
@@ -143,6 +146,7 @@ export const fill = async runtime => {
     const job = await runtime.queue.lease({
       nodeId: runtime.ctx.nodeId,
       capacity: limit,
+      signedOnly: signsOnly,
       gpuCapacity: runtime.ctx.config.cluster.gpuCapacity,
       labels: runtime.ctx.config.cluster.labels,
       unavailable,

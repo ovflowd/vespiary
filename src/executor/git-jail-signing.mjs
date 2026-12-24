@@ -1,5 +1,6 @@
 /**
- * What a commit in the Git jail needs so that Vespiary's program can sign it.
+ * What a commit in the Git jail needs, also so that Vespiary's program can sign
+ * it.
  */
 import { realpath } from 'node:fs/promises';
 import { dirname, join, sep } from 'node:path';
@@ -9,9 +10,9 @@ import { CLI_ENTRY } from '#core/shell.mjs';
 import { SIGNER_DEFAULTS } from '#security/constants.mjs';
 
 import { within } from './git-jail-fixed.mjs';
-import { networkNeeds } from './git-jail-settings.mjs';
+import { networkNeeds } from './git-jail-network.mjs';
 
-/** @import { JailPlace } from './types.d.ts' */
+/** @import { JailPlace, JailRemote } from './types.d.ts' */
 
 /**
  * The folder that a program and the packages it loads are in.
@@ -28,9 +29,20 @@ const packageFolder = async file => {
 };
 
 /**
- * Makes a signed commit in a new Git folder of the jail. It gets the index and
- * the parents and shares the objects, so nothing else that is in the checkout's
- * Git folder counts. The new commit's id is the last line of the output.
+ * Says which branch a checkout is on, if any, and at which commit. A part of a
+ * split index would be left behind by a commit, so the index is made whole. The
+ * arguments are how Git starts.
+ */
+export const WHERE = `"$@" update-index --no-split-index 2>/dev/null
+"$@" symbolic-ref --quiet HEAD
+exec "$@" rev-parse --verify 'HEAD^{commit}'`;
+
+/**
+ * Makes a commit in a new Git folder of the jail. It gets the index and the
+ * parents and shares the objects, so nothing else that is in the checkout's Git
+ * folder counts. Git would also write the message there, through a link of a job
+ * to any file of the repository. The new commit's id is the last line of the
+ * output.
  */
 const COMMIT = `from=$1 head=$2 format=$3; shift 3
 if test -L "$from" || ! test -f "$from/index"; then echo 'the checkout has no index' >&2; exit 1; fi
@@ -65,26 +77,54 @@ const FINISHED = [
   'SQUASH_MSG',
 ];
 
-/** Moves the branch to the new commit. */
-const FINISH = `git -c core.hooksPath=/dev/null update-ref -m commit HEAD "$1" "$2" || exit $?
-cd "$GIT_DIR" && rm -f -- ${FINISHED.join(' ')}`;
+/**
+ * Moves the branch to the new commit, or HEAD if the checkout is on none. The
+ * checkout's Git folder also says in which repository a branch is, and the job
+ * can write that. So a branch moves from a new folder, with the checkout's log.
+ * The shell goes into the checkout's folder first and stays there, whatever a job
+ * then puts at its name.
+ */
+const FINISH = `ref=$1 tree=$4 from=$PWD at=/tmp/at; cd "$GIT_DIR" || exit 1
+if test "$(pwd -P)" != "$GIT_DIR"; then echo "$GIT_DIR is a link" >&2; exit 1; fi
+named=$(cat gitdir) || exit 1
+if test "$(realpath -ms -- "$named")" != "$tree/.git"; then echo "$GIT_DIR is the Git folder of another checkout" >&2; exit 1; fi
+set -- "$1" "$2" "$3"
+set -- -c core.hooksPath=/dev/null update-ref --no-deref -m commit "$@"
+if test "$ref" = HEAD; then
+GIT_DIR=. git "$@" || exit $?
+else
+mkdir "$at" || exit 1
+printf '%s\\n' "$GIT_COMMON_DIR" >"$at/commondir"
+printf 'ref: %s\\n' "$ref" >"$at/HEAD"
+for name in logs reftable; do
+if test -d "$name"; then ln -s "$GIT_DIR/$name" "$at/$name" || exit 1; fi
+done
+(cd "$from" && GIT_DIR=$at git "$@") || exit $?
+fi
+rm -f -- ${FINISHED.join(' ')}`;
 
 /**
- * The two steps of a signed commit. Only the first one reaches the signer.
+ * The two steps of a commit. Only the first one reaches the signer.
  *
- * @param {{ common: string, gitDir: string, head: string }} at - The shared Git
- * folder, the checkout's own and the commit it is on
+ * @param {{ common: string, gitDir: string, head: string, ref: string, root: string }} at - The
+ * shared Git folder, the checkout's own, the commit it is on, its branch or
+ * `HEAD`, and the checkout
  * @param {string[]} argv - The commit
  * @returns {Promise<{ argv: string[], place: JailPlace, env: Record<string, string>, finish: (id: string) => string[] }>}
  * The first step, and the second one for a new commit
  */
-export const signedCommit = async ({ common, gitDir, head }, argv) => {
+export const separateCommit = async (at, argv) => {
+  const { common, gitDir, head, ref, root } = at;
   const config = await readTextFile(join(common, 'config'));
   const sha256 = /^\s*objectformat\s*=\s*sha256\s*$/im.test(config ?? '');
   const partial = /^\s*(?:promisor|partialclone)\s*=/im.test(config ?? '');
+  // Who may read the new objects.
+  const [, shared] =
+    /^\s*sharedrepository\s*=\s*(\w+)\s*$/im.exec(config ?? '') ?? [];
   const format = [
     ...(sha256 ? ['objectformat = sha256'] : []),
     ...(partial ? [PARTIAL] : []),
+    ...(shared ? [`[core]\nsharedRepository = ${shared}`] : []),
   ].join('\n');
   return {
     argv: ['/bin/sh', '-c', COMMIT, 'sh', gitDir, head, format, ...argv],
@@ -96,7 +136,7 @@ export const signedCommit = async ({ common, gitDir, head }, argv) => {
       GIT_OBJECT_DIRECTORY: join(common, 'objects'),
     },
     /** @param {string} id - The new commit */
-    finish: id => ['/bin/sh', '-c', FINISH, 'sh', id, head],
+    finish: id => ['/bin/sh', '-c', FINISH, 'sh', ref, id, head, root],
   };
 };
 
@@ -106,10 +146,11 @@ export const signedCommit = async ({ common, gitDir, head }, argv) => {
  *
  * @param {string[]} args - All arguments of the commit
  * @param {Record<string, string>} env - Its environment
- * @returns {Promise<{ env: Record<string, string>, place: Partial<JailPlace> }>}
- * What to add, nothing for a commit without Vespiary's signing
+ * @param {string} copies - A closed folder for copies
+ * @returns {Promise<Omit<JailRemote, 'pairs'>>} What to add, nothing for a commit
+ * without Vespiary's signing
  */
-export const signingNeeds = async (args, env) => {
+export const signingNeeds = async (args, env, copies) => {
   const program = args
     .map(arg => /^gpg\.(?:\w+\.)?program=(.+)$/.exec(arg)?.[1])
     .find(Boolean);
@@ -121,9 +162,11 @@ export const signingNeeds = async (args, env) => {
     join(dirname(CLI_ENTRY), '../node_modules')
   ).catch(() => folder);
   const node = await realpath(process.execPath);
-  const { VESPIARY_URL, VESPIARY_TOKEN } = env;
+  const { VESPIARY_URL, VESPIARY_TOKEN, VESPIARY_LEASE } = env;
   const held = Boolean(VESPIARY_URL && VESPIARY_TOKEN);
-  const network = await networkNeeds(held ? env : {});
+  /** @type {Record<string, string>} */
+  const lease = VESPIARY_LEASE ? { VESPIARY_LEASE } : {};
+  const network = await networkNeeds(held ? env : {}, copies);
   const script = await readTextFile(program);
   const socket =
     /^VESPIARY_SIGNER_SOCKET='?(.+?)'? exec /m.exec(script ?? '')?.[1] ??
@@ -135,11 +178,12 @@ export const signingNeeds = async (args, env) => {
         !all.some(other => other !== path && within(other, path))
     );
   return {
-    env: held ? { ...network.env, VESPIARY_URL, VESPIARY_TOKEN } : {},
+    env: held ? { ...network.env, VESPIARY_URL, VESPIARY_TOKEN, ...lease } : {},
     place: {
       network: held,
       sockets: true,
       read: [program, ...files, ...(held ? network.read : [socket])],
     },
+    missing: network.missing,
   };
 };

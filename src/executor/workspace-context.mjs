@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 
-import { HARDENED_GIT } from './constants.mjs';
+import { HARDENED_GIT, OWN_GIT } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { useJail } from './git-jail.mjs';
 import { git, gitTry } from './git.mjs';
@@ -154,8 +154,7 @@ const merge = async (args, options, start) => {
 
     const folder = dirname(options.env.GIT_COMMON_DIR ?? '');
     throw new PermanentJobError(
-      `This merge needs files that the partial clone ${folder} does not have. Run \`git fetch --refetch --no-filter ${remote}\` there, which downloads the whole repository, then retry the job. ` +
-        `The folder stays a partial clone and later fetches leave files out again, unless you also run \`git config --unset remote.${remote}.partialclonefilter\` there.`,
+      `This merge needs files that the partial clone ${folder} does not have. Make it a full clone, which downloads the whole repository from ${remote}, then retry the job: ${OWN_GIT} says how`,
       { cause: error }
     );
   }

@@ -135,7 +135,8 @@ export const Listing = {
     await expect(
       canvas.getByText('OpenAI Codex chooses the level')
     ).toBeVisible();
-    await expect(canvas.getByText('OpenAI Codex default')).toBeVisible();
+    // The trigger, the popover's model button and the effort chip.
+    await expect(canvas.getAllByText('OpenAI Codex default')).toHaveLength(3);
     await expect(range).toHaveAttribute('aria-valuetext', 'Default');
     const medium = canvas.getByRole('button', { name: 'medium' });
     await expect(medium).toHaveAttribute('aria-pressed', 'false');
@@ -192,22 +193,18 @@ export const DefaultOfTheLastRun = {
     </div>`,
   play: async ({ canvas }) => {
     await canvas.findByRole('button', {
-      name: 'ac_home Provider default (Sonnet 5.6)',
+      name: 'ac_home Claude Code default (Sonnet 5.6)',
     });
     const trigger = canvas.getByRole('button', {
-      name: 'any account Provider default (Opus 5.6)',
+      name: 'any account Claude Code default (Opus 5.6)',
     });
-    await expect(trigger).toHaveAccessibleDescription(
-      'Claude Code chose this in its last run'
-    );
+    await expect(trigger).toHaveAccessibleDescription('As in its last run');
     await userEvent.click(trigger);
     const panel = within(canvas.getByRole('dialog'));
     await expect(
-      panel.getByRole('button', { name: 'Provider default (Opus 5.6)' })
+      panel.getByRole('button', { name: 'Claude Code default (Opus 5.6)' })
     ).toBeVisible();
-    await expect(
-      panel.getByText('Claude Code chose this in its last run')
-    ).toBeVisible();
+    await expect(panel.getByText('As in its last run')).toBeVisible();
   },
 };
 
@@ -220,7 +217,7 @@ export const SearchAndHiddenEffort = {
     const panel = canvas.getByRole('dialog');
     const { width, height } = panel.getBoundingClientRect();
     await userEvent.click(
-      canvas.getByRole('button', { name: 'Provider default' })
+      canvas.getByRole('button', { name: 'OpenAI Codex default' })
     );
     const bounds = panel.getBoundingClientRect();
     await expect(bounds.width).toBe(width);
@@ -244,7 +241,7 @@ export const Other = {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole('button'));
     await userEvent.click(
-      canvas.getByRole('button', { name: 'Provider default' })
+      canvas.getByRole('button', { name: 'OpenAI Codex default' })
     );
     await userEvent.click(
       canvas.getByRole('button', { name: 'Other model id…' })
@@ -370,7 +367,7 @@ export const Scopes = {
         },
       ]);
       const reset = await canvas.findByRole('button', {
-        name: 'Provider default',
+        name: 'OpenAI Codex default',
       });
       await expect(reset).toBeVisible();
       await userEvent.click(
@@ -504,7 +501,7 @@ export const ProjectPickerUsesSavedVersion = {
       await expect(model).toBeVisible();
       await userEvent.click(canvas.getByRole('button', { name: /Reset/ }));
       const reset = await canvas.findByRole('button', {
-        name: 'Provider default',
+        name: 'OpenAI Codex default',
       });
       await userEvent.click(reset);
       const gpt = await canvas.findByRole('option', { name: /GPT 5.5/ });
@@ -601,7 +598,7 @@ export const ReviewTargetsKeepSupportedEffort = {
       const pick = async name => {
         await userEvent.click(
           within(target.getByRole('dialog')).getByRole('button', {
-            name: /Provider default|GPT|gpt-/,
+            name: /OpenAI Codex default|GPT|gpt-/,
           })
         );
         const option = await target.findByRole('option', { name });
@@ -672,7 +669,7 @@ export const SetupKeepsSelections = {
       await userEvent.click(codex);
       await expect(codex).toHaveAttribute('aria-pressed', 'true');
       await userEvent.click(
-        panel.getByRole('button', { name: 'Provider default' })
+        panel.getByRole('button', { name: 'OpenAI Codex default' })
       );
       const option = await group.findByRole('option', { name: /GPT 5\.5/ });
       await userEvent.click(option);
@@ -1097,7 +1094,7 @@ export const NoMatch = {
     await userEvent.keyboard('nothing here{Enter}');
     await expect(canvas.getByText('No matching models')).toBeVisible();
     await expect(canvas.getByRole('option')).toHaveTextContent(
-      'Provider default'
+      'OpenAI Codex default'
     );
   },
 };
@@ -1173,7 +1170,7 @@ export const UnavailableProvider = {
         canvas.getByRole('button', { name: 'Claude Code' })
       );
       await expect(
-        canvas.getByRole('button', { name: 'Provider default' })
+        canvas.getByRole('button', { name: 'Claude Code default' })
       ).toBeVisible();
       await expect(canvas.getByRole('slider')).toHaveAttribute(
         'aria-valuetext',
@@ -1237,7 +1234,7 @@ export const DelayedPinnedNode = {
         canvas.getByRole('button', { name: 'Claude Code' })
       ).toHaveAttribute('aria-disabled', 'true');
       await expect(
-        canvas.getByRole('button', { name: /Ollama/ })
+        canvas.getByRole('button', { name: 'Ollama (local)' })
       ).toHaveAttribute('aria-disabled', 'false');
     } finally {
       globalThis.fetch = real;
@@ -1282,7 +1279,7 @@ export const ReorderedQueue = {
       const trigger = canvas.getByRole('button', { name: /^Model of A/ });
       await userEvent.click(trigger);
       await userEvent.click(
-        canvas.getByRole('button', { name: 'Provider default' })
+        canvas.getByRole('button', { name: 'OpenAI Codex default' })
       );
       await canvas.findByRole('option', { name: 'gpt-5.4' });
       trigger.dispatchEvent(new Event('refresh', { bubbles: true }));
@@ -1392,7 +1389,7 @@ export const OrchestratorDraft = {
         canvas.getByRole('button', { name: /^Model and effort/ })
       );
       await userEvent.click(
-        canvas.getByRole('button', { name: 'Provider default' })
+        canvas.getByRole('button', { name: 'OpenAI Codex default' })
       );
       const model = await canvas.findByRole('option', { name: 'gpt-5.4' });
       await userEvent.click(model);
@@ -1875,7 +1872,7 @@ export const EnqueueRequiresModel = {
     await expect(submit).toBeDisabled();
     await userEvent.click(trigger);
     await userEvent.click(
-      canvas.getByRole('button', { name: 'Provider default' })
+      canvas.getByRole('button', { name: 'Perplexity default' })
     );
     const model = await canvas.findByRole('option', {
       name: 'anthropic/claude-sonnet-5',
@@ -1955,7 +1952,7 @@ const DraftedDefaults = ({ effort: first = '' }) => {
  */
 const openPicker = async ({ canvas }) => {
   const trigger = await canvas.findByRole('button', {
-    name: /Provider default/,
+    name: /Claude Code default/,
   });
   await userEvent.click(trigger);
   const panel = within(canvas.getByRole('dialog'));

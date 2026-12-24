@@ -1,5 +1,6 @@
 import { forbidden } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { cutText, truncate } from '#core/text.mjs';
 
 import { forgeUpdate } from './forge-update.mjs';
 
@@ -64,7 +65,7 @@ const normalize = ({ repo, now }, { kind, key }, data) => {
     kind: actual,
     key,
     url: urlFor(repo, actual, key),
-    title: scrubText(String(title || repo.path), 250),
+    title: truncate(scrubText(String(title || repo.path), Infinity), 250),
     state: stateOf(data),
     labels: labelsOf(data.labels),
     body: typeof content === 'string' ? scrubText(content, 4000) : '',
@@ -188,7 +189,7 @@ const recentComments = rows =>
         )
         .toSorted((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
         .slice(0, 3)
-        .map(row => row.body.slice(0, 500))
+        .map(row => cutText(row.body, 500))
     : [];
 
 /**

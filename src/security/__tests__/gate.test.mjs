@@ -411,7 +411,7 @@ describe('gate hook', () => {
       await run(`gh pr merge 6 ${'x'.repeat(400)}`);
       assert.match(
         approvalCalls().at(-1)?.body.summary,
-        /… \(\+\d+ more characters in the detail\)$/
+        / … \(cut, \d+ more characters: the detail has the whole command\)$/
       );
       const callsBefore = approvalCalls().length;
       const result = await run(`gh pr merge 7 ${'x'.repeat(2100)}`);

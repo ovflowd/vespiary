@@ -1,4 +1,5 @@
 import { conflict, VespiaryError, isVespiaryError } from '#core/errors.mjs';
+import { sortingText } from '#executor/git-said.mjs';
 
 /** What Git and the signers print when a key is missing or another one. */
 const signing =
@@ -13,7 +14,7 @@ export const login = /gh could not refresh the login on ([^,\n]+)/i;
 // A worker reports only text. Its protection check adds the cause after a colon
 // if the host may still answer, or if the login stopped working (401).
 const network =
-  /git transport failed: network error|cannot verify branch protection for \S+: (?!HTTP 401)|did not answer|HTTP (?:429|5\d\d)|git fetch failed:.*?(?:failed to connect|hung up|timed out|returned error: 5\d\d)|ECONNRESET|ETIMEDOUT|temporarily unavailable|could not resolve host|connection timed out|connection reset|landing lease lost|base moved during reconciliation|integration checkout mismatch/is;
+  /git transport failed: (?:network error|certificate not trusted)|cannot verify branch protection for \S+: (?!HTTP 401)|did not answer|HTTP (?:429|5\d\d)|git fetch failed:.*?(?:failed to connect|hung up|timed out|returned error: 5\d\d)|ECONNRESET|ETIMEDOUT|temporarily unavailable|could not resolve host|connection timed out|connection reset|landing lease lost|base moved during reconciliation|integration checkout mismatch/is;
 
 /** @param {string} text - Failure
  * @returns {boolean} Whether a login or a host may answer later */
@@ -39,11 +40,16 @@ export const isForPerson = error =>
   isVespiaryError(error) && /** @type {any} */ (error.details)?.person === true;
 
 /** @param {unknown} error - Failure
+ * @returns {boolean} Whether it also ends once a node takes jobs again, so that the same step can pass with the same work, target and settings */
+export const awaitsNode = error =>
+  isVespiaryError(error) && /** @type {any} */ (error.details)?.node === true;
+
+/** @param {unknown} error - Failure
  * @returns {boolean} Whether only a person can end it */
 export const needsPerson = error =>
   isForPerson(error) ||
   (isVespiaryError(error) &&
-    (signerFailed(error.message) || asking.test(error.message)));
+    (signerFailed(sortingText(error)) || asking.test(error.message)));
 
 /** @param {unknown} error - Failure of a batch
  * @returns {boolean} Whether its checks or its target are at fault, and no member */

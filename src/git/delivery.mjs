@@ -1,11 +1,11 @@
 import { z } from 'zod';
 
 import { conflict } from '#core/errors.mjs';
-import { scrubText } from '#core/scrub.mjs';
 import { alternateProjectClient } from '#src/githosts/project-api.mjs';
 import {
   deliverNativePull,
   matchesPull,
+  pullTitle,
   readNativePull,
 } from '#src/githosts/pull-delivery.mjs';
 
@@ -215,7 +215,7 @@ const openGitHubPull = async (
     publicUrl
   );
   const response = await get('/pulls', 'POST', {
-    title: scrubText(message.split('\n')[0], 100).replaceAll('@', '＠'),
+    title: pullTitle(message),
     body,
     head: branch,
     base,

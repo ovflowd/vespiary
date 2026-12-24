@@ -78,6 +78,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'swarm.defaultMode':
     'A job that writes gets its own worktree on a branch. A job can ask for the other mode.',
   'swarm.jobTimeoutMin': 'A job that runs longer is stopped and fails.',
+  'swarm.stallTimeoutMin':
+    'A job that writes no output and uses no processor time for this long is stopped and tried again. 0 never stops one for that.',
   'swarm.review.softLimit':
     'If blockers are left after this round, an independent agent looks at them.',
   'swarm.review.autoShipWhenTriaged':

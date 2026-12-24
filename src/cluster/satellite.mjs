@@ -4,6 +4,7 @@ import { isVespiaryError } from '#core/errors.mjs';
 import { NAME_NOT_GIVEN, sameNodeName } from '#core/node-name.mjs';
 import { VERSION } from '#core/version.mjs';
 import { ownJobCapacity } from '#executor/capacity.mjs';
+import { sandboxProblemOf } from '#executor/jail-health.mjs';
 
 import {
   HEARTBEAT_MS,
@@ -146,8 +147,15 @@ const capacityStats = async (ctx, log) => {
 const heartbeat = async (ctx, client, log) => {
   const self = await ctx.services.nodes.get(ctx.nodeId);
   const capacity = await capacityStats(ctx, log);
+  const gitSandbox = sandboxProblemOf(ctx.nodeId);
   const result = await client.nodeHeartbeat({
-    stats: { ...self.stats, ...capacity },
+    stats: {
+      ...self.stats,
+      ...capacity,
+      // An alert here stays here, and jobs wait on the primary. Nothing is
+      // said before the first try, so the primary keeps what it knows.
+      ...(gitSandbox !== undefined && { gitSandbox }),
+    },
   });
 
   if (result.draining !== self.draining) {

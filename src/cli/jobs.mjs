@@ -1,5 +1,6 @@
 import { invalid } from '#core/errors.mjs';
 import { namesById } from '#core/text.mjs';
+import { readPush } from '#web/lib/push-outcome.mjs';
 
 import { enc } from './arguments.mjs';
 import {
@@ -174,18 +175,26 @@ export const printPageNote = (out, { jobs, total, offset = 0 }) => {
 };
 
 /**
- * Explains why a branch stayed local.
+ * Says where finished work is when its branch was not pushed, why, and what
+ * to do for that cause.
  *
  * @param {any} job - The job
  * @returns {[string, unknown][]} Push details
  */
 const pushDetails = job => {
-  const reason =
-    job.pushError ??
-    (job.pushSkipped
-      ? "this project keeps branches local. Turn on pushing in the project's settings."
-      : null);
-  return reason ? [['push', `branch not pushed: ${reason}`]] : [];
+  const push = readPush(job);
+  if (!push) {
+    return [];
+  }
+  /** @type {[string, unknown][]} */
+  const rows = [['not pushed', push.reason]];
+  if (push.node) {
+    rows.unshift(['saved on', `node ${push.node}`]);
+  }
+  if (push.next) {
+    rows.push(['next step', push.next]);
+  }
+  return rows;
 };
 
 /**
@@ -234,7 +243,7 @@ export const printJob = (out, job, names) => {
   out.pairs([
     ['id', job.id],
     ['title', job.title],
-    ['state', job.state],
+    ['state', readPush(job) ? `${job.state}, not pushed` : job.state],
     ['project', names.get(job.projectId) ?? job.projectId],
     ['kind', job.kind],
     ['provider', formatProvider(job)],

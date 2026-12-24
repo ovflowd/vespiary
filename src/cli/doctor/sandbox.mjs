@@ -1,6 +1,6 @@
 import { pathExists } from '#core/fs.mjs';
 import { requestAgent } from '#executor/isolation.mjs';
-import { namespaceRefused, PROFILE_HINT } from '#executor/sandbox-hint.mjs';
+import { sandboxHint } from '#executor/sandbox-hint.mjs';
 import { probeSandbox } from '#executor/sandbox-probe.mjs';
 import { inContainer } from '#updates/system.mjs';
 
@@ -9,8 +9,6 @@ import { nodeRoles } from './agents.mjs';
 /** @import { BootstrapConfig } from '#config/types.d.ts' */
 /** @import { SandboxProbe } from '#executor/types.d.ts' */
 /** @import { Check } from '../types.d.ts' */
-
-const CONTAINER_DOCS = 'docs/deployment/docker.md#review-isolation';
 
 /**
  * @typedef {object} SandboxCheckOptions
@@ -62,24 +60,6 @@ const runProbe = async (config, env) => {
   } catch (error) {
     return { who, probe: null, problem: /** @type {Error} */ (error).message };
   }
-};
-
-/**
- * The fix for a bwrap that the kernel refused the user namespace: the
- * AppArmor profile, or in a container the guide to prepare its host.
- *
- * @param {string} stderr - What bwrap printed
- * @param {boolean} container - Whether doctor runs in a container
- * @returns {string} The hint
- */
-const failureHint = (stderr, container) => {
-  if (!namespaceRefused(stderr)) {
-    return '';
-  }
-
-  return container
-    ? `; prepare the container's host (${CONTAINER_DOCS})`
-    : `; ${PROFILE_HINT}`;
 };
 
 /**
@@ -143,11 +123,12 @@ export const sandboxCheck = async ({
 
   const said = probe.stderr.split('\n')[0] || `exit code ${probe.code}`;
   const container = await inContainer({ env, exists });
+  const hint = sandboxHint(probe.stderr, container);
 
   return {
     ...check,
     status: usesCodex ? 'fail' : 'warn',
-    detail: `bwrap fails as ${who}, blocking parent reviews: ${said}${failureHint(probe.stderr, container)}`,
+    detail: `bwrap fails as ${who}, blocking parent reviews: ${said}${hint ? `; ${hint}` : ''}`,
     data: { ...probe },
   };
 };

@@ -22,6 +22,7 @@ import { tempDirectory } from '#test/temp.mjs';
 
 import { cleanup } from '../cleanup.mjs';
 import { ACCOUNT_DIR } from '../constants.mjs';
+import { jobsRunAs } from '../git-jail-fixed.mjs';
 import { removeTree } from '../remove-tree.mjs';
 
 /** @import { TestContext } from 'node:test' */
@@ -30,6 +31,10 @@ import { removeTree } from '../remove-tree.mjs';
 const execFileAsync = promisify(execFile);
 const LINUX = process.platform === 'linux';
 const ROOT = process.getuid?.() === 0;
+
+/** What is said about files of another user. */
+const BY_HAND =
+  '. While no job runs, the owner must remove that whole folder, never a part of it by its own path: a job can lead that elsewhere. If the empty folder itself stays, the janitor takes it';
 
 /** What a deletion must never touch. */
 const KEPT = ['accounts', join('accounts', 'login'), 'key'];
@@ -304,12 +309,88 @@ describe('removeTree', () => {
 
       await assert.rejects(removeTree(tree), {
         code: 'E_CONFLICT',
-        message: /could not delete .*stays: EPERM/,
+        message: /could not delete all of \S+tree: EPERM, /,
       });
       const left = await readdir(tree);
       assert.deepEqual(left, ['stays']);
     }
   );
+
+  it(
+    'leads nobody out of the tree who deletes what it names',
+    { skip: !LINUX },
+    async t => {
+      await using home = await tempDirectory('vsp-remove-');
+      const { kept, tree } = await setUp(home.path);
+      await mkdir(join(tree, 'a'), { recursive: true });
+      await writeFile(join(tree, 'a', 'key'), '');
+      beforeEachCall(t, ['unlink'], async path => {
+        if (path.endsWith('/key')) {
+          throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
+        }
+      });
+      const said = await removeTree(tree).catch(String);
+      const [, named] =
+        /could not delete (?:all of )?(\S+): /.exec(String(said)) ?? [];
+      // A job can do this at any time.
+      await rename(join(tree, 'a'), join(tree, 'b'));
+      await symlink(kept, join(tree, 'a'));
+      await execFileAsync('rm', ['-rf', named]);
+      await untouched(kept);
+      await gone(tree);
+    }
+  );
+
+  for (const [where, mode, advice] of /** @type {const} */ ([
+    ['a folder that jobs can change', 0o770, ''],
+    ['one that keeps what is there, as a shared Git folder', 0o1770, BY_HAND],
+  ])) {
+    it(
+      `says how to delete the tree by hand only where that is safe: in ${where}`,
+      { skip: !LINUX },
+      async t => {
+        await using home = await tempDirectory('vsp-remove-');
+        const { tree } = await setUp(home.path);
+        await mkdir(tree);
+        await writeFile(join(tree, 'stays'), '');
+        await chmod(home.path, mode);
+        beforeEachCall(t, ['unlink'], async path => {
+          if (path.endsWith('/stays')) {
+            throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
+          }
+        });
+        await assert.rejects(removeTree(tree), {
+          message: `could not delete all of ${tree}: EPERM, the daemon's user may not${advice}`,
+        });
+      }
+    );
+  }
+
+  for (const [what, name] of /** @type {const} */ ([
+    ['in quotes', 'history- ~ ; id #'],
+    ['as data, with nothing to do about it', 'history- `id` $(id)'],
+  ])) {
+    it(`names a folder that a job named ${what}`, { skip: !LINUX }, async t => {
+      await using home = await tempDirectory('vsp-remove-');
+      await setUp(home.path);
+      const tree = join(home.path, name);
+      await mkdir(tree);
+      await writeFile(join(tree, 'stays'), '');
+      await chmod(home.path, 0o1770);
+      beforeEachCall(t, ['unlink'], async path => {
+        if (path.endsWith('/stays')) {
+          throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
+        }
+      });
+      const said =
+        what === 'in quotes'
+          ? `'${tree}': EPERM, the daemon's user may not${BY_HAND}`
+          : `"${tree.replaceAll('`', String.raw`\u0060`).replace('$', () => String.raw`\u0024`)}": EPERM, the daemon's user may not`;
+      await assert.rejects(removeTree(tree), {
+        message: `could not delete all of ${said}`,
+      });
+    });
+  }
 
   it(
     'closes what it opened and goes on later when descriptors run out',
@@ -330,7 +411,9 @@ describe('removeTree', () => {
       });
       const before = await readdir('/proc/self/fd');
 
-      await assert.rejects(removeTree(tree), { message: /\/a\/b: EMFILE/ });
+      await assert.rejects(removeTree(tree), {
+        message: `could not delete all of ${tree}: EMFILE`,
+      });
 
       const after = await readdir('/proc/self/fd');
       assert.ok(after.length <= before.length);
@@ -361,7 +444,7 @@ describe('removeTree', () => {
   });
 
   it(
-    "deletes what it may around another user's folder, and names the first thing left",
+    "deletes what it may around another user's folder, and says who can do the rest",
     { skip: !LINUX || ROOT },
     async t => {
       await using home = await tempDirectory('vsp-remove-');
@@ -377,8 +460,11 @@ describe('removeTree', () => {
 
       await assert.rejects(removeTree(tree), error => {
         assert.ok(error instanceof Error);
-        assert.match(error.message, /could not delete .*foreign\/(open|file)/);
-        assert.match(error.message, /as its owner or as root/);
+        assert.match(
+          error.message,
+          /While no job runs, the owner must remove that/
+        );
+        assert.doesNotMatch(error.message, /foreign|root/);
         return true;
       });
 
@@ -411,7 +497,7 @@ describe('removeTree', () => {
 
       await assert.rejects(removeTree(tree), {
         code: 'E_CONFLICT',
-        message: /busy: a process keeps writing to it/,
+        message: /tree: a process keeps writing to it/,
       });
       assert.ok(writes < 20);
       const left = await readdir(tree);
@@ -458,3 +544,24 @@ describe('removeTree', () => {
     assert.equal(key, 'daemon only');
   });
 });
+
+it(
+  'names the user of jobs if they have one, whoever seems to own what is left',
+  { skip: !LINUX },
+  async t => {
+    jobsRunAs(4242);
+    await using home = await tempDirectory('vsp-remove-');
+    const { tree } = await setUp(home.path);
+    await mkdir(tree);
+    await writeFile(join(tree, 'stays'), '');
+    beforeEachCall(t, ['unlink'], async path => {
+      if (path.endsWith('/stays')) {
+        throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
+      }
+    });
+    await assert.rejects(removeTree(tree), {
+      message:
+        /While no job runs, the owner must remove that whole folder, never/,
+    });
+  }
+);

@@ -2,11 +2,13 @@ import { z } from 'zod';
 
 import { jobFor } from '#api/auth/guard.mjs';
 import { MAX_APPROVAL_WAIT_SEC } from '#api/constants.mjs';
+import { deciderOf } from '#api/routes/approval-batch.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { quoteData } from '#core/text.mjs';
 import { listView, viewApprovals } from '#services/list-view.mjs';
 import { idCursor } from '#services/utils.mjs';
 
+import { askedByCaller } from './gate.mjs';
 import { audit, clip, defineTool, result } from './shared.mjs';
 
 /** @import { Approval } from '#services/types.d.ts' */
@@ -20,7 +22,7 @@ const approvalRef = z.string().min(1).max(100);
  * @returns {string} Its ref, state, kind, summary and requester
  */
 const approvalLine = approval =>
-  `${approval.ref} [${approval.state}] (${quoteData(approval.kind)}) ${quoteData(clip(approval.summary, 300))}, requested by ${approval.requestedBy}`;
+  `${approval.ref} [${approval.state}] (${quoteData(approval.kind)}) ${clip(approval.summary, 2000, { where: 'the Approvals page has the whole text', wrap: quoteData })}, requested by ${approval.requestedBy}`;
 
 export const approvalTools = [
   defineTool({
@@ -162,13 +164,14 @@ export const approvalTools = [
       'Deny a pending approval: whatever waits on it is refused. No MCP client approves one: a person approves in ' +
       'the dashboard, in chat or with `vespiary approvals approve <ref>`. Nobody denies an approval they asked ' +
       'for; withdraw it with approval_cancel instead.',
-    access: 'operate',
+    access: 'admin',
     input: z.strictObject({ ref: approvalRef }),
     annotations: { destructiveHint: true, openWorldHint: true },
     /**
      * Runs `approval_deny`. There is no approving over MCP: a model holding
      * the token could give any confirmation the client relays, so approving
-     * stays with people on the dashboard, in chat and on the CLI.
+     * stays with people on the dashboard, in chat and on the CLI. Who may
+     * deny, and as whom, is what the REST API allows the same caller.
      *
      * @param args - The validated input
      * @param call - The caller, its context and the services
@@ -177,7 +180,9 @@ export const approvalTools = [
     async run(args, call) {
       const approval = await call.services.approvals.get(args.ref);
 
-      if (approval.requestedBy === call.auth.actor) {
+      const own = await askedByCaller(call, approval);
+
+      if (own) {
         throw forbidden(
           `${approval.ref} was requested by this caller: withdraw it with approval_cancel, or let someone else decide it`
         );
@@ -188,7 +193,7 @@ export const approvalTools = [
         by: call.auth.actor,
         principal: call.auth.personId ?? call.auth.principal ?? call.auth.actor,
         via: 'mcp',
-        roles: ['owner'],
+        ...deciderOf(call.auth),
       });
       await audit(call, 'approval.deny', denied.ref, { kind: denied.kind });
 
@@ -200,20 +205,34 @@ export const approvalTools = [
     name: 'approval_cancel',
     title: 'Withdraw an approval',
     description:
-      'Withdraw a pending approval: it ends as cancelled, which counts as no for whatever waits on it.',
+      'Withdraw a pending approval: it ends as cancelled, which counts as no for whatever waits on it. An operator ' +
+      'withdraws only an approval it asked for; an admin any, as over the REST API.',
     access: 'operate',
     input: z.strictObject({ ref: approvalRef }),
     annotations: { destructiveHint: false, openWorldHint: false },
     /**
-     * Runs `approval_cancel`.
+     * Runs `approval_cancel`. Withdrawing counts as no, so who may withdraw
+     * someone else's approval is who may over the REST API: an admin. Any
+     * caller takes back what it asked for itself, which the id stored with
+     * the approval says, not the caller's name.
      *
      * @param args - The validated input
      * @param call - The caller, its context and the services
      * @returns The text and structured result
      */
     async run(args, call) {
+      const approval = await call.services.approvals.get(args.ref);
+
+      const own = await askedByCaller(call, approval);
+
+      if (call.auth.role !== 'admin' && !own) {
+        throw forbidden(
+          `${approval.ref} was requested by someone else: only an admin withdraws it`
+        );
+      }
+
       const cancelled = await call.services.approvals.cancel(
-        args.ref,
+        approval.id,
         call.actor
       );
       await audit(call, 'approval.cancel', cancelled.ref);

@@ -17,6 +17,7 @@ import { SettingsCard } from '../../components/settings-card.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { Card, ErrorNotice } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
+import { FOLDER_QUEUE } from '../../lib/folder-queue.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import {
@@ -167,6 +168,7 @@ export function ProjectPolicies({ git, ...queue }) {
   }
   const { schema, merge, policy } = settings.data;
   return html`
+    ${queue.project.sourceKind === 'path' && html`<p class="muted small">${FOLDER_QUEUE}.</p>`}
     ${showQueue && html`<${ProjectPolicy} ...${queue} schema=${schema.mergeQueue} defaults=${merge.value} />`}
     ${git && html`<${GitPolicy} ...${git} draftForm=${queue.draftForm} project=${queue.project.id} schema=${schema.gitPolicy} defaults=${policy.value} />`}
   `;
@@ -177,9 +179,9 @@ export function MergeProjects() {
   const projects = useResource(signal => api.get('/projects', { signal }), []);
   const [id, select] = useState('');
   const [invalid, setInvalid] = useState(false);
-  const options = /** @type {any[]} */ (projects.data?.projects ?? []).filter(
-    p => p.sourceKind === 'git'
-  );
+  const all = /** @type {any[]} */ (projects.data?.projects ?? []);
+  const options = all.filter(p => p.sourceKind === 'git');
+  const folders = all.some(p => p.sourceKind === 'path');
   const project = options.find(p => p.id === id);
   const draft = useProjectDraft(project, '', ['mergeQueue']);
   /** @param {string} next - Selected project */
@@ -203,6 +205,7 @@ export function MergeProjects() {
       <${ErrorNotice} error=${projects.error} />
       <${SelectField}
         label="Git project"
+        hint=${folders ? `${FOLDER_QUEUE}.` : undefined}
         value=${id}
         onChange=${choose}
         options=${[{ value: '', label: 'Choose a project' }, ...options.map(p => ({ value: p.id, label: p.name }))]}

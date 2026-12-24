@@ -1,5 +1,6 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { cutText } from '#core/text.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Entry,Lane} from './merge.mjs' */
@@ -56,9 +57,10 @@ export function askLater(e, error, now) {
     cause: 'unanswered',
     attempt,
     limit: MAX_TRIES,
-    reason: scrubText(
-      error instanceof Error ? error.message : String(error)
-    ).slice(0, 500),
+    reason: cutText(
+      scrubText(error instanceof Error ? error.message : String(error)),
+      500
+    ),
     retryAt: now + pauseAfter(attempt),
   });
   return true;

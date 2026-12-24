@@ -3,6 +3,10 @@
 //   FAKE_AGENT_LINES_FILE  file whose lines are printed verbatim to stdout (instead of the default JSON stream)
 //   FAKE_AGENT_RESULT      text for the result file (default "fake result")
 //   FAKE_AGENT_SLEEP_MS    sleep before finishing (to test heartbeats, cancel and reattach)
+//   FAKE_AGENT_CALL        port on 127.0.0.1 the agent calls after its first lines: it waits without a word until the
+//                          server ends the call, then prints one more line and goes on
+//   FAKE_AGENT_HELPER      file the agent's helper appends its pid to: a process in a session of its own that outlives
+//                          the agent and writes to helper.log in the worktree all the time
 //   FAKE_AGENT_PAUSE_DIR   pause when a marker named for the job id exists
 //   FAKE_AGENT_PAUSE_FILE  sleep until this file disappears (daemon upgrade)
 //   FAKE_AGENT_CRASH       "1": SIGKILL itself mid-run, after printing the first lines (no result, no usage)
@@ -15,8 +19,9 @@
 //   FAKE_AGENT_CODEX_ROLLOUT text the agent writes as a Codex session log under $CODEX_HOME/sessions
 // The result file is taken from `-o <path>`, `--output-last-message <path>` or `--result <path>`, else
 // FAKE_AGENT_RESULT_FILE. The first stdout line always echoes argv, cwd and the VESPIARY_/FAKE_ env names.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -135,6 +140,26 @@ if (paused) {
     }
     await sleep(50);
   }
+}
+
+if (env.FAKE_AGENT_HELPER) {
+  const helper = `const { appendFileSync } = require('node:fs');
+    appendFileSync(process.env.FAKE_AGENT_HELPER, process.pid + '\\n');
+    setInterval(() => appendFileSync('helper.log', process.pid + '\\n'), 100);`;
+  spawn(process.execPath, ['-e', helper], {
+    detached: true,
+    stdio: 'ignore',
+  }).unref();
+}
+
+if (env.FAKE_AGENT_CALL) {
+  await new Promise((resolve, reject) => {
+    const socket = connect(Number(env.FAKE_AGENT_CALL), '127.0.0.1');
+    socket.on('data', () => {});
+    socket.on('end', resolve);
+    socket.on('error', reject);
+  });
+  emit({ type: 'text', text: 'the call answered' });
 }
 
 const sleepMs = Number(env.FAKE_AGENT_SLEEP_MS ?? 0);

@@ -15,6 +15,7 @@ import {
   addMessage,
   findByMessage,
   countPending,
+  askedBy,
 } from './approval-read.mjs';
 import { personPrincipal, record } from './audit.mjs';
 import {
@@ -314,6 +315,7 @@ export const createApprovalsService = (
     },
     {
       get,
+      askedBy,
       create,
       createDecision,
       reviewAllowance,

@@ -16,7 +16,7 @@ import { pathExists } from '#core/fs.mjs';
 import { safeSource } from '#git/remote.mjs';
 
 import { keepList } from './checkout-list.mjs';
-import { GIT_TIMEOUTS, PERMISSION_BITS } from './constants.mjs';
+import { GIT_TIMEOUTS, PERMISSION_BITS, OWN_GIT } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { leaveAnswer } from './host-branches.mjs';
@@ -132,7 +132,7 @@ const makeFolder = async (context, path) => {
   }
   if (!own || !names.every(name => FOLDER_ENTRY.test(name))) {
     throw new PermanentJobError(
-      `${repoDir} is not an empty folder of the daemon's user, so nothing can be cloned into it: move it away`
+      `${repoDir} is not an empty folder of the daemon's user, so nothing can be cloned into it. While no job runs, the owner must move it away, and run no Git in it (${OWN_GIT})`
     );
   }
 

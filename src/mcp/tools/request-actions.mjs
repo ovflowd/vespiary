@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { cutText, truncate } from '#core/text.mjs';
 import { clarify } from '#orchestrator/decisions.mjs';
 import { assertRequestClaim } from '#orchestrator/request-claim.mjs';
 import { replyProjectSchema, requestTextSchema } from '#services/requests.mjs';
@@ -79,8 +80,8 @@ const fileRequestDecision = async (call, id, text) => {
   const request = await call.services.requests.get(id);
   const approval = await call.services.approvals.createDecision(
     {
-      ...clarify(text.slice(0, 12_000)),
-      title: request.title.slice(0, 200),
+      ...clarify(cutText(text, 12_000)),
+      title: truncate(request.title, 200),
       work_ref: id,
     },
     { by: call.auth.actor }

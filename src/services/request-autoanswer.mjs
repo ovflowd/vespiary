@@ -4,6 +4,7 @@ import { hasErrorCode } from '#core/errors.mjs';
 import { readTextFile } from '#core/fs.mjs';
 import { asksRegistryPolicy } from '#core/request-routing.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { cutText } from '#core/text.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
 
 import { DEFAULT_BRANCH_PREFIX, COMMIT_SUBJECT_MAX } from './constants.mjs';
@@ -182,7 +183,7 @@ const rules = [
   ],
   [
     'prompt',
-    /\b(?:full|original|truncated|complete) (?:job )?prompt\b|prompt (?:was |is )?truncated/i,
+    /\b(?:full|original|truncated|complete) (?:job )?prompt\b|prompt (?:was |is )?(?:truncated|cut)/i,
     ({ job }) => job.prompt,
   ],
   [
@@ -240,9 +241,8 @@ export const autoAnswer = async (deps, job, question) => {
   if (!body) {
     return null;
   }
-  const text =
-    body.length > 49000
-      ? `${body.slice(0, 49000)}\n[truncated — use job_get or job_result]`
-      : body;
+  const text = cutText(body, 49000, {
+    where: 'job_get or job_result has the whole text',
+  });
   return { rule, text };
 };

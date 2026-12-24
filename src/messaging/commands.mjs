@@ -1,6 +1,6 @@
 import { can } from '#access/index.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
-import { truncate } from '#core/text.mjs';
+import { cutText, truncate } from '#core/text.mjs';
 import { ACTIVE_STATES, PERSON_ROLES } from '#services/constants.mjs';
 
 import { statusLines } from './brief.mjs';
@@ -186,9 +186,11 @@ const COMMANDS = {
       delete ctx.visibility.requiredProjects;
       const optional = [
         job.branch ? `Branch \`${job.branch}\`` : null,
-        job.error ? `Error: ${truncate(job.error, 300)}` : null,
+        job.error
+          ? `Error: ${cutText(job.error, 300, { where: 'the dashboard has the whole text' })}`
+          : null,
         job.resultSummary
-          ? `Result: ${truncate(job.resultSummary, 500)}`
+          ? `Result: ${cutText(job.resultSummary, 500, { where: 'the dashboard has the whole text' })}`
           : null,
       ];
 

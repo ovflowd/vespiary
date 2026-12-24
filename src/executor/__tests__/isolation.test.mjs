@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 
@@ -29,7 +31,7 @@ import { runSqlitePeer } from '#test/sqlite-peer.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { STOP_FILE } from '../constants.mjs';
+import { JAIL_RETRY_MS, STOP_FILE } from '../constants.mjs';
 import { dropJail, useJail } from '../git-jail.mjs';
 import { stateFile } from '../state.mjs';
 import { claudeLogin } from './fixtures/logins.mjs';
@@ -610,7 +612,7 @@ describe('isolated executor (executor.agentUser)', () => {
     assert.equal(status.ready, false);
     assert.match(
       String(status.notReady),
-      /Permission denied; on Ubuntu 24\.04 and later run as root: .*apparmor/
+      /Permission denied; (?:on Ubuntu 24\.04 and later run as root: .*apparmor|prepare the container's host)/
     );
     const waiting = await h.services.jobs.get(job.id);
     assert.equal(waiting.state, 'queued');
@@ -630,6 +632,329 @@ describe('isolated executor (executor.agentUser)', () => {
       all.map(data => data.kind),
       ['executor.git_sandbox', 'executor.git_sandbox_works']
     );
+  });
+
+  /**
+   * An executor on a machine whose sandbox a test can break and repair.
+   *
+   * @param {import('node:test').TestContext} t - Cleanup
+   * @param {Record<string, string>} agentEnv - For the fake agent
+   * @param {string} [said] - What bubblewrap says while it is broken
+   */
+  const breakable = async (
+    t,
+    agentEnv,
+    said = 'setting up uid map: Permission denied'
+  ) => {
+    const h = await createExecutorHarness();
+    const socket = socketPath(h.paths.home, 'launch.sock');
+    let server = await startAgentLauncher(socket, h.paths.home);
+    const refused = join(h.paths.home, 'refused');
+    await writeFile(refused, `#!/bin/sh\necho "bwrap: ${said}" >&2\nexit 1\n`, {
+      mode: 0o700,
+    });
+    const umask = process.umask(0o007);
+    const executors = [0, 1].map(() =>
+      h.executor({ isolation: { socket, uid } })
+    );
+    t.after(async () => {
+      for (const executor of executors) {
+        await executor.stop();
+      }
+      server.close();
+      process.umask(umask);
+      await h.cleanup();
+    });
+    return {
+      h,
+      executors,
+      enqueue: async () => {
+        // The owner's repository is not open to the group.
+        const shared = process.umask(0o022);
+        const job = await enqueueJob(h, agentEnv);
+        process.umask(shared);
+        return job;
+      },
+      break: () => useJail(h.paths, refused),
+      /** The agent launcher goes away, and with it what a node needs to start jobs. */
+      loseLauncher: async () => {
+        server.close();
+        await once(server, 'close');
+        await rm(socket, { force: true });
+      },
+      findLauncher: async () => {
+        server = await startAgentLauncher(socket, h.paths.home);
+      },
+      repair: async () => {
+        dropJail(h.paths);
+        await useTestJail(h.paths);
+      },
+      /** @returns {Promise<string[]>} What was raised, the oldest first */
+      alerts: async () => {
+        const events = await h.services.eventsLog.list({ types: ['alert'] });
+        return events
+          .map(event => String(event.data.kind))
+          .filter(kind => kind.startsWith('executor.git_sandbox'));
+      },
+    };
+  };
+
+  it('gives a job back without an attempt when the sandbox stops working', async t => {
+    const s = await breakable(t, {});
+    const [executor] = s.executors;
+    await executor.start();
+    const before = await executor.status();
+    assert.equal(before.ready, true, String(before.notReady));
+    s.break();
+    const job = await s.enqueue();
+    await waitUntil(async () => {
+      await executor.poke();
+      const { ready } = await executor.status();
+      return !ready;
+    });
+    const { notReady } = await executor.status();
+    assert.match(String(notReady), /Permission denied/);
+    await waitUntil(async () => {
+      const { state } = await s.h.services.jobs.get(job.id);
+      return state === 'queued';
+    });
+    const waiting = await s.h.services.jobs.get(job.id);
+    assert.equal(waiting.attempts, 0);
+    const raised = await s.alerts();
+    assert.deepEqual(raised, ['executor.git_sandbox']);
+
+    await s.repair();
+    await waitUntil(async () => {
+      await executor.poke();
+      const { ready } = await executor.status();
+      return ready;
+    });
+    await waitForJob(s.h, job.id);
+  });
+
+  it('keeps finished work, and jobs that run, until the sandbox works again', async t => {
+    const pause = join(tmpdir(), `pause-${randomUUID()}`);
+    await writeFile(pause, '');
+    t.after(() => rm(pause, { force: true }));
+    const s = await breakable(t, { FAKE_AGENT_PAUSE_FILE: pause });
+    const { services } = s.h;
+    const [first, second] = s.executors;
+    await first.start();
+    const job = await s.enqueue();
+    await first.poke();
+    await waitForJob(s.h, job.id, 'running');
+    await first.stop();
+
+    // A restart where it is broken: the job keeps its lease.
+    s.break();
+    await second.start();
+    const broken = await second.status();
+    assert.equal(broken.ready, false);
+    assert.deepEqual(
+      broken.jobs.map(({ id }) => id),
+      [job.id]
+    );
+    const lease = async () => {
+      const row = await s.h.store.get(
+        'SELECT lease_expires_at AS at FROM jobs WHERE id = ?',
+        [job.id]
+      );
+      return Number(row?.at);
+    };
+    const held = await lease();
+    s.h.clock.advance(1000);
+    await second.beat();
+    const renewed = await lease();
+    assert.ok(renewed > held, `${renewed} after ${held}`);
+
+    // Its agent ends, and nothing is given up.
+    await rm(pause);
+    const status = s.h.paths.job(job.id).status;
+    await waitUntil(() => pathExists(status));
+    for (let i = 0; i < 5; i += 1) {
+      await second.check();
+    }
+    const ended = await services.jobs.get(job.id);
+    assert.equal(ended.state, 'running');
+    await second.beat();
+
+    await s.repair();
+    await waitUntil(async () => {
+      await second.poke();
+      await second.check();
+      const { state } = await services.jobs.get(job.id);
+      return state === 'succeeded';
+    });
+    const done = await services.jobs.get(job.id);
+    assert.equal(done.attempts, 0);
+    const raised = await s.alerts();
+    assert.deepEqual(raised, [
+      'executor.git_sandbox',
+      'executor.git_sandbox_works',
+    ]);
+  });
+
+  it('finishes a job that ended on a full disk once there is room', async t => {
+    const pause = join(tmpdir(), `pause-${randomUUID()}`);
+    await writeFile(pause, '');
+    t.after(() => rm(pause, { force: true }));
+    const s = await breakable(
+      t,
+      { FAKE_AGENT_PAUSE_FILE: pause },
+      "Can't mkdir /newroot: No space left on device"
+    );
+    const { services } = s.h;
+    const [executor] = s.executors;
+    await executor.start();
+    const job = await s.enqueue();
+    await executor.poke();
+    await waitForJob(s.h, job.id, 'running');
+
+    s.break();
+    await rm(pause);
+    await waitUntil(() => pathExists(s.h.paths.job(job.id).status));
+    await waitUntil(async () => {
+      await executor.check();
+      const { ready } = await executor.status();
+      return !ready;
+    });
+    const full = await executor.status();
+    assert.match(
+      String(full.notReady),
+      /No space left on device; free space on its disk$/
+    );
+    for (let i = 0; i < 3; i += 1) {
+      await executor.check();
+    }
+    await executor.beat();
+    const ended = await services.jobs.get(job.id);
+    assert.equal(ended.state, 'running');
+
+    await s.repair();
+    await waitUntil(async () => {
+      await executor.poke();
+      await executor.check();
+      const { state } = await services.jobs.get(job.id);
+      return state === 'succeeded';
+    });
+    const done = await services.jobs.get(job.id);
+    assert.equal(done.attempts, 0);
+  });
+
+  it('finishes a job once Git works, also while the node cannot start jobs', async t => {
+    const pause = join(tmpdir(), `pause-${randomUUID()}`);
+    await writeFile(pause, '');
+    t.after(() => rm(pause, { force: true }));
+    const s = await breakable(t, { FAKE_AGENT_PAUSE_FILE: pause });
+    const { services } = s.h;
+    const [executor] = s.executors;
+    await executor.start();
+    const job = await s.enqueue();
+    await executor.poke();
+    await waitForJob(s.h, job.id, 'running');
+
+    // A node asks its launcher only while it is not ready, and the answer
+    // takes a while. So the launcher goes first: no answer of an earlier time
+    // can come in after the sandbox is repaired and make the node ready.
+    await s.loseLauncher();
+    s.break();
+    await rm(pause);
+    await waitUntil(() => pathExists(s.h.paths.job(job.id).status));
+    await waitUntil(async () => {
+      await executor.check();
+      const { ready } = await executor.status();
+      return !ready;
+    });
+    await s.repair();
+    await waitUntil(async () => {
+      await executor.poke();
+      const { notReady } = await executor.status();
+      return /launch\.sock/.test(String(notReady));
+    });
+    for (let i = 0; i < 3; i += 1) {
+      await executor.poke();
+      await executor.check();
+    }
+    const waiting = await services.jobs.get(job.id);
+    assert.equal(waiting.state, 'running', 'the sandbox is left alone a while');
+
+    s.h.clock.advance(JAIL_RETRY_MS);
+    await waitUntil(async () => {
+      await executor.check();
+      const { state } = await services.jobs.get(job.id);
+      return state === 'succeeded';
+    });
+    const { ready, notReady } = await executor.status();
+    assert.equal(ready, false);
+    assert.match(String(notReady), /launch\.sock/);
+    const done = await services.jobs.get(job.id);
+    assert.equal(done.attempts, 0);
+  });
+
+  it('stops leasing, and keeps the job, when the launcher is gone at a launch', async t => {
+    const s = await breakable(t, {});
+    const { h } = s;
+    const [executor] = s.executors;
+    await executor.start();
+    await s.loseLauncher();
+    const before = await executor.status();
+    assert.equal(before.ready, true, 'a ready node does not ask its launcher');
+
+    const back = Promise.withResolvers();
+    t.after(h.events.on('job.requeued', () => back.resolve(true)));
+    const job = await s.enqueue();
+    await executor.poke();
+    await withTimeout(back.promise, WAIT_TIMEOUT_MS);
+    const { ready, notReady } = await executor.status();
+    assert.equal(ready, false);
+    assert.match(String(notReady), /launch\.sock/);
+    const kept = await h.services.jobs.get(job.id);
+    assert.deepEqual([kept.state, kept.attempts], ['queued', 0]);
+
+    await s.findLauncher();
+    await waitUntil(async () => {
+      await executor.poke();
+      const status = await executor.status();
+      return status.ready;
+    });
+    await waitForJob(h, job.id);
+    const done = await h.services.jobs.get(job.id);
+    assert.equal(done.attempts, 0);
+  });
+
+  it('counts the attempt when only the launch got no answer from the launcher', async t => {
+    const h = await createExecutorHarness();
+    const socket = socketPath(h.paths.home, 'launch.sock');
+    const answer = `${JSON.stringify({ pid: process.pid, startTime: null, uid })}\n`;
+    const server = createServer(connection => {
+      connection.once('data', chunk => {
+        const launch = String(chunk).startsWith('{"op":"launch"');
+        connection.end(launch ? '' : answer);
+      });
+    });
+    server.listen(socket);
+    await once(server, 'listening');
+    const umask = process.umask(0o007);
+    const executor = h.executor({ isolation: { socket, uid } });
+    t.after(async () => {
+      await executor.stop();
+      server.close();
+      process.umask(umask);
+      await h.cleanup();
+    });
+    await executor.start();
+    const parked = Promise.withResolvers();
+    t.after(h.events.on('job.parked', () => parked.resolve(true)));
+    const shared = process.umask(0o022);
+    const job = await enqueueJob(h, {});
+    process.umask(shared);
+    await executor.poke();
+    await withTimeout(parked.promise, WAIT_TIMEOUT_MS);
+    const { ready, notReady } = await executor.status();
+    assert.equal(ready, true, String(notReady));
+    const failed = await h.services.jobs.get(job.id);
+    assert.equal(failed.attempts, 1);
+    assert.match(String(failed.error), /closed before a reply/);
   });
 
   it(

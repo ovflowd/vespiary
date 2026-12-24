@@ -124,9 +124,15 @@ const addProject = async (ctx, name) => {
     ...(opts.label ? { labels: opts.label } : {}),
   });
 
-  ctx.out.result(project, () =>
-    ctx.out.success(`added project ${project.name} (${project.source})`)
-  );
+  ctx.out.result(project, () => {
+    ctx.out.success(`added project ${project.name} (${project.source})`);
+
+    if (project.sourceKind === 'path') {
+      ctx.out.info(
+        'Use your own folder only for jobs you trust; --git <url> is safer, as jobs then work in a clone.'
+      );
+    }
+  });
 };
 
 /**

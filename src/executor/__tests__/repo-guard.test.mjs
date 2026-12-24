@@ -27,6 +27,7 @@ import { createSourceRepo } from '#test/executor.mjs';
 import { useTestJail } from '#test/git-jail.mjs';
 import { socketPath } from '#test/socket.mjs';
 
+import { OWN_GIT } from '../constants.mjs';
 import { dropJail } from '../git-jail.mjs';
 import { gitEnv } from '../git.mjs';
 import {
@@ -751,10 +752,16 @@ describe('shared repository guards', () => {
     });
     await lockDown(context, commonDir);
     git(source, ['config', 'extensions.worktreeConfig', 'true']);
-    await assert.rejects(
-      assertLockedDown(context, commonDir),
-      /config --unset extensions\.worktreeConfig/
-    );
+    await assert.rejects(assertLockedDown(context, commonDir), error => {
+      const { message } = /** @type {Error} */ (error);
+      assert.match(message, /extensions\.worktreeConfig on/);
+      assert.match(
+        message,
+        /Turn it off, which also ends its sparse checkouts: "Your own commands where jobs write" in https:\/\/\S+\/docs\/security\.md says how$/
+      );
+      assert.doesNotMatch(message, /git config --unset|git -C/);
+      return true;
+    });
     await lockDown(context, commonDir);
     assert.throws(() => git(source, ['config', 'extensions.worktreeConfig']));
     await assertLockedDown(context, commonDir);
@@ -813,7 +820,7 @@ describe('shared repository guards', () => {
       remote: false,
     });
     assert.deepEqual(findings, [
-      'the project repository was made shallow by this job: run git fetch --unshallow there',
+      `the project repository was made shallow by this job, so its history is cut: ${OWN_GIT} says how to get it back`,
     ]);
     const evidence = await readFile(join(home, 'shallow.polluted'), 'utf8');
     assert.equal(evidence.trim(), head);

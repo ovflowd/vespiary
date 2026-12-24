@@ -8,6 +8,9 @@ import { FAILURE_TAIL, STDERR_TAIL } from './constants.mjs';
 
 /** @import { JobStatus, OutputCollector, TrackedJob, WrapperRun } from './types.d.ts' */
 
+/** How the failure of a job starts that was stopped for doing nothing. */
+export const STALLED = 'stalled: no output and no processor use';
+
 /**
  * Check the CLI's own diagnostics before running hooks or publishing work.
  *
@@ -96,6 +99,26 @@ export const timedOut = ({ stopping }, status) =>
   stopping === 'timeout' || status?.reason === 'timeout';
 
 /**
+ * Why the executor stopped a job, if it did for a limit.
+ *
+ * @param {TrackedJob} item - The job
+ * @param {JobStatus | null} status - Its status, if it left one
+ * @returns {string | null} The limit it ran into, or null
+ */
+const stopFailure = (item, status) => {
+  if (item.stopping === 'memory-pause') {
+    return 'memory pressure persisted for one minute while the job was paused';
+  }
+  if (item.stopping === 'stalled') {
+    return `${STALLED} for ${item.state.stalledMin} min, so Vespiary stopped it. Its log shows where. If it only waited, raise swarm.stallTimeoutMin`;
+  }
+
+  return timedOut(item, status)
+    ? `timed out after ${item.state.timeoutMin} min (swarm.jobTimeoutMin)`
+    : null;
+};
+
+/**
  * Why a job failed, for the queue and the operator.
  *
  * @param {TrackedJob} item - The job
@@ -112,11 +135,9 @@ export const describeFailure = (item, status, rawTail) => {
   if (status?.error?.startsWith('blocked: gate failing')) {
     return scrubText(status.error, Infinity, item.token);
   }
-  if (item.stopping === 'memory-pause') {
-    return 'memory pressure persisted for one minute while the job was paused';
-  }
-  if (timedOut(item, status)) {
-    return `timed out after ${item.state.timeoutMin} min (swarm.jobTimeoutMin)`;
+  const stopped = stopFailure(item, status);
+  if (stopped) {
+    return stopped;
   }
 
   if (!status) {

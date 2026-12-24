@@ -60,7 +60,7 @@ const ROLE_TEXT = {
   observer:
     'Observer: read the status, queue, jobs, requests, approvals, nodes and usage.',
   operator:
-    'Operator: also steer the queue, answer requests, deny approvals, drain nodes and stop runners, each ' +
+    'Operator: also steer the queue, answer requests, drain nodes and stop runners, each ' +
     'destructive step confirmed. Never approves anything. No settings, accounts or secrets.',
   admin:
     "Admin: everything an operator does, and start runners, turn a node's capabilities on and read the audit " +

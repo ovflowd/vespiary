@@ -153,7 +153,7 @@ export const fleetTools = [
           `${account.enabled ? 'enabled' : 'disabled'}, ` +
           `${account.weight ? `${Math.round(account.share)}% of automatic runs` : 'pinned runs only'}` +
           `${account.cooldownUntil && account.cooldownUntil > now ? `, cooling down until ${isoTime(account.cooldownUntil)}` : ''}` +
-          `${account.lastError ? `, last error: ${clip(account.lastError, 200)}` : ''}`
+          `${account.lastError ? `, last error: ${clip(account.lastError, 200, { where: 'the Accounts page has the whole text' })}` : ''}`
       );
 
       return result(lines.join('\n') || 'No accounts.', { accounts: view });

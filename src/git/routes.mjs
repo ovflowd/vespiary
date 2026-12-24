@@ -37,6 +37,7 @@ import { signForJob } from './signing.mjs';
 export const signBody = z.strictObject({
   jobId: z.string().min(1).max(100).optional(),
   format: z.enum(['ssh', 'openpgp']),
+  leaseToken: z.string().min(1).max(200).optional(),
   data: z.base64().max(Math.ceil((MAX_SIGN_BYTES * 4) / 3) + 4),
 });
 
@@ -84,7 +85,8 @@ const doctor = async ctx => {
 
 /**
  * Signs a commit or tag for the job of the calling agent token, with its
- * project's profile key.
+ * project's profile key. For a key that only this node's signer holds, the
+ * request also has to prove the job's lease.
  *
  * @param {GitRouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -103,8 +105,8 @@ const sign = async (ctx, request) => {
   }
 
   const result = await signForJob(
-    { services: ctx.services, host: ctx.host },
-    { jobId, format: body.format, data }
+    { services: ctx.services, host: ctx.host, clock: ctx.clock },
+    { jobId, format: body.format, data, leaseToken: body.leaseToken }
   );
 
   return result;

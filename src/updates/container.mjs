@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 
 import { writeFileAtomic } from '#core/fs.mjs';
+import { cutText } from '#core/text.mjs';
 import { VERSION } from '#core/version.mjs';
 
 import { stageRelease, awaitHealth } from './package-release.mjs';
@@ -158,7 +159,7 @@ const switchRelease = async ({ active, request, pointer, home, restart }) => {
       id,
       ok: false,
       rolledBack: changed,
-      error: String(error).slice(0, 500),
+      error: cutText(String(error), 500),
     };
   }
   // A result that cannot be saved must not hide which release runs now.

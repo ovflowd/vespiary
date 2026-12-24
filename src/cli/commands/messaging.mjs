@@ -24,7 +24,7 @@ const CHANNEL_COLUMNS = [
   { key: 'progress', format: 'yesNo' },
   { key: 'commands', format: 'yesNo' },
   { key: 'dm', format: 'yesNo' },
-  { key: 'detail', max: 40 },
+  { key: 'detail', max: 70, format: 'said' },
 ];
 
 /**

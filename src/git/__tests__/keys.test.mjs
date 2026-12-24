@@ -161,7 +161,7 @@ describe('git signing keys', () => {
     assert.equal(audit.length, 1);
   });
 
-  it("lends the primary's signer only to candidates of the merge queue", async test => {
+  it("lends the primary's signer only to candidates of the merge queue, for a commit it prepared", async test => {
     await using t = await createTestServices();
     const { home } = t.paths;
     const key = await ensureSigningKey({
@@ -171,36 +171,43 @@ describe('git signing keys', () => {
     const socket = socketPath(home, 'run', 'sign.sock');
     const signer = await serveSigner({ socket, keyFile: key.keyFile });
     test.after(() => signer.close());
-    const project = await t.services.projects.create({
+    await t.services.projects.create({
       name: 'web',
       sourceKind: 'git',
       source: 'https://github.com/acme/web',
     });
-    const other = await generateSshKey(tools, 'other');
-    const profile = /** @type {const} */ ({
+    await t.services.git.createProfile({
+      name: 'bot',
       userName: 'Bot',
       userEmail: 'bot@example.com',
       signing: 'signer',
       signerSocket: socket,
-    });
-    const { publicKey } = key;
-    await t.services.git.createProfile({
-      ...profile,
-      name: 'bot',
-      publicKey,
+      publicKey: key.publicKey,
       isDefault: true,
     });
+    // What the node with the jobs joined the cluster with.
+    await t.services.tokens.create({
+      label: 'n1',
+      role: 'node',
+      scope: 'node:n1',
+    });
     /** @param {string} by - Who queues the job
-     * @param {Record<string,unknown>} metadata - What it is for */
-    const sign = async (by, metadata) => {
+     * @param {Record<string,unknown>} metadata - What it is for
+     * @param {{data?:Buffer,lease?:boolean}} [request] - What to sign, and whether the request proves the lease */
+    const sign = async (by, metadata, { data, lease } = {}) => {
       await t.services.queue.enqueue(
         { project: 'web', title: 'x', prompt: 'y', metadata },
         { by }
       );
       const leased = await t.services.queue.lease({ nodeId: 'n1' });
       return signForJob(
-        { services: t.services },
-        { jobId: String(leased?.id), format: 'ssh', data: Buffer.from('x') }
+        { services: t.services, clock: t.clock },
+        {
+          jobId: String(leased?.id),
+          format: 'ssh',
+          data: data ?? Buffer.from('x'),
+          leaseToken: lease ? leased?.leaseToken : undefined,
+        }
       );
     };
     const candidate = {
@@ -209,26 +216,43 @@ describe('git signing keys', () => {
       mergeHead: 'a'.repeat(40),
     };
     const refused = /no git profile that signs/;
-    await assert.rejects(sign('test', candidate), refused);
+    await assert.rejects(sign('test', candidate, { lease: true }), refused);
     for (const lacking of ['deterministic', 'requireSignature']) {
       await assert.rejects(
-        sign('merge-queue', { ...candidate, [lacking]: undefined }),
+        sign(
+          'merge-queue',
+          { ...candidate, [lacking]: undefined },
+          { lease: true }
+        ),
         refused,
         lacking
       );
     }
-    const signed = await sign('merge-queue', candidate);
-    assert.match(signed.signature, /SSH SIGNATURE/);
-    const { id } = await t.services.git.createProfile({
-      ...profile,
-      name: 'other',
-      publicKey: other.publicKey,
-    });
-    await t.services.git.setMapping(project.id, { profileId: id });
-    await assert.rejects(
-      sign('merge-queue', candidate),
-      /primary's signer holds another key than the git profile other/
+    const ident = 'Bot <bot@example.com> 1798000000 +0000';
+    const commit = `tree ${'4b825dc642cb6eb9a060e54bf8d69288fbee4904'}\nauthor ${ident}\ncommitter ${ident}\n\nA commit\n`;
+    const tag = `object ${'a'.repeat(40)}\ntype commit\ntag v9\ntagger ${ident}\n\nA release\n`;
+    const payloads = [commit, tag, 'x', 'y'.repeat(4000)].map(text =>
+      Buffer.from(text)
     );
+    // The token of a candidate job alone gets nothing, whatever it sends.
+    for (const data of payloads) {
+      await assert.rejects(sign('merge-queue', candidate, { data }), {
+        code: 'E_FORBIDDEN',
+        message: /is not leased with this token/,
+      });
+    }
+    // Nor does the node that holds the job, for a candidate the queue has
+    // prepared no commit of: the regenerate job is one.
+    for (const data of payloads) {
+      for (const more of [{}, { generateFrom: 'c'.repeat(40) }]) {
+        await assert.rejects(
+          sign('merge-queue', { ...candidate, ...more }, { data, lease: true }),
+          { code: 'E_FORBIDDEN', message: /prepared no commit for job/ }
+        );
+      }
+    }
+    const audit = await t.services.audit.list({ action: 'git.sign' });
+    assert.deepEqual(audit, [], 'nothing was signed');
   });
 });
 
@@ -282,6 +306,19 @@ describe('git-sign shim', () => {
       auth: 'Bearer vsp_agent',
       body: { format: 'ssh', data: Buffer.from('tree 0\n').toString('base64') },
     });
+
+    // Only the executor's own commit carries the token of the job's lease.
+    const leased = join(dir, 'leased');
+    await writeFile(leased, 'tree 2\n');
+    await runGitSign({
+      args: ['-Y', 'sign', '-n', 'git', '-f', '/key.pub', leased],
+      env: { ...env, VESPIARY_LEASE: 'lease-1' },
+      stdin: new PassThrough(),
+      stdout,
+      stderr,
+      fetch,
+    });
+    assert.equal(requests.pop().body.leaseToken, 'lease-1');
 
     const stdin = new PassThrough();
     stdin.end('tree 1\n');

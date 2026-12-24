@@ -140,6 +140,36 @@ const marked = (main, incoming, eol = '\n', base = []) =>
     '',
   ].join(eol);
 
+it('finds each conflict and the lines around it', async () => {
+  const one = '<<<<<<< a\nmain\n||||||| base\n=======\njob\n>>>>>>> b\n';
+  /** @type {import('../conflict-hunks.mjs').Hunk[]} */
+  const hunks = [];
+  const out = await resolveHunks(
+    `\n1\n2\n${one}3\n4\n5\n6\n${one}`,
+    'file.txt',
+    hunks,
+    ['both\n', 'again\n']
+  );
+  assert.equal(out, '\n1\n2\nboth\n3\n4\n5\n6\nagain\n');
+  assert.deepEqual(
+    hunks.map(({ before, after }) => [before, after]),
+    [
+      ['\n1\n2\n', '3\n4\n5'],
+      ['4\n5\n6\n', ''],
+    ]
+  );
+  for (const text of ['plain\n', one.slice(0, -8), `${one}=======\n`]) {
+    await assert.rejects(
+      resolveHunks(text, 'file.txt', [], ['x', 'x']),
+      /Unsupported conflict markers/
+    );
+  }
+  await assert.rejects(
+    resolveHunks(one.replace('main', '>>>>>>> x'), 'file.txt', [], []),
+    /Ambiguous nested/
+  );
+});
+
 it('combines entries with wrapped lines, nested items and blank lines', async () => {
   for (const [main, incoming, combined] of [
     [

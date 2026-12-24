@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import {
   mkdir,
   readFile,
+  rename,
   rm,
   symlink,
   truncate,
@@ -12,6 +13,7 @@ import {
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { MINUTE_MS } from '#core/constants.mjs';
 import { readJson } from '#core/fs.mjs';
@@ -28,6 +30,8 @@ import { waitUntil } from '#test/wait.mjs';
 
 import {
   LAUNCH_FILE,
+  LIVE_USAGE_FILE,
+  LIVE_USAGE_MS,
   SETUP_TIMEOUT_MS,
   STATUS_ERROR_MAX,
 } from '../constants.mjs';
@@ -289,6 +293,69 @@ describe('checking the jobs of a node', () => {
     failing = false;
     assert.equal(done.state, 'succeeded', done.error ?? '');
   });
+
+  it('reads a status or usage once in a while, and a changed one only', async t => {
+    const { h, start, enqueue } = await setUp(t);
+    const id = await enqueue({ paused: true });
+    const executor = await start();
+    await agentRuns(executor, id);
+    await executor.stop();
+    const files = h.paths.job(id);
+    const usage = join(files.dir, LIVE_USAGE_FILE);
+    await writeFile(files.status, '{"made up":"status"}');
+    await writeFile(usage, '{"made up":"usage"}');
+    // From here on only this test checks.
+    const again = await start({ monitorMs: 60 * MINUTE_MS });
+    const parse = t.mock.method(JSON, 'parse');
+    /** @param {string} what - What the file says of itself */
+    const reads = what =>
+      parse.mock.calls.filter(({ arguments: [text] }) =>
+        String(text).includes(`"made up":"${what}"`)
+      ).length;
+    /** Several rounds of the monitor, and what they started. */
+    const checkOften = async () => {
+      for (let i = 0; i < 5; i++) {
+        await again.check();
+        await sleep(20);
+      }
+    };
+
+    await checkOften();
+    assert.deepEqual([reads('status'), reads('usage')], [1, 1]);
+    h.clock.advance(LIVE_USAGE_MS);
+    await checkOften();
+    assert.deepEqual([reads('status'), reads('usage')], [2, 1]);
+    await writeFile(usage, ' {"made up":"usage"}');
+    await checkOften();
+    assert.equal(reads('usage'), 2);
+    await writeFile(usage, '  {"made up":"usage"}');
+    await checkOften();
+    assert.equal(reads('usage'), 2);
+  });
+
+  it(
+    'goes on without the live usage of a job that is too long, and takes it for no sign of another program',
+    { skip },
+    async t => {
+      const { h, start, enqueue, end, alerts } = await setUp(t);
+      const id = await enqueue({ paused: true });
+      const executor = await start();
+      await agentRuns(executor, id);
+      // In one step, as the wrapper writes it: the clock of this test stands
+      // still, so a first part of it would not be read again.
+      const usage = join(h.paths.job(id).dir, LIVE_USAGE_FILE);
+      await writeFile(`${usage}.new`, `[${'{},'.repeat(5e6)}{}]`);
+      await rename(`${usage}.new`, usage);
+      for (let i = 0; i < 5; i++) {
+        await executor.check();
+        await sleep(20);
+      }
+      const next = await enqueue();
+      const done = await end(next);
+      assert.equal(done.state, 'succeeded', done.error ?? '');
+      assert.deepEqual(alerts(id), []);
+    }
+  );
 
   for (const [form, [problem, put]] of Object.entries({ ...forms, ...links })) {
     it(

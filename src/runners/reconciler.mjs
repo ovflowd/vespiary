@@ -1,5 +1,7 @@
 import { join } from 'node:path';
 
+import { cutText } from '#core/text.mjs';
+
 import { reconcileCodexPool } from './codex/reconciler.mjs';
 import { sweepCodexInstances } from './codex/reset.mjs';
 import {
@@ -63,7 +65,7 @@ const SESSION_SETTINGS = `${JSON.stringify(
  * @returns {string | null} The text
  */
 const vendorText = value =>
-  typeof value === 'string' && value ? value.slice(0, MAX_VENDOR_TEXT) : null;
+  typeof value === 'string' && value ? cutText(value, MAX_VENDOR_TEXT) : null;
 
 /**
  * Whether `/healthz` says the process is connected to claude.ai.

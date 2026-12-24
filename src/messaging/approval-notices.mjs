@@ -1,7 +1,7 @@
 import { accessFor, projectResource } from '#access/index.mjs';
 import { actorName } from '#core/actors.mjs';
 import { scrubText } from '#core/scrub.mjs';
-import { truncate } from '#core/text.mjs';
+import { cutMark, cutText } from '#core/text.mjs';
 import { SOURCE_WRITE_KIND } from '#services/constants.mjs';
 import { isDecision, mayChoose } from '#services/decision-input.mjs';
 import { changeNotice } from '#services/landing-notice.mjs';
@@ -25,6 +25,9 @@ import { short } from './progress-lines.mjs';
 
 /** @typedef {{ kind: 'approved' | 'rejected' | 'expired' | 'info', text: string }} Notice */
 
+/** @param {string} text - Text without a backtick */
+const codeSpan = text => `\`${text}\``;
+
 /**
  * Shows an approval detail as a code span. A backtick would end the span early
  * (chat markup has no escape for it), so it becomes a look-alike; a cut is
@@ -38,11 +41,7 @@ const detailValue = value => {
     typeof value === 'string' ? value : JSON.stringify(value)
   ).replaceAll('`', 'ˋ');
 
-  if (text.length <= APPROVAL_DETAIL_SHOWN) {
-    return `\`${text}\``;
-  }
-
-  return `\`${text.slice(0, APPROVAL_DETAIL_SHOWN)}\` … (+${text.length - APPROVAL_DETAIL_SHOWN} more characters)`;
+  return cutText(text, APPROVAL_DETAIL_SHOWN, { wrap: codeSpan });
 };
 
 /**
@@ -60,8 +59,8 @@ const chatSummary = summary => {
   const end = summary.lastIndexOf('\n', SUMMARY_CHARS - 2);
 
   return end > 0
-    ? `${summary.slice(0, end)}\n…`
-    : truncate(summary, SUMMARY_CHARS);
+    ? `${summary.slice(0, end)}\n${cutMark(summary.length - end).trim()}`
+    : cutText(summary, SUMMARY_CHARS);
 };
 
 /**

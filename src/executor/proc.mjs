@@ -50,6 +50,7 @@ export const parseProcStat = text => {
     pgrp: field(5),
     utime: field(14),
     stime: field(15),
+    waitedTime: field(16) + field(17),
     threads: field(20),
     startTime: field(22),
     rssPages: field(24),

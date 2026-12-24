@@ -1,5 +1,4 @@
 import { currentUserName } from '#core/process.mjs';
-import { shellJoin } from '#core/shell.mjs';
 import { truncate } from '#core/text.mjs';
 import { installedGitProblem } from '#executor/git-version.mjs';
 import { stripHomeWrites } from '#executor/home-writes.mjs';
@@ -43,12 +42,13 @@ const named = paths =>
     .join(', ');
 
 /**
- * What the owner has to do about files that the daemon cannot change.
+ * What the owner has to do about files that the daemon cannot change. A job
+ * can have made and named them, so no sentence is a command with their path.
  *
  * @param {HomeWrites} writes - What was found in the homes
  * @returns {string[]} The sentences, none when nothing is left to do
  */
-const homeProblems = ({ foreign, failed, toJobs }) => {
+export const homeProblems = ({ foreign, failed, toJobs }) => {
   const user = currentUserName() ?? String(process.getuid?.());
   const problems = [];
   if (toJobs.length > 0) {
@@ -58,12 +58,12 @@ const homeProblems = ({ foreign, failed, toJobs }) => {
   }
   if (foreign.length > 0) {
     problems.push(
-      `Among the programs and settings of ${user}, these belong to another user, who can change them: ${named(foreign)}. Look at each one. If it is yours, run as root: ${shellJoin(['chown', '-h', user, foreign[0] ?? ''])}. If you do not know it, delete it as root.`
+      `Among the programs and settings of ${user}, these belong to another user, who can change them: ${named(foreign)}. Look at each one with ls -ld. While no job runs, the owner of this server must give each one that is theirs to ${user}, and remove each one that nobody knows, as root.`
     );
   }
   if (failed.length > 0) {
     problems.push(
-      `Vespiary could not take write access for other users from these: ${named(failed)}. Run chmod go-w on each one as ${user}.`
+      `Vespiary could not take write access for other users from these: ${named(failed)}. While no job runs, ${user} must take that write access from each one.`
     );
   }
 

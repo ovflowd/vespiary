@@ -221,3 +221,69 @@ it('names no grant owner for repaired work once its settings loosen', async () =
   const loosened = await who();
   assert.equal(loosened, undefined);
 });
+
+/** Changes that count for a grant since repaired and reviewed work is bound to
+ * it: who repairs a conflict, and what makes work reviewed.
+ * @type {[string,(t:import('#test/types.d.ts').TestServices,id:string)=>Promise<unknown>][]} */
+const changes = [
+  [
+    'the project turns conflict repairs off',
+    ({ services }, id) =>
+      services.projects.update(id, {
+        providerOverrides: {
+          mergeQueue: {
+            enabled: true,
+            approvalMode: 'standing',
+            conflicts: false,
+          },
+        },
+      }),
+  ],
+  [
+    'the instance allows more repair attempts',
+    ({ services }) =>
+      services.settings.update('mergeQueue', { maxRepairAttempts: 12 }),
+  ],
+  [
+    'the instance names the models that repair',
+    ({ services }) =>
+      services.settings.update('swarm', {
+        mergeQueue: { repair: { models: ['codex'] } },
+      }),
+  ],
+  [
+    'the project turns its review off',
+    ({ services }, id) =>
+      services.projects.update(id, {
+        providerOverrides: {
+          mergeQueue: { enabled: true, approvalMode: 'standing' },
+          review: { enabled: false },
+        },
+      }),
+  ],
+  [
+    'the instance lets a triage approve by itself',
+    ({ services }) =>
+      services.settings.update('swarm', {
+        review: { autoShipWhenTriaged: true },
+      }),
+  ],
+];
+
+for (const [label, change] of changes) {
+  it(`ends a standing grant when ${label}`, async () => {
+    await using t = await createTestServices();
+    const { project, grant, granted } = await queue(t, {
+      approvalMode: 'standing',
+    });
+    await grant();
+    const kept = await granted();
+    assert.equal(kept, true);
+    await change(t, project.id);
+    const after = await granted();
+    assert.equal(after, false);
+    await grant();
+    const again = await granted();
+    assert.equal(again, true);
+  });
+}

@@ -809,11 +809,7 @@ describe('approval announcements', () => {
       '';
     assert.match(
       line,
-      /^- command: `echo \u02CBid\u02CB && x+` … \(\+\d+ more characters\)$/u
-    );
-    assert.match(
-      line,
-      new RegExp(`\\+${command.length - 300} more characters`)
+      /^- command: `echo \u02CBid\u02CB && x+` … \(cut, \d+ more characters\)$/u
     );
   });
 

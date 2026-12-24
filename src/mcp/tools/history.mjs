@@ -66,7 +66,7 @@ const deleteInput = args => {
  */
 const describeDelete = input => {
   if ('ids' in input) {
-    return `Delete ${input.ids.length} finished job(s) from the history: ${input.ids.slice(0, 10).join(', ')}${input.ids.length > 10 ? ', ...' : ''}`;
+    return `Delete ${input.ids.length} finished job(s) from the history: ${input.ids.slice(0, 10).join(', ')}${input.ids.length > 10 ? ` and ${input.ids.length - 10} more` : ''}`;
   }
 
   const states = [input.state ?? HISTORY_STATES].flat().join(', ');

@@ -602,6 +602,7 @@ The protocol satellites speak to the primary, and the state of the cluster.
 | `POST /cluster/lease`          | node       | Lease a job                                    |
 | `GET /cluster/leased`          | node       | List the jobs this satellite holds             |
 | `POST /cluster/heartbeat`      | node       | Renew a lease                                  |
+| `POST /cluster/waits`          | node       | Count what a leased job waits for              |
 | `POST /cluster/running`        | node       | Mark a leased job running                      |
 | `POST /cluster/complete`       | node       | Complete a leased job                          |
 | `POST /cluster/fail`           | node       | Fail a leased job                              |

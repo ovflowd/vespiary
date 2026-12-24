@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { isVespiaryError, VespiaryError } from '#core/errors.mjs';
-import { collapseWhitespace, truncate } from '#core/text.mjs';
+import { collapseWhitespace, cutText } from '#core/text.mjs';
 
 import { DETAIL_MAX } from './constants.mjs';
 
@@ -25,7 +25,7 @@ import { DETAIL_MAX } from './constants.mjs';
 export const detailLine = text => {
   const line = collapseWhitespace(text ?? '');
 
-  return line ? truncate(line, DETAIL_MAX) : null;
+  return line ? cutText(line, DETAIL_MAX) : null;
 };
 
 /**

@@ -139,7 +139,7 @@ describe('the guard of commands run as root', { skip: !linux }, () => {
     await mkdir(above, { mode: 0o700 });
     await assert.rejects(
       assertReachable(account, join(above, 'data'), env),
-      /nobody cannot enter .*, so its daemon could not use .*closed\/data/
+      /nobody cannot enter .*, so its daemon could not use .*closed\/data.* run chown -R --from=root nobody: \/var\/lib\/vespiary, then/
     );
     await assertReachable({ ...account, uid: 0 }, join(above, 'data'), env);
     await assertReachable(account, '/usr/none', env);

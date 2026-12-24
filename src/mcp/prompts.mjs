@@ -31,17 +31,23 @@ const actLine = (role, tools) =>
     : `Act only after I agree, one step at a time, with ${tools}; Vespiary asks me to confirm destructive steps.`;
 
 /**
- * What the model may do about approvals once the person agrees, by role:
- * deny, never approve, since only a person approves.
+ * What the model may do about approvals once the person agrees, by role: an
+ * admin's client denies, and no client approves, since only a person does.
  *
  * @param {Role} role - The caller's role
  * @returns {string} The closing instruction
  */
-const decideLine = role =>
-  role === 'observer'
-    ? actLine(role, '')
-    : 'Act only after I agree, one step at a time: deny with approval_deny, answer requests with reply; ' +
-      'I approve in the dashboard, in chat or with the CLI.';
+const decideLine = role => {
+  if (role === 'observer') {
+    return actLine(role, '');
+  }
+
+  return role === 'admin'
+    ? 'Act only after I agree, one step at a time: deny with approval_deny, answer requests with reply; ' +
+        'I approve in the dashboard, in chat or with the CLI.'
+    : 'Act only after I agree, one step at a time: answer requests with reply; ' +
+        'I decide approvals in the dashboard, in chat or with the CLI.';
+};
 
 /**
  * Registers the prompts people's clients get: triaging the queue, and what

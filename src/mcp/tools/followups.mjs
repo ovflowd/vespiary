@@ -41,7 +41,9 @@ export const followupTools = [
         ({ id, project, finding: f, reports, needsPerson }) =>
           [
             `${id.slice(0, 12)} [${f.severity}] ${project}: ${f.class} in ${f.location.file}#${f.location.symbol}, reported ${reports}x.`,
-            clip(f.suggestion, 300),
+            clip(f.suggestion, 300, {
+              where: 'the Follow-ups page has the whole text',
+            }),
             needsPerson,
           ]
             .filter(Boolean)

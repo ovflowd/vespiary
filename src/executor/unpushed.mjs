@@ -2,6 +2,7 @@ import { conflict, hasErrorCode, unavailable } from '#core/errors.mjs';
 import { scrubError } from '#core/scrub.mjs';
 import { canAskAgain } from '#git/http.mjs';
 import { prepareTransport } from '#git/transport.mjs';
+import { savedText } from '#web/lib/push-outcome.mjs';
 
 import { retainWork } from './base-freshness.mjs';
 import { recoveryName, recoveryRef } from './git.mjs';
@@ -49,8 +50,8 @@ export const pushAccess = async (home, ask) => {
  */
 export const unanswered = error =>
   hasErrorCode(error, 'E_UNAVAILABLE') ||
-  /** @type {Error} */ (error).message.startsWith(
-    'git transport failed: network error'
+  /^git transport failed: (?:network error|certificate not trusted)/.test(
+    /** @type {Error} */ (error).message
   );
 
 /**
@@ -63,9 +64,9 @@ const sentence = reason =>
   reason.trim().replaceAll(/\s+/g, ' ').replace(/\.*$/, '.');
 
 /**
- * Says that finished work is safe, why it is not on the Git host and how it
- * gets there. A satellite's jobs are not in its own list, so only Git can push
- * them from there.
+ * Says that finished work is safe, why it is not on the Git host and what to
+ * do for that cause. A satellite's jobs are not in its own list, so nothing
+ * there pushes them later: the step is to run the job again.
  *
  * @param {Pick<ModuleContext, 'config'>} ctx - The node with the commit
  * @param {string} reason - Scrubbed failure
@@ -73,10 +74,15 @@ const sentence = reason =>
  */
 export const savedNotice = ({ config }, reason) => {
   const { mode, nodeName } = config.cluster;
-  const next =
-    mode === 'satellite' ? 'push the branch from that node' : 'retry the push';
-  return `The work is saved on node ${nodeName} but not pushed: ${sentence(reason)} Sign in to the Git host again if the login stopped working, then ${next}.`;
+  return savedText({
+    node: nodeName,
+    reason,
+    elsewhere: mode === 'satellite',
+  });
 };
+
+/** What a reason has in it that says itself how to go on. */
+const NEXT_STEP = /\b(?:Retry the job|Queue the job again)\b/;
 
 /**
  * Says why finished work has no commit and where it is. An unsigned commit is
@@ -88,7 +94,7 @@ export const savedNotice = ({ config }, reason) => {
  * @returns {string} The note
  */
 export const uncommittedNotice = ({ config }, reason, ref) =>
-  `The work is finished but could not be ${/sign[\s\S]*failed to write commit object/.test(reason) ? 'signed' : 'committed'}: ${sentence(reason)} It is kept on node ${config.cluster.nodeName} as ${ref}, unsigned. Fix the cause, then retry the job.`;
+  `The work is finished but could not be ${/sign[\s\S]*failed to write commit object/.test(reason) ? 'signed' : 'committed'}: ${sentence(reason)} It is kept on node ${config.cluster.nodeName} as ${ref}, unsigned.${NEXT_STEP.test(reason) ? '' : ' Fix the cause, then retry the job.'}`;
 
 /**
  * Keeps what did not reach the remote until it does.

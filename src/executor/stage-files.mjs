@@ -1,5 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 
+import { pathForHand } from './git-jail-fixed.mjs';
+
 /** @import {GitOptions, WorkspaceContext} from './types.d.ts' */
 /** @typedef {{path:string,before:string,now:string,change:string}} Difference */
 
@@ -245,7 +247,7 @@ export async function stageAll(context, options, ignored) {
     still.find(row => row.change === 'T')?.path;
   if (refused) {
     throw conflict(
-      `Git refuses to save ${readable(refused)}, because of its name, because it is a link, or because it is a repository without a commit. Change or remove it, then retry the job.`
+      `Git refuses to save ${pathForHand(readable(refused)).shown}, because of its name, because it is a link, or because it is a repository without a commit. While no job runs, the owner must change or remove it. Then retry the job.`
     );
   }
 }

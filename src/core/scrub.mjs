@@ -1,10 +1,11 @@
 import { decodeHTML } from 'entities';
 
+import { cutText } from './text.mjs';
 import { redactUserinfo } from './url.mjs';
 
 /**
  * Shared scrubber API. Pass known credentials as trailing arguments.
- * scrubText(text, max = 300, ...secrets) masks before clipping.
+ * scrubText(text, max = 300, ...secrets) masks before clipping, and marks a cut as `cutText` does.
  * scrubError(error, max, ...secrets) keeps only the clean message.
  * scrubRecord(value, ...secrets) copies JSON and masks string values up to the diagnostic limit.
  * secretMatcher(secrets) builds a reusable predicate for listing fields.
@@ -409,7 +410,7 @@ const cleanText = (text, max, forms, limit) => {
         : `${name}=[redacted]`
     );
 
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+  return cutText(clean, max);
 };
 
 /**

@@ -1,4 +1,4 @@
-import { collapseWhitespace, quoteData } from '#core/text.mjs';
+import { collapseWhitespace, cutText, quoteData } from '#core/text.mjs';
 import { describeReset } from '#providers/limits.mjs';
 import { USAGE_LIMITED_KV } from '#services/constants.mjs';
 
@@ -203,7 +203,7 @@ const dmContext = async ({ services, clock }, { runtime, person }) => {
     .toISOString()
     .slice(0, 16)
     .replace('T', ' ');
-  const text = collapseWhitespace(String(last.text)).slice(0, DM_CONTEXT_CHARS);
+  const text = cutText(collapseWhitespace(String(last.text)), DM_CONTEXT_CHARS);
 
   return `\n\n(context: the last private message we sent them, ${when} UTC: ${quoteData(text)})`;
 };
@@ -322,7 +322,7 @@ export const forwardToOrchestrator = async (deps, sent) => {
   const direct = isDm && runtime.id !== WEB_CHANNEL_ID;
   const request = await services.requests.post({
     title: `${label} ${direct ? 'DM' : 'message'} ${forwarded ? 'forwarded by' : 'from'} ${person.name}`,
-    text: `${text}${quoteOf(sent)}${context}`.slice(0, REQUEST_TEXT_LIMIT),
+    text: cutText(`${text}${quoteOf(sent)}${context}`, REQUEST_TEXT_LIMIT),
     source: 'chat',
     quotedMessageId: message.quoted?.messageId,
     channelId: runtime.id,

@@ -88,7 +88,7 @@ const denyScheduledJobs = async env => {
 
   return old.code === 0
     ? [
-        `${AGENT_USER} has a crontab, which Vespiary never makes: look at it with crontab -l -u ${AGENT_USER}, remove it with crontab -r -u ${AGENT_USER}`,
+        `${AGENT_USER} has a crontab, which Vespiary never makes: look at it with crontab -l -u ${AGENT_USER} | cat -v, remove it with crontab -r -u ${AGENT_USER}`,
       ]
     : [];
 };

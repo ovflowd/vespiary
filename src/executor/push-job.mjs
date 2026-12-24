@@ -47,7 +47,9 @@ const savedCommit = (job, nodeId) => {
   }
   if (job.leaseNode !== nodeId) {
     const node = job.leaseNode;
-    throw conflict(`push this branch on the node that ran the job: ${node}`);
+    throw conflict(
+      `node ${node} ran this job and has its commit: use Push again or vespiary jobs push there, or run the job again if that node is a satellite`
+    );
   }
   return commit;
 };
@@ -103,15 +105,20 @@ const securityAlert = async ({ services, log }, id, message) => {
  * @param {ModuleContext} ctx - Daemon
  * @param {Job} job - Finished job
  * @param {unknown} error - What stopped the push
+ * @param {boolean} held - Whether the commit was found on this node
  * @returns {Promise<Error>} E_UNAVAILABLE when the same push can work later
  */
-const recordFailure = async (ctx, job, error) => {
+const recordFailure = async (ctx, job, error, held) => {
   const reason = scrubText(/** @type {Error} */ (error).message, 1000);
   if (error instanceof PushSecurityError) {
     await securityAlert(ctx, job.id, reason);
   }
   const later = unanswered(error);
-  const message = later ? savedNotice(ctx, reason) : reason;
+  // A clone that is gone or lacks the commit holds no saved work to name.
+  const message =
+    held && !(error instanceof PushSecurityError)
+      ? savedNotice(ctx, reason)
+      : reason;
   await ctx.services.jobs.recordPush(job, message);
   return later ? unavailable(message) : conflict(message);
 };
@@ -201,7 +208,7 @@ const pushOnce = async (ctx, id, destination) => {
       await transport.dispose();
     }
   } catch (error) {
-    const failure = await recordFailure(ctx, job, error);
+    const failure = await recordFailure(ctx, job, error, Boolean(options));
     throw failure;
   } finally {
     await releaseGrants(deps, id);

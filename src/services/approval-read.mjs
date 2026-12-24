@@ -1,3 +1,4 @@
+import { OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
 import { actorName, nameMasked } from '#core/actors.mjs';
 import { notFound } from '#core/errors.mjs';
 import { normalizeApprovalRef } from '#core/ids.mjs';
@@ -87,6 +88,42 @@ export const getRow = async ({ store }, idOrRef) => {
 export const get = async (deps, idOrRef) => {
   const row = await getRow(deps, idOrRef);
   return toApproval(row);
+};
+
+/**
+ * Whether a caller is the one that asked for an approval, by the identity
+ * stored with it (a person's, token's or session's id), never by a name: two
+ * tokens may share a label. An OAuth client gets a new access token at every
+ * refresh, so what one of its tokens asked is the client's: its scope names
+ * the client, and no token made by hand may carry such a scope.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {string} idOrRef - The id or ref
+ * @param {{ principal: string, scope?: string | null }} caller - The caller's
+ * own id, and the scope of its token
+ * @returns {Promise<boolean | null>} Null for an approval stored without the
+ * id of whoever asked
+ */
+export const askedBy = async (deps, idOrRef, { principal, scope }) => {
+  const row = await getRow(deps, idOrRef);
+
+  if (!row.requester_id) {
+    return null;
+  }
+
+  if (
+    row.requester_id === principal ||
+    !scope?.startsWith(OAUTH_SCOPE_PREFIX)
+  ) {
+    return row.requester_id === principal;
+  }
+
+  const earlier = await deps.store.get(
+    'SELECT 1 FROM api_tokens WHERE id = ? AND scope = ?',
+    [row.requester_id, scope]
+  );
+
+  return Boolean(earlier);
 };
 
 /**

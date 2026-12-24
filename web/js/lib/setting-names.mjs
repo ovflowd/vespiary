@@ -86,6 +86,7 @@ const NAMES = /** @type {Record<string, string>} */ ({
   'swarm.maxAttempts': 'Attempts per job',
   'swarm.defaultMode': 'Jobs may',
   'swarm.jobTimeoutMin': 'Time limit per job (min)',
+  'swarm.stallTimeoutMin': 'Stop a job that does nothing after (min)',
   'swarm.review.enabled': 'Review finished work',
   'swarm.review.paused': 'Pause all reviews',
   'swarm.review.maxRounds': 'Rounds per review',

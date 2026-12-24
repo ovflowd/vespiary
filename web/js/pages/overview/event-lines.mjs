@@ -5,12 +5,14 @@ import {
   headline,
   stateLabel,
 } from '../../lib/approvals.mjs';
+import { PUSH_CAUSES, pushLine } from '../../lib/push-outcome.mjs';
 import { href } from '../../lib/router.mjs';
 import { termsFailure } from '../../lib/terms.mjs';
 import { orchestratorPath } from '../orchestrator/fleet.mjs';
 
 /** @import { LiveEvent, TimelineKind } from '../../types.d.ts' */
 /** @import { Titles } from '../../lib/job-titles.mjs' */
+/** @import { PushCause } from '../../lib/push-outcome.mjs' */
 
 /**
  * What one event says in the feed.
@@ -123,6 +125,21 @@ const requeueNote = (data, titles) => {
 };
 
 /**
+ * Why finished work is not on the Git host, and where it is.
+ *
+ * @param {Record<string, any>} data - Data of a job that succeeded
+ * @returns {string} The note
+ */
+const unpushedNote = ({ pushCause, pushSkipped, savedOn }) => {
+  const cause = pushSkipped ? 'local' : pushCause;
+  const label = PUSH_CAUSES[/** @type {PushCause} */ (cause)] ?? '';
+  return pushLine({
+    label,
+    node: typeof savedOn === 'string' ? savedOn : null,
+  });
+};
+
+/**
  * Why a job event happened, when it says.
  *
  * @param {LiveEvent} event - A `job.*` event
@@ -145,7 +162,7 @@ const jobNote = (event, titles) => {
         ? undefined
         : 'Out of attempts, needs a person';
     case 'job.succeeded':
-      return data.branchNotPushed ? 'Its branch was not pushed' : undefined;
+      return data.branchNotPushed ? unpushedNote(data) : undefined;
     case 'job.cancelled':
       return data.by
         ? `Cancelled by ${actorText(data.by, id => titles.get(id))}`

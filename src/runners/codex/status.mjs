@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { unavailable } from '#core/errors.mjs';
+import { cutText } from '#core/text.mjs';
 
 import { START_MARKER } from './constants.mjs';
 
@@ -108,7 +109,7 @@ export const readServerLog = text => {
       connected = parsed.data.status === 'connected';
       serverName = parsed.data.serverName ?? null;
     } else if (ERROR_LINE.test(line)) {
-      lastError = line.slice(0, MAX_TEXT);
+      lastError = cutText(line, MAX_TEXT);
     }
   }
 

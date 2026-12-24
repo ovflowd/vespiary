@@ -23,6 +23,7 @@ import { recordOffer } from './node-holds.mjs';
 import { parkBlocked } from './relations.mjs';
 import { reviewStopped } from './review-stop.mjs';
 import { claim, jobSubject } from './rows.mjs';
+import { claimSignedCandidate } from './signed-candidate.mjs';
 
 /** @import { Row, SqlValue, StoreDriver } from '#store/types.d.ts' */
 /**
@@ -413,6 +414,39 @@ const claimFirst = async (deps, request, filter) => {
 };
 
 /**
+ * @param {QueueDeps} deps - The store
+ * @param {LeaseRequest} request - The lease request
+ * @param {Row | undefined} node - The node's row
+ * @returns {Promise<boolean>} Whether the node may take any job
+ */
+const roomFor = async (deps, request, node) => {
+  if (request.signedOnly) {
+    return false;
+  }
+  const room = await hasRoom(deps, request, node);
+
+  return room;
+};
+
+/**
+ * Claims the first job a node with room can take.
+ *
+ * @param {QueueDeps} deps - Services
+ * @param {LeaseRequest} request - Node
+ * @param {{ node: Row | undefined, now: number }} at - The node's row and the
+ * current time
+ * @returns {Promise<Row | undefined>} Claimed job
+ */
+const claimWithRoom = async (deps, request, { node, now }) => {
+  const full = await fullProviders(deps, request);
+  const skip = [...new Set([...platformSkips(node), ...full])];
+  const gpuWaits = await gpuFull(deps, request);
+  const row = await claimFirst(deps, request, { now, skip, gpuWaits });
+
+  return row;
+};
+
+/**
  * Leases the best eligible job inside the caller's transaction.
  *
  * @param {QueueDeps} deps - The service's dependencies
@@ -441,17 +475,12 @@ const leaseInTx = async (deps, request) => {
 
   await recordOffer(deps, request);
   const node = await nodeRow(deps, request.nodeId);
-  const room = await hasRoom(deps, request, node);
-
-  if (!room) {
-    return null;
-  }
-
+  const room = await roomFor(deps, request, node);
   const now = clock.now();
-  const full = await fullProviders(deps, request);
-  const skip = [...new Set([...platformSkips(node), ...full])];
-  const gpuWaits = await gpuFull(deps, request);
-  const row = await claimFirst(deps, request, { now, skip, gpuWaits });
+  const claiming = room
+    ? claimWithRoom(deps, request, { node, now })
+    : claimSignedCandidate(deps, request, now);
+  const row = await claiming;
 
   if (!row) {
     return null;
@@ -488,7 +517,8 @@ const leaseInTx = async (deps, request) => {
  * @param {LeaseRequest} request - The node, its capacity, labels and
  * projects, and the request id
  * @returns {Promise<LeasedJob | null>} The leased job, or null when nothing
- * is eligible or the node is at capacity or draining
+ * is eligible or the node is at capacity or draining. Such a node still gets
+ * a merge queue candidate that only it may sign
  */
 export const lease = (deps, request) =>
   deps.tx.run(async () => {

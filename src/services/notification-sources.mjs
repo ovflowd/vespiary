@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { nodeHealth } from '#cluster/health.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { truncate } from '#core/text.mjs';
 import { signingIdentityWarning } from '#executor/commit-signing.mjs';
 import { orchestratorSpecs } from '#orchestrator/instances.mjs';
 import { storeFilesProblem } from '#store/files-watch.mjs';
@@ -44,7 +45,7 @@ export const item = (
     .digest('hex')
     .slice(0, 32),
   kind,
-  title: scrubText(plainTitle(title), 120),
+  title: truncate(scrubText(plainTitle(title), Infinity), 120),
   detail: scrubText(detail, kind === 'activity' ? 12000 : 200),
   at,
   path,

@@ -4,7 +4,7 @@
  * for a human.
  */
 
-import { quoteData } from '#core/text.mjs';
+import { cutText, quoteData } from '#core/text.mjs';
 import { agoInWords } from '#core/time.mjs';
 import { FINISHED_STATES } from '#services/constants.mjs';
 
@@ -178,7 +178,10 @@ export const ownerChatMessage = ({
     MAX_TYPED_LINE
   );
   const quote = quoted
-    ? `\n\n(replying to: ${quoteData(typeableLine(quoted, 200))})`
+    ? `\n\n(replying to: ${cutText(typeableLine(quoted, Infinity), 200, {
+        where: `request ${requestId} has it whole`,
+        wrap: quoteData,
+      })})`
     : '';
 
   return `${header}\n\n${pasteableText(text)}${quote}`;

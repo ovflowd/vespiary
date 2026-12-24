@@ -2,7 +2,8 @@ import { basename, join } from 'node:path';
 
 import { HOUR_MS } from '#core/constants.mjs';
 import { lstatOrNull, pathExists } from '#core/fs.mjs';
-import { dropGone, isOwnList } from '#executor/checkout-list.mjs';
+import { dropGone, dropNew, isOwnList } from '#executor/checkout-list.mjs';
+import { isUnfinished } from '#executor/checkouts.mjs';
 import { HARDENED_GIT } from '#executor/constants.mjs';
 import { hasJail } from '#executor/git-jail.mjs';
 import { assertLockedDown } from '#executor/repo-guard.mjs';
@@ -263,6 +264,25 @@ const cleanWorktree = async (pass, { dir, commonDir }, git) => {
   const entry = { what: 'worktree', path: dir, bytes: size };
   /** @returns {Promise<void>} */
   const remove = () => safeRemoveTree(dir, [pass.paths.worktreesDir]);
+  const unfinished = await isUnfinished(dir);
+  if (unfinished) {
+    const gone = await perform(
+      pass,
+      {
+        ...entry,
+        note: `idle ${hours}h, no job had it: its start was cut off`,
+      },
+      async () => {
+        if (commonDir) {
+          await dropNew(commonDir, basename(dir));
+        }
+        await remove();
+      }
+    );
+
+    return gone && pass.apply;
+  }
+
   const gitFile = await lstatOrNull(join(dir, '.git'));
   if (!gitFile?.isFile()) {
     await perform(

@@ -18,7 +18,7 @@ const AUDIT_COLUMNS = [
   { key: 'via' },
   { key: 'action' },
   { key: 'target' },
-  { key: 'data', max: 60 },
+  { key: 'data', max: 70, format: 'said' },
 ];
 
 /**

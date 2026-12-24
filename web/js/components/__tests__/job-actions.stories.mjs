@@ -138,7 +138,7 @@ const refreshDraft = (state, action) => {
       let input;
       if (action === 'Model') {
         await userEvent.click(
-          fields.getByRole('button', { name: 'Provider default' })
+          fields.getByRole('button', { name: 'OpenAI Codex default' })
         );
         await userEvent.click(
           fields.getByRole('button', { name: /Other model id/ })
@@ -160,7 +160,7 @@ const refreshDraft = (state, action) => {
       if (action === 'Model') {
         await userEvent.keyboard('{Escape}');
         await expect(
-          fields.getByRole('button', { name: 'Provider default' })
+          fields.getByRole('button', { name: 'OpenAI Codex default' })
         ).toHaveFocus();
         await userEvent.keyboard('{Escape}');
       } else {

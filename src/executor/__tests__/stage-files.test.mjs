@@ -4,6 +4,7 @@ import { chmod, lstat, mkdir, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { shellQuote } from '#core/shell.mjs';
 import { git } from '#test/executor.mjs';
 
 import { commitAll, nested, setup } from './fixtures/checkout.mjs';
@@ -117,7 +118,13 @@ for (const name of ['git~1', '.gitmodules']) {
     await rm(join(dir, name), { force: true });
     await symlink('other', join(dir, name));
     await assert.rejects(stage(), error => {
-      assert.ok(String(error).includes(`Git refuses to save ${name},`));
+      assert.ok(
+        String(error).includes(`Git refuses to save ${shellQuote(name)},`)
+      );
+      assert.match(
+        String(error),
+        /While no job runs, the owner must change or remove it\./
+      );
       return true;
     });
     const left = await lstat(join(dir, name));

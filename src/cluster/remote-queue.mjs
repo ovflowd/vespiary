@@ -5,6 +5,7 @@ import { unavailable } from '#core/errors.mjs';
 import {
   ACCOUNT_USE_FEATURE,
   FAILURE_KIND_FEATURE,
+  JOB_WAITS_FEATURE,
   LEASE_HEARTBEAT_TIMEOUT_MS,
   LEASE_PROTOCOL,
   ROLLOUT_FEATURE,
@@ -78,7 +79,7 @@ const remoteRecorder = (primary, path) => ({
  * @param {(feature: string) => boolean} serves - Whether the primary accepts
  * what a feature adds
  * @returns
- * {Pick<RemoteQueueClient, 'heartbeat' | 'markRunning' | 'complete' | 'fail'>}
+ * {Pick<RemoteQueueClient, 'heartbeat' | 'waits' | 'markRunning' | 'complete' | 'fail'>}
  * The calls
  */
 const leaseCalls = (primary, serves) => ({
@@ -93,6 +94,30 @@ const leaseCalls = (primary, serves) => ({
     primary.request('POST', '/cluster/heartbeat', leaseBody(id, leaseToken), {
       timeoutMs: LEASE_HEARTBEAT_TIMEOUT_MS,
     }),
+
+  /**
+   * What the job waits for on the primary. An older primary has no such
+   * route, so its answer is not known.
+   *
+   * @param {string} id - The job
+   * @param {string} leaseToken - The lease's fencing token
+   * @returns {Promise<{ subJobs: number, approvals: number } | null>} The open
+   * sub-jobs and approvals, or null when the primary cannot say
+   */
+  waits: async (id, leaseToken) => {
+    if (!serves(JOB_WAITS_FEATURE)) {
+      return null;
+    }
+
+    return primary.request(
+      'POST',
+      '/cluster/waits',
+      leaseBody(id, leaseToken),
+      {
+        timeoutMs: LEASE_HEARTBEAT_TIMEOUT_MS,
+      }
+    );
+  },
 
   /**
    * Marks a leased job as running.

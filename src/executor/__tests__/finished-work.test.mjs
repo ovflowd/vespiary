@@ -23,12 +23,20 @@ import { newTrackedJob } from '../job-files.mjs';
 import { pushJob } from '../push-job.mjs';
 import { createRuntime } from '../runtime.mjs';
 import { freshState } from '../state.mjs';
+import { unanswered, uncommittedNotice } from '../unpushed.mjs';
 
 /** @import { FinalizeInput, FinalizeResult } from '../types.d.ts' */
 
 const commit = 'a'.repeat(40);
-const saved =
-  /^The work is saved on node \S+ but not pushed: .+\. Sign in to the Git host again if the login stopped working, then retry the push\.$/;
+/** The step that pushes through the daemon, as a pattern. */
+const PUSH_AGAIN = String.raw`use Push again on the job's page \(CLI: vespiary jobs push\)`;
+/** @param {string} next - The step for the cause */
+const saved = next =>
+  new RegExp(`^The work is saved on node \\S+ but not pushed: .+\\. ${next}$`);
+const signIn = saved(
+  `Sign in to the Git host again with an account that may push to this repository, then ${PUSH_AGAIN}\\.`
+);
+const hostAway = saved(`Once the Git host answers, ${PUSH_AGAIN}\\.`);
 
 /**
  * Finish one job whose agent succeeded. The Git login is real, workspaces are
@@ -66,6 +74,12 @@ const scenario = async ({ expireAt, hostDown, integration, outcome }) => {
     { project: 'demo', title: 'Edit', prompt: 'Go.', provider: 'claude' },
     { by: 'test' }
   );
+  await h.services.nodes.register({
+    id: h.nodeId,
+    name: 'lab-1',
+    role: 'standalone',
+    version: '0.0.0',
+  });
   const leased = await h.services.queue.lease({ nodeId: h.nodeId });
   assert.ok(leased);
   if (integration) {
@@ -142,7 +156,12 @@ const scenario = async ({ expireAt, hostDown, integration, outcome }) => {
   }
   await finish(runtime, item);
   const done = await h.services.jobs.get(leased.id);
-  return { done, inputs, alerts: h.eventsOf('alert') };
+  return {
+    done,
+    inputs,
+    alerts: h.eventsOf('alert'),
+    events: h.eventsOf('job.succeeded'),
+  };
 };
 
 it('pushes finished work while the login works', async () => {
@@ -161,10 +180,18 @@ it('records the branch that a push had to use instead', async () => {
   assert.equal(done.metadata.landedTip, commit);
 });
 
-for (const [name, options] of /** @type {const} */ ([
-  ['the login expires while the agent runs', { expireAt: 'during-run' }],
-  ['the login expires after the base check', { expireAt: 'after-refresh' }],
-  ['the host is down at the end', { hostDown: true }],
+for (const [name, options, step] of /** @type {const} */ ([
+  [
+    'the login expires while the agent runs',
+    { expireAt: 'during-run' },
+    signIn,
+  ],
+  [
+    'the login expires after the base check',
+    { expireAt: 'after-refresh' },
+    signIn,
+  ],
+  ['the host is down at the end', { hostDown: true }, hostAway],
 ])) {
   it(`commits finished work and explains the missing push when ${name}`, async () => {
     const { done, inputs, alerts } = await scenario(options);
@@ -173,7 +200,7 @@ for (const [name, options] of /** @type {const} */ ([
     assert.equal(done.metadata.commit, commit);
     assert.equal(done.metadata.committed, true);
     assert.equal(done.metadata.pushed, false);
-    assert.match(done.pushError ?? '', saved);
+    assert.match(done.pushError ?? '', step);
     const [input, ...others] = inputs;
     assert.equal(others.length, 0);
     assert.equal(input.push, false);
@@ -183,11 +210,75 @@ for (const [name, options] of /** @type {const} */ ([
     assert.deepEqual(input.branchRules, []);
     assert.ok(
       alerts.some(({ data }) =>
-        String(data.text).startsWith('Branch not pushed: The work is saved')
+        String(data.text).startsWith('The work is saved on node ')
       )
     );
   });
 }
+
+for (const [name, error, step] of /** @type {const} */ ([
+  [
+    'a certificate Git does not trust',
+    'git transport failed: certificate not trusted',
+    `Add the CA of the Git host to the trust store Git uses on that node \\(docs/git-hosts\\.md\\), then ${PUSH_AGAIN}\\.`,
+  ],
+  [
+    'a login the host refuses',
+    'git transport failed: authentication failed',
+    `Sign in to the Git host again with an account that may push to this repository, then ${PUSH_AGAIN}\\.`,
+  ],
+  [
+    'a branch that moved on the host',
+    'git transport failed: non-fast-forward',
+    'The branch on the Git host has commits this work lacks\\. Run the job again on the current branch\\.',
+  ],
+  [
+    'a protected branch',
+    'git transport failed: hook declined: GH006: Protected branch update failed.',
+    `Read the reason and fix the work in a new job\\. Only if the rule itself is wrong, have whoever set it change it, then ${PUSH_AGAIN}\\.`,
+  ],
+])) {
+  it(`names the node with the work and the step that fits ${name}`, async () => {
+    const { done, alerts } = await scenario({
+      outcome: { pushed: false, error },
+    });
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    assert.equal(done.metadata.pushed, false);
+    assert.match(done.pushError ?? '', saved(step));
+    assert.ok(done.pushError?.includes(`not pushed: ${error}`));
+    const [alert] = alerts.filter(({ data }) => data.kind === 'branch.unsaved');
+    // Its title says "Branch not pushed" already, and so does the sentence.
+    assert.equal(alert.data.text, done.pushError);
+  });
+}
+
+it('tells whoever watches the queue why finished work was not pushed', async () => {
+  const { done, events } = await scenario({
+    outcome: {
+      pushed: false,
+      error: 'git transport failed: certificate not trusted',
+    },
+  });
+  const [{ data }] = events;
+  assert.equal(data.branchNotPushed, true);
+  assert.equal(data.pushCause, 'certificate');
+  // By the name this node knows it by: a satellite writes the text itself.
+  assert.equal(data.savedOn, 'lab-1');
+  assert.match(done.pushError ?? '', /^The work is saved on node /);
+});
+
+it('keeps a push for later when nobody judged the branch, and not one the host refused', () => {
+  for (const [reason, later] of /** @type {const} */ ([
+    ['network error: Internal Server Error', true],
+    ['certificate not trusted', true],
+    ['authentication failed', false],
+    ['non-fast-forward', false],
+    ['rejected (GH013)', false],
+  ])) {
+    const error = new Error(`git transport failed: ${reason}`);
+    assert.equal(unanswered(error), later, reason);
+  }
+});
 
 it('says nothing about a push when nothing changed', async () => {
   const { done } = await scenario({
@@ -335,7 +426,7 @@ it('signs and pins the commit of a job whose host went away, and pushes it once 
   await rename(source, away);
   const job = await done();
   assert.equal(job.state, 'succeeded', job.error ?? '');
-  assert.match(job.pushError ?? '', saved);
+  assert.match(job.pushError ?? '', hostAway);
   const { commit: head } = job.metadata;
   assert.equal(git(repo, ['show', `${head}:work.txt`]), 'work');
   const object = git(repo, ['cat-file', 'commit', head]);
@@ -349,7 +440,7 @@ it('signs and pins the commit of a job whose host went away, and pushes it once 
     const waiting = await recover();
     assert.equal(waiting.autopilot?.status, 'pending');
     assert.equal(waiting.metadata.pushed, false);
-    assert.match(waiting.pushError ?? '', saved);
+    assert.match(waiting.pushError ?? '', hostAway);
   }
   await rename(away, source);
   const sent = await recover();
@@ -387,7 +478,7 @@ it('saves the commit when the host goes away after the base check', async t => {
   assert.equal(gone, true);
   assert.equal(job.state, 'succeeded', job.error ?? '');
   assert.equal(job.metadata.pushed, false);
-  assert.match(job.pushError ?? '', saved);
+  assert.match(job.pushError ?? '', hostAway);
   // The merge queue tries again after the same text.
   assert.equal(transient(job.pushError ?? ''), true);
   await rename(away, source);
@@ -425,3 +516,18 @@ for (const prepare of [undefined, checkRepair]) {
     assert.equal(left, 'work\n');
   });
 }
+
+it('says once how finished work without a commit goes on', () => {
+  const node = /** @type {any} */ ({
+    config: { cluster: { nodeName: 'node' } },
+  });
+  const fix = /unsigned\. Fix the cause, then retry the job\.$/;
+  assert.match(uncommittedNotice(node, 'no key', 'refs/kept'), fix);
+  for (const next of [
+    'Retry the job: it then',
+    'Queue the job again as a new',
+  ]) {
+    const said = uncommittedNotice(node, `on main. ${next}`, 'refs/kept');
+    assert.match(said, /unsigned\.$/);
+  }
+});

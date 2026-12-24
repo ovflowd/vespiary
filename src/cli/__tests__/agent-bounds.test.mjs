@@ -151,6 +151,21 @@ describe('what the agent user starts outside its unit', () => {
     );
   });
 
+  it("hands over what was root's, and not what jobs made", async () => {
+    await install();
+    const file = join(units, 'vespiary.service');
+    const unit = await read('systemd/system/vespiary.service');
+    await writeFile(file, unit.replace(/^User=.*$/m, 'User=root'));
+    const hints = await install();
+    const hint = hints.find(text => text.includes('ran as root until now'));
+    // A plain chown -R would also take the files of the agent user, by which
+    // Vespiary knows what a job left.
+    assert.match(
+      hint ?? '',
+      /'vespiary-agent@\*', chown -R --from=root vespiary: \/srv\/vespiary, then start vespiary\.socket and vespiary\.service, and vespiary-agent\.socket if you have it$/
+    );
+  });
+
   it('does not stop the install when a list cannot be written', async () => {
     await mkdir(join(etc, 'cron.deny'));
     const hints = await install();

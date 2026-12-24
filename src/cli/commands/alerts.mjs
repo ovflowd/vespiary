@@ -51,7 +51,7 @@ const ALERT_COLUMNS = [
   { key: 'severity' },
   { key: 'times', align: 'right' },
   { key: 'last', format: 'time' },
-  { key: 'title', max: 70 },
+  { key: 'title', max: 70, format: 'said' },
   { key: 'about', max: 40 },
 ];
 

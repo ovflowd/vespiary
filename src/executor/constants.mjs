@@ -255,6 +255,16 @@ export const OFFLINE_GIT = Object.freeze({
   GIT_NO_LAZY_FETCH: '1',
 });
 
+/**
+ * Where the docs say what an owner checks before Git runs by hand in a folder
+ * that jobs write. Messages name this place and give no Git command for it:
+ * such a command would run as the person, on what a job left there. A whole
+ * address, because the package does not hold the page, and the section in words,
+ * because alerts lose what follows the `#` of an address.
+ */
+export const OWN_GIT =
+  '"Your own commands where jobs write" in https://github.com/ovflowd/vespiary/blob/main/docs/security.md';
+
 export const DEFAULT_GIT_EMAIL = 'vespiary@localhost';
 export const GIT_ERROR_MAX = 2000;
 
@@ -317,3 +327,9 @@ export const GPU_PROBE_COMMAND = Object.freeze({
 
 export const LIVE_USAGE_FILE = 'usage.json';
 export const LIVE_USAGE_MS = 10_000;
+/** How long a Git jail that did not work is left alone by jobs that ended. */
+export const JAIL_RETRY_MS = 5000;
+/** How often the end of a job is tried again after Git works again. */
+export const END_TRIES = 3;
+/** The longest report of live usage that is read: a short entry per model. */
+export const LIVE_USAGE_MAX_BYTES = 256 * 1024;

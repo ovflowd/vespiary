@@ -1,6 +1,7 @@
 import { hash } from 'node:crypto';
 
 import { scrubText } from '#core/scrub.mjs';
+import { cutText } from '#core/text.mjs';
 import { digest } from '#git/queue-policy.mjs';
 
 import { toJob } from '../job-model.mjs';
@@ -296,7 +297,7 @@ export async function fileAfterLoop(deps, work) {
 
 /** @param {{id:string,class:string,location:{file:string,symbol:string},suggestion:string}} item - Finding */
 const listed = item =>
-  `${refOf(item.id)} ${item.class} in ${item.location.file}#${item.location.symbol}: ${item.suggestion.replaceAll(/\s+/g, ' ').slice(0, 240)}`;
+  `${refOf(item.id)} ${item.class} in ${item.location.file}#${item.location.symbol}: ${cutText(item.suggestion.replaceAll(/\s+/g, ' '), 240, { where: 'followups_list shows more' })}`;
 
 /** @param {Row} row - Open follow-up
  * @returns {FindingDecision} Its newest report */

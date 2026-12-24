@@ -7,12 +7,11 @@ import { GIT_DIR } from '#git/constants.mjs';
 
 import { READY_BACKOFF_MAX_TICKS } from './constants.mjs';
 import { chmodNoFollow } from './files.mjs';
-import { jailProblem } from './git-jail.mjs';
 import { requestAgent } from './isolation.mjs';
+import { checkJail, waitsForRoom } from './jail-health.mjs';
 import { reportManager } from './job-end.mjs';
 import { reattach } from './reattach.mjs';
 import { closeOpenClones } from './repo-guard.mjs';
-import { namespaceRefused, PROFILE_HINT } from './sandbox-hint.mjs';
 import { stateDir } from './state.mjs';
 import { userId } from './user-id.mjs';
 
@@ -102,48 +101,6 @@ const umaskKeepsGroup = async runtime => {
 };
 
 /**
- * Tries the Git jail, and tells the owner once when it stops working and once
- * when it works again. Jobs wait until then.
- *
- * @param {ExecutorRuntime} runtime - The executor runtime
- * @returns {Promise<string | null>} The problem, with what helps, or null
- */
-const checkJail = async runtime => {
-  const { ctx, flags, log } = runtime;
-  let problem = await jailProblem(runtime.paths);
-  if (problem) {
-    const hint = namespaceRefused(problem)
-      ? PROFILE_HINT
-      : 'install bubblewrap, or update it';
-    problem = `${problem}; ${hint}`;
-  }
-  if (flags.jailBroken === Boolean(problem)) {
-    return problem;
-  }
-
-  const known = flags.jailBroken !== null;
-  flags.jailBroken = Boolean(problem);
-  if (problem || known) {
-    const node = ctx.config.cluster.nodeName;
-    await ctx.services.eventsLog
-      .append('alert', {
-        subject: { kind: 'node', id: ctx.nodeId },
-        data: {
-          level: problem ? 'error' : 'info',
-          kind: problem ? 'executor.git_sandbox' : 'executor.git_sandbox_works',
-          text: problem
-            ? `No jobs start on ${node}. ${problem}`
-            : `Git runs in its sandbox again on ${node}`,
-        },
-      })
-      .catch(error => {
-        log.warn({ err: error }, 'could not raise an alert');
-      });
-  }
-  return problem;
-};
-
-/**
  * Isolated: the reason jobs cannot run as the agent user yet.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
@@ -186,8 +143,7 @@ const isolationProblem = async runtime => {
     return "the daemon's umask takes group access away from what agents need to write: run it with UMask=0007";
   }
 
-  const problem = await checkJail(runtime);
-  return problem;
+  return null;
 };
 
 /**
@@ -203,7 +159,15 @@ const becomeReady = async runtime => {
     throw unavailable(problem);
   }
 
+  // The jobs that run here keep their lease, whatever Git does.
   await reattach(runtime);
+  if (runtime.isolated || waitsForRoom(runtime)) {
+    const broken = await checkJail(runtime);
+    if (broken) {
+      throw unavailable(broken);
+    }
+  }
+
   Object.assign(runtime.flags, {
     ready: true,
     readyFailures: 0,

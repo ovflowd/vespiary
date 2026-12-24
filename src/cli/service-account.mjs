@@ -5,10 +5,14 @@ import { invalid } from '#core/errors.mjs';
 import { entriesOf, isRoot, ownerOf } from '#core/owners.mjs';
 import { runCommand } from '#core/process.mjs';
 
-import { SOCKET_UNIT, UNIT_NAME } from './constants.mjs';
+import { AGENT_SOCKET_UNIT, SOCKET_UNIT, UNIT_NAME } from './constants.mjs';
 import { installedUnit, unitPath } from './systemd.mjs';
 
 /** @import { ServiceOptions, ServiceScope } from './types.d.ts' */
+
+/** Jobs go on when only the daemon stops, and one could put a file of its own
+ * in the place of one of root's while `chown` works. */
+const STOP = `systemctl stop ${SOCKET_UNIT} ${UNIT_NAME} ${AGENT_SOCKET_UNIT} 'vespiary-agent@*'`;
 
 /**
  * A local account, as the account database has it.
@@ -163,7 +167,7 @@ export const assertReachable = async ({ name, uid }, home, env) => {
 
   if (closed && uid !== 0) {
     throw invalid(
-      `${name} cannot enter ${closed.path}, so its daemon could not use ${home}. Stop it (systemctl stop ${SOCKET_UNIT} ${UNIT_NAME}), move ${home} to /var/lib/vespiary, run chown -R ${name}: /var/lib/vespiary, then this again with --home /var/lib/vespiary`
+      `${name} cannot enter ${closed.path}, so its daemon could not use ${home}. Stop it and its jobs (${STOP}), move ${home} to /var/lib/vespiary, run chown -R --from=root ${name}: /var/lib/vespiary, then this again with --home /var/lib/vespiary`
     );
   }
 };
@@ -194,7 +198,7 @@ export const systemAccount = async ({ scope, user, home, env }) => {
           hints:
             wasRoot && account.uid !== 0
               ? [
-                  `the daemon ran as root until now, so files in ${home} are root's: systemctl stop ${SOCKET_UNIT} ${UNIT_NAME}, chown -R ${account.name}: ${home}, then start both`,
+                  `the daemon ran as root until now, so files in ${home} are root's: ${STOP}, chown -R --from=root ${account.name}: ${home}, then start ${SOCKET_UNIT} and ${UNIT_NAME}, and ${AGENT_SOCKET_UNIT} if you have it`,
                 ]
               : [],
         }

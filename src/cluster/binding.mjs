@@ -34,7 +34,8 @@ export const boundNode = async (services, auth) => {
  * scope, or its binding. A revoked or expired token gives the id up, so a
  * satellite can move to a new token.
  *
- * @param {Services} services - The service layer
+ * @param {Pick<Services, 'tokens' | 'kv'>} services - The tokens and their
+ * bindings
  * @param {{ nodeId: string, tokenId: string | null, now: number }} claim - The
  * node id, the joining token and the current time
  * @returns {Promise<string | null>} The other token's id, or null

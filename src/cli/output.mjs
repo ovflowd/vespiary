@@ -3,6 +3,8 @@ import { styleText } from 'node:util';
 
 import { stringify as stringifyYaml } from 'yaml';
 
+import { cutText, truncate } from '#core/text.mjs';
+
 import {
   COLUMN_FORMATS,
   escapeControls,
@@ -39,12 +41,19 @@ const renderStyles = text => text.replaceAll(STYLE_PATTERN, SGR);
  */
 const cellText = (row, column) => {
   const raw = column.get ? column.get(row) : row[column.from ?? column.key];
-  const value = column.format ? COLUMN_FORMATS[column.format](raw) : raw;
+  const value =
+    column.format && column.format !== 'said'
+      ? COLUMN_FORMATS[column.format](raw)
+      : raw;
   const text = formatCell(value);
 
-  return column.max && text.length > column.max
-    ? `${text.slice(0, column.max - 1)}…`
-    : text;
+  if (!column.max || text.length <= column.max) {
+    return text;
+  }
+  // A message says that it is cut, since half of one reads like a whole one.
+  return column.format === 'said'
+    ? cutText(text, column.max)
+    : truncate(text, column.max);
 };
 
 /**

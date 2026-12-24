@@ -46,6 +46,17 @@ export const outsideHomes = (homes, path) => {
 };
 
 /**
+ * @param {Stats} info - A file or folder
+ * @returns {boolean} Whether a group of the daemon's user, or everybody, can
+ * write there
+ */
+const isOpen = ({ mode, gid }) =>
+  (mode & 0o002) !== 0 ||
+  ((mode & 0o020) !== 0 &&
+    (gid === process.getgid?.() ||
+      (process.getgroups?.() ?? []).includes(gid)));
+
+/**
  * Whether a group of the daemon's user, or everybody, can rename what is in a
  * folder.
  *
@@ -53,12 +64,26 @@ export const outsideHomes = (homes, path) => {
  * @returns {boolean} True without the sticky bit
  */
 export const changeable = folder =>
-  folder !== null &&
-  (folder.mode & 0o1000) === 0 &&
-  ((folder.mode & 0o002) !== 0 ||
-    ((folder.mode & 0o020) !== 0 &&
-      (folder.gid === process.getgid?.() ||
-        (process.getgroups?.() ?? []).includes(folder.gid))));
+  folder !== null && (folder.mode & 0o1000) === 0 && isOpen(folder);
+
+/**
+ * A path in a message for a person, who may put it behind a command. A job can
+ * have chosen a name in it.
+ *
+ * @param {string} path - The path
+ * @returns {{ shown: string, plain: boolean }} The path, in quotes if it needs
+ * them, and whether every shell takes that for this one path
+ */
+export const pathForHand = path => {
+  // In fish, a backslash also counts between single quotes.
+  const plain = !/[`\\]/.test(path) && !hasUnseen(path);
+  // Between the quotes of JSON a shell still obeys these.
+  const data = quoteData(path).replaceAll(
+    /[!$`]/g,
+    char => `\\u00${char.charCodeAt(0).toString(16)}`
+  );
+  return { plain, shown: plain ? shellQuote(path) : data };
+};
 
 /**
  * The refusal of an owner's path, with what to run about it: only what can do no
@@ -78,7 +103,7 @@ export const refusal = (path, problem, commands, advice) => {
   if (names.some(name => /[`\\]/.test(name) || hasUnseen(name))) {
     const shown = quoteData(path).replaceAll('`', String.raw`\u0060`);
     return conflict(
-      `${shown} ${problem}. A name in it has a backtick, a backslash, a line break or a character that is not seen, so there is no command to copy: put this right by hand, look what a job can have changed there, then retry the job`
+      `${shown} ${problem}. A name in it has a backtick, a backslash, a line break or a character that is not seen, so there is no command to copy: while no job runs, the owner has to put this right and look what a job can have changed there. Then retry the job`
     );
   }
   const quoted = commands.map(argv => `\`${shellJoin(argv)}\``);
@@ -210,14 +235,20 @@ const stepsOf = path =>
 /**
  * @param {string} place - Where a path ends
  * @param {Stats} info - What is there
- * @param {string} [link] - The same if it is a `.git` file
- * @returns {{ file: string, info: Stats }} The file
+ * @param {{ kind: 'file' | 'folder', link?: string }} options - What it has to
+ * be, and the same place if it is a `.git` file
+ * @returns {{ file: string, info: Stats }} The file or folder
  */
-const endOf = (place, info, link) => {
-  if (!info.isFile()) {
-    throw conflict(`${place} is not a file`);
+const endOf = (place, info, { kind, link }) => {
+  if (kind === 'file' ? !info.isFile() : !info.isDirectory()) {
+    throw conflict(`${place} is not a ${kind}`);
   }
-  if (changeable(info)) {
+  if (isOpen(info)) {
+    // Such as /tmp, which has to stay open. The sticky bit keeps the names that
+    // are there, but others can add some.
+    if (kind === 'folder' && !changeable(info)) {
+      throw conflict(`others can put files into ${place}: name a file instead`);
+    }
     throw openRefusal(place, ['go-w'], link);
   }
   return { file: place, info };
@@ -228,13 +259,16 @@ const endOf = (place, info, link) => {
  * or link on the way, or be able to change one.
  *
  * @param {string} path - An absolute path
- * @param {{ owner?: number, home?: string, link?: string }} [options] - Who else
- * than root and this user counts, the user's home without links, and the path
- * again if it is that of a `.git` file
+ * @param {{ owner?: number, home?: string, link?: string, kind?: 'file' | 'folder' }} [options]
+ * - Who else than root and this user counts, the user's home without links, the
+ * path again if it is that of a `.git` file, and whether it leads to a folder
  * @returns {Promise<{ file: string | null, info?: Stats, foreign?: string }>}
  * The file without links, null for none, and what jobs made on the way
  */
-export const fixedFile = async (path, { owner, home, link } = {}) => {
+export const fixedFile = async (
+  path,
+  { owner, home, link, kind = 'file' } = {}
+) => {
   let folder = '/';
   let names = stepsOf(path);
   for (let links = 0; links < LINKS_MAX;) {
@@ -267,7 +301,7 @@ export const fixedFile = async (path, { owner, home, link } = {}) => {
       folder = place;
       names = rest;
     } else {
-      return endOf(place, info, link);
+      return endOf(place, info, { kind, link });
     }
   }
   throw conflict(`${path} has too many links on the way`);
@@ -314,7 +348,9 @@ const assertWay = async (root, path) => {
     // From a time when the folder was open.
     const next = await lstatOrNull(dir);
     if (next?.isSymbolicLink() && isForeign(next.uid)) {
-      throw conflict(`${dir} is a link that a job made: remove it`);
+      throw conflict(
+        `${dir} is a link that a job made. While no job runs, the owner must remove it`
+      );
     }
   }
 };

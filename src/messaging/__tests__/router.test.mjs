@@ -576,7 +576,7 @@ describe('messaging router', () => {
       });
       assert.match(
         lastDm(h),
-        /^That did not answer an approval\..*\n> Write back to `nas:docs` .*…\nRead all of it on/
+        /^That did not answer an approval\..*\n> Write back to `nas:docs` .* … \(cut, \d+ more characters\)\nRead all of it on/
       );
       assert.doesNotMatch(lastDm(h), /`yes/);
 

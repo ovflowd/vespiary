@@ -34,7 +34,7 @@ const APPROVAL_COLUMNS = [
   { key: 'by', from: 'requestedBy' },
   { key: 'job', from: 'jobId' },
   { key: 'expires', get: expiresCell },
-  { key: 'summary', max: 70 },
+  { key: 'summary', max: 70, format: 'said' },
 ];
 
 /** @param {{ref:string,landingDenied?:string}[]} rows - Listed approvals

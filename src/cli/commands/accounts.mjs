@@ -47,7 +47,7 @@ const ACCOUNT_COLUMNS = [
   { key: 'share', align: 'right', format: 'percent' },
   ...ACCOUNT_WINDOW_COLUMNS,
   { key: 'lastUsed', label: 'last used', from: 'lastUsedAt', format: 'time' },
-  { key: 'lastError', label: 'last error', max: 40 },
+  { key: 'lastError', label: 'last error', max: 70, format: 'said' },
 ];
 
 /**

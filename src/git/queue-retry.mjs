@@ -1,8 +1,15 @@
 import { conflict, hasErrorCode, isVespiaryError } from '#core/errors.mjs';
 import { errorKind } from '#executor/failure-kind.mjs';
+import { sortingText } from '#executor/git-said.mjs';
 
 import { waitingEntry } from './edit-entry.mjs';
-import { isForPerson, login, lostText, passing } from './failure-cause.mjs';
+import {
+  awaitsNode,
+  isForPerson,
+  login,
+  lostText,
+  passing,
+} from './failure-cause.mjs';
 import { canAskAgain } from './http.mjs';
 import { digest } from './queue-policy.mjs';
 import { failureText } from './queue-summary.mjs';
@@ -117,6 +124,8 @@ export const transient = error => {
   return (
     lostText(error) !== undefined ||
     passing(failureText(error)) ||
+    // A message has the first line of what Git wrote, the error has it all.
+    passing(sortingText(error)) ||
     // This daemon's own disk or Git, before a job was involved.
     errorKind(error) !== undefined ||
     // For any other error it says yes, even for a bug in this code.
@@ -134,9 +143,10 @@ const version = policy => digest(JSON.stringify(policy));
 
 /** @param {string} reason - Scrubbed failure
  * @param {Policy} policy - Settings of the failed attempt
+ * @param {unknown} [error] - The failure itself, which may also end once a node takes jobs again
  * @returns {string|undefined} Settings with which another try fails the same way */
-export const settledWith = (reason, policy) =>
-  settled.test(reason) ? version(policy) : undefined;
+export const settledWith = (reason, policy, error) =>
+  settled.test(reason) && !awaitsNode(error) ? version(policy) : undefined;
 
 /** @param {Entry} e - Queue entry
  * @param {Policy} policy - Current settings

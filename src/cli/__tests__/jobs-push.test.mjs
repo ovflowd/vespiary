@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { Readable, Writable } from 'node:stream';
 import { describe, it } from 'node:test';
 
+import { savedText } from '#web/lib/push-outcome.mjs';
+
 import { printJob, printJobTable } from '../jobs.mjs';
 import { createOutput } from '../output.mjs';
 
@@ -64,10 +66,9 @@ describe('jobs whose branch was not pushed', () => {
   it('say so with the reason in `jobs show` and in the state of `jobs ls`', () => {
     const shown = capture();
     printJob(shown.out, job('GH013: unverified signature'), new Map());
-    assert.match(
-      shown.text(),
-      /push:\s+branch not pushed: GH013: unverified signature/
-    );
+    assert.match(shown.text(), /state:\s+succeeded, not pushed\n/);
+    assert.match(shown.text(), /not pushed:\s+GH013: unverified signature\n/);
+    assert.doesNotMatch(shown.text(), /saved on:|next step:/);
 
     const listed = capture();
     printJobTable(listed.out, {
@@ -77,6 +78,23 @@ describe('jobs whose branch was not pushed', () => {
     assert.match(listed.text(), /succeeded, not pushed/);
   });
 
+  it('names the node with the work, the reason and the step for that cause', () => {
+    const shown = capture();
+    const pushError = savedText({
+      node: 'n1',
+      reason: 'git transport failed: certificate not trusted',
+    });
+    printJob(shown.out, job(pushError), new Map());
+    const text = shown.text();
+    assert.match(text, /saved on:\s+node n1\n/);
+    assert.match(
+      text,
+      /not pushed:\s+git transport failed: certificate not trusted\.\n/
+    );
+    assert.match(text, /next step:\s+.*trust store.*docs\/git-hosts\.md/);
+    assert.doesNotMatch(text, /Sign in/);
+  });
+
   it('distinguishes keeping a branch local from a rejection', () => {
     const shown = capture();
     printJob(
@@ -84,13 +102,16 @@ describe('jobs whose branch was not pushed', () => {
       { ...job(null), pushSkipped: 'project-disabled' },
       new Map()
     );
-    assert.match(shown.text(), /this project keeps branches local/);
+    assert.match(
+      shown.text(),
+      /not pushed:\s+This project keeps branches local\.\nnext step:\s+Turn on pushing/
+    );
   });
 
   it('print no push line for a branch that is fine', () => {
     const shown = capture();
     printJob(shown.out, job(null), new Map());
-    assert.doesNotMatch(shown.text(), /push:/);
+    assert.doesNotMatch(shown.text(), /not pushed|next step:/);
 
     const listed = capture();
     printJobTable(listed.out, { jobs: [job(null)], names: new Map() });

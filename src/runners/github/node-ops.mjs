@@ -2,6 +2,7 @@ import { join } from 'node:path';
 
 import { conflict, unavailable } from '#core/errors.mjs';
 import { readTextFile } from '#core/fs.mjs';
+import { cutText } from '#core/text.mjs';
 
 import { INACTIVE_UNIT } from '../constants.mjs';
 import { ciUnit, runnerLayout } from '../manifest.mjs';
@@ -130,7 +131,7 @@ const observe = async (ctx, { slots, log }) => {
       unit: unitView(units.get(n) ?? INACTIVE_UNIT),
       events,
       cleanup: cleanup
-        ? { ...cleanup, detail: cleanup.detail.slice(0, MAX_DETAIL) }
+        ? { ...cleanup, detail: cutText(cleanup.detail, MAX_DETAIL) }
         : null,
       worker,
       memory: memory === null ? null : Math.trunc(memory),
@@ -167,7 +168,7 @@ const fetchRunner = async (deps, { root, download, state, log }) => {
     await deps.host.installRunner(root, download);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    state.error = message.slice(0, MAX_ERROR);
+    state.error = cutText(message, MAX_ERROR);
     log.warn({ err: error }, 'fetching the GitHub runner failed');
   } finally {
     state.done = true;

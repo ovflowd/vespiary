@@ -121,6 +121,12 @@ const CLUSTER = [
     description: LEASED,
     body: leaseRefBody,
   }),
+  protocol('waits', {
+    id: 'jobWaits',
+    summary: 'Count what a leased job waits for',
+    description: `${LEASED} Answers the job's open sub-jobs and pending approvals, which its node asks before it stops a job that does nothing.`,
+    body: leaseRefBody,
+  }),
   protocol('running', {
     id: 'markJobRunning',
     summary: 'Mark a leased job running',

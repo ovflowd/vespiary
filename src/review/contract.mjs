@@ -2,6 +2,7 @@ import { hash } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { cutText } from '#core/text.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { incompleteInspection, sha } from '#services/review/verdict.mjs';
 
@@ -165,9 +166,9 @@ export function boundResultText(text) {
   }
   const clipped = '\n[Structured report exceeded the result limit.]';
   if (/^```vespiary-(?:review|triage)\r?$/m.test(text)) {
-    return text.slice(0, RESULT_TEXT_MAX - clipped.length) + clipped;
+    return cutText(text, RESULT_TEXT_MAX - clipped.length) + clipped;
   }
-  return text.slice(0, RESULT_TEXT_MAX);
+  return cutText(text, RESULT_TEXT_MAX);
 }
 
 /** Parse one terminal tagged block and ignore any quoted examples in the report.

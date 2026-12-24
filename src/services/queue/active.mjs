@@ -1,8 +1,10 @@
 import { conflict } from '#core/errors.mjs';
+import { cutText } from '#core/text.mjs';
 import { OFFLINE_GIT } from '#executor/constants.mjs';
 import { git, gitEnvironmentFrom } from '#executor/git.mjs';
 import { reviewPaths } from '#executor/worktree.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
+import { readPush } from '#web/lib/push-outcome.mjs';
 
 import { published } from '../ci.mjs';
 import { ACTIVE_STATES_SQL, RESULT_SUMMARY_MAX } from '../constants.mjs';
@@ -20,6 +22,7 @@ import { references } from './relations.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 import { assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
 
+/** @import { PushFields } from '#web/lib/push-outcome.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { FailureKind, Job, JobFailure, JobResult, QueueDeps } from '../types.d.ts' */
 
@@ -158,6 +161,25 @@ async function recoverReviewFiles({ store, paths }, id, token, result) {
 }
 
 /**
+ * What whoever watches the queue hears about the branch of finished work: a
+ * job can succeed and still leave its commit on the node that ran it.
+ *
+ * @param {PushFields} push - Branch outcome
+ * @param {string | undefined} node - The node that ran it, as this one knows
+ * it: a satellite writes the text of the outcome itself
+ * @returns {Record<string, unknown>} Event data
+ */
+const pushNote = (push, node) => {
+  const unpushed = readPush(push);
+  return {
+    branchNotPushed: Boolean(unpushed),
+    pushSkipped: push.pushSkipped,
+    pushCause: unpushed?.cause,
+    savedOn: unpushed?.node ? node : undefined,
+  };
+};
+
+/**
  * Marks a job succeeded and keeps its result.md.
  *
  * @param {QueueDeps} deps - The store, transactor and clock
@@ -191,7 +213,7 @@ export const complete = async (deps, id, token, result = {}) => {
       [
         branch,
         result.exitCode ?? 0,
-        result.resultSummary?.slice(0, RESULT_SUMMARY_MAX) ?? null,
+        cutText(result.resultSummary ?? '', RESULT_SUMMARY_MAX) || null,
         now,
         now,
         toJson(metadata),
@@ -215,13 +237,15 @@ export const complete = async (deps, id, token, result = {}) => {
 
     await stageFinish(deps, { ...toJob(row), metadata }, issueText);
     await closeObsolete(deps, id);
+    const node = await store.get('SELECT name FROM nodes WHERE id = ?', [
+      row.lease_node,
+    ]);
     await tx.append('job.succeeded', jobSubject(row), {
       jobId: id,
       projectId: row.project_id,
       nodeId: row.lease_node,
       title: row.title,
-      branchNotPushed: Boolean(push.pushError || push.pushSkipped),
-      pushSkipped: push.pushSkipped,
+      ...pushNote(push, node?.name),
     });
   });
 

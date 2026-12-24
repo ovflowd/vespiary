@@ -29,9 +29,9 @@ describe('the model nobody chose', () => {
   it('names what the CLI chose in its newest run, on the chosen account if any', () => {
     const none = { accountId: null };
     assert.deepEqual(defaultModel('claude', known), {
-      label: 'Provider default (Opus 5.6)',
+      label: 'Claude Code default (Opus 5.6)',
       short: 'Default (Opus 5.6)',
-      hint: 'Claude Code chose this in its last run',
+      hint: 'As in its last run',
     });
     for (const [choice, name] of /** @type {const} */ ([
       [{ accountId: 'ac_old' }, 'Haiku 5.5'],
@@ -43,7 +43,11 @@ describe('the model nobody chose', () => {
       [{ session: null }, 'Opus 5.6'],
     ])) {
       const { label } = defaultModel('claude', known, choice);
-      assert.equal(label, `Provider default (${name})`, JSON.stringify(choice));
+      assert.equal(
+        label,
+        `Claude Code default (${name})`,
+        JSON.stringify(choice)
+      );
     }
   });
 
@@ -55,17 +59,23 @@ describe('the model nobody chose', () => {
       const lastRuns = [{ accountId: null, model }];
       const dated = { ...known, defaults: { lastRuns } };
       const { label } = defaultModel(provider, dated);
-      assert.equal(label, `Provider default (${name})`);
+      const cli = provider === 'claude' ? 'Claude Code' : 'OpenAI Codex';
+      assert.equal(label, `${cli} default (${name})`);
     }
+  });
+
+  it('names the CLI that chooses, whosever the swarm is', () => {
+    const { label } = defaultModel('claude', known, { inherited: true });
+    assert.equal(label, 'Claude Code default (Opus 5.6)');
   });
 
   it('only says who chooses while no run told', () => {
     const none = { efforts: [], models: [] };
     for (const models of [none, null, undefined]) {
       assert.deepEqual(defaultModel('claude', models), {
-        label: 'Provider default',
-        short: 'Provider default',
-        hint: 'Claude Code chooses',
+        label: 'Claude Code default',
+        short: 'Claude Code default',
+        hint: '',
       });
     }
   });

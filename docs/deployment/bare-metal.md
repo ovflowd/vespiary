@@ -347,14 +347,20 @@ is to be the data directory. Then, as root, with the present data directory in p
 `/root/.local/share/vespiary`:
 
 ```sh
-systemctl stop vespiary.socket vespiary
+systemctl stop vespiary.socket vespiary vespiary-agent.socket 'vespiary-agent@*'
 mv /root/.local/share/vespiary /var/lib/vespiary   # an account cannot use a folder below /root
-chown -R vespiary: /var/lib/vespiary
+chown -R --from=root vespiary: /var/lib/vespiary   # only what is root's
 vespiary install service --systemd-system --user vespiary --home /var/lib/vespiary
 ```
 
+The first line also stops the jobs, which otherwise go on without the daemon. One that runs could put a
+file of its own in the place of one of root's while `chown` works, and `--from=root` does not notice.
+If systemd knows no `vespiary-agent.socket`, it says so and stops the rest.
+
 `/var/lib/vespiary` must not exist before the move. Paths in `config.yaml` that name the old folder
-need the new one.
+need the new one. With `--from=root`, what jobs made as an [agent user](../security.md#agent-user)
+stays that user's. Vespiary tells by the owner what a job left, so do not give those files to the
+daemon's user.
 
 ## System package updates
 

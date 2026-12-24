@@ -1,5 +1,5 @@
 import { recipientsFor } from '#access/index.mjs';
-import { truncate } from '#core/text.mjs';
+import { cutText, truncate } from '#core/text.mjs';
 import { publicEventData } from '#services/logs.mjs';
 import { alertProject, classify } from '#services/notification-posts.mjs';
 import { senderById } from '#web/lib/actors.mjs';
@@ -74,7 +74,7 @@ const levelOf = ({ hub }) =>
  * @returns {string} The text, clipped for chat
  */
 const alertText = data =>
-  truncate(
+  cutText(
     String(
       data.alertTitle &&
         data.kind !== 'security' &&

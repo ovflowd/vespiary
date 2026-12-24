@@ -10,7 +10,6 @@ import { conflict } from '#core/errors.mjs';
 import {
   lstatOrNull,
   openNoFollow,
-  pathExists,
   readTextFile,
   writeFileAtomic,
 } from '#core/fs.mjs';
@@ -27,47 +26,6 @@ import {
 } from './git-jail-user.mjs';
 
 /** @import { GitConfigPair, GitFolders } from './types.d.ts' */
-
-/** Variables with a proxy or the certificates to trust. */
-const NETWORK_ENV = [
-  'HTTP_PROXY',
-  'HTTPS_PROXY',
-  'NO_PROXY',
-  'http_proxy',
-  'https_proxy',
-  'no_proxy',
-  'NODE_USE_ENV_PROXY',
-  'NODE_EXTRA_CA_CERTS',
-  'SSL_CERT_FILE',
-  'SSL_CERT_DIR',
-];
-
-/**
- * What a program in the jail needs to reach a host like the daemon does.
- *
- * @param {Record<string, string>} env - The command's environment
- * @param {string[]} [more] - Other certificates to trust
- * @returns {Promise<{ env: Record<string, string>, read: string[] }>} The
- * variables, and the certificates that exist
- */
-export const networkNeeds = async (env, more = []) => {
-  const names = NETWORK_ENV.filter(name => env[name]);
-  const variables = Object.fromEntries(names.map(name => [name, env[name]]));
-  const files = [
-    variables.NODE_EXTRA_CA_CERTS,
-    variables.SSL_CERT_FILE,
-    variables.SSL_CERT_DIR,
-    ...more,
-  ];
-  const read = [];
-  for (const file of files.filter(name => name !== undefined)) {
-    const found = await pathExists(file);
-    if (found) {
-      read.push(file);
-    }
-  }
-  return { env: variables, read };
-};
 
 /** Settings that name a file, and its name in the user's folder for Git. */
 const NAMED_FILES = Object.freeze({
@@ -158,8 +116,10 @@ const strictFilters = settings => {
   return more;
 };
 
+const MIB = 1024 * 1024;
+
 /** Longer ones are no lists of patterns. */
-const PATTERNS_MAX = 1024 * 1024;
+const PATTERNS_MAX = MIB;
 
 /**
  * @param {string} copy - Where the copy of a file is, or something else
@@ -181,15 +141,15 @@ const isIntact = async (copy, text) => {
 };
 
 /**
- * Copies a file that was checked. The jail gets the copy, so nobody can put
- * another file in its place meanwhile.
+ * Reads a file that was checked, and not another one that took its place
+ * meanwhile.
  *
  * @param {string} file - The file, without links
  * @param {import('node:fs').Stats} info - What was checked
- * @param {string} folder - A closed folder of the daemon
- * @returns {Promise<string>} The copy
+ * @param {number} max - Its largest size
+ * @returns {Promise<Buffer>} What it says
  */
-export const copyChecked = async (file, info, folder) => {
+export const readChecked = async (file, info, max) => {
   await using stack = new AsyncDisposableStack();
   const opened = await openNoFollow(file, 'file');
   if (!opened) {
@@ -200,14 +160,28 @@ export const copyChecked = async (file, info, folder) => {
   if (now.ino !== info.ino || now.dev !== info.dev) {
     throw conflict(`${file} changed while it was read: try again`);
   }
-  const buffer = Buffer.alloc(PATTERNS_MAX + 1);
-  const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-  if (bytesRead > PATTERNS_MAX) {
-    throw conflict(`${file} is larger than 1 MiB`);
+  if (now.size > max) {
+    throw conflict(`${file} is larger than ${max / MIB} MiB`);
   }
-  const text = buffer.subarray(0, bytesRead);
-  const name = createHash('sha256').update(text).digest('hex');
-  const copy = join(folder, `patterns-${name}`);
+  // One more than there should be. A file system can also give less at a time.
+  const buffer = Buffer.alloc(now.size + 1);
+  const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+  if (bytesRead !== now.size) {
+    throw conflict(`${file} changed while it was read: try again`);
+  }
+  return buffer.subarray(0, bytesRead);
+};
+
+/**
+ * Keeps a copy for the jail, which gets no file of the user itself.
+ *
+ * @param {Buffer} text - What it says
+ * @param {string} folder - A folder of the daemon, which is closed here
+ * @param {string} name - Its name there
+ * @returns {Promise<string>} The copy
+ */
+export const keepCopy = async (text, folder, name) => {
+  const copy = join(folder, name);
   await mkdir(folder, { recursive: true, mode: 0o700 });
   await chmodNoFollow(folder, 0o700);
   const intact = await isIntact(copy, text);
@@ -215,6 +189,21 @@ export const copyChecked = async (file, info, folder) => {
     await writeFileAtomic(copy, text, { mode: 0o600 });
   }
   return copy;
+};
+
+/**
+ * Copies a file that was checked. The jail gets the copy, so nobody can put
+ * another file in its place meanwhile.
+ *
+ * @param {string} file - The file, without links
+ * @param {import('node:fs').Stats} info - What was checked
+ * @param {string} folder - A closed folder of the daemon
+ * @returns {Promise<string>} The copy
+ */
+export const copyChecked = async (file, info, folder) => {
+  const text = await readChecked(file, info, PATTERNS_MAX);
+  const name = createHash('sha256').update(text).digest('hex');
+  return keepCopy(text, folder, `patterns-${name}`);
 };
 
 /**
@@ -234,7 +223,8 @@ export const copyGitFile = async (file, copies) => {
       foreign,
       'belongs to another user, who could choose the repository there',
       [['ls', '-ld', foreign]],
-      look => `see whose it is with ${look} and delete it if a job made it`
+      look =>
+        `see whose it is with ${look}. If a job made it, the owner must remove it while no job runs`
     );
   }
   if (!info) {

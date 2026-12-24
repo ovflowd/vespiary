@@ -1,5 +1,5 @@
 import { scrubText } from '#core/scrub.mjs';
-import { collapseWhitespace, truncate } from '#core/text.mjs';
+import { collapseWhitespace, cutText } from '#core/text.mjs';
 
 import { SUMMARY_QUOTED } from './constants.mjs';
 
@@ -93,7 +93,7 @@ export const acknowledge = async (deps, inbound, emoji, fallback) => {
  */
 export const verdictText = (person, approval, approve) => {
   const verdict = approve ? 'approved' : 'denied';
-  const summary = collapseWhitespace(approval.summary).slice(0, SUMMARY_QUOTED);
+  const summary = cutText(collapseWhitespace(approval.summary), SUMMARY_QUOTED);
 
   return `${person.name} ${verdict} ref \`${approval.ref}\`.\n> ${summary}`;
 };
@@ -163,7 +163,7 @@ export const stillOpen = ([first, ...others]) => {
 
   const summary = scrubText(collapseWhitespace(first.summary), Infinity);
 
-  return `That did not answer an approval. \`${first.ref}\` still waits:\n> ${truncate(summary, SUMMARY_QUOTED)}\n${readWhole(first.ref)}; its message says how to answer.`;
+  return `That did not answer an approval. \`${first.ref}\` still waits:\n> ${cutText(summary, SUMMARY_QUOTED)}\n${readWhole(first.ref)}; its message says how to answer.`;
 };
 
 /**

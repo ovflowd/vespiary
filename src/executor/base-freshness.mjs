@@ -320,7 +320,9 @@ async function installMerge(context, options, gitDir, { merged, resume }) {
     });
   }
   if (merged.entries.length) {
-    await context.run(['update-ref', 'AUTO_MERGE', merged.tree], options);
+    // The job can write a ref of its choice into the file.
+    const note = ['update-ref', '--no-deref', 'AUTO_MERGE', merged.tree];
+    await context.run(note, options);
   }
   await writeWorktreeFile(gitDir, 'MERGE_HEAD', `${base}\n`, {
     mode: 0o644,
@@ -375,7 +377,12 @@ export async function retainWork(context, options, gitDir, merge) {
   );
   const snapshot = saved.trim();
   await context.run(
-    ['update-ref', `refs/worktree/vespiary/${snapshot}`, snapshot],
+    [
+      'update-ref',
+      '--no-deref',
+      `refs/worktree/vespiary/${snapshot}`,
+      snapshot,
+    ],
     options
   );
   return snapshot;

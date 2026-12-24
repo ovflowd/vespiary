@@ -97,6 +97,12 @@ for a satellite, the primary shows 0 at once, before the satellite's next heartb
 
 To take a node out for maintenance, drain it. It finishes what it runs and leases nothing new. The
 drain is stored, so it lasts through restarts of the node and of the primary until you undrain it.
+One kind of job still starts on a primary that is drained or at its job limit: a [merge queue
+candidate that only its signer may sign](security.md#git-accounts-and-signing) and that needs only
+Git. It runs no agent and no command of the project, and none starts while an update of the node
+waits or runs. A job of the merge queue that regenerates files with a command of the repository is
+not one of them: while the primary is drained or its job limit is 0, the entry fails and says what
+to do.
 
 ```sh
 vespiary nodes live <node-id>        # ask a node how it is, over its tunnel

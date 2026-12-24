@@ -1026,7 +1026,11 @@ describe('the end of an isolated job', { skip: procSkip }, () => {
     await waitForState(h.services, job.id, ['succeeded']);
     const alerts = h.eventsOf('alert').map(event => String(event.data.text));
     assert.equal(alerts.length, 1);
-    assert.match(alerts[0], /was made shallow by this job: run git fetch/);
+    assert.match(
+      alerts[0],
+      /was made shallow by this job, so its history is cut: "Your own commands where jobs write" in https:\/\/\S+\/docs\/security\.md/
+    );
+    assert.doesNotMatch(alerts[0], /git fetch/);
   });
 
   it('records the failure of a job that closed its log, and tells the owner once', async t => {

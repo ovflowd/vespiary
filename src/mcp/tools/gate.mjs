@@ -47,21 +47,43 @@ const consume = async (call, approval) => {
 };
 
 /**
+ * Whether the caller asked for an approval itself, by the id stored with it:
+ * `token:<label>` names no one, since two tokens may share a label. What an
+ * OAuth client asked stays its own when its access token is replaced. An
+ * approval stored without that id is nobody's below an admin.
+ *
+ * @param {ToolCall} call - The caller and the services
+ * @param {Approval} approval - The approval
+ * @returns {Promise<boolean>} Whether it is the caller's own request
+ */
+export const askedByCaller = async (call, approval) => {
+  const asked = await call.services.approvals.askedBy(approval.id, {
+    principal: call.auth.personId ?? call.auth.principal ?? call.auth.actor,
+    scope: call.auth.scope,
+  });
+
+  return (
+    asked ??
+    (call.auth.role === 'admin' && approval.requestedBy === call.auth.actor)
+  );
+};
+
+/**
  * Throws unless an approval is the one Vespiary filed for exactly this
  * operation, by this caller.
  *
  * @param {Approval} approval - The approval presented
  * @param {string} kind - The kind it must be
  * @param {Record<string, unknown>} match - What it must have been granted for
- * @param {string} actor - The caller
+ * @param {boolean} own - Whether this caller asked for it
  * @returns {void}
  */
-const assertMatches = (approval, kind, match, actor) => {
+const assertMatches = (approval, kind, match, own) => {
   if (approval.kind !== kind) {
     throw forbidden(`approval ${approval.ref} is not a ${kind} approval`);
   }
 
-  if (approval.requestedBy !== actor) {
+  if (!own) {
     throw forbidden(`approval ${approval.ref} was requested by someone else`);
   }
 
@@ -88,12 +110,8 @@ export const approvalFor = async (call, request) => {
 
   if (request.ref) {
     approval = await call.services.approvals.get(request.ref);
-    assertMatches(
-      approval,
-      request.kind,
-      request.match ?? request.detail,
-      call.auth.actor
-    );
+    const own = await askedByCaller(call, approval);
+    assertMatches(approval, request.kind, request.match ?? request.detail, own);
   } else {
     // Never authorize an operation by matching two redacted inputs.
     const detail = scrubRecord(request.detail);

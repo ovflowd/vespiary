@@ -83,7 +83,11 @@ describe('safe log data', () => {
     assert.equal(data.token, '[redacted]');
     assert.equal(data.error, 'fetch https://example.com/repo.git failed');
     assert.equal(data.header, 'Authorization: [redacted]');
-    assert.equal(/** @type {string} */ (data.long).length, MAX_LOG_TEXT);
+    assert.ok(/** @type {string} */ (data.long).length <= MAX_LOG_TEXT);
+    assert.match(
+      /** @type {string} */ (data.long),
+      / … \(cut, \d+ more characters\)$/
+    );
     assert.equal(
       /** @type {{ list: number[] }} */ (data.nested).list.length,
       20
@@ -160,7 +164,10 @@ describe('safe log data', () => {
   });
 
   it('clips at a given length', () => {
-    assert.equal(scrubText('abcdef', 4), 'abc…');
+    assert.equal(
+      scrubText('word '.repeat(20), 60),
+      `${'word '.repeat(6).trim()} … (cut, 71 more characters)`
+    );
   });
 
   it('reads only cursors it wrote', () => {

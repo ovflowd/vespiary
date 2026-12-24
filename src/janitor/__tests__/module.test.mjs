@@ -289,7 +289,11 @@ describe('janitor on a project folder with a sparse checkout', () => {
     assert.equal(ran, false, 'git took no command from the worktree');
     for (const note of refused) {
       assert.match(note, /^kept: .*config has extensions\.worktreeConfig on/);
-      assert.match(note, /config --unset extensions\.worktreeConfig/);
+      assert.match(
+        note,
+        /Turn it off.*"Your own commands where jobs write" in https:\/\/\S+\/docs\/security\.md/
+      );
+      assert.doesNotMatch(note, /git config --unset/);
     }
     for (const dir of [clean, own]) {
       const kept = await pathExists(dir);

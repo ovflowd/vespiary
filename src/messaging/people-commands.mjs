@@ -1,5 +1,5 @@
 import { hasErrorCode } from '#core/errors.mjs';
-import { truncate } from '#core/text.mjs';
+import { cutText } from '#core/text.mjs';
 import {
   CHAT_KINDS,
   PERSON_ACTIONS,
@@ -193,7 +193,7 @@ export const PEOPLE_COMMANDS = {
       return [
         personLine(person),
         person.description
-          ? `Description: ${truncate(person.description, DESCRIPTION_SHOWN)}`
+          ? `Description: ${cutText(person.description, DESCRIPTION_SHOWN)}`
           : 'No description.',
         `Linked on: ${platforms.join(', ') || 'nothing yet'}`,
       ].join('\n');

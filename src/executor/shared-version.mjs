@@ -4,6 +4,18 @@ import { MergeConflictError } from './git.mjs';
 /** @typedef {{base:string,head:string,fork:string}} Range - Target, reviewed head and start of the review */
 /** @typedef {{tree:string,conflicts:Set<string>}} Merged - Git's result and the paths it could not merge */
 
+/** What a merge of the queue takes from nobody's settings. The daemon's user can
+ * have an attributes file of its own with merge drivers, let Git convert files
+ * while it merges, or have it leave a new file in a directory the target
+ * renamed, and then two nodes merge the same change differently. The
+ * attributes of the target still count. */
+const SAME_MERGE = [
+  'merge.renormalize=false',
+  'merge.directoryRenames=conflict',
+  'merge.default=text',
+  'core.attributesFile=/dev/null',
+];
+
 /** @param {string} out - Git output separated by NUL
  * @returns {string[]} Its fields */
 const fields = out => out.split('\0').filter(Boolean);
@@ -17,6 +29,7 @@ const fields = out => out.split('\0').filter(Boolean);
 export async function mergeTree(run, target, args) {
   try {
     const out = await run([
+      ...SAME_MERGE.flatMap(pair => ['-c', pair]),
       `--attr-source=${target}`,
       'merge-tree',
       '--write-tree',

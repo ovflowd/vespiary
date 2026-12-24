@@ -42,8 +42,8 @@ const AUDIT_COLUMNS = [
   { key: 'scope' },
   { key: 'decision' },
   { key: 'ref', get: refCell },
-  { key: 'why', max: 60 },
-  { key: 'cmd', label: 'call', max: 80 },
+  { key: 'why', max: 70, format: 'said' },
+  { key: 'cmd', label: 'call', max: 80, format: 'said' },
 ];
 
 /**

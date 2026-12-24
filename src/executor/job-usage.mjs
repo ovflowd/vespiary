@@ -1,8 +1,13 @@
 import { join } from 'node:path';
 
-import { readJsonFile } from '#core/fs.mjs';
+import { lstatOrNull } from '#core/fs.mjs';
 
-import { LIVE_USAGE_FILE, LIVE_USAGE_MS } from './constants.mjs';
+import {
+  LIVE_USAGE_FILE,
+  LIVE_USAGE_MAX_BYTES,
+  LIVE_USAGE_MS,
+} from './constants.mjs';
+import { readJobFile } from './job-files.mjs';
 import { bestEffort, track } from './runtime.mjs';
 import { jobStatusSchema } from './schemas.mjs';
 
@@ -85,7 +90,8 @@ export const retryUsage = async runtime => {
 };
 
 /**
- * Ignore the previous attempt's file and unchanged readings.
+ * Ignore the previous attempt's file and unchanged readings. A file is read
+ * once, and the next one not before the wrapper would write it.
  *
  * @param {ExecutorRuntime} runtime - The executor
  * @param {TrackedJob} item - The running job
@@ -93,20 +99,32 @@ export const retryUsage = async runtime => {
  */
 const readSnapshot = async (runtime, item, now) => {
   const path = join(runtime.paths.job(item.id).dir, LIVE_USAGE_FILE);
-  const raw = await readJsonFile(path);
+  const info = await lstatOrNull(path);
+  const file =
+    info && `${info.ino} ${info.size} ${info.mtimeMs} ${info.ctimeMs}`;
+  if (!file || file === item.usageFile) {
+    return;
+  }
+  item.nextUsageAt = now + LIVE_USAGE_MS;
+  // Without the job: a reading that is missing holds nothing up, and a long
+  // report is no sign of another program.
+  const raw = await readJobFile(path, null, LIVE_USAGE_MAX_BYTES);
   if (!raw) {
+    item.usageFile = file;
     return;
   }
   const result = snapshotSchema.safeParse(raw);
   if (!result.success || result.data.attempt !== item.state.attempt) {
+    item.usageFile = file;
     return;
   }
   const current = JSON.stringify(result.data.usage);
   if (item.lastUsage !== current) {
-    item.nextUsageAt = now + LIVE_USAGE_MS;
     await saveUsage(runtime, item, result.data.usage);
     item.lastUsage = current;
   }
+  // Not before it is saved, so that a failure is tried again.
+  item.usageFile = file;
 };
 
 /**

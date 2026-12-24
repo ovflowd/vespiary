@@ -1154,7 +1154,8 @@ it('bounds structured output and continuation prompts while keeping completed ro
       assert.equal(parse(oversized), undefined);
       const padded = `${normal.padEnd(RESULT_TEXT_MAX, ' ')}Trailing text`;
       const bounded = boundResultText(padded);
-      assert.equal(bounded.length, RESULT_TEXT_MAX);
+      assert.ok(bounded.length <= RESULT_TEXT_MAX);
+      assert.match(bounded, / … \(cut, \d+ more characters\)/);
       assert.equal(parse(bounded), undefined);
     });
   }

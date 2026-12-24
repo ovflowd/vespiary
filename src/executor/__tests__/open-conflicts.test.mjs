@@ -11,6 +11,11 @@ import { git as run, gitEnv } from '../git.mjs';
 /** @typedef {Record<string,string|Buffer|null>} Files - Content by path, null to delete */
 
 const log = '# Changelog\n\n- First.\n';
+const kept = 'same\n'.repeat(9);
+const opening = '<<<<<<< a\n||||||| b\n=======\n';
+/** @param {string} name */
+const entries = name =>
+  Array.from({ length: 40_000 }, (_, i) => `- ${name} ${i}.\n`).join('');
 const wrapped = '- An entry that\n  takes two lines.\n';
 /** @type {Record<string,{base:Files,target:Files,work:Files,open:string[]}>} */
 const cases = {
@@ -57,6 +62,25 @@ const cases = {
     work: { image: Buffer.from([0, 3]) },
     open: ['image'],
   },
+  // Each takes a moment, and holds nothing else up.
+  'lines that look like the start of a conflict': {
+    base: { a: `one\n${kept}` },
+    target: { a: `two\n${kept}` },
+    work: { a: `three\n${kept}${opening.repeat(600)}` },
+    open: ['a'],
+  },
+  'a megabyte of such lines': {
+    base: { a: `one\n${kept}` },
+    target: { a: `two\n${kept}` },
+    work: { a: `three\n${kept}${opening.repeat(35_000)}` },
+    open: ['a'],
+  },
+  'two long lists': {
+    base: { 'CHANGELOG.md': log },
+    target: { 'CHANGELOG.md': log + entries('main') },
+    work: { 'CHANGELOG.md': log + entries('job') },
+    open: [],
+  },
   // More than Git's output may hold.
   'a large file': {
     base: { video: Buffer.alloc(17e6, 1) },
@@ -86,7 +110,10 @@ for (const [name, { base, target, work, open }] of Object.entries(cases)) {
     git(cwd, ['checkout', '-q', '--detach', start]);
     const head = await commit(work);
     const options = { cwd, env: gitEnv(process.env) };
+    const before = process.cpuUsage();
     const found = await openConflicts(args => run(args, options), main, head);
+    const { user } = process.cpuUsage(before);
+    assert.ok(user < 10e6, `${user / 1e6} s`);
     assert.deepEqual(found, open);
     assert.equal(git(cwd, ['status', '--porcelain']), '');
   });

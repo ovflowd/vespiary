@@ -1,3 +1,5 @@
+import { cutText } from '#core/text.mjs';
+
 /** @import {Finding} from '#src/review/contract.mjs' */
 /** @import {Store} from '#store/types.d.ts' */
 
@@ -124,7 +126,7 @@ export function followupOutcomes(text) {
     if (outcomes.has(ref) && outcomes.get(ref).status !== status) {
       unclear.add(ref);
     }
-    outcomes.set(ref, { status, detail: detail.trim().slice(0, 500) });
+    outcomes.set(ref, { status, detail: cutText(detail.trim(), 500) });
   }
   for (const ref of unclear) {
     outcomes.delete(ref);

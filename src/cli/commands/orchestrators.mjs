@@ -64,7 +64,7 @@ const COLUMNS = [
   { key: 'claims', align: 'right' },
   { key: 'limited', label: 'usage limit', get: limitCell },
   { key: 'tokens', label: 'tokens today', align: 'right', get: tokensCell },
-  { key: 'error', max: 40 },
+  { key: 'error', max: 70, format: 'said' },
 ];
 
 /**

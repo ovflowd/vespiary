@@ -14,7 +14,8 @@ import { GPG_SIG_CREATED, SIGN_TIMEOUT_MS } from './constants.mjs';
 /**
  * @typedef {object} GitSignOptions
  * @property {string[]} args - What git passed
- * @property {NodeJS.ProcessEnv} env - Carries VESPIARY_URL and VESPIARY_TOKEN
+ * @property {NodeJS.ProcessEnv} env - Carries VESPIARY_URL and VESPIARY_TOKEN,
+ * and VESPIARY_LEASE for a commit the executor makes itself
  * @property {NodeJS.ReadableStream} stdin - The payload, for OpenPGP
  * @property {NodeJS.WritableStream} stdout - The OpenPGP signature
  * @property {NodeJS.WritableStream} stderr - Status lines and errors
@@ -114,6 +115,8 @@ const requestSignature = async (options, request) => {
     body: JSON.stringify({
       format: request.format,
       data: request.data.toString('base64'),
+      // Only the executor's own commit has it, never an agent's.
+      leaseToken: options.env.VESPIARY_LEASE || undefined,
     }),
     signal: AbortSignal.timeout(SIGN_TIMEOUT_MS * 2),
   });

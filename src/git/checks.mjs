@@ -1,6 +1,7 @@
 import { isVespiaryError } from '#core/errors.mjs';
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 import { scrubError, scrubRecord, scrubText } from '#core/scrub.mjs';
+import { shownGit } from '#executor/git-said.mjs';
 
 import { cliHealth } from './cli-tokens.mjs';
 import {
@@ -110,7 +111,13 @@ const lsRemote = async (deps, account, repo) => {
 
     return result.code === 0
       ? { ok: true, detail: 'git can read it (push access is not probed)' }
-      : { ok: false, detail: scrubText(commandFailure(result), 300, secret) };
+      : {
+          ok: false,
+          detail: shownGit(
+            scrubText(commandFailure(result), Infinity, secret),
+            'fetch'
+          ),
+        };
   } finally {
     await prepared.dispose();
   }

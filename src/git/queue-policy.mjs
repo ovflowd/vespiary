@@ -3,9 +3,11 @@ import { createHash } from 'node:crypto';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { conflict } from '#core/errors.mjs';
 import { validRepo } from '#services/issues/references.mjs';
+import { FOLDER_QUEUE } from '#web/lib/folder-queue.mjs';
 
 import { installationBase, relativeRepository } from './hosts.mjs';
 import { parseRemote, repoWebUrl } from './remote.mjs';
+import { standingTerms } from './standing-terms.mjs';
 /** @import {LandingChange} from '#services/decision-types.d.ts' */
 /** @import {Project, Services, SettingsService} from '#services/types.d.ts' */
 /** @import {GitAccount} from './types.d.ts' */
@@ -28,46 +30,21 @@ export async function policyFor(ctx, p) {
     : fallback;
   return { ...policy, bases };
 }
-/** Per repair setting, the value that adds nothing to what a standing grant
- * may land: autoland after a repair off, its lightweight review on, and the
- * others as they ship. */
-const uncounted = (() => {
-  const shipped = landPolicy.parse({});
-  return {
-    autoLandAfterRepair: false,
-    requireLightweightReview: shipped.requireLightweightReview,
-    gateRepairAttempts: shipped.gateRepairAttempts,
-    repairModels: shipped.repairModels,
-    regenerate: shipped.regenerate,
-  };
-})();
-/** The repair settings that count towards the terms of a standing grant. Any
- * other value of one changes them, which ends the grant. Without standing
- * approval there is no grant to end, and no queue has to start over.
- * @param {ReturnType<typeof landPolicy.parse>} policy - Queue settings */
-const repairTerms = policy => {
-  if (policy.approvalMode !== 'standing') {
-    return [];
-  }
-  const names = /** @type {(keyof typeof uncounted)[]} */ (
-    Object.keys(uncounted)
-  );
-  const counted = names.filter(
-    name => JSON.stringify(policy[name]) !== JSON.stringify(uncounted[name])
-  );
-  return counted.length
-    ? [Object.fromEntries(counted.map(name => [name, policy[name]]))]
-    : [];
-};
 /** `key` names the queue of one remote branch, whatever its settings. `terms`
  * stands for the settings that decide what may land, so an approval or a check
- * result can only count under those it was given under.
+ * result can only count under those it was given under. `formerKey` is the
+ * digest that releases up to 0.3.0-rc.5 stored the queue under. It leaves out
+ * what counts for a standing grant alone and must stay the same.
  * @param {{services: {settings: SettingsService}}} ctx - Queue settings
  * @param {Project} p - Git project
  * @param {string} [target] - Requested branch */
 export async function laneFor(ctx, p, target) {
   const policy = await policyFor(ctx, p);
   const base = target ?? policy.bases[0];
+  // No setting of the queue can change this, so it comes before those.
+  if (p.sourceKind === 'path') {
+    throw conflict(FOLDER_QUEUE);
+  }
   if (
     p.sourceKind !== 'git' ||
     !p.pushBranches ||
@@ -80,25 +57,29 @@ export async function laneFor(ctx, p, target) {
     );
   }
   const key = `queue:${digest(JSON.stringify([p.id, p.source, base]))}`;
-  // Earlier releases used this digest as the key, so it must stay the same.
-  const terms = digest(
-    JSON.stringify([
-      'pinned-v1',
-      p.id,
-      p.source,
-      base,
-      policy.requireSignature,
-      policy.checks,
-      policy.mergeMethod,
-      policy.allowBaselineFailures,
-      policy.waitForRequiredCI,
-      policy.pauseOnRedBase,
-      policy.approvalMode,
-      policy.approvalHours,
-      ...repairTerms(policy),
-    ])
-  );
-  return { policy, key, terms, base };
+  const pinned = [
+    'pinned-v1',
+    p.id,
+    p.source,
+    base,
+    policy.requireSignature,
+    policy.checks,
+    policy.mergeMethod,
+    policy.allowBaselineFailures,
+    policy.waitForRequiredCI,
+    policy.pauseOnRedBase,
+    policy.approvalMode,
+    policy.approvalHours,
+  ];
+  const formerKey = digest(JSON.stringify(pinned));
+  /** @type {unknown[]} */
+  let standing = [];
+  if (policy.approvalMode === 'standing') {
+    const swarm = await ctx.services.settings.get('swarm');
+    standing = standingTerms(policy, swarm, p.providerOverrides.review);
+  }
+  const terms = digest(JSON.stringify([...pinned, ...standing]));
+  return { policy, key, terms, formerKey, base };
 }
 /** A page of the host is a convenience, so a source that cannot be read has none.
  * @param {string} source - Repository URL */

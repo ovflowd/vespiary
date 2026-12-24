@@ -234,11 +234,11 @@ it('settles a push that was under way when the settings changed', async () => {
  * @returns {Promise<string>} That key */
 async function downgrade({ ctx, p, t }) {
   const { kv } = t.services;
-  const { key, terms } = await laneFor(ctx, p);
+  const { key, formerKey } = await laneFor(ctx, p);
   const { terms: _terms, ...lane } = await kv.get('merge.queue', key);
   await kv.delete('merge.queue', key);
-  await kv.set('merge.queue', terms, { ...lane, key: terms });
-  return terms;
+  await kv.set('merge.queue', formerKey, { ...lane, key: formerKey });
+  return formerKey;
 }
 
 it('brings back the queues that earlier releases left behind', async () => {
@@ -318,7 +318,9 @@ it('brings back the queues that earlier releases left behind', async () => {
   /** @type {Lane} */
   const lane = await readLane(ctx, p);
   assert.equal(lane.paused, true);
-  assert.deepEqual(lane.grant, grant);
+  // More counts for a grant than that release counted, here the review that is off.
+  assert.ok(grant);
+  assert.equal(lane.grant, undefined);
   const keys = await kv.keys('merge.queue');
   assert.deepEqual(keys, [foreign, lane.key].toSorted());
   await tick(ctx);
@@ -353,8 +355,9 @@ it('keeps what somebody decided before the queue of an earlier release was back'
   await tick(ctx);
   const back = await readLane(ctx, p);
   assert.equal(back.paused, true);
-  assert.ok(back.grant);
   assert.equal(back.automatic, true);
+  // The grant of that release ends: it did not count the review that is off here.
+  assert.equal(back.grant, undefined);
 });
 
 for (const batch of [false, true]) {
@@ -411,7 +414,7 @@ it('keeps an uncertain push that is newer than the landing', async () => {
   await configure(repo, { checks: stricter });
   const { kv } = t.services;
   const lane = await kv.get('merge.queue', terms);
-  const { terms: key } = await laneFor(ctx, repo.p);
+  const { formerKey: key } = await laneFor(ctx, repo.p);
   await kv.set('merge.queue', key, {
     ...lane,
     key,

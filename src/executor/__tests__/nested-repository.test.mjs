@@ -29,8 +29,10 @@ import {
   FAKE_PRIVATE_KEY,
   fakeRemote,
 } from '#test/remote.mjs';
+import { readText } from '#test/repo.mjs';
 
 import { renumber } from '../conflict-hunks.mjs';
+import { OWN_GIT } from '../constants.mjs';
 import { PermanentJobError } from '../errors.mjs';
 import { dropJail } from '../git-jail.mjs';
 import { stageAll, stageConflicts } from '../stage-files.mjs';
@@ -50,6 +52,29 @@ const PERSON = {
   GIT_COMMITTER_NAME: 'Demo',
   GIT_COMMITTER_EMAIL: 'demo@example.com',
 };
+/**
+ * The Git commands that the docs give an owner for a folder of their own.
+ *
+ * @param {string} remote - The name in place of `<remote>`
+ * @param {string[]} words - One word of each command wanted
+ * @returns {Promise<string[][]>} Their arguments, in that order
+ */
+const ownGitCommands = async (remote, words) => {
+  const docs = await readText('docs/security.md');
+  const [, section = ''] = docs.split(
+    '### Your own commands where jobs write\n'
+  );
+  const lines = (section.split('\n## ')[0] ?? '')
+    .split('\n')
+    .filter(line => line.startsWith('git '))
+    .map(line => line.replaceAll('<remote>', remote).split(' ').slice(1));
+  return words.map(word => {
+    const found = lines.find(args => args.some(arg => arg.includes(word)));
+    assert.ok(found, `the docs have a command with ${word}`);
+    return found;
+  });
+};
+
 /** Whether git does not know GIT_NO_LAZY_FETCH. */
 const OLD = /^git version 2\.(?:\d|[1-3]\d|4[0-4])\./.test(
   git('/', ['--version'])
@@ -386,10 +411,15 @@ for (const [filter, remote] of [
       return true;
     });
     assert.ok(message.includes(`the partial clone ${folder} does not have`));
-    const [load, unset] = Array.from(
-      message.matchAll(/`git ([^`]*)`/g),
-      ([, command]) => command.split(' ')
-    );
+    assert.ok(message.includes(`whole repository from ${remote}, then retry`));
+    assert.ok(message.endsWith(`${OWN_GIT} says how`));
+    // The message has no command for a folder that jobs write. The docs have
+    // them, after what to check there first.
+    assert.doesNotMatch(message, /`|git (?:fetch|config|-C)/);
+    const [load, unset] = await ownGitCommands(remote, [
+      '--refetch',
+      'partialclonefilter',
+    ]);
     assert.equal(load.at(-1), remote);
     git(folder, load);
     const { conflicts } = await compare();

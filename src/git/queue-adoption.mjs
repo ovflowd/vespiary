@@ -99,9 +99,9 @@ function combine(lanes) {
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {{base:string,terms:string}} target - Branch and digest of the current settings
+ * @param {{base:string,formerKey:string}} target - Branch, and the key an earlier release gave the current settings
  * @returns {Promise<Lane[]>} Queues left behind, the one in use until the update first */
-async function leftBehind(ctx, p, { base, terms }) {
+async function leftBehind(ctx, p, { base, formerKey }) {
   const { kv } = ctx.services;
   const source = digest(p.source);
   /** @type {Lane[]} */
@@ -115,7 +115,7 @@ async function leftBehind(ctx, p, { base, terms }) {
     }
     // Only the current settings lead to a key that names this remote.
     let from = source;
-    if (key !== terms) {
+    if (key !== formerKey) {
       from = await sourceOf(ctx, lane);
     }
     if (from === source) {
@@ -124,7 +124,8 @@ async function leftBehind(ctx, p, { base, terms }) {
   }
   return rows.toSorted(
     (a, b) =>
-      Number(b.key === terms) - Number(a.key === terms) || latest(b) - latest(a)
+      Number(b.key === formerKey) - Number(a.key === formerKey) ||
+      latest(b) - latest(a)
   );
 }
 
@@ -149,8 +150,8 @@ export async function saveControl(ctx, p, { old, lane, action }) {
     return;
   }
   const { kv } = ctx.services;
-  const { terms } = await laneFor(ctx, p, lane.base);
-  const rows = await leftBehind(ctx, p, { base: lane.base, terms });
+  const { formerKey } = await laneFor(ctx, p, lane.base);
+  const rows = await leftBehind(ctx, p, { base: lane.base, formerKey });
   await kv.transaction(async () => {
     for (const row of rows) {
       const next = { ...row, ...overruled };
@@ -194,8 +195,8 @@ async function settleAlerts(ctx, lanes, entries) {
  * @param {string} base - Target branch */
 export async function adoptQueues(ctx, p, base) {
   const { kv, eventsLog } = ctx.services;
-  const { key, terms } = await laneFor(ctx, p, base);
-  const rows = await leftBehind(ctx, p, { base, terms });
+  const { key, terms, formerKey } = await laneFor(ctx, p, base);
+  const rows = await leftBehind(ctx, p, { base, formerKey });
   if (!rows.length) {
     return;
   }
@@ -206,7 +207,9 @@ export async function adoptQueues(ctx, p, base) {
     ...rows.map(lane => ({ ...lane, terms: lane.key })),
   ].map(lane => underTerms(lane, terms));
   const [first] = lanes;
-  const used = lanes.filter(lane => [key, terms].includes(lane.key));
+  // The queue in use keeps its pause and its choices. Its grant and its open
+  // work count only if the terms are still the ones it was stored under.
+  const used = lanes.filter(lane => [key, formerKey].includes(lane.key));
   const flags = used.length ? used : [first];
   /** @type {Lane} */
   const next = {

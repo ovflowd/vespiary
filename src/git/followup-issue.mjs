@@ -1,6 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { truncate } from '#core/text.mjs';
 import { followupText } from '#services/review/followups.mjs';
 
 import { httpsToken } from './credentials.mjs';
@@ -152,8 +153,11 @@ async function sendIssue(
   { github, url, fetch, token, marker },
   followups
 ) {
-  const title = scrubText(
-    `${item.finding.class} in ${item.finding.location.file}`,
+  const title = truncate(
+    scrubText(
+      `${item.finding.class} in ${item.finding.location.file}`,
+      Infinity
+    ),
     160
   );
   const description = `${scrubText(followupText(item), Infinity)}\n\n${marker}`;

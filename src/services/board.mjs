@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { invalid } from '#core/errors.mjs';
+import { cutText } from '#core/text.mjs';
 
 import { getValue, setValue } from './kv.mjs';
 import { bindOperations, parseInput } from './utils.mjs';
@@ -21,9 +22,6 @@ const SECTION_TIMES = { namespace: 'board', key: 'sectionTimes' };
 
 /** The section that comes first: the orchestrator a single one always was. */
 const FIRST_SECTION = 'main';
-
-/** Ends a section cut to its share, written before the board was shared. */
-const TRIMMED = '\n\n… (trimmed to fit the shared board)';
 
 /** Between two sections of the joined board. */
 const SEPARATOR = '\n\n';
@@ -75,7 +73,7 @@ export const sectionLimit = ids => {
     ids.reduce((sum, id) => sum + sectionHeading(id).length, 0) +
     SEPARATOR.length * (ids.length - 1);
 
-  return Math.floor((BOARD_MAX - overhead) / ids.length) - TRIMMED.length;
+  return Math.floor((BOARD_MAX - overhead) / ids.length);
 };
 
 /**
@@ -97,8 +95,9 @@ const composeSections = sections => {
   return ids
     .map(id => {
       const text = sections[id]?.trim() ?? '';
-      const fitted =
-        text.length > limit ? `${text.slice(0, limit)}${TRIMMED}` : text;
+      const fitted = cutText(text, limit, {
+        where: 'trimmed to fit the shared board',
+      });
 
       return `${sectionHeading(id)}${fitted}`;
     })

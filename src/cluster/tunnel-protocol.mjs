@@ -35,6 +35,7 @@ const TUNNEL_REQUESTS = Object.freeze({
     '/cluster/node',
     '/cluster/lease',
     '/cluster/heartbeat',
+    '/cluster/waits',
     '/cluster/running',
     '/cluster/complete',
     '/cluster/fail',

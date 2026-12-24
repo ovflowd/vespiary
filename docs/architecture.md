@@ -146,7 +146,7 @@ For each job, the executor:
 5. Renews the lease every 15 seconds while the agent runs. Then it records usage, keeps the first
    lines of `result.md` as the summary, pushes the branch if the project says so, completes or
    fails the job, and revokes its token. A commit or push that fails does not fail the job: the job
-   succeeds with `pushError` saying why, and an alert. If the queue is unreachable, it retries the
+   succeeds with `pushError` saying which node has the work, why and what to do, and an alert. If the queue is unreachable, it retries the
    result for up to about a minute and a half while it holds the lease.
 
 Jobs are not children of the daemon, so they keep running when it stops, and it resumes watching
@@ -160,6 +160,63 @@ A project's worktrees share one repository, so one job can break the next, for e
 repository's protected config keys and shallow state before each job. Afterwards it restores the keys
 and, if it can read the project without the job's login, the history. Otherwise the project's next
 fetch does that. It saves what the job changed in the job's folder and reports it with the result.
+
+### Jobs that hang
+
+A job can stop making progress without ending: a CLI that hangs, a network call that never
+returns, a prompt that waits for input nobody types. The node that runs a job looks at it twice a
+minute once its agent has started. A job counts as quiet while all of these hold:
+
+- its `output.jsonl` and `stderr.log` do not change,
+- its processes use less than 1% of one processor (its control group under systemd or an agent
+  user, else its process tree with the children that ended, and every process that carries the
+  job's `VESPIARY_JOB_ID`, wherever the agent moved it),
+- its processes read and write less than 256 bytes a second, where the daemon may read that (not
+  with an agent user). Linux counts what a program takes from a socket only if it uses `read`, as
+  Node.js does, and not `recv`, as many other programs do. Vespiary's own wrapper is left out: it
+  looks at the job's files and login all the time.
+
+After `swarm.stallTimeoutMin` quiet minutes (45 by default) the node asks the queue whether the job
+waits for a sub-job that is queued or running, or for an approval it requested, also one a tool
+asked for on its behalf. A question or a blocker the agent posted is not such a wait. If so, or if the queue does not answer, the count starts again, and once
+more when that wait is over, so that the job has the whole time after it. Otherwise the node stops
+the job the way a cancel does, wrapper and agent with their whole process group, and fails the
+attempt as `stalled`, also when the daemon restarts while the job stops. Without an agent user, a
+process the agent moved to a session of its own can outlive that stop, under systemd for up to 90
+seconds. The node finds those by the `VESPIARY_JOB_ID` they inherited and ends them too before the
+attempt counts as failed, so that the next attempt is alone in the worktree. It does the same when
+the job's own process died without a result. It leaves them after a cancel or a timeout, which
+the queue does not try again by itself, and it cannot find one that was started without the job's
+environment.
+The queue runs the job again after the usual backoff, and parks it after its last attempt with that
+reason and one **Parked** notice. The earlier attempt's logs stay next to the new ones as
+`<file>.<attempt>`, and its worktree and branch are kept as after any failed attempt.
+
+A build, a test run or a model that streams its answer keeps a job busy, however long it takes, so
+only `swarm.jobTimeoutMin` ends those. A call that brings nothing at all for the whole time, such as
+a model on another machine that thinks for an hour before its first word, looks like a hung one:
+raise the setting for such work. The same holds for work the job hands to something that is not one
+of its processes, such as a container, a database or another service, and waits for without a word.
+Starting a program reads its files, which counts as traffic: a job that hangs in a loop that starts
+a program again and again is not taken for hung, and only `swarm.jobTimeoutMin` ends it. A job frozen for memory, one whose setup command still runs
+and one that is already stopping are not looked at. Processor time that cannot be read (no `/proc`,
+as on macOS) never counts as quiet, so nothing is stopped there. Set `swarm.stallTimeoutMin` to `0`
+to switch this off, with `vespiary swarm stall 0` or in Settings. A project overrides it with
+`stall.timeoutMin` in its `providerOverrides`, where `0` exempts the project. The command replaces
+the project's other overrides, so repeat those:
+
+```sh
+vespiary projects set demo providerOverrides '{"stall":{"timeoutMin":120}}'
+```
+
+A job that stays leased for two hours without its agent starting, because its preparation does not
+end or its previous attempt on the node does not stop, gives its lease back as a failed attempt
+(`did not start within 120 min`), unless the setting is `0`.
+
+On a satellite the node decides by its own `swarm.stallTimeoutMin` and reports the failed attempt,
+and the primary only answers what the job waits for. A satellite from before 0.3.0-rc.8 stops
+nothing for being quiet, and a newer satellite of an older primary does not either, because that
+primary cannot say what a job waits for.
 
 ### Commit messages
 

@@ -362,6 +362,37 @@ describe('git account tests', () => {
     }
   );
 
+  it('says why SSH turned git ls-remote away', async () => {
+    await using t = await createTestServices();
+    await t.services.projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: 'https://example.org/org/repo.git',
+    });
+    await t.services.git.createAccount({
+      label: 'generic',
+      host: 'example.org',
+      hostType: 'generic',
+      method: 'token',
+      username: 'test',
+      secret: 'test',
+      isDefault: true,
+    });
+    const deps = depsOf(t, createFakeHost({}));
+    const git = join(t.paths.home, 'fake-git');
+    await writeFile(
+      git,
+      "#!/bin/sh\necho 'Host key verification failed.' >&2\necho 'fatal: Could not read from remote repository.' >&2\nexit 128\n",
+      { mode: 0o700 }
+    );
+    deps.host.git = git;
+    const check = await testAccount(deps, 'generic');
+    assert.match(
+      check.repos?.[0]?.detail ?? '',
+      /^fatal: Could not read.*host key verification failed\.$/
+    );
+  });
+
   it('takes no settings from the repository the daemon was started in', async () => {
     await using t = await createTestServices();
     await t.services.projects.create({

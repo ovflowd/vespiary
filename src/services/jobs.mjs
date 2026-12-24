@@ -1,4 +1,5 @@
 import { conflict, notFound } from '#core/errors.mjs';
+import { cutText } from '#core/text.mjs';
 import { scrubText } from '#services/logs.mjs';
 
 import {
@@ -144,10 +145,10 @@ async function projectsOf({ store }, ids) {
  */
 const progress = async (deps, id, text, actor) => {
   const job = await get(deps, id);
-  const line = scrubText(text, Infinity)
-    .replaceAll(/\s+/g, ' ')
-    .trim()
-    .slice(0, PROGRESS_TEXT_MAX);
+  const line = cutText(
+    scrubText(text, Infinity).replaceAll(/\s+/g, ' ').trim(),
+    PROGRESS_TEXT_MAX
+  );
 
   if (!line) {
     return;

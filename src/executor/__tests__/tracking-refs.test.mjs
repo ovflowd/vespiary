@@ -313,6 +313,16 @@ it('works with what the host said, also when a job changes the clone after the f
   }
 });
 
+/** What to delete where a job left something that is no link. */
+const FOLDERS =
+  /left something in (\S+\/refs\/remotes\/origin) or (\S+\/logs\/refs\/remotes\/origin)\. While no job of this project runs, the owner must remove those folders .* the next fetch\. Then/;
+
+/** Names that a branch can have, and a job choose. */
+const COMMANDS = {
+  'a command': "x';touch${IFS}ran;'y",
+  'a line separator and a command': "x\u2028';touch${IFS}ran;'y",
+};
+
 /**
  * What the daemon cannot replace, or would write through.
  *
@@ -321,14 +331,22 @@ it('works with what the host said, also when a job changes the clone after the f
 const refused = {
   'a lock': {
     leave: ({ dir }) => writeFile(join(dir, `${MAIN}.lock`), ''),
-    says: /main\.lock.*delete that and run the job again/s,
+    says: FOLDERS,
   },
   'a lock on the default branch': {
     leave: async ({ repo, dir }) => {
       git(repo, ['symbolic-ref', HEAD, 'refs/heads/mine']);
       await writeFile(join(dir, `${HEAD}.lock`), '');
     },
-    says: /HEAD\.lock.*delete that and run the job again/s,
+    says: FOLDERS,
+  },
+  'a lock on a new tag': {
+    leave: async ({ host, dir }) => {
+      git(host, ['tag', 'new']);
+      await mkdir(join(dir, 'refs/tags'), { recursive: true });
+      await writeFile(join(dir, 'refs/tags/new.lock'), '');
+    },
+    says: / File exists\. .* or (\S+\/refs\/tags)\. .* next fetch, but not the tags that only this clone has\./,
   },
   'a folder with other files': {
     leave: async ({ repo, dir }) => {
@@ -336,18 +354,47 @@ const refused = {
       await mkdir(join(dir, MAIN), { recursive: true });
       await writeFile(join(dir, MAIN, '.keep'), '');
     },
-    says: /origin\/main.*delete that and run the job again/s,
+    says: FOLDERS,
+  },
+  ...Object.fromEntries(
+    Object.entries(COMMANDS).map(([what, branch]) => [
+      `a lock on a branch with ${what} in its name`,
+      {
+        /** @param {Clone} clone - The clone */
+        leave: async ({ host, dir }) => {
+          git(host, ['branch', branch]);
+          const lock = join(dir, ORIGIN, `${branch}.lock`);
+          await mkdir(dirname(lock), { recursive: true });
+          await writeFile(lock, '');
+        },
+        says: FOLDERS,
+      },
+    ])
+  ),
+  'a lock on a branch, with a new tag on the host': {
+    leave: async ({ host, dir }) => {
+      git(host, ['tag', 'new']);
+      await writeFile(join(dir, `${MAIN}.lock`), '');
+    },
+    says: FOLDERS,
   },
   'a file that is no ref': {
     leave: ({ dir }) => writeFile(join(dir, MAIN), 'something else\n'),
-    says: /origin\/main.*delete that and run the job again/s,
+    says: FOLDERS,
   },
   'packed refs nobody may change': {
     leave: async ({ host, dir }) => {
       git(host, ['branch', '-qD', 'gone']);
       await writeFile(join(dir, 'packed-refs.lock'), '');
     },
-    says: /packed-refs\.lock.*delete that and run the job again/s,
+    says: /(\S+\/\.git\/packed-refs\.lock) is in the way\. While no job of this project runs, the owner must remove it /,
+  },
+  'a lock on the branch of the clone itself': {
+    leave: async ({ dir }) => {
+      await writeFile(join(dir, 'HEAD'), `ref: ${MAIN}\n`);
+      await writeFile(join(dir, 'HEAD.lock'), '');
+    },
+    says: /(\S+\/\.git\/HEAD\.lock) is in the way\. While no job of this project runs, the owner must remove it /,
   },
   'a link in place of the folder': {
     leave: async ({ dir, elsewhere }) => {
@@ -355,7 +402,7 @@ const refused = {
       await rename(folder, elsewhere);
       await symlink(elsewhere, folder);
     },
-    says: /refs\/remotes\/origin is a link.*Delete the link/s,
+    says: /refs\/remotes\/origin is a link.*While no job runs, the owner must remove the link/s,
   },
   'a link in place of a folder in it': {
     leave: async ({ dir, elsewhere, host }) => {
@@ -365,7 +412,7 @@ const refused = {
       await symlink(elsewhere, folder);
       git(host, ['branch', 'topic/two']);
     },
-    says: /origin\/topic.*delete that and run the job again/s,
+    says: FOLDERS,
   },
   'a folder in place of a log': {
     leave: async ({ dir }) => {
@@ -374,7 +421,7 @@ const refused = {
       await mkdir(join(log, 'more'), { recursive: true });
       await writeFile(join(log, 'more', 'file'), '');
     },
-    says: /logs\/refs\/remotes\/origin\/main.*delete that and run the job again/s,
+    says: FOLDERS,
   },
   'a link in place of a log': {
     leave: async ({ dir, elsewhere }) => {
@@ -384,7 +431,7 @@ const refused = {
       await rm(log, { force: true });
       await symlink(elsewhere, log);
     },
-    says: /logs\/refs\/remotes\/origin\/main is a link.*Delete the link/s,
+    says: /logs\/refs\/remotes\/origin\/main is a link.*While no job runs, the owner must remove the link/s,
   },
 };
 
@@ -409,12 +456,35 @@ for (const [name, { leave, says }] of Object.entries(refused)) {
       await leave(clone);
       const before = await contents(elsewhere);
       advance();
-      await assert.rejects(fetch(), says);
+      const said = await fetch().then(() => '', String);
+      const [, ...paths] = says.exec(said) ?? [said, ''];
+      assert.match(said, says);
+      assert.ok(!said.includes('touch'), said);
+      // Cut short, it must not tell anybody to delete the start of a path.
+      assert.doesNotMatch(said, /delete.*\//is);
       const after = await contents(elsewhere);
       assert.deepEqual(after, before);
+      if (paths.length) {
+        // All that the message names is all that it takes.
+        for (const path of paths) {
+          await rm(path, { recursive: true });
+        }
+        await fetch();
+      }
     }
   );
 }
+
+it('leaves a lock of a job to the user that jobs run as', async t => {
+  const { host, dir, fetch } = await cloned(t);
+  git(host, ['branch', '-qD', 'gone']);
+  await writeFile(join(dir, 'packed-refs.lock'), '');
+  t.mock.method(/** @type {any} */ (process), 'getuid', () => -1);
+  await assert.rejects(
+    fetch(),
+    /packed-refs\.lock is in the way\. While no job of this project runs, the owner must remove it /
+  );
+});
 
 for (const [name, path] of [
   ['the folder with the branches', ORIGIN],

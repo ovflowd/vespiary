@@ -9,9 +9,9 @@ import { writeFileAtomic } from '#core/fs.mjs';
 import { cleanup, failPreparation } from './cleanup.mjs';
 import { PID_WAIT, STOP_FILE, WRAPPER_LOG_FILE } from './constants.mjs';
 import { configured, installed, supportedProperties } from './controls.mjs';
-import { requestAgent } from './isolation.mjs';
 import { recordWrapper, waitForEnd } from './job-end.mjs';
 import { newTrackedJob, readPid } from './job-files.mjs';
+import { askToLaunch } from './launcher-health.mjs';
 import { launchWrapper, systemdAvailable } from './launcher.mjs';
 import { POOL_SLICE, startIsolatedLimits } from './pool-cgroup.mjs';
 import { prepare } from './prepare.mjs';
@@ -95,6 +95,8 @@ const waitForPid = async (runtime, item, pid) => {
  * answers and waits: only once the daemon knows its user and control group and
  * installed its limits may it run anything of the job. Without a reply it may
  * still have started: a stop request keeps it from running next to a retry.
+ * Where the launcher then answers nothing at all, the node stops leasing and
+ * the job goes back without an attempt.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
@@ -102,7 +104,7 @@ const waitForPid = async (runtime, item, pid) => {
  * @returns {Promise<PidInfo>} The wrapper's pid
  */
 const startIsolated = async (runtime, item, env) => {
-  const { isolation, flags } = runtime;
+  const { flags } = runtime;
   const stopFile = join(runtime.paths.job(item.id).dir, STOP_FILE);
   const { memoryCeiling, memoryEstimate } = item.state.job;
   const limited = runtime.poolGroup?.broker && memoryCeiling && memoryEstimate;
@@ -146,10 +148,10 @@ const startIsolated = async (runtime, item, env) => {
   };
   let reply;
   try {
-    reply = await requestAgent(
-      /** @type {string} */ (isolation?.socket),
+    reply = await askToLaunch(
+      runtime,
       { op: 'launch', jobId: item.id, env, holdForMemory: true },
-      { beforeStart }
+      beforeStart
     );
   } catch (error) {
     await writeFileAtomic(stopFile, 'no reply\n');

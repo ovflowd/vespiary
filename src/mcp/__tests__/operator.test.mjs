@@ -207,7 +207,7 @@ describe('MCP for people: the operator role and its tools', () => {
     assert.equal(moved.data.job.priority, 5);
   });
 
-  it('lets operators and admins deny approvals but never approve one, nor decide one they asked for', async () => {
+  it('lets only an admin deny an approval, as over the REST API, and no client approve one', async () => {
     const pending = await d.services.approvals.create({
       kind: 'git.push',
       summary: 'push to main',
@@ -216,7 +216,7 @@ describe('MCP for people: the operator role and its tools', () => {
     for (const client of [operator, admin]) {
       const { tools } = await client.listTools();
       const names = new Set(tools.map(tool => tool.name));
-      assert.ok(names.has('approval_deny'));
+      assert.equal(names.has('approval_deny'), client === admin);
       assert.equal(names.has('approval_decide'), false);
       const approving = await call(client, 'approval_decide', {
         ref: pending.ref,
@@ -232,15 +232,22 @@ describe('MCP for people: the operator role and its tools', () => {
     const stillPending = await d.services.approvals.get(pending.ref);
     assert.equal(stillPending.state, 'pending');
 
-    const denied = await ok(operator, 'approval_deny', { ref: pending.ref });
+    const refused = await call(operator, 'approval_deny', { ref: pending.ref });
+    assert.equal(refused.isError, true);
+    assert.match(refused.text, /Tool approval_deny not found/);
+    const untouched = await d.services.approvals.get(pending.ref);
+    assert.equal(untouched.state, 'pending');
+    const denied = await ok(admin, 'approval_deny', { ref: pending.ref });
     assert.equal(denied.data.approval.state, 'denied');
-    assert.equal(denied.data.approval.decidedBy, 'token:operator');
+    assert.equal(denied.data.approval.decidedBy, 'token:admin');
     assert.equal(denied.data.approval.decidedVia, 'mcp');
     assert.match(denied.text, /, requested by token:orchestrator$/);
 
-    const own = await ok(operator, 'queue_clear', {});
-    const self = await call(operator, 'approval_deny', { ref: own.data.ref });
+    const mine = await ok(admin, 'queue_clear', {});
+    const self = await call(admin, 'approval_deny', { ref: mine.data.ref });
     assert.match(self.text, /withdraw it with approval_cancel/);
+    await ok(admin, 'approval_cancel', { ref: mine.data.ref });
+    const own = await ok(operator, 'queue_clear', {});
     const withdrawn = await ok(operator, 'approval_cancel', {
       ref: own.data.ref,
     });
@@ -534,6 +541,14 @@ describe('MCP for people: the operator role and its tools', () => {
       /** @type {any} */ (watching.messages[0]).content.text,
       /read-only/
     );
+    for (const [client, denies] of /** @type {const} */ ([
+      [operator, false],
+      [admin, true],
+    ])) {
+      const deciding = await client.getPrompt({ name: 'pending_approvals' });
+      const closing = /** @type {any} */ (deciding.messages[0]).content.text;
+      assert.equal(closing.includes('approval_deny'), denies);
+    }
 
     const status = await observer.readResource({ uri: 'vespiary://status' });
     assert.match(JSON.stringify(status.contents), /Orchestrator/i);

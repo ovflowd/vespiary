@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto';
-import { link, lstat, readdir, rm, unlink } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { lstat, readdir, rename, rm } from 'node:fs/promises';
+import { basename, join, resolve } from 'node:path';
 
 import {
   isNotFound,
@@ -10,7 +10,13 @@ import {
   writeFileAtomic,
 } from '#core/fs.mjs';
 
-import { ACCOUNT_DIR, LIVE_USAGE_FILE, STOP_FILE } from './constants.mjs';
+import {
+  ACCOUNT_DIR,
+  LAUNCH_FILE,
+  LIVE_USAGE_FILE,
+  STOP_FILE,
+  WRAPPER_LOG_FILE,
+} from './constants.mjs';
 import { shareTree } from './files.mjs';
 import { confirmationFile } from './merge-work.mjs';
 import { jobStatusSchema } from './schemas.mjs';
@@ -31,6 +37,9 @@ import { jobStatusSchema } from './schemas.mjs';
  * result, of up to six bytes each as JSON, and little else.
  */
 const STATUS_MAX_BYTES = 1024 * 1024;
+
+/** The longest pid file that is read, which holds a few numbers. */
+export const PID_MAX_BYTES = 65_536;
 
 /**
  * Whether a file the wrapper wrote belongs to this attempt (files of older
@@ -71,19 +80,21 @@ export const newTrackedJob = (clock, job, state) => ({
  *
  * @template T
  * @param {string} path - The file
- * @param {TrackedJob} item - The job, which gets the file's name and what is
- * wrong with it, never what it holds
+ * @param {TrackedJob | null} item - The job, which gets the file's name and
+ * what is wrong with it, never what it holds. Null for a file that nothing
+ * waits for
+ * @param {number} [maxBytes] - The longest that is read
  * @returns {Promise<T | null | undefined>} Its contents, null when it is missing
  * or not valid, undefined when it cannot be read
  */
-const readJobFile = async (path, item) => {
+export const readJobFile = async (path, item, maxBytes = STATUS_MAX_BYTES) => {
   let problem;
   try {
     const info = await lstat(path);
-    if (info.isFile() && info.size <= STATUS_MAX_BYTES) {
+    if (info.isFile() && info.size <= maxBytes) {
       // Whatever is there by now: this follows no link, waits for no pipe and
-      // has a limit of its own.
-      return await readJsonFile(path);
+      // reads no more than that.
+      return await readJsonFile(path, { maxBytes });
     }
 
     problem = info.isFile() ? 'too long' : 'not a regular file';
@@ -95,7 +106,9 @@ const readJobFile = async (path, item) => {
     problem = /** @type {NodeJS.ErrnoException} */ (error).code ?? 'error';
   }
 
-  item.unreadable = `${basename(path)} (${problem})`;
+  if (item) {
+    item.unreadable = `${basename(path)} (${problem})`;
+  }
 
   return undefined;
 };
@@ -110,7 +123,11 @@ const readJobFile = async (path, item) => {
  */
 export const readPidFile = async (paths, item) => {
   /** @type {PidInfo | null | undefined} */
-  const info = await readJobFile(paths.job(item.id).pidfile, item);
+  const info = await readJobFile(
+    paths.job(item.id).pidfile,
+    item,
+    PID_MAX_BYTES
+  );
   if (!info || !Number.isInteger(info.pid)) {
     return null;
   }
@@ -230,9 +247,24 @@ export const readStatus = async (paths, item) => {
 };
 
 /**
+ * Moves a folder out of the place of a file, under another name beside it.
+ *
+ * @param {string} path - Where a file goes
+ * @param {string} name - What to put after its name
+ * @returns {Promise<void>}
+ */
+const moveFolder = async (path, name) => {
+  const info = await lstatOrNull(path);
+  if (info?.isDirectory()) {
+    await rename(path, `${path}.${name}`);
+  }
+};
+
+/**
  * A retry starts clean: the previous attempt's status, pidfile, result and stop
  * request must not be read as this one's. Its output, stderr and setup logs are kept next
- * to the new ones as `<file>.<attempt>`.
+ * to the new ones as `<file>.<attempt>`, whatever a job put in their place, as
+ * is a folder in the place of another file.
  *
  * @param {Paths} paths - The daemon's paths
  * @param {ExecJob} job - The job
@@ -247,22 +279,28 @@ export const resetAttempt = async (paths, job) => {
     files.result,
     join(files.dir, STOP_FILE),
   ];
+  const logs = [files.output, files.stderr, files.setup];
+  const written = [files.prompt, LAUNCH_FILE, WRAPPER_LOG_FILE].map(name =>
+    resolve(files.dir, name)
+  );
+  const archive = randomUUID();
+  for (const file of [...stale, ...written]) {
+    await moveFolder(file, archive);
+  }
   for (const file of stale) {
     await rm(file, { force: true });
   }
 
-  const archive = randomUUID();
-  for (const file of [files.output, files.stderr, files.setup]) {
+  for (const file of logs) {
     try {
-      // rename would replace an earlier archive at the same path.
-      await link(file, `${file}.${archive}`);
+      // No link: the kernel refuses one to a file of another user, which a
+      // job can leave here. The name is new, so this replaces nothing.
+      await rename(file, `${file}.${archive}`);
     } catch (error) {
-      if (isNotFound(error)) {
-        continue;
+      if (!isNotFound(error)) {
+        throw error;
       }
-      throw error;
     }
-    await unlink(file);
   }
 };
 

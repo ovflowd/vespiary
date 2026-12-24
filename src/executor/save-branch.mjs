@@ -5,6 +5,7 @@ import { deliver } from '#git/delivery.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { watchPush } from '#git/ownership.mjs';
 import { prepareTransport } from '#git/transport.mjs';
+import { readPush } from '#web/lib/push-outcome.mjs';
 
 import { errorKind } from './failure-kind.mjs';
 import {
@@ -118,8 +119,10 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
       pushEnv: { ...runtime.gitEnvironment, ...transport.env },
     });
 
-    if (push && result.commits > 0 && (offline || result.unanswered)) {
-      const reason = [offline, result.error].filter(Boolean).join('. ');
+    const reason = [offline, result.error].filter(Boolean).join('. ');
+    const saved = push && result.commit && result.commits > 0 && reason;
+    // A push that changed a protected ref fails the job with its own words.
+    if (saved && !result.pushed && !result.securityAlert) {
       // The queue reads the bare reason to decide on another integration.
       result.error = isIntegration(job)
         ? reason
@@ -154,12 +157,11 @@ const reportBranchError = async (runtime, item, gitError, security) => {
     return gitError;
   }
   if (gitError) {
-    await alert(
-      runtime,
-      item.id,
-      `Branch not pushed: ${gitError}`,
-      'branch.unsaved'
-    );
+    // The note about saved work already says that it was not pushed.
+    const text = readPush({ pushError: gitError })?.node
+      ? gitError
+      : `Branch not pushed: ${gitError}`;
+    await alert(runtime, item.id, text, 'branch.unsaved');
   }
 };
 

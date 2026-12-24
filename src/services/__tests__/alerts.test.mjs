@@ -56,7 +56,10 @@ it('names an alert in plain words when its text is too long for a title', async 
   const short = await raise('orchestrator.failed', 'It exits with code 1');
   assert.equal(short.alertTitle, 'It exits with code 1');
   const unknown = await raise('some.new_kind', long);
-  assert.match(String(unknown.alertTitle), /^Something happened.*…$/);
+  assert.match(
+    String(unknown.alertTitle),
+    /^Something happened.* … \(cut, \d+ more characters: .*\)$/
+  );
 });
 
 it('closes only the recovered node and separates new incidents', async () => {

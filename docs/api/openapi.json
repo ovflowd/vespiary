@@ -3770,7 +3770,7 @@
           "Jobs"
         ],
         "summary": "Read a job",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. `heldByMemoryLimit` is true while a running job is slowed by its own soft memory limit rather than by a full node. `pushSkipped` is `project-disabled` when the project kept new commits local, otherwise null. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it. For admins, `accountHold` says why a queued job waits for an account, and `accountHoldUntil` when that ends if it is known, such as the reset of a usage limit. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. `heldByMemoryLimit` is true while a running job is slowed by its own soft memory limit rather than by a full node. `pushSkipped` is `project-disabled` when the project kept new commits local, otherwise null. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it, and the text names that node, the cause and the next step. For admins, `accountHold` says why a queued job waits for an account, and `accountHoldUntil` when that ends if it is known, such as the reset of a usage limit. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -7213,6 +7213,12 @@
                         "default": 240,
                         "type": "integer",
                         "minimum": 1,
+                        "maximum": 10080
+                      },
+                      "stallTimeoutMin": {
+                        "default": 45,
+                        "type": "integer",
+                        "minimum": 0,
                         "maximum": 10080
                       },
                       "review": {
@@ -18822,7 +18828,7 @@
           "Git"
         ],
         "summary": "Sign a commit or tag for a job",
-        "description": "Roles: `admin`, `agent`.\n\nWith the key of the job's profile; `data` is the base64 payload git hands its signer.",
+        "description": "Roles: `admin`, `agent`.\n\nWith the key of the job's profile; `data` is the base64 payload git hands its signer. For a merge queue candidate that this node's signer signs, `leaseToken` proves the job's lease and `data` must be the commit the queue prepared.",
         "requestBody": {
           "required": true,
           "content": {
@@ -18841,6 +18847,11 @@
                       "ssh",
                       "openpgp"
                     ]
+                  },
+                  "leaseToken": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
                   },
                   "data": {
                     "type": "string",
@@ -21314,6 +21325,64 @@
         ]
       }
     },
+    "/api/v1/cluster/waits": {
+      "post": {
+        "operationId": "jobWaits",
+        "tags": [
+          "Cluster"
+        ],
+        "summary": "Count what a leased job waits for",
+        "description": "Roles: `node`.\n\nFor a job this node holds, with the lease token it got; a node that lost the lease is refused. Answers the job's open sub-jobs and pending approvals, which its node asks before it stops a job that does nothing.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "jobId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "leaseToken": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "jobId",
+                  "leaseToken"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearerToken": []
+          }
+        ],
+        "x-vespiary-roles": [
+          "node"
+        ]
+      }
+    },
     "/api/v1/cluster/running": {
       "post": {
         "operationId": "markJobRunning",
@@ -21658,7 +21727,8 @@
                       "refused",
                       "tasks",
                       "timeout",
-                      "setup"
+                      "setup",
+                      "stalled"
                     ]
                   },
                   "baseMoved": {

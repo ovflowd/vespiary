@@ -15,6 +15,9 @@ const SOURCE_KINDS = [
   { value: 'path', label: 'Local folder on the node' },
 ];
 
+export const FOLDER_TRUST =
+  'Use your own folder only for jobs you trust; a Git URL is safer, as jobs then work in a clone.';
+
 /** Label, placeholder and hint of the source field, per source kind. */
 const SOURCE_FIELD = {
   git: {
@@ -25,7 +28,7 @@ const SOURCE_FIELD = {
   path: {
     label: 'Absolute path',
     placeholder: '/srv/projects/my-app',
-    hint: 'If the folder is a git repository, each job gets its own worktree. Otherwise only read-only jobs run.',
+    hint: `If the folder is a git repository, each job gets its own worktree. Otherwise only read-only jobs run. ${FOLDER_TRUST}`,
   },
 };
 

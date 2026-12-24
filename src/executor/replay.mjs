@@ -9,7 +9,7 @@ import {
   resolveHunks,
   rewrite,
 } from './conflict-hunks.mjs';
-import { DEFAULT_GIT_EMAIL, GIT_TIMEOUTS } from './constants.mjs';
+import { GIT_TIMEOUTS } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import {
   assertCommit,
@@ -18,6 +18,7 @@ import {
 } from './landing-rule.mjs';
 import { protectIgnored } from './merge-work.mjs';
 import { compare } from './replay-compare.mjs';
+import { committerSettings, SAME_CANDIDATE } from './same-commit.mjs';
 import { sharedVersion } from './shared-version.mjs';
 
 /** @import {FinalizeInput,GitOptions,WorkspaceContext} from './types.d.ts' */
@@ -308,8 +309,8 @@ export async function repairCommit(context, input, options) {
  * @param {GitOptions} options - Checkout */
 function runner(context, input, options) {
   const config = [
-    ['user.name', input.gitUser.name],
-    ['user.email', input.gitUser.email ?? DEFAULT_GIT_EMAIL],
+    ...committerSettings(input.gitUser),
+    ...SAME_CANDIDATE,
     // Every conflict is rebuilt from the index, and Git turns this on by itself
     // as soon as a repository has recorded resolutions.
     ['rerere.enabled', 'false'],

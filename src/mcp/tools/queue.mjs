@@ -17,11 +17,13 @@ import { queueControlTools } from './queue-controls.mjs';
 import {
   audit,
   clip,
+  WHOLE_JOB,
   defineTool,
   jobLine,
   jobSummary,
   projectNames,
   result,
+  unpushedLine,
 } from './shared.mjs';
 
 /** @import { ToolCall } from '../types.d.ts' */
@@ -392,15 +394,13 @@ export const queueTools = [
       const names = await projectNames(call.services);
       const lines = jobs.map(job => {
         const summary = job.resultSummary
-          ? `\n  result: ${job.resultSummary.replaceAll(/\s+/g, ' ').slice(0, 300)}`
+          ? `\n  result: ${clip(job.resultSummary.replaceAll(/\s+/g, ' '), 300, { where: 'job_result has the whole text' })}`
           : '';
-        const error = job.error ? `\n  error: ${job.error.slice(0, 300)}` : '';
-        const reason = job.pushSkipped
-          ? 'this project keeps branches local'
-          : job.pushError;
-        const push = reason
-          ? `\n  branch not pushed: ${reason.replaceAll(/\s+/g, ' ').slice(0, 300)}`
+        const error = job.error
+          ? `\n  error: ${clip(job.error, 300, { where: WHOLE_JOB })}`
           : '';
+        const unpushed = unpushedLine(job, 300);
+        const push = unpushed ? `\n  ${unpushed}` : '';
 
         return `${jobLine(job, names)}${summary}${error}${push}`;
       });

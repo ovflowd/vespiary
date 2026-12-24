@@ -141,7 +141,7 @@ export const requestTools = [
       const lines = summaries.map(item => {
         const fresh = item.newReplies ? `, ${item.newReplies} new` : '';
         const latest = item.lastReply
-          ? `\n  latest reply: ${quoteData(clip(item.lastReply.text, 300))}`
+          ? `\n  latest reply: ${clip(item.lastReply.text, 300, { where: 'get_replies has the whole text', wrap: quoteData })}`
           : '';
 
         return `- ${item.id} [${item.status}] ${quoteData(item.title)} (${ago(item.createdAt, now)}; ${item.replies} replies${fresh})${latest}`;
@@ -293,7 +293,7 @@ export const requestTools = [
         return (
           `## ${request.id} [${request.status}, waiting on ${request.waitingOn}, p${request.priority}, ${request.kind}] ${quoteData(request.title)}\nfrom ${quoteData(request.fromLabel)} via ` +
           `${request.source}, ${ago(request.updatedAt, now)}, ${request.replies?.length ?? 0} replies${handled}${parent}${who}\n` +
-          `${contexts.get(request.id) ?? ''}text: ${quoteData(clip(request.text, 4000))}`
+          `${contexts.get(request.id) ?? ''}text: ${clip(request.text, 4000, { where: 'the Requests page has the whole text', wrap: quoteData })}`
         );
       });
 

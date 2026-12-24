@@ -1,6 +1,6 @@
 import { hasErrorCode } from '#core/errors.mjs';
 import { createKeyedLocks, every } from '#core/schedule.mjs';
-import { collapseWhitespace, truncate } from '#core/text.mjs';
+import { collapseWhitespace, cutText, truncate } from '#core/text.mjs';
 import { MAX_LIST_LIMIT, SOURCE_WRITE_KIND } from '#services/constants.mjs';
 
 import {
@@ -317,7 +317,7 @@ const refuseMissing = async (deps, write, { error, retried }) => {
   const outcome = await deps.services.sourceWrites.transition(write.id, {
     from: ['applying'],
     to: 'failed',
-    error: `${/** @type {Error} */ (error).message.slice(0, 800)}; ${nothingWritten(retried)}`,
+    error: `${cutText(/** @type {Error} */ (error).message, 800)}; ${nothingWritten(retried)}`,
   });
   await recordOutcome(deps, { write: outcome, project: write.projectId });
 
@@ -405,7 +405,7 @@ const applyOne = async (deps, write, { signal, retried }) => {
       outcome = await services.sourceWrites.transition(write.id, {
         from: ['applying'],
         to: 'failed',
-        error: /** @type {Error} */ (error).message.slice(0, 1000),
+        error: cutText(/** @type {Error} */ (error).message, 1000),
       });
       await alertOnHostKey(deps, remote, error);
     }

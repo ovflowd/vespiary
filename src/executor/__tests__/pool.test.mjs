@@ -88,6 +88,44 @@ it('keeps agent details in deferred and running capacity rows', async () => {
   }
 });
 
+it('takes other jobs while the preparation of one it gave back goes on', async () => {
+  await using harness = await createExecutorHarness();
+  const project = await createProject(harness.services);
+  await harness.services.queue.enqueue(
+    { title: 'Stuck', project: project.id, prompt: 'x' },
+    { by: 'test' }
+  );
+  const job = await harness.services.queue.lease({ nodeId: 'n1' });
+  assert.ok(job);
+  const runtime = createRuntime(
+    harness.ctx,
+    {
+      getSlice: async () => null,
+      sampleSlice: async () => [null, null, null],
+      sampleCapacityHost: async () => ({
+        memory: { total: 32 * gib, available: 24 * gib },
+        psi: 0,
+        cpus: 8,
+        load: 0,
+      }),
+    },
+    { release() {} }
+  );
+  const item = newTrackedJob(harness.clock, job, freshState(job));
+  runtime.tracked.set(job.id, item);
+  const starting = await updatePool(runtime, 3);
+  assert.equal(starting.reason, 'Job starting');
+
+  item.stopping = 'lost';
+  const given = await updatePool(runtime, 3);
+  assert.equal(given.reason, null);
+
+  // Its next lease waits until that preparation ends.
+  runtime.deferred.set(job.id, job);
+  const waiting = await updatePool(runtime, 3);
+  assert.equal(waiting.reason, null);
+});
+
 it('admits more light jobs under the same pool cap', () => {
   const light = {
     current: gib,

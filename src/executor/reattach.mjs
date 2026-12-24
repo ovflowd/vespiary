@@ -213,7 +213,12 @@ const adopt = async (runtime, job) => {
     alive = await isProcessAlive(item.pid.pid, item.pid.startTime);
   }
 
+  // Stopped as hung before the restart: it ends as that, not as a crash.
+  const stalled = state.stalledMin !== undefined;
   if (status || !alive) {
+    if (stalled) {
+      item.stopping = 'stalled';
+    }
     void track(runtime, finish(runtime, item));
 
     return;
@@ -221,6 +226,9 @@ const adopt = async (runtime, job) => {
 
   await releaseMemoryPause(runtime, item);
   await resume(runtime, item);
+  if (stalled) {
+    stopJob(runtime, item, 'stalled');
+  }
   const stale = await stopIfStale(runtime, item);
   if (stale) {
     return;

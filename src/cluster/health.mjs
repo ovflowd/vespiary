@@ -1,11 +1,16 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { MINUTE_MS } from '#core/constants.mjs';
 import { every, stopTimers } from '#core/schedule.mjs';
+import { scrubText } from '#core/scrub.mjs';
 import { viewedJobCapacity } from '#executor/capacity.mjs';
 
 import {
   KV_NAMESPACE,
+  KV_SANDBOX_KEY,
   KV_STALE_KEY,
   MONITOR_MS,
+  SANDBOX_REASON_MAX,
   STALE_AFTER_MS,
 } from './constants.mjs';
 
@@ -135,6 +140,72 @@ const alertAbout = async (ctx, node, alert) => {
 };
 
 /**
+ * What a satellite said about its Git sandbox since its daemon started: the
+ * problem, an empty text where it works, or undefined. Before its first try a
+ * daemon says nothing, and the stats of its last start are not about this one.
+ *
+ * @param {NodeInfo} node - The node row
+ * @returns {string | undefined} What it said
+ */
+const sandboxOf = node => {
+  const { gitSandbox } = node.stats ?? {};
+  return node.lastSeenAt > node.startedAt && typeof gitSandbox === 'string'
+    ? gitSandbox
+    : undefined;
+};
+
+/**
+ * Raises alerts for satellites that say no jobs start there, once for each start
+ * of their daemon, and when they work again. A satellite that has not said yet
+ * stays as it was.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {NodeInfo[]} nodes - The node rows
+ * @returns {Promise<void>}
+ */
+const checkSandboxes = async (ctx, nodes) => {
+  const stored = await ctx.services.kv.get(KV_NAMESPACE, KV_SANDBOX_KEY);
+  /** @type {Record<string, number>} */
+  const known = stored ?? {};
+  /** @type {Record<string, number>} */
+  const next = {};
+  for (const node of nodes.filter(({ role }) => role === 'satellite')) {
+    const gitSandbox = sandboxOf(node);
+    if (gitSandbox === undefined) {
+      if (node.id in known) {
+        next[node.id] = known[node.id];
+      }
+      continue;
+    }
+    const broken = gitSandbox !== '';
+    if (broken) {
+      next[node.id] = node.startedAt;
+    }
+    if (broken && known[node.id] !== node.startedAt) {
+      const reason = scrubText(gitSandbox, SANDBOX_REASON_MAX).replaceAll(
+        /[\p{Cc}\p{Cf}]+/gu,
+        ' '
+      );
+      await alertAbout(ctx, node, {
+        level: 'error',
+        kind: 'executor.git_sandbox',
+        // Whoever has that node chooses these words.
+        text: `No jobs start on ${node.name}. It says: “${reason}”`,
+      });
+    } else if (!broken && node.id in known) {
+      await alertAbout(ctx, node, {
+        level: 'info',
+        kind: 'executor.git_sandbox_works',
+        text: `Git runs in its sandbox again on ${node.name}`,
+      });
+    }
+  }
+  if (!isDeepStrictEqual(next, known)) {
+    await ctx.services.kv.set(KV_NAMESPACE, KV_SANDBOX_KEY, next);
+  }
+};
+
+/**
  * Raises alerts for nodes that went stale or came back since the last check,
  * and stores the new stale set.
  *
@@ -181,6 +252,7 @@ const checkNodes = async (ctx, staleAfterMs) => {
   if (next.join(',') !== [...knownIds].toSorted().join(',')) {
     await ctx.services.kv.set(KV_NAMESPACE, KV_STALE_KEY, next);
   }
+  await checkSandboxes(ctx, nodes);
   await checkQueue(ctx, nodes);
 };
 

@@ -15,6 +15,7 @@ import {
   isoTime,
   jobSummary,
   result,
+  unpushedLine,
 } from './shared.mjs';
 import { spawnTools } from './spawn.mjs';
 
@@ -154,20 +155,23 @@ export const jobTools = [
       }
 
       if (job.error) {
-        lines.push(`error: ${clip(job.error, 1000)}`);
+        lines.push(`error: ${job.error}`);
       }
 
-      if (job.pushSkipped) {
-        lines.push('branch not pushed: this project keeps branches local');
-      } else if (job.pushError) {
-        lines.push(`branch not pushed: ${clip(job.pushError, 1000)}`);
+      const unpushed = unpushedLine(job, 1000);
+      if (unpushed) {
+        lines.push(unpushed);
       }
 
       if (job.resultSummary) {
         lines.push(`result summary: ${job.resultSummary}`);
       }
 
-      lines.push('', 'prompt:', clip(job.prompt, 4000));
+      lines.push(
+        '',
+        'prompt:',
+        clip(job.prompt, 4000, { where: "the job's page has the whole prompt" })
+      );
 
       const [visible] = await withVisibleParents(call.services, call.auth, [
         job,
@@ -293,10 +297,10 @@ export const jobTools = [
         );
       }
 
-      return result(clip(text, MAX_RESULT_CHARS), {
-        id: args.id,
-        text: clip(text, MAX_RESULT_CHARS),
+      const shown = clip(text, MAX_RESULT_CHARS, {
+        where: "the job's page has the whole result",
       });
+      return result(shown, { id: args.id, text: shown });
     },
   }),
 

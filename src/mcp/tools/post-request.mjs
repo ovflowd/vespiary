@@ -138,7 +138,13 @@ export const requestSummary = request => {
     replies: replies.length,
     newReplies: Math.max(0, replies.length - request.repliesSeen),
     lastReply: last
-      ? { at: last.at, by: last.by, text: clip(last.text, 600) }
+      ? {
+          at: last.at,
+          by: last.by,
+          text: clip(last.text, 600, {
+            where: 'get_replies has the whole text',
+          }),
+        }
       : null,
   };
 };

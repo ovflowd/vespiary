@@ -1,6 +1,6 @@
 import { hash } from 'node:crypto';
 
-import { collapseWhitespace, truncate } from '#core/text.mjs';
+import { collapseWhitespace, cutText } from '#core/text.mjs';
 import { parseResetsAt } from '#providers/limits.mjs';
 import { maskPane } from '#web/lib/pane-lines.mjs';
 import { terminalRows } from '#web/lib/terminal.mjs';
@@ -315,10 +315,12 @@ const namedPrompt = (hints, tail, ready) => {
  * @returns {string} One line
  */
 export const describePrompt = ({ title, options }) => {
-  const named = truncate(collapseWhitespace(title), PROMPT_TEXT_MAX);
-  const listed = truncate(
+  const where = 'the terminal view has the whole prompt';
+  const named = cutText(collapseWhitespace(title), PROMPT_TEXT_MAX, { where });
+  const listed = cutText(
     collapseWhitespace(options.join(' / ')),
-    PROMPT_TEXT_MAX
+    PROMPT_TEXT_MAX,
+    { where }
   );
 
   return listed ? `"${named}" (options: ${listed})` : `"${named}"`;
@@ -441,10 +443,10 @@ export const pasteableText = text =>
  *
  * @param {string} text - Any text
  * @param {number} [max] - The longest result
- * @returns {string} The line, cut with … when longer
+ * @returns {string} The line, marked as cut when longer
  */
 export const typeableLine = (text, max = MAX_LINE) =>
-  truncate(
+  cutText(
     collapseWhitespace(text.replaceAll(/[\p{Cc}\u2028\u2029]+/gu, ' ')),
     max
   );

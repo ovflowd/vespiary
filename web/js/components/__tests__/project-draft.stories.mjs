@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { gitPolicySchema } from '../../../../src/config/sections/git-policy.mjs';
 import { mergeQueueSchema } from '../../../../src/config/sections/merge-queue.mjs';
+import { FOLDER_QUEUE } from '../../lib/folder-queue.mjs';
 import { html } from '../../lib/html.mjs';
 import { EditProject } from '../../pages/projects/edit-project.mjs';
 import { MergeProjects } from '../../pages/settings/merge-project.mjs';
@@ -22,6 +23,13 @@ const project = {
   pushBranches: false,
   setupCommand: '',
   createdAt: 1,
+};
+const folder = {
+  ...project,
+  id: 'p2',
+  name: 'notes',
+  sourceKind: 'path',
+  source: '/srv/notes',
 };
 const git = {
   accountReady: true,
@@ -53,20 +61,30 @@ function ProjectAndQueue() {
   <//>`;
 }
 
+/** @param {string} id - Story
+ * @returns Whether it shows the queue settings, and what else is listed there */
+function listing(id) {
+  const folders = id.endsWith('--folder-project');
+  return {
+    queueStory: folders || id.endsWith('--queue-only'),
+    others: folders ? [folder] : [],
+  };
+}
+
 /** @type {import('@storybook/preact-vite').Meta<typeof EditProject>} */
 export default {
   title: 'Forms/ProjectDraft',
   component: EditProject,
   beforeEach: ({ id }) => {
     const fetch = globalThis.fetch;
-    const queueStory = id.endsWith('--queue-only');
+    const { queueStory, others } = listing(id);
     let remote = project;
     patch.mockClear();
     mapping.mockClear();
     globalThis.fetch = async (input, config) => {
       const url = new URL(String(input), window.location.href);
       if (url.pathname.endsWith('/projects') && queueStory) {
-        return Response.json({ projects: [remote] });
+        return Response.json({ projects: [remote, ...others] });
       }
       if (url.pathname.endsWith('/settings/schema')) {
         return Response.json({
@@ -196,6 +214,27 @@ export const QueueOnly = {
 };
 
 /** @type {import('@storybook/preact-vite').StoryObj<typeof EditProject>} */
+export const FolderProject = {
+  render: () =>
+    html`<${DraftProvider} scope="folder-project-story"
+      ><${MergeProjects} /><${EditProject}
+        project=${folder}
+        icon="folder"
+        git=${git}
+        onDone=${() => {}}
+        onCancel=${() => {}}
+    /><//>`,
+  play: async ({ canvas }) => {
+    await waitFor(() =>
+      expect(canvas.getAllByText(`${FOLDER_QUEUE}.`)).toHaveLength(2)
+    );
+    await expect(
+      canvas.queryByRole('option', { name: 'notes' })
+    ).not.toBeInTheDocument();
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof EditProject>} */
 export const MemoryOnlyPending = {
   play: async ({ canvas }) => {
     const queue = await canvas.findByRole('region', { name: 'Merge queue' });
@@ -250,5 +289,23 @@ export const PendingWorkflow = {
   play: async ({ canvasElement }) => {
     await saveWithoutEnter(canvasElement, 'Workflows to watch', 'Build');
     await expect(patch).not.toHaveBeenCalled();
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof EditProject>} */
+export const FolderProjectTrust = {
+  render: () =>
+    html`<${DraftProvider} scope="folder-project-story"
+      ><${EditProject}
+        project=${{ ...project, sourceKind: 'path', source: '/srv/projects/demo' }}
+        icon="local"
+        git=${git}
+        onDone=${fn()}
+        onCancel=${fn()}
+    /><//>`,
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('textbox', { name: 'Path' })
+    ).toHaveAccessibleDescription(/only for jobs you trust/);
   },
 };

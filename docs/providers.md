@@ -73,8 +73,9 @@ supported models. Codex accepts `low`, `medium` or `high` through
 
 An empty choice names what it stands for. **Swarm default**, **Project default** or **Node default**
 shows the model or effort those settings give. **Provider default** shows the model in the
-provider's settings, with **Set in Settings** under it, else the one its CLI reported in its last
-run without a chosen model, on the chosen account if it ran there.
+provider's settings, with **Set in Settings** under it. Where no setting gives one, the name is the
+CLI's, such as **Claude Code default**, with the model it reported in its last run without a chosen
+model, on the chosen account if it ran there.
 
 The effort line rings the level an empty choice comes to:
 

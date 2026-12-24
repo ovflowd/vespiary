@@ -51,6 +51,13 @@ describe('progress reporter', () => {
       jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAD4',
       title: 'Signed change',
       branchNotPushed: true,
+      pushCause: 'certificate',
+      savedOn: 'n1',
+    });
+    await emit(h, 'job.succeeded', {
+      jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAF6',
+      title: 'Older node',
+      branchNotPushed: true,
     });
     await emit(h, 'job.succeeded', {
       jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAE5',
@@ -70,7 +77,11 @@ describe('progress reporter', () => {
     assert.match(batch.text, /Done `AAAAB2` Fix the login\n/);
     assert.match(
       batch.text,
-      /Done `AAAAD4` Signed change \(branch not pushed\)/
+      /⚠️ Done `AAAAD4` Signed change, branch not pushed: certificate not trusted\. Work saved on node n1\n/
+    );
+    assert.match(
+      batch.text,
+      /⚠️ Done `AAAAF6` Older node, branch not pushed\n/
     );
     assert.match(batch.text, /Local change .*keeps branches local/);
     assert.match(batch.text, /Failed `AAAAC3` Broken: exit 1/);

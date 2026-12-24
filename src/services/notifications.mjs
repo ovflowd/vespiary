@@ -6,7 +6,7 @@ import { can } from '#access/index.mjs';
 import { NOTIFICATION_TEXT_LIMIT } from '#core/constants.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
-import { truncate } from '#core/text.mjs';
+import { cutText } from '#core/text.mjs';
 
 import { keepActors } from './logs.mjs';
 import { readState, groupNotices, feedOf } from './notification-groups.mjs';
@@ -147,7 +147,7 @@ export const digestBatch = (lines, limit = NOTIFICATION_TEXT_LIMIT) => {
     if (count && text.length + line.length + 1 > limit) {
       break;
     }
-    text = count ? `${text}\n${line}` : truncate(line, limit);
+    text = count ? `${text}\n${line}` : cutText(line, limit);
     count += 1;
   }
   return { text, count };

@@ -14,7 +14,7 @@ const ACTION_COLUMNS = [
   { key: 'path', max: 70 },
   { key: 'bytes', format: 'bytes', align: 'right' },
   { key: 'done', format: 'flag' },
-  { key: 'note', max: 60 },
+  { key: 'note', max: 70, format: 'said' },
 ];
 
 /**

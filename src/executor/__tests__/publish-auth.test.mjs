@@ -612,7 +612,8 @@ for (const [name, breakage] of /** @type {[string,Breakage][]} */ ([
 ])) {
   it(`pushes by itself once a ${name} works again`, async t => {
     const run = await brokenRun(t, breakage);
-    const saved = /saved on node .*login stopped working/;
+    const saved =
+      /saved on node .*(?:Sign in to the Git host again with|Once the Git host answers)/;
     assert.match(run.done.pushError ?? '', saved);
     for (let round = 1; round <= 4; round++) {
       const waiting = await run.recover();
@@ -643,14 +644,18 @@ for (const [access, refused] of /** @type {const} */ ([
           .end('Permission to acme/demo.git denied to demo.');
       },
     });
-    assert.match(run.done.pushError ?? '', /denied to demo\./);
+    // Git's first fatal line only: what the host adds stays out.
+    assert.match(
+      run.done.pushError ?? '',
+      /returned error: 403\.|denied to demo\./
+    );
     await run.recover();
     await run.recover();
     const stuck = await run.recover();
     assert.equal(stuck.autopilot?.status, 'stuck');
     assert.match(
       stuck.pushError ?? '',
-      /permission denied: Permission to acme\/demo\.git denied to demo\.$/
+      /saved on node .*permission denied: Permission to acme\/demo\.git denied to demo\. Sign in to the Git host again with an account that may push to this repository, then use Push again on the job's page \(CLI: vespiary jobs push\)\.$/
     );
   });
 }

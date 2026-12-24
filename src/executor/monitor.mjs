@@ -1,19 +1,25 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
+import { lstatOrNull } from '#core/fs.mjs';
 
 import { keepLoginsCurrent } from './account-lending.mjs';
 import { NO_PID_GRACE_MS, SETUP_TIMEOUT_MS } from './constants.mjs';
 import { finish } from './finish.mjs';
+import { lazyProcesses } from './job-activity.mjs';
 import { readPid, readStatus } from './job-files.mjs';
 import { syncUsage } from './job-usage.mjs';
 import { resumeMemoryJob } from './pool-pressure.mjs';
 import { isProcessAlive } from './proc.mjs';
 import { bestEffort, track } from './runtime.mjs';
 import { alert } from './save-branch.mjs';
+import { lookForStall, lookForStarts } from './stall.mjs';
 import { saveState } from './state.mjs';
 import { signalStop, stopJob } from './stop.mjs';
 
 /** @import { ExecJob, ExecutorRuntime, TrackedJob } from './types.d.ts' */
+
+/** How long a status that does not count is left alone: reading it takes time. */
+const STATUS_RETRY_MS = 10_000;
 
 /**
  * Whether the job's lease counts as held: it is neither settled nor known lost.
@@ -107,6 +113,27 @@ const agentStarted = ({ pid, state, unreadable }, now) =>
     now - (state.launchedAt ?? now) > SETUP_TIMEOUT_MS + MINUTE_MS);
 
 /**
+ * The status of a job that ended. Any job of the agent user can put something
+ * else in its place, so one that does not count is not read again every second.
+ * A wrapper that wrote its own over it exits, which ends the job as well.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {number} now - The clock's time
+ * @returns {ReturnType<typeof readStatus>} The status, or null while it runs
+ */
+const endStatus = async (runtime, item, now) => {
+  const written = await lstatOrNull(runtime.paths.job(item.id).status);
+  if (!written || now < (item.nextStatusAt ?? 0)) {
+    return null;
+  }
+
+  item.nextStatusAt = now + STATUS_RETRY_MS;
+
+  return readStatus(runtime.paths, item);
+};
+
+/**
  * Checks a launched job: picks up the agent's pid, starts its timeout once the
  * agent runs, finishes it once it exited, and stops it once the timeout passed.
  *
@@ -134,7 +161,7 @@ const checkLaunched = async (runtime, item, now) => {
     await saveState(runtime.paths, item);
   }
 
-  const status = await readStatus(runtime.paths, item);
+  const status = await endStatus(runtime, item, now);
   if (status) {
     finishEnded(runtime, item);
 
@@ -181,15 +208,16 @@ const reportUnreadable = async (runtime, item) => {
 };
 
 /**
- * Checks every running job once: lease fences, exits, timeouts and the logins
- * they share with their accounts. A job that cannot be checked does not hold up
- * the ones after it.
+ * Checks every running job once: lease fences, exits, timeouts, jobs that hang
+ * or never start and the logins they share with their accounts. A job that
+ * cannot be checked does not hold up the ones after it.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @returns {Promise<void>}
  */
 export const monitor = async runtime => {
   const now = runtime.ctx.clock.now();
+  const processes = lazyProcesses();
   for (const item of runtime.tracked.values()) {
     enforceFence(runtime, item, now);
 
@@ -200,7 +228,9 @@ export const monitor = async runtime => {
         await reportUnreadable(runtime, item);
       });
     }
+    lookForStall(runtime, item, { now, processes });
   }
+  lookForStarts(runtime, now);
   await keepLoginsCurrent(runtime);
 };
 

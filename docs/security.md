@@ -27,17 +27,17 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 
 ## Who can do what
 
-| Who                         | Proves it with                                                                                  | Can                                                                                                                                                                                                                                                                              |
-| --------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Anyone with the unix socket | File permissions: the socket is 0600 in `$VESPIARY_HOME/run`                                    | Everything (admin)                                                                                                                                                                                                                                                               |
-| Dashboard users             | A passkey, which belongs to a person on the People page. There are no passwords.                | An owner: everything (admin). Anyone else: read what an observer reads, and take the actions their roles or own permissions give in chat ([the dashboard](#the-dashboard))                                                                                                       |
-| API and MCP clients         | A bearer token with a role: `admin`, `operator`, `orchestrator`, `agent`, `observer`, `node`    | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles)); MCP clients may get theirs through [OAuth](mcp.md#oauth)                                                                                                                                         |
-| A person's own MCP client   | An `operator` token, from `vespiary tokens create` or [OAuth](mcp.md#oauth) consent             | Over MCP only: steer the queue, answer requests, deny approvals but never approve one, drain nodes and turn capabilities off, stop runner pools, each destructive step confirmed ([mcp.md](mcp.md#roles)). Over REST it reads like an observer. No settings, accounts or secrets |
-| The orchestrator            | An `orchestrator` token                                                                         | Steer the queue, reply and ask people, but not decide approvals                                                                                                                                                                                                                  |
-| A job's agent               | An `agent` token for that job, revoked when the job ends                                        | Report progress, ask the orchestrator, request approvals                                                                                                                                                                                                                         |
-| A satellite                 | A `node` token bound to one node id                                                             | Lease and report jobs and its versions, take its pending update, and open its own node's tunnel, nothing else                                                                                                                                                                    |
-| A remote runner session     | A `runner` token for its slot, minted per session and revoked after it (per instance for Codex) | Ask the orchestrator and read its own requests, talk to other runner sessions over MCP. No REST route. Jobs that follow its requests need approval                                                                                                                               |
-| People in chat              | Their platform identity, linked to a person with roles                                          | What their roles, or their own permissions, allow: talk, ask for work, approve, steer the queue ([messaging.md](messaging.md#permissions))                                                                                                                                       |
+| Who                         | Proves it with                                                                                  | Can                                                                                                                                                                                                                                                                                      |
+| --------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Anyone with the unix socket | File permissions: the socket is 0600 in `$VESPIARY_HOME/run`                                    | Everything (admin)                                                                                                                                                                                                                                                                       |
+| Dashboard users             | A passkey, which belongs to a person on the People page. There are no passwords.                | An owner: everything (admin). Anyone else: read what an observer reads, and take the actions their roles or own permissions give in chat ([the dashboard](#the-dashboard))                                                                                                               |
+| API and MCP clients         | A bearer token with a role: `admin`, `operator`, `orchestrator`, `agent`, `observer`, `node`    | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles)); MCP clients may get theirs through [OAuth](mcp.md#oauth)                                                                                                                                                 |
+| A person's own MCP client   | An `operator` token, from `vespiary tokens create` or [OAuth](mcp.md#oauth) consent             | Over MCP only: steer the queue, answer requests, withdraw its own approvals, never decide one, drain nodes and turn capabilities off, stop runner pools, each destructive step confirmed ([mcp.md](mcp.md#roles)). Over REST it reads like an observer. No settings, accounts or secrets |
+| The orchestrator            | An `orchestrator` token                                                                         | Steer the queue, reply and ask people, but not decide approvals                                                                                                                                                                                                                          |
+| A job's agent               | An `agent` token for that job, revoked when the job ends                                        | Report progress, ask the orchestrator, request approvals                                                                                                                                                                                                                                 |
+| A satellite                 | A `node` token bound to one node id                                                             | Lease and report jobs and its versions, take its pending update, and open its own node's tunnel, nothing else                                                                                                                                                                            |
+| A remote runner session     | A `runner` token for its slot, minted per session and revoked after it (per instance for Codex) | Ask the orchestrator and read its own requests, talk to other runner sessions over MCP. No REST route. Jobs that follow its requests need approval                                                                                                                                       |
+| People in chat              | Their platform identity, linked to a person with roles                                          | What their roles, or their own permissions, allow: talk, ask for work, approve, steer the queue ([messaging.md](messaging.md#permissions))                                                                                                                                               |
 
 A route checks its caller before it reads the body of the request, so nobody it refuses can make the
 daemon hold a large one.
@@ -87,8 +87,8 @@ narrower than the person's own token would allow elsewhere:
   client asks the person in a form (MCP elicitation), or files an approval when the client cannot
   ask. Vespiary believes the client's answer to the form: it cannot tell a person who ticked the
   box from a model that can read the token, through a shell tool next to a CLI's config file for
-  example. An `operator` token held by such a model can cancel, clear and delete jobs, deny
-  approvals, stop runners and turn node capabilities off on its own, and nothing more; keep `admin`
+  example. An `operator` token held by such a model can cancel, clear and delete jobs, withdraw
+  its own approvals, stop runners and turn node capabilities off on its own, and nothing more; keep `admin`
   tokens out of their reach ([what a confirmation proves](mcp.md#what-a-confirmation-proves)).
 - **Approvals stay with people.** No MCP client approves anything, whatever its role: it may deny
   or withdraw an approval, and a person approves in chat, the dashboard or the CLI
@@ -306,7 +306,8 @@ only what they may read of an entry. Only an owner, or the CLI on the socket, re
 The janitor prunes events after `janitor.eventRetentionDays` (30) or beyond `janitor.eventMaxRows`
 (200 000), which alerts and the events holding a chat channel's or an orchestrator's state don't
 count against, and the audit log after `janitor.auditRetentionDays` (365).
-A satellite's own alerts and errors stay in its own store.
+A satellite's own alerts and errors stay in its own store. Only that
+[Git cannot run in its sandbox](#git-on-the-work-of-jobs) is raised on the primary too.
 
 ## Node tunnels
 
@@ -521,11 +522,12 @@ identity, role and project are checked as in a group. If it was off and a chat p
 connected, owners get one notice about it in the dashboard. Turn it off to accept answers only in
 the group. Dashboard chat cards link to the Approvals page, which requires the same `approve` permission
 for the project. CLI admins may decide through the same service.
-No MCP tool approves. An `operator` or `admin` MCP client may deny an approval
-(`approval_deny`) or withdraw one (`approval_cancel`), which only ever refuses what waits on it. A
-confirmation form in an MCP client is the client's word, not Vespiary's check: a model holding the
-token could tick it itself, so it never stands in for a person approving. The orchestrator, agents
-and runners never decide an approval.
+No MCP tool approves. An `admin` MCP client may deny an approval (`approval_deny`), and an
+`admin` client may withdraw one (`approval_cancel`), which only ever refuses what waits on it. An
+`operator` client withdraws only an approval it asked for, as its token may not withdraw one over
+the REST API. A confirmation form in an MCP client is the client's word, not Vespiary's check: a
+model holding the token could tick it itself, so it never stands in for a person approving. The
+orchestrator, agents and runners never decide an approval.
 
 **Recorded owner decision (Claudio, 2026-12-19).** Owners may approve requests made by their
 own agent tokens. Each token acts under its own ID. Bearer tokens (including admin, OAuth, job
@@ -572,8 +574,12 @@ orchestrator says about a landing is quoted or labelled as its words and shown a
 links. Chat apps do not get it.
 A review, message or check report alone cannot authorize an update. A standing grant trusts
 the integration executor and review workflow for its duration, and whoever can queue a review: the
-orchestrator and `operator` MCP clients can. Revoke it before changing project settings. Restrict
-who can change checks, signing and repository configuration.
+orchestrator and `operator` MCP clients can. The grant ends by itself when a setting changes that
+decides what it lands: those of the queue, of its repairs and of the reviews, with the provider
+that reviews ([change the settings](merge-queue.md#change-the-settings)). It does not end for a
+change of the model, the effort, the fallbacks or the accounts a review runs with, wherever they
+are set, or of a provider's own settings, such as its command or whether it is enabled: revoke it
+before changing those. Restrict who can change checks, signing and repository configuration.
 
 The leader verifies ancestry before a leased push and uses a non-forcing GitHub ref update
 for single-parent squashes with HTTPS credentials. Protect GitHub bases against force pushes
@@ -960,9 +966,10 @@ starts an orchestrator's. The programs it starts itself, such as the agent CLIs,
 What you start as that user, in your own shell for example, can leave it until the daemon takes it
 the next time. The daemon gives no access here, moves and deletes nothing, and leaves job folders,
 clones, worktrees and the folders of `path` projects as they are. If an orchestrator commits in a
-`path` project that jobs work in too, set `git config core.sharedRepository group` there. Git then
-opens the folder of every linked worktree it adds to the group, so run `chmod g-w` on one that is a
-project of its own.
+`path` project that jobs work in too, set `core.sharedRepository` to `group` there, as
+[Your own commands where jobs write](#your-own-commands-where-jobs-write) says. Git then opens the
+folder of every linked worktree it adds to the group, so run `chmod g-w` on one that is a project of
+its own.
 
 An alert names what belongs to another user in these places, and programs that are links into a job
 folder. What was in the home before stays there, and Vespiary can't tell who wrote it. If people you
@@ -985,7 +992,10 @@ the log or the janitor's report.
 Jobs share that user. The daemon takes a job's result only with the signature of the wrapper it
 started, so what else is written to `status.json` or `result.md` doesn't change it. If the daemon
 can't read `status.json`, an alert names the job, and other jobs go on. That job still ends with its
-processes or at its time limit, but without a result if the file stays unreadable.
+processes or at its time limit, but without a result if the file stays unreadable. A `usage.json`
+that is longer than 256 KiB or can't be read is left out without an alert, and the counts then come
+with the job's result. Before a job's next try, a folder in the place of one of these files gets a new
+name, and so does whatever is in the place of a log of the last try.
 
 **Run `vespiary install service` again on every node whose agent unit 0.3.0-rc.5 or an earlier
 release installed**, with the same `--home`, `--user` and `--config` as before, then
@@ -1050,9 +1060,8 @@ Four things are up to you:
   set the sticky bit. `.git/hooks`, `.git/info` and `.git/worktrees` have to be folders, not links. Where `.git` is a
   file, as in a linked worktree or a submodule, it has to be its owner's, and jobs must not be able
   to write to it either.
-- Before you run Git yourself in a `path` project's folder after jobs you don't trust, check that it
-  has no `.git/commondir`. Git never makes one there. Delete it if there is one, and wait until no
-  job runs in the project.
+- A `path` project is for jobs you trust. After others, don't run Git in its folder: use a clone, as
+  [Your own commands where jobs write](#your-own-commands-where-jobs-write) says.
 - Keep the kernel's `fs.protected_hardlinks` on, the default in every current distribution, so
   agents can't hard-link the daemon's files.
 
@@ -1114,13 +1123,138 @@ A commit cannot use a signing key in the daemon user's home. Where this config t
 through an `includeIf`, jobs stop instead of committing unsigned. Set up
 [commit signing](#commit-signing) in Vespiary for them.
 
-A node where bubblewrap does not work starts no jobs. Its owners get an alert, and `vespiary doctor`
-says what to do. Git never runs without the sandbox instead.
+A node where bubblewrap does not work starts no jobs. Its owners get an alert, for a satellite on the
+primary too, and `vespiary doctor` says what to do. Jobs that already run go on, and finished ones
+wait with their work until bubblewrap works again. Their token and their copy of a login end at
+once, but their checkout stays open to other jobs of the agent user until then. The same goes for a
+node whose disk is so full that the sandbox cannot start, or that has less than 256 MiB free after a
+job found no room to start or to save its branch: the alert says so, and the jobs go on once there
+is room. If a branch could not be saved for a moment only, the end of the job is tried three more
+times before it fails. A finished job can wait only as long as its lease can be renewed. If
+Vespiary's database is on the full disk too, that is about a minute. Then the job is tried again, in
+the same checkout. Git never runs without the sandbox instead.
 
 Jobs of one project share its clone, so give a project only work that you trust side by side. Each
-command is limited in processes, memory and time, and counts against the daemon's unit. Git that the
-orchestrator runs has the rights of the daemon's user and no such sandbox, and neither has an
-install without an agent user.
+command is limited in processes, memory and time, and counts against the daemon's unit. With
+`OOMPolicy=continue` in that unit, systemd leaves the daemon running when the kernel ends such a
+command for lack of memory. Git that the orchestrator runs has the rights of the daemon's user and no
+such sandbox, and neither has an install without an agent user.
+
+The [merge queue](merge-queue.md) does not serve `path` projects, with or without an agent user: it
+starts no job that runs Git in your repository for them. Jobs write there, and could redirect what
+Git writes. Give a project that is to use the queue a Git address, so that Vespiary works on a clone.
+
+### Your own commands where jobs write
+
+**A folder project (`path`) is for jobs you trust.** After jobs you don't trust, your own
+`git commit`, `git gc`, `git worktree prune`, `git worktree repair` and `git fetch` in that folder
+are not safe, and no check on this page makes them so. Use a clone instead:
+[what to do](#after-jobs-you-dont-trust).
+
+With an agent user, jobs write their checkout (`worktrees/<project>/<job>`), their job folder
+(`jobs/<id>`), the objects, branches and tags of the shared clone (`repos/<project>`) and, in a
+`path` project, the same parts of your folder's `.git`. A job can leave a repository, a `commondir`,
+a config, a hook or a link there. Git that you start there yourself has no sandbox: it runs as you,
+on what the job left, and the daemon's user can read `master.key`. A delete, a move, a `chmod` or a
+`chown` by a path there acts on whatever the job put at that path.
+
+So Vespiary's messages say what is wrong and where. For these places they give at most a command
+that only looks (`ls -ld`, `cat -v`), or a `chmod` for a folder above them. Use what goes through the
+daemon instead:
+
+| To                                              | Use                                                             |
+| ----------------------------------------------- | --------------------------------------------------------------- |
+| Push work that was saved but not pushed         | **Push again** on the job's page, or `vespiary jobs push <id>`  |
+| Get the work of a satellite's job to the host   | **Run again** on the job's page, or `vespiary queue again <id>` |
+| Remove idle worktrees and the files of old jobs | `vespiary janitor run`, then with `--apply`                     |
+| Compare or change what is on a branch           | A new job, or a clone of your own from the Git host             |
+
+Where a message says that something there must be removed or moved, wait until no job runs.
+Look first with `ls -ld` and `cat -v`, which run nothing of what they show. Then delete or move
+that one file, link or folder by its name, and not with Git.
+
+In a checkout, a job folder or Vespiary's clone, no check makes Git safe: never run it there. If the
+clone itself is broken, push what was not pushed as above, then move `repos/<project>` away while no
+job runs. The next job makes a new one.
+
+#### After jobs you don't trust
+
+A `path` project's folder is your own repository, and jobs you don't trust have written in its
+`.git`. Don't run Git there. `commit` and `fetch` can start Git's maintenance, and `gc`, `worktree
+prune` and `worktree repair` act on what jobs wrote about worktrees. `git status` in a linked
+worktree of yours is not safe either:
+
+- A job can make `gc` and `prune` delete the entry that your own worktree has in `.git/worktrees`,
+  by a line in the job's own entry. It can then put an entry of its own under your name, and
+  `git status` in your worktree runs a program that the job chose.
+- `git worktree lock <your worktree>`, run once while no job runs, best before the first one, keeps
+  `gc` and `prune` from deleting your entry. It does not keep a job from replacing the entry: jobs
+  can write the folder that holds all of them.
+
+Look first, without Git, while no job runs on that machine:
+
+| Look with                             | For                                                        |
+| ------------------------------------- | ---------------------------------------------------------- |
+| `ls -ld .git`, `cat -v .git`          | `.git` as a file: which folder it names                    |
+| `ls -l .git/worktrees`                | Entries that are links, or that belong to a user not yours |
+| `find .git -type l`                   | Links anywhere in `.git`: Git makes none there             |
+| `cat -v .git/objects/info/alternates` | Other repositories that yours would read from              |
+| `find .git -name config.worktree`     | Settings of a single worktree                              |
+
+The entries of jobs belong to the user of the daemon or of the agents. What you find tells you what
+happened, but finding nothing does not make the folder safe again. Clone the project from its Git
+host and go on there, where no job writes.
+
+#### A folder whose jobs you trust
+
+Some things only Git in the folder can do. Run Git there only while all of this holds:
+
+1. No job runs on that machine, of any project: they all run as the same agent user.
+   `vespiary nodes drain <node-id>` keeps new ones away until
+   `vespiary nodes undrain <node-id>`, and `ps -u vespiary-agent` lists what still runs.
+2. `.git` is a folder of yours, or a file of yours that names your repository. `ls -ld .git` shows
+   which, and `cat -v .git` what a file names.
+3. There is no `.git/commondir`, no `.git/config.worktree` that is not yours, no such
+   `.git/FETCH_HEAD`, and no `.git/objects/info/alternates`. Git never makes a `commondir` there,
+   and it takes settings from `config.worktree` while `extensions.worktreeConfig` is on. It starts
+   in each repository that `alternates` names, and a fetch leaves out what that one has: your
+   history looks whole until the job's folder is deleted, and then it is broken.
+   `ls -l .git .git/objects/info` shows what is there and whose it is. Delete one that a job added.
+4. Nothing in `.git` is a link that you did not make. `find .git -type l` lists the links, and Git
+   makes none there. Git writes through such a link, into a file or folder that the job chose.
+   Delete the link, which leaves what it leads to as it is.
+5. `.git/config`, `.git/hooks` and `.git/info` are yours, and nobody else can write to them. Jobs
+   fail otherwise. If they were ever open, read the config and the hooks before you go on: closing
+   them does not undo what a job wrote.
+6. The command stays out of submodules. Their Git folders are in `.git/modules`, where jobs can
+   write if the group can. `git config` stays out, and `git fetch` does with
+   `--no-recurse-submodules`. `git status`, `checkout`, `switch`, `merge`, `pull`, `rebase` and
+   `stash` do not.
+
+Where `.git` is a file, 3 to 5 are about the Git folder that it names, and for a linked worktree
+also about the `.git` of its main folder.
+
+Then these repair what such jobs or `git sparse-checkout` left, with the name of your remote in
+place of `<remote>`. While
+`extensions.worktreeConfig` is on, run only the first one, which turns it off:
+
+```sh
+# After `git sparse-checkout`: turn off the setting it left, which also ends the sparse checkouts.
+git config --unset extensions.worktreeConfig
+
+# A partial clone lacks files for a merge: download the whole repository, and keep it whole. The first
+# line also repairs a repository that lost what it had only through a job's `alternates`.
+git fetch --no-recurse-submodules --refetch --no-filter <remote>
+git config --unset remote.<remote>.partialclonefilter
+
+# A job cut the history (a shallow repository): get it back.
+git fetch --no-recurse-submodules --unshallow <remote>
+
+# An orchestrator commits in the folder too: let its group write what Git adds.
+git config core.sharedRepository group
+```
+
+Do everything else in another clone of that repository, where no job writes.
 
 ## Cloud metadata
 
@@ -1671,10 +1805,81 @@ Who sees what:
   so a satellite signs with its own signer's key. Install the same key in every node's signer that
   runs the project's jobs; a node whose signer holds another key logs a warning, and its commits
   will not show as verified even though `git profiles check` (which checks the profile's key)
-  passes. `ssh` and `gpg` profiles sign on the primary and have no such gap. Neither do the merge
-  queue's candidates if the project requires signatures: if the node's signer holds another key, the
-  primary's signer signs them. It does so only for these jobs, which run no agent, and each signature
-  is audited.
+  passes. `ssh` and `gpg` profiles sign on the primary and have no such gap.
+- **Merge queue candidates** of a project that requires signatures get the signature of the
+  profile's key on whichever node builds them, if the primary's signer holds that key. A node whose
+  own signer holds it signs its candidate itself. For any other node the primary's signer signs, and
+  only a commit that the queue worked out itself, before it queued the job, from the reviewed
+  commits and the target it holds:
+  - The request needs the job's token and the token of the node's lease of that job. The job's
+    token alone gets nothing. The lease must not have run out, and the node must still have a node
+    token that is neither revoked nor expired.
+  - The payload must be one commit and nothing else: a tag, other bytes, an encoding, a merged tag
+    or a signature that is already there are refused. So are a time with leading zeros and a time
+    zone that does not exist.
+  - Its tree and its parents must be the ones the queue computed, and its committer the profile's
+    name and email.
+  - Its author line and its message are compared byte for byte with what the executor writes, and
+    there is one form for each commit. A rebase, a kept merge, and a squash while conflict repair is
+    on copy a reviewed commit: its author line, with its time, and its message as `git commit`
+    stores it. A squash while conflict repair is off has the profile as author and exactly the
+    message the executor composes: the approved title, or `Job changes` if the title cannot be
+    used, then `Vespiary-Job` and the project's configured trailers, in order. No other trailer and
+    no other text is signed. A reviewed commit with an `encoding` header is never copied for
+    another node.
+  - Each prepared commit is signed once and in order. A rebase is signed commit by commit, each on
+    the commit that the signature before it made. Without a record of that commit, nothing above
+    it is signed.
+  - Nothing is signed once the job has ended or was cancelled, the queue no longer waits for it or
+    the node no longer holds its lease. This is checked together with the reservation of the commit
+    and again after the signer answered, before the signature leaves the primary. Pausing the queue
+    does not stop a candidate job that already runs, so its signature is still given.
+  - The `git.sign` audit entry names the job and the node, and holds the SHA-256 of what was signed
+    and the id of the resulting commit.
+
+  The queue cannot know beforehand what some candidates contain: one whose change conflicts with
+  the target, and so every candidate with a repaired conflict, and one whose files a generator
+  command of the repository writes. No other node gets a signature for these. The queue queues them
+  for the primary's own node, which builds them and signs them with its signer. The same happens
+  after a node got no signature it could use: the primary refused its request, or the job failed
+  after a signature was given, for example because the answer got lost. The job then runs once
+  more on the primary, with the repair answers the queue itself had given it and nothing the other
+  node reported. These jobs run no agent.
+
+  Every node has to make the same commit, so a candidate takes nothing from the Git settings of
+  the user its daemon runs as where they would change the commit. Its hooks, `commit.cleanup`,
+  `i18n.commitEncoding`, `author.*` and `committer.*` are not used for a candidate, and the merges
+  the queue computes ignore `merge.renormalize`, `merge.directoryRenames`, `merge.default` and that user's attributes
+  file. One case is left. A rebase, and every candidate while conflict repair is on, merges in a
+  checkout, and there the user's attributes file still counts: a merge driver it names can merge
+  the files differently where jobs have no user of their own. The primary then refuses the
+  signature and builds the candidate itself. The entry's history says so, with the part of the
+  commit that differed (tree, parents, author, committer or message) and which settings of the
+  other node to look at.
+
+  What a primary that takes no jobs still builds:
+  - A candidate that needs only Git, which is every one of these but a job that regenerates files,
+    starts on the primary even while it is drained or at its job limit, `swarm.maxConcurrentJobs: 0`
+    included, one at a time: otherwise its queue would stand still. A candidate that must be
+    signed and needs only Git runs no setup command of the project, on any node. None starts while
+    an update of the primary waits or runs, so that the update finds the node without jobs.
+  - Regenerating files runs commands of the repository, so a primary that is drained or has a job
+    limit of 0 does not do it. The entry fails when the job would be queued, and its reason says
+    which node holds the key, why it takes no jobs, and what to do: let that node take jobs, or
+    turn off `requireSignature` for the queue so that another node builds the candidate with its
+    own key. A primary that takes jobs runs the job like any other, as the agent user where there
+    is one.
+  - A primary with `agents` switched off, or without a label that the project's jobs need, gets
+    none of these candidates queued, and their entries fail with the reason. Only a candidate that
+    was already queued when `agents` was switched off still runs.
+
+  A node on its own, and a primary whose signer does not hold the key, build everything as before.
+
+  The lent signature says that a commit is the reviewed change on the target the queue saw. It does
+  not say that the checks passed or that the landing was approved, because a candidate is signed
+  before both. The committer's time is the building node's and is not compared with a clock, and
+  neither is the author's time of a squash the executor writes. On the Git host, a rule that only
+  asks for signed commits does not replace required reviews or status checks.
 
 Hosts verify a signature only when the key is registered on an account and the committer email is
 a verified email of that account. `vespiary git profiles check` looks the key up in the host's

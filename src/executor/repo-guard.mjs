@@ -23,7 +23,7 @@ import {
 import { SNAPSHOT_INDEX_PREFIX } from '#sources/constants.mjs';
 
 import { isOwnList, moveForeign } from './checkouts.mjs';
-import { PERMISSION_BITS, PROTECTED_CONFIG } from './constants.mjs';
+import { OWN_GIT, PERMISSION_BITS, PROTECTED_CONFIG } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { chmodIfAllowed, chmodNoFollow, shareClosed } from './files.mjs';
 import { fetchBranches, readShallow } from './origin-fetch.mjs';
@@ -275,7 +275,7 @@ const restoreHistory = async (context, input) => {
   );
 
   if (!input.remote) {
-    return 'the project repository was made shallow by this job: run git fetch --unshallow there';
+    return `the project repository was made shallow by this job, so its history is cut: ${OWN_GIT} says how to get it back`;
   }
 
   // The job's login is not at hand here. Without it, this works for a public
@@ -318,7 +318,7 @@ export const repairRepo = async (context, input) => {
 const notOurs = (path, repoDir) =>
   new PermanentJobError(
     `${path} is missing, a link or another user's, so jobs cannot use this clone. Move ${repoDir} away, ` +
-      'and the next job makes a new one. Branches that were never pushed are only in the old one'
+      `and the next job makes a new one. Branches that were never pushed are only in the old one, where no Git is safe: ${OWN_GIT}`
   );
 
 /**
@@ -590,7 +590,7 @@ export const assertLockedDown = async (context, commonDir) => {
   const redirected = await lstatOrNull(redirect);
   if (redirected) {
     throw new PermanentJobError(
-      `${redirect} makes Git take branches and settings from another folder. Git never puts it there: remove it`
+      `${redirect} makes Git take branches and settings from another folder. Git never puts it there. While no job runs, the owner must remove it, after a look (${OWN_GIT})`
     );
   }
 
@@ -606,7 +606,7 @@ export const assertLockedDown = async (context, commonDir) => {
   if (own.trim() === 'true') {
     throw new PermanentJobError(
       `${configFile} has ${WORKTREE_CONFIG} on, as after \`git sparse-checkout\`: with executor.agentUser, an agent ` +
-        `could then set what the daemon's git runs. Turn it off there with \`git config --unset ${WORKTREE_CONFIG}\`, which also ends its sparse checkouts`
+        `could then set what the daemon's git runs. Turn it off, which also ends its sparse checkouts: ${OWN_GIT} says how`
     );
   }
 };

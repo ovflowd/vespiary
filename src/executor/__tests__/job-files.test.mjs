@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { it } from 'node:test';
 
@@ -57,4 +64,45 @@ it('keeps logs from both failures when an OOM retry reuses the charged attempt c
     );
     assert.deepEqual(contents.toSorted(), ['OOM failure', 'retryable failure']);
   }
+});
+
+it('starts again where a folder or link is in the place of any file', async () => {
+  await using harness = await createExecutorHarness();
+  const files = harness.paths.job('j_one');
+  const names = [
+    'status.json',
+    'usage.json',
+    'pid',
+    'result.md',
+    'stop',
+    'output.jsonl',
+    'stderr.log',
+    'setup.log',
+    'prompt.md',
+    'launch.json',
+    'wrapper.log',
+  ];
+  const job = /** @type {import('../types.d.ts').ExecJob} */ ({ id: 'j_one' });
+  for (const name of names) {
+    await mkdir(join(files.dir, name, 'deep'), { recursive: true });
+  }
+  await mkdir(files.scratch);
+  await resetAttempt(harness.paths, job);
+  const left = await readdir(files.dir);
+  for (const name of names) {
+    assert.ok(!left.includes(name), name);
+    assert.ok(left.some(other => other.startsWith(`${name}.`)));
+  }
+  assert.ok(left.includes('scratch'));
+
+  const elsewhere = join(harness.paths.home, 'elsewhere');
+  await writeFile(elsewhere, 'text');
+  await rm(files.dir, { recursive: true });
+  await mkdir(files.dir);
+  await symlink(elsewhere, files.status);
+  await resetAttempt(harness.paths, job);
+  const text = await readFile(elsewhere, 'utf8');
+  assert.equal(text, 'text');
+  const now = await readdir(files.dir);
+  assert.ok(!now.includes('status.json'));
 });

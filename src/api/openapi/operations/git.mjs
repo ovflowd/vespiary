@@ -257,7 +257,7 @@ export const GIT_OPERATIONS = [
     tag: 'Git',
     summary: 'Sign a commit or tag for a job',
     description:
-      "With the key of the job's profile; `data` is the base64 payload git hands its signer.",
+      "With the key of the job's profile; `data` is the base64 payload git hands its signer. For a merge queue candidate that this node's signer signs, `leaseToken` proves the job's lease and `data` must be the commit the queue prepared.",
     roles: AGENT,
     body: signBody,
   },

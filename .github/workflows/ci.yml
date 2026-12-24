@@ -230,6 +230,70 @@ jobs:
           path: coverage/lcov.info
           retention-days: 5
 
+  # The runner has the newest Git, which behaves differently from older ones. This runs what starts Git on Ubuntu
+  # 24.04's own, the oldest supported one, MIN_GIT_VERSION. It runs on the runner itself: in a container there,
+  # Bubblewrap cannot make its sandbox.
+  oldest-git:
+    name: Git on Ubuntu 24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          # Keeps sudo for the next step only, which takes it away once Git is installed.
+          disable-sudo: false
+          allowed-endpoints: >
+            *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+            api.github.com:443
+            archive.ubuntu.com:80
+            archive.ubuntu.com:443
+            azure.archive.ubuntu.com:80
+            github.com:443
+            nodejs.org:443
+            objects.githubusercontent.com:443
+            raw.githubusercontent.com:443
+            registry.npmjs.org:443
+            release-assets.githubusercontent.com:443
+            security.ubuntu.com:80
+            security.ubuntu.com:443
+      # Before the checkout, so that nothing of this repository or of npm runs while the job can be root. The image
+      # has a newer Git from a PPA, so this goes back to the one of Ubuntu.
+      - name: Install the oldest supported Git, then give up sudo
+        run: |
+          sudo apt-get update -qq
+          version="$(apt-cache madison git | awk '$3 ~ /^1:2\.43\./ { print $3; exit }')"
+          test -n "$version"
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends --allow-downgrades \
+            "git=$version" "git-man=$version" bubblewrap
+          sudo rm /etc/sudoers.d/runner
+          if sudo -n true 2>/dev/null; then echo 'sudo still works' >&2; exit 1; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install
+        run: npm ci --ignore-scripts
+      # The tests of the sandbox skip where it does not work.
+      - name: Check the versions and the sandbox
+        run: |
+          min="$(sed -n "s/^export const MIN_GIT_VERSION = '\(.*\)';/\1/p" src/executor/git-version.mjs)"
+          git --version | grep -F "git version $min."
+          bwrap --unshare-user --unshare-pid --unshare-net --ro-bind / / --proc /proc true
+      - name: Test
+        env:
+          VESPIARY_REQUIRE_REVIEW_SANDBOX: '1'
+        run: |
+          node --test --experimental-test-module-mocks --test-timeout=180000 \
+            "src/git/**/*.test.mjs" "src/executor/**/*.test.mjs" "src/janitor/**/*.test.mjs" \
+            "src/sources/**/*.test.mjs" "src/services/__tests__/review-*.test.mjs"
+
   # Nodes that only share files run on macOS and Windows too: their path guard and file share must hold on each
   # platform's own filesystem (case folding, junctions, Mark of the Web), not only on Linux.
   files:

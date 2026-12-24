@@ -17,7 +17,7 @@ import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow, claimFolder } from './files.mjs';
 import { agentGit, grantSigningConfig } from './git-access.mjs';
 import { gpuEnv, gpuGrant, wantsGpu } from './gpu.mjs';
-import { isIntegration } from './integration-job.mjs';
+import { isIntegration, isSignedCandidate } from './integration-job.mjs';
 import { resetAttempt } from './job-files.mjs';
 import {
   agentEnv,
@@ -410,7 +410,7 @@ export const prepare = async (runtime, item) => {
     !hunkJob(job) &&
     !(
       isIntegration(job) &&
-      job.metadata.replayChange &&
+      (job.metadata.replayChange || isSignedCandidate(job)) &&
       !job.metadata.generateFrom
     )
   ) {

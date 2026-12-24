@@ -350,11 +350,12 @@ export const readTextFile = async (path, options = {}) => {
  *
  * @template T
  * @param {string} path - The file to read
+ * @param {ReadLimit} [options] - The most bytes read from its start
  * @returns {Promise<T | null>} The value, or null when the file is missing,
- * not a regular file or not valid JSON
+ * longer than that, not a regular file or not valid JSON
  */
-export const readJsonFile = async path => {
-  const text = await readTextFile(path);
+export const readJsonFile = async (path, options) => {
+  const text = await readTextFile(path, options);
 
   if (text === null) {
     return null;

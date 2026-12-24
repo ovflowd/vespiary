@@ -8,6 +8,7 @@ import { getRemoteQueue } from '#cluster/queue.mjs';
 import { conflict } from '#core/errors.mjs';
 import { readJson, writeFileAtomic } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
+import { cutText } from '#core/text.mjs';
 import { VERSION } from '#core/version.mjs';
 
 import {
@@ -192,7 +193,7 @@ export const runRelease = async (ctx, input) => {
       version: VERSION,
       id: task.id,
       state: 'failed',
-      detail: String(error).slice(0, 500),
+      detail: cutText(String(error), 500),
     };
   }
 };

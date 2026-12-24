@@ -596,7 +596,8 @@ describe('projects, people and accounts', () => {
     assert.equal(typeof code.code, 'string');
     const badRole = await fails(['people', 'add', 'Eve', '--role', 'emperor']);
     assert.match(badRole, /role/);
-    await ok(['projects', 'add', 'site', '--path', '.']);
+    const site = await ok(['projects', 'add', 'site', '--path', '.']);
+    assert.match(site.stdout, /only for jobs you trust; --git <url> is safer/);
     const bob = await json([
       'people',
       'add',
@@ -1043,7 +1044,7 @@ describe('queue, jobs, requests, approvals and board', () => {
     assert.ok(none.includes('Vespiary has no link to this change.'));
     assert.ok(
       none.includes(
-        'To check it before you approve, fetch the repository and run: git diff cccccccccccc bbbbbbbbbbbb'
+        'To check it before you approve, fetch the repository into a clone of your own and run this there: git diff cccccccccccc bbbbbbbbbbbb'
       )
     );
 
@@ -1112,6 +1113,7 @@ describe('swarm and orchestrator settings', () => {
     ]);
     await ok(['swarm', 'use', 'codex:gpt-5.5']);
     await ok(['swarm', 'max-jobs', '4']);
+    await ok(['swarm', 'stall', '0']);
     await ok(['config', 'set', 'swarm.review.paused', 'on']);
     await ok(['swarm', 'review', 'on']);
     await ok(['swarm', 'review', 'rounds', '2']);
@@ -1125,6 +1127,7 @@ describe('swarm and orchestrator settings', () => {
     await ok(['swarm', 'fallbacks', 'set']);
     assert.equal(swarm.model, 'gpt-5.5');
     assert.equal(swarm.maxConcurrentJobs, 4);
+    assert.equal(swarm.stallTimeoutMin, 0);
     assert.deepEqual(swarm.review, {
       paused: false,
       enabled: true,

@@ -132,8 +132,9 @@ The rest are groups of subcommands:
   behavior for one minor version and are deprecated. `ls --search <text>` keeps the jobs whose title, prompt, id or branch contains the text,
   ignoring case
 - `jobs`, in every state: `ls`, `show`, `push`, `logs`, `result`, `usage`, `samples`, `stop-autopilot`, `rm`. A job whose
-  branch was not pushed shows `succeeded, not pushed` in `ls` and the reason in `show`. This
-  includes work that finished while the Git login was expired or the host was down.
+  branch was not pushed shows `succeeded, not pushed` in `ls` and `show`. `show` also names the node
+  that has the work, the reason and the next step for that cause: a certificate Git does not trust,
+  a login the host refused, a host that did not answer, a branch that moved or a push a rule refused.
   An admin can run `vespiary jobs push <id>` on the node that ran a successful read-write job.
   It pushes the saved commit with the current project credentials, even if automatic pushing
   is off. It needs the local repository and does not rerun the job or force a push. `ls` pages

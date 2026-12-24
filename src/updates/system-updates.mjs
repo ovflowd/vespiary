@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 
 import { commandFailure, minimalEnv } from '#core/process.mjs';
+import { cutStart, cutText } from '#core/text.mjs';
 
 import {
   INSTALL_COMMAND,
@@ -223,7 +224,7 @@ export const runSummary = run => {
     parts.push('the daemon runs the old Node.js until it restarts');
   }
 
-  return parts.join('; ').slice(0, MAX_NOTE_CHARS);
+  return cutText(parts.join('; '), MAX_NOTE_CHARS);
 };
 
 /**
@@ -255,7 +256,7 @@ const runOutcome = (run, { before, id, failure }) => {
     return {
       ok: run.ok,
       note: runSummary(run),
-      ...(run.error ? { error: run.error.slice(-MAX_ERROR_CHARS) } : {}),
+      ...(run.error ? { error: cutStart(run.error, MAX_ERROR_CHARS) } : {}),
     };
   }
 
@@ -266,10 +267,12 @@ const runOutcome = (run, { before, id, failure }) => {
 
   return {
     ok: false,
-    error: (refused
-      ? `the helper refused the request: ${run.error}`
-      : `the helper left no result for this request: ${failure}`
-    ).slice(-MAX_ERROR_CHARS),
+    error: cutStart(
+      refused
+        ? `the helper refused the request: ${run.error}`
+        : `the helper left no result for this request: ${failure}`,
+      MAX_ERROR_CHARS
+    ),
   };
 };
 

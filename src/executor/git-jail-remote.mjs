@@ -24,7 +24,7 @@ import {
 
 import { COMMAND_PROBE_TIMEOUT_MS } from './constants.mjs';
 import { outsideHomes } from './git-jail-fixed.mjs';
-import { networkNeeds } from './git-jail-settings.mjs';
+import { networkNeeds } from './git-jail-network.mjs';
 import { outside, userSettings } from './git-jail-user.mjs';
 
 /** @import { Paths } from '#core/types.d.ts' */
@@ -97,19 +97,14 @@ const ownLogin = async (url, env) => {
 
 /**
  * @param {string} url - An http or https remote
- * @param {Record<string, string>} env - The command's environment
- * @param {GitConfigPair[]} given - Its settings
+ * @param {{ copies: string, env: Record<string, string>, given: GitConfigPair[] }} input
+ * - A closed folder for copies, the command's environment and its settings
  * @param {boolean} [needsLogin] - Whether to look for the login of the user
  * @returns {Promise<JailRemote>} The login and what trusting the host takes
  */
-const httpRemote = async (url, env, given, needsLogin = true) => {
+const httpRemote = async (url, { copies, env, given }, needsLogin = true) => {
   const user = await userSettings(env, 'network');
-  const network = await networkNeeds(
-    env,
-    user
-      .filter(([key]) => /^http\..*sslca(info|path)$/.test(key))
-      .map(([, value]) => value)
-  );
+  const network = await networkNeeds(env, copies, user);
 
   let pairs = given.map(([key, value]) =>
     /^credential\..*helper$/.test(key) && value ? [key, HELPER] : [key, value]
@@ -131,8 +126,9 @@ const httpRemote = async (url, env, given, needsLogin = true) => {
   }
   return {
     env: { ...network.env, ...login },
-    pairs: /** @type {GitConfigPair[]} */ ([...user, ...pairs]),
+    pairs: /** @type {GitConfigPair[]} */ ([...network.pairs, ...pairs]),
     place: { network: true, read: network.read },
+    missing: network.missing,
   };
 };
 
@@ -347,11 +343,11 @@ const sshRemote = async (url, { home, command, env, given }) => {
  * address and gives a login for it over SSH. That runs outside with the key.
  *
  * @param {string} url - The remote
- * @param {Record<string, string>} env - The command's environment
- * @param {GitConfigPair[]} given - Its settings
+ * @param {Parameters<typeof httpRemote>[1]} input - As for an http remote
  * @returns {Promise<JailRemote>} The host's answer
  */
-const lfsOverSsh = async (url, env, given) => {
+const lfsOverSsh = async (url, input) => {
+  const { env } = input;
   const { host, port, path } = sshTarget(url);
   const ssh = await sshCommand(env);
   const quoted = path.replaceAll(/['!]/g, String.raw`'\$&'`);
@@ -374,7 +370,7 @@ const lfsOverSsh = async (url, env, given) => {
     );
   }
   const { href, header } = answer.data;
-  const remote = await httpRemote(href, env, given, false);
+  const remote = await httpRemote(href, input, false);
   return {
     ...remote,
     pairs: [
@@ -416,9 +412,14 @@ export const openRemote = async (homes, command, args, { env, given }) => {
     throw unavailable(`could not read the remote: ${commandFailure(asked)}`);
   }
   const url = asked.stdout.replace(/\n$/, '');
+  const copies = join(homes[0].home, GIT_DIR);
   if (/^https?:\/\//i.test(url)) {
-    const remote = await httpRemote(url, env, given);
-    return remote;
+    const input = { copies, env, given };
+    const { missing, ...remote } = await httpRemote(url, input);
+    // What these two print is taken for the host's answer (`refusal` in git.mjs).
+    return command === 'push' || command === 'ls-remote'
+      ? remote
+      : { ...remote, missing };
   }
   if (/^(\/|file:\/\/)/i.test(url)) {
     const remote = await folderRemote(url, { homes, command, env, given });
@@ -432,7 +433,7 @@ export const openRemote = async (homes, command, args, { env, given }) => {
     };
   }
   if (command === 'lfs') {
-    const remote = await lfsOverSsh(url, env, given);
+    const remote = await lfsOverSsh(url, { copies, env, given });
     return remote;
   }
   const remote = await sshRemote(url, {

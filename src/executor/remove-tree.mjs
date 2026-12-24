@@ -24,6 +24,8 @@ import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 import { isNotFound } from '#core/fs.mjs';
 
+import { changeable, pathForHand } from './git-jail-fixed.mjs';
+
 /** How often a folder that fills up again is emptied before it stays. */
 const MAX_PASSES = 5;
 
@@ -47,10 +49,20 @@ const NOT_EMPTY = new Set(['ENOTEMPTY', 'EEXIST', 'ENOTDIR']);
 /** The daemon's user may not delete the entry. */
 const DENIED = new Set(['EACCES', 'EPERM']);
 
-const MOUNTED = 'something is mounted there: unmount it first';
+const MOUNTED =
+  'something is mounted in it: find that with `findmnt` and unmount it first';
+
+/**
+ * What to do about files of another user, where the path stays what it is. The
+ * time comes before the word to remove, as a job's error is also shown cut short.
+ */
+const BY_HAND =
+  '. While no job runs, the owner must remove that whole folder, never a part of it by its own path: a job can lead that elsewhere. If the empty folder itself stays, the janitor takes it';
 
 /**
  * @typedef {object} Removal
+ * @property {string} label - The tree's path as people know it
+ * @property {boolean} fixed - Whether a person can delete by that path
  * @property {string} top - The open top folder of the tree
  * @property {number} moved - Folders moved there so far
  * @property {number} outside - The descriptor of the folder the tree is in
@@ -63,7 +75,6 @@ const MOUNTED = 'something is mounted there: unmount it first';
 /**
  * @typedef {object} Entry
  * @property {Buffer} path - Its path through the open folder it is in
- * @property {string} label - Its path as people know it
  * @property {boolean} [denied] - The daemon's user may not delete it, only
  * what is in it
  */
@@ -87,24 +98,25 @@ const codeOf = error =>
 const inside = (base, name) => Buffer.concat([Buffer.from(`${base}/`), name]);
 
 /**
- * Remembers the first entry that has to stay. The others still go.
+ * Remembers why the first entry has to stay. The others still go. Whoever reads
+ * this can delete by a path from it, and a job can put a link in the place of any
+ * folder in the tree. So it names the tree, never what is in it.
  *
  * @param {Removal} removal - The removal
- * @param {string} label - The entry
- * @param {unknown} error - Why it stays
+ * @param {unknown} error - Why the entry stays
  * @returns {void}
  */
-const keep = (removal, label, error) => {
+const keep = (removal, error) => {
   const code = codeOf(error);
   let reason = code || /** @type {Error} */ (error).message;
   if (code === 'EBUSY') {
     reason = MOUNTED;
   } else if (DENIED.has(code)) {
-    reason = `${code}: the daemon's user may not, so delete it as its owner or as root`;
+    reason = `${code}, the daemon's user may not${removal.fixed ? BY_HAND : ''}`;
   }
 
   removal.problem ??= conflict(
-    `could not delete ${label}: ${reason}`,
+    `could not delete all of ${removal.label}: ${reason}`,
     undefined,
     error
   );
@@ -210,7 +222,7 @@ const removeEntries = async (removal, entries, depth) => {
         if (DENIED.has(codeOf(error))) {
           folders.push({ ...entry, denied: true });
         } else {
-          keep(removal, entry.label, error);
+          keep(removal, error);
           clear = false;
         }
       }
@@ -223,7 +235,7 @@ const removeEntries = async (removal, entries, depth) => {
       clear &&= gone;
     } catch (error) {
       removal.signal.throwIfAborted();
-      keep(removal, folder.label, error);
+      keep(removal, error);
       clear = false;
     }
   }
@@ -239,7 +251,7 @@ const removeEntries = async (removal, entries, depth) => {
  * @param {number} depth - How deep in the tree it is
  * @returns {Promise<boolean>} Whether none of its entries has to stay
  */
-const emptyFolder = async (removal, { path, label, denied }, depth) => {
+const emptyFolder = async (removal, { path, denied }, depth) => {
   removal.signal.throwIfAborted();
   await using handle = await open(path, FOLDER_FLAGS);
   if (denied) {
@@ -278,10 +290,7 @@ const emptyFolder = async (removal, { path, label, denied }, depth) => {
   let clear = true;
   for await (const names of namesIn(base)) {
     removal.signal.throwIfAborted();
-    const entries = names.map(name => ({
-      path: inside(base, name),
-      label: `${label}/${name}`,
-    }));
+    const entries = names.map(name => ({ path: inside(base, name) }));
     const gone = await removeEntries(removal, entries, depth + 1);
     clear &&= gone;
   }
@@ -377,8 +386,12 @@ export const removeTree = async (
     throw error;
   }
 
+  const folder = await parent.stat();
+  const { shown, plain } = pathForHand(path);
   /** @type {Removal} */
   const removal = {
+    label: shown,
+    fixed: plain && !changeable(folder),
     top: '',
     moved: 0,
     outside: parent.fd,
@@ -388,13 +401,12 @@ export const removeTree = async (
   };
   const tree = {
     path: inside(`/proc/self/fd/${parent.fd}`, Buffer.from(basename(path))),
-    label: path,
   };
   try {
     await removeEntries(removal, [tree], 0);
   } catch (error) {
     throw conflict(
-      `could not delete all of ${path} in time: a process may still write to it`,
+      `could not delete all of ${shown} in time: a process may still write to it`,
       undefined,
       error
     );

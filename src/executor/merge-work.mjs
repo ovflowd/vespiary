@@ -70,7 +70,7 @@ async function readSaved(file, schema, what) {
   const saved = schema.safeParse(value);
   if (!saved.success) {
     throw conflict(
-      `${what} saved in ${file} is not valid. Remove that file, then retry the job.`
+      `${what} saved in ${file} is not valid. While no job runs, the owner must remove that file. Then retry the job.`
     );
   }
   return saved.data;
@@ -301,8 +301,14 @@ export async function stageWork(context, options, gitDir, { jobId, pending }) {
   }
   const tree = await context.run(['write-tree'], options);
   const index = tree.trim();
+  // The job knows this name before, and can write a ref of its choice there.
   await context.run(
-    ['update-ref', `refs/worktree/vespiary-index/${index}`, index],
+    [
+      'update-ref',
+      '--no-deref',
+      `refs/worktree/vespiary-index/${index}`,
+      index,
+    ],
     options
   );
   await addWork(context, options, gitDir);

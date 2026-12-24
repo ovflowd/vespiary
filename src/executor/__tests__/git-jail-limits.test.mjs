@@ -492,7 +492,9 @@ exec bwrap "$@"
     }
     const { h, mine, common, options, signing } = s;
     const certificates = join(h.home, 'own-ca.pem');
-    await writeFile(certificates, 'made-up certificate\n', { mode: 0o600 });
+    const madeUp =
+      '-----BEGIN CERTIFICATE-----\nmadeup\n-----END CERTIFICATE-----\n';
+    await writeFile(certificates, madeUp, { mode: 0o600 });
     const program = String(signing[1][1]);
     const text = await readFile(program, 'utf8');
     await writeFile(
@@ -516,7 +518,7 @@ exec bwrap "$@"
     const seen = await readFile(join(common, 'objects/network'), 'utf8');
     assert.equal(
       seen,
-      'made-up certificate\nhttp://proxy.example.com:3128 https://primary.example.com\n'
+      `${madeUp}http://proxy.example.com:3128 https://primary.example.com\n`
     );
   });
 
@@ -585,6 +587,23 @@ exec bwrap "$@"
     assert.equal(code, 0, stderr);
     const tree = git(mine.root, ['ls-tree', 'HEAD', 'away']);
     assert.match(tree, new RegExp(missing));
+  });
+
+  it('leaves its objects as open as the repository says', async t => {
+    const s = await signer(t);
+    if (!s) {
+      return;
+    }
+    const { mine, common, options } = s;
+    git(common, ['config', 'core.sharedRepository', 'all']);
+    await writeFile(join(mine.root, 'file'), 'work\n');
+    await runGit(['add', 'file'], options);
+    const { code, stderr } = await s.commit(['-q', '-m', 'work']);
+    assert.equal(code, 0, stderr);
+    const id = git(mine.root, ['rev-parse', 'HEAD']);
+    const object = join(common, 'objects', id.slice(0, 2), id.slice(2));
+    const { mode } = await lstat(object);
+    assert.equal(mode & 0o777, 0o444);
   });
 
   it('saves what a job staged in a split index', async t => {
@@ -787,7 +806,11 @@ it('reads and runs nothing outside, whatever is in the Git folder of a checkout'
         ['reset', '--hard', head],
         ['log', '-1'],
       ]) {
-        const { stdout, stderr } = await runGit(args, options);
+        // A commit asks for the last one first, and throws if there is none.
+        const { stdout, stderr } = await runGit(args, options).catch(error => ({
+          stdout: '',
+          stderr: error.message,
+        }));
         assert.doesNotMatch(stdout + stderr, /made-up/, `${name} ${args[0]}`);
       }
     }

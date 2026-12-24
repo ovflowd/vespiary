@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { conflict } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { truncate } from '#core/text.mjs';
 import { renderBody } from '#git/policy.mjs';
 
 /** @import { Job, Project } from '#services/types.d.ts' */
@@ -118,6 +119,19 @@ const previousPull = async (client, branch, base) => {
 };
 
 /**
+ * The title of a job's pull request, which the Git host shows: it has no cut
+ * mark and mentions nobody.
+ *
+ * @param {string} message - The message of the commit
+ * @returns {string} Its first line, masked and at most 100 long
+ */
+export const pullTitle = message =>
+  truncate(scrubText(message.split('\n')[0], Infinity), 100).replaceAll(
+    '@',
+    '＠'
+  );
+
+/**
  * Prepare the native GitLab or Gitea create payload.
  * @param {Client['kind']} kind - Provider
  * @param {{title:string,body:string,branch:string,base:string,options:Options}} input - Job pull request
@@ -200,7 +214,7 @@ export const deliverNativePull = async (
     return previous;
   }
   const message = z.string().parse(head.body.commit.message);
-  const title = scrubText(message.split('\n')[0], 100).replaceAll('@', '＠');
+  const title = pullTitle(message);
   const body = renderBody(
     options.template,
     {

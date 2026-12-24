@@ -122,7 +122,10 @@ export async function assertRange(options, entry, base, method) {
  * @param {Candidate} target - Approved history */
 export async function assertCandidate(options, target) {
   const { expected, head, method, reviewed, reviewedBase } = target;
-  const parents = await git(['show', '-s', '--format=%P', head], options);
+  const parents = await git(
+    ['show', '--no-show-signature', '-s', '--format=%P', head],
+    options
+  );
   if (method === 'direct') {
     const descends = await includesCommit(options, head, expected);
     if (reviewed !== head || !descends) {

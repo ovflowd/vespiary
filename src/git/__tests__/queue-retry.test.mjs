@@ -80,6 +80,11 @@ for (const [name, error, expected] of /** @type {const} */ ([
     true,
   ],
   [
+    'a push to a host whose certificate Git does not trust',
+    conflict('git transport failed: certificate not trusted'),
+    true,
+  ],
+  [
     'a failure for a person that quotes a network error',
     forPerson('The job cannot run: HTTP 502. Fix that, then retry'),
     false,

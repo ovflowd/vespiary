@@ -1,4 +1,5 @@
 import { invalid } from '#core/errors.mjs';
+import { cutText } from '#core/text.mjs';
 import { jobCapacityText } from '#executor/capacity.mjs';
 
 import { NODE_ERROR_EXCERPT } from '../constants.mjs';
@@ -208,7 +209,7 @@ const registerMetrics = (io, program) => {
 
       if (!response.ok) {
         throw invalid(
-          `GET /metrics: ${response.status} ${text.slice(0, NODE_ERROR_EXCERPT)}`
+          `GET /metrics: ${response.status} ${cutText(text, NODE_ERROR_EXCERPT)}`
         );
       }
 

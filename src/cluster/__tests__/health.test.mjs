@@ -48,6 +48,60 @@ describe('node health', () => {
     assert.equal(nodeHealth(runnerBox, 1_001 + STALE_AFTER_MS), 'stale');
   });
 
+  it('says once that no jobs start on a satellite, again after its restart, and when they do', async () => {
+    const t = await createTestServices();
+    const ctx = contextFor(t, { leader: true });
+    const { nodes } = t.services;
+    const satellite = {
+      id: 'n_sat',
+      name: 'sat',
+      role: /** @type {const} */ ('satellite'),
+      version: '1.0.0',
+    };
+    const kinds = () =>
+      t.eventsOf('alert').map(event => String(event.data.kind));
+    try {
+      await nodes.register(satellite);
+      t.clock.advance(1000);
+      const monitor = createNodeMonitor(ctx);
+      const stats = { gitSandbox: 'Git cannot run\u0007\nin its sandbox' };
+      await nodes.heartbeat('n_sat', { stats });
+      await monitor.check();
+      await monitor.check();
+      const [{ data }] = t.eventsOf('alert');
+      assert.equal(
+        data.text,
+        'No jobs start on sat. It says: “Git cannot run in its sandbox”'
+      );
+      assert.equal(data.nodeId, 'n_sat');
+      assert.deepEqual(kinds(), ['executor.git_sandbox']);
+
+      // Its daemon starts again. What the primary has is of the last start,
+      // and the first heartbeat comes before the first try of the sandbox.
+      t.clock.advance(1000);
+      await nodes.register(satellite);
+      await monitor.check();
+      t.clock.advance(1000);
+      await nodes.heartbeat('n_sat', { stats: {} });
+      await monitor.check();
+      assert.equal(kinds().length, 1, 'it has not said yet');
+      await nodes.heartbeat('n_sat', { stats });
+      await monitor.check();
+      await monitor.check();
+      assert.deepEqual(kinds().slice(1), ['executor.git_sandbox']);
+
+      await nodes.heartbeat('n_sat', { stats: {} });
+      await monitor.check();
+      assert.equal(kinds().length, 2, 'silence is not good news');
+      await nodes.heartbeat('n_sat', { stats: { gitSandbox: '' } });
+      await monitor.check();
+      await monitor.check();
+      assert.deepEqual(kinds().slice(2), ['executor.git_sandbox_works']);
+    } finally {
+      await t.cleanup();
+    }
+  });
+
   it('alerts once when a node goes stale and once when it is back, only while leader', async () => {
     const t = await createTestServices();
     const state = { leader: false };

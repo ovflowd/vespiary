@@ -27,7 +27,28 @@ export type * from './workspace-types.d.ts';
 export type * from './wrapper-types.d.ts';
 
 export type LauncherKind = 'systemd' | 'detached' | 'isolated';
-export type StopReason = 'cancelled' | 'timeout' | 'lost' | 'memory-pause';
+export type StopReason =
+  | 'cancelled'
+  | 'timeout'
+  | 'lost'
+  | 'memory-pause'
+  | 'stalled';
+
+/** What the processes of a job did so far; null where nobody can tell. */
+export interface JobActivity {
+  /** Processor time of its control group or process tree, in µs. */
+  cpuUsec: number | null;
+  /** Bytes its processes read and wrote, files and sockets alike. */
+  ioBytes: number | null;
+}
+
+/** The last look at a running job, and how long it has done nothing. */
+export interface QuietJob extends JobActivity {
+  at: number;
+  /** Size and time of its logs. */
+  output: string;
+  quietMs: number;
+}
 export type JobPhase = 'preparing' | 'launched';
 
 /** Agent access a primary minted for a job one of its satellites runs (C: `RemoteLeasedJob`). */
@@ -114,6 +135,8 @@ export interface JobState {
   /** Isolated: what the wrapper signs its status with, given to it over the launcher's connection. */
   statusKey?: string;
   usageRecorded: boolean;
+  /** Stopped as hung, after this many minutes without activity. */
+  stalledMin?: number;
   memoryPausedAt?: number;
   memoryThrottled?: boolean;
   /** When the soft limit was last raised: others leave that growth free for a while. */
@@ -125,6 +148,16 @@ export interface TrackedJob {
   usageWrite?: Promise<void>;
   nextUsageAt?: number;
   lastUsage?: string;
+  /** The usage file that was read last. */
+  usageFile?: string;
+  /** When a status that did not count is read again. */
+  nextStatusAt?: number;
+  /** It ended, and is finished once Git runs in its sandbox again. */
+  waitsForGit?: boolean;
+  /** When its end is tried again. */
+  nextEndAt?: number;
+  /** How often its end was tried again after Git failed it and worked again. */
+  endTries?: number;
   limits?: import('zod').output<typeof import('./controls.mjs').launchLimits>;
   resourceError?: string;
   memoryPeak?: number;
@@ -136,6 +169,10 @@ export interface TrackedJob {
   state: JobState;
   pid: PidInfo | null;
   stopping: StopReason | null;
+  /** How the job looked last, while it can be taken for hung. */
+  quiet?: QuietJob;
+  /** It waited for sub-jobs or an approval when the queue was last asked. */
+  waited?: boolean;
   /** The stop has been sent. */
   signalled: boolean;
   finishing: boolean;
@@ -176,6 +213,7 @@ export interface ExecutorOptions {
   getSlice?: typeof import('./pool-cgroup.mjs').poolGroup;
   sampleCapacityHost?: typeof import('./pool.mjs').sampleCapacityHost;
   sampleSlice?: typeof import('./pool.mjs').sampleSlice;
+  sampleJobActivity?: typeof import('./job-activity.mjs').jobActivity;
   /** How often to look for work (also on queue events). */
   pollMs?: number;
   heartbeatMs?: number;
@@ -248,6 +286,7 @@ export interface ExecutorRuntime {
   getSlice: typeof import('./pool-cgroup.mjs').poolGroup;
   sampleCapacityHost: typeof import('./pool.mjs').sampleCapacityHost;
   sampleSlice: typeof import('./pool.mjs').sampleSlice;
+  sampleJobActivity: typeof import('./job-activity.mjs').jobActivity;
   jobGroups: JobGroups;
   protectsWrappers: typeof import('./controls.mjs').protectsWrappers;
   gitEnvironment: Record<string, string>;

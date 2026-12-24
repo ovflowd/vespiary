@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import { unavailable } from '#core/errors.mjs';
 import { commandFailure } from '#core/process.mjs';
-import { truncate } from '#core/text.mjs';
+import { cutStart, cutText } from '#core/text.mjs';
 import { scrubText } from '#services/logs.mjs';
 
 import {
@@ -34,9 +34,7 @@ export const errorText = error => {
     Infinity
   );
 
-  return message.length > MAX_ERROR_LENGTH
-    ? `…${message.slice(-(MAX_ERROR_LENGTH - 1))}`
-    : message;
+  return cutStart(message, MAX_ERROR_LENGTH);
 };
 
 const ollamaTags = z.object({
@@ -204,7 +202,7 @@ const applyLine = (pull, layers, line) => {
   }
 
   if (line.status) {
-    pull.status = truncate(scrubText(line.status), MAX_STATUS_LENGTH);
+    pull.status = cutText(scrubText(line.status), MAX_STATUS_LENGTH);
   }
 
   if (line.digest && line.total !== undefined) {

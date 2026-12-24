@@ -12,6 +12,7 @@ import { workTitle } from '../../components/truncated-text.mjs';
 import { StateBadge } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
+import { PushBadge } from '../queue/push-badge.mjs';
 import { HeaderRelations } from './header-relations.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -47,6 +48,7 @@ export const JobHeader = ({
     <div class="job-header-actions control-row" data-size="small">
       <${JobModelButton} key=${job.id} job=${job} reload=${reload} />
       <${StateBadge} state=${job.state} />
+      <${PushBadge} job=${job} />
       <${MergeBadge} job=${job} />
       <${CiChip} ci=${job.ci} />
       <${ReviewChip} job=${job} />

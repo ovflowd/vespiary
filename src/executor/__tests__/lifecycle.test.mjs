@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  readFile,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
@@ -334,6 +342,22 @@ describe('executor lifecycle', () => {
       assert.equal(refused.metadata.commit, done.metadata.commit);
       assert.match(refused.pushError ?? '', expected);
     }
+    // Work is called saved only while this node holds its commit.
+    const held = await h.services.jobs.get(job.id);
+    assert.match(held.pushError ?? '', /^The work is saved on node \S+ but/);
+    const clone = h.paths.repo('demo');
+    await rename(clone, `${clone}.away`);
+    await assert.rejects(pushJob(h.ctx, job.id), {
+      message: 'the original project clone is unavailable',
+    });
+    git(source, ['clone', '--quiet', source, clone]);
+    await assert.rejects(pushJob(h.ctx, job.id), {
+      message: /^git cat-file failed/,
+    });
+    const lost = await h.services.jobs.get(job.id);
+    assert.doesNotMatch(lost.pushError ?? '', /saved on node/);
+    await rm(clone, { recursive: true });
+    await rename(`${clone}.away`, clone);
     await chmod(hook, 0o644);
     const sent = await pushJob(h.ctx, job.id);
     assert.equal(git(h.paths.repo('demo'), ['for-each-ref', pin]), '');

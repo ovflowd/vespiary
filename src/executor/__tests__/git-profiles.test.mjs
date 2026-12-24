@@ -6,7 +6,15 @@ import { join } from 'node:path';
 import { buffer } from 'node:stream/consumers';
 import { describe, it } from 'node:test';
 
+import {
+  LENDING,
+  planCandidate,
+  recordCandidate,
+  REFUSED,
+} from '#git/candidate-plan.mjs';
 import { generateSshKey, keyTools } from '#git/keys.mjs';
+import { trainKey } from '#git/queue-lease.mjs';
+import { readLane } from '#git/queue-state.mjs';
 import { signForJob } from '#git/signing.mjs';
 import { ensureSigningKey } from '#security/signer-setup.mjs';
 import { serveSigner } from '#security/signer.mjs';
@@ -20,19 +28,24 @@ import { socketPath } from '#test/socket.mjs';
 
 import { keyBlob, sshsigKey } from '../git-access.mjs';
 
-/** @import { Services } from '#services/types.d.ts' */
+/** @import { Job, Services } from '#services/types.d.ts' */
 
 /**
  * A stand-in for the daemon's `POST /api/v1/git/sign`: checks the job token
- * and signs with the job's profile key.
+ * and signs with the job's profile key. Like the route, it passes on the token
+ * of the lease if the request has one.
  *
  * @param {Services} services - The services
- * @returns {Promise<{ url: string, close: () => Promise<void>, calls: string[] }>}
- * The server's URL, how to stop it and the jobs it signed for
+ * @param {{ now: () => number }} [clock] - The clock the leases run on
+ * @returns {Promise<{ url: string, close: () => Promise<void>, calls: string[], leases: string[] }>}
+ * The server's URL, how to stop it, the jobs it was asked to sign for and the
+ * ones whose request proved a lease
  */
-const signServer = async services => {
+const signServer = async (services, clock) => {
   /** @type {string[]} */
   const calls = [];
+  /** @type {string[]} */
+  const leases = [];
   const server = createServer(async (request, response) => {
     const raw = await buffer(request);
     const body = JSON.parse(raw.toString());
@@ -42,9 +55,17 @@ const signServer = async services => {
     const token = await services.tokens.verify(bearer);
     const jobId = token?.scope?.slice('job:'.length) ?? '';
     calls.push(jobId);
+    if (body.leaseToken) {
+      leases.push(jobId);
+    }
     const result = await signForJob(
-      { services },
-      { jobId, format: body.format, data: Buffer.from(body.data, 'base64') }
+      { services, clock },
+      {
+        jobId,
+        format: body.format,
+        data: Buffer.from(body.data, 'base64'),
+        leaseToken: body.leaseToken,
+      }
     );
     response.setHeader('content-type', 'application/json');
     response.end(JSON.stringify(result));
@@ -58,6 +79,7 @@ const signServer = async services => {
   return {
     url: `http://127.0.0.1:${address.port}`,
     calls,
+    leases,
     close: async () => {
       server.close();
       await once(server, 'close');
@@ -161,10 +183,14 @@ describe('git profiles in jobs', () => {
       signing: { socket: node.socket },
     });
     const { signing } = await h.services.settings.get('executor');
+    // The primary reads its own signer, and everything else as this node.
     const settings = /** @type {any} */ ({
-      get: async () => ({ signing: { ...signing, socket: primary.socket } }),
+      get: async (/** @type {any} */ section) =>
+        section === 'executor'
+          ? { signing: { ...signing, socket: primary.socket } }
+          : h.services.settings.get(section),
     });
-    const api = await signServer({ ...h.services, settings });
+    const api = await signServer({ ...h.services, settings }, h.ctx.clock);
     const executor = h.executor({ apiUrl: api.url });
     t.after(async () => {
       await executor.stop();
@@ -189,12 +215,42 @@ describe('git profiles in jobs', () => {
     const mergeHead = git(source, ['rev-parse', 'HEAD']);
     git(source, ['switch', '-q', 'main']);
     git(source, ['commit', '--allow-empty', '-qm', 'moved']);
-    await h.services.projects.create({
+    const base = git(source, ['rev-parse', 'HEAD']);
+    const project = await h.services.projects.create({
       name: 'signed',
       sourceKind: 'git',
       source: `file://${source}`,
       pushBranches: true,
+      providerOverrides: {
+        mergeQueue: { enabled: true, baseBranches: ['main'] },
+      },
     });
+    // What this node joined the cluster with.
+    await h.services.tokens.create({
+      label: 'node',
+      role: 'node',
+      scope: `node:${h.ctx.nodeId}`,
+    });
+    const { kv } = h.services;
+    /** What the merge queue records before any node can take the job: the
+     * entry that waits for it, and the commit it worked out itself.
+     * @param {Job} job - The queued candidate job */
+    const plan = async job => {
+      const range = { base, head: mergeHead, fork: reviewedBase };
+      const planned = await planCandidate(
+        { cwd: source, env: { PATH: process.env.PATH ?? '' } },
+        { ...range, method: 'squash', replays: true, title: 'topic' }
+      );
+      assert.equal(planned?.commits.length, 1);
+      const lane = await readLane(h.ctx, project, 'main');
+      const entry = { id: 'j_reviewed', head: mergeHead, state: 'rebasing' };
+      lane.entries.push(/** @type {any} */ (entry));
+      await kv.set('merge.queue', lane.key, lane);
+      const train = trainKey(project.source, 'main', entry.id);
+      await kv.set('merge.train', train, job.id);
+      const slot = { entry: entry.id, target: 'main', train };
+      await recordCandidate(h.ctx, job, { plan: planned }, slot);
+    };
     /** @param {boolean} requireSignature - What the merge queue asks for
      * @returns {Promise<string>} Id of the integration */
     const integrate = async requireSignature => {
@@ -218,6 +274,9 @@ describe('git profiles in jobs', () => {
         },
         { by: 'merge-queue' }
       );
+      if (requireSignature) {
+        await plan(job);
+      }
       return job.id;
     };
     const required = await integrate(true);
@@ -242,6 +301,19 @@ describe('git profiles in jobs', () => {
         .replaceAll('\n ', '\n');
       assert.equal(sshsigKey(signature), keyBlob(publicKey));
     }
-    assert.deepEqual([...new Set(api.calls)], [required]);
+    assert.deepEqual(api.calls, [required], 'one request, for the candidate');
+    assert.deepEqual(api.leases, [required], 'which proved the lease');
+    // The primary signed the one commit it had prepared, and knows it.
+    const { metadata } = await h.services.jobs.get(required);
+    const lending = await kv.get(LENDING, required);
+    assert.equal(lending.next, 1);
+    assert.equal(lending.below, metadata.commit);
+    const rows = await h.services.audit.list({ action: 'git.sign' });
+    assert.deepEqual(
+      rows.map(row => [row.data?.jobId, row.data?.commit, row.data?.node]),
+      [[required, metadata.commit, h.ctx.nodeId]]
+    );
+    const refused = await kv.keys(REFUSED);
+    assert.deepEqual(refused, [], 'nothing was refused on the way');
   });
 });

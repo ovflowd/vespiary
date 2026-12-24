@@ -1,4 +1,5 @@
 import { conflict } from '#core/errors.mjs';
+import { cutText } from '#core/text.mjs';
 import { FULL_DISK } from '#executor/failure-kind.mjs';
 
 import {
@@ -32,6 +33,7 @@ const texts = [
   [/^ran out of memory/, 'memory'],
   [/^ran out of tasks/, 'tasks'],
   [/^timed out after \d+ min/, 'timeout'],
+  [/^stalled: no output/, 'stalled'],
   [
     /^(?:Could not prepare the commit: )?Git cannot run in its sandbox/,
     'sandbox',
@@ -44,11 +46,10 @@ const texts = [
 /** @param {string|null|undefined} text - Stored failure
  * @returns {string} The same on one line, short enough to go on after it */
 const brief = text =>
-  (text ?? '')
-    .replaceAll(/\s+/g, ' ')
-    .trim()
-    .slice(0, 300)
-    .replace(/[.\s]+$/, '');
+  cutText((text ?? '').replaceAll(/\s+/g, ' ').trim(), 300).replace(
+    /[.\s]+$/,
+    ''
+  );
 
 /** The job is gone and its commit is as good as before. `{at}` stands for the
  * node and `{text}` for the stored failure.
@@ -70,6 +71,10 @@ const lost = {
   git: {
     what: 'A Git command{at} did not finish: {text}',
     next: 'Check the node',
+  },
+  stalled: {
+    what: 'The job{at} was stopped because it wrote nothing and computed nothing',
+    next: 'Read its log for what it waited for',
   },
   start: { what: 'The job could not start{at}: {text}', next: 'Fix that' },
 };

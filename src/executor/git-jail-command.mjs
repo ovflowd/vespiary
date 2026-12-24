@@ -28,7 +28,7 @@ const ETC = [
 ].map(name => join('/etc', name));
 
 /** What finding and trusting a host takes, too. */
-const ETC_NETWORK = [
+export const ETC_NETWORK = [
   'resolv.conf',
   'hosts',
   'ssl/certs',
@@ -111,6 +111,9 @@ const bindings = place => {
     // Git deletes what is behind a link there, and a job can make one any time.
     ...(common && place.noCheckouts
       ? ['--tmpfs', join(common, 'worktrees')]
+      : []),
+    ...(common && place.list
+      ? ['--bind', place.list, join(common, 'worktrees')]
       : []),
     ...(common && !place.settings
       ? SETTINGS.map(name => join(common, name)).flatMap(bind('--ro-bind'))

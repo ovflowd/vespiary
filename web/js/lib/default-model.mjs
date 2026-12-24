@@ -216,11 +216,8 @@ const hintOf = (cli, set, ran) => {
     }
     return set.level === 'Provider' ? SET_HERE : '';
   }
-  if (!cli) {
-    return '';
-  }
-
-  return ran ? `${cli} chose this in its last run` : `${cli} chooses`;
+  // The label names the CLI already.
+  return cli && ran ? 'As in its last run' : '';
 };
 
 /**
@@ -269,9 +266,10 @@ export const defaultModel = (provider, known, choice = {}) => {
   const set = defaults?.model;
   const run = lastRun(known, choice);
   const model = emptyModel(known, choice);
-  const own = set?.level ?? 'Provider';
-  const level = inherited && own === 'Provider' ? 'Swarm' : own;
-  const hint = hintOf(provider && providerLabel(provider), set, Boolean(run));
+  const cli = provider ? providerLabel(provider) : '';
+  const saved = inherited && set?.level === 'Provider' ? 'Swarm' : set?.level;
+  const level = saved ?? (cli || 'CLI');
+  const hint = hintOf(cli, set, Boolean(run));
   if (!model) {
     return { label: `${level} default`, short: `${level} default`, hint };
   }

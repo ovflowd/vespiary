@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+
+import {
+  ensureSigningKey,
+  signerGitConfig,
+  writeSignProgram,
+} from '#security/signer-setup.mjs';
+import { serveSigner } from '#security/signer.mjs';
+import { socketPath } from '#test/socket.mjs';
+
+import { LENDING } from '../candidate-plan.mjs';
+import { processProject } from '../processor.mjs';
+import { signForJob } from '../signing.mjs';
+import { lab, submitAll } from './queue-lab.mjs';
+
+/** @import {Job} from '#services/types.d.ts' */
+/** @import {TestServices} from '#test/types.d.ts' */
+
+export const SATELLITE = 'satellite';
+const checks = [['npm', 'test']];
+
+/** A primary whose signer holds the project's key, and a satellite whose
+ * commits reach that signer only through `signForJob`, as its executor's own
+ * commit does over the API.
+ * @param {TestServices} t - Scratch home of the primary
+ * @param {import('node:test').TestContext} test - Closes the sockets
+ * @param {object} policy - Queue settings
+ * @param {string} [userName] - Who the project's profile commits as */
+export async function cluster(t, test, policy, userName = 'Author') {
+  const { home } = t.paths;
+  const key = await ensureSigningKey({
+    keyDir: join(home, 'keys'),
+    comment: 'primary',
+  });
+  const socket = socketPath(home, 'run', 'sign.sock');
+  const signer = await serveSigner({ socket, keyFile: key.keyFile });
+  /** `old` is a node from before 0.3.0-rc.7, which proves no lease. With
+   * `lost`, the answer of the signer never reaches the other node.
+   * @type {{job?:Job & {leaseToken:string},refused:string[],built:string[][],old?:boolean,lost?:boolean}} */
+  const seen = { refused: [], built: [] };
+  const relay = createServer({ allowHalfOpen: true }, client => {
+    /** @type {Buffer[]} */
+    const chunks = [];
+    client.on('data', chunk => chunks.push(chunk));
+    client.on('end', async () => {
+      try {
+        const { id: jobId, leaseToken: held } = /** @type {any} */ (seen.job);
+        const leaseToken = seen.old ? undefined : held;
+        const signed = await signForJob(
+          { services: t.services, clock: t.clock },
+          { jobId, leaseToken, format: 'ssh', data: Buffer.concat(chunks) }
+        );
+        client.end(seen.lost ? '' : signed.signature);
+      } catch (error) {
+        seen.refused.push(/** @type {Error} */ (error).message);
+        client.end();
+      }
+    });
+  });
+  const lent = socketPath(home, 'run', 'lent.sock');
+  relay.listen(lent);
+  await once(relay, 'listening');
+  test.after(async () => {
+    relay.close();
+    await signer.close();
+  });
+  /** @param {string} name - Program file
+   * @param {string} to - Socket it signs through */
+  const signing = async (name, to) => {
+    const program = await writeSignProgram({
+      path: join(home, name),
+      socket: to,
+    });
+    return signerGitConfig({ program, signingKey: `key::${key.publicKey}` });
+  };
+  const own = await signing('sign-own', socket);
+  const borrowed = await signing('sign-lent', lent);
+  // The fixture commits as this person, on every node.
+  await t.services.git.createProfile({
+    name: 'bot',
+    userName,
+    userEmail: 'author@example.org',
+    signing: 'signer',
+    signerSocket: socket,
+    publicKey: key.publicKey,
+    isDefault: true,
+  });
+  for (const [id, role] of [
+    [t.nodeId, 'standalone'],
+    [SATELLITE, 'satellite'],
+  ]) {
+    await t.services.nodes.register({
+      id,
+      name: id,
+      role: /** @type {'satellite'} */ (role),
+      version: '1',
+    });
+  }
+  // What the other node joined the cluster with.
+  const access = await t.services.tokens.create({
+    label: SATELLITE,
+    role: 'node',
+    scope: `node:${SATELLITE}`,
+  });
+  const repo = await lab(t, { requireSignature: true, checks, ...policy });
+  repo.hooks.nodes = [SATELLITE, t.nodeId];
+  repo.hooks.signing = job => {
+    seen.job = job;
+    if (job.metadata.mergeHead) {
+      seen.built.push([job.title.split(' ')[0], String(job.leaseNode)]);
+    }
+    return job.leaseNode === SATELLITE ? borrowed : own;
+  };
+  /** @returns {Promise<Record<string,any>[]>} What this node signed for others */
+  const lentRows = async () => {
+    const rows = await t.services.audit.list({ action: 'git.sign' });
+    return rows.map(row => /** @type {Record<string,any>} */ (row.data));
+  };
+  return { repo, seen, own, lentRows, socket, access };
+}
+
+/** @param {Awaited<ReturnType<typeof lab>>} repo - Fixture
+ * @returns {Promise<string[]>} The commits the target got, oldest first */
+export async function landed({ run }) {
+  const out = await run('rev-list', '--reverse', '--first-parent', 'main');
+  return out.split('\n');
+}
+
+/** A candidate job that the satellite holds and has not committed yet.
+ * @param {TestServices} t - Scratch home of the primary
+ * @param {import('node:test').TestContext} test - Closes the sockets
+ * @param {object} [policy] - Queue settings
+ * @param {boolean} [two] - A change of two commits instead of one */
+export async function leased(t, test, policy = {}, two = false) {
+  const made = await cluster(t, test, policy);
+  const { repo } = made;
+  let id;
+  if (two) {
+    const { commit, work, submit, review, run } = repo;
+    const start = await run('rev-parse', 'main');
+    await work('switch', '-qC', 'two', start);
+    await commit('first\n\nWhy it is needed.', { one: 'one\n' });
+    await commit('second', { two: 'two\n' });
+    const item = await submit(start);
+    await review(item);
+    ({ id } = item);
+  } else {
+    ({ a: id } = await submitAll(repo, ['a']));
+  }
+  await processProject(repo.ctx, repo.p);
+  const job = await t.services.queue.lease({ nodeId: SATELLITE });
+  assert.match(String(job?.title), /^Integrate/);
+  const { id: jobId, leaseToken } = /** @type {NonNullable<typeof job>} */ (
+    job
+  );
+  /** @type {import('../candidate-plan.mjs').Lending} */
+  const lending = await t.services.kv.get(LENDING, jobId);
+  const profile = 'Author <author@example.org> 1700000000 +0000';
+  /** The planned commit, as the executor would make it.
+   * @param {number} index - Which commit of the plan
+   * @param {string} [below] - The signed commit under a later one */
+  const good = (index, below) => {
+    const planned = lending.commits[index];
+    return {
+      tree: planned.tree,
+      parents: below ? [below] : lending.first,
+      author: planned.author ?? profile,
+      committer: profile,
+      extra: '',
+      message: planned.message ?? `${lending.title}\n\nVespiary-Job: ${jobId}`,
+    };
+  };
+  /** @param {Partial<ReturnType<typeof good>>} [change] - What differs from the planned commit
+   * @param {number} [index] - Which commit of the plan
+   * @param {string} [below] - The signed commit under a later one */
+  const payload = (change = {}, index = 0, below = undefined) => {
+    const c = { ...good(index, below), ...change };
+    const parents = c.parents.map(parent => `parent ${parent}\n`).join('');
+    return Buffer.from(
+      `tree ${c.tree}\n${parents}author ${c.author}\ncommitter ${c.committer}\n${c.extra}\n${c.message}`,
+      'latin1'
+    );
+  };
+  /** @param {Buffer} data - Payload
+   * @param {string} [token] - Lease token of the request */
+  const sign = (data, token = leaseToken) =>
+    signForJob(
+      { services: t.services, clock: t.clock },
+      { jobId, leaseToken: token, format: 'ssh', data }
+    );
+  return { ...made, id, jobId, leaseToken, lending, payload, sign };
+}

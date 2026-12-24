@@ -147,7 +147,10 @@ describe('pane classification', () => {
 
   it('makes text safe to type into a terminal', () => {
     assert.equal(typeableLine('a\nb\r\n\tc\u0007d e'), 'a b c d e');
-    assert.equal(typeableLine('x'.repeat(20), 10), `${'x'.repeat(9)}…`);
+    assert.match(
+      typeableLine('word '.repeat(40), 100),
+      /^(?:word )+… \(cut, \d+ more characters\)$/
+    );
     assert.equal(typeableLine('\u001b[31mred\u001b[0m'), '[31mred [0m');
   });
 });
@@ -321,6 +324,8 @@ describe('orchestrator instructions', () => {
     assert.match(text, /list_projects.*\np_0000000000000000000001/);
     assert.doesNotMatch(text, /Hive|p_HOSTILE|git@example|srv\/notes|`web`/);
     assert.match(text, /## Owner instructions\nPrefer small PRs.\n$/);
+    assert.match(text, /Never run Git there yourself, not even `git status`/);
+    assert.match(text, /`job_get`, `job_result` and `job_output`/);
     assert.doesNotMatch(text, /\{\{/);
   });
 

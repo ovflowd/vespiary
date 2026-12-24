@@ -19,6 +19,10 @@ export const MONITOR_MS = 15_000;
 
 export const KV_NAMESPACE = 'cluster';
 export const KV_STALE_KEY = 'stale-nodes';
+/** The satellites that start no jobs, with the start of their daemon. */
+export const KV_SANDBOX_KEY = 'sandbox-nodes';
+/** The most of a satellite's reason that an alert repeats. */
+export const SANDBOX_REASON_MAX = 1000;
 
 /** How often a satellite heartbeats to its primary. */
 export const HEARTBEAT_MS = 15_000;
@@ -134,6 +138,9 @@ export const TERMS_FEATURE = 'lease-terms';
 export const LEASE_PROTOCOL = 1;
 export const ROLLOUT_FEATURE = 'cluster-update';
 
+/** The primary says what a held job waits for: sub-jobs and approvals. */
+export const JOB_WAITS_FEATURE = 'job-waits';
+
 export const PRIMARY_FEATURES = Object.freeze([
   ROLLOUT_FEATURE,
   GIT_GRANTS_FEATURE,
@@ -144,4 +151,5 @@ export const PRIMARY_FEATURES = Object.freeze([
   TERMS_FEATURE,
   ACCOUNT_USE_FEATURE,
   FAILURE_KIND_FEATURE,
+  JOB_WAITS_FEATURE,
 ]);

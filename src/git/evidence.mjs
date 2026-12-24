@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { VespiaryError, conflict, isVespiaryError } from '#core/errors.mjs';
+import { cutText } from '#core/text.mjs';
 
 import { forPerson, passing } from './failure-cause.mjs';
 import { rawReport, unconfirmed } from './queue-summary.mjs';
@@ -129,7 +130,7 @@ function unfinished({ error, failureKind }, part) {
   return passing(reason)
     ? conflict(reason)
     : forPerson(
-        `The checks of the target did not finish: ${reason.replace(/[.\s]+$/, '').slice(0, 300)}. Fix that, then retry`,
+        `The checks of the target did not finish: ${cutText(reason.replace(/[.\s]+$/, ''), 300)}. Fix that, then retry`,
         { beyondBatch: true }
       );
 }

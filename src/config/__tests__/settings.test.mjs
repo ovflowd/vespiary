@@ -140,6 +140,7 @@ describe('settings schema', () => {
       maxAttempts: 3,
       defaultMode: 'rw',
       jobTimeoutMin: 240,
+      stallTimeoutMin: 45,
       review: {
         paused: false,
         enabled: true,

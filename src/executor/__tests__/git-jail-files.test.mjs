@@ -5,6 +5,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  open,
   readFile,
   realpath,
   rename,
@@ -296,6 +297,25 @@ await takeWrites(process.argv[1], process.argv[2] + '-is-not-there');`;
     await writeFile(large, 'x'.repeat(1024 * 1024 + 1));
     const size = await stat(large);
     await assert.rejects(copyChecked(large, size, folder), /larger than 1 MiB/);
+    // A file system can give less than a file has.
+    const handle = await open(`${ignore}.old`);
+    await handle.close();
+    const files = Object.getPrototypeOf(handle);
+    const { read } = files;
+    /**
+     * @this {typeof handle}
+     * @param {Buffer} buffer - Where it goes
+     * @returns {ReturnType<typeof handle.read>} The first bytes
+     */
+    function readLess(buffer) {
+      return read.call(this, buffer, 0, 3, 0);
+    }
+    t.mock.method(files, 'read', readLess);
+    await assert.rejects(
+      copyChecked(`${ignore}.old`, info, folder),
+      /changed while/
+    );
+    t.mock.restoreAll();
     const copy = await copyChecked(`${ignore}.old`, info, folder);
     const text = await readFile(copy, 'utf8');
     assert.equal(text, '*.private\n');

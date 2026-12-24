@@ -1,4 +1,4 @@
-import { truncate } from '#core/text.mjs';
+import { cutText } from '#core/text.mjs';
 
 /** @import {VespiaryEvent} from '#core/types.d.ts' */
 
@@ -122,7 +122,7 @@ function titleOf(kind, message) {
   }
   return message.length > TITLE_CHARS && summaries.has(kind)
     ? summaries.get(kind)
-    : truncate(message, TITLE_CHARS);
+    : cutText(message, TITLE_CHARS, { where: 'the alert says it all' });
 }
 
 /** Normalize before persistence so bus and history consumers see the same fields.

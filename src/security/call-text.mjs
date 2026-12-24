@@ -1,3 +1,5 @@
+import { cutText } from '#core/text.mjs';
+
 import { SHELL_TOOLS, SUMMARY_COMMAND } from './constants.mjs';
 
 /** @import { ToolInput } from './types.d.ts' */
@@ -63,6 +65,6 @@ export const displayCommand = command => {
  * @returns {string} The command, shortened when needed
  */
 export const summarize = command =>
-  command.length > SUMMARY_COMMAND
-    ? `${command.slice(0, SUMMARY_COMMAND)}… (+${command.length - SUMMARY_COMMAND} more characters in the detail)`
-    : command;
+  cutText(command, SUMMARY_COMMAND, {
+    where: 'the detail has the whole command',
+  });

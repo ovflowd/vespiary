@@ -23,6 +23,7 @@ import { setModel } from './queue/model.mjs';
 import { move, setPriority } from './queue/order.mjs';
 import { rerun, rerunInput } from './queue/rerun.mjs';
 import { leasedBy } from './queue/rows.mjs';
+import { waits } from './queue/waits.mjs';
 import { bindOperations } from './utils.mjs';
 
 /**
@@ -72,6 +73,7 @@ export const createQueueService = (deps, services, options = {}) =>
       jobHold,
       lease,
       heartbeat,
+      waits,
       markRunning,
       complete,
       fail,

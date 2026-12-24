@@ -5,6 +5,7 @@
  */
 
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
+import { cutText } from '#core/text.mjs';
 
 /** @import { UsageLimit } from './types.d.ts' */
 
@@ -285,7 +286,7 @@ export const usageLimitOf = (text, now) => {
   const line = text.slice(start, end === -1 ? undefined : end);
 
   return {
-    text: line.trim().slice(0, 300),
+    text: cutText(line.trim(), 300),
     resetsAt: parseResetsAt(text, now),
   };
 };

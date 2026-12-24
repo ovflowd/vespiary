@@ -110,7 +110,7 @@ export const ProviderDefault = {
     await expect(canvas.queryByText('high')).toBeNull();
     await userEvent.hover(label);
     await expect(canvas.getByRole('tooltip')).toHaveTextContent(
-      'OpenAI Codex chose this in its last run'
+      'As in its last run'
     );
     await userEvent.keyboard('{Escape}');
     await expect(canvas.queryByRole('tooltip')).toBeNull();

@@ -1,6 +1,7 @@
 import { readdir } from 'node:fs/promises';
 
 import { readJsonFile } from '#core/fs.mjs';
+import { PID_MAX_BYTES } from '#executor/job-files.mjs';
 import {
   cgroupUsage,
   isProcessAlive,
@@ -92,7 +93,9 @@ const readLiveJob = async (paths, id) => {
   }
 
   /** @type {PidInfo | null} */
-  const pid = await readJsonFile(paths.job(id).pidfile);
+  const pid = await readJsonFile(paths.job(id).pidfile, {
+    maxBytes: PID_MAX_BYTES,
+  });
   if (!pid || !Number.isInteger(pid.pid)) {
     return null;
   }

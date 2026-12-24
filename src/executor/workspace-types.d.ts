@@ -170,11 +170,15 @@ export interface WorkspaceManager {
 }
 
 export interface GitOptions {
+  /** The branch of the job, for a commit in its checkout. */
+  branch?: string | null;
   allowNoMatch?: boolean;
   input?: string;
   cwd?: string;
   env: Record<string, string>;
   timeoutMs?: number;
+  /** What a command in the jail gets as the list of checkouts. */
+  list?: string;
 }
 
 /** The Git folder that checkouts share, and the one of a single checkout. */
@@ -187,6 +191,8 @@ export interface GitFolders {
 export interface JailPlace {
   /** Where it starts. */
   cwd: string;
+  /** What runs there in place of Git. */
+  argv?: string[];
   /** The Git folder jobs share. Its config, hooks and info are read-only. */
   common?: string;
   /** The Git folder of an owner's checkout. */
@@ -199,6 +205,8 @@ export interface JailPlace {
   closedTree?: boolean;
   /** One stands in for the list of checkouts in the shared folder. */
   noCheckouts?: boolean;
+  /** This folder does. */
+  list?: string;
   /** Other folders it writes to. */
   own?: string[];
   /** Files and folders it only reads. */
@@ -220,6 +228,8 @@ export interface JailRemote {
   place: Partial<JailPlace>;
   /** What a program outside said about the connection. */
   said?(): string;
+  /** What the user named for it and the jail does not have, with the reasons. */
+  missing?: string;
   close?(): Promise<void>;
 }
 

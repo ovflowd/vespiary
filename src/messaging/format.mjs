@@ -1,4 +1,4 @@
-import { truncate } from '#core/text.mjs';
+import { cutText, truncate } from '#core/text.mjs';
 
 import { bold, italic, renderText } from './markup.mjs';
 
@@ -118,6 +118,17 @@ const compose = (platform, options, text) => {
   return `${emoji} ${bold(platform, options.title ?? defaultTitle)}\n${body}\n\n${footer}`;
 };
 
+/** Below this many characters a mark would take more room than the text. */
+const MARK_ROOM = 100;
+
+/**
+ * @param {string} text - The body
+ * @param {number} budget - The most characters of it
+ * @returns {string} The body, marked as cut unless there is no room for that
+ */
+const body = (text, budget) =>
+  budget > MARK_ROOM ? cutText(text, budget) : truncate(text, budget);
+
 /**
  * Builds a complete message: `<emoji> <bold title>`, the styled body, then a
  * footer with the time and, for answerable messages only, the ref (a ref on
@@ -133,14 +144,14 @@ export const formatMessage = (platform, options) => {
   const limit = MESSAGE_LIMITS[platform] ?? MESSAGE_LIMITS.memory;
   /** @type {number} */
   let budget = BODY_LIMITS[platform] ?? BODY_LIMITS.memory;
-  let message = compose(platform, options, truncate(options.text, budget));
+  let message = compose(platform, options, body(options.text, budget));
 
   while (message.length > limit && budget > 1) {
     budget = Math.max(
       1,
       Math.min(budget - 1, Math.floor((budget * limit) / message.length))
     );
-    message = compose(platform, options, truncate(options.text, budget));
+    message = compose(platform, options, body(options.text, budget));
   }
 
   return message;

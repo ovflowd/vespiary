@@ -1,3 +1,5 @@
+import { cutMark, cutStart, cutText } from '#web/lib/cut.mjs';
+
 /**
  * Collapses every run of whitespace, newlines included, into one space.
  *
@@ -7,7 +9,9 @@
 export const collapseWhitespace = text => text.replaceAll(/\s+/g, ' ').trim();
 
 /**
- * Cuts text to `limit` characters, the last one an ellipsis.
+ * Cuts a name or a title to `limit` characters, the last one an ellipsis. A
+ * message, an error, a reason or a next step goes through `cutText`, which
+ * says that it is cut and by how much.
  *
  * @param {string} text - Text to shorten
  * @param {number} limit - Longest result
@@ -15,6 +19,9 @@ export const collapseWhitespace = text => text.replaceAll(/\s+/g, ' ').trim();
  */
 export const truncate = (text, limit) =>
   text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+
+/** Cutting a message is shared with the dashboard. */
+export { cutMark, cutStart, cutText };
 
 /**
  * What JSON leaves as it is but a reader may take for a line break, not see, or

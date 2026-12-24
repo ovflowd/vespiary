@@ -28,7 +28,8 @@ describe('vespiary mcp', () => {
     const tools = new Map(
       result.json().tools.map((/** @type {any} */ tool) => [tool.name, tool])
     );
-    assert.ok(tools.has('approval_deny'));
+    assert.ok(tools.has('approval_cancel'));
+    assert.ok(!tools.has('approval_deny'));
     assert.ok(!tools.has('set_status'));
     const cancel = tools.get('queue_cancel');
     assert.equal(cancel.inputSchema.type, 'object');

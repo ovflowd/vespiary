@@ -1,9 +1,15 @@
 /** @import {Project} from '#services/types.d.ts' */
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { git } from '#executor/git.mjs';
-import { mergeReviewed } from '#executor/landing-rule.mjs';
 
 import { opensBatch } from './batch.mjs';
+import {
+  placeAgain,
+  placeEntry,
+  prepareCandidate,
+  recordCandidate,
+  refusedLending,
+} from './candidate-plan.mjs';
 import { assertSigned } from './candidate-signature.mjs';
 import { equivalent, cleanIntegration, contains } from './equivalence.mjs';
 import { validateIntegration } from './evidence.mjs';
@@ -78,16 +84,24 @@ export async function integrate(ctx, p, work, source) {
   }
   const method = landingMethod(e, policy.mergeMethod);
   await assertRange(options, e, base, method);
-  if (e.leader) {
-    // Finding a conflict here saves the batch a job that ends the same way.
-    await mergeReviewed((args, input) => git(args, { ...options, input }), {
+  // The queue works out here what a clean candidate holds, so that only this
+  // commit gets the project's signature on another node.
+  const place = await prepareCandidate(ctx, options, {
+    source,
+    policy,
+    work: {
       base,
       head: e.head,
       fork: String(e.reviewedBase),
-    });
-  }
+      method,
+      replays: Boolean(policy.conflicts),
+      leader: Boolean(e.leader),
+      title: source.metadata.subjectBody ?? source.title,
+    },
+    target: lane.base,
+  });
   await noteOverlap(options, e, base);
-  await enqueueIntegration(ctx, work, policy, { source });
+  await enqueueIntegration(ctx, work, policy, { source, place });
 }
 
 /** @param {import('#executor/types.d.ts').GitOptions} options - Private repo
@@ -145,56 +159,99 @@ async function coversRange(options, { head, reviewedBase, reworked }, base) {
   return includesCommit(options, base, reviewedBase);
 }
 
+/** Each entry has at most one integration worker.
+ * @param {ModuleContext} ctx - Leader
+ * @param {string} key - Worker slot of the entry
+ * @returns {Promise<boolean>} Whether its last worker is still at it */
+async function stillRuns(ctx, key) {
+  const { kv, jobs } = ctx.services;
+  const running = await kv.get('merge.train', key);
+  if (!running) {
+    return false;
+  }
+  const previous = await jobs.get(running).catch(error => {
+    if (!isVespiaryError(error) || error.code !== 'E_NOT_FOUND') {
+      throw error;
+    }
+    return null;
+  });
+  return ['queued', 'leased', 'running'].includes(previous?.state ?? '');
+}
+
 /** @param {ModuleContext} ctx - Leader
  * @param {QueueWork} work - Active entry
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - History policy
- * @param {{source:import('#services/types.d.ts').Job,answers?:string[]}} input - Reviewed job and optional resolutions */
-async function enqueueIntegration(ctx, work, policy, { source, answers }) {
+ * @param {{source:import('#services/types.d.ts').Job,answers?:string[],place?:import('./candidate-plan.mjs').Place}} input - Reviewed job, optional resolutions and where a clean candidate may be built */
+async function enqueueIntegration(ctx, work, policy, input) {
+  const { source, answers } = input;
   const { entry: e, lane } = work;
-  const { kv, jobs } = ctx.services;
+  const { kv } = ctx.services;
   const key = trainKey(source.metadata.mergeSource, lane.base, e.id);
-  const running = await kv.get('merge.train', key);
-  if (running) {
-    const previous = await jobs.get(running).catch(error => {
-      if (!isVespiaryError(error) || error.code !== 'E_NOT_FOUND') {
-        throw error;
-      }
-      return null;
-    });
-    if (previous && ['queued', 'leased', 'running'].includes(previous.state)) {
-      return;
-    }
+  const busy = await stillRuns(ctx, key);
+  if (busy) {
+    return;
   }
   e.started ??= ctx.clock.now();
   const mergeMethod = landingMethod(e, policy.mergeMethod);
-  const integration = await ctx.services.queue.enqueue(
-    {
-      project: source.projectId,
-      parentId: e.id,
-      maxAttempts: 1,
-      title: `Integrate ${e.id}`,
-      mode: 'rw',
-      baseRef: e.base,
-      // The executor applies the range with Git. No agent reads this.
-      prompt: `Apply the reviewed range ${e.reviewedBase}..${e.head} onto ${e.base} (${mergeMethod}).`,
-      metadata: {
-        deterministic: true,
-        requireSignature: policy.requireSignature,
-        replayChange: policy.conflicts,
-        targetBranch: lane.base,
-        regenerate: policy.regenerate,
-        answers,
-        mergeMethod,
-        mergeHead: e.head,
-        reviewedBase: e.reviewedBase,
-        mergeMessage: source.metadata.subjectBody ?? source.title,
-      },
-    },
-    { by: 'merge-queue' }
-  );
-  await kv.set('merge.train', key, integration.id);
+  // A candidate whose content nobody can know beforehand, such as one with a
+  // repaired conflict, gets its signature only on this node.
+  const { plan, nodeAffinity } = await placeEntry(ctx, policy, work, input);
+  const queued = { entry: e.id, target: lane.base, train: key };
+  const integration = await kv.transaction(async () => {
+    const job = await enqueueCandidate();
+    await recordCandidate(ctx, job, { plan, answers }, queued);
+    await kv.set('merge.train', key, job.id);
+    return job;
+  });
   e.integration = integration.id;
   e.state = 'rebasing';
+
+  /** No agent reads the prompt: the executor applies the range with Git. */
+  function enqueueCandidate() {
+    return ctx.services.queue.enqueue(
+      {
+        project: source.projectId,
+        parentId: e.id,
+        maxAttempts: 1,
+        title: `Integrate ${e.id}`,
+        mode: 'rw',
+        nodeAffinity,
+        baseRef: e.base,
+        prompt: `Apply the reviewed range ${e.reviewedBase}..${e.head} onto ${e.base} (${mergeMethod}).`,
+        metadata: {
+          deterministic: true,
+          requireSignature: policy.requireSignature,
+          replayChange: policy.conflicts,
+          targetBranch: lane.base,
+          regenerate: policy.regenerate,
+          answers,
+          mergeMethod,
+          mergeHead: e.head,
+          reviewedBase: e.reviewedBase,
+          mergeMessage: source.metadata.subjectBody ?? source.title,
+        },
+      },
+      { by: 'merge-queue' }
+    );
+  }
+}
+
+/** This node signs only the commit it expects of another node. If that node
+ * got no signature, the same step runs here, with what the queue gave the job
+ * and nothing the other node reported.
+ * @param {ModuleContext} ctx - Leader
+ * @param {QueueWork} work - Active integration
+ * @param {{policy:Awaited<ReturnType<typeof policyFor>>,source:import('#services/types.d.ts').Job,job:import('#services/types.d.ts').Job}} ended - History policy, reviewed job and ended candidate job
+ * @returns {Promise<boolean>} Whether the candidate is built again here */
+async function buildHere(ctx, work, { policy, source, job }) {
+  const again = await refusedLending(ctx, job);
+  if (!again) {
+    return false;
+  }
+  const place = await placeAgain(ctx, policy);
+  work.entry.history = [...(work.entry.history ?? []), again.why].slice(-20);
+  await enqueueIntegration(ctx, work, policy, { source, place, ...again });
+  return true;
 }
 
 /** @param {ModuleContext} ctx - Leader
@@ -207,6 +264,10 @@ export async function check(ctx, p, source, work) {
   const policy = await policyFor(ctx, p);
   const job = await jobs.get(e.integration ?? '');
   if (['queued', 'leased', 'running'].includes(job.state)) {
+    return;
+  }
+  const here = await buildHere(ctx, work, { policy, source, job });
+  if (here) {
     return;
   }
   await assertJudged(ctx, job, 'integration');
