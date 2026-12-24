@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -234,6 +242,34 @@ export const fakeJobGroups = (left = () => []) => ({
 });
 
 /**
+ * Kills what a test's jobs still run: their wrappers are detached, so a job
+ * that a test leaves asleep outlives it, and writes its coverage while CI
+ * packs it. Every process of such a job carries the fake agent's lines file.
+ *
+ * @param {string} linesFile - The harness's own file
+ * @returns {Promise<void>}
+ */
+const endJobs = async linesFile => {
+  const mine = `FAKE_AGENT_LINES_FILE=${linesFile}`;
+  const names = await readdir('/proc').catch(() => []);
+  const pids = names.filter(name => /^\d+$/.test(name)).map(Number);
+  await Promise.all(
+    pids.map(async pid => {
+      const env = await readFile(`/proc/${pid}/environ`, 'utf8').catch(
+        () => ''
+      );
+      if (pid !== process.pid && env.split('\0').includes(mine)) {
+        try {
+          process.kill(pid, 'SIGKILL');
+        } catch {
+          // It ended meanwhile.
+        }
+      }
+    })
+  );
+};
+
+/**
  * Creates services, a module context and an executor factory that launches
  * `wrapper-entry.mjs` detached, with the fake agent configured as the claude
  * command.
@@ -263,6 +299,7 @@ export const createExecutorHarness = async (options = {}) => {
    * @returns {Promise<void>}
    */
   const cleanup = async () => {
+    await endJobs(linesFile);
     for (const dir of tracked) {
       await rm(dir, { recursive: true, force: true });
     }
