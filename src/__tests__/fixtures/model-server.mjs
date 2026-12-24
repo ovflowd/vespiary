@@ -1,7 +1,12 @@
 import { once } from 'node:events';
+import { writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { userInfo } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { after, before } from 'node:test';
 
 import { skipUnless } from '#test/host.mjs';
+import { tempDirectory } from '#test/temp.mjs';
 
 /** @import { AddressInfo } from 'node:net' */
 /** @import { TestContext } from 'node:test' */
@@ -25,6 +30,41 @@ export const runAsOtherUser = t => {
 
   return t.mock.method(/** @type {any} */ (process), 'getuid', () => other)
     .mock;
+};
+
+/** A name for this process's user, which no job or runner has. */
+export const OWN_NAME = 'anna';
+
+/**
+ * Names this process's user OWN_NAME for the tests of a file or suite: inside a
+ * job it has a name whose servers are never used.
+ */
+export const useOwnName = () => {
+  /** @type {Awaited<ReturnType<typeof tempDirectory>>} */
+  let bin;
+  /** @type {string | undefined} */
+  let path;
+  before(async () => {
+    bin = await tempDirectory('vsp-getent-');
+    const { uid, gid } = userInfo();
+    await writeFile(
+      join(bin.path, 'getent'),
+      `#!/bin/sh
+if [ "$1 $2" = "passwd ${uid}" ]; then
+  echo '${OWN_NAME}:x:${uid}:${gid}::/nonexistent:/bin/sh'
+else
+  exec /usr/bin/getent "$@"
+fi
+`,
+      { mode: 0o700 }
+    );
+    path = process.env.PATH;
+    process.env.PATH = `${bin.path}${delimiter}${path}`;
+  });
+  after(async () => {
+    process.env.PATH = path;
+    await bin.remove();
+  });
 };
 
 /**

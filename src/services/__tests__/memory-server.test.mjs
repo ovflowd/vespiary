@@ -7,7 +7,9 @@ import { createLogger } from '#core/logger.mjs';
 import {
   createModelServer,
   requiresServerOwner,
+  OWN_NAME,
   runAsOtherUser,
+  useOwnName,
 } from '#test/model-server.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -64,6 +66,8 @@ const useMemories = async services => {
   return { text, context };
 };
 
+useOwnName();
+
 it(
   "sends no memory, message, prompt or result to another user's model server, and still finds notes by words",
   { skip: requiresServerOwner() },
@@ -92,7 +96,7 @@ it(
     const reasons = JSON.stringify(warn.mock.calls.map(call => call.arguments));
     assert.match(
       reasons,
-      new RegExp(`${userInfo().username} \\(uid ${userInfo().uid}\\) runs`)
+      new RegExp(`${OWN_NAME} \\(uid ${userInfo().uid}\\) runs`)
     );
     assert.match(reasons, /providers\.ollama\.serverUser/);
   }
@@ -103,7 +107,7 @@ it(
   { skip: requiresServerOwner() },
   async t => {
     await using server = await createModelServer();
-    for (const serverUser of [undefined, userInfo().username]) {
+    for (const serverUser of [undefined, OWN_NAME]) {
       await using test = await createTestServices();
       await test.services.settings.update('providers', {
         ollama: { url: server.url, serverUser },

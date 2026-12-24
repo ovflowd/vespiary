@@ -13,6 +13,7 @@ import {
   createModelServer,
   requiresServerOwner,
   runAsOtherUser,
+  useOwnName,
 } from '#test/model-server.mjs';
 
 import { buildOptions } from '../../__tests__/fixtures/build-options.mjs';
@@ -74,6 +75,8 @@ const TABLE = `  sl  local_address                         remote_address       
    2: 00000000000000000000000001000000:2CAA 00000000000000000000000001000000:C002 01 00000000:00000000 00:00000000 00000000     0        0 0 1 0000 20 4 30 10 -1
    3: 0000000000000000FFFF00000100007F:C001 0000000000000000FFFF00000100007F:2CAA 01 00000000:00000000 00:00000000 00000000   500        0 1003 1 0000 20 4 30 10 -1
 `;
+
+useOwnName();
 
 describe('who serves a local port', () => {
   it(

@@ -180,6 +180,14 @@ export function selection() {
   }
 }
 
+/** How `package.json` starts the Node tests. */
+const NODE_TEST = [
+  '--test',
+  '--experimental-test-module-mocks',
+  '--import',
+  './src/__tests__/fixtures/machine.mjs',
+];
+
 /**
  * @param {string} step - Gate script
  * @param {ReturnType<typeof selection>} selected - Null runs the full suites
@@ -193,7 +201,7 @@ export function command(step, selected) {
     return [];
   }
   return step === 'test'
-    ? ['--test', '--experimental-test-module-mocks', ...files]
+    ? [...NODE_TEST, ...files]
     : [
         '--run',
         step,

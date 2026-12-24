@@ -40,6 +40,20 @@ export const Requests = {
     );
   },
 };
+/** The fading copy of a placeholder keeps its classes, and takes no room. */
+export const Outgoing = {
+  render: () =>
+    html`<${SkeletonCard} class="request-list sk-outgoing" />
+      <${SkeletonCard} class="sk-outgoing" />`,
+  /** @param {{canvasElement:HTMLElement}} context - Rendered copies */
+  play: async ({ canvasElement }) => {
+    const copies = canvasElement.querySelectorAll('.sk-outgoing');
+    await expect(copies).toHaveLength(2);
+    for (const copy of copies) {
+      await expect(getComputedStyle(copy).position).toBe('fixed');
+    }
+  },
+};
 export const List = {
   render: () => html`<${SkeletonRow} label="Loading notifications" />`,
 };

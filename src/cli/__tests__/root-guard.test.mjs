@@ -6,6 +6,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { othersOnTheWay } from '#core/owners.mjs';
+import { runAs } from '#test/account.mjs';
 import { SERVICE_UNITS } from '#updates/package-release.mjs';
 
 import { createClient } from '../client.mjs';
@@ -96,7 +97,7 @@ describe('the guard of commands run as root', { skip: !linux }, () => {
       await assert.rejects(
         call,
         new RegExp(
-          `belongs to ${me.username}: .* as ${me.username}: sudo -iu ${me.username} env VESPIARY_HOME=${home} vespiary ${name}$`
+          `belongs to ${me.username}: .* as ${me.username}: ${runAs(me)} env VESPIARY_HOME=${home} vespiary ${name}$`
         ),
         name
       );

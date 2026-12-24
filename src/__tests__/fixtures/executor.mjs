@@ -86,6 +86,12 @@ const GIT_ENV = {
 };
 
 /**
+ * Git's upkeep runs on after its command and prunes what a test makes by hand,
+ * such as an empty `worktrees/<name>`.
+ */
+const NO_UPKEEP = ['-c', 'maintenance.auto=false'];
+
+/**
  * Runs git with a fixed identity and none of the developer's configuration.
  *
  * @param {string} cwd - Working directory
@@ -93,7 +99,7 @@ const GIT_ENV = {
  * @returns {string} Trimmed standard output
  */
 export const git = (cwd, args) =>
-  execFileSync('git', [...GIT_IDENTITY, ...args], {
+  execFileSync('git', [...NO_UPKEEP, ...GIT_IDENTITY, ...args], {
     cwd,
     env: GIT_ENV,
     encoding: 'utf8',

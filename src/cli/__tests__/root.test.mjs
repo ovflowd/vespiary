@@ -14,6 +14,7 @@ import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 
+import { runAs } from '#test/account.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { useFixtureUmask } from '#test/host.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
@@ -101,7 +102,7 @@ describe('commands run as root', { skip: !linux }, () => {
     asRoot(t);
     const socket = join(home, 'run', 'other.sock');
     const config = join(home, 'config.yaml');
-    const sudo = `sudo -iu ${me.username}`;
+    const sudo = runAs(me);
     /** @type {[string[], Record<string, string>, string][]} */
     const cases = [
       [
@@ -226,7 +227,7 @@ describe('commands run as root', { skip: !linux }, () => {
     assert.equal(result.code, 1);
     assert.match(
       result.stderr,
-      new RegExp(`sudo -iu ${me.username} vespiary doctor --home ${home}`)
+      new RegExp(`${runAs(me)} vespiary doctor --home ${home}`)
     );
   });
 
@@ -467,10 +468,10 @@ describe('commands run as root', { skip: !linux }, () => {
     const args = ['init', '--non-interactive', '--home', home];
     const foreign = await cli(args, { env });
     assert.equal(foreign.code, 1);
-    assert.match(foreign.stderr, /sudo -iu .* vespiary init/);
+    assert.match(foreign.stderr, new RegExp(`${runAs(me)} vespiary init`));
     await assert.rejects(stat(config), { code: 'ENOENT' });
     const service = await cli([...args, '--service', 'systemd'], { env });
-    assert.match(service.stderr, /installs no service|sudo -iu/);
+    assert.match(service.stderr, /installs no service|sudo -i?u/);
     const own = await cli(
       [
         'init',

@@ -6623,7 +6623,8 @@ tbody.sk-outgoing {
   table-layout: fixed;
 }
 .sk-outgoing {
-  position: fixed;
+  /* The copy keeps its classes, whose own positions would put it in the page's flow. */
+  position: fixed !important;
   pointer-events: none;
   overflow: hidden;
   margin: 0;
