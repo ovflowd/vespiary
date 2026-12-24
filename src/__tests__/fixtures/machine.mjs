@@ -3,7 +3,15 @@
  * folder and Git settings of its own, whatever the machine or the Vespiary job
  * around the suite has.
  */
-import { lstatSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import {
+  accessSync,
+  constants,
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -25,6 +33,23 @@ const isSafe = folder => {
   return own && !open && (folder === '/' || isSafe(dirname(folder)));
 };
 
+/**
+ * A place for fixtures when the given temp folder will not do. A review job's
+ * `/tmp` is read-only, and a Codex job has an empty `/tmp/.git`, which makes
+ * whatever lies below look like part of a repository.
+ *
+ * @param {string} folder - A folder
+ * @returns {boolean} True when fixtures can be made in it
+ */
+const canHold = folder => {
+  try {
+    accessSync(folder, constants.W_OK);
+  } catch {
+    return false;
+  }
+  return !existsSync(join(folder, '.git'));
+};
+
 const isolate = () => {
   for (const name of Object.keys(process.env)) {
     if (INHERITED.test(name)) {
@@ -34,8 +59,9 @@ const isolate = () => {
   // A job runs with 0007, which leaves fixtures open to the group.
   process.umask(0o022);
   // The scratch folder of a job is open to its group.
-  if (!isSafe(realpathSync(tmpdir()))) {
-    process.env.TMPDIR = '/tmp';
+  const temp = realpathSync(tmpdir());
+  if (!isSafe(temp) || !canHold(temp)) {
+    process.env.TMPDIR = ['/tmp', '/var/tmp'].find(canHold) ?? temp;
   }
   const home = mkdtempSync(join(realpathSync(tmpdir()), 'vsp-user-'));
   process.env.HOME = home;

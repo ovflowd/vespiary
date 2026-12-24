@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -418,7 +418,11 @@ describe('GitHub workflows', () => {
       'git',
       [
         'grep',
-        ...(existsSync(join(ROOT, '.git'))
+        // Linked job worktrees can belong to the daemon. Search their files
+        // like a source archive without opening the shared Git repository.
+        ...(statSync(join(ROOT, '.git'), {
+          throwIfNoEntry: false,
+        })?.isDirectory()
           ? []
           : ['--no-index', '--exclude-standard']),
         '-nIE',
