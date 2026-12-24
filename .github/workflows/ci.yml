@@ -261,10 +261,17 @@ jobs:
             security.ubuntu.com:80
             security.ubuntu.com:443
       # Before the checkout, so that nothing of this repository or of npm runs while the job can be root. The image
-      # has a newer Git from a PPA, so this goes back to the one of Ubuntu.
+      # has a newer Git from a PPA, so this goes back to the one of Ubuntu. Only Ubuntu's archive is asked: the image's
+      # regional mirror and other sources are not allowed out, and apt retries them for as long as the job lasts. The
+      # image also keeps unprivileged users from making namespaces, which the sandbox needs.
       - name: Install the oldest supported Git, then give up sudo
+        timeout-minutes: 8
         run: |
-          sudo apt-get update -qq
+          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo rm -f /etc/apt/sources.list.d/*
+          printf 'deb http://archive.ubuntu.com/ubuntu %s main universe\n' noble noble-updates noble-security |
+            sudo tee /etc/apt/sources.list
+          sudo apt-get -o Acquire::http::Timeout=20 -o Acquire::Retries=2 update -qq
           version="$(apt-cache madison git | awk '$3 ~ /^1:2\.43\./ { print $3; exit }')"
           test -n "$version"
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends --allow-downgrades \

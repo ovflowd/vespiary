@@ -115,20 +115,36 @@ const cutOff = async (p, named) => {
 };
 
 /**
+ * The files below a folder, links left alone: what a test plants may loop. The
+ * folders that jobs change themselves are left out at the top.
+ *
+ * @param {string} folder - The folder
+ * @param {string} [under] - The path below it
+ * @returns {Promise<string[]>} The files, relative to the folder
+ */
+const ownFiles = async (folder, under = '') => {
+  const entries = await readdir(join(folder, under), { withFileTypes: true });
+  const found = await Promise.all(
+    entries.map(async entry => {
+      const name = join(under, entry.name);
+      if (entry.isFile()) {
+        return [name];
+      }
+      const changed = /^(?:objects|refs|logs|worktrees)$/.test(name);
+      return entry.isDirectory() && !changed ? ownFiles(folder, name) : [];
+    })
+  );
+  return found.flat();
+};
+
+/**
  * What is in a shared Git folder besides what jobs change themselves.
  *
  * @param {string} common - The folder
  * @returns {Promise<Record<string, string>>} The files and their content
  */
 const closedFiles = async common => {
-  const entries = await readdir(common, {
-    recursive: true,
-    withFileTypes: true,
-  });
-  const files = entries
-    .filter(entry => entry.isFile())
-    .map(entry => join(entry.parentPath, entry.name).slice(common.length + 1))
-    .filter(name => !/^(?:objects|refs|logs|worktrees)\//.test(name));
+  const files = await ownFiles(common);
   const texts = await Promise.all(
     files.map(name => readFile(join(common, name), 'base64'))
   );
