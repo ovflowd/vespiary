@@ -29,6 +29,55 @@ Checks run in order in a fresh checkout, after the project's setup command. If t
 not install the packages, make an install step such as `["npm","ci"]` the first check. The settings
 page offers it for a project with a `package.json` when the leader has a clone of it.
 
+### Run fewer checks in jobs
+
+A job that changes files runs `checks` too, before it finishes. If all of them take long, give jobs
+a shorter list of their own in `jobChecks`, and leave the full set to the queue. For a project with
+a script that picks the tests a change needs, such as Vespiary itself:
+
+```sh
+vespiary merge-queue settings --project demo '{"checks":[["npm","test"]],"jobChecks":[["npm","run","test:changed"]]}'
+```
+
+The queue runs all of `checks` before anything lands and never `jobChecks`. So a job runs the
+shorter list only if its work can land through the queue alone:
+
+- The queue is on for the branch the work is for, has `checks`, and the project pushes job branches.
+- `gitPolicy.delivery` is `branch` or `merge-queue`, not `pull-request` or `rules`, since a pull
+  request can be merged on the Git host.
+- The job works on a branch that Vespiary named (`vespiary/...`) and starts from the target or from
+  such a branch. None of these branches has or had a pull request that Vespiary knows, whichever job
+  opened it.
+
+In every other case, and when Vespiary cannot tell, the job runs `checks`. That includes a job that
+starts from a commit id, one in a project without a default branch if the job names no base either,
+and every job in a folder project. An empty or missing `jobChecks` also means `checks`. In a project,
+an empty list also replaces the one of the instance.
+
+If you change the delivery to `pull-request` or `rules` while a job runs the shorter list, Vespiary
+pushes its branch but opens no pull request, and an alert says so. Land that work through the queue or
+run the job again.
+
+The result of a job that ran the shorter list says so first, `metadata.gateChecks` names the setting
+(`jobChecks` or `checks`), and the reviewer is told. Vespiary cannot see a person who merges a job
+branch by hand. That work gets the full set from nobody, so run `checks` yourself before you do.
+
+Only an admin can change the setting. It is read from the settings of the primary, never from the
+repository or the job. A satellite does not read these settings of the primary, so with `jobChecks` set
+the primary sends it both lists: `checks` with the project, and the shorter one only for a job that may
+run it. A satellite on an older version always runs `checks`.
+
+Several nodes on one PostgreSQL database all need a version that knows `jobChecks` before you set it.
+An older one cannot read the queue's settings with it and prepares no jobs. Before you go back to such
+a version, take the setting out everywhere:
+
+```sh
+vespiary merge-queue settings '{"jobChecks":null}'
+vespiary merge-queue settings --project demo '{"jobChecks":null}'
+```
+
+### Sign candidates
+
 Signatures are required by default. The queue then signs its candidates with the key of the
 project's [profile](cli.md#git), whichever node makes them. The leader looks at the signature before
 the checks run. If it is missing or from another key, for example because a node runs an older
@@ -135,8 +184,22 @@ job fails, changes or leaves the queue, affected followers start over without
 spending retries. If a follower fails to prepare, the queue tries it again only
 when the first job lands or its candidate changes. Set the limit to 1 to disable parallel preparation.
 
-Check jobs record results for the exact base and
-candidate. Jobs the queue starts do not count against the project's job spawning limits.
+The queue checks the candidate first. If it passes every check, the queue does not check the target,
+and the entry then has no baseline: nothing is known about the target. If it fails, the queue checks
+the tip of the target too, to tell a new failure from one that the target already has. That run comes
+second and can be on the same node, so with `allowBaselineFailures` a check must not leave anything
+behind that makes the next one fail. With
+`pauseOnRedBase` it checks both for every entry, the target first, so a commit that lands is checked
+once as a change and once more as the new target.
+
+Check jobs record results for the exact commit they tested. A check that picks its tests by what
+changed, such as `npm run test:changed`, runs fewer of them on a candidate than on the target. The
+queue then lands work without the full set, so give it the full list.
+
+Update every node that can lead before you queue work. A leader on an older version fails an entry
+that has only the check of its candidate with `Missing check jobs`. Select **Retry** for it.
+
+Jobs the queue starts do not count against the project's job spawning limits.
 The queue has its own limits for retries, repairs and batches. With baseline failures allowed,
 a failing check needs the same exit code and output fingerprint on both commits. Variable
 output may prevent a match. Inspect both logs.
@@ -149,6 +212,20 @@ Yarn, which exit with another code. With other tools that hide the exit code, su
 a normal failure.
 
 Set `waitForRequiredCI` for GitHub.com protected status checks.
+
+### Place in the job queue
+
+The jobs that the merge queue starts to land an entry go before other jobs, whatever their priority
+and the position the Queue page shows:
+
+1. Integrations and conflict repairs, with their lightweight review, are first. If one does not fit in
+   a node's free memory, the node starts no other job behind it until it does.
+2. Check jobs are next. While other jobs wait, each node gives them every second turn at most, so
+   they cannot keep its slots.
+
+Repairs of failed checks, their reviews and queued fixes are work of an agent and keep their normal
+place. No job of a person, a token or an agent can get one of these places. Nothing stops a running
+job, so an integration still waits for a free slot.
 
 ## Land entries in batches
 
@@ -169,7 +246,7 @@ from an earlier batch lands on its own. If a standing grant covers the first ent
 work the same grant covers can join.
 
 Every member keeps its own candidate, built on the member before it. The checks run once
-on the base and once on the last candidate, which contains all members. One push then
+on the last candidate, which contains all members, and once on the base if that fails. One push then
 lands all of them, so each member adds its own commits, with its message, author and job
 trailer. Before the push the leader repeats the review, approval, range and signature
 checks for every member, and compares what each one adds with its reviewed change. With
@@ -182,8 +259,8 @@ members before it land. That member returns to the end of the queue with the rea
 alone, where it lands, gets repaired, uses its own retries or fails with its own result. The
 members after it start over without spending retries.
 
-With `pauseOnRedBase`, a failing base pauses the queue with all members still waiting. The
-queue shows the reason and sends one alert. Fix the branch, then select **Resume**. Without
+With `pauseOnRedBase`, a failing base pauses the queue with all members still waiting, even if the
+change on it would pass. The queue shows the reason and sends one alert. Fix the branch, then select **Resume**. Without
 it, a failure that the base has too only counts if `allowBaselineFailures` is false. Each
 entry then fails with a reason that names the target.
 
@@ -464,6 +541,9 @@ grant may land:
 Changing one of them ends the grant and starts open work over, whoever changes it and wherever.
 A setting that was never changed from the value Vespiary ships adds nothing, so an update does not
 end a grant for it.
+
+`jobChecks` does not end a grant: it changes what a job runs before its review, while the queue still
+runs all of `checks` before anything lands.
 
 A grant does not follow the other settings a review job runs with. Changing one of these leaves
 the grant in place:

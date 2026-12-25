@@ -14,6 +14,7 @@ const PROVIDER_NAMES = /** @type {Record<string, string>} */ ({
 /** Settings a project can change for itself, in both policy sections. */
 const POLICY_NAMES = /** @type {Record<string, string>} */ ({
   checks: 'Check commands',
+  jobChecks: 'Shorter checks for jobs',
   baseBranches: 'Base branches',
   approvalMode: 'Approval needed',
   approvalHours: 'An approval lasts (hours)',

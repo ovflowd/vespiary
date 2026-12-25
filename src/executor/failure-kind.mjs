@@ -50,7 +50,7 @@ export const errorKind = error => {
 /**
  * What ended a job that did not succeed, besides its own work.
  *
- * @param {Pick<TrackedJob, 'stopping'>} item - The job
+ * @param {Pick<TrackedJob, 'stopping' | 'endedByRestart'>} item - The job
  * @param {JobStatus | null} status - Its status, or null when the wrapper died
  * without one
  * @param {{ resource: string | null | undefined, message: string }} failure
@@ -74,7 +74,7 @@ export const exitKind = (item, status, { resource, message }) => {
   // Nobody asked this daemon to stop it, so the system did, for example to
   // restart. SIGKILL alone does not say who sent it: `timeout -k` does too.
   if (!status || status.reason === 'cancelled') {
-    return 'process';
+    return item.endedByRestart ? 'connection' : 'process';
   }
   if (FULL_DISK.test(message)) {
     return 'disk';

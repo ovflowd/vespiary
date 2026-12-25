@@ -153,6 +153,66 @@ it('settles quota text from a failing check without provider failover', async t 
   assert.match(done.error ?? '', /blocked: gate failing/);
 });
 
+for (const [list, enabled] of /** @type {const} */ ([
+  ['jobChecks', true],
+  ['checks', false],
+])) {
+  it(`runs ${list} and says so when the merge queue is ${enabled ? 'on' : 'off'}`, async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    t.after(async () => {
+      await executor.stop();
+      await h.cleanup();
+    });
+    const ran = join(h.paths.home, 'ran');
+    /** @param {string} name - Setting that the command stands for */
+    const command = name => ['/bin/sh', '-c', `echo ${name} >> "$0"`, ran];
+    await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: `file://${source}`,
+      defaultBranch: 'main',
+      pushBranches: true,
+      providerOverrides: {
+        mergeQueue: {
+          enabled,
+          checks: [command('checks')],
+          jobChecks: [command('jobChecks')],
+        },
+      },
+    });
+    const job = await h.services.queue.enqueue(
+      { project: 'demo', provider: 'claude', title: 'Work', prompt: 'edit' },
+      { by: 'test' }
+    );
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    const commands = await readFile(ran, 'utf8');
+    assert.equal(commands, `${list}\n`);
+    assert.equal(done.metadata.gatePassed, true);
+    assert.equal(done.metadata.gateChecks, list);
+    const { id } = await h.services.queue.enqueue(
+      {
+        project: 'demo',
+        provider: 'claude',
+        title: 'Read',
+        prompt: 'x',
+        mode: 'ro',
+      },
+      { by: 'test' }
+    );
+    const unchecked = await waitForState(h.services, id, ['succeeded']);
+    assert.equal(unchecked.metadata.gateChecks, undefined);
+  });
+}
+
 for (const stage of ['setup', 'checks']) {
   it(`scopes Git trust to the worktree during ${stage}`, async () => {
     await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-git-'));

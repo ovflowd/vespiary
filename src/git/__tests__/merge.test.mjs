@@ -164,12 +164,13 @@ for (const scenario of [
     assert.equal(lane.entries[0]?.state, 'checking', lane.entries[0]?.reason);
     assert.equal(lane.entries[0].integration, undefined);
     await finish('', {
-      baseCommit: base,
-      mergeReport: [`1-${'a'.repeat(64)}`],
-    });
-    await finish('', {
       baseCommit: head,
       mergeReport: [`1-${(scenario === 'failure' ? 'b' : 'a').repeat(64)}`],
+    });
+    await tick(ctx);
+    await finish('', {
+      baseCommit: base,
+      mergeReport: [`1-${'a'.repeat(64)}`],
     });
     await tick(ctx);
     const pending = await readLane(ctx, p);
@@ -1395,15 +1396,10 @@ it('lands a manually reviewed job that was queued without a branch', async () =>
   let lane = await readLane(ctx, p);
   assert.equal(lane.entries[0]?.state, 'checking', lane.entries[0]?.reason);
   assert.equal(lane.entries[0].integration, undefined);
-  await finish('', {
-    baseCommit: base,
-    mergeReport: [`1-${'a'.repeat(64)}`],
-  });
-  await finish('', {
-    baseCommit: head,
-    mergeReport: [`1-${'a'.repeat(64)}`],
-  });
-  await tick(ctx);
+  for (const baseCommit of [head, base]) {
+    await finish('', { baseCommit, mergeReport: [`1-${'a'.repeat(64)}`] });
+    await tick(ctx);
+  }
   lane = await readLane(ctx, p);
   assert.equal(lane.entries[0]?.state, 'needs decision');
   await control(

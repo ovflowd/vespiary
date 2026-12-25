@@ -75,6 +75,21 @@ const jobError = error =>
     (_, action, actor) => action + actorName(actor)
   );
 
+/**
+ * The metadata of a job. An older node leaves the note about an earlier cancel
+ * on a job that it queues again.
+ * @param {Row} row - Job data
+ * @returns {Record<string,any>} Its metadata, with that note only on the job it is about
+ */
+const jobMetadata = row => {
+  const { cancelled, ...metadata } = fromJson(row.metadata, {});
+  return cancelled &&
+    row.state === 'cancelled' &&
+    cancelled.at >= Number(row.finished_at)
+    ? { ...metadata, cancelled }
+    : metadata;
+};
+
 /** Maps the persisted review series onto the job.
  * @param {Row} row - Job data
  */
@@ -140,7 +155,7 @@ export const toJob = row => ({
   pid: num(row.pid),
   ...memoryOutcome(row),
   ...failureKind(row),
-  ...branchOutcome(fromJson(row.metadata, {})),
+  ...branchOutcome(jobMetadata(row)),
   ...reviewOutcome(row),
 });
 
@@ -195,6 +210,7 @@ export function completionOutcome(row, result) {
     'landedTip',
     'mergeReport',
     'checkProblems',
+    'gateChecks',
     'replay',
     'subjectBody',
   ]) {

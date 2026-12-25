@@ -238,46 +238,77 @@ describe('executor restart', () => {
     assert.equal(done.state, 'succeeded', done.error ?? '');
   });
 
-  it('fails (retryably) a job whose processes died with the machine', async t => {
-    const h = await createExecutorHarness();
-    const job = await startLongJob(h, { FAKE_AGENT_SLEEP_MS: '30000' }, 1);
-    const first = h.executor();
-    const second = h.executor();
-    t.after(async () => {
+  for (const [name, signal, saved, state, reason] of /** @type {const} */ ([
+    [
+      'died with the machine',
+      'SIGKILL',
+      { launchedAt: 1 },
+      'requeued',
+      'connection',
+    ],
+    [
+      'died while only the daemon was down',
+      'SIGKILL',
+      {},
+      'parked',
+      'attempts',
+    ],
+    ['were stopped with the machine', 'SIGTERM', {}, 'requeued', 'connection'],
+    [
+      'were stopped at its time limit',
+      'SIGTERM',
+      { timeoutAt: 1 },
+      'parked',
+      'attempts',
+    ],
+  ])) {
+    it(`${state === 'requeued' ? 'keeps' : 'uses up'} the only attempt of a job whose processes ${name}`, async t => {
+      const h = await createExecutorHarness();
+      // The wrapper writes the real time into its status.
+      h.clock.advance(Date.now() - h.clock.now());
+      const job = await startLongJob(h, { FAKE_AGENT_SLEEP_MS: '30000' }, 1);
+      const first = h.executor();
+      const second = h.executor();
+      t.after(async () => {
+        await first.stop();
+        await second.stop();
+        await h.cleanup();
+      });
+      await first.start();
+      await waitForState(h.services, job.id, ['running']);
+      const info = await pidInfo(h, job.id);
       await first.stop();
-      await second.stop();
-      await h.cleanup();
-    });
-    await first.start();
-    await waitForState(h.services, job.id, ['running']);
-    const info = await pidInfo(h, job.id);
-    await first.stop();
-    process.kill(-info.pid, 'SIGKILL');
-    process.kill(-(/** @type {number} */ (info.agentPid)), 'SIGKILL');
-    await waitUntil(
-      async () =>
-        !isAlive(info.pid) && !isAlive(/** @type {number} */ (info.agentPid)),
-      {
-        what: 'processes to die',
+      const file = stateFile(h.paths, job.id);
+      const left = await readJson(file, null);
+      await writeJsonAtomic(file, { ...left, ...saved });
+      process.kill(info.pid, signal);
+      if (signal === 'SIGKILL') {
+        process.kill(-(/** @type {number} */ (info.agentPid)), signal);
       }
-    );
-    const statusLeft = await pathExists(h.paths.job(job.id).status);
-    assert.equal(statusLeft, false);
+      await waitUntil(
+        async () =>
+          !isAlive(info.pid) && !isAlive(/** @type {number} */ (info.agentPid)),
+        {
+          what: 'processes to die',
+        }
+      );
+      const statusLeft = await pathExists(h.paths.job(job.id).status);
+      assert.equal(statusLeft, signal === 'SIGTERM');
 
-    await second.start();
-    const done = await waitForState(h.services, job.id, [
-      'parked',
-      'failed',
-      'succeeded',
-    ]);
-    assert.equal(
-      done.state,
-      'parked',
-      'retryable failure on the last attempt parks the job'
-    );
-    assert.match(done.error ?? '', /ended without a result/);
-    assert.equal(done.failureKind, 'process');
-  });
+      await second.start();
+      const ends = () => [
+        ...h.eventsOf('job.requeued'),
+        ...h.eventsOf('job.parked'),
+      ];
+      await waitUntil(async () => ends().length > 0, {
+        what: 'the job to end',
+      });
+      const [{ type, data }] = ends();
+      assert.equal(type, `job.${state}`);
+      assert.equal(data?.reason, reason);
+      assert.equal(data?.attempts, state === 'requeued' ? 0 : 1);
+    });
+  }
 
   for (const missing of [false, true]) {
     it(`never signals a stale pidfile's bystander with a ${missing ? 'missing' : 'mismatched'} start time`, async t => {
@@ -342,7 +373,7 @@ describe('executor restart', () => {
   }
   it('requeues a job the daemon was still preparing when it stopped', async t => {
     const h = await createExecutorHarness();
-    const job = await startLongJob(h, {});
+    const job = await startLongJob(h, {}, 1);
     const executor = h.executor();
     t.after(async () => {
       await executor.stop();
@@ -357,7 +388,7 @@ describe('executor restart', () => {
       'parked',
     ]);
     assert.equal(done.state, 'succeeded');
-    assert.equal(done.attempts, 1, 'one failed attempt');
+    assert.equal(done.attempts, 0, 'its only attempt is left');
     const output = await readFile(h.paths.job(job.id).output, 'utf8');
     assert.match(output, /"type":"args"/);
   });

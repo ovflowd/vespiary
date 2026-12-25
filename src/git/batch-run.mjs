@@ -7,9 +7,10 @@ import {
   releaseAll,
   truncate,
 } from './batch.mjs';
+import { judge, startChecks } from './check-jobs.mjs';
 import { compare, failedGate } from './evidence.mjs';
 import { beyondBatch } from './failure-cause.mjs';
-import { enqueueCheck, enqueueChecks } from './integration.mjs';
+import { enqueueChecks } from './integration.mjs';
 import { approver, ciReady, UnknownSwap } from './land.mjs';
 import { ApprovalEnded } from './landing-approval.mjs';
 import { requestLanding } from './landing-decision.mjs';
@@ -175,6 +176,7 @@ async function probe(ctx, p, work, inputs) {
   try {
     const done = await verdict(ctx, p, { lane, view }, inputs);
     if (!done) {
+      e.checks = view.checks;
       return false;
     }
     batch.good = size;
@@ -224,13 +226,9 @@ const tested = (e, tip) => ({
 async function test(ctx, p, { lane, entry: e, batch, size }, policy) {
   const { candidate } = landingUnits(lane, e)[size - 1];
   if (policy.checks.length) {
-    const { checks } = policy;
-    let baseline = batch.probe ? e.checks?.[0] : undefined;
-    if (!baseline) {
-      baseline = await enqueueCheck(ctx, p, e, { ref: e.base, checks });
-    }
-    const result = await enqueueCheck(ctx, p, e, { ref: candidate, checks });
-    e.checks = [baseline, result];
+    // Every prefix has the same target, so one run on it is enough.
+    e.checks = batch.probe ? e.checks?.slice(0, -1) : [];
+    await startChecks(ctx, p, e, { ref: candidate, policy });
   }
   batch.probe = size;
 }
@@ -240,8 +238,8 @@ async function test(ctx, p, { lane, entry: e, batch, size }, policy) {
  * @param {{lane:QueueWork['lane'],view:Entry}} work - Queue and tested prefix
  * @param {Inputs} inputs - Current requirements
  * @returns {Promise<boolean>} False while checks still run */
-async function verdict(ctx, p, { lane, view }, { policy, sourceHash }) {
-  await compare(ctx, view, policy, sourceHash);
+async function verdict(ctx, p, { lane, view }, { policy }) {
+  await judge(ctx, p, view, policy);
   if (view.state === 'checking') {
     return false;
   }

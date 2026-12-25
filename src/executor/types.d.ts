@@ -69,6 +69,8 @@ export type ExecJob = LeasedJob & {
   restart?: Pick<Workspace, 'repositoryIdentity'>;
   /** From the grant this run started with. */
   checkedLater?: boolean;
+  /** From the same grant: what its gate runs instead of the merge queue's checks. */
+  jobChecks?: string[][];
 };
 
 /** Isolated: the login files copied into the job's own account home, by name, with the login they last got from it. */
@@ -169,6 +171,8 @@ export interface TrackedJob {
   state: JobState;
   pid: PidInfo | null;
   stopping: StopReason | null;
+  /** A restart of the node ended it, not its own work. */
+  endedByRestart?: boolean;
   /** How the job looked last, while it can be taken for hung. */
   quiet?: QuietJob;
   /** It waited for sub-jobs or an approval when the queue was last asked. */

@@ -11,6 +11,7 @@ import {
   refusedLending,
 } from './candidate-plan.mjs';
 import { assertSigned } from './candidate-signature.mjs';
+import { startChecks } from './check-jobs.mjs';
 import { equivalent, cleanIntegration, contains } from './equivalence.mjs';
 import { validateIntegration } from './evidence.mjs';
 import { verifyRange } from './fast-forward.mjs';
@@ -389,34 +390,10 @@ export async function enqueueChecks(ctx, p, work, policy) {
     return;
   }
   if (checks.length) {
-    for (const ref of [e.base, e.candidate]) {
-      const id = await enqueueCheck(ctx, p, e, { ref, checks });
-      e.checks.push(id);
-    }
+    await startChecks(ctx, p, e, { ref: e.candidate, policy });
   }
 }
 
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} p - Git project
- * @param {import('./merge.mjs').Entry} e - Work the checks belong to
- * @param {{ref:string|undefined,checks:string[][]}} target - Commit and project checks
- * @returns {Promise<string>} Check job */
-export async function enqueueCheck(ctx, p, e, { ref, checks }) {
-  const run = await ctx.services.queue.enqueue(
-    {
-      project: p.id,
-      parentId: e.id,
-      maxAttempts: 1,
-      title: `Check ${ref}`,
-      mode: 'ro',
-      baseRef: ref,
-      prompt: 'Run project merge checks',
-      metadata: { checks },
-    },
-    { by: 'merge-queue' }
-  );
-  return run.id;
-}
 /** @param {ModuleContext} ctx - Leader
  * @param {import('#services/types.d.ts').Job} job - Waiting worker */
 async function expire(ctx, job) {

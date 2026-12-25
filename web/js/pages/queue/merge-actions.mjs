@@ -113,7 +113,7 @@ export function rowActions(props) {
       ${index >= 0 && orderItems(props)} ${failed && fixItem(props)}
       ${jobLink(e.review, 'search', 'View review')}
       ${e.integration && jobLink(e.integration, 'logs', 'Integration log')}
-      ${e.checks?.map((/** @type {string} */ id, /** @type {number} */ i) => jobLink(id, 'terminal', i ? 'Candidate log' : 'Baseline log'))}
+      ${e.checks?.map((/** @type {string} */ id, /** @type {number} */ i) => jobLink(id, 'terminal', i === e.checks.length - 1 ? 'Candidate log' : 'Baseline log'))}
       ${e.gate?.job && jobLink(e.gate.job, 'wrench', 'Check repair')}
       ${e.gate?.review && jobLink(e.gate.review, 'search', 'Repair review')}
     <//>

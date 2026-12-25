@@ -56,6 +56,101 @@ for (const driver of DRIVERS) {
       assert.equal(result, 'This review has no valid result.');
     });
 
+    it('says that a job ran the shorter list, and only by its own evidence', async () => {
+      const project = await createProject(t.services);
+      /** @param {string} [gateChecks] - The list that the executor ran */
+      const finished = async gateChecks => {
+        await t.services.queue.enqueue(
+          {
+            project: project.name,
+            title: 'a',
+            prompt: 'p',
+            metadata: { gateChecks: 'claimed' },
+          },
+          { by: 'a' }
+        );
+        const job = await t.services.queue.lease({ nodeId: 'n' });
+        assert.ok(job);
+        await t.store.run('UPDATE jobs SET metadata = ? WHERE id = ?', [
+          JSON.stringify({ ...job.metadata, gateChecks: 'claimed' }),
+          job.id,
+        ]);
+        const done = await t.services.queue.complete(job.id, job.leaseToken, {
+          resultText: 'Done.',
+          metadata: { gatePassed: true, ...(gateChecks && { gateChecks }) },
+        });
+        assert.equal(done.metadata.gateChecks, gateChecks);
+        return t.services.jobs.readResult(job.id);
+      };
+      const shorter = await finished('jobChecks');
+      assert.match(
+        shorter ?? '',
+        /^Vespiary ran only the shorter list.*mergeQueue\.jobChecks.*\n\nDone\.$/s
+      );
+      // The queue can be off, or without checks, when somebody reads this.
+      assert.doesNotMatch(shorter ?? '', /before it lands/);
+      // A node from before the shorter list says nothing and ran all of them.
+      for (const list of ['checks', undefined]) {
+        const text = await finished(list);
+        assert.equal(text, 'Done.');
+      }
+    });
+
+    it('drops what the caller of a job says about its checks', async () => {
+      const project = await createProject(t.services);
+      const { id, metadata } = await t.services.queue.enqueue(
+        {
+          project: project.name,
+          title: 'a',
+          prompt: 'p',
+          metadata: { gateChecks: 'jobChecks' },
+        },
+        { by: 'a' }
+      );
+      assert.equal(metadata.gateChecks, undefined);
+      const job = await t.services.queue.lease({ nodeId: 'n' });
+      assert.equal(job?.id, id);
+      await t.services.queue.fail(id, job.leaseToken, {
+        error: 'boom',
+        retryable: false,
+      });
+      const failed = await t.services.jobs.get(id);
+      assert.equal(failed.state, 'failed');
+      assert.equal(failed.metadata.gateChecks, undefined);
+    });
+
+    it('knows the pull requests of a branch, also after the job is gone', async () => {
+      const project = await createProject(t.services);
+      const { jobs, kv, queue } = t.services;
+      const branch = 'vespiary/work';
+      await queue.enqueue(
+        { project: project.name, title: 'a', prompt: 'p', branch },
+        { by: 'a' }
+      );
+      const known = () => jobs.hasPull(project.id, ['vespiary/x', branch]);
+      const before = await known();
+      assert.equal(before, false);
+      const job = await queue.lease({ nodeId: 'n' });
+      assert.ok(job);
+      await queue.complete(job.id, job.leaseToken, {
+        metadata: { pullRequest: { number: 7, state: 'closed' } },
+      });
+      const delivered = await known();
+      assert.equal(delivered, true);
+      const elsewhere = await jobs.hasPull('p_other', [branch]);
+      assert.equal(elsewhere, false);
+      await jobs.removeOne(job.id, { by: 'a' });
+      const deleted = await known();
+      assert.equal(deleted, false);
+      await kv.set('git-pulls', job.id, { project: project.id, branch });
+      const recorded = await known();
+      assert.equal(recorded, true);
+      const sameName = await jobs.hasPull('p_other', [branch]);
+      assert.equal(sameName, false);
+      const none = await jobs.hasPull(project.id, []);
+      assert.equal(none, false);
+    });
+
     it('reads files, records progress and acks finished jobs', async () => {
       const project = await createProject(t.services);
       const job = await t.services.queue.enqueue(

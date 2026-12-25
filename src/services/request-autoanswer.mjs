@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 
+import { isPlainObject } from '#config/utils.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
 import { readTextFile } from '#core/fs.mjs';
 import { asksRegistryPolicy } from '#core/request-routing.mjs';
@@ -31,13 +32,12 @@ const commands = async ({ deps, job, question }) => {
   ];
   const settings = project.providerOverrides;
   const legacy = settings.mergeQueue ?? settings.land;
-  if (
-    legacy &&
-    typeof legacy === 'object' &&
-    'checks' in legacy &&
-    Array.isArray(legacy.checks)
-  ) {
-    checks.push(...legacy.checks.filter(Array.isArray));
+  if (isPlainObject(legacy)) {
+    checks.push(
+      ...[legacy.checks, legacy.jobChecks]
+        .flatMap(list => list ?? [])
+        .filter(Array.isArray)
+    );
   }
   const lines = [
     ...checks.map(args => args.join(' ')),

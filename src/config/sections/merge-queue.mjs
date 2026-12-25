@@ -40,6 +40,21 @@ export const baseBranch = z
     /^(?!-)(?!.*\.\.)(?!.*\.lock(?:\/|$))[\w-][\w.-]*(?:\/[\w-][\w.-]*)*(?<!\.)$/
   );
 
+const checks = z
+  .array(
+    z
+      .array(
+        z
+          .string()
+          .min(1)
+          .max(2048)
+          .regex(/^[^\0]+$/)
+      )
+      .min(1)
+      .max(100)
+  )
+  .max(64);
+
 export const landPolicy = z.strictObject({
   enabled: z.boolean().default(false),
   baseBranches: z.array(baseBranch).max(32).default([]),
@@ -47,21 +62,10 @@ export const landPolicy = z.strictObject({
   approvalMode: z.enum(['per-entry', 'standing']).default('per-entry'),
   approvalHours: z.int().min(1).max(168).default(1),
   requireSignature: z.boolean().default(true),
-  checks: z
-    .array(
-      z
-        .array(
-          z
-            .string()
-            .min(1)
-            .max(2048)
-            .regex(/^[^\0]+$/)
-        )
-        .min(1)
-        .max(100)
-    )
-    .max(64)
-    .default([]),
+  checks: checks.default([]),
+  // Without a default, saving the queue settings never writes a key that an
+  // older node on the same store refuses. `null` takes the key out again.
+  jobChecks: z.preprocess(value => value ?? undefined, checks.optional()),
   allowBaselineFailures: z.boolean().default(true),
   mergeMethod: z.enum(['squash', 'rebase', 'keep']).default('squash'),
   preparationConcurrency: z.int().min(1).max(16).default(2),
@@ -100,7 +104,15 @@ export const landPolicy = z.strictObject({
   historyDays: z.int().min(1).max(3650).default(30),
   queueFixOnFailure: z.boolean().default(false),
 });
-export const mergeQueueSchema = landPolicy.prefault({});
+export const mergeQueueSchema = landPolicy
+  .extend({
+    // In a project an empty list replaces the one from here. Here it is none.
+    jobChecks: z.preprocess(
+      value => (Array.isArray(value) && !value.length ? undefined : value),
+      landPolicy.shape.jobChecks
+    ),
+  })
+  .prefault({});
 
 export const serialWarning =
   'Legacy merge queue speculativeGroupSize reduced to 1. Protected bases are unchanged.';

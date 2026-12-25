@@ -250,6 +250,67 @@ describe('satellite cluster API', () => {
     await primary.services.queue.cancel(queued.id, { by: 'test' });
   });
 
+  it('keeps the checks of jobs out of the project that an older satellite refuses', async () => {
+    const token = await nodeToken('sat-strict');
+    const client = createRemoteQueueClient({ primaryUrl: primary.url, token });
+    await client.join({
+      nodeId: 'n_strict',
+      name: 'sat-strict',
+      version: VERSION,
+    });
+    const checks = [['npm', 'test']];
+    const jobChecks = [['npm', 'run', 'test:changed']];
+    const { projects, queue } = primary.services;
+    await projects.update('demo', {
+      providerOverrides: {
+        mergeQueue: { checks, jobChecks },
+        land: { checks, jobChecks },
+        claude: 'opus',
+      },
+    });
+    const queued = await queue.enqueue(
+      { project: 'demo', title: 'work', prompt: 'p' },
+      { by: 'test' }
+    );
+    const leased = await client.lease({});
+    assert.equal(leased?.id, queued.id);
+    assert.deepEqual(leased.project.providerOverrides, {
+      mergeQueue: { checks },
+      land: { checks },
+      claude: 'opus',
+    });
+    await queue.cancel(queued.id, { by: 'test' });
+    await projects.update('demo', { providerOverrides: {} });
+  });
+
+  it('sends the checks of the instance with a job once jobs have their own', async () => {
+    const token = await nodeToken('sat-checks');
+    const client = createRemoteQueueClient({ primaryUrl: primary.url, token });
+    await client.join({
+      nodeId: 'n_checks',
+      name: 'sat-checks',
+      version: VERSION,
+    });
+    const checks = [['npm', 'test']];
+    const { queue, settings } = primary.services;
+    // A satellite reads the settings of its own instance, not these.
+    for (const [jobChecks, sent] of /** @type {const} */ ([
+      [[], {}],
+      [[['npm', 'run', 'test:changed']], { mergeQueue: { checks } }],
+    ])) {
+      await settings.update('mergeQueue', { checks, jobChecks });
+      const queued = await queue.enqueue(
+        { project: 'demo', title: 'work', prompt: 'p' },
+        { by: 'test' }
+      );
+      const leased = await client.lease({});
+      assert.equal(leased?.id, queued.id);
+      assert.deepEqual(leased.project.providerOverrides, sent);
+      await queue.cancel(queued.id, { by: 'test' });
+    }
+    await settings.update('mergeQueue', { checks: [], jobChecks: [] });
+  });
+
   it('takes back a job an older satellite returns whenever its target moved', async () => {
     const token = await nodeToken('sat-older');
     const client = createRemoteQueueClient({ primaryUrl: primary.url, token });

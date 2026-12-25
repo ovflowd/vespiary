@@ -917,6 +917,44 @@ describe('git routes', () => {
     );
   });
 
+  it('tells a satellite the shorter checks its job may run', async () => {
+    const node = await d.services.tokens.create({
+      label: 'list',
+      role: 'node',
+    });
+    const client = createRemoteQueueClient({
+      primaryUrl: d.url,
+      token: node.token,
+    });
+    await client.join({
+      nodeId: 'n_list',
+      name: 'list',
+      labels: [],
+      capacity: 1,
+      version: VERSION,
+    });
+    const jobChecks = [['npm', 'run', 'test:changed']];
+    await d.services.projects.create({
+      name: 'listed',
+      sourceKind: 'git',
+      source: 'https://git.example.com/acme/listed.git',
+      defaultBranch: 'main',
+      pushBranches: true,
+      providerOverrides: {
+        mergeQueue: { enabled: true, checks: [['npm', 'test']], jobChecks },
+      },
+    });
+    await d.services.queue.enqueue(
+      { project: 'listed', title: 'work', prompt: 'x', provider: 'claude' },
+      { by: 'test' }
+    );
+    const leased = await client.lease({ capacity: 1 });
+    assert.ok(leased);
+    const grant = await client.gitGrant(leased.id, leased.leaseToken, 'job');
+    assert.deepEqual(grant.jobChecks, jobChecks);
+    await d.services.queue.cancel(leased.id, { by: 'test' });
+  });
+
   it('marks a managed credential grant private and requires the bound satellite lease', async () => {
     const project = await d.services.projects.create({
       name: 'managed-private',

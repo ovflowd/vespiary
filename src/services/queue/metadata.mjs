@@ -18,6 +18,8 @@ export const initialMetadata = input => {
   delete metadata.usageLimitUntil;
   delete metadata.baseRequeues;
   delete metadata.keptOnNode;
+  delete metadata.lostOn;
+  delete metadata.cancelled;
   delete metadata.nodeChosen;
   delete metadata.retries;
   delete metadata.usageLimitRequeues;
@@ -32,6 +34,7 @@ export const initialMetadata = input => {
   delete metadata.runnerHold;
   delete metadata.parkReason;
   delete metadata.pullRequest;
+  delete metadata.gateChecks;
   return metadata;
 };
 
@@ -72,6 +75,9 @@ export const schedulingMetadata = row => {
     metadata.baseRequeues < 0
   ) {
     delete metadata.baseRequeues;
+  }
+  if (!Array.isArray(metadata.lostOn)) {
+    delete metadata.lostOn;
   }
   const count = metadata.usageLimitRequeues;
   if (!Number.isSafeInteger(count) || count < 0) {

@@ -165,6 +165,9 @@ function recordMetadata(item, status, metadata) {
   metadata.mergeReport = status.mergeReport;
   metadata.checkProblems = status.checkProblems;
   metadata.gatePassed = status.gatePassed ?? false;
+  if (status.gatePassed !== undefined) {
+    metadata.gateChecks = job.jobChecks ? 'jobChecks' : 'checks';
+  }
 }
 
 /**

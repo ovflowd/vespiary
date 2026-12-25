@@ -2,6 +2,7 @@ import { conflict } from '#core/errors.mjs';
 
 import { advanceBatch, failBatch } from './batch-run.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
+import { judge } from './check-jobs.mjs';
 import { eachQueue } from './each-queue.mjs';
 import { discover } from './enrollment.mjs';
 import { sweep } from './equivalence.mjs';
@@ -388,7 +389,7 @@ async function decide(ctx, p, work, { source, policy }) {
   const checking = e.state === 'checking';
   if (checking) {
     try {
-      await compare(ctx, e, policy, source.metadata.mergeSource);
+      await judge(ctx, p, e, policy);
     } catch (error) {
       if (failedGate(error) !== 'regression') {
         throw error;
@@ -415,10 +416,7 @@ async function decide(ctx, p, work, { source, policy }) {
       return;
     }
   }
-  if (nextEntry(lane) !== e) {
-    return;
-  }
-  if (who) {
+  if (who && nextEntry(lane) === e) {
     e.actor = who;
     e.state = 'landing';
   }

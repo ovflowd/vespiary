@@ -16,7 +16,7 @@ import {
   readStatus,
 } from './job-files.mjs';
 import { releaseMemoryPause } from './pool-pressure.mjs';
-import { isProcessAlive } from './proc.mjs';
+import { isProcessAlive, nodeStartedAt } from './proc.mjs';
 import { watchResources } from './resource-events.mjs';
 import { bestEffort, track } from './runtime.mjs';
 import { freshState, loadState, stateDir } from './state.mjs';
@@ -27,6 +27,7 @@ import { stopJob } from './stop.mjs';
  *   ExecJob,
  *   ExecutorRuntime,
  *   JobState,
+ *   JobStatus,
  *   PidInfo,
  *   TrackedJob,
  * } from './types.d.ts'
@@ -167,15 +168,39 @@ const stopIfStale = async (runtime, item) => {
 };
 
 /**
+ * Whether the restart of this node ended a job whose process is gone: the node
+ * started after it and it left no result, or the system stopped it before one
+ * of its own limits did.
+ *
+ * @param {TrackedJob} item - The job, whose status was read
+ * @param {JobStatus | null} status - Its status, if it left one
+ * @param {number} startedAt - When this node started
+ * @returns {boolean} False when the work may be at fault
+ */
+const endedByRestart = ({ state, statusProblem }, status, startedAt) => {
+  const { launchedAt, timeoutAt, memoryPausedAt } = state;
+  if (!status) {
+    return !statusProblem && launchedAt !== null && launchedAt < startedAt;
+  }
+
+  return (
+    status.reason === 'cancelled' &&
+    memoryPausedAt === undefined &&
+    (timeoutAt === null || status.finishedAt < timeoutAt)
+  );
+};
+
+/**
  * A job this node held when the daemon stopped. Alive ones are monitored again,
  * finished ones are settled, and ones that died without a status are failed
  * (retryable). State left by an earlier lease of the job is stopped first.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {ExecJob} job - The job as the queue has it leased to this node
+ * @param {number} startedAt - When this node started
  * @returns {Promise<void>}
  */
-const adopt = async (runtime, job) => {
+const adopt = async (runtime, job, startedAt) => {
   const state = await loadState(runtime.paths, job.id);
   if (state && state.job.leaseToken !== job.leaseToken) {
     runtime.log.warn(
@@ -200,7 +225,7 @@ const adopt = async (runtime, job) => {
       runtime,
       item,
       new Error('the daemon stopped while the job was being prepared'),
-      'process'
+      'connection'
     );
 
     return;
@@ -219,6 +244,7 @@ const adopt = async (runtime, job) => {
     if (stalled) {
       item.stopping = 'stalled';
     }
+    item.endedByRestart = endedByRestart(item, status, startedAt);
     void track(runtime, finish(runtime, item));
 
     return;
@@ -296,11 +322,12 @@ export const reattach = async runtime => {
   const fresh = jobs.filter(
     job => !runtime.tracked.has(job.id) && !runtime.deferred.has(job.id)
   );
+  const startedAt = await nodeStartedAt(runtime.ctx.clock.now());
   for (const job of fresh) {
     await bestEffort(
       runtime,
       { what: 'reattach to the job', jobId: job.id },
-      () => adopt(runtime, job)
+      () => adopt(runtime, job, startedAt)
     );
   }
 

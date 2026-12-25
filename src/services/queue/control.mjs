@@ -1,7 +1,8 @@
 import { actorName } from '#core/actors.mjs';
 import { conflict, forbidden, invalid } from '#core/errors.mjs';
+import { scrubText } from '#core/scrub.mjs';
 
-import { CLEAR_EVENT_IDS, QUEUE_STATES } from '../constants.mjs';
+import { CLEAR_EVENT_IDS, JOB_ERROR_MAX, QUEUE_STATES } from '../constants.mjs';
 import { checkJobs } from '../job-set.mjs';
 import { closeObsolete } from '../request-maintenance.mjs';
 import { retainUsageLease } from '../usage-lease.mjs';
@@ -19,6 +20,26 @@ import {
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Actor, Job, QueueDeps, ReleaseOptions } from '../types.d.ts' */
+
+/**
+ * How a cancelled job ends. A parked one had ended before: it keeps when and
+ * why, and the cancel goes beside that.
+ *
+ * @param {Row} row - The job's row
+ * @param {string} reason - Why it is cancelled
+ * @param {number} now - The current time
+ * @returns {import('#store/types.d.ts').SqlValue[]} Its end time, error and metadata
+ */
+const cancelledEnd = (row, reason, now) => {
+  if (row.state !== 'parked') {
+    return [now, reason, row.metadata];
+  }
+  const metadata = {
+    ...fromJson(row.metadata, {}),
+    cancelled: { at: now, reason: scrubText(reason, JOB_ERROR_MAX) },
+  };
+  return [row.finished_at ?? now, row.error ?? reason, toJson(metadata)];
+};
 
 /**
  * Cancels a job that has not finished yet.
@@ -51,13 +72,16 @@ export const cancel = async (deps, id, actor) => {
     }
     await retainUsageLease(deps, row);
     await store.run(
-      `UPDATE jobs SET state = 'cancelled', finished_at = ?, updated_at = ?, error = ?, lease_token = NULL,
+      `UPDATE jobs SET state = 'cancelled', finished_at = ?, error = ?, metadata = ?, updated_at = ?, lease_token = NULL,
          lease_expires_at = NULL
        WHERE id = ? AND state = ?`,
       [
+        ...cancelledEnd(
+          row,
+          actor.reason ?? `cancelled by ${actorName(actor.by)}`,
+          now
+        ),
         now,
-        now,
-        actor.reason ?? `cancelled by ${actorName(actor.by)}`,
         id,
         row.state,
       ]
@@ -273,19 +297,24 @@ export const clear = async (deps, filter, actor, options) => {
 
   return tx.run(async () => {
     const rows = await store.all(
-      `SELECT id FROM jobs WHERE state = ?${project ? ' AND project_id = ?' : ''}${forUpdate(store)}`,
+      `SELECT id, state, finished_at, error, metadata FROM jobs WHERE state = ?${project ? ' AND project_id = ?' : ''}${forUpdate(store)}`,
       project ? [state, project.id] : [state]
     );
     const now = clock.now();
     const ids = rows.map(row => /** @type {string} */ (row.id));
 
     checkJobs(ids, filter.expected);
-    for (const jobId of ids) {
+    for (const row of rows) {
       await store.run(
-        "UPDATE jobs SET state = 'cancelled', finished_at = ?, updated_at = ?, error = ? WHERE id = ? AND state = ?",
-        [now, now, `queue cleared by ${actorName(actor.by)}`, jobId, state]
+        "UPDATE jobs SET state = 'cancelled', finished_at = ?, error = ?, metadata = ?, updated_at = ? WHERE id = ? AND state = ?",
+        [
+          ...cancelledEnd(row, `queue cleared by ${actorName(actor.by)}`, now),
+          now,
+          row.id,
+          state,
+        ]
       );
-      await closeObsolete(deps, jobId);
+      await closeObsolete(deps, row.id);
     }
 
     await tx.append('queue.cleared', null, {

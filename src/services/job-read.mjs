@@ -3,7 +3,7 @@ import { readTailOrGzipped, readTextFile } from '#core/fs.mjs';
 import { JOB_LOG_FILE } from '#core/paths.mjs';
 import { named } from '#executor/landing-rule.mjs';
 
-import { JOB_STATES, OUTPUT_TAIL_LINES } from './constants.mjs';
+import { JOB_STATES, OUTPUT_TAIL_LINES, SHORTER_CHECKS } from './constants.mjs';
 import { toJob } from './job-model.mjs';
 import { annotate, relationFilter } from './job-relations.mjs';
 import { seriesSummary } from './review/metrics.mjs';
@@ -277,8 +277,9 @@ const unrecordedResult = async ({ paths }, { id, kind, state }) => {
  */
 export const readResult = async (deps, id, aggregate = false) => {
   const job = await get(deps, id);
-  const { targetConflicts } = job.metadata;
+  const { gateChecks, targetConflicts } = job.metadata;
   const note = [
+    gateChecks === 'jobChecks' && `${SHORTER_CHECKS}\n\n`,
     job.pushSkipped &&
       "Not pushed: this project keeps branches local. Turn on pushing in the project's settings.\n\n",
     Array.isArray(targetConflicts) &&

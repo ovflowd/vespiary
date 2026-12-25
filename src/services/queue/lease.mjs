@@ -15,8 +15,9 @@ import { withPreviousReview } from '../review-context.mjs';
 import { forUpdate, sqlList, toJson } from '../utils.mjs';
 import { parkTarget } from './failure.mjs';
 import { routeJob, recordFallback, fallbackPolicy } from './fallbacks.mjs';
-import { reviewHold } from './holds.mjs';
+import { avoidsNode, reviewHold } from './holds.mjs';
 import { freeNodes } from './job-node.mjs';
+import { leaseTurns, PLACE } from './lease-turns.mjs';
 import { estimateMemory } from './memory.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { recordOffer } from './node-holds.mjs';
@@ -33,6 +34,8 @@ import { claimSignedCandidate } from './signed-candidate.mjs';
  *   QueueDeps,
  * } from '../types.d.ts'
  */
+
+/** @typedef {Awaited<ReturnType<typeof leaseTurns>>} Turns */
 
 /**
  * Every label the job needs is one of the node's (bound as a JSON array).
@@ -206,15 +209,16 @@ const gpuFull = async ({ store }, { nodeId, gpuCapacity }) => {
  *
  * @param {QueueDeps} deps - The store
  * @param {LeaseRequest} request - The lease request
- * @param {{ now: number, skip: string[], gpuWaits: boolean, routing: boolean, offset:number }} filter - The
+ * @param {{ now: number, skip: string[], gpuWaits: boolean, routing: boolean, order: string, offset:number }} filter - The
  * current time, providers the node may not take now (its platform never
- * runs them, or they are at their limit), and whether GPU jobs must wait
+ * runs them, or they are at their limit), whether GPU jobs must wait, and
+ * what goes before the priority
  * @returns {Promise<Row[]>} The candidates
  */
 const findCandidates = (
   { store },
   request,
-  { now, skip, gpuWaits, routing, offset }
+  { now, skip, gpuWaits, routing, order, offset }
 ) => {
   /** @type {SqlValue[]} */
   const params = [
@@ -254,7 +258,7 @@ const findCandidates = (
   }
 
   return store.all(
-    `SELECT * FROM jobs
+    `SELECT *, ${PLACE} AS place FROM jobs
      WHERE state = 'queued' ${routing ? '' : 'AND (available_at IS NULL OR available_at <= ?)'}
        AND NOT EXISTS (SELECT 1 FROM job_relations r LEFT JOIN jobs d ON d.id=r.related_id WHERE r.job_id=jobs.id AND r.relation='dependsOn' AND (d.id IS NULL OR d.state<>'succeeded'))
        AND (node_affinity IS NULL OR node_affinity = ?)
@@ -264,7 +268,7 @@ const findCandidates = (
        ${providerFilter}
        ${routing ? '' : `AND ${NOT_LIMITED}`}
        ${gpuFilter}
-     ORDER BY priority DESC, rank ASC, created_at ASC LIMIT ${LEASE_CANDIDATES} OFFSET ${offset}`,
+     ORDER BY ${order}, priority DESC, rank ASC, created_at ASC LIMIT ${LEASE_CANDIDATES} OFFSET ${offset}`,
     params
   );
 };
@@ -273,9 +277,13 @@ const findCandidates = (
  * Lock a review before checking the series decision that governs its claim.
  * @param {QueueDeps} deps - Transaction and settings
  * @param {Row} candidate - Eligible job
- * @param {boolean} paused - Whether the review scheduler is paused
+ * @param {{nodeId:string,paused:boolean}} scheduling - Node that asks for work, and whether the review scheduler is paused
  */
-const canClaim = async (deps, candidate, paused) => {
+const canClaim = async (deps, candidate, { nodeId, paused }) => {
+  const avoids = await avoidsNode(deps, candidate, nodeId);
+  if (avoids) {
+    return false;
+  }
   const held = await reviewHold(deps, candidate, paused);
   if (held || candidate.kind !== 'review') {
     return !held;
@@ -303,25 +311,10 @@ const canClaim = async (deps, candidate, paused) => {
  * @param {QueueDeps} deps - Queue storage
  * @param {Row} row - Routed job
  * @param {LeaseRequest['memory']} offer - Node headroom
+ * @param {Map<string, number>} learned - What this lease has read already
  */
-const candidateEstimate = (deps, row, offer) =>
-  offer ? estimateMemory(deps, row, offer) : undefined;
-
-/**
- * Stop at the next eligible job when the node lacks headroom.
- * @param {LeaseRequest} request - Lease offer and diagnostic observer
- * @param {number|undefined} estimate - Candidate's memory reservation
- */
-const exceedsMemory = (request, estimate) => {
-  if (
-    estimate === undefined ||
-    estimate <= (request.memory?.free ?? Infinity)
-  ) {
-    return false;
-  }
-  request.memoryBlocked?.(estimate);
-  return true;
-};
+const candidateEstimate = (deps, row, offer, learned) =>
+  offer ? estimateMemory(deps, row, offer, learned) : undefined;
 
 /** @param {QueueDeps} deps - Local accounts
  * @param {LeaseRequest} request - Executing node's offer
@@ -348,10 +341,41 @@ const termsCheck = async (deps, request, row) => {
 };
 
 /**
+ * Claim a job if its memory fits. If not, the turns say what comes next.
+ * @param {QueueDeps} deps - Services
+ * @param {LeaseRequest} request - Node
+ * @param {{candidate:Row,target:Row,decision:Parameters<typeof recordFallback>[2]|false}} routed - Job and where it runs
+ * @param {Turns} turns - What the node remembers
+ * @returns {Promise<'claimed'|'next'|'hold'>} Whether to go on to the next job
+ */
+const claimFitting = async (deps, request, routed, turns) => {
+  const { candidate, target, decision } = routed;
+  const { nodeId, memory } = request;
+  const estimate = await candidateEstimate(deps, target, memory, turns.learned);
+  if (estimate !== undefined && estimate > (memory?.free ?? Infinity)) {
+    return turns.pass(candidate, estimate) ? 'next' : 'hold';
+  }
+  const claimed = await claim(deps, candidate, {
+    nodeId,
+    token: randomToken(LEASE_TOKEN_BYTES),
+    now: deps.clock.now(),
+    memoryEstimate: estimate,
+    memoryCeiling: memory?.ceiling,
+  });
+  if (!claimed) {
+    return 'next';
+  }
+  if (decision) {
+    await recordFallback(deps, candidate, decision);
+  }
+  return 'claimed';
+};
+
+/**
  * Claim in queue order, paging past unavailable targets without starving later jobs.
  * @param {QueueDeps} deps - Services
  * @param {LeaseRequest} request - Node
- * @param {{now:number,skip:string[],gpuWaits:boolean}} filter - Capacity and time
+ * @param {{now:number,skip:string[],gpuWaits:boolean,turns:Turns}} filter - Capacity, time and whose turn it is
  * @returns {Promise<Row|undefined>} Claimed job
  */
 const claimFirst = async (deps, request, filter) => {
@@ -359,18 +383,18 @@ const claimFirst = async (deps, request, filter) => {
   const policy = await fallbackPolicy(deps, request);
   const { review } = await deps.settings.get('swarm');
   const routing = policy && { ...policy, skip, now };
-  const token = randomToken(LEASE_TOKEN_BYTES);
-  const lease = { nodeId: request.nodeId, token, now };
+  const scheduling = { nodeId: request.nodeId, paused: review.paused };
 
   for (let offset = 0; ; offset += LEASE_CANDIDATES) {
     const candidates = await findCandidates(deps, request, {
       ...filter,
       skip: skip.filter(id => !policy?.reasons.has(id)),
       routing: Boolean(policy),
+      order: filter.turns.order,
       offset,
     });
     for (const candidate of candidates) {
-      const allowed = await canClaim(deps, candidate, review.paused);
+      const allowed = await canClaim(deps, candidate, scheduling);
       if (!allowed) {
         continue;
       }
@@ -390,22 +414,15 @@ const claimFirst = async (deps, request, filter) => {
       if (!ready) {
         continue;
       }
-      const estimate = await candidateEstimate(deps, target, request.memory);
-      if (exceedsMemory(request, estimate)) {
-        return undefined;
+      const outcome = await claimFitting(
+        deps,
+        request,
+        { candidate, target, decision },
+        filter.turns
+      );
+      if (outcome !== 'next') {
+        return outcome === 'claimed' ? candidate : undefined;
       }
-      const claimed = await claim(deps, candidate, {
-        ...lease,
-        memoryEstimate: estimate,
-        memoryCeiling: request.memory?.ceiling,
-      });
-      if (!claimed) {
-        continue;
-      }
-      if (decision) {
-        await recordFallback(deps, candidate, decision);
-      }
-      return candidate;
     }
     if (candidates.length < LEASE_CANDIDATES) {
       return undefined;
@@ -441,7 +458,13 @@ const claimWithRoom = async (deps, request, { node, now }) => {
   const full = await fullProviders(deps, request);
   const skip = [...new Set([...platformSkips(node), ...full])];
   const gpuWaits = await gpuFull(deps, request);
-  const row = await claimFirst(deps, request, { now, skip, gpuWaits });
+  const turns = await leaseTurns(deps, request.nodeId);
+  const row = await claimFirst(deps, request, { now, skip, gpuWaits, turns });
+  await turns.save(row);
+  const blocked = turns.blocked();
+  if (!row && blocked) {
+    request.memoryBlocked?.(blocked);
+  }
 
   return row;
 };

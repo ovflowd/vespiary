@@ -13,6 +13,13 @@ import { githubRepository } from './github-repository.mjs';
 import { effectivePolicy, deliveryFor, renderBody } from './policy.mjs';
 
 /** @typedef {Awaited<ReturnType<typeof githubRepository>>['get']} Request */
+
+/** @typedef {import('#services/types.d.ts').Job & {jobChecks?:string[][]}} CompletingJob */
+
+/** Why work whose gate was short gets no pull request. */
+export const SHORT_CHECKS_ONLY =
+  'Branch pushed, but Vespiary opens no pull request for it. The job ran only the shorter checks for jobs (mergeQueue.jobChecks). Land it through the merge queue, or run the job again.';
+
 const file = z.object({
   filename: z.string(),
   previous_filename: z.string().optional(),
@@ -120,7 +127,7 @@ const previousPull = async (get, path, branch, base) => {
 /**
  * Open at most one PR per job head. A later push updates the same host branch.
  * @param {Parameters<typeof githubRepository>[0]} ctx - Primary
- * @param {import('#services/types.d.ts').Job} job - Completing job
+ * @param {CompletingJob} job - Completing job
  * @param {string} branch - Published ref
  * @param {string} commit - Verified tip
  */
@@ -130,6 +137,11 @@ const openPull = async (ctx, job, branch, commit) => {
   const policy = effectivePolicy(defaults, project.providerOverrides);
   if (policy.delivery === 'branch') {
     return null;
+  }
+  // The delivery was changed while the job ran. A pull request can be merged on
+  // the host, where nobody runs the other checks.
+  if (job.jobChecks && policy.delivery !== 'merge-queue') {
+    throw conflict(SHORT_CHECKS_ONLY);
   }
   const receipt = await ctx.services.kv.get(
     'git-created',
@@ -171,6 +183,23 @@ const hostPull = async (ctx, input) => {
   }
   return openGitHubPull(ctx, input);
 };
+
+/**
+ * Remember an open pull request, to follow it and to know that its branch has one.
+ * @param {Parameters<typeof githubRepository>[0]} ctx - Primary
+ * @param {{job:CompletingJob,project:import('#services/types.d.ts').Project,branch:string,commit:string}} work - What it delivers
+ * @param {{number:number,base:string,native?:string}} result - Pull request on the host
+ */
+const recordPull = (ctx, { job, project, branch, commit }, result) =>
+  ctx.services.kv.set('git-pulls', job.id, {
+    source: project.source,
+    project: project.id,
+    branch,
+    commit,
+    number: result.number,
+    base: result.base,
+    ...(result.native ? { native: result.native } : {}),
+  });
 
 /**
  * Apply GitHub-specific policy and configuration before opening a PR.
@@ -225,6 +254,8 @@ const openGitHubPull = async (
   if (!matchesPull(created, branch, base)) {
     throw conflict('Git host returned a pull request for a different branch');
   }
+  // It stays open if the host then refuses a reviewer.
+  await recordPull(ctx, { job, project, branch, commit }, created);
   await configure(get, created.number, options, paths);
   return created;
 };
@@ -232,7 +263,7 @@ const openGitHubPull = async (
 /**
  * Follow only PRs returned directly by the host.
  * @param {Parameters<typeof githubRepository>[0]} ctx - Primary
- * @param {import('#services/types.d.ts').Job} job - Completing job
+ * @param {CompletingJob} job - Completing job
  * @param {string} branch - Published ref
  * @param {string} commit - Verified tip
  */
@@ -240,15 +271,7 @@ export const deliver = async (ctx, job, branch, commit) => {
   const result = await openPull(ctx, job, branch, commit);
   if (result?.state === 'open') {
     const project = await ctx.services.projects.get(job.projectId);
-    await ctx.services.kv.set('git-pulls', job.id, {
-      source: project.source,
-      project: project.id,
-      branch,
-      commit,
-      number: result.number,
-      base: result.base,
-      ...('native' in result && result.native ? { native: result.native } : {}),
-    });
+    await recordPull(ctx, { job, project, branch, commit }, result);
   }
   return result ? { number: result.number, state: result.state } : null;
 };

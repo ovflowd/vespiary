@@ -374,9 +374,9 @@ export const SchemaForm = ({
       /></div
   ><//>`;
 
-/** @param {{value:string[][],onChange:(next:string[][])=>void,hint:any}} props - Ordered argument vectors */
-function Commands({ value = [], onChange, hint }) {
-  return html`<${Fieldset} legend="Checks"
+/** @param {{label:Markup,value:string[][],onChange:(next:string[][])=>void,hint:any}} props - Ordered argument vectors */
+function Commands({ label, value = [], onChange, hint }) {
+  return html`<${Fieldset} legend=${label}
     ><p class="muted small">${hint}</p>
     ${value.map((args, i) => {
       /** @param {string[]} argv - Replacement command */

@@ -10,6 +10,7 @@ import {
   installationBase,
   relativeRepository,
 } from './hosts.mjs';
+import { jobChecksFor } from './job-checks.mjs';
 import { revokeInstallationToken, revokeProjectToken } from './minting.mjs';
 import { laneFor } from './queue-policy.mjs';
 import { parseRemote } from './remote.mjs';
@@ -34,8 +35,8 @@ import { checkTransportExpiry } from './transport.mjs';
 
 /**
  * @typedef {object} GrantDeps
- * @property {Pick<Services, 'git' | 'secrets' | 'kv' | 'projects' | 'audit' | 'settings'>}
- * services - Accounts, secrets, minted tokens and the audit log
+ * @property {Pick<Services, 'git' | 'secrets' | 'kv' | 'projects' | 'audit' | 'settings' | 'jobs'>}
+ * services - Accounts, secrets, minted tokens, jobs and the audit log
  * @property {string} [grantKey] - Satellite attempt key, otherwise the local job id
  * @property {HostDeps} host - fetch, the clock and binaries
  * @property {Pick<Logger, 'warn'>} log - Where revocation failures go
@@ -285,14 +286,15 @@ async function checkedLater(settings, project, target) {
  * The legacy tools field stays null for satellites running older releases.
  *
  * @param {GrantDeps} deps - Services and host access
- * @param {{ jobId: string, projectId: string, purpose: GrantPurpose, mode: Job['mode'], baseRef?: string | null, record?: boolean }}
+ * @param {{ jobId: string, projectId: string, purpose: GrantPurpose, mode: Job['mode'], baseRef?: string | null, job?: Job, record?: boolean }}
  * request - The job, its project, what the grant is for, the job's mode, the
- * branch its work is for, and whether the audit log gets a row
+ * branch its work is for, the whole job if it may get a shorter list of checks,
+ * and whether the audit log gets a row
  * @returns {Promise<GitGrant>} The grant
  */
 export const buildGrant = async (
   deps,
-  { jobId, projectId, purpose, mode, baseRef, record = true }
+  { jobId, projectId, purpose, mode, baseRef, job, record = true }
 ) => {
   const project = await deps.services.projects.find(projectId);
   if (!project) {
@@ -311,6 +313,7 @@ export const buildGrant = async (
   const { settings } = deps.services;
   if (purpose === 'job') {
     grant.checkedLater = await checkedLater(settings, project, baseRef);
+    grant.jobChecks = await jobChecksFor(deps.services, project, job);
   } else {
     grant.branchRules = await currentBranchRules(project, settings);
   }

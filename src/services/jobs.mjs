@@ -12,7 +12,7 @@ import {
   UNACKED_SCAN_LIMIT,
 } from './constants.mjs';
 import { failureKind, toJob } from './job-model.mjs';
-import { recordPullState, recordPush } from './job-push.mjs';
+import { hasPull, recordPullState, recordPush } from './job-push.mjs';
 import {
   get,
   conditionsOf,
@@ -415,5 +415,6 @@ export const createJobsService = (deps, { projects }) =>
       removeOne,
       recordPush,
       recordPullState,
+      hasPull,
     }
   );

@@ -58,19 +58,19 @@ it('stops the jobs of removed and rebuilt entries', async () => {
   const [a, b] = [before.get(ids.a), before.get(ids.b)];
   assert.equal(b?.stackedOn, ids.a);
   const outdated = [...(a?.checks ?? []), ...(b?.checks ?? [])];
-  assert.equal(outdated.length, 4);
+  assert.equal(outdated.length, 2);
   /** @param {string[]} list - Jobs */
   const states = async list => {
     const found = await Promise.all(list.map(id => jobs.get(id)));
     return found.map(job => job.state);
   };
   const running = await states(outdated);
-  assert.deepEqual(running, Array(4).fill('leased'));
+  assert.deepEqual(running, Array(2).fill('leased'));
 
   await control(ctx, { action: 'remove', id: ids.a }, 'owner', true);
   await processProject(ctx, p);
   const stopped = await states(outdated);
-  assert.deepEqual(stopped, Array(4).fill('cancelled'));
+  assert.deepEqual(stopped, Array(2).fill('cancelled'));
   const after = await entriesOf(repo);
   const rebuilt = String(after.get(ids.b)?.integration);
   assert.notEqual(rebuilt, b?.integration);

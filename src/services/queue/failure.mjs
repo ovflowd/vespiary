@@ -6,6 +6,7 @@ import {
   ACTIVE_STATES_SQL,
   JOB_ERROR_MAX,
   MAX_BASE_REQUEUES,
+  MAX_CONNECTION_REQUEUES,
   MAX_USAGE_LIMIT_REQUEUES,
 } from '../constants.mjs';
 import { closeObsolete } from '../request-maintenance.mjs';
@@ -24,6 +25,7 @@ import { jobSubject } from './rows.mjs';
  * @property {boolean} [baseMoved] - The agent has to work on a newer target.
  * Older satellites send it whenever the target moved
  * @property {boolean} [modelRejected] - Confirmed by the agent
+ * @property {boolean} [connectionLost] - Its node went away or restarted
  * @property {boolean} [memoryRetry] - A free retry after OOM
  * @property {boolean} [memoryFailure] - A confirmed OOM
  * @property {boolean} retryable - Whether another attempt may succeed
@@ -75,7 +77,7 @@ const failureOutcome = (
 
 /**
  * Classify why a job went back to the queue.
- * @param {{usageLimited?: JobFailure['usageLimited'],modelRejected:boolean,memoryRetry?:boolean}} reason - Failure flags
+ * @param {{usageLimited?: JobFailure['usageLimited'],modelRejected:boolean,connectionLosses:number,memoryRetry?:boolean}} reason - Failure flags
  */
 const requeueReason = reason => {
   if (reason.usageLimited) {
@@ -83,6 +85,9 @@ const requeueReason = reason => {
   }
   if (reason.modelRejected) {
     return 'model_rejected';
+  }
+  if (reason.connectionLosses) {
+    return 'connection';
   }
   return reason.memoryRetry ? 'memory' : 'retry';
 };
@@ -93,13 +98,13 @@ const requeueReason = reason => {
  * @param {QueueDeps} deps - The clock and backoff
  * @param {Row} row - The job's row
  * @param
- * {{ outcome: FailureOutcome, common: SqlValue[], baseRetry:boolean, modelRejected:boolean, parkReason:string, memoryRetry?:boolean, attempts: number, usageLimited?: JobFailure['usageLimited'] }}
+ * {{ outcome: FailureOutcome, common: SqlValue[], baseRetry:boolean, connectionLosses:number, modelRejected:boolean, parkReason:string, memoryRetry?:boolean, attempts: number, usageLimited?: JobFailure['usageLimited'] }}
  * failure - The outcome, the leading parameters every outcome sets
  * (attempts, error, exit code), the attempt count and the usage limit, if any
  * @returns {FailureChange} The change
  */
 const failureChange = ({ clock, backoffMs }, row, failure) => {
-  const { outcome, common, attempts, usageLimited } = failure;
+  const { outcome, common, attempts, connectionLosses, usageLimited } = failure;
   const now = clock.now();
 
   if (outcome === 'failed') {
@@ -131,10 +136,11 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
     usageLimited?.availableAt ??
     (failure.baseRetry || failure.modelRejected || failure.memoryRetry
       ? now
-      : now + backoffMs(attempts));
+      : now + backoffMs(attempts + connectionLosses));
   const metadata = retryMetadata(row, failure.baseRetry, usageLimited, {
     availableAt,
     now,
+    connectionLosses,
   });
 
   return {
@@ -160,15 +166,23 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
  * @param {Row} row - Current job
  * @param {boolean} baseRetry - Rechecking retained work
  * @param {JobFailure['usageLimited']} usageLimited - Provider cooldown
- * @param {{availableAt:number,now:number}} timing - Next lease and current time
+ * @param {{availableAt:number,now:number,connectionLosses:number}} retry - Next lease, current time and free retries after a lost connection
  */
-function retryMetadata(row, baseRetry, usageLimited, { availableAt, now }) {
+function retryMetadata(
+  row,
+  baseRetry,
+  usageLimited,
+  { availableAt, now, connectionLosses }
+) {
   const metadata = schedulingMetadata(row);
   delete metadata.usageLimitUntil;
   if (baseRetry) {
     metadata.baseRequeues = (metadata.baseRequeues ?? 0) + 1;
     // Later jobs of this work must not take the node for a wish of a person.
     metadata.keptOnNode ??= row.node_affinity === null;
+  }
+  if (connectionLosses) {
+    metadata.lostOn = [...(metadata.lostOn ?? []), row.lease_node];
   }
   if (usageLimited) {
     if (availableAt > now) {
@@ -233,6 +247,23 @@ const spendsAttempt = (failure, usageLimited) =>
   !usageLimited && !failure.memoryRetry;
 
 /**
+ * Count the lost connections of a job that gets a free retry for this one. The
+ * merge queue tries its own jobs again by itself.
+ * @param {Row} row - Current job
+ * @param {Failure} failure - Runner outcome
+ * @returns {number} All of them, or 0 when this one is no reason for a retry
+ */
+const freeLosses = (row, { connectionLost, retryable }) => {
+  const losses = (schedulingMetadata(row).lostOn?.length ?? 0) + 1;
+  return connectionLost &&
+    retryable &&
+    row.created_by !== 'merge-queue' &&
+    losses <= MAX_CONNECTION_REQUEUES
+    ? losses
+    : 0;
+};
+
+/**
  * Bound automatic base refreshes even on a continuously moving branch.
  * @param {Row} row - Current job
  * @param {Failure} failure - Runner outcome
@@ -247,10 +278,13 @@ function retryBudget(row, failure) {
   const requeues = metadata.usageLimitRequeues ?? 0;
   const usageLimited =
     requeues < MAX_USAGE_LIMIT_REQUEUES ? failure.usageLimited : undefined;
+  const connectionLosses = freeLosses(row, failure);
   const attempts =
     Number(row.attempts) +
-    Number(!baseRetry && spendsAttempt(failure, usageLimited));
-  return { attempts, baseRetry, usageLimited, retryable };
+    Number(
+      !baseRetry && !connectionLosses && spendsAttempt(failure, usageLimited)
+    );
+  return { attempts, baseRetry, connectionLosses, usageLimited, retryable };
 }
 
 /**
@@ -263,10 +297,8 @@ function retryBudget(row, failure) {
  * @returns {Promise<FailureOutcome>} What happened to the job
  */
 export const applyFailure = async (deps, row, failure) => {
-  const { attempts, baseRetry, usageLimited, retryable } = retryBudget(
-    row,
-    failure
-  );
+  const { attempts, baseRetry, connectionLosses, usageLimited, retryable } =
+    retryBudget(row, failure);
   let error = scrubText(failure.error, JOB_ERROR_MAX, failure.guardToken);
   const modelRejected = rejectedModel(failure, usageLimited);
   const stopped = await reviewStopped(deps, row.kind, row.id);
@@ -291,6 +323,7 @@ export const applyFailure = async (deps, row, failure) => {
     outcome,
     modelRejected,
     baseRetry,
+    connectionLosses,
     memoryRetry: failure.memoryRetry,
     parkReason,
     common: [attempts, error, failure.exitCode ?? null],

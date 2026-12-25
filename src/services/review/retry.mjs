@@ -1,3 +1,4 @@
+import { MAX_CONNECTION_REQUEUES } from '../constants.mjs';
 import { matchingRule, standingReasons } from '../standing-approvals.mjs';
 import { reviewStage } from './dispatch.mjs';
 import { escalate, requestReview, requestTriage } from './owner.mjs';
@@ -35,7 +36,8 @@ export async function failedReview(ctx, job, round) {
       data.contractFailures = (data.contractFailures ?? 0) + 1;
     }
   }
-  if (failures >= 3) {
+  const spent = spentRetries(job, failures);
+  if (spent) {
     await retireParked(ctx, job);
     delete data.triageId;
     if (round) {
@@ -48,11 +50,24 @@ export async function failedReview(ctx, job, round) {
     return save(
       ctx,
       'stuck',
-      `${stage} failed after two retries. ${failureReason(job, round)}`
+      `${stage} failed after ${spent}. ${failureReason(job, round)}`
     );
   }
   data.retryAt = deps.clock.now() + 15000 * 2 ** (failures - 1);
   return save(ctx, round ? reviewStage(data) : 'triage');
+}
+
+/** A job that lost its nodes ran often enough: a new one would get free retries
+ * of its own.
+ * @param {Job} job - Failed attempt
+ * @param {number} failures - How many failed in a row
+ * @returns {string|undefined} What it used up, or nothing while a new job may follow */
+function spentRetries(job, failures) {
+  const losses = job.metadata.lostOn?.length;
+  if (losses >= MAX_CONNECTION_REQUEUES) {
+    return `${losses} lost connections`;
+  }
+  return failures >= 3 ? 'two retries' : undefined;
 }
 
 /** Let an owner-authorized rule continue after the retries ran out.

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { uptime } from 'node:os';
 import { describe, it } from 'node:test';
 
 import { requiresProc } from '#test/host.mjs';
 
 import {
   isProcessAlive,
+  nodeStartedAt,
   parseProcStat,
   processStartTime,
   processTree,
@@ -70,6 +72,13 @@ describe('processTree', () => {
   it('ignores roots that are not running', () => {
     assert.deepEqual(processTree([proc(1, 0)], [99]), []);
   });
+});
+
+it('knows when the node started', async () => {
+  const startedAt = await nodeStartedAt(0);
+  const age = -startedAt;
+  assert.ok(age >= process.uptime() * 1000);
+  assert.ok(age <= (uptime() + 1) * 1000);
 });
 
 describe('isProcessAlive', () => {

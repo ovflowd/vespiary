@@ -175,6 +175,8 @@ const queueSettings = {
   approvalHours: [2, true],
   requireSignature: [false, true],
   checks: [[['npm', 'test']], true],
+  // The queue runs all of `checks` before anything lands, whatever a job ran.
+  jobChecks: [[['npm', 'run', 'test:changed']], false],
   allowBaselineFailures: [false, true],
   mergeMethod: ['rebase', true],
   preparationConcurrency: [3, false],

@@ -156,6 +156,27 @@ export const ManyChecks = {
     />`,
 };
 /** @type {StoryObj<typeof SettingsCard>} */
+export const JobChecks = {
+  render: () => html`<${Queue} onPatch=${saved} />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Same as the queue')).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Change Shorter checks for jobs' })
+    );
+    await expect(saved).toHaveBeenLastCalledWith({ jobChecks: [] });
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Add job check' })
+    );
+    await userEvent.type(
+      canvas.getByRole('textbox', { name: 'job check 1' }),
+      'npm run test:changed'
+    );
+    await expect(saved).toHaveBeenLastCalledWith({
+      jobChecks: [['npm', 'run', 'test:changed']],
+    });
+  },
+};
+/** @type {StoryObj<typeof SettingsCard>} */
 export const NarrowWidth = {
   globals: { viewport: { value: 'small', isRotated: false } },
   render: () => html`<${Queue} initial=${overrides} />`,

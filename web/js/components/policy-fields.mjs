@@ -124,6 +124,9 @@ function itemText(item) {
  * @returns {Markup} Summary
  */
 function summary(path, value, schema) {
+  if (path === 'mergeQueue.jobChecks' && !value?.length) {
+    return 'Same as the queue';
+  }
   if (typeof value === 'boolean') {
     return value ? 'On' : 'Off';
   }
@@ -302,7 +305,7 @@ export const PolicyField = ({ path, edit, issues, legacy, ...policy }) => {
       source=${legacy && Object.hasOwn(legacy, name) ? 'Earlier setting' : 'Global'}
       onOverride=${() => {
         leave();
-        change(base ?? '');
+        change(base ?? (field.type === 'array' ? [] : ''));
       }}
       onReset=${() =>
         replacePolicyLists(scope?.form, scope ? [scope.path] : [], () => {

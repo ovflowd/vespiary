@@ -12,10 +12,11 @@ export const JOB_STATES = /** @type {const} */ ([
 export const ACTIVE_STATES = /** @type {const} */ (['leased', 'running']);
 /**
  * What ended a failed job besides its own work, kept in `failure_kind`:
- * `connection` the node went away, `process` the job's process ended without a
- * result, `pressure` the node stayed short of memory, `disk` its disk was full,
- * `sandbox` Git cannot run in its sandbox there, `git` a Git command got no
- * answer, `start` the job could not be prepared and `refused` it never can.
+ * `connection` the node went away or restarted, `process` the job's process
+ * ended without a result, `pressure` the node stayed short of memory, `disk`
+ * its disk was full, `sandbox` Git cannot run in its sandbox there, `git` a Git
+ * command got no answer, `start` the job could not be prepared and `refused` it
+ * never can.
  * `memory`, `tasks` and `timeout` are limits of the job, and `setup` is the
  * project's setup command. `stalled` is a job that was stopped because it
  * neither wrote output nor used the processor.
@@ -62,6 +63,10 @@ export const COMMIT_SUBJECT_MAX = 100;
  */
 export const DEFAULT_BRANCH_PREFIX = 'vespiary/';
 export const FALLBACK_BRANCH_PREFIX = 'vespiary-';
+
+/** What a result and a reviewer are told about work whose gate was short. */
+export const SHORTER_CHECKS =
+  'Vespiary ran only the shorter list of checks for jobs (mergeQueue.jobChecks) on this work, not all checks of the merge queue (mergeQueue.checks). Only the merge queue runs all of them. If this lands another way, run them first.';
 /** States a job shows in the queue view by default. */
 export const QUEUE_STATES = /** @type {const} */ ([
   'queued',
@@ -261,6 +266,15 @@ export const MAX_USAGE_LIMIT_REQUEUES = 20;
 /** How often a job goes back to its agent because the target moved. */
 export const MAX_BASE_REQUEUES = 3;
 /**
+ * How often a job starts again without using up an attempt because its node
+ * went away. One that brings its nodes down ends all the same.
+ */
+export const MAX_CONNECTION_REQUEUES = 3;
+/** After this many losses on one node, a job prefers another one. */
+export const NODE_LOSSES = 2;
+/** How long it waits for the other node before it goes back. */
+export const OTHER_NODE_WAIT_MS = 5 * MINUTE_MS;
+/**
  * Where the leader keeps the orchestrator's usage-limit pause, for the status,
  * the dashboard and the chat auto-reply on any node.
  */
@@ -338,6 +352,8 @@ export const RANK_STEP = 1024;
 export const MIN_RANK_GAP = 1e-6;
 /** Queued jobs one lease tries to claim, in scheduling order. */
 export const LEASE_CANDIDATES = 50;
+/** How long a node leases other jobs past one that does not fit in its memory. */
+export const MEMORY_PASS_MS = 15 * MINUTE_MS;
 export const LEASE_TTL_MS = MINUTE_MS;
 export const BACKOFF_BASE_MS = 30_000;
 export const BACKOFF_MAX_MS = 15 * MINUTE_MS;
@@ -348,6 +364,8 @@ export const BACKOFF_MAX_MS = 15 * MINUTE_MS;
 export const LEASE_REQUESTS = 'cluster-lease-requests';
 /** kv namespace, per node: what its last lease request could run. */
 export const LEASE_OFFERS = 'cluster-lease-offers';
+/** kv namespace, per node: what its next lease order depends on. */
+export const LEASE_TURNS = 'cluster-lease-turns';
 /** The most of a job's result.md the store keeps (characters). */
 export const RESULT_TEXT_MAX = 64 * 1024;
 export const JOB_PROMPT_MAX = 200_000;

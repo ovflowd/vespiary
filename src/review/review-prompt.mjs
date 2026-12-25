@@ -1,3 +1,4 @@
+import { SHORTER_CHECKS } from '#services/constants.mjs';
 import { convergenceGuidance, triage } from '#services/review/policy.mjs';
 import { fitPrompt, knownSites, summary } from '#services/review/prompts.mjs';
 
@@ -33,6 +34,7 @@ export function reviewPrompt(work, policy, history, repair = false) {
     policy.convergence === 'strict' ? triage : convergenceGuidance,
     policy.template,
     policy.triage,
+    work.metadata.gateChecks === 'jobChecks' && SHORTER_CHECKS,
     policy.checks,
     ...previousGuidance(valid, disputes),
     policy.convergence === 'strict'

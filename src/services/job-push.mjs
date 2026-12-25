@@ -3,9 +3,9 @@ import { conflict } from '#core/errors.mjs';
 import { published } from './ci.mjs';
 import { toJob } from './job-model.mjs';
 import { lockJob, reload } from './queue/rows.mjs';
-import { toJson } from './utils.mjs';
+import { fromJson, sqlList, toJson } from './utils.mjs';
 
-/** @import { Job, JobsDeps } from './types.d.ts' */
+/** @import { Job, JobsDeps, ServiceDeps } from './types.d.ts' */
 
 /**
  * Records a manual push without losing unrelated annotations or updating a
@@ -75,3 +75,33 @@ export const recordPullState = async (deps, id, number, state) =>
     );
     return true;
   });
+
+/**
+ * Whether a branch has or had a pull request that Vespiary knows. Delivery keeps
+ * a record of its own, so an open one counts after its job was deleted.
+ * @param {ServiceDeps} deps - The store
+ * @param {string} projectId - Project
+ * @param {string[]} branches - Branch names
+ * @returns {Promise<boolean>} True if one of them has
+ */
+export const hasPull = async ({ store }, projectId, branches) => {
+  if (!branches.length) {
+    return false;
+  }
+  const jobs = await store.all(
+    `SELECT metadata FROM jobs WHERE project_id = ? AND branch IN ${sqlList(branches)}`,
+    [projectId, ...branches]
+  );
+  if (jobs.some(row => fromJson(row.metadata, {}).pullRequest)) {
+    return true;
+  }
+  const records = await store.all(
+    "SELECT value FROM kv WHERE namespace = 'git-pulls'"
+  );
+  return records
+    .map(row => fromJson(row.value, {}))
+    .some(
+      ({ project, branch }) =>
+        project === projectId && branches.includes(branch)
+    );
+};

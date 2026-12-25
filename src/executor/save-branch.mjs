@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 
+import { isVespiaryError } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
-import { deliver } from '#git/delivery.mjs';
+import { deliver, SHORT_CHECKS_ONLY } from '#git/delivery.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { watchPush } from '#git/ownership.mjs';
 import { prepareTransport } from '#git/transport.mjs';
@@ -304,11 +305,15 @@ export async function deliverBranch(runtime, item, metadata) {
       if (pull) {
         metadata.pullRequest = pull;
       }
-    } catch {
+    } catch (error) {
+      const short =
+        isVespiaryError(error) && error.message === SHORT_CHECKS_ONLY;
       await alert(
         runtime,
         item.id,
-        'Branch pushed. Git delivery failed. Check project policy, base and account permissions.'
+        short
+          ? SHORT_CHECKS_ONLY
+          : 'Branch pushed. Git delivery failed. Check project policy, base and account permissions.'
       );
     }
   }

@@ -144,6 +144,22 @@ export async function enrollReview(deps, row, result, now) {
  * @param {unknown} ci - Stored override */
 const isLegacyCi = ci => ci !== undefined && !ciSettings.safeParse(ci).success;
 
+/** An older node refuses a policy with a key it does not know, so `null` takes
+ * this one out instead of being stored.
+ * @param {Record<string, unknown>} overrides - Validated overrides
+ * @returns {Record<string, unknown>} What is stored */
+function withoutUnset(overrides) {
+  const kept = { ...overrides };
+  for (const key of ['mergeQueue', 'land']) {
+    const policy = kept[key];
+    if (isPlainObject(policy) && policy.jobChecks === null) {
+      const { jobChecks: _, ...rest } = policy;
+      kept[key] = rest;
+    }
+  }
+  return kept;
+}
+
 /** Keep an omitted legacy CI override on replacement, and clear CI on an explicit null.
  * @param {Record<string, unknown> | undefined} replacement - Validated replacement
  * @param {unknown} [previousCi] - Original stored value */
@@ -151,11 +167,12 @@ export function serializeOverrides(replacement, previousCi) {
   if (replacement === undefined) {
     return undefined;
   }
-  const { ci, ...overrides } = replacement;
+  const next = withoutUnset(replacement);
+  const { ci, ...overrides } = next;
   if (ci === undefined && isLegacyCi(previousCi)) {
     return toJson({ ...overrides, ci: previousCi });
   }
-  return toJson(ci === null ? overrides : replacement);
+  return toJson(ci === null ? overrides : next);
 }
 
 /** @param {unknown} raw - Sparse project overrides

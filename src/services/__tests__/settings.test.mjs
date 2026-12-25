@@ -9,6 +9,8 @@ import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import { sectionPatch } from '#web/pages/settings/section-draft.mjs';
 
+import { fromJson } from '../utils.mjs';
+
 for (const driver of DRIVERS) {
   describe(`settings service (${driver})`, () => {
     /** @type {Awaited<ReturnType<typeof createTestServices>>} */
@@ -289,6 +291,43 @@ for (const driver of DRIVERS) {
       }
       const entry = await t.services.settings.entry('instance');
       assert.equal(entry.version, results.length - rejected.length);
+    });
+
+    it('stores no empty checks for jobs, which an older node would refuse', async () => {
+      const { settings, projects } = t.services;
+      const jobChecks = [['npm', 'run', 'test:changed']];
+      const stored = async () => {
+        const row = await t.store.get(
+          "SELECT value FROM settings WHERE key = 'mergeQueue'"
+        );
+        return fromJson(row?.value, {}).jobChecks;
+      };
+      for (const unset of [null, []]) {
+        await settings.update('mergeQueue', { jobChecks });
+        const set = await stored();
+        assert.deepEqual(set, jobChecks);
+        await settings.update('mergeQueue', { jobChecks: unset });
+        const left = await stored();
+        assert.equal(left, undefined);
+      }
+      const project = await projects.create({
+        name: 'listed',
+        sourceKind: 'git',
+        source: 'https://git.example.com/acme/listed.git',
+      });
+      // In a project an empty list replaces the one of the instance.
+      for (const [mergeQueue, kept] of [
+        [{ enabled: true, jobChecks: null }, { enabled: true }],
+        [{ jobChecks: [] }, { jobChecks: [] }],
+      ]) {
+        const saved = await projects.update(project.id, {
+          providerOverrides: { mergeQueue, land: mergeQueue },
+        });
+        assert.deepEqual(saved.providerOverrides, {
+          mergeQueue: kept,
+          land: kept,
+        });
+      }
     });
 
     it('replaces a whole section when asked', async () => {

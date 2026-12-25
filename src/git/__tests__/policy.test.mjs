@@ -467,6 +467,72 @@ it('keeps one pull request and one notice for all rounds of a job', async () => 
   }
 });
 
+it('remembers a pull request whose reviewer the host refuses', async () => {
+  await using t = await createTestServices();
+  const { id: project } = await t.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source,
+    defaultBranch: 'main',
+    providerOverrides: {
+      gitPolicy: {
+        delivery: 'pull-request',
+        pullRequest: { reviewers: ['gone'] },
+      },
+    },
+  });
+  await t.services.git.createAccount({
+    label: 'gh',
+    host: 'github.com',
+    hostType: 'github',
+    method: 'token',
+    secret: 'fake',
+    isDefault: true,
+  });
+  const job = await t.services.queue.enqueue(
+    { project: 'demo', title: 'work', prompt: 'work', provider: 'claude' },
+    { by: 'cli' }
+  );
+  await t.services.kv.set(
+    'git-created',
+    JSON.stringify([project, source, name]),
+    {
+      ...receipt,
+      jobId: job.id,
+    }
+  );
+  const root = 'https://api.github.com/repos/acme/demo';
+  const fake = createFakeHost({
+    [`GET ${root}/compare/main...${sha}`]: {
+      body: { files: [{ filename: 'a', changes: 2 }] },
+    },
+    [`GET ${root}/branches/${encodeURIComponent(name)}`]: {
+      body: { commit: { sha, commit: { message: 'Change' } } },
+    },
+    [`GET ${root}/pulls`]: { body: [] },
+    [`POST ${root}/pulls`]: {
+      body: {
+        number: 12,
+        state: 'open',
+        head: { sha, ref: name },
+        base: { ref: 'main' },
+        merged_at: null,
+      },
+    },
+    [`POST ${root}/pulls/12/requested_reviewers`]: { status: 422 },
+  });
+  const ctx = /** @type {Parameters<typeof cleanup>[0]} */ (
+    /** @type {unknown} */ ({
+      ...t,
+      host: hostDeps(t, fake),
+      isLeader: () => true,
+    })
+  );
+  await assert.rejects(deliver(ctx, job, name, sha), /422/);
+  const known = await t.services.jobs.hasPull(project, [name]);
+  assert.equal(known, true);
+});
+
 it('opens no pull request for the merge queue’s own branches', async () => {
   await using t = await createTestServices();
   await t.services.projects.create({
@@ -502,6 +568,50 @@ it('opens no pull request for the merge queue’s own branches', async () => {
     });
     const raised = await t.services.eventsLog.list({ types: ['alert'] });
     assert.equal(raised.length, alerts, createdBy);
+  }
+});
+
+it('opens no pull request for work that ran only the shorter checks', async () => {
+  await using t = await createTestServices();
+  const project = await t.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source,
+  });
+  const job = await t.services.queue.enqueue(
+    { project: 'demo', title: 'work', prompt: 'work' },
+    { by: 'cli' }
+  );
+  const runtime = /** @type {Parameters<typeof deliverBranch>[0]} */ (
+    /** @type {unknown} */ ({
+      ctx: { ...t, config: { cluster: { mode: 'standalone' } } },
+    })
+  );
+  const item = /** @type {Parameters<typeof deliverBranch>[1]} */ (
+    /** @type {unknown} */ ({
+      id: job.id,
+      state: { job: { ...job, jobChecks: [['npm', 'run', 'test:changed']] } },
+    })
+  );
+  // The settings can change while a job runs.
+  for (const [delivery, alerts] of /** @type {const} */ ([
+    ['branch', 0],
+    ['pull-request', 1],
+    ['rules', 2],
+  ])) {
+    await t.services.projects.update(project.id, {
+      providerOverrides: { gitPolicy: { delivery } },
+    });
+    await deliverBranch(runtime, item, {
+      mergeBranch: name,
+      commit: sha,
+      pushed: true,
+    });
+    const raised = await t.services.eventsLog.list({ types: ['alert'] });
+    assert.equal(raised.length, alerts, delivery);
+    for (const { data } of raised) {
+      assert.match(String(data.text), /no pull request.*mergeQueue\.jobChecks/);
+    }
   }
 });
 

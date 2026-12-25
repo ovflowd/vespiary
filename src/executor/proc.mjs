@@ -1,4 +1,5 @@
 import { readdir, readFile, readlink } from 'node:fs/promises';
+import { uptime } from 'node:os';
 import { join } from 'node:path';
 
 import { runCommand } from '#core/process.mjs';
@@ -273,6 +274,24 @@ export const systemConstants = () => {
   })();
 
   return constants;
+};
+
+/**
+ * When this machine or container started: a container has the uptime of its
+ * host, so the first process says it, counted back from this one.
+ *
+ * @param {number} now - The current time in ms
+ * @returns {Promise<number>} The time in ms
+ */
+export const nodeStartedAt = async now => {
+  const first = await processStartTime(1);
+  const own = await processStartTime(process.pid);
+  if (first === null || own === null) {
+    return now - uptime() * 1000;
+  }
+  const { clockTicks } = await systemConstants();
+
+  return now - (process.uptime() + (own - first) / clockTicks) * 1000;
 };
 
 /**

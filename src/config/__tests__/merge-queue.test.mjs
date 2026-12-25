@@ -25,12 +25,27 @@ it('defaults to manual enrollment and parallel preparation with explicit owner a
     [['npm', 'test']]
   );
 });
+it('leaves the checks of jobs out until somebody sets them', () => {
+  // An older node that shares the store refuses a setting it does not know.
+  assert.equal(Object.hasOwn(mergeQueueSchema.parse({}), 'jobChecks'), false);
+  const jobChecks = [['npm', 'run', 'test:changed']];
+  assert.deepEqual(mergeQueueSchema.parse({ jobChecks }).jobChecks, jobChecks);
+  for (const unset of [null, []]) {
+    const saved = JSON.stringify(mergeQueueSchema.parse({ jobChecks: unset }));
+    assert.equal(saved.includes('jobChecks'), false);
+  }
+});
 it('rejects invalid refs, commands, durations and retry limits', () => {
   for (const patch of [
     { baseBranches: ['../a'] },
     { baseBranches: ['-flag'] },
     { checks: [[]] },
     { checks: [['']] },
+    { jobChecks: 'npm test' },
+    { jobChecks: [[]] },
+    { jobChecks: [['']] },
+    { jobChecks: [['bad\0arg']] },
+    { jobChecks: Array.from({ length: 65 }, () => ['npm', 'test']) },
     { approvalHours: 169 },
     { maxRetries: -1 },
     { maxRepairAttempts: 13 },

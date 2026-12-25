@@ -1054,14 +1054,16 @@ for (const driver of DRIVERS) {
     assert.equal(stacked.stackedOn, first);
     const integration = await t.services.jobs.get(String(stacked.integration));
     assert.equal(integration.baseRef, head);
-    await finish('', { baseCommit: base, mergeReport: ['ok'] });
+    await finish('BLOCKER: conflict with earlier candidate', {
+      baseCommit: head,
+    });
     await finish('', {
       baseCommit: head,
       mergeReport: [`1-${'b'.repeat(64)}`],
     });
-    await finish('BLOCKER: conflict with earlier candidate', {
-      baseCommit: head,
-    });
+    const unjudged = await step(first);
+    assert.equal(unjudged.state, 'checking');
+    await finish('', { baseCommit: base, mergeReport: ['ok'] });
     const failed = await step(first);
     assert.equal(failed.state, 'failed');
     assert.match(String(failed.reason), /New failures/);
@@ -1070,7 +1072,7 @@ for (const driver of DRIVERS) {
     assert.equal(rebuilt.candidate, moved);
     assert.equal(rebuilt.state, 'checking');
     assert.equal(rebuilt.rebases, undefined);
-    assert.equal(rebuilt.checks?.length, 2);
+    assert.equal(rebuilt.checks?.length, 1);
   });
   it(`lands two stacked heads in order on ${driver}`, async () => {
     await using t = await createTestServices({ driver });
@@ -1220,9 +1222,7 @@ for (const scenario of ['retry', 'disabled', 'exhausted']) {
     await step();
     const checking = await step();
     assert.equal(checking.state, 'checking', checking.reason);
-    for (const baseCommit of [base, head]) {
-      await finish('', { baseCommit, mergeReport: ['ok'] });
-    }
+    await finish('', { baseCommit: head, mergeReport: ['ok'] });
     const verified = await step();
     assert.equal(verified.state, 'needs decision', verified.reason);
     assert.equal(verified.repair?.verified?.head, head);
@@ -1828,9 +1828,6 @@ it('defers a rejected speculative repair until its predecessor changes', async (
   const first = await add();
   const id = await add(moved, 'other');
   await step(id);
-  for (const baseCommit of [base, head]) {
-    await finish('', { baseCommit, mergeReport: ['ok'] });
-  }
   const hunk = {
     path: 'a',
     before: '',
@@ -1840,6 +1837,7 @@ it('defers a rejected speculative repair until its predecessor changes', async (
   };
   const replay = { files: ['a'], intent: 'both', hunks: [hunk] };
   await finish('INTEGRATED', { baseCommit: head, committed: false, replay });
+  await finish('', { baseCommit: head, mergeReport: ['ok'] });
   await step(id);
   await finish('["one two"]', {});
   await step(id);

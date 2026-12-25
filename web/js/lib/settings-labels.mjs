@@ -10,6 +10,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
     'Add one Grok Build rule at a time. Bash(cargo test) allows that prefix across all projects, including reviews.',
   'mergeQueue.checks':
     'One executable and its arguments per check. For Vespiary try npm test, npm run lint and npm run typecheck.',
+  'mergeQueue.jobChecks':
+    'Jobs run these instead, but only if their work can land through this queue alone. The queue always runs its own checks. Leave it empty to run those in jobs too.',
   'mergeQueue.baseBranches':
     'Leave empty for the project’s default branch. Reviewed work goes to the first one.',
   'mergeQueue.approvalMode':

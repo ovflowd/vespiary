@@ -53,11 +53,9 @@ const conflictTask = ({ repair }) =>
 /** The members of a batch share the checks of its leader.
  * @param {Lane} lane - Current queue
  * @param {Entry} e - Queue entry
- * @returns {Task|undefined} Checks of the candidate and of the target */
-const checkTask = (lane, e) => {
-  const [baseline, candidate] = leaderOf(lane, e).checks ?? [];
-  return task('checks', candidate, baseline);
-};
+ * @returns {Task|undefined} Checks of the candidate, and of the target if it was tested */
+const checkTask = (lane, e) =>
+  task('checks', ...(leaderOf(lane, e).checks ?? []).toReversed());
 
 /** The jobs behind an entry, also while nobody works on it any more.
  * @param {Lane} lane - Current queue

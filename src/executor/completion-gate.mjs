@@ -37,7 +37,8 @@ export function resumeArgs(args, session) {
 /**
  * Integration jobs have separate baseline-aware checks. Grok also needs
  * permission to run checks during read-only jobs and reviews.
- * @param {import('#services/types.d.ts').LeasedJob} job - Job being prepared
+ * @param {import('./types.d.ts').ExecJob} job - Job being prepared, with the
+ * shorter list of checks if it may run that
  * @param {import('./types.d.ts').ResolvedJob} resolved - Checkout and backend
  * @param {import('#config/types.d.ts').Settings} all - Instance defaults
  */
@@ -56,16 +57,18 @@ export async function invocationChecks(
           .../** @type {object} */ (project.providerOverrides.mergeQueue),
         }).checks
       : [];
+  const commands = gate ? (job.jobChecks ?? checks) : [];
   let checkCommands;
   if (grok) {
     const policy = effectivePolicy(all.gitPolicy, project.providerOverrides);
     checkCommands = await grokChecks(workspace.cwd, [
       ...checks,
+      ...commands,
       ...policy.landing.checks,
     ]);
   }
   return {
-    commands: gate ? checks : [],
+    commands,
     permissions: {
       instructionCwd: workspace.cwd,
       review: job.kind === 'review',

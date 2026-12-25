@@ -611,6 +611,22 @@ describe('MCP server', () => {
     assert.match(details.text, /prompt:\ndo one/);
     assert.equal(details.data.job.priority, 5);
 
+    await d.services.queue.clear({}, { by: 'test' });
+    const { queue } = d.services;
+    const lost = await queue.enqueue(
+      { project: 'demo', title: 'lost', prompt: 'x', maxAttempts: 1 },
+      { by: 'test' }
+    );
+    const leased = await queue.lease({ nodeId: d.daemon.ctx.nodeId });
+    assert.equal(leased?.id, lost.id);
+    await queue.fail(lost.id, leased.leaseToken, { error: 'exit 3' });
+    await queue.cancel(lost.id, { by: 'test', reason: 'superseded' });
+    const ended = await ok(clients.observer, 'job_get', { id: lost.id });
+    assert.match(
+      ended.text,
+      /\nerror: exit 3\ncancelled \d+s ago: superseded\n/
+    );
+
     const audit = await d.services.audit.list({ action: 'queue.enqueue' });
     assert.equal(audit.length, 2);
     assert.equal(audit[0]?.actor, 'token:orchestrator');

@@ -2466,7 +2466,7 @@ for (const driver of DRIVERS) {
       assert.deepEqual(again, { requeued: [], parked: [] });
       const requeued = await t.services.jobs.get(job.id);
       assert.equal(requeued.state, 'queued');
-      assert.equal(requeued.attempts, 1);
+      assert.equal(requeued.attempts, 0);
       assert.equal(requeued.leaseNode, null);
       assert.equal(requeued.pid, null);
       assert.equal(requeued.error, 'A node lost its connection');
@@ -2492,10 +2492,9 @@ for (const driver of DRIVERS) {
       assert.equal(owned.leaseNode, 'n-healthy');
 
       t.clock.advance(61_000);
-      const parked = await t.services.queue.reclaimExpired();
-      assert.deepEqual(parked, { requeued: [], parked: [job.id] });
-      assert.equal(t.eventsOf('job.requeued').length, 1);
-      assert.equal(t.eventsOf('job.parked').length, 1);
+      const second = await t.services.queue.reclaimExpired();
+      assert.deepEqual(second, { requeued: [job.id], parked: [] });
+      assert.equal(t.eventsOf('job.requeued').length, 2);
     });
 
     it('lists leased jobs with tokens for reattach on the owning node only', async () => {

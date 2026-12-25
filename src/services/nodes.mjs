@@ -194,7 +194,7 @@ const get = async ({ store }, id) => {
  * @param {ServiceDeps} deps - The store
  * @returns {Promise<NodeInfo[]>} The nodes
  */
-const list = async ({ store }) => {
+export const list = async ({ store }) => {
   const rows = await store.all('SELECT * FROM nodes ORDER BY name, id');
 
   return rows.map(toNode);

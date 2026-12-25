@@ -153,7 +153,7 @@ it('stops the workers of the old settings and ends a standing grant', async () =
   await processProject(ctx, p);
   const { state, checks = [] } = await entryOf(repo, ids.one);
   assert.equal(state, 'checking');
-  assert.equal(checks.length, 2);
+  assert.equal(checks.length, 1);
   await control(ctx, { action: 'pause', id: p.id }, 'operator', true);
   await configure(repo, { checks: stricter });
   await processProject(ctx, p);

@@ -31,10 +31,10 @@ const unrun = report => /^12[67]-/.test(report ?? '');
 /** A check that could not run on the candidate never passes, even if it cannot
  * run on the target either. Nodes from before 0.3.0-rc.6 only send the exit
  * code of the shell.
- * @param {string[][]} reports - Baseline and candidate
+ * @param {string[][]} reports - Candidate and target
  * @param {unknown} problems - What the node of the candidate says about each check
  * @param {string[][]} checks - Commands */
-function assertRan([baseline = [], results = []], problems, checks) {
+function assertRan([results = [], baseline = []], problems, checks) {
   const texts = problemTexts.safeParse(problems).data ?? [];
   const lost = results.flatMap((result, i) => (unrun(result) ? [i] : []));
   /** @param {number} i - Check that could not run */
@@ -135,59 +135,87 @@ function unfinished({ error, failureKind }, part) {
       );
 }
 
-/** @param {ModuleContext} ctx - Leader
+/** @param {import('#services/types.d.ts').Job} job - Checks that succeeded as a job
+ * @param {{ref:string|undefined,count:number,sourceHash:string}} expected - Tested commit, number of checks and original remote
+ * @returns {string[]|undefined} One result per check, if it has them all for this commit */
+function reportOf({ metadata }, { ref, count, sourceHash }) {
+  const report = z
+    .array(z.string().regex(/^(?:ok|[1-9]\d*-[a-f0-9]{64})$/))
+    .length(count)
+    .safeParse(metadata.mergeReport);
+  return metadata.baseCommit === ref && metadata.mergeSource === sourceHash
+    ? report.data
+    : undefined;
+}
+
+/** @param {string[][]} reports - Candidate, and target if it was tested
+ * @param {Pick<Awaited<ReturnType<typeof policyFor>>,'checks'|'pauseOnRedBase'>} policy - Check requirements
+ * @returns {boolean} Whether the result depends on a target nobody tested */
+const needsTarget = ([results, baseline], { checks, pauseOnRedBase }) =>
+  checks.length > 0 &&
+  !baseline &&
+  (pauseOnRedBase || results.some(result => result !== 'ok'));
+
+/** The check of the candidate is always the last one. That of the target comes
+ * before it, once somebody needs it.
+ * @param {ModuleContext} ctx - Leader
  * @param {Entry} e - Work
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Checks
- * @param {string} sourceHash - Original remote */
+ * @param {string} sourceHash - Original remote
+ * @returns {Promise<boolean>} Whether nobody can judge the candidate before the target is tested too */
 export async function compare(ctx, e, policy, sourceHash) {
   const count = policy.checks.length;
   const { jobs } = ctx.services;
-  if (count && e.checks?.length !== 2) {
+  const ids = e.checks ?? [];
+  if (count && !ids.length) {
     throw conflict('Missing check jobs');
   }
+  const alone = ids.length === 1;
   const reports = [];
   let problems;
-  for (const id of e.checks ?? []) {
+  for (const id of ids) {
     const job = await jobs.get(id);
     if (['queued', 'leased', 'running'].includes(job.state)) {
-      return;
+      return false;
     }
-    const part = reports.length ? 'change' : 'target';
+    const part = id === ids.at(-1) ? 'change' : 'target';
     await assertJudged(ctx, job, part);
     if (job.state !== 'succeeded') {
+      if (alone) {
+        return true;
+      }
       throw unfinished(job, part);
     }
-    const report = z
-      .array(z.string().regex(/^(?:ok|[1-9]\d*-[a-f0-9]{64})$/))
-      .length(count)
-      .safeParse(job.metadata.mergeReport);
-    if (
-      !report.success ||
-      job.metadata.baseCommit !== [e.base, e.candidate][reports.length] ||
-      job.metadata.mergeSource !== sourceHash
-    ) {
+    const ref = part === 'change' ? e.candidate : e.base;
+    const report = reportOf(job, { ref, count, sourceHash });
+    if (!report) {
       const missing = await withoutReport(ctx, job);
       throw missing;
     }
-    reports.push(report.data);
+    reports.push(report);
     problems = job.metadata.checkProblems;
   }
+  reports.reverse();
+  if (needsTarget(reports, policy)) {
+    return true;
+  }
   evaluate(e, reports, policy, problems);
+  return false;
 }
 /** @param {Entry} e - Candidate
- * @param {string[][]} reports - Baseline and candidate
+ * @param {string[][]} reports - Candidate, and target unless the candidate passed without it
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Check requirements
  * @param {unknown} problems - Why checks could not run on the candidate */
 function evaluate(e, reports, policy, problems) {
+  const [results = [], baseline = []] = reports;
   e.checkedHead = e.candidate;
   e.checkedBase = e.base;
-  e.results = reports[1] ?? [];
-  e.baseline = reports[0] ?? [];
+  e.results = results;
+  e.baseline = policy.checks.length ? reports[1] : [];
   assertRan(reports, problems, policy.checks);
-  if (policy.pauseOnRedBase && e.baseline.some(v => v !== 'ok')) {
+  if (policy.pauseOnRedBase && baseline.some(v => v !== 'ok')) {
     throw forPerson('Base checks failed');
   }
-  const { baseline, results } = e;
   const inherited = policy.allowBaselineFailures
     ? []
     : regressions([], results).filter(i => baseline[i - 1] !== 'ok');

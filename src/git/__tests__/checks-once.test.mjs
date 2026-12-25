@@ -1,0 +1,245 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+
+import { createTestServices } from '#test/services.mjs';
+
+import { control, readLane, saveLane } from '../merge.mjs';
+import {
+  entriesOf,
+  filesAt,
+  lab,
+  settle,
+  subjects,
+  submitAll,
+} from './queue-lab.mjs';
+
+/** @import {TestServices} from '#test/types.d.ts' */
+/** @import {Entry} from '../merge.mjs' */
+/** @import {Lab} from './queue-lab.mjs' */
+
+const checks = [['npm', 'test']];
+const red = `1-${'b'.repeat(64)}`;
+const other = `1-${'c'.repeat(64)}`;
+
+/** A queue whose checks fail on commits that hold certain files.
+ * @param {TestServices} t - Scratch home
+ * @param {object} [policy] - Queue settings
+ * @param {Record<string,string>} [failures] - Result by file */
+async function scripted(t, policy = {}, failures = {}) {
+  const repo = await lab(t, { checks, ...policy });
+  /** @type {string[]} */
+  const tested = [];
+  repo.hooks.check = async ref => {
+    tested.push(ref);
+    const files = await filesAt(repo, ref);
+    const bad = Object.keys(failures).findLast(name => files.includes(name));
+    return bad ? failures[bad] : 'ok';
+  };
+  return { repo, tested };
+}
+
+/** @param {Lab} repo - Fixture
+ * @param {string} name - New file, on top of the target
+ * @returns {Promise<string>} Approved work that waits in the queue */
+async function addWork(repo, name) {
+  const { work, commit, submit, review, run } = repo;
+  const start = await run('rev-parse', 'main');
+  await work('fetch', '-q', 'origin');
+  await work('switch', '-qC', name, start);
+  await commit('start', { start: name });
+  await commit(name, { [name]: `${name}\n` });
+  const item = await submit(start);
+  await review(item);
+  return item.id;
+}
+
+for (const batchSize of [1, 3]) {
+  it(`tests only the commit that lands if it passes, ${batchSize} at a time`, async () => {
+    await using t = await createTestServices();
+    const policy = { batchSize, batchWaitSeconds: 0 };
+    const { repo, tested } = await scripted(t, policy);
+    const names = ['a', 'b', 'c'].slice(0, batchSize);
+    const ids = await submitAll(repo, names);
+    await settle(repo);
+    const tip = await repo.run('rev-parse', 'main');
+    assert.deepEqual(tested, [tip]);
+    const entries = await entriesOf(repo);
+    const audits = await t.services.audit.list({ action: 'merge.landed' });
+    assert.equal(audits.length, names.length);
+    for (const id of Object.values(ids)) {
+      const e = entries.get(id);
+      assert.equal(e?.state, 'landed', e?.reason);
+      assert.deepEqual(e.results, ['ok']);
+      assert.equal(e.baseline, undefined, 'nobody knows the target');
+    }
+    assert.ok(audits.every(({ data }) => data.baseline === undefined));
+  });
+}
+
+for (const [name, policy, failures, state, reason] of /** @type {const} */ ([
+  ['a new failure', {}, { a: red }, 'failed', /^New failures in checks 1$/],
+  ['an inherited failure', {}, { target: red }, 'landed', undefined],
+  [
+    'an inherited failure that the queue does not allow',
+    { allowBaselineFailures: false },
+    { target: red },
+    'failed',
+    /^The target itself fails checks 1/,
+  ],
+  [
+    'another failure than that of the target',
+    {},
+    { target: red, a: other },
+    'failed',
+    /^New failures in checks 1$/,
+  ],
+])) {
+  it(`tests the target after the change to judge ${name}`, async () => {
+    await using t = await createTestServices();
+    const { repo, tested } = await scripted(t, policy, failures);
+    const ids = await submitAll(repo, ['a']);
+    const target = await repo.run('rev-parse', 'main');
+    const { entry } = await repo.drain(ids.a);
+    assert.equal(entry.state, state, entry.reason);
+    if (reason) {
+      assert.match(String(entry.reason), reason);
+    }
+    assert.deepEqual(tested, [entry.candidate, target]);
+    assert.equal(entry.baseline?.length, 1);
+  });
+}
+
+it('tests the target of a batch once while it looks for the bad member', async () => {
+  await using t = await createTestServices();
+  const policy = { batchSize: 4, batchWaitSeconds: 0 };
+  const { repo, tested } = await scripted(t, policy, { b: red });
+  const ids = await submitAll(repo, ['a', 'b', 'c', 'd']);
+  const target = await repo.run('rev-parse', 'main');
+  await settle(repo);
+  const entries = await entriesOf(repo);
+  assert.deepEqual(
+    Object.values(ids).map(id => entries.get(id)?.state),
+    ['landed', 'failed', 'landed', 'landed']
+  );
+  assert.notEqual(tested[0], target);
+  assert.equal(tested.filter(ref => ref === target).length, 1);
+  // The others landed. Then `b` failed alone on them.
+  const tip = await repo.run('rev-parse', 'main');
+  const again = tested.filter((ref, i) => tested.indexOf(ref) !== i);
+  assert.deepEqual(again, [tip]);
+});
+
+it('blames no change for a time limit that the target exceeds too', async () => {
+  await using t = await createTestServices();
+  const { repo } = await scripted(t);
+  const ids = await submitAll(repo, ['a']);
+  repo.hooks.end = job =>
+    job.title.startsWith('Check')
+      ? { kind: 'timeout', error: 'timed out after 240 min' }
+      : undefined;
+  const { entry } = await repo.drain(ids.a);
+  assert.equal(entry.checks?.length, 2);
+  assert.match(
+    String(entry.reason),
+    /^The checks of the target took longer than a job may run/
+  );
+});
+
+it('still pauses on a red target when the change would pass', async () => {
+  await using t = await createTestServices();
+  const { repo, tested } = await scripted(t, { pauseOnRedBase: true });
+  const ids = await submitAll(repo, ['a']);
+  const target = await repo.run('rev-parse', 'main');
+  repo.hooks.check = async ref => {
+    tested.push(ref);
+    return ref === target ? red : 'ok';
+  };
+  await settle(repo);
+  const lane = await readLane(repo.ctx, repo.p);
+  assert.equal(lane.paused, true);
+  const entries = await entriesOf(repo);
+  assert.equal(entries.get(ids.a)?.reason, 'Base checks failed');
+  assert.equal(tested[0], target);
+  const tip = await repo.run('rev-parse', 'main');
+  assert.equal(tip, target);
+});
+
+it('never lands on an unknown target if a red one pauses the queue', async () => {
+  await using t = await createTestServices();
+  const { repo, tested } = await scripted(t, {
+    pauseOnRedBase: true,
+    approvalMode: 'per-entry',
+  });
+  const { ctx, p } = repo;
+  const ids = await submitAll(repo, ['a']);
+  await settle(repo, async () => {
+    const entries = await entriesOf(repo);
+    return entries.get(ids.a)?.state === 'needs decision';
+  });
+  const old = await readLane(ctx, p);
+  const lane = structuredClone(old);
+  const [e] = lane.entries;
+  e.checks = e.checks?.slice(-1);
+  await saveLane(ctx, old, lane);
+  const { candidate, base: expected } = e;
+  await control(
+    ctx,
+    { action: 'approve', id: e.id, candidate, expected },
+    'person:owner',
+    true
+  );
+  await settle(repo);
+  assert.equal(tested.length, 2);
+  const log = await subjects(repo);
+  assert.equal(log.at(-1), 'target');
+});
+
+for (const [policy, state, paused] of /** @type {const} */ ([
+  [{ pauseOnRedBase: true }, 'failed', true],
+  [{}, 'landed', false],
+])) {
+  it(`never takes the report of a change for the target, ${state} after a check that picked its tests`, async () => {
+    await using t = await createTestServices();
+    const { repo } = await scripted(t, policy);
+    /** @type {string[]} */
+    const tested = [];
+    // Without a change it runs every test, and only then finds what `a` broke.
+    repo.hooks.check = async ref => {
+      const tip = await repo.run('rev-parse', 'main');
+      const files = await filesAt(repo, ref);
+      tested.push(ref === tip ? 'target' : 'change');
+      const seen = ref === tip || files.includes('b');
+      return seen && files.includes('a') ? red : 'ok';
+    };
+    const a = await addWork(repo, 'a');
+    await repo.drain(a);
+    tested.length = 0;
+    const b = await addWork(repo, 'b');
+    await settle(repo);
+    const lane = await readLane(repo.ctx, repo.p);
+    assert.equal(Boolean(lane.paused), paused);
+    const entry = lane.entries.find(e => e.id === b);
+    assert.equal(entry?.state, state, entry?.reason);
+    assert.deepEqual(entry?.baseline, [red]);
+    assert.deepEqual(tested.toSorted(), ['change', 'target']);
+  });
+}
+
+for (const [policy, reason] of /** @type {const} */ ([
+  [{ allowBaselineFailures: false }, /^The target itself fails checks 1/],
+  [{ pauseOnRedBase: true }, /^Base checks failed$/],
+])) {
+  it(`blames no change for a service that broke, with ${Object.keys(policy)}`, async () => {
+    await using t = await createTestServices();
+    const { repo } = await scripted(t, { ...policy, gateRepairAttempts: 1 });
+    const a = await addWork(repo, 'a');
+    await repo.drain(a);
+    repo.hooks.check = async () => red;
+    repo.hooks.repair = async () => assert.fail('nothing to repair');
+    const b = await addWork(repo, 'b');
+    await settle(repo);
+    const entries = await entriesOf(repo);
+    assert.match(String(entries.get(b)?.reason), reason);
+    assert.deepEqual(entries.get(b)?.baseline, [red]);
+  });
+}

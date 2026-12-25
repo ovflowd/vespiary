@@ -225,12 +225,14 @@ describe('activity timeline', () => {
     const notes = [
       { reason: 'retry', availableAt: 9000 },
       { reason: 'usage_limit', availableAt: 9000 },
+      { reason: 'connection', availableAt: 9000 },
       { reason: 'resume', by: 'passkey:Demo laptop' },
       { reason: 'retry', by: 'cli' },
     ].map(data => describeEvent(jobEvent(1, 'job.requeued', 'j1', data)).note);
     assert.deepEqual(notes, [
       'Retries after a failed attempt',
       'Usage limit reached: goes on with another account or after the reset',
+      'Its node went away: starts again without using up an attempt',
       'Resumed by Demo laptop',
       'Retried by the CLI',
     ]);

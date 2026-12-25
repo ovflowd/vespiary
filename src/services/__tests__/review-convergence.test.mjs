@@ -1247,6 +1247,36 @@ it('releases the same-head slot when review or triage exhausts its retries', asy
   }
 });
 
+it('gives a review or triage that loses its nodes no second set of free retries', async t => {
+  for (const stage of ['review', 'triage']) {
+    await t.test(stage, async () => {
+      const LEASE_MS = 60_000;
+      await using db = await createTestServices({
+        queue: { leaseTtlMs: LEASE_MS, backoffMs: () => 0 },
+      });
+      const start = stage === 'triage' ? startTriage : setup;
+      const started = await start(db, { convergence: 'converge' });
+      const { id } = 'root' in started ? started.root : started;
+      const { reviews, queue, jobs } = db.services;
+      let runs = 0;
+      for (let tick = 0; tick < 50; tick++) {
+        await reviews.tick();
+        const lease = await queue.lease({ nodeId: 'node' });
+        runs += Number(Boolean(lease));
+        db.clock.advance(LEASE_MS + 1);
+        await queue.reclaimExpired();
+      }
+      assert.equal(runs, 4);
+      const { autopilot } = await jobs.get(id);
+      assert.equal(autopilot?.status, 'stuck');
+      assert.match(
+        autopilot?.reason ?? '',
+        /failed after 3 lost connections\. A node lost its connection/
+      );
+    });
+  }
+});
+
 it('expires queued continuations when the saved commit node stays offline', async t => {
   for (const stage of ['review', 'fix', 'triage']) {
     await t.test(stage, async () => {

@@ -239,7 +239,7 @@ it('tries a check again whose process was killed, without a fix', async t => {
   const f = await fixture(t, policy, ['a']);
   const { ctx, p, services, paths, clock, until, ids } = f;
   const [before] = await until('checking');
-  const check = String(before?.checks?.[1]);
+  const check = String(before?.checks?.at(-1));
   /** @type {number|undefined} */
   let pid;
   await waitUntil(

@@ -45,6 +45,16 @@ const parentWork = async ({ store }, projectId, parentId) => {
 };
 
 /**
+ * A check repair starts at the failing commit. A review from there would leave
+ * out the change that failed.
+ *
+ * @param {Job} original - The job whose work continues
+ * @returns {string | null | undefined} What its fix starts from
+ */
+export const fixBase = ({ baseRef, metadata }) =>
+  metadata.repairFrom ? metadata.targetBranch : baseRef;
+
+/**
  * Keeps the target base for the ancestry check at execution time.
  *
  * @param {z.output<typeof enqueueSchema>} data - Validated job options
@@ -66,10 +76,7 @@ const recordFix = (data, original) => {
     data.baseRef === original.branch ||
     data.baseRef === original.metadata.commit
   ) {
-    // A check repair starts at the failing commit. A review from there would
-    // leave out the change that failed.
-    const { repairFrom, targetBranch } = original.metadata;
-    data.baseRef = repairFrom ? targetBranch : original.baseRef;
+    data.baseRef = fixBase(original);
   }
 };
 

@@ -72,6 +72,20 @@ const satelliteOutput = async (call, { id, tail, before }) => {
   }
 };
 
+/**
+ * Why a job ended, and its later cancel if it had ended before.
+ *
+ * @param {import('#services/types.d.ts').Job} job - The job
+ * @param {number} now - The current time
+ * @returns {string[]} The lines
+ */
+const endLines = ({ error, metadata: { cancelled } }, now) => [
+  ...(error ? [`error: ${error}`] : []),
+  ...(cancelled
+    ? [`cancelled ${ago(cancelled.at, now)}: ${cancelled.reason}`]
+    : []),
+];
+
 export const jobTools = [
   ...mergeTools,
   ...spawnTools,
@@ -154,9 +168,7 @@ export const jobTools = [
         );
       }
 
-      if (job.error) {
-        lines.push(`error: ${job.error}`);
-      }
+      lines.push(...endLines(job, now));
 
       const unpushed = unpushedLine(job, 1000);
       if (unpushed) {

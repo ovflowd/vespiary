@@ -581,6 +581,12 @@ change of the model, the effort, the fallbacks or the accounts a review runs wit
 are set, or of a provider's own settings, such as its command or whether it is enabled: revoke it
 before changing those. Restrict who can change checks, signing and repository configuration.
 
+Jobs may run a [shorter list of checks](merge-queue.md#run-fewer-checks-in-jobs) than the queue, if an
+admin sets one. Only work that can land through an enabled queue with checks gets it, and the queue
+still runs all of them. Work on a branch with a pull request that Vespiary opened does not get it, and
+Vespiary opens none for work that ran it. It does not see a [pull request or merge made by
+hand](merge-queue.md#run-fewer-checks-in-jobs). No job, repository file or agent token can choose the list.
+
 The leader verifies ancestry before a leased push and uses a non-forcing GitHub ref update
 for single-parent squashes with HTTPS credentials. Protect GitHub bases against force pushes
 and deletion. A missing confirmation can pause the queue for manual verification.

@@ -55,7 +55,7 @@ export async function startRepair(scope, e, failure) {
     limit: scope.policy.gateRepairAttempts,
     base: e.base,
     candidate: e.candidate,
-    check: e.checks?.[1],
+    check: e.checks?.at(-1),
     failure: cutText(scrubText(failure).replace(/^\w+Error: /, ''), 500),
   };
   delete e.approved;

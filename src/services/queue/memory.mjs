@@ -30,19 +30,27 @@ const profile = row => {
  * @param {ServiceDeps} deps - Queue storage
  * @param {Row} row - Candidate after provider routing
  * @param {NonNullable<LeaseRequest['memory']>} offer - Node headroom
+ * @param {Map<string, number>} [learned] - What this lease has read already
  */
-export const estimateMemory = async ({ store, clock }, row, offer) => {
-  let estimate = DEFAULT_JOB_MEMORY;
-  if (offer.auto) {
+export const estimateMemory = async (
+  { store, clock },
+  row,
+  offer,
+  learned = new Map()
+) => {
+  const key = profile(row);
+  let estimate = learned.get(key) ?? DEFAULT_JOB_MEMORY;
+  if (offer.auto && !learned.has(key)) {
     const samples = await store.all(
       `SELECT peak FROM job_memory_history WHERE profile = ? AND at >= ?
        ORDER BY at DESC, sample_id DESC LIMIT ${PROFILE_WINDOW}`,
-      [profile(row), clock.now() - MAX_AGE]
+      [key, clock.now() - MAX_AGE]
     );
     const sorted = samples
       .map(sample => Number(sample.peak))
       .toSorted((a, b) => a - b);
     estimate = sorted[Math.ceil(sorted.length * 0.9) - 1] ?? estimate;
+    learned.set(key, estimate);
   }
   return Math.min(
     offer.ceiling,

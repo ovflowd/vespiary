@@ -4,14 +4,17 @@ import { effort as level } from '#config/effort.mjs';
 import { providerId } from '#config/fields.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
+import { jobChecksFor } from '#git/job-checks.mjs';
 import { roleProblem } from '#providers/roles.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 import { reviewPrompt } from '#src/review/review-prompt.mjs';
 import { triagePrompt } from '#src/review/triage.mjs';
 
 import { MAX_PRIORITY } from '../constants.mjs';
+import { hasPull } from '../job-push.mjs';
+import { get as getJob } from '../job-read.mjs';
 import { latestReview } from '../merge-policy.mjs';
-import { inheritContext } from '../queue/continuation.mjs';
+import { fixBase, inheritContext } from '../queue/continuation.mjs';
 import { nextNode } from '../queue/job-node.mjs';
 import { fallbackTarget } from '../queue/model.mjs';
 import { matchesReview } from './children.mjs';
@@ -129,13 +132,22 @@ async function childSpec(ctx, kind) {
   if (kind === 'fix') {
     const defaults = await deps.settings.get('mergeQueue');
     const { mergeQueue, land } = project.providerOverrides;
-    const checks = landPolicy.parse({
+    const { checks } = landPolicy.parse({
       ...defaults,
       .../** @type {object} */ (land),
       .../** @type {object} */ (mergeQueue),
-    }).checks;
+    });
+    const jobs = {
+      get: getJob.bind(null, deps),
+      hasPull: hasPull.bind(null, deps),
+    };
+    const shorter = await jobChecksFor(
+      { settings: deps.settings, jobs },
+      project,
+      { branch: work.branch, baseRef: fixBase(work) ?? null, metadata: {} }
+    );
     return {
-      prompt: fixPrompt(work, policy, data.history, checks),
+      prompt: fixPrompt(work, policy, data.history, shorter ?? checks),
       target: policy.fix,
     };
   }

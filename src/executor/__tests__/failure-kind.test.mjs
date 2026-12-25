@@ -99,6 +99,17 @@ for (const [name, kind, status, failure = {}] of /** @type {const} */ ([
   });
 }
 
+it('calls a job that a restart of its node ended connection', () => {
+  const item = /** @type {TrackedJob} */ ({
+    stopping: null,
+    endedByRestart: true,
+  });
+  const said = { resource: null, message: '' };
+  assert.equal(exitKind(item, null, said), 'connection');
+  const oom = { ...said, resource: 'ran out of memory' };
+  assert.equal(exitKind(item, null, oom), 'memory');
+});
+
 it('names the time limit of a check instead of the signal that ended it', () => {
   const item = /** @type {TrackedJob} */ ({
     stopping: null,

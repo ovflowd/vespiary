@@ -36,7 +36,6 @@ for (const mergeMethod of ['squash', 'rebase', 'keep']) {
       return 'ok';
     };
     const ids = await submitAll(repo, ['a', 'b', 'c']);
-    const before = await repo.run('rev-parse', 'main');
     await settle(repo);
     const entries = await entriesOf(repo);
     const [a, b, c] = ['a', 'b', 'c'].map(name => entries.get(ids[name]));
@@ -45,9 +44,8 @@ for (const mergeMethod of ['squash', 'rebase', 'keep']) {
       ['landed', 'landed', 'landed'],
       a?.reason
     );
-    // One run on the base and one on the commit that landed.
     const tip = await repo.run('rev-parse', 'main');
-    assert.deepEqual(tested, [before, tip]);
+    assert.deepEqual(tested, [tip]);
     assert.equal(tip, c?.candidate);
     assert.equal(b?.base, a?.candidate);
     assert.equal(c?.base, b?.candidate);
@@ -399,7 +397,7 @@ for (const mergeMethod of ['squash', 'rebase', 'keep']) {
     );
     await repo.run('branch', '-f', String(b.branch), hollow);
     const integration = await repo.jobs.get(String(b.integration));
-    const check = await repo.jobs.get(String(a.checks?.[1]));
+    const check = await repo.jobs.get(String(a.checks?.at(-1)));
     for (const [job, patch] of /** @type {const} */ ([
       [integration, { commit: hollow }],
       [check, { baseCommit: hollow }],
@@ -905,7 +903,7 @@ it('waits for more work before it runs the checks', async () => {
   await processProject(ctx, p);
   const alone = await entriesOf(repo);
   assert.equal(alone.get(ids.a)?.batch, undefined);
-  assert.equal(alone.get(ids.a)?.checks?.length, 2);
+  assert.equal(alone.get(ids.a)?.checks?.length, 1);
   await settle(repo);
   const main = await subjects(repo);
   assert.equal(main.at(-1), 'a');

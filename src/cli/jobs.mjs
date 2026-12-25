@@ -175,6 +175,20 @@ export const printPageNote = (out, { jobs, total, offset = 0 }) => {
 };
 
 /**
+ * Says when and why a job was cancelled that had ended before.
+ *
+ * @param {any} job - The job
+ * @returns {[string, unknown][]} Cancel details
+ */
+const cancelDetails = ({ metadata }) => {
+  const cancelled = metadata?.cancelled;
+
+  return cancelled
+    ? [['cancelled', `${formatTime(cancelled.at)}: ${cancelled.reason}`]]
+    : [];
+};
+
+/**
  * Says where finished work is when its branch was not pushed, why, and what
  * to do for that cause.
  *
@@ -279,6 +293,7 @@ export const printJob = (out, job, names) => {
     ['finished', formatTime(job.finishedAt)],
     ['exit code', job.exitCode],
     ['error', job.error],
+    ...cancelDetails(job),
     ...pushDetails(job),
     ['summary', job.resultSummary],
     ...(job.metadata?.rerunOf

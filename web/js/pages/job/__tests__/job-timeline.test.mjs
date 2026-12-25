@@ -81,6 +81,40 @@ describe('job timeline', () => {
     assert.equal(last?.note, 'Ran for 2m 0s · exit code 1');
   });
 
+  it('shows the end of a parked job apart from its later cancel', () => {
+    const entries = jobTimeline(
+      job({
+        state: 'cancelled',
+        startedAt: 1000,
+        finishedAt: 1000 + MIN,
+        exitCode: 3,
+        metadata: { cancelled: { at: 1000 + 9 * MIN, reason: 'gave up' } },
+      })
+    );
+    assert.deepEqual(
+      entries.slice(-2).map(({ at, label, note }) => [at, label, note]),
+      [
+        [1000 + MIN, 'Parked', 'Ran for 1m 0s · exit code 3'],
+        [1000 + 9 * MIN, 'Cancelled', 'gave up'],
+      ]
+    );
+  });
+
+  it('has one end for a job that was cancelled while on hold', () => {
+    const at = 1000 + MIN;
+    const entries = jobTimeline(
+      job({
+        state: 'cancelled',
+        finishedAt: at,
+        metadata: { cancelled: { at, reason: 'gave up' } },
+      })
+    );
+    assert.deepEqual(
+      entries.map(({ label }) => label),
+      ['Created', 'Cancelled']
+    );
+  });
+
   it('shows when a requeued job is retried, and how its last attempt ended', () => {
     const entries = jobTimeline(
       job({ availableAt: 1000 + 10 * MIN, attempts: 1, exitCode: 2 })

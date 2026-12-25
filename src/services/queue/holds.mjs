@@ -1,8 +1,13 @@
 import { STALE_AFTER_MS } from '#cluster/constants.mjs';
 
 import { limitedNow } from '../account-limits.mjs';
-import { ACCOUNT_COOLDOWN_MS } from '../constants.mjs';
-import { runsAgents, runsProviderJobs } from '../nodes.mjs';
+import {
+  ACCOUNT_COOLDOWN_MS,
+  NODE_LOSSES,
+  OTHER_NODE_WAIT_MS,
+} from '../constants.mjs';
+import { list, runsAgents, runsProviderJobs } from '../nodes.mjs';
+import { isFileProject } from '../projects.mjs';
 import { childRoot } from '../review/children.mjs';
 import { fromJson, inProjects, jobSearch, whereClause } from '../utils.mjs';
 import { routeJob } from './fallbacks.mjs';
@@ -118,6 +123,41 @@ export const jobHold = async (deps, id, nodes) => {
     { offerOf: offerReader(deps), accounts, fallbacks, now }
   );
   return hold?.reason ?? null;
+};
+
+/**
+ * Whether a job that lost its connection on a node more than once leaves the
+ * node alone for now, since another one can run it.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Row} row - Queued job
+ * @param {string} nodeId - Node that asks for work
+ * @returns {Promise<boolean>} True while it waits for the other node
+ */
+export const avoidsNode = async (deps, row, nodeId) => {
+  const { lostOn = [] } = schedulingMetadata(row);
+  const losses = lostOn.filter((/** @type {unknown} */ id) => id === nodeId);
+  const now = deps.clock.now();
+  if (
+    losses.length < NODE_LOSSES ||
+    now >= Number(row.available_at ?? row.updated_at) + OTHER_NODE_WAIT_MS
+  ) {
+    return false;
+  }
+  const nodes = await list(deps);
+  const project = await deps.store.get(
+    'SELECT source_kind FROM projects WHERE id = ?',
+    [row.project_id]
+  );
+  const sourceKind = String(project?.source_kind);
+  const others = matching(liveNodes(nodes, now), row).filter(
+    ({ id, role }) =>
+      id !== nodeId && !(role === 'satellite' && isFileProject({ sourceKind }))
+  );
+  if (!others.length) {
+    return false;
+  }
+  const hold = await jobHold(deps, String(row.id), others);
+  return !hold;
 };
 
 /**

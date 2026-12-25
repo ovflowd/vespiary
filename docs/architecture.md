@@ -100,12 +100,22 @@ stateDiagram-v2
 
 A `leased` job can fail, expire or be cancelled like a `running` one. `failed` is final unless
 someone retries the job. Jobs run by priority (highest first), then rank, then age. Moving a job up
-or down changes its rank, and moving it past a job of another priority gives it that priority.
+or down changes its rank, and moving it past a job of another priority gives it that priority. Jobs
+[of the merge queue itself](merge-queue.md#place-in-the-job-queue) go before that order, and a job
+[too large for the free memory](capacity.md#jobs-that-do-not-fit) lets others pass for a while.
 
 Leasing is atomic, and each lease carries a random token that every later call (heartbeat, running,
 complete, fail) must present. A node that lost its lease, after a network split for example, can
 never overwrite a job another node now holds. Every 15 seconds, each node sends jobs whose lease ran
-out back to the queue with the attempt counted, or parks them when no attempts are left.
+out back to the queue, or parks them when no attempts are left.
+
+A job whose node lost its connection, or restarted and took the job with it, starts again without
+using up an attempt, up to three times. From then on each loss counts, so a job that brings its
+nodes down still ends. After two losses on one node it waits up to five minutes for another node
+that can run it. Failed checks, limits and the agent's own errors always count, and so does a
+process that vanished while only the daemon was down. The merge queue has retries of its own, so a
+lost connection uses up the attempt of its jobs. The review loop does not replace a review that used
+up its free retries.
 
 The token stops a node that lost its lease from writing, and the executor stops it from running the
 job. When it cannot renew a lease for 47 seconds, it stops the agent, before the 60-second lease

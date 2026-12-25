@@ -115,6 +115,10 @@ const requeueNote = (data, titles) => {
     return 'Usage limit reached: goes on with another account or after the reset';
   }
 
+  if (data.reason === 'connection') {
+    return 'Its node went away: starts again without using up an attempt';
+  }
+
   if (!data.by) {
     return 'Retries after a failed attempt';
   }

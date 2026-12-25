@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { buildGrant } from '#git/grant.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import {
@@ -203,6 +204,115 @@ it('requests a full R00 and limits verification to the previous reviewed SHA', a
   assert.match(verify.prompt, /unchanged.*security/i);
   assert.ok(verify.prompt.includes(defect));
 });
+
+it('tells the reviewer which checks ran, and a fix which ones to run', async () => {
+  await using t = await createTestServices();
+  const { projects, reviews, queue } = t.services;
+  const project = await projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: 'https://git.example.com/acme/demo.git',
+    defaultBranch: 'main',
+    pushBranches: true,
+    providerOverrides: {
+      review: { convergence: 'strict' },
+      mergeQueue: {
+        enabled: true,
+        checks: [['npm', 'test']],
+        jobChecks: [['npm', 'run', 'test:changed']],
+      },
+    },
+  });
+  /** @param {string} gateChecks - The list that the job ran */
+  const reviewOf = async gateChecks => {
+    const branch = `vespiary/${gateChecks}`;
+    await queue.enqueue(
+      { project: project.id, title: 'a', prompt: 'p', branch },
+      by
+    );
+    await finish(t, 'done', {
+      commit: head,
+      pushed: true,
+      gatePassed: true,
+      gateChecks,
+    });
+    await reviews.tick();
+    const [review] = await queue.list({ state: 'queued' });
+    return review.prompt;
+  };
+  const shorter = await reviewOf('jobChecks');
+  assert.match(shorter, /only the shorter list of checks/);
+  await finish(t, changes);
+  await reviews.tick();
+  const [fix] = await queue.list({ state: 'queued' });
+  assert.ok(
+    fix.prompt.includes('Checks to run: [["npm","run","test:changed"]]')
+  );
+  await queue.cancel(fix.id, by);
+  const full = await reviewOf('checks');
+  assert.doesNotMatch(full, /shorter list/);
+});
+
+for (const [name, metadata, shorter] of /** @type {const} */ ([
+  ['without a pull request', {}, true],
+  ['with a pull request', { pullRequest: { number: 7, state: 'open' } }, false],
+])) {
+  it(`names the checks that a fix on a branch ${name} runs`, async () => {
+    await using t = await createTestServices();
+    const { projects, reviews, queue } = t.services;
+    const checks = [['npm', 'test']];
+    const jobChecks = [['npm', 'run', 'test:changed']];
+    const project = await projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: 'https://git.example.com/acme/demo.git',
+      defaultBranch: 'main',
+      pushBranches: true,
+      providerOverrides: {
+        review: { convergence: 'strict' },
+        mergeQueue: { enabled: true, checks, jobChecks },
+      },
+    });
+    const branch = 'vespiary/work';
+    await queue.enqueue(
+      {
+        project: project.id,
+        title: 'a',
+        prompt: 'p',
+        branch,
+        // As the queue starts the repair of failed checks.
+        baseRef: head,
+        metadata: { repairFrom: head, targetBranch: 'main' },
+      },
+      by
+    );
+    await finish(t, 'done', { commit: head, pushed: true, ...metadata });
+    await reviews.tick();
+    await finish(t, changes);
+    await reviews.tick();
+    const [fix] = await queue.list({ state: 'queued' });
+    assert.equal(fix.branch, branch);
+    assert.equal(fix.baseRef, 'main');
+    const grant = await buildGrant(
+      {
+        services: t.services,
+        host: { fetch, now: Date.now },
+        log: { warn() {} },
+      },
+      {
+        jobId: fix.id,
+        projectId: project.id,
+        purpose: 'job',
+        mode: fix.mode,
+        baseRef: fix.baseRef,
+        job: fix,
+      }
+    );
+    assert.deepEqual(grant.jobChecks, shorter ? jobChecks : undefined);
+    const told = JSON.stringify(shorter ? jobChecks : checks);
+    assert.ok(fix.prompt.includes(`Checks to run: ${told}`));
+  });
+}
 
 it('protects completed dependencies until the series has consumed them', async () => {
   await using t = await createTestServices();

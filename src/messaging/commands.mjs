@@ -189,6 +189,9 @@ const COMMANDS = {
         job.error
           ? `Error: ${cutText(job.error, 300, { where: 'the dashboard has the whole text' })}`
           : null,
+        job.metadata.cancelled
+          ? `Cancelled: ${cutText(job.metadata.cancelled.reason, 300, { where: 'the dashboard has the whole text' })}`
+          : null,
         job.resultSummary
           ? `Result: ${cutText(job.resultSummary, 500, { where: 'the dashboard has the whole text' })}`
           : null,

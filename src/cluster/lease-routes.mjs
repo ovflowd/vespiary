@@ -165,6 +165,35 @@ const issueContext = async (ctx, job, project) => {
 };
 
 /**
+ * An older satellite refuses the whole policy of a queue with a setting it does
+ * not know. The job's grant says when the shorter list of checks applies. In
+ * every other case the job must run those of the queue, and a satellite does
+ * not read the settings of this instance.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param {Project} project - The job's project
+ * @returns {Promise<Project>} It, as a satellite gets it
+ */
+const satelliteProject = async (ctx, project) => {
+  const defaults = await ctx.services.settings.get('mergeQueue');
+  const providerOverrides = /** @type {Record<string, any>} */ (
+    structuredClone(project.providerOverrides)
+  );
+  const { checks, jobChecks } = {
+    ...defaults,
+    ...providerOverrides.land,
+    ...providerOverrides.mergeQueue,
+  };
+  if (checks.length && jobChecks?.length) {
+    providerOverrides.mergeQueue = { ...providerOverrides.mergeQueue, checks };
+  }
+  delete providerOverrides.mergeQueue?.jobChecks;
+  delete providerOverrides.land?.jobChecks;
+
+  return { ...project, providerOverrides };
+};
+
+/**
  * Leases the next job for a satellite, with its project and agent access.
  *
  * @param {ModuleContext} ctx - The module context
@@ -230,10 +259,11 @@ const leaseJob = async (ctx, request) => {
   const context = await services.memories.context(job);
   const suggestionScope = await services.memories.suggestionScope(job);
   const issueData = await issueContext(ctx, job, project);
+  const sent = await satelliteProject(ctx, project);
   return {
     job,
     ...reviews,
-    project,
+    project: sent,
     agent: { ...agent.access, context, suggestionScope, issueData },
     features: [...PRIMARY_FEATURES],
   };

@@ -422,7 +422,7 @@ describe('daemon', () => {
       2000
     );
 
-    assert.equal(requeued?.data.reason, 'retry');
+    assert.equal(requeued?.data.reason, 'connection');
   });
 
   it('ends the tokens of people an older version demoted, at start and hourly', async () => {

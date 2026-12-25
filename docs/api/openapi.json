@@ -8780,6 +8780,21 @@
                           }
                         }
                       },
+                      "jobChecks": {
+                        "maxItems": 64,
+                        "type": "array",
+                        "items": {
+                          "minItems": 1,
+                          "maxItems": 100,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2048,
+                            "pattern": "^[^\\0]+$"
+                          }
+                        }
+                      },
                       "allowBaselineFailures": {
                         "default": true,
                         "type": "boolean"

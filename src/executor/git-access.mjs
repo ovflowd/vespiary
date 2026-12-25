@@ -92,6 +92,7 @@ export const createGitGrants = (ctx, hostOptions = {}) => {
           purpose,
           mode: item.state.job.mode,
           baseRef: item.state.job.baseRef,
+          job: item.state.job,
         });
 
         return grant;

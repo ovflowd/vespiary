@@ -42,6 +42,7 @@ it('answers only known facts, audits each rule and suppresses wakes', async () =
   await t.services.projects.update('demo', {
     providerOverrides: {
       gitPolicy: { landing: { checks: [['npm', 'run', 'test:ci']] } },
+      mergeQueue: { jobChecks: [['npm', 'run', 'test:changed']] },
     },
   });
   const tree = t.paths.worktree('demo', jobId);
@@ -55,7 +56,7 @@ it('answers only known facts, audits each rule and suppresses wakes', async () =
     ['Branch naming convention?', new RegExp(`vespiary/${jobId}`)],
     [
       'Which lint and test commands do I run?',
-      /npm run test:ci.*npm run lint.*npm test/s,
+      /npm run test:ci.*npm run test:changed.*npm run lint.*npm test/s,
     ],
     ['The prompt was truncated', /Original instructions here/],
     ['What is my job id?', new RegExp(jobId)],

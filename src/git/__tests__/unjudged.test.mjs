@@ -49,6 +49,10 @@ async function started({ t }) {
  * @returns {Promise<(job:Job)=>boolean>} Whether a job is that one */
 async function picks(repo, part) {
   const target = await repo.run('rev-parse', 'main');
+  if (part === 'target') {
+    // The queue tests the target only for a change that fails.
+    repo.hooks.check = async () => `1-${'a'.repeat(64)}`;
+  }
   return job =>
     part === 'integration'
       ? Boolean(job.metadata.mergeHead)
@@ -349,7 +353,7 @@ for (const [change, reason] of /** @type {const} */ ([
     await serve();
     await processProject(ctx, p);
     const { checks } = await shown(repo, ids.a);
-    await queue[change](checks[1], { by: 'person:p_1' });
+    await queue[change](checks.at(-1), { by: 'person:p_1' });
     await serve();
     await processProject(ctx, p);
     const e = await shown(repo, ids.a);

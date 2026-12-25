@@ -28,6 +28,19 @@ host reserve, at most six fit on the host. Five running jobs leave three starts 
 `swarm.maxConcurrentJobs = 8`. A node's `cluster.capacity` overrides that setting and runner slots
 also consume capacity. The scheduler checks all constraints again before each start.
 
+## Jobs that do not fit
+
+A job whose estimate is larger than the free memory does not stop the jobs behind it. The node
+starts the next ones that fit, for up to 15 minutes from when it first went past the job. After that
+it holds back for the job, so that its running jobs end and make room. Jobs that come earlier in the
+queue still start. Once the job runs, the 15 minutes of the other large jobs start again, so the
+node holds back for one at a time. Checks of the merge queue and other jobs count apart. Each node
+counts for itself, and goes past at most 50 jobs at a time.
+
+The 15 minutes do not apply to
+[integrations and conflict repairs of the merge queue](merge-queue.md#place-in-the-job-queue). If one
+does not fit, the node holds back for it at once.
+
 ## Memory pressure
 
 The node is under pressure, and offers no memory slots, in two cases:

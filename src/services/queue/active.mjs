@@ -281,6 +281,7 @@ export const fail = async (deps, id, token, failure) => {
       error: failure.error,
       memoryRetry: retry !== undefined,
       memoryFailure: failure.memory?.oom,
+      connectionLost: kind === 'connection',
       retryable: failure.retryable ?? true,
       exitCode: failure.exitCode,
       baseMoved: failure.baseMoved,
@@ -322,6 +323,7 @@ export const reclaimExpired = deps =>
       await storeFailureKind(deps, row, 'connection');
       const outcome = await applyFailure(deps, row, {
         error: `${names.get(String(row.lease_node)) ?? 'A node'} lost its connection`,
+        connectionLost: true,
         retryable: true,
         guardToken: row.lease_token,
       });

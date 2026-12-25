@@ -323,6 +323,48 @@ const ENDINGS = /** @type {Record<string, [TimelineKind, string]>} */ ({
 });
 
 /**
+ * How a job ended. A parked one had ended before somebody cancelled it.
+ *
+ * @param {any} job - The job
+ * @param {number | null} ran - How long it ran
+ * @param {string | null} exit - Its exit code, in words
+ * @returns {TimelineEntry[]} The entries
+ */
+const endEntries = (job, ran, exit) => {
+  if (!job.finishedAt) {
+    return [];
+  }
+
+  const cancelled = job.metadata?.cancelled;
+  const state = cancelled ? 'parked' : job.state;
+  const [kind, label] = ENDINGS[state] ?? ['other', 'Finished'];
+  /** @type {TimelineEntry} */
+  const ended = {
+    key: 'finished',
+    at: job.finishedAt,
+    kind,
+    label,
+    note: [ran === null ? null : `Ran for ${duration(ran)}`, exit]
+      .filter(Boolean)
+      .join(' · '),
+  };
+  if (!cancelled) {
+    return [ended];
+  }
+  /** @type {TimelineEntry} */
+  const stopped = {
+    key: 'cancelled',
+    at: cancelled.at,
+    kind: 'cancelled',
+    label: 'Cancelled',
+    note: cancelled.reason,
+  };
+
+  // One that was only on hold has no earlier end.
+  return cancelled.at > job.finishedAt ? [ended, stopped] : [stopped];
+};
+
+/**
  * When a job was created, started and finished, and when it is retried, as
  * timeline entries in that order.
  *
@@ -367,18 +409,7 @@ export const jobTimeline = (job, now = Date.now()) => {
     });
   }
 
-  if (job.finishedAt) {
-    const [kind, label] = ENDINGS[job.state] ?? ['other', 'Finished'];
-    entries.push({
-      key: 'finished',
-      at: job.finishedAt,
-      kind,
-      label,
-      note: [ran === null ? null : `Ran for ${duration(ran)}`, exit]
-        .filter(Boolean)
-        .join(' · '),
-    });
-  }
+  entries.push(...endEntries(job, ran, exit));
 
   if (job.availableAt && job.state === 'queued') {
     entries.push({

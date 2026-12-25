@@ -184,6 +184,7 @@ const ItemActions = ({ label, length, index, move, remove }) => {
 /** @type {Record<string,[string,any]>} */
 const entries = {
   checks: ['check', []],
+  jobChecks: ['job check', []],
   regenerate: ['generator', { paths: [], command: [] }],
   rules: ['rule', { action: 'branch' }],
   requiredReviewers: ['reviewer group', { path: '', reviewers: [] }],
@@ -306,7 +307,7 @@ const PolicyRows = ({ name, schema, value, onChange }) => {
       /** @param {any} next - Replacement item */
       const replace = next => onChange(value.with(index, next));
       const content =
-        kind === 'check'
+        schema.items.type === 'array'
           ? html`<div class="policy-command">
               <${Command}
                 label=${title}

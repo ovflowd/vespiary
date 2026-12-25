@@ -135,6 +135,23 @@ describe('chat commands', () => {
     await expectReply('member', 'job xyz', /at least 4 characters/);
   });
 
+  it('shows why a parked job was cancelled beside its error', async () => {
+    const { queue } = t.services;
+    const { id } = await queue.enqueue(
+      { project: 'demo', title: 'x', prompt: 'x', maxAttempts: 1 },
+      { by: 'test' }
+    );
+    const leased = await queue.lease({ nodeId: 'n1' });
+    assert.ok(leased);
+    await queue.fail(id, leased.leaseToken, { error: 'exit 3' });
+    await queue.cancel(id, { by: 'test', reason: 'superseded' });
+    await expectReply(
+      'member',
+      `job ${id}`,
+      /\nError: exit 3\nCancelled: superseded$/
+    );
+  });
+
   for (const [command, args] of [
     ['job', ''],
     ['cancel', ''],
