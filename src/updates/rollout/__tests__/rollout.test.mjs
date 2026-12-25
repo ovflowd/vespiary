@@ -24,7 +24,7 @@ import { parseRequest, HELPER_PROTOCOL } from '../system-helper.mjs';
 
 const first = 'n_aaaaaaaaaa';
 const second = 'n_bbbbbbbbbb';
-const worker = { channel: /** @type {const} */ ('docker'), version: '0.2.0' };
+const worker = { channel: /** @type {const} */ ('docker'), version: '0.0.9' };
 
 /** Two out-of-date nodes register in reverse order. */
 const fixture = async (members = false) => {
