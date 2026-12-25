@@ -596,8 +596,8 @@ vespiary runners start github-<satellite name>
 - **Capacity.** A satellite with `agents` shares its job limit with these runners: the primary
   starts runners only into room the satellite's jobs leave, and leases it fewer jobs while they
   run.
-- **Versions.** The satellite must run 0.3.0 or newer: an older one does not answer these
-  calls, and the pool shows `down` with `update it`.
+- **Versions.** A satellite that does not answer these calls shows the pool `down`
+  with `update it`.
 
 `vespiary runners doctor` on the satellite checks its install, units and host; the pool's
 credential, permissions and scope are tested from the primary's Integrations page. `runners logs`

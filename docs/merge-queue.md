@@ -93,7 +93,7 @@ take jobs, or turn off `requireSignature` so that another node builds it with it
 [Git accounts and signing](security.md#git-accounts-and-signing) says what the primary checks
 before it signs.
 
-Keep speculative group size at 1, the only supported value in 0.3.0. Configured bases
+Keep speculative group size at 1, the only supported value. Configured bases
 remain protected from ordinary job pushes even if the queue is off.
 
 ## Queue and review
@@ -321,8 +321,7 @@ Keep refuses work whose reviewed range starts at a commit the target does not co
 because the merge would add unreviewed commits to its history. Land that commit first
 or use squash or rebase.
 If the reviewed range changes after a candidate was built, the queue refuses to land it.
-Select **Retry** to build a new one. This also applies to candidates an agent wrote
-before the upgrade. The queue cannot land work with a Git older than 2.43, neither on the leader nor
+Select **Retry** to build a new one. The queue cannot land work with a Git older than 2.43, neither on the leader nor
 on a node that runs its jobs ([Git version](deployment/bare-metal.md#git-version)).
 
 Set `conflicts` to false to park conflicting work instead of repairing it. The executor
@@ -597,10 +596,6 @@ Revoke the grant before you change one of those, if the change matters for what 
 A push that is already under way finishes. If the settings change before the push, nothing lands
 and the entry waits for the new checks. Another remote or target branch has a queue of its own.
 
-Up to 0.3.0-rc.5 each change started an empty queue and hid the last one. The first pass after the
-update brings those entries back. Work that landed, was replaced or has an old review then retires
-by itself.
-
 ## How the update works
 
 The CLI and dashboard show the landing job, lock owner and waiting positions.
@@ -665,8 +660,7 @@ without a fix job, and the row says what to look at.
 A job that runs out of memory first gets one more try with more memory. In a batch the queue finds the
 change at fault, and the others land.
 
-A satellite from before 0.3.0-rc.6 reports only the text of a failure, which the primary still
-understands. If its update or restart stopped a check, the row says **killed by SIGTERM**: choose
+If the update or restart of a satellite stopped a check, the row says **killed by SIGTERM**: choose
 **Retry**.
 
 ### Work that is already on the target
@@ -692,8 +686,7 @@ the target.
 A failed entry retires when a newer round or entry replaces it, or `mergeQueue.failedRetentionHours`
 (default 72) after it failed. Set 0 to disable this failure timeout. The timeout skips entries
 with an approval, an open decision, a running repair or a live dependent. The separate
-`staleDays` review limit still applies. Entries that
-failed before the upgrade start their wait at the upgrade.
+`staleDays` review limit still applies.
 
 One informational alert per queue says how many entries the leader retired and why. It arrives
 once no entry has retired for a minute, or after about 15 minutes at the latest.

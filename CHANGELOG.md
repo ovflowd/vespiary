@@ -1,1 +1,67 @@
 # Changelog
+
+All notable changes to Vespiary are listed here.
+
+## Unreleased
+
+## 0.1.0 (2026-12-26)
+
+The first release of Vespiary under the [Business Source License 1.1](LICENSE). Vespiary is a
+self-hosted daemon that runs a team of coding agents on your own machines: orchestrator agents plan
+the work, worker agents run it from a queue, and you steer it from chat, a dashboard or the CLI.
+
+### Orchestrators and workers
+
+- One or more orchestrators, each with its own provider and account. They share open requests and
+  finished jobs, and one that hits a usage limit hands its share to the others.
+- Jobs run from a priority queue, each in its own Git worktree. A crash, a reboot or a restart of
+  the daemon does not lose a job.
+- Claude Code, Codex, OpenCode and Grok as orchestrator or worker, GitHub Copilot as a worker or a
+  headless orchestrator, Perplexity for research jobs or either role, and local models on a node's
+  own GPU through Ollama, or MLX on Apple silicon.
+- Several accounts for each provider, with weights, usage windows, failover and sign-in from the
+  dashboard or the CLI.
+- Job follow-ups, related jobs and shared, project and personal memories.
+
+### Review and landing
+
+- Read-only reviews of finished jobs, review loops with structured findings, and an autopilot that
+  queues reviews and fixes.
+- A merge queue that runs a project's checks, repairs failed ones, resolves conflicts and lands
+  work that a person, or a standing approval, has authorized.
+- Git policy for delivery, hooks and cleanup, commit identities and signing.
+
+### People and chat
+
+- Built-in chat on the dashboard, and channels for WhatsApp, Telegram, Discord and Slack.
+- People with aliases, roles and permissions of their own, limited to some projects, chats or
+  channels.
+- Approvals for risky actions and decisions for the owner, in chat, on the dashboard or in the CLI.
+
+### Machines
+
+- Nodes that join one instance and run agents, host remote runners or share files. Satellites keep
+  one outbound tunnel to the primary, and shared-store members on PostgreSQL give failover.
+- File satellites on Linux, macOS and Windows, and file sharing that asks a person first.
+- Remote runners for claude.ai, Codex and GitHub Actions sessions, each in its own Unix user
+  (experimental).
+- GPU containers for jobs that need one.
+
+### Dashboard, CLI and integrations
+
+- A passkey-only dashboard, live, in light and dark, with the queue, job logs, nodes, usage and
+  updates.
+- A CLI for a local or remote daemon, a REST API with an OpenAPI reference, and an MCP server with
+  OAuth and roles.
+- Git accounts and Git host connections, projects from repositories or from SFTP, SCP and Samba
+  file remotes, linked issues and CI results.
+- Job tools: MCP servers and skills with approval.
+
+### Operations
+
+- SQLite or PostgreSQL storage, encrypted secrets, backups and an audit log.
+- Installs from a release tarball, a container image, a Helm chart or Coder templates.
+- Version and security advisory checks for each node, agent CLI and tool updates, and cluster
+  updates.
+- `vespiary doctor`, job capacity limits, alerts and isolation of jobs from the daemon and from each
+  other.

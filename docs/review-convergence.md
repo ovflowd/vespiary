@@ -17,13 +17,6 @@ reviewer verdict and blocker rules for new work items. Set
 `providerOverrides.review.convergence` to override the instance setting on a
 project. The daemon records the selected mode when the chain starts.
 
-Upgrading moves open chains that only ran strict because no mode was chosen to
-the configured mode from their next round on. A reviewer already running keeps
-its strict format, the first converge round of such a chain is a full review,
-and an owner decision already offered for a strict round keeps its land option.
-Closed chains keep strict, so a manual review that reopens one stays strict.
-Downgrading after this upgrade is not supported while such chains are open.
-
 ## Release policy
 
 The daemon applies the first matching rule.

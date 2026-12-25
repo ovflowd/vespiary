@@ -91,8 +91,8 @@ in its heartbeat. `vespiary nodes ls`, `vespiary executor`, `vespiary providers`
 `vespiary doctor` show the limit that applies and where it comes from, as in
 `2 (cluster.capacity)`, `3 (swarm.maxConcurrentJobs)` or `0 (swarm.maxConcurrentJobs, paused)`;
 the JSON has them as `jobCapacity`. On the dashboard a node's Info says it in words, such as
-**2, set on this node**. A satellite older than 0.3.0 reports nothing, so the
-primary knows its limit only when its `cluster.capacity` is set. When an admin switches `agents` off
+**2, set on this node**. Until a satellite has reported
+its limit, the primary knows it only when its `cluster.capacity` is set. When an admin switches `agents` off
 for a satellite, the primary shows 0 at once, before the satellite's next heartbeat says so.
 
 To take a node out for maintenance, drain it. It finishes what it runs and leases nothing new. The
@@ -234,8 +234,8 @@ them on its primary.
 
 Leave **Name** blank in **Add node** or omit the name from `vespiary nodes add` to let the joining
 machine [choose a name from its hostname](configuration.md#bootstrap-config). The primary has the
-last word on every name: one that means another node is not given. Nodes that joined before
-0.3.0-rc.6 can still share a name. Vespiary then refuses the name and tells you both ids: use the
+last word on every name: one that means another node is not given. If two nodes still share a
+name, Vespiary refuses the name and tells you both ids: use the
 id, and set another `cluster.nodeName` on one of them. After `vespiary nodes rm` or a rename the old
 name is free, and another node can take it: look at `vespiary nodes ls` before you use it again. The
 token gets a generated label. The Linux, macOS and Windows commands all use the same default.
@@ -330,7 +330,7 @@ keeps it open. Nothing listens on the satellite. The tunnel carries:
 
 A node says in its tunnel's hello which calls it answers beyond the first tunnel's (health, status,
 job files, file sharing), and the primary never sends it one it did not name: a node closes its
-tunnel on a call it does not know. A node from before this (`0.3.0-rc.1`) names none, so the Nodes
+tunnel on a call it does not know. For a node that names none, the Nodes
 page and the API say it is too old for, say, housekeeping from the primary (`409`), and everything
 else keeps working. A node names them only to a primary that says it takes them, since an older
 primary closes a tunnel on a hello with a field it does not know; it asks before each hello, so a
@@ -437,8 +437,7 @@ satellite's backoff is set on the satellite. A change applies at the next ping, 
 | `retryMinSec`    | satellite | The first wait before reconnecting, doubled after each failure     |
 | `retryMaxSec`    | satellite | The longest wait between reconnects                                |
 
-The ping interval goes up to 20 seconds: satellites from before these settings (`0.3.0-rc.3` and
-older) always reconnect after 45 seconds without a ping. A newer satellite never waits less than
+The ping interval goes up to 20 seconds. A satellite never waits less than
 three of the ping intervals the primary told it when the tunnel opened, so a lower `silenceSec`
 only counts with faster pings. A shorter interval applies at the next ping; a longer one reaches
 each satellite when its tunnel next reconnects, since the primary keeps pinging an open tunnel at

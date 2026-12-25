@@ -69,11 +69,8 @@ them:
   machine joins when its daemon first starts, not when `init` runs. If the token ended in between,
   add the node again. A token made with the scope `node:<id>` counts as joined once it was used,
   and the check `init` makes is a use.
-- Tokens made before 0.3.0-rc.4, which did not record who made them. A token made with one of these
-  has no known maker, whenever it was made. **Security → Tokens** marks both **Unknown**, and
+- Tokens with no recorded maker. **Security → Tokens** marks them **Unknown**, and
   `vespiary tokens ls` shows `-` under `by`. Revoke the ones nobody needs.
-- `node` tokens from **Add node** or `vespiary nodes add` made before 0.3.0, which did not record it
-  either. They show no maker and no **Unknown** mark, because a machine may use them.
 
 Tokens of MCP clients that signed in through OAuth follow the person by
 [rules of their own](#the-dashboard).
@@ -217,7 +214,7 @@ When someone who is not an owner signs an MCP client in through [OAuth](mcp.md#o
 more than `observer` only while whoever authorized it is an owner: once they no longer are, its
 access token is revoked at once and it refreshes into `observer`, and it is signed out at once when
 they are removed from People or limited to some projects, whether that is done from the dashboard,
-chat or the CLI. A client authorized before 0.3.0 keeps its role: remove it to end it. The API
+chat or the CLI. The API
 tokens the person made end as soon as they are no longer an owner ([above](#who-can-do-what)).
 
 Whose passkey it is is what an owner said, not something the passkey proves: an owner can add a
@@ -516,11 +513,8 @@ or the timeout the agent asked for, and expired means no.
 
 Only people answer approvals: someone with the `approve` permission for the approval's project
 (an `owner` or `approver`, or a person given it of their own) in a chat group or in a direct
-message. **This loosens a default:** before 0.3.0, a direct message could not answer unless
-`messaging.approvals.inDm` was on. Approvals now arrive there, so the upgrade turns it on, and
-identity, role and project are checked as in a group. If it was off and a chat platform is
-connected, owners get one notice about it in the dashboard. Turn it off to accept answers only in
-the group. Dashboard chat cards link to the Approvals page, which requires the same `approve` permission
+message. Identity, role and project are checked in a direct message
+as in a group. Turn `messaging.approvals.inDm` off to accept answers only in the group. Dashboard chat cards link to the Approvals page, which requires the same `approve` permission
 for the project. CLI admins may decide through the same service.
 No MCP tool approves. An `admin` MCP client may deny an approval (`approval_deny`), and an
 `admin` client may withdraw one (`approval_cancel`), which only ever refuses what waits on it. An
@@ -535,8 +529,7 @@ and orchestrator tokens) and the CLI socket can never approve or deny their own 
 All callers on the socket share one CLI principal, even across OS users.
 
 Self-approval is allowed in two cases. An owner who is the only one with a passkey may land work they
-queued or wrote ([merge queue](merge-queue.md#authorize-landing)). **This loosens a default:** up to
-0.3.0-rc.5 nobody could approve such work on an installation with one owner. It ends as soon as another
+queued or wrote ([merge queue](merge-queue.md#authorize-landing)). It ends as soon as another
 owner has a passkey or an open invite, needs the same fresh passkey sign-in as any landing, and is
 marked in the audit log. An owner who loses the role, the passkey or the account still counts for 24
 hours.
@@ -702,17 +695,12 @@ deletes its credential, unless something else still uses it. A provider account 
 a chat channel's token, deletes the credential it stops using too. These stay stored:
 
 - A secret you added with `vespiary secrets add`.
-- The credential of a provider account or a setting that a version before 0.3.0-rc.5 stored, because
-  nothing shows who added it. For such an account, that includes a key you entered or a sign-in you
-  made since.
 - A runner pool's secret, if you removed the pool without `--delete-secret`.
 
-0.3.0-rc.5 also left older credentials behind when you removed a Git account, a Git profile, a file
-remote or a runner pool, or gave a Git profile another key. Vespiary does not delete these by itself.
 `vespiary secrets ls` lists what is stored. A `ref` that ends in `manual` is a secret you added, and
-one that ends in `owned` was stored for a record. An older `ref` ends in neither. The label says what
-it was stored for, such as `git account work`, `file remote nas` or `codex/work`. One you added
-before 0.3.0-rc.5 has the label you gave it, or none.
+one that ends in `owned` was stored for a record. The label says what it was stored for, such as
+`git account work`, `file remote nas` or `codex/work`. One you added has the label you gave it, or
+none.
 
 `vespiary secrets rm` deletes a secret even if something uses it, so check first:
 
@@ -978,9 +966,8 @@ folder of every linked worktree it adds to the group, so run `chmod g-w` on one 
 its own.
 
 An alert names what belongs to another user in these places, and programs that are links into a job
-folder. What was in the home before stays there, and Vespiary can't tell who wrote it. If people you
-don't trust had jobs on this node before you updated from 0.3.0-rc.5 or earlier, do this once as the
-daemon's user:
+folder. What was in the home before stays there, and Vespiary can't tell who wrote it. If people
+you don't trust had jobs on this node, do this as the daemon's user:
 
 1. Delete `~/.npm/_npx`, `~/.npm/_cacache` and `~/.cache`. Programs make them again.
 2. Install the agent CLIs again with `vespiary install agents`.
@@ -1003,8 +990,7 @@ that is longer than 256 KiB or can't be read is left out without an alert, and t
 with the job's result. Before a job's next try, a folder in the place of one of these files gets a new
 name, and so does whatever is in the place of a log of the last try.
 
-**Run `vespiary install service` again on every node whose agent unit 0.3.0-rc.5 or an earlier
-release installed**, with the same `--home`, `--user` and `--config` as before, then
+**Run `vespiary install service` again on every node whose agent unit is out of date**, with the same `--home`, `--user` and `--config` as before, then
 [restart the daemon](updates.md#refresh-systemd-units). Updating the package alone doesn't renew the
 unit, and an old one protects the jobs on that node less well from each other. An alert at each start
 names both commands. The installer can leave a running daemon alone, and the alert closes only when
@@ -1749,8 +1735,7 @@ Who sees what:
   command and removed after it; the gate denies reading those files. The first connection to a host
   records its SSH host key in `$VESPIARY_HOME/git/known_hosts`
   (`StrictHostKeyChecking=accept-new`), and a changed key fails later commands.
-- **Recovering commits from 0.3.0-rc.3** requires an owner's dashboard session. Jobs that
-  started on rc.3 have no repository fingerprint, so both automatic and ordinary manual
+- **Recovering the commits of a job with no repository fingerprint** requires an owner's dashboard session. For such a job both automatic and ordinary manual
   pushes are refused. Independently verify the intended repository before sending
   `POST /api/v1/jobs/:id/recover-push` on the original node with a JSON body such as
   `{"destination":"https://example.org/team/project.git"}`. The URL must match the Git

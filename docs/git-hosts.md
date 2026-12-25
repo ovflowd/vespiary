@@ -150,9 +150,9 @@ Gitea and Forgejo publication checks the repository's branch protection rules
 before creating a job branch. Use an account with repository administrator access
 to read those rules.
 
-### Before upgrading existing accounts
+### Changing an account's API URL
 
-Move any legacy HTTP Git host API endpoint to HTTPS before upgrading. Run
+An HTTP API URL is refused: use HTTPS. Run
 `vespiary git accounts set <account> --api-url <https-url> --secret -` and enter the account's token
 or key again to update the API URL in place and preserve existing project mappings.
 A stored token or key is never sent to an API URL it was not entered for, so a new URL without it is
@@ -161,5 +161,5 @@ refused. An SSH account needs no `--secret`. An account added by signing in
 projects to it.
 
 Configure the private host allow-list before
-running account tests or publishing after the upgrade, and install the server CA
-on each daemon that uses it. HTTP API URLs fail closed after the upgrade.
+running account tests or publishing, and install the server CA
+on each daemon that uses it.

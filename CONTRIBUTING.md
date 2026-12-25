@@ -15,8 +15,7 @@ npm ci
 npm run gate
 ```
 
-Install Chromium as described under [Dashboard components](#dashboard-components) and keep
-the `v0.3.0-rc.3` and `v0.3.0-rc.4` tags available for the upgrade tests. Vespiary jobs, including landing and review, run
+Install Chromium as described under [Dashboard components](#dashboard-components) . Vespiary jobs, including landing and review, run
 `npm run gate -- --changed` once on the candidate and report failures and skips. Do not run a baseline.
 In a review export set `VESPIARY_GATE_REPO` to the read-only checkout for Git history.
 
@@ -31,7 +30,7 @@ selector edits, missing history, deletions and unknown inputs run both full suit
 An unaffected suite is reported as skipped. A single test is stopped after three minutes. Set `VESPIARY_TEST_FULL=1` to run the whole suite whatever changed.
 
 The gate runs `format:check`, `lint`, `typecheck`, `lint:md`, `docs:api` (compare only),
-`test`, `test:storybook` and `test:upgrade`. It finishes all steps and exits nonzero for
+`test` and `test:storybook`. It finishes all steps and exits nonzero for
 unexpected failures. For quick feedback use `npm run gate -- --only lint,test`,
 `--skip-storybook`. Use `npm run --silent gate -- --json` for JSON on stdout.
 
@@ -99,7 +98,10 @@ and any `master.key` or `*.db`, out of commits.
   bare.
 - Shared types come from the area's `types.d.ts`, with one
   `/** @import { X } from './types.d.ts' */` per module.
-- Commit messages follow Conventional Commits, as in `fix(queue): keep the rank on retry`. The body
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org), as in
+  `fix(queue): keep the rank on retry`. The types are `build`, `chore`, `ci`, `docs`, `feat`, `fix`,
+  `perf`, `refactor`, `revert`, `style` and `test`. A `commit-msg` hook and the CI's commit check
+  refuse other subjects. The body
   says why.
 
 ## Updating npm dependencies
@@ -211,27 +213,20 @@ matches `package.json`, packs the tarball with `npm pack` from the tagged commit
 SBOM of its runtime dependencies from `package-lock.json` (`npm sbom --omit dev`) and the
 `SHA256SUMS` of both, attests the tarball's build provenance and its SBOM, and creates the release
 with the tarball, the SBOM and `SHA256SUMS` as assets and the version's section of
-[CHANGELOG.md](CHANGELOG.md) as notes. A version with a pre-release part, such as `0.3.0-rc.1`,
-becomes a pre-release, which installs and update checks skip, and a version older than the current
-latest release, such as a `0.2.1` backport after `0.3.0`, is not marked latest.
+[CHANGELOG.md](CHANGELOG.md) as notes. A version with a pre-release part, such as `1.0.0-rc.1`, becomes a pre-release, which installs and update checks skip, and a version older than the current
+latest release, such as a `0.9.1` backport after `1.0.0`, is not marked latest.
 
 To release:
 
-1. Bump the version with `npm version 0.1.0 --no-git-tag-version`, which changes `package.json` and
-   `package-lock.json`, set `appVersion` in `deploy/helm/vespiary/Chart.yaml` to the same version
+1. Bump the version with `npm version <version> --no-git-tag-version`, which changes `package.json`
+   and `package-lock.json`, set `appVersion` in `deploy/helm/vespiary/Chart.yaml` to the same version
    (a test checks it), run `node --run docs:api` for the version the OpenAPI document carries,
    replace the old version in the install guides and `deploy/compose/.env.example`, which
-   `git grep -n <old version>` finds (links to the notes of an older release stay), and
-   turn the Unreleased section of `CHANGELOG.md` into `## 0.1.0 (date)` above a new, empty
-   Unreleased. Commit that to `main`.
-2. Run `npm run test:upgrade` with the `v0.3.0-rc.3` and `v0.3.0-rc.4` tags available locally. This
-   extracts each tagged source with `git archive`, uses the checkout's installed dependencies and restarts a
-   daemon while fake agents are running. It exercises historical source against current
-   dependencies and does not reproduce the tagged lockfile or test dependency upgrades.
-   Set `VESPIARY_TEST_PG_URL` as above to include PostgreSQL
-   locally. The upgrade test must pass on both SQLite and PostgreSQL in CI before release.
+   `git grep -n <old version>` finds, and turn the Unreleased section of `CHANGELOG.md` into
+   `## <version> (date)` above a new, empty Unreleased. Commit that to `main`.
+2. Wait for CI to pass on that commit.
 3. Tag that commit with a signed tag and push the tag:
-   `git tag -s v0.1.0 -m v0.1.0 && git push origin v0.1.0`.
+   `git tag -s v<version> -m v<version> && git push origin v<version>`.
 
 A release after pre-releases gets one section, since `release.yml` publishes only the lines under
 its `## X.Y.Z` heading as the notes: an intro, then `### Upgrading`, then `### Since X.Y.Z-rc.N`

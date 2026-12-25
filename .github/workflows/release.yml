@@ -286,11 +286,11 @@ jobs:
             echo "::error::CHANGELOG.md has no section for $version"
             exit 1
           fi
-          # A version with a pre-release part (0.3.0-rc.1) never becomes the latest release that installs and update
+          # A version with a pre-release part (1.0.0-rc.1) never becomes the latest release that installs and update
           # checks pick.
           set --
           case "$version" in *-*) set -- --prerelease ;; esac
-          # GitHub makes every new release the latest unless told otherwise, so a backport (0.2.1 after 0.3.0) would
+          # GitHub makes every new release the latest unless told otherwise, so a backport (0.9.1 after 1.0.0) would
           # send installs and update checks back to the older line.
           # Only "no release yet" counts as no latest; any other API failure stops the job rather than guess.
           if ! latest="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>gh-error.txt)"; then

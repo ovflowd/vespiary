@@ -11,14 +11,15 @@ Follow [Releasing](../../../CONTRIBUTING.md#releasing). This page adds what is e
 
 ## Version
 
-- Add the notes page in `docs/releases/` and link it from the docs index.
-- The release and container tests name versions. Update them with the release.
+- Write the version's section of `CHANGELOG.md`: the release takes it as its notes.
+
+- The container tests name the version. Update them with the release.
 
 ## Release notes
 
 - Upgrade steps, and what the owner must run.
 - Mixed versions: update the primary first, then every node.
-- What a downgrade needs.
+
 - Whether service units, settings keys or the database schema changed. If not, say that
   `vespiary install service` is not needed.
 - Known limits that remain, as [docs/security.md](../../../docs/security.md) describes them. Do not
@@ -26,7 +27,8 @@ Follow [Releasing](../../../CONTRIBUTING.md#releasing). This page adds what is e
 
 ## Before the tag
 
-- Upgrade from the previous release by the notes' own steps, with and without an agent user.
+- Once there is an earlier release, upgrade from it by the notes' own steps, with and without an
+  agent user.
 - Test a package built with `npm pack`, not the branch.
 - Wait for all checks on the release commit to pass.
 

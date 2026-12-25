@@ -21,8 +21,8 @@ produce notices and require a fresh decision.
 
 ## Delivery
 
-1. For 0.3.0 build owner management, approval, job delivery, audit and
+1. First build owner management, approval, job delivery, audit and
    marketplace views. Test provider formats and trust boundaries.
-2. For 0.3.0 verify [signed hubs and offline mirrors](../skills.md), chain
+2. Then verify [signed hubs and offline mirrors](../skills.md), chain
    installation receipts and enforce [tool policies](../mcp-servers.md)
    in the daemon. A job socket carries requests for the approved snapshot.

@@ -29,13 +29,13 @@ coder templates push vespiary-azure --variable azure_subscription_id=<subscripti
 The Azure template authenticates the way the `azurerm` provider does on the provisioner: managed
 identity, a service principal in `ARM_*` variables, or the Azure CLI. Other variables:
 
-| Template   | Variable           | Default                           | Notes                                                                                                            |
-| ---------- | ------------------ | --------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Template   | Variable           | Default                           | Notes                                                                                                      |
+| ---------- | ------------------ | --------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `docker`   | `image`            | `ghcr.io/ovflowd/vespiary:latest` | Pin an image tag such as `ghcr.io/ovflowd/vespiary:0.1.0` to use a specific release                        |
-| `docker`   | `docker_socket`    | empty                             | Empty uses the provisioner's default                                                                             |
-| `docker`   | `apparmor_profile` | `vespiary-container`              | Use `docker-default` on workspaces that do not need Bubblewrap                                                   |
+| `docker`   | `docker_socket`    | empty                             | Empty uses the provisioner's default                                                                       |
+| `docker`   | `apparmor_profile` | `vespiary-container`              | Use `docker-default` on workspaces that do not need Bubblewrap                                             |
 | `vm-azure` | `vespiary_version` | `latest`                          | A release (`latest` or `0.1.0`), installed from its GitHub release tarball, or `main`, packed from a clone |
-| `vm-azure` | `node_version`     | `24.24.0`                         | An exact version, 24.12.0 or later, installed from nodejs.org and checked against its `SHASUMS256.txt`           |
+| `vm-azure` | `node_version`     | `24.24.0`                         | An exact version, 24.12.0 or later, installed from nodejs.org and checked against its `SHASUMS256.txt`     |
 
 ## Parameters
 
@@ -182,22 +182,6 @@ it while the daemon runs, not even for an upgrade: back it up with
 [bare-metal.md](bare-metal.md#backups). `vespiary doctor` warns when the daemon holds no lock on
 the database, and fails when a file of it was deleted under it: then restart `vespiary.service`
 before you stop the workspace, since only a clean stop saves what the daemon wrote there.
-
-A workspace on 0.3.0-rc.1 or earlier has no `vespiary backup`, and its daemon may have lost its
-locks. Before you update or stop it, stop the daemon cleanly in its terminal, which writes the
-write-ahead log back into `vespiary.db`:
-
-```sh
-sudo systemctl stop vespiary.socket vespiary
-```
-
-After a clean stop, open a shell as the service user (`sudo -iu vespiary`), define
-[`backup_once`](bare-metal.md#publishing-a-backup-file), and run the backup command.
-
-```sh
-cd /home/vespiary &&
-  backup_once "vespiary-$(date +%F).db" cat /home/vespiary/vespiary.db
-```
 
 The journal shows `utempter: pututline: Permission denied` when the orchestrator's tmux session
 starts. It is harmless ([bare-metal.md](bare-metal.md#the-service)): the session is only missing

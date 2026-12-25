@@ -72,7 +72,7 @@ and license texts. NOTICE, ATTRIBUTION, AUTHORS and PATENTS are supplemental. Fo
 lacking a standalone license the script looks for an embedded MIT grant, then uses reviewed, version-specific credits with the MIT grant. For abstract-logging and baileys-core the published packages identify authors but omit the copyright line.
 Confirm missing copyright statements upstream before redistribution.
 
-## Repository review for 0.3.0
+## Repository review
 
 | Area                           | Finding and action                                                                                                                                                                                                                                 |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

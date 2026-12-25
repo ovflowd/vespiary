@@ -7,9 +7,7 @@ apps, so Vespiary needs a key.
 Perplexity is off on a new installation until you turn it on in **Settings → Providers →
 Perplexity**. The dashboard's setup wizard lists it only after that.
 `vespiary init --orchestrator perplexity:<model>` or `--swarm perplexity:<model>`, a role or project
-in a [seed](configuration.md#seed), and the Coder templates turn it on when they choose it. An
-upgrade from 0.3.0-rc.5 or earlier keeps it on if an account, a role or a job uses it, and turns it
-off otherwise.
+in a [seed](configuration.md#seed), and the Coder templates turn it on when they choose it.
 
 ## Create and test a key
 

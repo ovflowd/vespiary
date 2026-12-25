@@ -31,7 +31,6 @@ it('publishes only completed backups without replacing earlier copies', async t 
     return;
   }
   const bareMetal = await readText('docs/deployment/bare-metal.md');
-  const coder = await readText('docs/deployment/coder.md');
   const helper = codeBlocksOf(bareMetal).find(block =>
     block.code.startsWith('backup_once()')
   )?.code;
@@ -56,8 +55,6 @@ cat() { write_backup; }
 
   for (const [site, page, command, extension] of [
     ['PostgreSQL', bareMetal, 'pg_dump --format=custom', 'dump'],
-    ['legacy bare metal', bareMetal, 'cat /var/lib/vespiary/vespiary.db', 'db'],
-    ['legacy Coder', coder, 'cat /home/vespiary/vespiary.db', 'db'],
   ]) {
     const example = codeBlocksOf(page).find(
       block => block.lang === 'sh' && block.code.includes(command)

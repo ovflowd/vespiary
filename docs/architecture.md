@@ -224,9 +224,7 @@ end or its previous attempt on the node does not stop, gives its lease back as a
 (`did not start within 120 min`), unless the setting is `0`.
 
 On a satellite the node decides by its own `swarm.stallTimeoutMin` and reports the failed attempt,
-and the primary only answers what the job waits for. A satellite from before 0.3.0-rc.8 stops
-nothing for being quiet, and a newer satellite of an older primary does not either, because that
-primary cannot say what a job waits for.
+and the primary only answers what the job waits for.
 
 ### Commit messages
 

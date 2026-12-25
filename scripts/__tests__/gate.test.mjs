@@ -43,7 +43,7 @@ it('limits exceptions to exact failures in a completed run', () => {
     blocked: false,
   };
   assert.equal(verdict('test', 1, data, known), 'known-failure');
-  assert.equal(verdict('test:upgrade', 1, data, known), 'failed');
+  assert.equal(verdict('test:storybook', 1, data, known), 'failed');
   for (const change of [
     { failures: [] },
     { failures: [entry.id, 'new'] },
@@ -79,7 +79,6 @@ it(
       JSON.stringify({
         scripts: {
           test: 'node probe.mjs test',
-          'test:upgrade': 'node probe.mjs test',
           'test:storybook': 'node probe.mjs story',
         },
       })
@@ -115,7 +114,7 @@ it(
           process.execPath,
           [
             join(import.meta.dirname, '../gate.mjs'),
-            '--only=test,test:storybook,test:upgrade',
+            '--only=test,test:storybook',
           ],
           {
             cwd: dir.path,

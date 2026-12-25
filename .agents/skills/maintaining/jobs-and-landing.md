@@ -42,5 +42,3 @@ The summary in the job list is cut short. `vespiary jobs result <id>` has the wh
   project overrides. Read both.
 - Update every node before you use a new check setting. A job that is already running keeps the
   checks it was given.
-- Before downgrading to a release without `mergeQueue.jobChecks`, remove that setting from the
-  defaults and from every project.

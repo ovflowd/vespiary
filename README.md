@@ -327,7 +327,13 @@ account, network or real agent. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Licenses and credits
 
-Vespiary uses the [Business Source License 1.1](LICENSE) and comes as is, without warranty.
+Vespiary is source-available under the [Business Source License 1.1](LICENSE). You may use it,
+also in production and within a company or other organisation. You may not sell it, or offer it or a
+product or service built on it to third parties as a paid product or a paid hosted or managed
+service. Each version becomes available under the Apache License, Version 2.0, four years after it
+is published. The license file says what applies; this is only a summary. Vespiary comes as is,
+without warranty.
+
 Thanks to Node.js, Fastify, Preact, Simple Icons and the other projects listed in
 [third-party notices](THIRD_PARTY_NOTICES) and [credits](docs/legal.md).
 

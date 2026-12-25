@@ -22,7 +22,7 @@ metadata are owner-only. Legacy digests and legacy job replies are hidden from
 everyone, owners included: their items or required capability were never
 recorded, so Vespiary keeps the rows but never replays them.
 
-## ACL integration in 0.4.0
+## ACL integration
 
 Replace the existing role and project checks behind `can` with effective
 grants. Combine direct grants, group membership and collaborator grants on each

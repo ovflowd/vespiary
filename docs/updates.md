@@ -53,9 +53,9 @@ up again. Lookups send no credentials: a plain `GET` with a `vespiary/<version>`
 
 Vespiary's own version comes from
 `GET https://api.github.com/repos/ovflowd/vespiary/releases/latest`, never the npm registry. A node
-that runs a pre-release, such as `0.3.0-rc.1`, reads the releases instead
+that runs a pre-release, such as `1.0.0-rc.1`, reads the releases instead
 (`GET .../releases?per_page=100`, one call too) and follows its own line: it is offered a newer
-pre-release of that line (`0.3.0-rc.2`) or its release (`0.3.0`), and any newer release, but never a
+pre-release of that line (`1.0.0-rc.2`) or its release (`1.0.0`), and any newer release, but never a
 pre-release of another line. A release whose tag is no version is skipped. While nothing newer is
 out it shows as a pre-release, newer than the latest release, not as up to date, unless a newer
 version on disk waits for a restart, which it then shows instead. Ollama installed by its own script
@@ -444,7 +444,7 @@ is `POST /updates/cluster` with an `action` of `preview`, `start`, `status`, `pa
   keeps running the newer version.
 - **Coder** nodes show the template path. Change the version in the workspace template and
   rebuild the workspace. Vespiary skips these installs.
-- Nodes predating this update protocol need a one-time bootstrap upgrade. A missing channel
+- A missing channel
   blocks installation. Protocol 1 includes older peers that omit the lease protocol field.
   Incompatible lease requests receive a conflict with both versions before any job is assigned.
 

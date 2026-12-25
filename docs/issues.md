@@ -20,7 +20,7 @@ vespiary queue add -p vespiary \
 
 The **Linked issues** picker searches the selected project. The job header,
 overview and queue table display the links. The queue API accepts
-`"links": {"issues": ["#123"], "board": "Engineering", "milestone": "0.3.0"}`.
+`"links": {"issues": ["#123"], "board": "Engineering", "milestone": "1.0"}`.
 Use `--board` and `--milestone` to set the optional board and milestone identifiers
 from the CLI. The executor detects closing references such as `fixes #12` in up to
 100 commits ahead of the job's starting commit.

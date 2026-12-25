@@ -261,8 +261,7 @@ at its limit is skipped until the reset. A job that hits the limit goes back to 
 using up an attempt and runs on another account. When none is left, it goes to [another
 provider](#failover-to-another-provider) you listed, or waits for the first reset.
 
-Until 0.3.0 the account with the highest weight took every run until it was full. To keep an account
-as a spare now, give the main account weight 1000 and the spare 1. The spare then gets fewer than one
+To keep an account as a spare, give the main account weight 1000 and the spare 1. The spare then gets fewer than one
 run in a hundred until the main account has used 90% of a window.
 
 Weights go from 0 to 1000 and start at 1. Weight 0 keeps an account for the runs pinned to it.
@@ -552,8 +551,8 @@ vespiary config set providers.grok.allowRules '["Bash(cargo test)"]'
 
 These rules apply across projects, including reviews. Plain commands match prefixes, including
 longer words. A glob like `Bash(cargo test *)` requires a space before further arguments.
-Upgrades remove `--always-approve`, its aliases `--yolo` and `--dangerously-skip-permissions`, and
-`bypassPermissions` from Grok's extra arguments. Settings no longer accept them there.
+Settings do not accept `--always-approve`, its aliases `--yolo` and
+`--dangerously-skip-permissions`, or `bypassPermissions` in Grok's extra arguments.
 Grok through OpenCode uses OpenCode's permissions.
 
 To check a local Grok Build binary against a model stub, set `VESPIARY_TEST_GROK` to its absolute
@@ -805,11 +804,6 @@ sudo modprobe -r smc
 ```
 
 #### Going back to an older version
-
-Before you go back to a version older than 0.3.0-rc.6, remove the settings with
-`vespiary config unset providers.ollama.serverUser` and
-`vespiary config unset providers.mlx.serverUser`. An older version does not know them and uses the
-defaults for all providers instead.
 
 ## Versions
 

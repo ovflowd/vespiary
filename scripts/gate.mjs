@@ -23,13 +23,12 @@ const steps = [
   'docs:api',
   'test',
   'test:storybook',
-  'test:upgrade',
 ];
 const text = z.string().trim().min(1);
 export const exceptions = z.array(
   z
     .strictObject({
-      step: z.enum(['test', 'test:storybook', 'test:upgrade']),
+      step: z.enum(['test', 'test:storybook']),
       id: text,
       reason: text,
       issue: text.optional(),
@@ -127,7 +126,7 @@ async function run(step, selected, known) {
     ...process.env,
     // Node fixtures check real directory ancestry. Only socket paths can
     // use a procfs link. Chromium builds its sockets directly under TMPDIR.
-    TMPDIR: step === 'test' || step === 'test:upgrade' ? dir.path : scratch,
+    TMPDIR: step === 'test' ? dir.path : scratch,
     VESPIARY_SOCKET_TMPDIR: scratch,
     VESPIARY_GATE_REPORT: path,
   };
@@ -175,10 +174,7 @@ async function stepResult(step, child, path, known) {
       skipped: [],
       timedOut: true,
       message: `${step} timed out and was stopped after ${SUITE_TIMEOUT_MINUTES} minutes`,
-      unfinished:
-        step === 'test' || step === 'test:upgrade'
-          ? unfinished(path)
-          : undefined,
+      unfinished: step === 'test' ? unfinished(path) : undefined,
     };
   }
   let data = {

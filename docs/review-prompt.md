@@ -9,8 +9,7 @@ The reviewer reads the checkout and uses scratch space for local tests. If the c
 cannot be inspected, omit the verdict.
 
 For Vespiary itself, review and landing jobs run `npm run gate` once on the candidate.
-In a writable review export set `VESPIARY_GATE_REPO` to the read-only checkout so the
-upgrade test can read the previous release. Report failures and skips without running
+In a writable review export set `VESPIARY_GATE_REPO` to the read-only checkout so tests can read the Git history. Report failures and skips without running
 a baseline. The gate checks exact exceptions in `test/known-failures.json`.
 
 Give a numbered paragraph per finding with the file and line, reproduction, suggested

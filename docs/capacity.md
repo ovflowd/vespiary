@@ -94,14 +94,14 @@ environments without memory controller support use conservative scheduler reserv
 kernel limit as **Not enforced**. External processes started by a separate service manager, such as a
 remote Docker daemon, are outside the job's cgroup.
 
-## Upgrade
+## Memory limits
 
-An explicitly configured `executor.limits.memoryMax` remains a hard ceiling. A missing setting now
-uses half the pool instead of the former implicit 6 GiB limit. Existing work keeps its launch
-limits. On a system installation using the separate agent user, rerun the system service installer
-with the daemon available to install `vespiary-agents.slice` and update the template. With manual
-units, install the slice and service template together, then reload the system manager. Previously
-started units move into the slice on their next launch.
+An explicitly configured `executor.limits.memoryMax` is a hard ceiling. A missing setting uses half
+the pool. Running work keeps its launch limits. On a system installation using the separate agent
+user, rerun the system service installer with the daemon available to install
+`vespiary-agents.slice` and update the template. With manual units, install the slice and service
+template together, then reload the system manager. Units that are already running move into the
+slice on their next launch.
 
 If **Kernel limit** says **Not enforced**, check `systemctl status vespiary-agents.slice
 vespiary-memory.socket`. For a missing system unit, rerun `vespiary install service --systemd-system`
@@ -141,7 +141,7 @@ On **Nodes**, the card of each node that runs jobs has **Host free**, with the r
 
 A reading older than 60 seconds is not shown as current. A node then says **No recent reading**, and
 the card for a single node says that capacity measurements are unavailable. An offline node has no
-reading, and a satellite older than 0.3.0-rc.9 sends none.
+reading.
 
 Job details show the last usage sample, peak and any memory pause. `vespiary capacity --json` and
 `GET /api/v1/capacity` have the connected node's pool and, under `nodes`, every node.

@@ -17,13 +17,12 @@ data and keep private context out of shared conversations.
 ## Delivery
 
 1. Ship storage, scoped operations and review, bounded lexical retrieval,
-   job links, dashboard, CLI, REST and MCP in 0.3.0.
-2. Ship [local ranking, job suggestions and Markdown import](../memories.md)
-   in 0.3.0. Use the same access checks before decryption and ranking.
+   job links, dashboard, CLI, REST and MCP.
+2. Ship [local ranking, job suggestions and Markdown import](../memories.md). Use the same access checks before decryption and ranking.
    Bind cached vectors to the encrypted content and guard background writes
    with the previous nonce so a concurrent edit wins. Keep suggestion source
    jobs separate from retrieval history. Recheck duplicates on import.
-3. Ship learning in 0.3.0. Agents suggest facts from their work, linked to the
+3. Ship learning. Agents suggest facts from their work, linked to the
    job. The review queue is the Memory page with a count in the sidebar, not a
    [typed request](../dashboard.md#requests): requests close with their job, wait for
    an answer or expire, while a suggestion stays until a person decides. Nothing

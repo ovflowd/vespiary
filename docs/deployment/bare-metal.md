@@ -112,7 +112,6 @@ The profile lets `/usr/bin/bwrap` create user namespaces and changes nothing els
 
 With the agent user, the daemon's Git [needs bubblewrap
 too](../security.md#git-on-the-work-of-jobs): no job starts on the node until the profile is there.
-Install it before you upgrade from 0.3.0-rc.5 or older.
 
 The profile needs AppArmor 4 (`abi <abi/4.0>`), which every distribution with the restriction has.
 `vespiary doctor` runs bubblewrap as the agent user, through the agent launcher, and says whether
@@ -467,7 +466,7 @@ No other program may open a live `vespiary.db`; use `vespiary backup`. That rule
 (`.backup`, `-readonly` and plain queries alike), database browsers, and `cp`, `rsync` or a backup
 agent copying the file while the daemon runs: a copy of the file misses what is still in
 `vespiary.db-wal`, and another program's connection holds the daemon's writes up or, on a daemon
-that lost its locks (up to 0.3.0-rc.1, every node with an agent user), crashes it or deletes the
+that lost its locks, crashes it or deletes the
 write-ahead log under it.
 
 For SQLite, `vespiary backup` asks the daemon for a copy made through its own connection (`VACUUM INTO`, a
@@ -539,28 +538,6 @@ their results ([configuration.md](../configuration.md#janitor)).
 
 Back up the database, key and configuration first as in [Backups](#backups). Use `pg_dump` for
 PostgreSQL. For SQLite use `vespiary backup`, since the running daemon owns the database files.
-A daemon of 0.3.0-rc.1 or earlier has no SQLite backup route (`vespiary backup` gets a 404
-from it) and may have lost its locks, so stop it cleanly instead and copy the file only then: the
-clean stop writes the write-ahead log back into `vespiary.db`, even one deleted under the daemon.
-Stop the service and prepare the backup directory as root.
-
-```sh
-systemctl stop vespiary.socket vespiary
-install -d -o vespiary -g vespiary -m 0700 /var/backups/vespiary
-```
-
-If a `vespiary.db-wal` is still there after the stop, the daemon did not stop cleanly: start it and
-stop it again before you copy. Open a shell as the service user (`sudo -iu vespiary`), define
-[`backup_once`](#publishing-a-backup-file), and run the backup command.
-
-```sh
-cd /var/backups/vespiary &&
-  backup_once "vespiary-$(date +%F).db" cat /var/lib/vespiary/vespiary.db
-```
-
-After the copy succeeds, return to the root shell for the upgrade. Start the daemon with
-`systemctl start vespiary.socket vespiary` where it restarts it.
-
 As root, install the new release's tarball as in [Install](#install), checked against its
 `SHA256SUMS` (from a clone of `main`: `git pull`, then pack and install it again). When the release
 changes the units, refresh them with your existing service options before restarting. These commands
@@ -572,9 +549,7 @@ systemctl restart vespiary
 ```
 
 Jobs keep running through the restart, and migrations run when the daemon starts. The port stays
-bound through it, and requests sent meanwhile are answered once the new daemon is up. The first
-`install service` after upgrading from a version without `vespiary.socket` stops the daemon before
-it starts the socket, since the socket can't bind the port while the old daemon holds it. To upgrade
+bound through it, and requests sent meanwhile are answered once the new daemon is up. To upgrade
 an agent CLI, run `vespiary install agents <name>@<version>` as `vespiary`. Then run
 `vespiary doctor`: on Linux its `store files` check says whether the daemon holds SQLite's locks on
 its database and whether a file of it was deleted under it, which only a restart mends.
