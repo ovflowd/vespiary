@@ -3,7 +3,6 @@
  * chose one. Admins save them in the `providers` settings.
  */
 
-import { forgetProviderModels } from './provider-models.mjs';
 import { loadSection, patchSection } from './settings.mjs';
 
 /** @import { Catalogue } from './model-choices.mjs' */
@@ -48,7 +47,6 @@ const save = async (provider, change) => {
     { [provider]: change(value[provider] ?? {}) },
     version
   );
-  forgetProviderModels();
 };
 
 /**

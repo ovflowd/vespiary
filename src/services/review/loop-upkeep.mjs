@@ -3,6 +3,7 @@ import { reviewGrants } from '../decisions.mjs';
 import { toJob } from '../job-model.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { fromJson, sqlList } from '../utils.mjs';
+import { fileRemaining, hasUnfiledFindings } from './followup-filing.mjs';
 import { landedAt } from './followup-work.mjs';
 import { transition, withdrawOwnerRequest } from './state.mjs';
 
@@ -11,7 +12,7 @@ import { transition, withdrawOwnerRequest } from './state.mjs';
 /** @typedef {{id:string,projectId:string,branches:string[],head:string}} Site Commit of a loop, by its first job, and the branches the loop itself writes to */
 /** @typedef {(sites:Site[])=>Promise<Set<string>>} Inspect Finds the loops whose change is on their target */
 /** @typedef {{root:Row,data:Series,rounds:Row[],since:number,again:boolean}} Loop A loop with its jobs, when the last of them was queued, and whether somebody asked for another review of approved work */
-/** @typedef {'landed'|'superseded'|'review cancelled'|'cancelled'} Outcome */
+/** @typedef {'landed'|'superseded'|'review cancelled'|'cancelled'|'unchanged'} Outcome */
 
 /** Nobody works on these. A new job can stand in for the first group. */
 const broken = ['fix failed', 'review cancelled', 'stuck', 'blocked'];
@@ -22,6 +23,7 @@ const landedReason = 'The work is on its target branch.';
 /** Why the alert of such a loop closes. */
 const reasons = {
   landed: landedReason,
+  unchanged: 'The job made no changes.',
   superseded: 'Another job took over the work.',
   cancelled: 'Cancelled on purpose',
 };
@@ -55,6 +57,7 @@ async function withRounds({ store }, roots) {
     const members = groups.get(String(root.id)) ?? [];
     /** @type {Series} */
     const data = fromJson(root.review_data, { workId: root.id, history: [] });
+    data.history ??= [];
     const last = data.history.at(-1);
     const settled =
       root.review_status === 'approved' ||
@@ -80,10 +83,17 @@ async function replacements({ store }, loops) {
     return new Map();
   }
   const rows = await store.all(
-    `SELECT r.related_id, MAX(j.created_at) AS at FROM job_relations r
+    `WITH RECURSIVE replacements(related_id,job_id) AS (
+       SELECT related_id,job_id FROM job_relations
+       WHERE relation IN ('rerunOf','retryOf','fixOf') AND related_id IN ${sqlList(ids)}
+       UNION
+       SELECT a.related_id,r.job_id FROM replacements a JOIN job_relations r ON r.related_id=a.job_id
+       WHERE r.relation IN ('rerunOf','retryOf')
+     )
+     SELECT r.related_id, MAX(j.created_at) AS at FROM replacements r
      JOIN jobs j ON j.id=r.job_id
-     WHERE r.relation IN ('rerunOf','fixOf') AND r.related_id IN ${sqlList(ids)}
-     AND j.kind='agent' AND j.review_root IS NULL AND j.state NOT IN ('failed','cancelled')
+     JOIN jobs original ON original.id=r.related_id AND original.project_id=j.project_id
+     WHERE j.kind='agent' AND j.review_root IS NULL AND j.state NOT IN ('failed','cancelled','parked')
      GROUP BY r.related_id`,
     ids
   );
@@ -145,11 +155,33 @@ function outcomeOf(
   if (ended.has(String(root.id))) {
     return 'cancelled';
   }
+  if (
+    broken.includes(root.review_status) &&
+    !again &&
+    !data.history.some(
+      round =>
+        round.blockers?.length || round.minors?.length || round.findings?.length
+    ) &&
+    rounds.length &&
+    rounds.every(unchanged)
+  ) {
+    return 'unchanged';
+  }
   const work = rounds.find(row => row.id === data.workId);
   // Earlier releases took a cancelled fix for a failed one.
   if (root.review_status === 'fix failed' && work?.state === 'cancelled') {
     return 'review cancelled';
   }
+}
+
+/** @param {Row} row - Completed work with no new commit */
+function unchanged(row) {
+  const { commit, baseCommit, committed } = fromJson(row.metadata, {});
+  return (
+    ['failed', 'cancelled', 'succeeded'].includes(row.state) &&
+    // A job whose work could not be committed records neither.
+    (commit ? !committed && commit === baseCommit : committed === false)
+  );
 }
 
 /** @param {Row} row - Job of a loop
@@ -162,9 +194,12 @@ function writtenBy(row) {
 /** @param {Loop} loop - Waiting loop
  * @returns {Site|undefined} Its last commit, if it changed anything */
 function siteOf({ root, rounds }) {
-  const last = rounds.findLast(row => fromJson(row.metadata, {}).commit);
-  const { commit, baseCommit } = fromJson(last?.metadata, {});
-  if (!commit || commit === baseCommit) {
+  const last = rounds.findLast(row => {
+    const { commit, baseCommit } = fromJson(row.metadata, {});
+    return commit && commit !== baseCommit;
+  });
+  const { commit } = fromJson(last?.metadata, {});
+  if (!commit) {
     return;
   }
   return {
@@ -197,6 +232,7 @@ async function end(deps, { root }, outcome) {
   }
   /** @type {Series} */
   const data = fromJson(row.review_data, { workId: row.id, history: [] });
+  data.history ??= [];
   if (outcome !== 'review cancelled') {
     await withdrawOwnerRequest(deps, data);
     delete data.pausedFrom;
@@ -206,8 +242,47 @@ async function end(deps, { root }, outcome) {
     data.reason = landedReason;
     data.landed = true;
   }
-  const status = outcome === 'landed' ? 'stopped' : outcome;
+  if (outcome === 'unchanged') {
+    data.reason = reasons.unchanged;
+  }
+  if (outcome === 'landed' || outcome === 'superseded') {
+    await preserveFindings(deps, row, data, outcome);
+  }
+  const status = ['landed', 'unchanged'].includes(outcome)
+    ? 'stopped'
+    : outcome;
   await transition(deps, toJob(row), status, { data });
+}
+
+/** Older reviews only have text, so point back to their report without
+ * quoting private findings or implying that landing fixed them.
+ * @param {Deps} deps - Transaction
+ * @param {Row} row - Locked root
+ * @param {Series} data - Review history
+ * @param {'landed'|'superseded'} outcome - Why the loop ended */
+async function preserveFindings(deps, row, data, outcome) {
+  if (
+    outcome === 'landed' &&
+    data.history.some(round => round.findings?.length)
+  ) {
+    const project = await deps.projects.get(row.project_id, { idOnly: true });
+    await fileRemaining({ deps, root: toJob(row), project, data });
+  }
+  if (hasUnfiledFindings(data.history)) {
+    await deps.tx.append(
+      'alert',
+      { kind: 'job', id: row.id },
+      {
+        kind: 'review.findings',
+        level: 'warn',
+        subjectTitle: row.title,
+        jobId: row.id,
+        projectId: row.project_id,
+        text: `${reasons[outcome]} Check the review history for unresolved findings.`,
+        cta: 'Review',
+      }
+    );
+  }
 }
 
 /** End the loops whose work is done, so neither they nor their alerts wait for
@@ -229,16 +304,25 @@ export async function endFinishedLoops(deps, inspect) {
   );
   // The findings of a review that came after the landing still matter. Git
   // cannot tell when the work got there, but the queue can.
-  const open = loops.filter(
-    loop =>
-      [undefined, 'review cancelled'].includes(outcomes.get(loop)) &&
-      !loop.again &&
-      !loop.rounds.some(row => landed.has(String(row.id)))
+  const open = new Set(
+    loops.filter(
+      loop =>
+        [undefined, 'review cancelled'].includes(outcomes.get(loop)) &&
+        !loop.again &&
+        !loop.rounds.some(row => landed.has(String(row.id)))
+    )
   );
-  const found = await inspect(open.flatMap(loop => siteOf(loop) ?? []));
-  for (const loop of loops) {
-    const there = found.has(String(loop.root.id));
-    const outcome = there ? 'landed' : outcomes.get(loop);
+  // A clone can be unavailable. Finish known outcomes independently.
+  for (const [loop, outcome] of outcomes) {
+    if (outcome && !open.has(loop)) {
+      await deps.tx.run(() => end(deps, loop, outcome));
+    }
+  }
+  const found = await inspect([...open].flatMap(loop => siteOf(loop) ?? []));
+  for (const loop of open) {
+    const outcome = found.has(String(loop.root.id))
+      ? 'landed'
+      : outcomes.get(loop);
     if (outcome) {
       await deps.tx.run(() => end(deps, loop, outcome));
     }

@@ -8,6 +8,8 @@ import {
   bindOperations,
   clampLimit,
   fromJson,
+  inProjects,
+  whereClause,
   num,
   parseInput,
   toJson,
@@ -122,6 +124,41 @@ const list = async ({ store }, query) => {
   return rows.map(toSample);
 };
 
+/** Latest measurement on the current lease, scoped before reading job details.
+ * @param {ServiceDeps} deps - Primary
+ * @param {readonly string[]|null} projects - Visible projects
+ * @param {number} since - Oldest current reading */
+async function runningMemory({ store, clock }, projects, since) {
+  const now = clock.now();
+  const { where, params } = whereClause([
+    ["j.state='running' AND j.lease_expires_at > ?", now],
+    inProjects('j.project_id', projects),
+  ]);
+  const rows = await store.all(
+    `SELECT j.id,j.title,j.provider,j.lease_node,j.started_at,s.rss_bytes,s.data
+     FROM jobs j LEFT JOIN samples s ON s.id=(
+       SELECT m.id FROM samples m WHERE m.subject_kind='job' AND m.subject_id=j.id
+       AND m.node_id=j.lease_node AND m.at>=j.started_at AND m.at BETWEEN ? AND ?
+       ORDER BY m.at DESC,m.id DESC LIMIT 1
+     ) ${where} ORDER BY j.started_at,j.id`,
+    [since, now, ...params]
+  );
+  return rows.map(row => {
+    const data = fromJson(row.data, {});
+    return {
+      id: row.id,
+      title: row.title,
+      provider: row.provider,
+      leaseNode: row.lease_node,
+      startedAt: num(row.started_at),
+      current: num(row.rss_bytes),
+      estimate: resource.safeParse(data.memoryEstimate).data ?? null,
+      paused: data.pausedForMemory === true,
+      held: data.heldByMemoryLimit === true,
+    };
+  });
+}
+
 /**
  * Deletes samples taken before a time.
  *
@@ -144,4 +181,4 @@ const prune = async ({ store }, olderThan) => {
  * @returns The samples service
  */
 export const createSamplesService = deps =>
-  bindOperations(deps, { record, list, prune });
+  bindOperations(deps, { record, list, prune, runningMemory });

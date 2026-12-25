@@ -30,6 +30,7 @@ import { usePrefixedId } from './ui.mjs';
  * @property {Markup} [triggerContent] - Custom button contents
  * @property {()=>Promise<void>} [confirm] - Commit the current draft
  * @property {boolean} [account] - Offer providers accepting credentials
+ * @property {()=>void} [onProviderDefaultSaved] - Reset the draft after saving a provider default
  * @property {boolean} [providerOnly] - Only provider is configurable
  * @property {string} value - Model ID or the empty default
  * @property {string|null} [effort] - Selected level
@@ -217,9 +218,8 @@ const usePicker = props => {
 
   const { provider, inherited, accountId } = props;
   const runs = provider || inherited || '';
-  const known = useProviderModels(
-    props.value || props.providerOnly ? '' : runs
-  );
+  const known =
+    useProviderModels(props.value || props.providerOnly ? '' : runs) ?? null;
   const listing = useListing({
     ...props,
     known,

@@ -1,4 +1,4 @@
-import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, spyOn, userEvent, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -63,7 +63,7 @@ export const Connected = {
       canvas.queryByRole('button', { name: 'Disconnect' })
     ).toBeNull();
     const manage = canvas.getByRole('button', { name: 'Manage Work' });
-    for (const name of ['Test', 'Models']) {
+    for (const name of ['Test']) {
       await expect(canvas.getByRole('button', { name }).offsetTop).toBe(
         manage.offsetTop
       );
@@ -380,44 +380,158 @@ export const NarrowGroups = {
   },
 };
 
+/** @param {boolean} [automatic] - Start without saved defaults */
+const defaultFixture = (automatic = false) => {
+  let preferredModels = automatic ? [] : ['gpt-5.5'];
+  let defaultEffort = automatic ? null : 'high';
+  const efforts = ['low', 'medium', 'high'];
+  const get = spyOn(api, 'get').mockImplementation(async path =>
+    path === '/settings/providers'
+      ? { version: 1, value: { codex: { preferredModels } } }
+      : {
+          preferredModels,
+          defaults: { effort: defaultEffort },
+          efforts,
+          models: [
+            {
+              name: 'gpt-5.5',
+              label: 'GPT-5.5',
+              efforts,
+              defaultEffort: 'medium',
+            },
+            {
+              name: 'gpt-5.4',
+              label: 'GPT-5.4',
+              efforts,
+              defaultEffort: 'medium',
+            },
+          ],
+        }
+  );
+  const patch = spyOn(api, 'patch').mockImplementation(async (_path, body) => {
+    const { codex } =
+      /** @type {{codex:{preferredModels?:string[],defaultEffort?:string|null}}} */ (
+        body
+      );
+    preferredModels = codex.preferredModels ?? preferredModels;
+    if (codex.defaultEffort !== undefined) {
+      defaultEffort = codex.defaultEffort;
+    }
+    return {};
+  });
+  return () => {
+    get.mockRestore();
+    patch.mockRestore();
+  };
+};
+
 /** @type {StoryObj<typeof IntegrationCard>} */
-export const ResizeDuringEdit = {
-  render: () => agent('failing'),
-  beforeEach: () => {
-    const get = spyOn(api, 'get').mockResolvedValue({
-      version: 1,
-      value: { codex: { preferredModels: ['gpt-5.5'] } },
-      models: [],
-    });
-    const patch = spyOn(api, 'patch').mockResolvedValue({});
-    return () => {
-      get.mockRestore();
-      patch.mockRestore();
-    };
-  },
+export const ProviderDefault = {
+  render: () => agent('ok'),
+  beforeEach: () => defaultFixture(),
   play: async ({ canvas }) => {
-    const card = canvas.getByRole('article');
-    card.style.width = '22rem';
-    const trigger = await canvas.findByRole('button', { name: 'Models' });
-    await userEvent.click(trigger);
-    const dialog = await canvas.findByRole('dialog');
-    const editor = within(dialog);
-    await userEvent.click(editor.getByText('Remove 1'));
-    card.style.width = '14rem';
-    await waitFor(() => expect(trigger).not.toBeInTheDocument());
-    await expect(dialog).toBeVisible();
-    await expect(editor.queryByText('Remove 1')).toBeNull();
-    card.style.width = '22rem';
-    await waitFor(() =>
-      expect(canvas.queryByRole('button', { name: 'More' })).toBeNull()
+    const original = await canvas.findByText('Default model · GPT-5.5');
+    await expect(original).toBeVisible();
+    await expect(canvas.getByText('Default effort · High')).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Change OpenAI Codex default' })
     );
-    await expect(dialog).toBeVisible();
-    await userEvent.click(editor.getByText('Save'));
+    const dialog = await canvas.findByRole('dialog', {
+      name: 'Change OpenAI Codex default',
+    });
+    const editor = within(dialog);
+    const model = await editor.findByRole('button', {
+      name: 'Provider default (GPT-5.5)',
+    });
+    await userEvent.click(model);
+    const option = await editor.findByRole('option', { name: 'GPT-5.4' });
+    await userEvent.click(option);
+    await userEvent.click(editor.getByRole('button', { name: 'low' }));
+    await userEvent.click(
+      editor.getByRole('button', { name: 'Make provider default' })
+    );
+    const updated = await canvas.findByText('Default model · GPT-5.4');
+    await expect(updated).toBeVisible();
+    await expect(canvas.getByText('Default effort · Low')).toBeVisible();
     await expect(api.patch).toHaveBeenCalledWith(
       '/settings/providers',
-      { codex: { preferredModels: [] } },
+      {
+        codex: {
+          preferredModels: ['gpt-5.4', 'gpt-5.5'],
+          defaultEffort: 'low',
+        },
+      },
       { headers: { 'if-match': '"1"' } }
     );
-    card.style.removeProperty('width');
+    await userEvent.click(
+      editor.getByRole('button', { name: 'Let OpenAI Codex choose' })
+    );
+    const cleared = await canvas.findByText(
+      'Default model · OpenAI Codex chooses'
+    );
+    await expect(cleared).toBeVisible();
+    await expect(
+      canvas.getByText('Default effort · OpenAI Codex chooses')
+    ).toBeVisible();
   },
+};
+
+/** @type {StoryObj<typeof IntegrationCard>} */
+export const AutomaticDefault = {
+  parameters: { rights: { admin: false, actions: [], projects: null } },
+  render: () => agent('ok'),
+  beforeEach: () => defaultFixture(true),
+  play: async ({ canvas }) => {
+    const automatic = await canvas.findByText(
+      'Default model · OpenAI Codex chooses'
+    );
+    await expect(automatic).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Change OpenAI Codex default' })
+    ).toBeNull();
+  },
+};
+
+/**
+ * @param {Record<string, unknown>} defaults - What the provider reports
+ * @param {string[]} efforts - The levels of its saved model
+ * @returns {() => () => void} The `beforeEach` of a story
+ */
+const savedModel = (defaults, efforts) => () => {
+  const get = spyOn(api, 'get').mockResolvedValue({
+    preferredModels: ['gpt-5.5'],
+    defaults,
+    efforts: ['low', 'high'],
+    models: [{ name: 'gpt-5.5', label: 'GPT-5.5', efforts }],
+  });
+  return () => get.mockRestore();
+};
+
+/** @type {StoryObj<typeof IntegrationCard>} */
+export const EffortSetElsewhere = {
+  render: () => agent('ok'),
+  beforeEach: savedModel({ effortOverride: true }, ['low', 'high']),
+  play: async ({ canvas }) => {
+    const line = await canvas.findByText(
+      'Default effort · Set by environment or arguments'
+    );
+    await expect(line).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof IntegrationCard>} */
+export const ModelWithoutEffort = {
+  render: () => agent('ok'),
+  beforeEach: savedModel({}, []),
+  play: async ({ canvas }) => {
+    const line = await canvas.findByText('Default model · GPT-5.5');
+    await expect(line).toBeVisible();
+    await expect(canvas.queryByText(/^Default effort/)).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof IntegrationCard>} */
+export const SavedDefault = {
+  render: () => agent('ok'),
+  beforeEach: () => defaultFixture(),
 };

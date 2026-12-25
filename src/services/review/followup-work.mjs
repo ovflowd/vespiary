@@ -2,7 +2,7 @@ import { fromJson, sqlList } from '../utils.mjs';
 
 /** @import {ServiceDeps} from '../types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
-/** @typedef {{state:'landed'|'ended'|'active',reason:string,title:string,base:string|null,finished:boolean,followups:boolean,updatedAt:number}} Work */
+/** @typedef {{state:'landed'|'ended'|'active',reason:string,title:string,base:string|null,finished:boolean,followups:boolean,dismissed:boolean,updatedAt:number}} Work */
 
 /** Reporters kept per record. Only one that still has a future matters. */
 const REPORTERS = 20;
@@ -129,6 +129,10 @@ function ending(root, ids, queue) {
   if (ids.some(id => queue.approved.has(id))) {
     return;
   }
+  // Dismissing a loop says nothing about whether its findings still apply.
+  if (fromJson(root.review_data, {}).dismissed) {
+    return;
+  }
   if (root.review_status === 'stopped') {
     return 'Its review was stopped, so the work never landed';
   }
@@ -187,12 +191,16 @@ export async function workStates(deps, roots) {
         fromJson(row.metadata, {}).pullRequest?.state === 'merged'
     );
     const pending = reason ? 'ended' : 'active';
+    const canLand = members.some(
+      row => queue.live.has(row.id) || queue.approved.has(row.id)
+    );
     works.set(id, {
       state: done ? 'landed' : pending,
       reason: reason ?? '',
       title: root.title,
       base: root.base_ref,
       finished: root.state === 'succeeded',
+      dismissed: !canLand && fromJson(root.review_data, {}).dismissed === true,
       updatedAt: Number(root.updated_at),
       followups: fromJson(root.metadata, {}).followups === true,
     });

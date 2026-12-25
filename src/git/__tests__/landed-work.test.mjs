@@ -16,7 +16,9 @@ import { git } from '#executor/git.mjs';
 import { sandboxProblem, useTestJail } from '#test/git-jail.mjs';
 import { createTestServices } from '#test/services.mjs';
 
+import { SIGHTINGS } from '../branch-plan.mjs';
 import { inspectLanded } from '../landed-work.mjs';
+import { digest } from '../queue-policy.mjs';
 
 /** @param {import('#test/types.d.ts').TestServices} t - Scratch home */
 async function clone(t) {
@@ -267,4 +269,38 @@ it('looks for stacked work on the target of the work below it', async () => {
   await fetched(upper, 'next');
   const landed = await pass(id);
   assert.equal(landed, 'stopped');
+});
+
+it('uses an exact host sighting on a primary with no clone, only after the review', async () => {
+  await using t = await createTestServices();
+  const project = await t.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: 'https://example.org/org/demo.git',
+    defaultBranch: 'main',
+  });
+  const { id } = await t.services.queue.enqueue(
+    { project: project.id, title: 'work', prompt: 'edit', branch: 'topic' },
+    { by: 'test' }
+  );
+  const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
+    /** @type {unknown} */ (t)
+  );
+  const head = 'a'.repeat(40);
+  const site = { id, projectId: project.id, branches: ['topic'], head };
+  const key = digest(JSON.stringify([project.id, project.source]));
+  const now = t.clock.now();
+  for (const [target, at, sha] of /** @type {const} */ ([
+    ['other', now, head],
+    ['main', now - 1, head],
+    ['main', now, 'other'],
+    ['main', now, head],
+  ])) {
+    await t.services.kv.set(SIGHTINGS, key, { topic: { target, sha, at } });
+    const landed = await inspectLanded(ctx, [site]);
+    assert.equal(
+      landed.has(id),
+      target === 'main' && at === now && sha === head
+    );
+  }
 });

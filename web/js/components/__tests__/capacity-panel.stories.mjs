@@ -1,4 +1,4 @@
-import { expect, userEvent, waitFor } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { AgentIcon } from '../agent-label.mjs';
 import {
@@ -294,5 +294,128 @@ export const LongTitles = {
     await userEvent.click(canvas.getByRole('button', { name: 'View all 10' }));
     await expect(list.children).toHaveLength(10);
     await expect(list.scrollHeight).toBe(list.clientHeight);
+  },
+};
+
+/** @param {number} count - Cluster size */
+const cluster = count =>
+  Array.from({ length: count }, (_, i) => ({
+    name: ['Primary', 'Builder', 'Runner', 'Archive'][i] ?? `Worker ${i + 1}`,
+    agents: true,
+    offline: i === 3,
+    draining: i === 0,
+    running: i === 1 ? 2 : 0,
+    limit: i === 0 ? 0 : 4,
+    limitReason: /** @type {'paused'|null} */ (i === 0 ? 'paused' : null),
+    pool:
+      i === 3
+        ? null
+        : {
+            ...pool,
+            used: i === 1 ? pool.used : gib,
+            enforcedMax: i === 2 ? null : pool.max,
+          },
+    jobs: i === 1 ? pool.jobs : [],
+  }));
+
+/** @type {StoryObj<typeof CapacityPanel>} */
+export const DrainedPrimary = {
+  args: { nodes: cluster(4), pool: null },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Drained')).toBeVisible();
+    await expect(canvas.getByText(/Can start now/)).toBeVisible();
+    await expect(canvas.getByText('Offline')).toBeVisible();
+    await expect(canvas.getByText('Not enforced')).toBeVisible();
+    await userEvent.click(canvas.getByText('Memory by job'));
+    await expect(
+      canvas.getByRole('link', { name: 'Build UI' }).closest('li')
+    ).toHaveTextContent('Builder');
+  },
+};
+
+/** @type {StoryObj<typeof CapacityPanel>} */
+export const Offline = {
+  args: {
+    nodes: [
+      cluster(4)[0],
+      { ...cluster(4)[3], pool },
+      { ...cluster(4)[2], pool: null },
+    ],
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('No recent reading')).toBeVisible();
+    await expect(canvas.getByText('Unknown')).toBeVisible();
+    await expect(canvas.getAllByRole('progressbar')).toHaveLength(1);
+  },
+};
+
+/** @type {StoryObj<typeof CapacityPanel>} */
+export const TwelveNodes = {
+  args: { nodes: cluster(12) },
+  play: async ({ canvas }) => {
+    const list = canvas.getByRole('list', { name: 'Capacity by node' });
+    await expect(list.children).toHaveLength(12);
+    await expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+  },
+};
+
+/** @type {StoryObj<typeof CapacityPanel>} */
+export const NoRoom = {
+  args: {
+    nodes: [
+      { ...cluster(2)[0], draining: false },
+      { ...cluster(2)[1], limit: 2 },
+      { ...cluster(3)[2], pool: { ...pool, free: 0 } },
+    ],
+  },
+  play: async ({ canvas }) => {
+    for (const text of [
+      'Waiting',
+      'Paused',
+      'Job limit',
+      'Insufficient memory',
+    ]) {
+      await expect(canvas.getByText(text)).toBeVisible();
+    }
+  },
+};
+
+/** @type {StoryObj<typeof CapacityPanel>} */
+export const LongNodeNames = {
+  args: {
+    nodes: cluster(2).map((node, i) => ({
+      ...node,
+      name: i ? 'build-runner-frankfurt-production-01' : node.name,
+    })),
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByText('Memory by job'));
+    const row = canvas.getByRole('link', { name: 'Build UI' }).closest('li');
+    const name = /** @type {HTMLElement} */ (row?.querySelector('.node-name'));
+    await expect(name).toHaveTextContent(
+      'build-runner-frankfurt-production-01'
+    );
+    await expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+    await expect(row?.scrollHeight).toBeLessThanOrEqual(
+      Number(row?.clientHeight)
+    );
+  },
+};
+
+/** @type {StoryObj<typeof CapacityPanel>} */
+export const NoSlots = {
+  args: {
+    nodes: [
+      { ...cluster(3)[2], name: 'Hosting', limit: 0, limitReason: 'runners' },
+      { ...cluster(3)[2], name: 'Older', limit: 0, limitReason: undefined },
+    ],
+  },
+  play: async ({ canvas }) => {
+    const [hosting, older] = within(
+      canvas.getByRole('list', { name: 'Capacity by node' })
+    ).getAllByRole('listitem');
+    await expect(hosting).toHaveTextContent('Runners take every slot');
+    await expect(older).not.toHaveTextContent(/Paused|Runners|Job limit/);
+    await expect(canvas.getByText('Waiting')).toBeVisible();
   },
 };

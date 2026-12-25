@@ -16,10 +16,12 @@ import {
 } from './pool-model.mjs';
 import { observeJobs, publicJob } from './pool-observe.mjs';
 import { relievePressure } from './pool-pressure.mjs';
+import { POOL_REASON } from './pool-reasons.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { HostMemory } from './limits.mjs' */
 /** @import { SampleContext } from './pool-observe.mjs' */
+/** @import { PoolReason } from './pool-reasons.mjs' */
 /** @import { ExecutorRuntime } from './types.d.ts' */
 
 /**
@@ -43,26 +45,27 @@ export const sampleCapacityHost = async () => {
 };
 
 /** Why a node that runs as many jobs as it may takes no more. */
-export const JOB_LIMIT = 'Concurrent job limit';
+export const JOB_LIMIT = POOL_REASON.jobLimit;
 
 /**
  * Explain the first constraint that currently holds admission.
  * @param {{memory:ReturnType<typeof assessMemory>,slots:{cpu:number,limit:number},ramping:boolean}} snapshot - Current guards
+ * @returns {PoolReason|null} The constraint
  */
 const admissionConstraint = ({ memory, slots, ramping }) => {
   if (memory === 'pressure') {
-    return 'Memory pressure';
+    return POOL_REASON.memoryPressure;
   }
   if (memory === 'limit') {
-    return 'Job held by its memory limit';
+    return POOL_REASON.memoryLimit;
   }
   if (slots.cpu === 0) {
-    return 'CPU load';
+    return POOL_REASON.cpu;
   }
   if (slots.limit === 0) {
     return JOB_LIMIT;
   }
-  return ramping ? 'Job starting' : null;
+  return ramping ? POOL_REASON.starting : null;
 };
 
 /**
@@ -229,17 +232,18 @@ export const updatePool = async (runtime, limit) => {
   return snapshot;
 };
 
+/** @type {Set<PoolReason>} */
 const MEMORY_REASONS = new Set([
-  'Memory pressure',
-  'Job held by its memory limit',
-  'Paused for memory',
-  'Insufficient memory',
+  POOL_REASON.memoryPressure,
+  POOL_REASON.memoryLimit,
+  POOL_REASON.paused,
+  POOL_REASON.insufficient,
 ]);
 
 /**
  * Share the scheduler's decision with existing consumers of the wait flag.
  * @param {ExecutorRuntime} runtime - Local executor
- * @param {string|null} reason - Deciding constraint
+ * @param {PoolReason|null} reason - Deciding constraint
  */
 export const setPoolReason = (runtime, reason) => {
   const { services } = runtime.ctx;

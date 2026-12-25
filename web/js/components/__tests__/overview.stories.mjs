@@ -1,9 +1,10 @@
-import { expect, spyOn, userEvent, waitFor } from 'storybook/test';
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { status } from '../../lib/status.mjs';
 import { OverviewPage } from '../../pages/overview.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 import { expectCardPadding } from './card-padding.mjs';
 import { expectHeaderAlignment } from './header-alignment.mjs';
 import { expectLiveAlignment, openStream } from './live-alignment.mjs';
@@ -66,7 +67,7 @@ export default {
   decorators: [
     (story, { parameters }) =>
       html`<main class=${`main ${styles[parameters.panelWidth] ?? ''}`}>
-        ${story()}
+        ${story()}<${ConfirmHost} />
       </main>`,
   ],
   beforeEach: ({ parameters }) => {
@@ -90,6 +91,7 @@ export default {
       approvals: { pending: 1 },
       usage: { today: { inputTokens: 175000, costUsd: 1.75 } },
     };
+    const decisions = parameters.decisions ?? 1;
     const get = spyOn(api, 'get').mockImplementation(async path => {
       if (path.startsWith('/jobs/work')) {
         return {
@@ -107,18 +109,29 @@ export default {
                 title: i
                   ? `Deploy change ${i}`
                   : 'Fix: Fix: Fix: Fix round 3: Fix round 2: Review publishing',
+                ...(parameters.long && {
+                  title: `${i === 0 ? 'Fix round 3: ' : ''}Keep the queue readable while change ${i} waits`,
+                  unpublished: true,
+                  findings: 12,
+                }),
                 round: i + 1,
-                status: ['needs owner', 'fixing', 'pending'][i % 3],
+                needsAction: i === 0 || (parameters.dismiss && i % 2 === 0),
+                status: parameters.dismiss
+                  ? ['fix failed', 'reviewing'][i % 2]
+                  : ['needs owner', 'fixing', 'pending'][Math.min(i, 2)],
                 trend: ['flat', 'converging', 'diverging'][i % 3],
               })),
           followUpCount: parameters.idle ? 0 : 5,
-          stuck: parameters.idle ? 0 : 1,
+          stuck: parameters.idle ? 0 : decisions,
           converging: parameters.idle ? 0 : 3,
           roundsToApproval: [2, 4],
           approvalRate: 0.75,
         };
       }
-      if (path === '/capacity' && !parameters.idle) {
+      if (path === '/capacity') {
+        if (parameters.idle) {
+          return { pool: null };
+        }
         const gib = 2 ** 30;
         return {
           pool: {
@@ -195,7 +208,9 @@ export const Busy = {
   play: async ({ canvas, canvasElement: root }) => {
     await canvas.findAllByText(/Change 25 /);
     await canvas.findByText('build-2');
-    await expect(canvas.getByText('1 item stuck, 3 converging')).toBeVisible();
+    await expect(
+      canvas.getByText('1 review loop waiting for a decision')
+    ).toBeVisible();
     const page = canvas.getByRole('main');
     const rem = Number.parseFloat(
       getComputedStyle(document.documentElement).fontSize
@@ -243,7 +258,7 @@ export const Busy = {
     }
     await expect(root.querySelectorAll('.review-chains li')).toHaveLength(5);
     await expect(root.querySelectorAll('.alert-preview li')).toHaveLength(5);
-    await expect(canvas.getByText('Round 1')).toBeVisible();
+    await expect(canvas.getByText('Answer the review request')).toBeVisible();
     await expectRows([...panels.children], stacked);
     // Nothing scrolls inside a card, and none is a page of its own.
     for (const panel of panels.children) {
@@ -403,5 +418,79 @@ export const Few = {
         link.getBoundingClientRect().top - last.getBoundingClientRect().bottom
       ).toBeLessThan(24);
     }
+  },
+};
+
+/** @type {StoryObj<typeof OverviewPage>} */
+export const DismissLoops = {
+  parameters: {
+    dismiss: true,
+    decisions: 4,
+    rights: { admin: true, actions: [], projects: null },
+  },
+  play: async ({ canvas }) => {
+    const post = spyOn(api, 'post').mockResolvedValue({});
+    try {
+      const bulk = await canvas.findByRole('button', {
+        name: 'Dismiss all shown (3)',
+      });
+      await userEvent.click(bulk);
+      const confirm = await canvas.findByRole('button', { name: 'Dismiss' });
+      await userEvent.click(confirm);
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
+      for (const i of [0, 2, 4]) {
+        await expect(post).toHaveBeenCalledWith(`/jobs/work${i}/review-loop`, {
+          action: 'dismiss',
+        });
+      }
+    } finally {
+      post.mockRestore();
+    }
+  },
+};
+
+/** A title is the only way to tell one loop from another, so beside a long next
+ * step it still gets its whole line, or all the room that it needs.
+ * @param {NodeListOf<Element>} list - Rows of review loops */
+const expectReadableTitles = async list => {
+  const rows = [...list].filter(row =>
+    row.querySelector('button[aria-label^="Dismiss"]')
+  );
+  await expect(rows).not.toHaveLength(0);
+  for (const row of rows) {
+    const link = /** @type {HTMLElement} */ (row.querySelector('a'));
+    await expect(link.clientWidth).toBeGreaterThanOrEqual(
+      Math.min(link.scrollWidth, row.clientWidth) - 1
+    );
+  }
+};
+
+/** @type {StoryObj<typeof OverviewPage>} */
+export const LongDecisions = {
+  parameters: {
+    dismiss: true,
+    long: true,
+    decisions: 4,
+    rights: { admin: true, actions: [], projects: null },
+  },
+  play: async ({ canvas, canvasElement: root }) => {
+    const name = 'Keep the queue readable while change 0 waits';
+    const dismiss = await canvas.findByRole('button', {
+      name: `Dismiss ${name}`,
+    });
+    await expectReadableTitles(root.querySelectorAll('.review-chains li'));
+    await userEvent.click(dismiss);
+    const confirmation = await canvas.findByRole('alertdialog');
+    await expect(confirmation).toHaveTextContent(`the review of “${name}”`);
+    await expect(confirmation).not.toHaveTextContent('reviews');
+    await userEvent.click(
+      within(confirmation).getByRole('button', { name: 'Cancel' })
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'View all 8' }));
+    await waitFor(() =>
+      expectReadableTitles(
+        document.querySelectorAll('dialog[open] .review-chains li')
+      )
+    );
   },
 };

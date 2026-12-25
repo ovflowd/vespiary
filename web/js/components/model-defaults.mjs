@@ -79,6 +79,9 @@ export const defaultControl = (props, picker) =>
     ) => {
       // The button may be gone once saved.
       picker.modelButton.current?.focus({ preventScroll: true });
-      void picker.run(action, message);
+      void picker.run(async () => {
+        await action();
+        props.onProviderDefaultSaved?.();
+      }, message);
     }}
   />`;

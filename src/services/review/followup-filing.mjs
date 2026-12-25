@@ -255,6 +255,20 @@ function leftovers(history) {
   return [...left.values()].filter(({ item }) => !outsideLoop(item));
 }
 
+/** A loop ending without a passing review may leave text-only findings,
+ * or findings that do not qualify for the follow-up registry.
+ * @param {Round[]} history - Reviews after filing */
+export function hasUnfiledFindings(history) {
+  const last = history.findLast(round => round.reviewedSha);
+  if (last?.blockers.length && !last.findings?.some(item => item.blocks)) {
+    return true;
+  }
+  if (history.some(round => round.minors?.length && !round.findings?.length)) {
+    return true;
+  }
+  return leftovers(history).some(({ item, round }) => !round.filed?.[item.id]);
+}
+
 /** File what an approved work item leaves behind.
  * @param {Context} ctx - Locked work item */
 export async function fileRemaining(ctx) {

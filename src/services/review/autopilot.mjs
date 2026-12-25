@@ -10,9 +10,10 @@ import { forUpdate, fromJson, sqlList } from '../utils.mjs';
 import { childRoot } from './children.mjs';
 import { attachReview, dismiss } from './completion.mjs';
 import { decide, verifyFix } from './decision.mjs';
+import { dismissWaiting } from './dismissal.mjs';
 import { latestPinnedReview, queueReview } from './dispatch.mjs';
 import { endFinishedLoops } from './loop-upkeep.mjs';
-import { reviewMetrics } from './metrics.mjs';
+import { reviewMetrics, waitingCount } from './metrics.mjs';
 import { resolveOwner } from './owner.mjs';
 import { policyFor } from './policy.mjs';
 import {
@@ -39,7 +40,7 @@ import { sha } from './verdict.mjs';
 /** @import {ServiceDeps,AccountsService,QueueService,ApprovalsService,ProjectsService,SettingsService,Job,Project} from '../types.d.ts' */
 /** @import {Round,Policy} from './prompts.mjs' */
 /** @typedef {ServiceDeps & {accounts:AccountsService,queue:QueueService,approvals:ApprovalsService,projects:ProjectsService,settings:SettingsService}} Deps */
-/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,standingLimit?:number,approvedSha?:string,ownerDecision?:string,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,policy?:Policy['convergence'],strictReviewId?:string,triageId?:string,triageFailures?:number,triagedBy?:string,contractFailures?:number,retryAt?:number,landed?:boolean,fixFailures?:number,baseRefreshId?:string,softLimitEscalated?:boolean,publication?:{workId:string,attempts:number,next:number,waiting?:boolean},limit?:number,round?:number}} Series */
+/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,standingLimit?:number,approvedSha?:string,ownerDecision?:string,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,policy?:Policy['convergence'],strictReviewId?:string,triageId?:string,triageFailures?:number,triagedBy?:string,contractFailures?:number,retryAt?:number,dismissed?:boolean,landed?:boolean,fixFailures?:number,baseRefreshId?:string,softLimitEscalated?:boolean,publication?:{workId:string,attempts:number,next:number,waiting?:boolean},limit?:number,round?:number}} Series */
 /** @typedef {{deps:Deps,root:Job,work:Job,project:Project,policy:Policy,data:Series}} Context */
 /** @typedef {Partial<Series> & {root:string,rootTitle?:string,status:string|null,reviewCutoffAt?:number|null,counts?:number[],trend?:string}} Autopilot */
 const polled = [...waiting, 'review cancelled'];
@@ -243,6 +244,9 @@ async function lockControlRoot(deps, id) {
 async function control(deps, id, action) {
   return deps.tx.run(async () => {
     const row = await lockControlRoot(deps, id);
+    if (action === 'dismiss') {
+      return dismissWaiting(deps, row, id);
+    }
     if (
       !activeSeries.includes(row.review_status) &&
       !(
@@ -319,6 +323,8 @@ export const createReviewService = deps => ({
     freshAfterLoop(deps, root, work, candidate),
   /** @param {readonly string[]|null} projects - Visible projects */
   metrics: projects => reviewMetrics(deps, projects),
+  /** @param {readonly string[]|null} projects - Visible projects */
+  waitingCount: projects => waitingCount(deps, projects),
   /** @param {string} node - Local executor node
    * @param {(id:string)=>Promise<Job>} push - Verified daemon publication */
   recoverPushes: (node, push) => recoverPushes(deps, node, push),
@@ -334,7 +340,7 @@ export const createReviewService = deps => ({
   /** @param {string} id - Series member */
   stop: id => control(deps, id, 'stop'),
   /** @param {string} id - Series member
-   * @param {'pause'|'resume'|'cancel'} action - Operation */
+   * @param {'pause'|'resume'|'cancel'|'dismiss'} action - Operation */
   control: (id, action) => control(deps, id, action),
 });
 

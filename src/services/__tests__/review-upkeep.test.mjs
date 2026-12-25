@@ -50,11 +50,39 @@ async function loopOf(t, id) {
 const upkeep = (t, found = () => new Set()) =>
   t.services.reviews.endFinished(async sites => found(sites));
 
-/** A loop whose fix failed, with its alert.
- * @param {TestServices} t - Services */
-async function failedFix(t) {
+/** @param {Site[]} sites - Work found on the target branch */
+const allLanded = sites => new Set(sites.map(site => site.id));
+
+/** @param {TestServices} t - Services
+ * @param {Record<string,unknown>} [options] - Project review options */
+async function approvedWork(t, options) {
+  const root = await setup(t, options);
+  const { reviews } = t.services;
+  await reviews.tick();
+  await finish(t, approved);
+  await reviews.tick();
+  return root;
+}
+
+/** @param {TestServices} t - Services
+ * @param {{id:string,projectId:string}} root - Work to review again */
+const reviewAgain = (t, root) =>
+  t.services.queue.enqueue(
+    {
+      project: root.projectId,
+      kind: 'review',
+      title: 'look again',
+      prompt: 'review',
+      parentId: root.id,
+      mode: 'ro',
+    },
+    by
+  );
+
+/** @param {TestServices} t - Services
+ * @param {{id:string}} root - Work ready for review */
+async function failFix(t, root) {
   const { reviews, queue } = t.services;
-  const root = await setup(t);
   await reviews.tick();
   await finish(t, changes);
   await reviews.tick();
@@ -67,7 +95,7 @@ async function failedFix(t) {
   await reviews.tick();
   const { status } = await loopOf(t, root.id);
   assert.equal(status, 'fix failed');
-  return { root, fix };
+  return fix;
 }
 
 /** A loop that waits for the owner.
@@ -192,7 +220,8 @@ for (const driver of DRIVERS) {
   it(`closes what earlier releases left open for cancelled work (${driver})`, async () => {
     await using t = await createTestServices({ driver });
     const { reviews, queue, eventsLog } = t.services;
-    const { root, fix } = await failedFix(t);
+    const root = await setup(t);
+    const fix = await failFix(t, root);
     await t.store.run("UPDATE jobs SET state='cancelled' WHERE id=?", [fix.id]);
     const other = await queue.enqueue(
       { project: root.projectId, title: 'other', prompt: 'x' },
@@ -226,7 +255,8 @@ for (const driver of DRIVERS) {
   it(`ends a waiting loop and its alert once its work landed (${driver})`, async () => {
     await using t = await createTestServices({ driver });
     const { reviews } = t.services;
-    const { root } = await failedFix(t);
+    const root = await setup(t);
+    await failFix(t, root);
     await upkeep(t, sites => {
       assert.deepEqual(sites, [
         { id: root.id, projectId: root.projectId, branches: ['topic'], head },
@@ -255,17 +285,7 @@ for (const driver of DRIVERS) {
     const root = await setup(t);
     await land(t, root.id);
     t.clock.advance(HOUR);
-    const { reviews, queue } = t.services;
-    await reviews.tick();
-    await finish(t, changes);
-    await reviews.tick();
-    const fix = await queue.lease({ nodeId: 'node' });
-    assert.ok(fix);
-    await queue.fail(fix.id, fix.leaseToken, {
-      error: 'runner failed',
-      retryable: false,
-    });
-    await reviews.tick();
+    await failFix(t, root);
     await upkeep(t, sites => {
       assert.deepEqual(sites, []);
       return new Set();
@@ -278,35 +298,23 @@ for (const driver of DRIVERS) {
 
   it(`keeps the findings of another review of approved work (${driver})`, async () => {
     await using t = await createTestServices({ driver });
-    const { reviews, queue, jobs } = t.services;
-    const root = await setup(t, { maxRounds: 1, autoFix: false });
-    await reviews.tick();
-    await finish(t, approved);
-    await reviews.tick();
-    await queue.enqueue(
-      {
-        project: root.projectId,
-        kind: 'review',
-        title: 'look again',
-        prompt: 'review',
-        parentId: root.id,
-        mode: 'ro',
-      },
-      by
-    );
+    const { reviews } = t.services;
+    const root = await approvedWork(t, { maxRounds: 1, autoFix: false });
+    await reviewAgain(t, root);
     await finish(t, changes);
     await reviews.tick();
     const { status } = await loopOf(t, root.id);
     assert.equal(status, 'needs owner');
-    await upkeep(t, sites => new Set(sites.map(site => site.id)));
-    const { autopilot } = await jobs.get(root.id);
-    assert.equal(autopilot?.status, 'needs owner');
+    await upkeep(t, allLanded);
+    const after = await loopOf(t, root.id);
+    assert.equal(after.status, 'needs owner');
   });
 
   it(`ends a loop that another job took over, unless that one failed too (${driver})`, async () => {
     await using t = await createTestServices({ driver });
     const { queue } = t.services;
-    const { root, fix } = await failedFix(t);
+    const root = await setup(t);
+    const fix = await failFix(t, root);
     t.clock.advance(HOUR);
     const first = await queue.rerun(fix.id, by);
     await queue.cancel(first.id, by);
@@ -328,7 +336,7 @@ for (const driver of DRIVERS) {
     await upkeep(t);
     const open = await approvals.get(approvalId);
     assert.equal(open.state, 'pending');
-    await upkeep(t, sites => new Set(sites.map(site => site.id)));
+    await upkeep(t, allLanded);
     const withdrawn = await approvals.get(approvalId);
     assert.equal(withdrawn.state, 'cancelled');
     const ended = await loopOf(t, root.id);
@@ -339,15 +347,11 @@ for (const driver of DRIVERS) {
 
   it(`closes a landing alert once somebody landed the work by hand (${driver})`, async () => {
     await using t = await createTestServices({ driver });
-    const { reviews } = t.services;
-    const root = await setup(t);
-    await reviews.tick();
-    await finish(t, approved);
-    await reviews.tick();
+    const root = await approvedWork(t);
     await upkeep(t);
     const waiting = await alerts(t);
     assert.equal(waiting.open.length, 1);
-    await upkeep(t, sites => new Set(sites.map(site => site.id)));
+    await upkeep(t, allLanded);
     const seen = await alerts(t);
     assert.deepEqual(seen.open, []);
     const { status } = await loopOf(t, root.id);
@@ -378,20 +382,9 @@ for (const driver of DRIVERS) {
 
   it(`raises no alert if another review finds the question refused (${driver})`, async () => {
     await using t = await createTestServices({ driver });
-    const { queue } = t.services;
     const loop = await asking(t);
     await endings['refusing the question'](t, loop);
-    await queue.enqueue(
-      {
-        project: loop.root.projectId,
-        kind: 'review',
-        title: 'look again',
-        prompt: 'review',
-        parentId: loop.root.id,
-        mode: 'ro',
-      },
-      by
-    );
+    await reviewAgain(t, loop.root);
     const { status } = await loopOf(t, loop.root.id);
     assert.equal(status, 'stopped');
     const seen = await alerts(t);
@@ -421,28 +414,24 @@ for (const driver of DRIVERS) {
     assert.deepEqual(seen.open, []);
   });
 
-  for (const how of ['the queue landed', 'somebody landed by hand']) {
+  for (const [how, byHand] of [
+    ['the queue landed', false],
+    ['somebody landed by hand', true],
+  ]) {
     it(`closes the alert about the branch of work ${how} (${driver})`, async () => {
       await using t = await createTestServices({ driver });
       const { reviews } = t.services;
-      const root = await setup(t);
-      await reviews.tick();
-      await finish(t, approved);
-      await reviews.tick();
+      const root = await approvedWork(t);
       await reviews.observe(root.projectId, 'topic', null);
       const { status } = await loopOf(t, root.id);
       assert.equal(status, 'superseded');
       await upkeep(t);
       const waiting = await alerts(t);
       assert.equal(waiting.open.length, 1);
-      const byHand = how.includes('hand');
       if (!byHand) {
         await land(t, root.id);
       }
-      await upkeep(
-        t,
-        sites => new Set(byHand ? sites.map(site => site.id) : [])
-      );
+      await upkeep(t, byHand ? allLanded : undefined);
       const seen = await alerts(t);
       assert.deepEqual(seen.open, []);
     });
@@ -471,3 +460,145 @@ for (const driver of DRIVERS) {
     assert.equal(status, 'stopped');
   });
 }
+
+it('stops unchanged work without approval even when Git inspection fails', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t, {}, 'topic', {
+    checkout: { commit: head, baseCommit: head, committed: false },
+  });
+  await t.store.run("UPDATE jobs SET review_status='stuck' WHERE id=?", [
+    root.id,
+  ]);
+  await assert.rejects(
+    t.services.reviews.endFinished(async () => {
+      throw new Error('clone unavailable');
+    }),
+    /clone unavailable/
+  );
+  const loop = await loopOf(t, root.id);
+  assert.equal(loop.status, 'stopped');
+  assert.equal(loop.landed, undefined);
+  assert.equal(loop.approvedSha, undefined);
+  assert.match(loop.reason ?? '', /no changes/);
+});
+
+it('keeps a loop open when a failed job recorded no result', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t, {}, 'topic', { checkout: { commit: head } });
+  await t.store.run(
+    "UPDATE jobs SET review_status='stuck', state='failed', metadata=? WHERE id=?",
+    [JSON.stringify({}), root.id]
+  );
+  await upkeep(t, () => new Set());
+  const loop = await loopOf(t, root.id);
+  assert.notEqual(loop.status, 'stopped');
+});
+
+it('checks the original change after a no-op fix, warning about text-only findings', async () => {
+  await using t = await createTestServices();
+  const root = await setup(t);
+  const fix = await failFix(t, root);
+  await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+    JSON.stringify({ commit: head, baseCommit: head }),
+    fix.id,
+  ]);
+  await upkeep(t, sites => {
+    assert.equal(sites[0].head, head);
+    return new Set([root.id]);
+  });
+  const loop = await loopOf(t, root.id);
+  assert.equal(loop.status, 'stopped');
+  assert.equal(loop.landed, true);
+  assert.equal(loop.approvedSha, undefined);
+  assert.ok(
+    t.eventsOf('alert').some(event => event.data.kind === 'review.findings')
+  );
+});
+
+it('files outstanding findings after a squash without approving the change', async () => {
+  await using t = await createTestServices();
+  const { reviews, followups, queue } = t.services;
+  const root = await setup(t, { convergence: 'converge' });
+  await reviews.tick();
+  await finish(t, report(head, [finding()]));
+  await reviews.tick();
+  const [fix] = await queue.list();
+  await queue.cancel(fix.id, by);
+  await reviews.tick();
+  await upkeep(t, sites => new Set(sites.map(site => site.id)));
+  const loop = await loopOf(t, root.id);
+  assert.equal(loop.status, 'stopped');
+  assert.equal(loop.approvedSha, undefined);
+  const counts = await followups.counts({ projects: null, private: true });
+  assert.equal(counts.person, 1);
+});
+
+it('dismisses only waiting loops and keeps decisions and the overview in sync', async () => {
+  await using t = await createTestServices();
+  const { reviews, approvals } = t.services;
+  const { root, approvalId } = await asking(t);
+  const before = await reviews.metrics([root.projectId]);
+  assert.equal(before.items[0].needsAction, true);
+  assert.equal(before.items[0].findings, 1);
+  const shown = await reviews.waitingCount([root.projectId]);
+  const hidden = await reviews.waitingCount([]);
+  assert.equal(shown, 1);
+  assert.equal(hidden, 0);
+  await reviews.control(root.id, 'dismiss');
+  await reviews.tick();
+  await upkeep(t);
+  const question = await approvals.get(approvalId);
+  assert.equal(question.state, 'cancelled');
+  const loop = await loopOf(t, root.id);
+  assert.equal(loop.status, 'stopped');
+  assert.equal(loop.approvedSha, undefined);
+  assert.equal(loop.history?.length, 1);
+  const after = await reviews.metrics(null);
+  assert.deepEqual(after.items, []);
+  assert.equal(after.approvalRate, 0);
+  await assert.rejects(reviews.control(root.id, 'dismiss'), /changed/);
+});
+
+it('allows dismissal of a stuck loop but never an active review', async () => {
+  await using t = await createTestServices();
+  const { reviews } = t.services;
+  const root = await setup(t);
+  await reviews.tick();
+  await assert.rejects(reviews.control(root.id, 'dismiss'), /changed/);
+  await t.store.run("UPDATE jobs SET review_status='stuck' WHERE id=?", [
+    root.id,
+  ]);
+  await reviews.control(root.id, 'dismiss');
+  const loop = await loopOf(t, root.id);
+  assert.equal(loop.status, 'stopped');
+  assert.equal(loop.dismissed, true);
+});
+
+it('recognizes a retry of an unsuccessful replacement once it takes over', async () => {
+  await using t = await createTestServices();
+  const { queue } = t.services;
+  const root = await setup(t);
+  await failFix(t, root);
+  t.clock.advance(HOUR);
+  const retry = await queue.rerun(root.id, by);
+  await queue.cancel(retry.id, by);
+  await upkeep(t);
+  const still = await loopOf(t, root.id);
+  assert.equal(still.status, 'fix failed');
+  await queue.enqueue(
+    {
+      project: root.projectId,
+      title: 'Finish the fix',
+      prompt: 'edit',
+      metadata: { retryOf: retry.id },
+    },
+    by
+  );
+  await upkeep(t);
+  const ended = await loopOf(t, root.id);
+  assert.equal(ended.status, 'superseded');
+  assert.equal(ended.approvedSha, undefined);
+  assert.ok(
+    t.eventsOf('alert').some(event => event.data.kind === 'review.findings')
+  );
+});

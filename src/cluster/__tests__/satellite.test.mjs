@@ -830,6 +830,38 @@ describe('satellite cluster API', () => {
     assert.equal(local, primary.services.queue);
   });
 
+  it('shows the pool reading of a satellite whose clock is off', async () => {
+    const token = await nodeToken('sat-clock');
+    const client = createRemoteQueueClient({ primaryUrl: primary.url, token });
+    await client.join({
+      nodeId: 'n_clock',
+      name: 'sat-clock',
+      labels: [],
+      capacity: 1,
+      version: VERSION,
+    });
+    const at = Date.now() - 90_000;
+    const pool = {
+      at,
+      max: 100,
+      used: 40,
+      reserved: 0,
+      hostFree: 60,
+      reserve: 20,
+      enforcedMax: null,
+      pressure: false,
+      reason: null,
+    };
+    await client.nodeHeartbeat({ stats: { at, pool } });
+    const response = await primary.adminFetch('/api/v1/cluster/status');
+    /** @type {any} */
+    const body = await response.json();
+    const node = body.nodes.find(
+      (/** @type {any} */ item) => item.id === 'n_clock'
+    );
+    assert.equal(node.pool?.used, 40);
+  });
+
   it("shows each node's job limit and where it comes from, a satellite's as it reports it", async () => {
     /**
      * A node of the primary's cluster view.

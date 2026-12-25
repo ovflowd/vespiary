@@ -4,8 +4,6 @@ import type { Duplex } from 'node:stream';
 import type { Logger } from 'pino';
 import type { WebSocket } from 'ws';
 
-import type { Clock } from '#core/types.d.ts';
-import type { JobCapacity } from '#executor/types.d.ts';
 import type { GitGrant, GrantPurpose } from '#git/types.d.ts';
 import type {
   Job,
@@ -59,7 +57,7 @@ export type ElectorContext = Pick<
   ModuleContext,
   'config' | 'services' | 'log' | 'nodeId'
 > & {
-  clock?: Clock;
+  clock?: import('#core/types.d.ts').Clock;
   /**
    * Measures time since the last renewal (default `performance.now`), so a
    * wall-clock step on this node cannot keep it leading past the TTL.
@@ -230,6 +228,9 @@ export interface RemoteQueueClient {
 /** `asleep`: silent, but runs nothing that needs it to be up (files only). */
 export type NodeHealth = 'online' | 'stale' | 'asleep';
 
+/** Why `GET /capacity` says a node with agents has a limit of zero. */
+export type LimitReason = 'paused' | 'runners' | null;
+
 export type NodeView = NodeInfo & {
   health: NodeHealth | 'draining';
   lastSeenAgoMs: number;
@@ -237,7 +238,8 @@ export type NodeView = NodeInfo & {
   /** The jobs the node holds (leased or running). */
   running: number;
   /** The jobs it runs at once and where the number comes from. */
-  jobCapacity: JobCapacity;
+  jobCapacity: import('#executor/types.d.ts').JobCapacity;
+  pool: ReturnType<typeof import('./pool-reading.mjs').recentPool>;
   /** Its tunnel to this node, for satellites (`/cluster/status` only). */
   tunnel?: TunnelInfo;
 };

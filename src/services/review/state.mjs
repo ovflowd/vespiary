@@ -101,12 +101,12 @@ function reviewDetails(status, data, settled) {
  * @param {ServiceDeps} deps - Services
  * @param {Job} root - Locked work
  * @param {string} status - New state
- * @param {{data?:Partial<import('./autopilot.mjs').Series>,message?:string,settled?:boolean}} [options] - Round data and notification */
+ * @param {{data?:Partial<import('./autopilot.mjs').Series>,message?:string,settled?:boolean,cutoff?:number|null}} [options] - Round data, notification and since when manual reviews count, if not from now */
 export async function transition(
   deps,
   root,
   status,
-  { data, message, settled } = {}
+  { data, message, settled, cutoff } = {}
 ) {
   const now = deps.clock.now();
   await deps.store.run(
@@ -114,7 +114,7 @@ export async function transition(
     [
       status,
       data ? toJson(data) : null,
-      manualReviewStatuses.includes(status) ? now : null,
+      manualReviewStatuses.includes(status) ? (cutoff ?? now) : null,
       now,
       root.id,
     ]

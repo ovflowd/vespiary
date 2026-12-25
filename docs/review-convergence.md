@@ -1,7 +1,10 @@
 # Review loops
 
-The Overview page’s **Review loops** card shows how many loops are stuck or
-converging. Its **Follow-ups** link says how many defects need your decision.
+The **Review loops** card on the Overview page lists the loops that are running or wait for a person.
+The ones that need you come first, counted as **review loops waiting for a decision**: a question to
+answer, a failed fix or a stuck loop. Each says what to do and, if the last review left any, how many
+blockers. Administrators and owners can [dismiss](review-autopilot.md#dismiss-a-waiting-loop) them
+there. The card's **Follow-ups** link says how many defects need your decision.
 
 The daemon gives each reviewed work item the original job ID as its chain ID.
 The first review covers the whole branch. Later reviews verify prior blockers
@@ -161,6 +164,9 @@ the ones that no longer apply. The **Closed** filter shows the reason.
 | All of CI passes on the branch, in runs that started after the last report        | Only known problems, and not with a choice of **Workflows to watch**   |
 | Nobody reported it again for 30 days                                              | Critical and high severity, security, data loss, lost drafts, upgrades |
 
+A [dismissed loop](review-autopilot.md#dismiss-a-waiting-loop) does not count as stopped work, so
+dismissing closes none of its follow-ups.
+
 Work with a live merge queue entry, or that you had reviewed by hand after its
 loop ended, can still land, so its follow-ups stay open. If work lands within 30
 days after its follow-ups were closed, they open again.
@@ -179,7 +185,8 @@ that says how many it closed.
 Open **Follow-ups** in the dashboard. **Needs you** has what a person must
 decide: critical and high severity security, data loss, lost draft and upgrade
 problems, and questions an agent asked. Fix it with an agent, with a note if
-you like, or dismiss it to accept it. The sidebar and Overview count only these.
+you like, or dismiss it to accept it. The sidebar and Overview count only these. A review loop that
+waits for a decision is not a follow-up: **Needs you** links to Overview when there are any.
 
 **For agents** has the rest. **Clean up** queues one job for up to 20 related
 follow-ups of a project. The job checks each one against the target, closes what

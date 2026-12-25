@@ -1,5 +1,6 @@
 import { raisedLimit, throttledLimit } from './memory-policy.mjs';
 import { controlJob, jobGroup, memoryCounter } from './pool-cgroup.mjs';
+import { POOL_REASON } from './pool-reasons.mjs';
 import { saveState } from './state.mjs';
 
 /** @import { ExecutorRuntime, TrackedJob } from './types.d.ts' */
@@ -345,7 +346,7 @@ const recover = async (runtime, snapshot) => {
       if (view) {
         view.paused = false;
       }
-      snapshot.reason = 'Job resuming';
+      snapshot.reason = POOL_REASON.resuming;
     }
   }
 };
@@ -359,7 +360,7 @@ export const relievePressure = async (runtime, snapshot) => {
   if (!snapshot.pressure) {
     await recover(runtime, snapshot);
     if (snapshot.jobs.some(job => job.paused)) {
-      snapshot.reason ??= 'Paused for memory';
+      snapshot.reason ??= POOL_REASON.paused;
     }
     return;
   }

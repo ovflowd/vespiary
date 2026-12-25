@@ -194,8 +194,8 @@
         "tags": [
           "Status"
         ],
-        "summary": "Show the local memory pool and admission decision",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nReturns the node pool snapshot with byte counts, PSI, slots, admission reason and project-scoped job segments, plus counts of learned and stale profiles. The pool is null before the first scheduler reading.",
+        "summary": "Show node memory pools and admission decisions",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. A dashboard session whose person is limited to some projects gets only what is about those projects, and of requests only its own; a job, project, approval or request it may not read answers 404.\n\nReturns the node pool snapshot with byte counts, PSI, slots, admission reason and project-scoped job segments, plus counts of learned and stale profiles. Each node includes its job limit and scoped jobs; where that limit is zero, `limitReason` is `paused` (set to zero on purpose) or `runners` (runners take every slot), else null, as it is on a node that runs no agents. Missing or stale pool readings are null.",
         "responses": {
           "200": {
             "description": "OK",
@@ -3290,8 +3290,8 @@
         "tags": [
           "Jobs"
         ],
-        "summary": "Pause, resume or cancel a review loop",
-        "description": "Roles: `admin`.\n\nPause holds new rounds and queued children. Cancel also cancels the active review or fix.",
+        "summary": "Pause, resume, cancel or dismiss a review loop",
+        "description": "Roles: `admin`.\n\nPause holds new rounds and queued children. Cancel also cancels the active review or fix. Dismiss ends a loop waiting for a person without approving the work, and cancels its queued and parked fix or review.",
         "parameters": [
           {
             "name": "id",
@@ -3316,7 +3316,8 @@
                     "enum": [
                       "pause",
                       "resume",
-                      "cancel"
+                      "cancel",
+                      "dismiss"
                     ]
                   }
                 },

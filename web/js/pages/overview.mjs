@@ -317,7 +317,7 @@ export const OverviewPage = () => {
         <${OrchestratorCard} current=${current} leader=${leader} />
         <${RunningJobs} />
         <${ReviewOverview} />
-        ${capacity.loading ? html`<${SkeletonCard} class="capacity" label="Loading capacity" />` : html`<${CapacityPanel} pool=${capacity.data?.pool ?? null} />`}
+        ${capacity.loading ? html`<${SkeletonCard} class="capacity" label="Loading capacity" />` : html`<${CapacityPanel} ...${capacity.error ? { pool: null } : capacity.data} />`}
         <${Activity} />
         <${AlertFeed} />
       </div>

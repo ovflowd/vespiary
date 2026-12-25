@@ -10,7 +10,7 @@ import { handleReaction } from './chat-reactions.mjs';
 import { recordInbound, replyTo } from './chat-utils.mjs';
 import { dispatchChatCommand } from './commands.mjs';
 import { WEB_CHANNEL_ID } from './constants.mjs';
-import { isBareAnswer, parseCommand } from './intent.mjs';
+import { isBareAnswer, parseApprovalAnswer, parseCommand } from './intent.mjs';
 import { notifyMentions } from './mentions.mjs';
 import { platformMessageSchema } from './model.mjs';
 
@@ -315,7 +315,8 @@ const handleMessage = async (deps, runtime, raw) => {
   }
 
   const sent = { runtime, message, person };
-  const answered = await tryApproval(deps, sent, command);
+  const answer = parseApprovalAnswer(message.text, command);
+  const answered = await tryApproval(deps, sent, answer);
 
   if (answered) {
     return undefined;
@@ -331,7 +332,7 @@ const handleMessage = async (deps, runtime, raw) => {
 
   const forBot = addressed(message);
 
-  await explainUnanswered(deps, sent, forBot);
+  await explainUnanswered(deps, sent, answer, forBot);
 
   if (!forBot) {
     return undefined;

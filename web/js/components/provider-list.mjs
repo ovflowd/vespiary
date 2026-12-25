@@ -2,7 +2,6 @@ import { useEffect } from 'preact/hooks';
 
 import { useResource, useSubmit } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { forgetProviderModels } from '../lib/provider-models.mjs';
 import { HINTS } from '../lib/settings-labels.mjs';
 import { loadSection, patchSection } from '../lib/settings.mjs';
 import { toast, toastError } from '../lib/toast.mjs';
@@ -14,7 +13,7 @@ import { ModelPicker } from './model-popover.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
 
-/** Ordered defaults shared by provider settings and the integration card.
+/** Ordered defaults of a provider's settings.
  * @param {{provider:string,values:string[],onChange:(models:string[])=>void}} props - Provider preferences
  */
 export const PreferenceList = ({ provider, values = [], onChange }) =>
@@ -90,9 +89,6 @@ export const ProviderListSetting = ({ provider, setting, close }) => {
         const result = await patchSection('providers', patch, Number(revision));
         return { value: result.value, revision: result.version };
       });
-      if (saved) {
-        forgetProviderModels();
-      }
       if (saved && !draft.isDirty()) {
         close();
         toast(`${label} saved.`, 'ok');

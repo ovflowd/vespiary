@@ -199,7 +199,7 @@ The instance at a glance, the orchestrator board, usage, the audit log and backu
 
 | Route                  | Who          | What                                                  |
 | ---------------------- | ------------ | ----------------------------------------------------- |
-| `GET /capacity`        | read         | Show the local memory pool and admission decision     |
+| `GET /capacity`        | read         | Show node memory pools and admission decisions        |
 | `POST /capacity/reset` | admin        | Reset learned peak memory estimates                   |
 | `POST /memories`       | read, agent  | Search, export, import or manage memories             |
 | `GET /notifications`   | read         | List personal notifications and action counts         |
@@ -254,7 +254,7 @@ Jobs in every state: details, output and logs, results, usage, samples, and dele
 | `GET /jobs/:id/comments`        | read          | List job comments                                               |
 | `POST /jobs/:id/comments`       | may request   | Post a job comment                                              |
 | `POST /jobs/:id/stack`          | admin         | Detach or reattach a job and its descendants in the stack view  |
-| `POST /jobs/:id/review-loop`    | admin         | Pause, resume or cancel a review loop                           |
+| `POST /jobs/:id/review-loop`    | admin         | Pause, resume, cancel or dismiss a review loop                  |
 | `POST /jobs/:id/stop-autopilot` | admin         | Stop review autopilot for a job                                 |
 | `POST /jobs/:id/recover-push`   | owner session | Authorize a legacy push to a named Git repository               |
 | `GET /merge-queue`              | admin         | List merge queues and standing approvals                        |

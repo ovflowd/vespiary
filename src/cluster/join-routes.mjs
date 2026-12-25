@@ -8,6 +8,7 @@ import { TOKEN_BINDINGS, TOKEN_PLATFORMS } from '#services/constants.mjs';
 import { boundNode, nodeOf, nodeOwner } from './binding.mjs';
 import { PRIMARY_FEATURES } from './constants.mjs';
 import { clusterView } from './health.mjs';
+import { datePool } from './pool-reading.mjs';
 import { joinBody, nodeBody } from './schemas.mjs';
 import { getTunnelHub } from './tunnel-hub.mjs';
 
@@ -235,10 +236,10 @@ const nodeHeartbeat = async (ctx, request) => {
   const body = validate(nodeBody, request.body, 'body');
   const nodeId = await nodeOf(ctx.services, request);
 
-  await ctx.services.nodes.heartbeat(
-    nodeId,
-    body.stats === undefined ? {} : { stats: body.stats }
-  );
+  const last = await ctx.services.nodes.get(nodeId);
+  const stats =
+    body.stats && datePool(body.stats, last.stats.pool, ctx.clock.now());
+  await ctx.services.nodes.heartbeat(nodeId, { stats });
 
   const node = await ctx.services.nodes.get(nodeId);
 

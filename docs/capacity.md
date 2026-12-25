@@ -19,10 +19,10 @@ job reserves its ceiling. Admission checks both the remaining pool and available
 the host reserve, growth reservations and potentially reclaimable job cache. Memory pressure or
 CPU load can also hold starts.
 
-**Room for** on the Overview shows how many more jobs fit, and its tooltip the independent budgets
-of memory, CPU and the job limit. While something holds starts, **Next job** says what it waits for
-instead. **Memory by job** compares each job's use to its estimate. Memory divides remaining pool bytes
-by the candidate estimate, or the default when no candidate was evaluated. With 6.9 GiB used in a
+With one node, **Room for** on the Overview shows how many more jobs fit, and its tooltip the
+independent budgets of memory, CPU and the job limit. While something holds starts, **Next job**
+says what it waits for instead. **Memory by job** compares each job's use to its estimate. Memory
+divides remaining pool bytes by the candidate estimate, or the default when no candidate was evaluated. With 6.9 GiB used in a
 35 GiB pool and no reservations, nine 3 GiB estimates fit. With 25 GiB available and a 4.7 GiB
 host reserve, at most six fit on the host. Five running jobs leave three starts under
 `swarm.maxConcurrentJobs = 8`. A node's `cluster.capacity` overrides that setting and runner slots
@@ -77,8 +77,8 @@ installer writes a root-managed slice and the per-job ceiling from the current s
 those settings takes effect through the installed memory controller socket. The controller accepts
 only resource updates within the system job slice. For an older launcher, reinstall the system
 units to enable per-job soft limits and freezing. Detached execution and
-environments without memory controller support use conservative scheduler reservations and show
-unverified slice enforcement. External processes started by a separate service manager, such as a
+environments without memory controller support use conservative scheduler reservations and show the
+kernel limit as **Not enforced**. External processes started by a separate service manager, such as a
 remote Docker daemon, are outside the job's cgroup.
 
 ## Upgrade
@@ -90,7 +90,7 @@ with the daemon available to install `vespiary-agents.slice` and update the temp
 units, install the slice and service template together, then reload the system manager. Previously
 started units move into the slice on their next launch.
 
-If the panel reports **Slice unavailable**, check `systemctl status vespiary-agents.slice
+If **Kernel limit** says **Not enforced**, check `systemctl status vespiary-agents.slice
 vespiary-memory.socket`. For a missing system unit, rerun `vespiary install service --systemd-system`
 as root with the original user and home options. It reads `swarm.memory.maxTotal` from the daemon.
 For manual installs, copy the units in `deploy/systemd/` and set a matching limit with
@@ -112,9 +112,27 @@ delegation. Without a verified slice the scheduler continues checking headroom.
 
 ## Inspect and reset
 
-Overview shows the local pool, host headroom, job reservations and the admission constraint.
-Job details show the last usage sample, peak and any memory pause. The same pool snapshot is
-available through `vespiary capacity --json` and `GET /api/v1/capacity`. **Settings → Swarm → Capacity**
-edits the pool. Use **Reset what it learned** or `vespiary capacity --reset` to clear the history.
+With one node, the **Capacity** card on Overview shows its pool, host headroom, job reservations and
+what the next job waits for. With more, it shows every node:
+
+- what keeps a job off it, such as **Offline**, **Drained**, **Paused** or **Job limit**;
+- how many jobs it runs, of how many, unless it is offline;
+- the memory used in its pool, and **Not enforced** where the kernel does not limit it.
+
+The card says **Available** when a node can take a job, **Unknown** when none is known to and a
+reading is missing, and **Waiting** otherwise. **Memory by job** then lists the running jobs of all
+nodes, each with its node.
+
+On **Nodes**, the card of each node that runs jobs has **Host free**, with the reserve kept aside, and
+**Kernel limit**.
+
+A reading older than 60 seconds is not shown as current. A node then says **No recent reading**, and
+the card for a single node says that capacity measurements are unavailable. An offline node has no
+reading, and a satellite older than 0.3.0-rc.9 sends none.
+
+Job details show the last usage sample, peak and any memory pause. `vespiary capacity --json` and
+`GET /api/v1/capacity` have the connected node's pool and, under `nodes`, every node.
+`vespiary capacity` alone prints that one pool. **Settings → Swarm → Capacity** edits the pool. Use
+**Reset what it learned** or `vespiary capacity --reset` to clear the history.
 Doctor warns when the configured cap exceeds RAM, slice enforcement cannot be verified or some
 learned profiles are stale.

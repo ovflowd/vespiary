@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { poolReading } from '#cluster/pool-reading.mjs';
 import { OUTBOX_NAMESPACE } from '#messaging/constants.mjs';
 import { notifyMentions } from '#messaging/mentions.mjs';
 import { createDefaultModules } from '#src/modules.mjs';
@@ -1198,3 +1199,118 @@ for (const source of /** @type {const} */ (['chat', 'web'])) {
     }
   });
 }
+
+it('shows only visible jobs and current samples on their executing node', async () => {
+  const { nodes, queue, samples } = d.services;
+  const nodeId = 'builder';
+  await nodes.register({
+    id: nodeId,
+    name: 'Builder',
+    role: 'satellite',
+    version: '1',
+    capacity: 8,
+  });
+  const pool = {
+    at: Date.now(),
+    used: 88,
+    max: 100,
+    reserved: 0,
+    hostFree: 100,
+    reserve: 20,
+    enforcedMax: null,
+    pressure: false,
+    reason: null,
+  };
+  const aggregate = poolReading.parse({
+    ...pool,
+    jobs: [{ id: ids.bravoJob, title: 'private' }],
+  });
+  assert.deepEqual(aggregate, pool);
+  await nodes.heartbeat(nodeId, { stats: { pool: aggregate } });
+  /** @type {string[]} */
+  const visible = [];
+  /** @type {string[]} */
+  const hidden = [];
+  for (const project of ['alpha', 'bravo']) {
+    const job = await queue.enqueue(
+      {
+        project,
+        title: `${project} on builder`,
+        prompt: 'test',
+        nodeAffinity: nodeId,
+        priority: 100,
+      },
+      { by: 'cli' }
+    );
+    const lease = await queue.lease({ nodeId, capacity: 8 });
+    assert.ok(lease);
+    assert.equal(lease.id, job.id);
+    await queue.markRunning(job.id, lease.leaseToken);
+    const input = {
+      subjectKind: /** @type {const} */ ('job'),
+      subjectId: job.id,
+      nodeId,
+    };
+    if (project === 'bravo') {
+      await samples.record({ ...input, at: 1, rssBytes: 97 });
+      hidden.push(job.id);
+      continue;
+    }
+    await samples.record({
+      ...input,
+      rssBytes: 42,
+      data: { memoryEstimate: 55 },
+    });
+    await samples.record({ ...input, nodeId: 'other', rssBytes: 80 });
+    visible.push(job.id);
+  }
+  const answer = await get(sessions.scoped, '/api/v1/capacity');
+  assert.equal(answer.status, 200);
+  const builder = answer.body.nodes.find(
+    (/** @type {any} */ n) => n.name === 'Builder'
+  );
+  assert.equal(builder.pool.used, 88);
+  assert.equal(builder.jobs.length, 1);
+  assert.equal(builder.jobs[0].id, visible[0]);
+  assert.equal(builder.jobs[0].current, 42);
+  assert.ok(!answer.text.includes(hidden[0]));
+  const status = await get(sessions.scoped, '/api/v1/cluster/status');
+  assert.ok(!status.text.includes(hidden[0]));
+  await nodes.heartbeat(nodeId, { stats: { pool: { ...pool, at: 1 } } });
+  const stale = await get(sessions.owner, '/api/v1/capacity');
+  const worker = stale.body.nodes.find(
+    (/** @type {any} */ n) => n.name === 'Builder'
+  );
+  assert.equal(worker.pool, null);
+  assert.equal(worker.jobs.length, 2);
+  const old = worker.jobs.find(
+    (/** @type {any} */ job) => job.id === hidden[0]
+  );
+  assert.equal(old.current, null);
+  assert.equal(old.estimate, null);
+});
+
+it('says why a node with agents has no room', async t => {
+  const { nodes, runners } = d.services;
+  for (const [id, capacity] of /** @type {const} */ ([
+    ['held', 0],
+    ['taken', 1],
+    ['open', 2],
+  ])) {
+    await nodes.register({
+      id,
+      name: id,
+      role: 'satellite',
+      version: '1',
+      capacity,
+    });
+  }
+  t.mock.method(runners, 'slotsInUse', async () => 1);
+  const answer = await get(sessions.scoped, '/api/v1/capacity');
+  const reasons = Object.fromEntries(
+    answer.body.nodes.map((/** @type {any} */ n) => [n.name, n.limitReason])
+  );
+  assert.equal(reasons.held, 'paused');
+  assert.equal(reasons.taken, 'runners');
+  assert.equal(reasons.open, null);
+});

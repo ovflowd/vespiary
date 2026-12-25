@@ -1,3 +1,4 @@
+import { poolReading } from '#cluster/pool-reading.mjs';
 import { getSamples } from '#cluster/queue.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';
 import { liveCapacity } from '#executor/pool.mjs';
@@ -134,6 +135,7 @@ const recordHost = async (ctx, log, { host, eventLoop }) => {
         ...host,
         dataDisk,
         eventLoop,
+        pool: poolReading.safeParse(capacity).data,
         memoryWarning:
           capacity && capacity.requested > capacity.hostTotal
             ? 'The configured memory pool exceeds host RAM.'

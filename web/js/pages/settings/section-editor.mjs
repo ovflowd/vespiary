@@ -11,7 +11,11 @@ import { plural } from '../../lib/format.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { humanize } from '../../lib/settings-labels.mjs';
-import { needsForce, patchSection } from '../../lib/settings.mjs';
+import {
+  forgetModelDefaults,
+  needsForce,
+  patchSection,
+} from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { offerRestart } from '../orchestrator/switch-form.mjs';
 import { draftValue, sectionPatch, useSectionDraft } from './section-draft.mjs';
@@ -103,6 +107,7 @@ const resetSection = async (section, { value, version }) => {
       // An old page must not write back an old list of what it keeps.
       { headers: { 'if-match': `"${version}"` } }
     );
+    forgetModelDefaults(section);
     toast(`${humanize(section)} settings reset.`, 'ok');
 
     return true;

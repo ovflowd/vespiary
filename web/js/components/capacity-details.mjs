@@ -12,7 +12,7 @@ import { Badge } from './ui.mjs';
  * @returns {string} Memory use and estimate for the chart and its key
  */
 const memoryDetail = job =>
-  `${job.title || job.id} · ${bytes(job.current)} current / ${bytes(job.estimate)} estimated`;
+  `${job.title || 'Job'} · ${bytes(job.current)} current / ${bytes(job.estimate)} estimated`;
 
 /**
  * Omit a repeated unit without losing precision for small readings.
@@ -174,6 +174,11 @@ export const PoolStatus = ({ pool }) => {
  * @returns {Markup} Job identity and memory usage
  */
 export const JobUsage = ({ job, index }) => {
+  if (job.estimate === null) {
+    return html`<span class="meter"
+      >${job.current === null ? 'No recent reading' : bytes(job.current)}</span
+    >`;
+  }
   const above = (job.current ?? 0) > job.estimate;
   return html`<span class="pool-index">
       <${Tooltip} content=${memoryDetail(job)}

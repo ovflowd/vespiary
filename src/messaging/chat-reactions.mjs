@@ -1,7 +1,6 @@
-import { hasErrorCode } from '#core/errors.mjs';
 import { listensTo } from '#services/permissions.mjs';
 
-import { decide } from './chat-approvals.mjs';
+import { tryDecide } from './chat-approvals.mjs';
 import { notOpen, recordInbound, verdictText } from './chat-utils.mjs';
 import { THUMBS_DOWN, THUMBS_UP } from './constants.mjs';
 import { baseEmoji } from './intent.mjs';
@@ -67,20 +66,7 @@ const decideOrExplain = async (deps, who, approval, approve) => {
       : notOpen(approval);
   }
 
-  try {
-    await decide(deps, who, approval, approve);
-  } catch (error) {
-    if (hasErrorCode(error, 'E_FORBIDDEN')) {
-      return `Not decided: ${/** @type {Error} */ (error).message}.`;
-    }
-    if (hasErrorCode(error, 'E_CONFLICT')) {
-      return '';
-    }
-
-    throw error;
-  }
-
-  return null;
+  return tryDecide(deps, who, approval, approve);
 };
 
 /**

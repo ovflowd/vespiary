@@ -14,6 +14,7 @@ import {
 import { api } from '../lib/api.mjs';
 import { DOCS_URL } from '../lib/constants.mjs';
 import { DraftScope } from '../lib/draft-scope.mjs';
+import { plural } from '../lib/format.mjs';
 import { useResource, useDebounced } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
@@ -139,6 +140,15 @@ const Placeholder = ({ decide }) =>
     busy
   />`;
 
+/** @param {{count:number}} props - Review decisions outside the registry */
+const WaitingLoops = ({ count }) =>
+  count > 0 &&
+  html`<p>
+    <a href=${href('/')}
+      >See ${plural(count, 'review loop')} waiting for a decision on Overview</a
+    >
+  </p>`;
+
 /** @param {{view:string}} props - Who acts on the follow-ups shown */
 function Registry({ view }) {
   const query = useQuery();
@@ -165,7 +175,8 @@ function Registry({ view }) {
       ><${TabPanel} id=${view} class="stack">
         ${view === 'agents' && html`<${AgentTools} query=${query} data=${data} empty=${empty} refresh=${reload} />`}
         ${loading && html`<${Placeholder} decide=${view === 'person'} />`}
-        ${empty && html`<${EmptyRegistry} review=${data.review} agents=${view === 'agents' ? undefined : data.open?.agents} />`}
+        ${view === 'person' && html`<${WaitingLoops} count=${data?.waitingLoops} />`}
+        ${empty && html`<${EmptyRegistry} waiting=${data.waitingLoops} review=${data.review} agents=${view === 'agents' ? undefined : data.open?.agents} />`}
         ${data && !empty && search === filters.search && html`<${Results} key=${String(params)} ...${query} items=${data.items} total=${data.total} detail=${false} decide=${view === 'person'} admin=${isAdmin()} refresh=${reload} selectAll=${() => loadSelection(params)} />`}
       <//><//
     >`;
@@ -311,8 +322,9 @@ function Results(props) {
     <//>`;
 }
 
-/** @param {{review:any,agents?:number}} props - Daemon defaults, and what agents still have when nothing needs a person */
-function EmptyRegistry({ review, agents }) {
+/** @param {{review:any,agents?:number,waiting?:number}} props - Daemon defaults, and what agents still have when nothing needs a person */
+function EmptyRegistry({ review, agents, waiting }) {
+  const title = waiting ? 'No follow-up decisions' : 'Nothing needs you';
   const off =
     review &&
     [
@@ -324,7 +336,7 @@ function EmptyRegistry({ review, agents }) {
       .join('. ');
   return html`<${Empty}
     icon="check"
-    title=${agents === undefined ? 'No follow-ups yet' : 'Nothing needs you'}
+    title=${agents === undefined ? 'No follow-ups yet' : title}
   >
     <p>
       ${

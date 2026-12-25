@@ -61,7 +61,8 @@ const modelsFor = (session, provider) => {
  * them.
  *
  * @param {string} provider - Provider id, empty when none is needed
- * @returns {Catalogue | null} Null until they are loaded
+ * @returns {Catalogue | null | undefined} Undefined until the answer is in,
+ * null when they did not load
  */
 export const useProviderModels = provider => {
   const session = authState.value;
@@ -86,5 +87,5 @@ export const useProviderModels = provider => {
       active = false;
     };
   }, [session, provider, saved]);
-  return loaded?.provider === provider ? loaded.models : null;
+  return loaded?.provider === provider ? loaded.models : undefined;
 };

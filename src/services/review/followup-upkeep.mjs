@@ -135,8 +135,11 @@ function settle(row, work, answers, now) {
   if (work.state === 'landed') {
     return close(fixedBy(work, row.evidence ?? ''), now);
   }
-  // Work nobody touched for so long will not land either.
-  return work.state === 'ended' || now - work.updatedAt >= EXPIRE_MS
+  // Work nobody touched for so long will not land either, and nor will work
+  // whose review a person dismissed, unless it was approved or queued anyway.
+  return work.state === 'ended' ||
+    work.dismissed ||
+    now - work.updatedAt >= EXPIRE_MS
     ? release(row)
     : {};
 }

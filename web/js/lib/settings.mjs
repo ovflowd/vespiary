@@ -1,4 +1,5 @@
 import { api } from './api.mjs';
+import { forgetProviderModels } from './provider-models.mjs';
 
 /** @import { SettingsEntry } from '../types.d.ts' */
 
@@ -10,6 +11,18 @@ import { api } from './api.mjs';
  */
 export const loadSection = section =>
   api.get(`/settings/${encodeURIComponent(section)}`);
+
+/**
+ * Asks for every provider's models again after a change to their settings,
+ * which hold the default they come with.
+ *
+ * @param {string} section - The section that changed
+ */
+export const forgetModelDefaults = section => {
+  if (section === 'providers') {
+    forgetProviderModels();
+  }
+};
 
 /**
  * Merge-patches a settings section with optimistic concurrency: the patch only
@@ -24,16 +37,18 @@ export const loadSection = section =>
  * work, such as turning Codex runners off while they run, was confirmed
  * @returns {Promise<SettingsEntry>} The section after the change
  */
-export const patchSection = (section, patch, version, options = {}) => {
+export const patchSection = async (section, patch, version, options = {}) => {
   const headers =
     version === undefined ? undefined : { 'if-match': `"${version}"` };
   const name = encodeURIComponent(section);
+  // Two literal paths, so each can be checked against the routes.
+  const apply = options.force
+    ? () => api.patch(`/settings/${name}?force=true`, patch, { headers })
+    : () => api.patch(`/settings/${name}`, patch, { headers });
+  const saved = await apply();
+  forgetModelDefaults(section);
 
-  if (options.force) {
-    return api.patch(`/settings/${name}?force=true`, patch, { headers });
-  }
-
-  return api.patch(`/settings/${name}`, patch, { headers });
+  return saved;
 };
 
 /**

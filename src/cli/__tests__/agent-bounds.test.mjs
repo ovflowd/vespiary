@@ -1,23 +1,27 @@
 import assert from 'node:assert/strict';
 import {
   mkdir,
-  mkdtemp,
   readFile,
   readdir,
   rm,
   stat,
   writeFile,
 } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, beforeEach, describe, it, mock } from 'node:test';
 
 import { UNIT_METADATA_DENY } from '#core/constants.mjs';
+import { tempDirectory } from '#test/temp.mjs';
 
 import * as constants from '../constants.mjs';
 
 // An install as root, into a directory of its own.
-const root = await mkdtemp(join(tmpdir(), 'agent-bounds-'));
+const temp = await tempDirectory('agent-bounds-');
+const root = temp.path;
+after(async () => {
+  mock.restoreAll();
+  await temp.remove();
+});
 const etc = join(root, 'etc');
 const units = join(etc, 'systemd', 'system');
 mock.module('../constants.mjs', {
@@ -39,9 +43,13 @@ const CLOSED =
  * Installs the system units as root would.
  *
  * @param {Record<string, string>} [commands] - What stands in for commands
+ * @param {{host: string, port: number}} [listen] - Daemon address
  * @returns {Promise<string[]>} The hints
  */
-const install = async (commands = {}) => {
+const install = async (
+  commands = {},
+  listen = { host: '127.0.0.1', port: 7700 }
+) => {
   const bin = await fakeBin(root, {
     getent:
       'case "$2" in vespiary-agent) echo "$2:x:990:990::/nonexistent:/bin/false" ;; *) echo "$2:x:980:980::/srv/vespiary:/bin/sh" ;; esac',
@@ -58,7 +66,7 @@ esac`,
     scope: 'system',
     user: 'vespiary',
     home: '/srv/vespiary',
-    listen: { host: '127.0.0.1', port: 7700 },
+    listen,
     env: { PATH: `${bin}:/usr/bin:/bin` },
     resolvConf: join(etc, 'resolv.conf'),
   });
@@ -70,12 +78,11 @@ const read = name => readFile(join(etc, name), 'utf8');
 
 describe('what the agent user starts outside its unit', () => {
   beforeEach(async () => {
+    await rm(join(root, 'active'), { force: true });
+    await rm(join(root, 'reloaded'), { force: true });
     await rm(etc, { recursive: true, force: true });
     await mkdir(units, { recursive: true });
     await writeFile(join(etc, 'resolv.conf'), 'nameserver 127.0.0.53\n');
-  });
-  after(async () => {
-    await rm(root, { recursive: true, force: true });
   });
 
   it("has the metadata addresses and the daemon's port closed on its slice before systemd reads the units", async () => {
@@ -180,4 +187,28 @@ describe('what the agent user starts outside its unit', () => {
     const files = await readdir(units);
     assert.deepEqual(files, []);
   });
+
+  it(
+    "keeps jobs from the port in the daemon's listen setting",
+    { skip: process.platform !== 'linux' && 'the agent unit needs Linux' },
+    async () => {
+      // systemd cannot hold a host name's address, but the rule needs only a port.
+      for (const [host, port, expected] of /** @type {const} */ ([
+        ['127.0.0.1', 8443, ['SocketBindDeny=8443']],
+        ['box.lan', 7700, ['SocketBindDeny=7700']],
+        ['127.0.0.1', 0, null],
+      ])) {
+        await install({}, { host, port });
+        // Docker for jobs runs on the slice, outside the unit of a job.
+        for (const name of [
+          'vespiary-agent@.service',
+          'user-990.slice.d/vespiary.conf',
+        ]) {
+          const text = await read(join('systemd/system', name));
+          const rules = text.match(/^SocketBind.*$/gm);
+          assert.deepEqual(rules, expected, `${name} for ${host}:${port}`);
+        }
+      }
+    }
+  );
 });

@@ -142,6 +142,29 @@ const NodeBadges = ({ node, status }) =>
   </div>`;
 
 /**
+ * The room a node has for jobs, as its scheduler last read it.
+ *
+ * @param {{ node: any }} props - The node
+ * @returns {Markup} The entries, or nothing for a node without a scheduler
+ * reading to expect
+ */
+const PoolReadings = ({ node }) => {
+  const { pool } = node;
+  if (pool === undefined || (pool === null && runsNoJobs(node))) {
+    return null;
+  }
+  if (pool === null) {
+    return html`<${Entry} term="Host free">No recent reading<//>`;
+  }
+  return html`<${Entry} term="Host free"
+      >${bytes(pool.hostFree)}, ${bytes(pool.reserve)} kept aside<//
+    >
+    <${Entry} term="Kernel limit"
+      >${pool.enforcedMax === null ? 'Not enforced' : bytes(pool.enforcedMax)}<//
+    >`;
+};
+
+/**
  * What a node reports besides its meters: only what it knows.
  *
  * @param {{ node: any, headed?: boolean }} props - The node, and whether a
@@ -152,22 +175,23 @@ export const NodeReadings = ({ node, headed }) => {
   const metrics = nodeMetrics(node.stats);
   const load = metrics.load.filter(value => value !== null);
 
-  return html`${load.length ? html`<${Entry} term="Load">${load.map(value => value.toFixed(2)).join(' · ')}<//>` : null}
-  ${metrics.tempC === null ? null : html`<${Entry} term="Temperature">${Math.round(metrics.tempC)} °C<//>`}
-  ${metrics.uptimeSec === null ? null : html`<${Entry} term="Uptime">${duration(metrics.uptimeSec * 1000)}<//>`}
-  ${
-    metrics.delayMs === null
-      ? null
-      : html`<${Entry} term="Response delay"
-          ><${Tooltip}
-            content=${`How long requests waited for the daemon over the last 10 seconds: ${metrics.delayMs} ms for the slowest 1%, ${metrics.delayMaxMs} ms at most.`}
-            ><span class="meter-detail">${metrics.delayMs} ms</span><//
-          ><//
-        >`
-  }
-  ${node.lastSeenAt ? html`<${Entry} term="Last seen"><${Time} at=${node.lastSeenAt} /><//>` : null}
-  ${node.tunnel && !(headed && tunnelDown(node)) ? html`<${Entry} term="Tunnel"><${TunnelBadge} tunnel=${node.tunnel} health=${node.health} /><//>` : null}
-  ${node.labels?.length ? html`<${Entry} term="Labels">${node.labels.join(', ')}<//>` : null}`;
+  return html`<${PoolReadings} node=${node} />
+    ${load.length ? html`<${Entry} term="Load">${load.map(value => value.toFixed(2)).join(' · ')}<//>` : null}
+    ${metrics.tempC === null ? null : html`<${Entry} term="Temperature">${Math.round(metrics.tempC)} °C<//>`}
+    ${metrics.uptimeSec === null ? null : html`<${Entry} term="Uptime">${duration(metrics.uptimeSec * 1000)}<//>`}
+    ${
+      metrics.delayMs === null
+        ? null
+        : html`<${Entry} term="Response delay"
+            ><${Tooltip}
+              content=${`How long requests waited for the daemon over the last 10 seconds: ${metrics.delayMs} ms for the slowest 1%, ${metrics.delayMaxMs} ms at most.`}
+              ><span class="meter-detail">${metrics.delayMs} ms</span><//
+            ><//
+          >`
+    }
+    ${node.lastSeenAt ? html`<${Entry} term="Last seen"><${Time} at=${node.lastSeenAt} /><//>` : null}
+    ${node.tunnel && !(headed && tunnelDown(node)) ? html`<${Entry} term="Tunnel"><${TunnelBadge} tunnel=${node.tunnel} health=${node.health} /><//>` : null}
+    ${node.labels?.length ? html`<${Entry} term="Labels">${node.labels.join(', ')}<//>` : null}`;
 };
 
 /**

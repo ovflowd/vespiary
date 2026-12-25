@@ -13,6 +13,7 @@ import {
   SANDBOX_REASON_MAX,
   STALE_AFTER_MS,
 } from './constants.mjs';
+import { recentPool } from './pool-reading.mjs';
 
 /** @import { JobCapacity } from '#executor/types.d.ts' */
 /** @import { NodeInfo } from '#services/types.d.ts' */
@@ -114,6 +115,7 @@ export const clusterView = async (ctx, options = {}) => {
       return {
         ...node,
         health: health === 'online' && node.draining ? 'draining' : health,
+        pool: health === 'online' ? recentPool(node.stats.pool, now) : null,
         lastSeenAgoMs: Math.max(0, now - node.lastSeenAt),
         leader: leader?.nodeId === node.id,
         running: held.get(node.id) ?? 0,

@@ -59,9 +59,9 @@ export const JOB_OPERATIONS = [
     id: 'controlReviewLoop',
     body: reviewControl,
     tag: 'Jobs',
-    summary: 'Pause, resume or cancel a review loop',
+    summary: 'Pause, resume, cancel or dismiss a review loop',
     description:
-      'Pause holds new rounds and queued children. Cancel also cancels the active review or fix.',
+      'Pause holds new rounds and queued children. Cancel also cancels the active review or fix. Dismiss ends a loop waiting for a person without approving the work, and cancels its queued and parked fix or review.',
     roles: ADMIN,
     params: idParams,
   },

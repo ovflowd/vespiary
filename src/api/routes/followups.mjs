@@ -152,11 +152,15 @@ const registryRoutes = [
         page.items
       );
       const open = await service.counts(scope);
+      const waitingLoops = await context.services.reviews.waitingCount(
+        scope.projects
+      );
       const cleanUps = await service.cleanUps(scope);
       return {
         ...page,
         review: { enabled, paused, convergence, autoCleanUp },
         open,
+        waitingLoops,
         cleanUps: cleanUps.map(({ due: _due, ...item }) => item),
         items,
       };

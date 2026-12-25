@@ -14,7 +14,7 @@ import {
 import { Disclosure } from './disclosure.mjs';
 import { KeyValues } from './key-values.mjs';
 import { JobTitle } from './truncated-text.mjs';
-import { Card } from './ui.mjs';
+import { Badge, Card } from './ui.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
 
@@ -29,8 +29,9 @@ import { Card } from './ui.mjs';
  * @property {string|null} [leaseNode] - Node running the job
  * @property {number|null} [startedAt] - Launch time
  * @property {number|null} current - Current memory bytes
- * @property {number} estimate - Admission estimate
- * @property {number} peak - Peak memory
+ * @property {string} [nodeName] - Host name
+ * @property {number|null} estimate - Admission estimate
+ * @property {number} [peak] - Peak memory
  * @property {boolean} paused - Whether the job is frozen
  * @property {boolean} [held] - Whether its own soft limit slows it down
  */
@@ -58,7 +59,7 @@ const JOBS_SHOWN = 6;
 
 /**
  * Compare each job's memory to the scheduler's estimate.
- * @param {{pool: CapacityPool}} props - Latest reading
+ * @param {{pool: Pick<CapacityPool,"jobs"|"at">}} props - Latest reading
  * @returns {Markup} The jobs, the first of them until asked for all
  */
 const JobMemory = ({ pool }) => {
@@ -69,8 +70,8 @@ const JobMemory = ({ pool }) => {
         (job, index) =>
           html`<li key=${job.id}>
             <${JobTitle} job=${job} href=${href(jobPath(job.id))} />
-            <span class="muted">
-              ${typeof job.startedAt !== 'number' ? 'Starting' : duration((pool.at ?? Date.now()) - job.startedAt)}
+            <span class=${job.nodeName ? 'muted node-name' : 'muted'}>
+              ${job.nodeName ?? (typeof job.startedAt !== 'number' ? 'Starting' : duration((pool.at ?? Date.now()) - job.startedAt))}
             </span>
             <${JobUsage} job=${job} index=${index} />
           </li>`
@@ -83,7 +84,7 @@ const JobMemory = ({ pool }) => {
  * What each job uses, folded away because the jobs themselves are listed
  * beside the card. The browser remembers whether the person opened it.
  *
- * @param {{pool: CapacityPool, viewer: string}} props - Latest reading and viewer
+ * @param {{pool: Pick<CapacityPool,"jobs"|"at">, viewer: string}} props - Latest reading and viewer
  * @returns {Markup} The disclosure
  */
 const MemoryByJob = ({ pool, viewer }) => {
@@ -114,13 +115,111 @@ const MemoryByJob = ({ pool, viewer }) => {
   <//>`;
 };
 
+/** @typedef {{name:string,offline:boolean,draining:boolean,agents:boolean,running:number,limit:number|null,limitReason?:'paused'|'runners'|null,pool:Pick<CapacityPool,'max'|'used'|'free'|'enforcedMax'|'reason'|'pressure'>|null,jobs:CapacityJob[]}} CapacityNode */
+
+/** Why a node has no job slot, by the reason the server names. */
+const NO_SLOTS = { paused: 'Paused', runners: 'Runners take every slot' };
+
+/** @param {CapacityNode} node - One scheduler
+ * @returns {string|null} What keeps a job off it, empty where the server does
+ * not say, or null when it can take one */
+function constraint(node) {
+  if (node.offline) {
+    return 'Offline';
+  }
+  if (node.draining) {
+    return 'Drained';
+  }
+  if (!node.agents) {
+    return 'Agents off';
+  }
+  if (node.limit === 0) {
+    return node.limitReason ? NO_SLOTS[node.limitReason] : '';
+  }
+  if (node.limit !== null && node.running >= node.limit) {
+    return 'Job limit';
+  }
+  if (!node.pool || node.limit === null) {
+    return 'Unknown';
+  }
+  if (node.pool.pressure) {
+    return 'Memory pressure';
+  }
+  if (node.pool.free === 0 || node.pool.used >= node.pool.max) {
+    return 'Insufficient memory';
+  }
+  return node.pool.reason === 'Concurrent job limit'
+    ? 'Job limit'
+    : node.pool.reason;
+}
+
+/** @param {{node:CapacityNode}} props - Node and its last fresh reading */
+function NodeRow({ node }) {
+  const { name, offline, running, limit } = node;
+  const pool = offline ? null : node.pool;
+  const reason = constraint(node);
+  return html`<li>
+    <div class="row">
+      <strong>${name}</strong>
+      ${reason && reason !== 'Unknown' && html`<span>${reason}</span>`}
+      ${pool?.enforcedMax === null && html`<${Badge} tone="warn">Not enforced<//>`}
+      ${!offline && html`<span class="node-count">${running} of ${limit ?? 'unknown'} jobs</span>`}
+    </div>
+    ${
+      pool
+        ? html`<div class="row">
+            <progress
+              aria-label=${`Memory on ${name}`}
+              value=${pool.used}
+              max=${Math.max(1, pool.max)}
+            ></progress>
+            <span>${leading(pool.used, pool.max)} of ${bytes(pool.max)}</span>
+          </div>`
+        : !offline && html`<span class="muted">No recent reading</span>`
+    }
+  </li>`;
+}
+
+/** @param {{nodes:CapacityNode[],viewer:string}} props - All schedulers */
+function ClusterCapacity({ nodes, viewer }) {
+  const reasons = new Set(nodes.map(constraint));
+  const ready = reasons.has(null);
+  const unknown = !ready && reasons.has('Unknown');
+  const jobs = nodes.flatMap(node =>
+    node.offline
+      ? []
+      : (node.jobs ?? []).map(job => ({
+          ...job,
+          nodeName: node.name,
+          leaseNode: null,
+        }))
+  );
+  const waiting = unknown ? 'Unknown' : 'Waiting';
+  const label = ready ? 'Available' : waiting;
+  const why = unknown ? 'Missing capacity readings' : 'No node can take a job';
+  return html`<${Card}
+    class="capacity"
+    title="Capacity"
+    actions=${html`<${Badge} tone=${ready ? 'ok' : 'warn'}>${label}<//>`}
+  >
+    <p class="small">Next job · ${ready ? 'Can start now' : why}</p>
+    <ul class="node-pools small" tabindex="0" aria-label="Capacity by node">
+      ${nodes.map(node => html`<${NodeRow} node=${node} />`)}
+    </ul>
+    ${jobs.length ? html`<${MemoryByJob} key=${viewer} viewer=${viewer} pool=${{ jobs }} />` : null}
+  <//>`;
+}
+
 /**
- * The local node's job pool, slot counts and admission reason.
- * @param {{pool: CapacityPool|null}} props - Latest scheduler reading
+ * Cluster capacity or the detailed local pool.
+ * @param {{pool: CapacityPool|null,nodes?:CapacityNode[]}} props - Latest scheduler reading
  * @returns {Markup} Capacity card
  */
-export const CapacityPanel = ({ pool }) => {
+export const CapacityPanel = ({ pool, nodes = [] }) => {
   const viewer = authState.value?.user?.person?.id ?? 'local';
+  if (nodes.length > 1) {
+    return html`<${ClusterCapacity} nodes=${nodes} viewer=${viewer} />`;
+  }
   return html`<${Card}
     class="capacity"
     title="Capacity"

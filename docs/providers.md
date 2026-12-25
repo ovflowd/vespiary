@@ -92,8 +92,9 @@ The effort line rings the level an empty choice comes to:
 ### A provider's own default
 
 An admin can save the model, and for Claude Code and Codex the effort, that a run gets when nothing
-else chooses them. Pick them in the model picker and select **Make provider default**, or set them
-in **Settings** or with the CLI:
+else chooses them. Each agent's card under **Integrations > Agents** shows both: select
+the button that changes the provider's default, pick them and select **Make provider default**.
+The pickers that choose a run's or a role's model have the same button. You can also set them in **Settings** or with the CLI:
 
 ```sh
 vespiary config set providers.claude.preferredModels '["claude-opus-5-5"]'

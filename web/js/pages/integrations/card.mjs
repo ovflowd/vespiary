@@ -6,7 +6,6 @@ import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationCard } from '../../components/integration-card.mjs';
 import { InlineCode } from '../../components/markdown.mjs';
-import { ProviderListSetting } from '../../components/model-picker.mjs';
 import { TermsStatus } from '../../components/terms.mjs';
 import { Time } from '../../components/ui.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
@@ -14,11 +13,11 @@ import { api } from '../../lib/api.mjs';
 import { KEPT_CREDENTIAL, PLATFORMS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { integrationStatus, kindInfo } from '../../lib/integration-kinds.mjs';
-import { isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { settingsPath } from '../../lib/settings-search.mjs';
 import { TERMS } from '../../lib/terms.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
+import { AgentDefault } from './agent-default.mjs';
 import {
   GROUP_TITLES,
   sectionOf,
@@ -274,6 +273,7 @@ export const IntegrationItem = ({
       ${item.usedBy > 0 ? `Used by ${usersText(item.users)}` : 'Not in use yet'}
       ${item.checkedAt ? html` · checked <${Time} at=${item.checkedAt} />` : null}
     </p>
+    ${item.group === 'agent' && html`<${AgentDefault} provider=${item.kind} />`}
     <${TermsStatus} item=${item} reload=${reload} />
     <${CardActions}
       leading=${html` ${blocked ? null : html`<${NextStep} item=${item} manage=${manage} onPair=${onPair} />`}
@@ -290,7 +290,6 @@ export const IntegrationItem = ({
       }`}
     >
       ${blocked ? html`<${CardAction} label="Manage" icon="settings" denied=${reason} />` : html`<${Manage} item=${item} onSignIn=${onSignIn} reload=${reload} />`}
-      ${item.group === 'agent' && isAdmin() ? html`<${CardAction} label="Models" icon="sparkles" dialog=${(/** @type {()=>void} */ close) => html`<${ProviderListSetting} setting="preferredModels" provider=${item.kind} close=${close} />`} />` : null}
       <${CardAction}
         label="Test"
         icon="check"

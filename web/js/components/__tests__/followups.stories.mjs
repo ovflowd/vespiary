@@ -596,7 +596,7 @@ const cleanUps = [
 
 /** Serve the page as the daemon does.
  * @param {any[]} items - Records of the view
- * @param {{open?:{person:number,agents:number},automatic?:boolean,cleanUps?:any[]}} [options] - Page data */
+ * @param {{waitingLoops?:number,open?:{person:number,agents:number},automatic?:boolean,cleanUps?:any[]}} [options] - Page data */
 const serve = (items, options = {}) => {
   const get = spyOn(api, 'get').mockResolvedValue({
     items,
@@ -607,6 +607,7 @@ const serve = (items, options = {}) => {
       category: [],
       severity: [],
     },
+    waitingLoops: options.waitingLoops,
     open: options.open ?? { person: 2, agents: 17 },
     cleanUps: options.cleanUps ?? cleanUps,
     review: {
@@ -784,5 +785,19 @@ export const DecisionDrafts = {
     } finally {
       post.mockRestore();
     }
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const ReviewDecision = {
+  beforeEach: () =>
+    serve([], { open: { person: 0, agents: 5 }, waitingLoops: 2 }),
+  render: () => html`<${FollowupsPage} />`,
+  play: async ({ canvas }) => {
+    const link = await canvas.findByRole('link', {
+      name: /2 review loops waiting/,
+    });
+    await expect(link).toHaveAttribute('href', '#/');
+    await expect(canvas.queryByText('Nothing needs you')).toBeNull();
   },
 };

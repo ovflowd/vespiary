@@ -5,7 +5,8 @@ import { hasErrorCode } from '#core/errors.mjs';
 import { git, gitEnvironmentFrom, gitTry } from '#executor/git.mjs';
 import { hostBranches } from '#executor/host-branches.mjs';
 
-import { onTarget } from './branch-plan.mjs';
+import { onTarget, SIGHTINGS } from './branch-plan.mjs';
+import { digest } from './queue-policy.mjs';
 import { branchName, targetStep } from './work-target.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -134,6 +135,24 @@ async function targetOf({ services }, site, fallback) {
   return fallback && !own.has(fallback) ? fallback : undefined;
 }
 
+/** Branch cleanup can see the host even when only satellites have clones.
+ * Match the repository, branch, target and exact commit, and keep reviews
+ * that came after the sighting.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Site} site - Loop
+ * @param {string} base - Target branch
+ * @param {import('./branch-plan.mjs').Sightings} seen - Host evidence */
+async function seenAfterReview(ctx, site, base, seen) {
+  const match = site.branches
+    .map(name => seen[branchName(name)])
+    .find(item => item?.target === base && item.sha === site.head);
+  if (!match) {
+    return false;
+  }
+  const root = await ctx.services.jobs.get(site.id);
+  return match.at >= root.updatedAt;
+}
+
 /** Compare commits with their target branch in this node's clones, as last
  * fetched. Somebody can land work without the merge queue.
  * @param {ModuleContext} ctx - Daemon
@@ -150,16 +169,26 @@ export async function inspectLanded(ctx, sites) {
     }
     const repo = ctx.paths.repo(project.name);
     const clone = await stat(join(repo, '.git')).catch(() => null);
-    if (!clone) {
-      continue;
-    }
+    const key = digest(JSON.stringify([project.id, project.source]));
+    const seen = await ctx.services.kv.get(SIGHTINGS, key);
     /** @type {(Site & {base:string})[]} */
     const targets = [];
     for (const site of group) {
       const base = await targetOf(ctx, site, project.defaultBranch);
-      if (base) {
-        targets.push({ ...site, base });
+      if (!base) {
+        continue;
       }
+      if (seen) {
+        const verified = await seenAfterReview(ctx, site, base, seen);
+        if (verified) {
+          landed.add(site.id);
+          continue;
+        }
+      }
+      targets.push({ ...site, base });
+    }
+    if (!clone || !targets.length) {
+      continue;
     }
     const found = await inspectClone(ctx, repo, targets, budget);
     for (const loop of found) {

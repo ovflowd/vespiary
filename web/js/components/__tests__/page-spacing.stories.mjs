@@ -1,4 +1,4 @@
-import { expect, spyOn } from 'storybook/test';
+import { expect, spyOn, waitFor } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -15,6 +15,10 @@ const nodes = Array.from({ length: 5 }, (_, index) => ({
   role: 'member',
   version: '0.3.0',
   platform: 'linux',
+  pool:
+    index === 0
+      ? { hostFree: 8 * 2 ** 30, reserve: 2 * 2 ** 30, enforcedMax: null }
+      : null,
 }));
 
 /** @type {Meta} */
@@ -26,12 +30,16 @@ export default {
   beforeEach: () => {
     const key = 'vespiary.integrations.view';
     const previous = localStorage.getItem(key);
+    const samples = [20, 40].map((cpuPct, i) => ({
+      at: Date.now() - (2 - i) * 60_000,
+      cpuPct,
+    }));
     const get = spyOn(api, 'get').mockImplementation(async path =>
       path === '/cluster/status'
         ? { nodes, mode: 'member', nodeId: nodes[0].id }
         : {
             jobs: [],
-            samples: [],
+            samples: path.includes('/samples') ? samples : [],
             nodes: [],
             channels: [],
             integrations: [],
@@ -50,6 +58,17 @@ export default {
   },
 };
 
+/** Each section of a card starts below the one before it.
+ * @param {Element} card - A node card */
+const expectStacked = async card => {
+  const boxes = [...card.children]
+    .map(child => child.getBoundingClientRect())
+    .filter(box => box.height);
+  for (const [i, box] of boxes.slice(1).entries()) {
+    await expect(box.top).toBeGreaterThanOrEqual(boxes[i].bottom);
+  }
+};
+
 /** @type {StoryObj} */
 export const Nodes = {
   render: () => html`<${NodesPage} />`,
@@ -59,6 +78,18 @@ export const Nodes = {
       ...canvasElement.querySelectorAll('.node-grid > .node-card'),
     ];
     await expect(cards).toHaveLength(5);
+    const stats = cards.map(card => card.querySelector('.node-card-stats'));
+    await expect(stats[0]).toHaveTextContent(
+      'Host free8.0 GiB, 2.0 GiB kept aside'
+    );
+    await expect(stats[0]).toHaveTextContent('Kernel limitNot enforced');
+    await expect(stats[1]).toHaveTextContent('Host freeNo recent reading');
+    await waitFor(() =>
+      expect(canvasElement.querySelectorAll('.chart-figure')).toHaveLength(5)
+    );
+    for (const card of cards) {
+      await expectStacked(card);
+    }
     await expectCardGaps(cards, 1);
     await expectPagePadding(cards[4]);
   },

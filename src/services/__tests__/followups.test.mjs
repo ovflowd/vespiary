@@ -551,6 +551,71 @@ for (const driver of DRIVERS) {
     );
   });
 
+  it(`gives back what a fix claimed once its review is dismissed (${driver})`, async () => {
+    await using t = await services();
+    const { followups } = t.services;
+    const item = outside('claimed');
+    await reviewed(t, [item]);
+    const [record] = await listed(t);
+    const { jobId } = await followups.queueJob(all, [record.id], by);
+    await t.store.run("UPDATE jobs SET branch='fix' WHERE id=?", [jobId]);
+    await finish(t, `Follow-up ${refOf(item.id)} fixed: done`, {
+      commit: next,
+    });
+    await pass(t);
+    await t.store.run(
+      "UPDATE jobs SET review_status='stopped', review_data=? WHERE id=?",
+      [JSON.stringify({ history: [], dismissed: true }), jobId]
+    );
+    await pass(t);
+    const [free] = await listed(t);
+    assert.equal(free.jobId ?? null, null);
+  });
+
+  for (const how of ['waits in the merge queue', 'was approved by hand']) {
+    it(`keeps the claim of a dismissed fix that ${how} (${driver})`, async () => {
+      await using t = await services();
+      const { followups, kv, queue } = t.services;
+      const item = outside('claimed');
+      await reviewed(t, [item]);
+      const [record] = await listed(t);
+      const { jobId } = await followups.queueJob(all, [record.id], by);
+      await t.store.run("UPDATE jobs SET branch='fix' WHERE id=?", [jobId]);
+      await finish(t, `Follow-up ${refOf(item.id)} fixed: done`, {
+        commit: next,
+      });
+      await pass(t);
+      await t.store.run(
+        "UPDATE jobs SET review_status='stopped', review_data=? WHERE id=?",
+        [JSON.stringify({ history: [], dismissed: true }), jobId]
+      );
+      if (how.includes('queue')) {
+        await kv.set('merge.queue', 'lane', {
+          entries: [{ id: jobId, state: 'waiting' }],
+        });
+      } else {
+        const review = await queue.enqueue(
+          {
+            project: 'demo',
+            kind: 'review',
+            title: 'look again',
+            prompt: 'review',
+            parentId: jobId,
+            mode: 'ro',
+          },
+          by
+        );
+        await t.store.run(
+          "UPDATE jobs SET state='succeeded', review_root=NULL, metadata=? WHERE id=?",
+          [JSON.stringify({ verdict: 'APPROVED' }), review.id]
+        );
+      }
+      await pass(t);
+      const [held] = await listed(t);
+      assert.equal(held.jobId, jobId);
+    });
+  }
+
   it(`drops private words when a record becomes shared (${driver})`, async () => {
     await using t = await services();
     const { people, followups, reviews } = t.services;

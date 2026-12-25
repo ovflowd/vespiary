@@ -34,9 +34,9 @@ export const STATUS_OPERATIONS = [
     path: `${V1}/capacity`,
     id: 'getCapacity',
     tag: 'Status',
-    summary: 'Show the local memory pool and admission decision',
+    summary: 'Show node memory pools and admission decisions',
     description:
-      'Returns the node pool snapshot with byte counts, PSI, slots, admission reason and project-scoped job segments, plus counts of learned and stale profiles. The pool is null before the first scheduler reading.',
+      'Returns the node pool snapshot with byte counts, PSI, slots, admission reason and project-scoped job segments, plus counts of learned and stale profiles. Each node includes its job limit and scoped jobs; where that limit is zero, `limitReason` is `paused` (set to zero on purpose) or `runners` (runners take every slot), else null, as it is on a node that runs no agents. Missing or stale pool readings are null.',
     roles: READ,
     projects: 'scoped',
   },

@@ -49,11 +49,39 @@ branches free to advance.
   next step of existing ones.
 
 A loop that waits for someone ends by itself, with its alerts and open decision, once its work is
-on the target branch or another job took it over with **Run again** or a further fix. This also
-covers work somebody landed outside the merge queue, as long as this node's clone shows that the
-whole change is there. If later commits changed the same lines, cancel the loop yourself. Work whose
-only known target is its own branch also stays until you do. Findings stay open if somebody asked for
-another review after the work was approved or landed.
+on the target branch. One that is stuck or blocked, or whose fix failed or was cancelled, also ends
+once another job took the work over with **Run again**, a retry or a further fix. Work that somebody
+landed outside the merge queue counts as on the target too, as long as this node's clone shows that
+the whole change is there. For a stuck or blocked loop in a GitHub project,
+[branch cleanup](git.md#cleanup) finding that commit on the target is enough, so the primary needs
+no clone. If later commits changed the same lines, end the loop yourself with **Cancel loop** or
+[**Dismiss**](#dismiss-a-waiting-loop). Work whose only known target is its own branch also stays
+until you do. Findings stay open if somebody asked for another review after the work was approved or
+landed.
+
+When a waiting loop ends because its work landed, Vespiary first files the blockers and
+[follow-ups](review-convergence.md#what-is-filed) that its reports still hold. If findings are left
+that nothing filed, after that or after another job took over, an alert points you to the review
+history.
+
+## Dismiss a waiting loop
+
+A loop that is stuck, has a failed fix or needs an owner decision has **Dismiss** on Overview's
+**Review loops** card, for administrators and owners. **Dismiss all shown** appears when several of
+the listed loops wait. Through the API, send `{"action":"dismiss"}` to
+`POST /api/v1/jobs/JOB_ID/review-loop` with the ID of the original job.
+
+Dismissing is permanent. It:
+
+- ends the loop, and withdraws its pending question and alert;
+- cancels its queued and parked jobs, and lets one that is already running finish;
+- approves nothing and resolves no finding. The reports stay in the job history, and follow-ups
+  already filed stay open;
+- returns the follow-ups that this work had taken over, as a clean-up does, to the list, unless the
+  work is queued or approved anyway.
+
+A manual review can still approve the pushed commit, and one that you queued since the loop got stuck
+still counts.
 
 ## What happens between rounds
 

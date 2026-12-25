@@ -20,53 +20,14 @@ import {
   THUMBS_UP,
   WEB_CHANNEL_ID,
 } from './constants.mjs';
-import { isBareAnswer, parseApprovalAnswer } from './intent.mjs';
+import { isBareAnswer } from './intent.mjs';
 import { mayApprove } from './model.mjs';
 
 /** @import { Approval, Person } from '#services/types.d.ts' */
-/** @import { ChannelRuntime, Command, HubDeps, Inbound } from './types.d.ts' */
+/** @import { ChannelRuntime, HubDeps, Inbound } from './types.d.ts' */
+/** @import { ApprovalAnswer } from './intent.mjs' */
 
-/**
- * @typedef {object} Answer
- * @property {boolean} explicit - Written as `/approve` or `/deny`
- * @property {boolean} approve - Yes or no
- * @property {string[]} candidates - Refs it names, in their order
- * @property {boolean} bare - Whether it says nothing else
- * @property {Approval | null} quoted - The approval the quoted message
- * announced, by its recorded binding
- */
-
-/**
- * Reads whether a message answers an approval, from a command or from its text.
- *
- * @param {string} text - Message text
- * @param {Command | null} command - Its parsed command, if any
- * @returns {Omit<Answer, 'quoted'> | null} The answer, or null for ordinary
- * text
- */
-const readAnswer = (text, command) => {
-  if (command?.name === 'approve' || command?.name === 'deny') {
-    return {
-      explicit: true,
-      approve: command.name === 'approve',
-      candidates: command.args.map(arg => arg.toUpperCase()),
-      bare: command.args.length <= 1,
-    };
-  }
-
-  const answer = parseApprovalAnswer(text);
-
-  if (!answer.intent) {
-    return null;
-  }
-
-  return {
-    explicit: false,
-    approve: answer.intent === 'yes',
-    candidates: answer.candidates,
-    bare: answer.bare,
-  };
-};
+/** @typedef {ApprovalAnswer & { quoted: Approval | null }} Answer */
 
 /**
  * Finds the first ref that names any approval, open or not.
@@ -100,7 +61,7 @@ const firstKnown = async ({ services }, refs) => {
  * @param {boolean} approve - Their answer
  * @returns {Promise<void>}
  */
-export const decide = async (deps, who, approval, approve) => {
+const decide = async (deps, who, approval, approve) => {
   if (isDecision(approval)) {
     throw forbidden('Choose an option on the dashboard’s Approvals page');
   }
@@ -130,8 +91,32 @@ export const decide = async (deps, who, approval, approve) => {
 };
 
 /**
- * No answer may confirm refs outside the sender's projects, also not in the
- * group.
+ * @param {HubDeps} deps - Services
+ * @param {{ runtime: ChannelRuntime, person: Person }} who - Channel and sender
+ * @param {Approval} approval - The approval being answered
+ * @param {boolean} approve - Their answer
+ * @returns {Promise<string | null>} Null on success, a refusal on denial of
+ * permission, or an empty string on conflict. Only written replies explain conflicts.
+ */
+export const tryDecide = async (deps, who, approval, approve) => {
+  try {
+    await decide(deps, who, approval, approve);
+  } catch (error) {
+    if (hasErrorCode(error, 'E_FORBIDDEN')) {
+      return `Not decided: ${/** @type {Error} */ (error).message}.`;
+    }
+    if (hasErrorCode(error, 'E_CONFLICT')) {
+      return '';
+    }
+
+    throw error;
+  }
+
+  return null;
+};
+
+/**
+ * Only reveal refs within the sender's projects, even in a group chat.
  *
  * @param {HubDeps} deps - Services
  * @param {{ person: Person }} inbound - The sender
@@ -191,7 +176,7 @@ const explainMissing = async (deps, inbound, answer, more = '') => {
     return true;
   }
 
-  if (!answer.explicit && !isBareAnswer(inbound.message.text)) {
+  if (!answer.command && !isBareAnswer(answer)) {
     return false;
   }
 
@@ -270,16 +255,14 @@ const quotedApproval = async ({ services }, { runtime, message }) =>
  * @param {Approval[]} about - The open approvals it names or quotes
  * @returns {boolean} True when it decides the one it is about
  */
-const isClear = ({ approve, bare, candidates, quoted }, about) => {
-  const [{ ref }] = /** @type {[Approval]} */ (about);
-
-  if (about.length > 1 || (quoted && quoted.ref !== ref)) {
+const isClear = ({ intent, bare, candidates, quoted }, [target, other]) => {
+  if (!target || other || (quoted && quoted.ref !== target.ref)) {
     return false;
   }
 
   return bare
-    ? candidates.every(candidate => candidate === ref)
-    : !approve && candidates.includes(ref);
+    ? candidates.every(candidate => candidate === target.ref)
+    : intent === 'no' && candidates.includes(target.ref);
 };
 
 /**
@@ -295,25 +278,10 @@ const applyAnswer = async (deps, answered, target, approve) => {
   const { runtime, message, person } = answered;
   const options = await approvalReply(deps.services, target);
 
-  try {
-    await decide(deps, { runtime, person }, target, approve);
-  } catch (error) {
-    if (hasErrorCode(error, 'E_FORBIDDEN')) {
-      await replyTo(
-        deps,
-        answered,
-        `Not decided: ${/** @type {Error} */ (error).message}.`,
-        options
-      );
+  const refused = await tryDecide(deps, { runtime, person }, target, approve);
 
-      return;
-    }
-
-    if (!hasErrorCode(error, 'E_CONFLICT')) {
-      throw error;
-    }
-
-    await replyTo(deps, answered, notOpen(target), options);
+  if (refused !== null) {
+    await replyTo(deps, answered, refused || notOpen(target), options);
 
     return;
   }
@@ -346,32 +314,31 @@ const applyAnswer = async (deps, answered, target, approve) => {
  *
  * @param {HubDeps} deps - Services and hub
  * @param {Inbound & { person: Person }} inbound - Channel, message and sender
- * @param {Command | null} command - The message's parsed command, if any
+ * @param {ApprovalAnswer} parsed - The parsed reply
  * @returns {Promise<boolean>} True for an attempt at an answer (decided or
  * explained), false for ordinary text
  */
-export const tryApproval = async (deps, inbound, command) => {
-  const { message, person } = inbound;
-  const read = readAnswer(message.text, command);
+export const tryApproval = async (deps, inbound, parsed) => {
+  const { person } = inbound;
 
-  if (!read) {
+  if (!parsed.intent) {
     return false;
   }
 
   const quoted = await quotedApproval(deps, inbound);
 
-  if (read.candidates.length === 0 && !quoted) {
-    if (read.explicit) {
-      await replyTo(deps, inbound, `Usage: \`/${command?.name} <ref>\``);
+  if (parsed.candidates.length === 0 && !quoted) {
+    if (parsed.command) {
+      await replyTo(deps, inbound, `Usage: \`/${parsed.command} <ref>\``);
     }
 
-    return read.explicit;
+    return Boolean(parsed.command);
   }
 
   const pending = await deps.services.approvals.pending();
   const byRef = new Map(pending.map(approval => [approval.ref, approval]));
-  const answer = { ...read, quoted };
-  const refs = quoted ? [...read.candidates, quoted.ref] : read.candidates;
+  const answer = { ...parsed, quoted };
+  const refs = quoted ? [...parsed.candidates, quoted.ref] : parsed.candidates;
   const about = await visibleOf(
     deps,
     inbound,
@@ -393,7 +360,7 @@ export const tryApproval = async (deps, inbound, command) => {
 
   // It quotes one approval and names another that is not open: a yes to copy
   // for the quoted one could approve what they did not mean.
-  if (read.candidates.length > 0 && !read.candidates.includes(target.ref)) {
+  if (parsed.candidates.length > 0 && !parsed.candidates.includes(target.ref)) {
     const explained = await explainMissing(
       deps,
       inbound,
@@ -415,7 +382,7 @@ export const tryApproval = async (deps, inbound, command) => {
     return true;
   }
 
-  await applyAnswer(deps, inbound, target, read.approve);
+  await applyAnswer(deps, inbound, target, parsed.intent === 'yes');
 
   return true;
 };
@@ -458,13 +425,14 @@ const askedLast = async (deps, inbound, open) => {
  *
  * @param {HubDeps} deps - Services and hub
  * @param {Inbound & { person: Person }} inbound - Channel, message and sender
+ * @param {ApprovalAnswer} answer - The parsed reply
  * @param {boolean} addressed - Whether the message is for the bot; another one
  * is explained only when it comes close to an answer
  * @returns {Promise<void>}
  */
-export const explainUnanswered = async (deps, inbound, addressed) => {
+export const explainUnanswered = async (deps, inbound, answer, addressed) => {
   const { message, person } = inbound;
-  const { bare, candidates, near } = parseApprovalAnswer(message.text);
+  const { bare, candidates, near } = answer;
 
   if (!(addressed || near) || refusal(deps, inbound, person)) {
     return;

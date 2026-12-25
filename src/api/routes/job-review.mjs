@@ -7,7 +7,7 @@ import { audit, idParams, validate } from '../helpers.mjs';
 /** @import {RouteContext, RouteSpec} from '../types.d.ts' */
 
 export const reviewControl = z.strictObject({
-  action: z.enum(['pause', 'resume', 'cancel']),
+  action: z.enum(['pause', 'resume', 'cancel', 'dismiss']),
 });
 
 /** @type {RouteSpec[]} */

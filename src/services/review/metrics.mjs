@@ -1,10 +1,31 @@
 import { trend } from '#src/review/convergence.mjs';
 
-import { fromJson, inProjects, whereClause } from '../utils.mjs';
+import { fromJson, inProjects, sqlList, whereClause } from '../utils.mjs';
 import { waiting } from './state.mjs';
 
 /** @import {Series} from './autopilot.mjs' */
 /** @import {ServiceDeps} from '../types.d.ts' */
+
+export const needsAction = [
+  'stuck',
+  'fix failed',
+  'needs owner',
+  'needs owner decision',
+];
+
+/** @param {ServiceDeps} deps - Services
+ * @param {readonly string[]|null} projects - Visible projects */
+export async function waitingCount({ store }, projects) {
+  const { where, params } = whereClause([
+    [`review_status IN ${sqlList(needsAction)}`, ...needsAction],
+    inProjects('project_id', projects),
+  ]);
+  const row = await store.get(
+    `SELECT COUNT(*) AS n FROM jobs ${where}`,
+    params
+  );
+  return Number(row?.n);
+}
 
 /** @param {Partial<Series>} data - Stored work item */
 export function seriesMetrics(data) {
@@ -22,7 +43,7 @@ export async function reviewMetrics(deps, projects) {
     inProjects('project_id', projects),
   ]);
   const rows = await deps.store.all(
-    `SELECT id, title, review_status, review_data FROM jobs ${where}`,
+    `SELECT id, title, review_status, review_data FROM jobs ${where} ORDER BY updated_at DESC,id`,
     params
   );
   const items = rows.map(row => {
@@ -31,6 +52,13 @@ export async function reviewMetrics(deps, projects) {
       id: String(row.id),
       title: String(row.title),
       status: String(row.review_status),
+      needsAction: needsAction.includes(row.review_status),
+      unpublished:
+        row.review_status === 'stuck' &&
+        /^Could not publish /i.test(data.reason ?? ''),
+      findings:
+        data.history?.findLast(round => round.reviewedSha)?.blockers.length ??
+        0,
       ...seriesSummary(data),
     };
   });
@@ -39,16 +67,10 @@ export async function reviewMetrics(deps, projects) {
   );
   const approvals = items.filter(item => item.status === 'approved');
   return {
-    items: items.filter(
-      item =>
-        waiting.includes(item.status) ||
-        ['stuck', 'fix failed'].includes(item.status)
-    ),
-    stuck: items.filter(item =>
-      ['stuck', 'needs owner', 'needs owner decision', 'fix failed'].includes(
-        item.status
-      )
-    ).length,
+    items: items
+      .filter(item => item.needsAction || waiting.includes(item.status))
+      .toSorted((a, b) => Number(b.needsAction) - Number(a.needsAction)),
+    stuck: items.filter(item => item.needsAction).length,
     converging: items.filter(
       item => waiting.includes(item.status) && item.trend === 'converging'
     ).length,

@@ -9,6 +9,7 @@ import {
   saveProviderDefault,
 } from '../provider-default.mjs';
 import { providerModelsVersion } from '../provider-models.mjs';
+import { patchSection } from '../settings.mjs';
 
 afterEach(() => mock.restoreAll());
 
@@ -64,6 +65,15 @@ it('saves the chosen model first and only what was chosen', async () => {
     ],
   ]);
   assert.equal(providerModelsVersion.value, before + 2);
+});
+
+it('asks for the models again after a change to the providers', async () => {
+  settings({});
+  const before = providerModelsVersion.value;
+  await patchSection('swarm', {}, 4);
+  assert.equal(providerModelsVersion.value, before);
+  await patchSection('providers', {}, 4);
+  assert.equal(providerModelsVersion.value, before + 1);
 });
 
 it('takes back what each provider can leave to its CLI', async () => {
