@@ -42,6 +42,12 @@ Also read [Testing](testing.md), and [Dashboard](dashboard.md) for a change peop
 - **With an agent user**, the daemon and jobs are different users in one group. A file a job makes
   must stay usable by the daemon, and a file the daemon runs or trusts must not be changeable by a
   job. Check modes and the umask on both sides.
+- **Check rights at the last step.** Before anything lands, check again the right of whoever the
+  landing rests on, a person who approved or the giver of a standing approval, not only when they
+  gave it.
+- **Missing proof is not a pass.** Where proof is required, an empty, unreadable or missing answer,
+  such as no required check, an unprotected branch or a host that cannot be read, leaves the decision
+  to a person.
 - **Error messages** say what is wrong and what to do.
 - **Shortened output** that an agent has to act on keeps its end and names what failed. The start of
   a test run says little.

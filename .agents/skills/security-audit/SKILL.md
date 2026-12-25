@@ -47,6 +47,8 @@ something the docs say holds.
 5. Does the person who approves see everything the approval covers?
 6. What reaches a target branch without the full checks?
 7. Could a message or release note lead a person to run a program that a job planted?
+8. Is each right checked again as the last step, and does an empty or unreadable answer ever count as
+   a pass?
 
 ## Looking for problems
 

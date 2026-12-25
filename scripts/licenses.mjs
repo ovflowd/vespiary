@@ -26,7 +26,8 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
 AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.`;
+SOFTWARE.
+`;
 
 /** @param {string} path - Repository path */
 const read = path => readFileSync(path, 'utf8').trim();
@@ -166,7 +167,10 @@ export const notices = dir => {
         `Missing license text for ${name ?? dir}${license ? '' : ' and no declared SPDX license'}`
       );
     }
-    texts.unshift(embedded?.[0] ?? `${credit}\n${MIT_GRANT}`);
+    texts.unshift(
+      embedded?.[0] ??
+        `${credit}\n${MIT_GRANT}`
+    );
   }
   return [...texts, ...supplements].join('\n\n');
 };
