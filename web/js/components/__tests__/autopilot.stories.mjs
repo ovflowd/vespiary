@@ -265,7 +265,12 @@ export const BeforeFirstRound = {
       await userEvent.click(canvas.getByText('Keep running'));
       await expect(post).not.toHaveBeenCalled();
       await userEvent.click(trigger);
-      await userEvent.click(canvas.getByText('Stop autopilot'));
+      // The trigger and the button that confirms read the same.
+      await userEvent.click(
+        /** @type {HTMLElement} */ (
+          canvas.getAllByRole('button', { name: 'Stop review' }).at(-1)
+        )
+      );
       await expect(post).toHaveBeenCalledWith(
         '/jobs/j_work/stop-autopilot',
         {}
@@ -296,29 +301,16 @@ export const ReviewBanner = {
     await expect(canvas.getByText('Review loop: round 2/2')).toBeVisible();
     const stop = canvas.getByRole('button', { name: 'Stop review' });
     const more = canvas.getByRole('button', { name: 'More actions' });
-    const size = stop.getBoundingClientRect();
-    await expect(size.width).toBeGreaterThan(0);
-    await expect(size.height).toBe(size.width);
-    for (const button of [stop, more]) {
-      await expect(button).toBeVisible();
-      const bounds = button.getBoundingClientRect();
-      await expect(bounds.width).toBe(size.width);
-      await expect(bounds.height).toBe(size.height);
-    }
-    const stopStyle = getComputedStyle(stop);
-    await expect(stopStyle.borderTopStyle).toBe('solid');
-    await expect(Number.parseFloat(stopStyle.borderTopWidth)).toBeGreaterThan(
-      0
-    );
-    await expect(stopStyle.borderTopColor).not.toBe('rgba(0, 0, 0, 0)');
-    await expect(getComputedStyle(more).borderTopColor).toBe(
-      'rgba(0, 0, 0, 0)'
+    await expect(stop).toHaveTextContent('Stop review');
+    await expect(stop.getBoundingClientRect().height).toBe(
+      more.getBoundingClientRect().height
     );
     await userEvent.tab();
     stop.focus();
     await expect(stop).toHaveFocus();
     await expect(getComputedStyle(stop).outlineStyle).toBe('solid');
-    await expect(canvas.getByRole('tooltip')).toHaveTextContent('Stop review');
+    // The button says it itself, so no tooltip repeats it.
+    await expect(canvas.queryByRole('tooltip')).toBeNull();
   },
 };
 

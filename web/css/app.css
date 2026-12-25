@@ -1685,9 +1685,6 @@ button.icon,
 :is(button, .button).icon.small {
   --icon-height: var(--control-sm);
 }
-button.review-stop {
-  border-color: var(--icon-button-border);
-}
 button.icon.copy-compact {
   border: 0;
   background: transparent;
@@ -7067,15 +7064,17 @@ tbody.sk-outgoing {
   gap: 0.45rem;
   margin-block: 0.4rem;
 }
-.tunnel-bar svg {
-  width: 100%;
-  height: 0.55rem;
-  background: var(--surface-2);
-  border-radius: 1rem;
-  fill: var(--chart-1);
+.tunnel-bar progress::-webkit-progress-value {
+  background: var(--chart-1);
 }
-.tunnel-bar[data-direction='Out'] svg {
-  fill: var(--chart-2);
+.tunnel-bar progress::-moz-progress-bar {
+  background: var(--chart-1);
+}
+.tunnel-bar[data-direction='Out'] progress::-webkit-progress-value {
+  background: var(--chart-2);
+}
+.tunnel-bar[data-direction='Out'] progress::-moz-progress-bar {
+  background: var(--chart-2);
 }
 
 .merge-toolbar {

@@ -9,6 +9,7 @@ import { startTestDaemon } from '#test/daemon.mjs';
 
 import { KV_NAMESPACE } from '../constants.mjs';
 import { runRelease } from '../rollout-node.mjs';
+import { rolloutReport } from '../schemas.mjs';
 import { requestPath } from '../system-updates.mjs';
 
 it('updates a node whose Git is too old for the merge queue', async t => {
@@ -48,4 +49,18 @@ it('updates a node whose Git is too old for the merge queue', async t => {
   assert.equal(report.detail, undefined);
   // The watchdog keeps the new version when it finds this file.
   await access(`${path}.${id}.ok`);
+
+  await t.test(
+    'reports a long health error within the rollout schema',
+    async subtest => {
+      subtest.mock.method(ctx.services.leases, 'acquire', () => {
+        throw new Error('Health check failed '.repeat(50));
+      });
+      const failed = await runRelease(ctx, task);
+      assert.equal(failed.state, 'checking');
+      await access(`${path}.${id}.failed`);
+      assert.match(failed.detail ?? '', /^Error: Health check failed/);
+      assert.equal(rolloutReport.safeParse(failed).success, true);
+    }
+  );
 });

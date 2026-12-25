@@ -138,19 +138,13 @@ const Traffic = ({ traffic }) => {
         ${recent ? html` · <${Time} at=${traffic.startedAt} exact />` : null}
         ${['In', 'Out'].map(
           direction =>
-            html`<div class="tunnel-bar" data-direction=${direction}>
+            html`<div class="meter tunnel-bar" data-direction=${direction}>
               ${direction}
-              <svg
-                viewBox="0 0 100 8"
-                preserveAspectRatio="none"
+              <progress
+                max=${max}
+                value=${row[`bytes${direction}`]}
                 aria-hidden="true"
-              >
-                <rect
-                  width=${(100 * row[`bytes${direction}`]) / max}
-                  height="8"
-                  rx="2"
-                />
-              </svg>
+              ></progress>
               ${bytes(row[`bytes${direction}`])}
             </div>`
         )}

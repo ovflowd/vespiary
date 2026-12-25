@@ -242,9 +242,10 @@ const useToggletip = ({ preview, disabled, menu }, anchor, tip) => {
  * and picking one closes it.
  *
  * @param
- * {{ label: string, icon: Markup, children: Markup | ((close:()=>void)=>Markup), class?: string, closeOnSelect?: boolean, triggerClass?: string, disabled?: boolean, alignEnd?: boolean, preview?: string }}
+ * {{ label: string, icon: Markup, children: Markup | ((close:()=>void)=>Markup), class?: string, closeOnSelect?: boolean, triggerClass?: string, disabled?: boolean, alignEnd?: boolean, preview?: string, tooltip?: boolean }}
  * props - The button's accessible name and title, its icon, the panel, and
- * the panel's classes and an accessible description when it previews on hover and focus
+ * the panel's classes and an accessible description when it previews on hover and focus.
+ * A trigger that shows its label as text turns `tooltip` off
  * @returns {Markup} The button and its panel
  */
 export const Toggletip = ({
@@ -257,6 +258,7 @@ export const Toggletip = ({
   disabled,
   alignEnd,
   preview,
+  tooltip = true,
 }) => {
   const id = `toggletip-${useId()}`;
   const anchor = useRef(/** @type {HTMLElement | null} */ (null));
@@ -279,7 +281,7 @@ export const Toggletip = ({
   >
     ${icon}
   </button>`;
-  return html`${preview ? button : html`<${Tooltip} content=${!open && label} toggleOnClick=${false}>${button}<//>`}
+  return html`${preview ? button : html`<${Tooltip} content=${tooltip && !open && label} toggleOnClick=${false}>${button}<//>`}
     ${preview ? html`<span id=${`${id}-description`} hidden>${preview}</span>` : null}
     <div
       ref=${tip}

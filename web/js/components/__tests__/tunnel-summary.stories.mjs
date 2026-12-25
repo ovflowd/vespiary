@@ -361,6 +361,10 @@ const cardLayout = (nodes, startup) => ({
       scroller.clientWidth
     );
     const traffic = within(trafficCard);
+    // In and Out per range, as the same bar the other meters use.
+    await expect(
+      trafficCard.querySelectorAll('.meter > progress')
+    ).toHaveLength(startup ? 2 : 4);
     if (startup) {
       await expect(traffic.getByText('Since startup')).toBeVisible();
       await expect(traffic.queryByText('Last day')).toBeNull();

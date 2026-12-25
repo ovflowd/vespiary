@@ -1,15 +1,25 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  mkdtempDisposable,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { defaultSettings } from '#config/settings.mjs';
+import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { parseClaudeLine } from '#providers/claude/parser.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { socketRoot } from '#test/socket.mjs';
 
 import { CODEX_FRAME } from '../composer.mjs';
+import { MAX_READ_BYTES } from '../constants.mjs';
 import {
   adminLine,
   HEARTBEAT_TEXT,
@@ -32,11 +42,13 @@ import {
 } from '../prompt.mjs';
 import { buildResumePrompt } from '../resume.mjs';
 import { createTmux } from '../tmux.mjs';
+import { TranscriptUsage } from '../transcript-usage.mjs';
 import {
   readTranscriptUsage,
   startCursor,
   transcriptDir,
 } from '../transcripts.mjs';
+import { createHarness } from './fixtures/fakes.mjs';
 
 const HINTS = {
   busy: [/esc to interrupt/i],
@@ -685,6 +697,18 @@ const block = (id, type) =>
     },
   });
 
+/** @param {number} input @param {string} [model] */
+const usageLine = (input, model = 'sonnet') =>
+  `${JSON.stringify({
+    type: 'assistant',
+    message: {
+      id: String(input),
+      role: 'assistant',
+      model,
+      usage: { input_tokens: input, output_tokens: 1 },
+    },
+  })}\n`;
+
 describe('transcript usage', () => {
   it("finds Claude Code's transcripts for a cwd, and none for providers it does not read", () => {
     assert.equal(
@@ -704,6 +728,113 @@ describe('transcript usage', () => {
       '/acc/projects/-a--b'
     );
     assert.equal(transcriptDir('codex', { HOME: '/home/u' }, '/a'), null);
+  });
+
+  it('reads usage after discarding an oversized transcript line', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'vsp-transcript-'));
+    try {
+      const file = join(dir, 's.jsonl');
+      const cursor = await startCursor(dir);
+      await writeFile(file, 'x'.repeat(MAX_READ_BYTES));
+      const first = await readTranscriptUsage(cursor, parseClaudeLine);
+      assert.deepEqual(first.entries, []);
+
+      const discarded = block('discarded', 'text');
+      const kept = block('kept', 'text');
+      await writeFile(file, `${discarded}\n${kept}\n`, { flag: 'a' });
+      const second = await readTranscriptUsage(first.cursor, parseClaudeLine);
+      assert.deepEqual(second.cursor.seen, ['kept']);
+      assert.equal(second.entries.length, 1);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  for (const failure of ['empty model', 'long model', 'storage']) {
+    it(`keeps collecting valid transcript usage after a second-entry failure (${failure})`, async t => {
+      await using dir = await mkdtempDisposable(
+        join(tmpdir(), 'vsp-transcript-')
+      );
+      const h = await createHarness();
+      t.after(() => h.close());
+      const runtime = h.orchestrator.runtime;
+      const warn = t.mock.method(runtime.log, 'warn');
+      const usage = new TranscriptUsage(runtime);
+      const adapter = { ...createClaudeAdapter(), readUsageWindows: undefined };
+      const cursor = await startCursor(dir.path);
+      await usage.start(adapter, null, { cursor });
+      const file = join(dir.path, 's.jsonl');
+      const transient = failure === 'storage';
+      const model = failure === 'empty model' ? '' : 'x'.repeat(201);
+      await writeFile(
+        file,
+        usageLine(1) + usageLine(2, transient ? 'sonnet' : model) + usageLine(3)
+      );
+      if (transient) {
+        const record = t.mock.method(h.services.usage, 'record');
+        record.mock.mockImplementationOnce(async () => {
+          throw new Error('Usage store unavailable');
+        }, 1);
+        const failed = await usage.collect();
+        assert.equal(failed, false);
+        const partial = await h.services.usage.summary();
+        assert.deepEqual(partial, []);
+      }
+      const collected = await usage.collect();
+      assert.equal(collected, true);
+      const repeated = await usage.collect();
+      assert.equal(repeated, false);
+      await appendFile(file, usageLine(4));
+      const later = await usage.collect();
+      assert.equal(later, true);
+      assert.equal(warn.mock.callCount(), 1);
+      const expected = transient ? 10 : 8;
+      const summary = await h.services.usage.summary();
+      const today = await runtime.usageToday();
+      assert.equal(summary[0]?.inputTokens, expected);
+      assert.equal(today.inputTokens, expected);
+      await appendFile(file, usageLine(5, 'x'.repeat(201)));
+      const rejected = await usage.collect();
+      assert.equal(rejected, true);
+    });
+  }
+
+  it('retries transcript usage after recording fails', async t => {
+    const dir = await mkdtemp(join(tmpdir(), 'vsp-transcript-'));
+    try {
+      const cursor = await startCursor(dir);
+      await writeFile(join(dir, 's.jsonl'), `${block('retry', 'text')}\n`);
+      const recordUsage = t.mock.fn(async () => {});
+      recordUsage.mock.mockImplementationOnce(async () => {
+        throw new Error('Usage store unavailable');
+      });
+      const runtime = {
+        nodeId: 'node',
+        clock: { now: () => 0 },
+        kvSet: t.mock.fn(),
+        recordUsage,
+        log: { warn: t.mock.fn() },
+      };
+      const usage = new TranscriptUsage(
+        /** @type {import('../runtime.mjs').OrchestratorRuntime} */ (
+          /** @type {unknown} */ (runtime)
+        )
+      );
+      const adapter =
+        /** @type {import('#providers/types.d.ts').ProviderAdapter} */ ({
+          id: 'claude',
+          parseOutputLine: parseClaudeLine,
+        });
+      await usage.start(adapter, null, { cursor });
+      const first = await usage.collect();
+      assert.equal(first, false);
+      const second = await usage.collect();
+      assert.equal(second, true);
+      const third = await usage.collect();
+      assert.equal(third, false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('counts each assistant message of a Claude transcript once, across its content-block lines', async () => {

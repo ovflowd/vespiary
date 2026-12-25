@@ -315,93 +315,6 @@ export const TimelineWithReviewRounds = {
   },
 };
 
-const REVIEW_REFERENCES = REVIEWS.map(review => ({
-  ...review,
-  kind: 'review',
-  type: 'references',
-  reviewTarget: 'j_review_root',
-}));
-
-/** @type {StoryObj<typeof JobHeader>} */
-export const HeaderOneReview = {
-  render: () =>
-    html`<${JobHeader} job=${{ ...JOB, relatedJobs: REVIEWS.slice(0, 1) }} />`,
-};
-
-/** @type {StoryObj<typeof JobHeader>} */
-export const HeaderTenReviews = {
-  render: () =>
-    html`<div inert>
-        <${JobHeader}
-          titleId="comparison-title"
-          job=${{ ...JOB, relatedJobs: REVIEWS.slice(0, 1) }}
-        />
-      </div>
-      <${JobHeader} job=${{ ...JOB, relations: REVIEW_REFERENCES }} />`,
-  play: async ({ canvas, canvasElement }) => {
-    const [one, ten] = canvasElement.querySelectorAll('.job-header');
-    await expect(ten.getBoundingClientRect().height).toBe(
-      one.getBoundingClientRect().height
-    );
-    const trigger = canvas.getByRole('button', {
-      name: '10 reviews · 9 succeeded, 1 cancelled',
-    });
-    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    trigger.focus();
-    await userEvent.keyboard('{Enter}');
-    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    const sheet = await canvas.findByRole('dialog', { name: 'Job relations' });
-    await expect(within(sheet).getAllByRole('listitem')).toHaveLength(10);
-    await expect(
-      within(sheet).getByRole('link', { name: 'Round 10' })
-    ).toHaveAttribute('href', '#/jobs/j_review_10');
-    within(sheet).getByRole('button', { name: 'Close' }).focus();
-    await userEvent.keyboard('{Enter}');
-    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-  },
-};
-
-/** @type {StoryObj<typeof JobHeader>} */
-export const HeaderRelations = {
-  render: () =>
-    html`<${JobHeader}
-      job=${{
-        ...JOB,
-        relatedJobs: [
-          ...REVIEWS,
-          { type: 'followUpOf', id: 'j_untitled', state: 'queued' },
-        ],
-        relations: [
-          {
-            ...JOB,
-            id: 'j_source',
-            title: 'Investigate checkout',
-            type: 'followUpOf',
-          },
-        ],
-      }}
-    />`,
-  play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole('button', { name: '12 relations' }));
-    const sheet = await canvas.findByRole('dialog', { name: 'Job relations' });
-    const dialog = within(sheet);
-    await expect(
-      dialog.getByRole('link', { name: 'Untitled job' })
-    ).toHaveAttribute('href', '#/jobs/j_untitled');
-    await expect(sheet).not.toHaveTextContent('j_');
-    // The job this one follows, and the one that follows it.
-    await expect(
-      dialog.getByRole('heading', { name: 'Follow-up to' })
-    ).toBeVisible();
-    await expect(
-      dialog.getByRole('heading', { name: 'Follow-up' })
-    ).toBeVisible();
-    await expect(
-      dialog.getByRole('link', { name: 'Investigate checkout' })
-    ).toHaveAttribute('href', '#/jobs/j_source');
-  },
-};
-
 const PARENTS = Array.from({ length: 4 }, (_, i) => ({
   ...JOB,
   id: `j_parent_${i}`,
@@ -459,7 +372,6 @@ export const HeaderLongParents = {
           { ...JOB, type: 'fixOf', relatedId: parents.at(-1)?.id },
         ],
         relations: [parents.at(-1)],
-        relatedJobs: REVIEWS.slice(0, 1),
       }}
     />`;
   },
@@ -472,33 +384,6 @@ export const HeaderLongParents = {
     for (const link of canvas.getAllByRole('link', { name: /, part/ })) {
       await expect(link.clientWidth).toBeGreaterThan(150);
     }
-  },
-};
-
-/** @type {StoryObj<typeof JobHeader>} */
-export const HeaderOfReview = {
-  render: () =>
-    html`<${JobHeader}
-      job=${{
-        ...JOB,
-        id: 'j_review_1',
-        kind: 'review',
-        state: 'running',
-        metadata: { reviewRound: 1 },
-        relations: [{ ...JOB, type: 'reviewOf' }],
-      }}
-    />`,
-  play: async ({ canvas }) => {
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Reviews this work, round 1' })
-    );
-    const sheet = await canvas.findByRole('dialog', { name: 'Job relations' });
-    const dialog = within(sheet);
-    await expect(dialog.getByRole('link', { name: JOB.title })).toHaveAttribute(
-      'href',
-      `#${jobPath(JOB.id)}`
-    );
-    await expect(dialog.getByRole('img', { name: 'Succeeded' })).toBeVisible();
   },
 };
 

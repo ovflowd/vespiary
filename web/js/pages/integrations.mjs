@@ -68,7 +68,10 @@ export const IntegrationsPage = ({ section }) => {
         reports=${reports}
         marketplace=${tab === 'marketplace'}
       />`;
-  return html`<${IntegrationHeader} browse=${tab === 'installed'} />
+  return html`<${PageHeader}
+      title="Integrations"
+      description="Manage connections and local models or discover tools for your jobs."
+    />
     <${Tabs}
       primary
       label="Integrations"
@@ -80,31 +83,23 @@ export const IntegrationsPage = ({ section }) => {
         }
       }}
     />
-    <${TabPanel} id=${tab}>${content}<//>`;
+    <${TabPanel} id=${tab} class="stack">
+      ${tab === 'installed' && html`<${InstalledActions} />`} ${content}
+    <//>`;
 };
 
-/**
- * The other views bring their own button that adds one of their kind.
- * @param {{browse:boolean}} props - Whether to lead to the Marketplace
- */
-function IntegrationHeader({ browse }) {
-  return html`<${PageHeader}
-    title="Integrations"
-    description="Manage connections and local models or discover tools for your jobs."
-  >
-    ${
-      browse
-        ? html`<${CliCommands}
-              commands=${['vespiary integrations ls', 'vespiary integrations kinds']}
-            />
-            <button
-              type="button"
-              class="primary"
-              onClick=${() => navigate('/integrations/marketplace')}
-            >
-              <${Icon} name="plus" />Add integration
-            </button>`
-        : null
-    }
-  <//>`;
+/** Leads from installed tools to the Marketplace. */
+function InstalledActions() {
+  return html`<div class="row end control-row" data-size="medium">
+    <${CliCommands}
+      commands=${['vespiary integrations ls', 'vespiary integrations kinds']}
+    />
+    <button
+      type="button"
+      class="primary"
+      onClick=${() => navigate('/integrations/marketplace')}
+    >
+      <${Icon} name="plus" />Add integration
+    </button>
+  </div>`;
 }

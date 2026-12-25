@@ -116,8 +116,9 @@ export function ReviewActions({ job, reload }) {
     active &&
     html`<${Toggletip}
       label="Stop review"
-      triggerClass="small icon review-stop"
-      icon=${html`<${Icon} name="circleStop" />`}
+      triggerClass="small"
+      icon=${html`<${Icon} name="circleStop" /> Stop review`}
+      tooltip=${false}
     >
       ${(/** @type {()=>void} */ close) =>
         html`<p>
@@ -132,7 +133,7 @@ export function ReviewActions({ job, reload }) {
                 await stop();
                 close();
               }}
-              >Stop autopilot<//
+              >Stop review<//
             >
           </div>`}
     <//>`

@@ -32,16 +32,16 @@ const PASSED = '✔ works (0.1ms)\n'.repeat(3000);
  * Runs one check after an agent that always succeeds.
  *
  * @param {string} printed - What the check prints
- * @param {{ command?: string[] }} [options] - Instead of a check that fails
+ * @param {{ command?: string[], keys?: string[] }} [options] - Another check, or keys of the job
  */
 const runCheck = async (
   printed,
-  { command = ['/bin/sh', '-c', 'cat printed; exit 1'] } = {}
+  { command = ['/bin/sh', '-c', 'cat printed; exit 1'], keys = [KEY] } = {}
 ) => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-run-gate-'));
   const cwd = dir.path;
   await writeFile(join(cwd, 'printed'), printed);
-  const mask = new KeyMask([KEY]);
+  const mask = new KeyMask(keys);
   let log = '';
   const output = new MaskedLog(mask, bytes => {
     log += bytes;
@@ -292,6 +292,16 @@ describe('secrets in the output of a check', () => {
       assert.match(stored, /cookie: \[redacted\]/);
     });
   }
+
+  it('hide a key of the job that a control sequence splits', async () => {
+    // A key that only the job knows, not Vespiary's own token.
+    const own = 'Qw5Er7Ty9Ui1Op3As6Df8Gh0';
+    const { stored, prompt } = await runCheck(
+      `${own.slice(0, 12)}\u001b(B${own.slice(12)}\n`,
+      { keys: [KEY, own] }
+    );
+    assert.ok(!(stored + prompt).includes(own), prompt);
+  });
 
   it('stay hidden if the kept output starts inside a private key', async () => {
     const lines = 'c2VjcmV0IGtleQ\n'.repeat(100);

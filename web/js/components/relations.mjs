@@ -7,6 +7,7 @@ import { html } from '../lib/html.mjs';
 import { sentence } from '../lib/review-rounds.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
+import { namesOf } from '../pages/job/relation-list.mjs';
 import { AccountChoice } from './account-status.mjs';
 import { ActionButton } from './buttons.mjs';
 import { CancelButton, confirmAction, Modal } from './dialog.mjs';
@@ -14,6 +15,7 @@ import { Disclosure } from './disclosure.mjs';
 import { FormActions } from './fields.mjs';
 import { Icon } from './icons.mjs';
 import { Toggletip, Tooltip } from './tooltip.mjs';
+import { workTitle } from './truncated-text.mjs';
 import { Badge, StateBadge, Card } from './ui.mjs';
 import { UserLink } from './user-link.mjs';
 
@@ -115,8 +117,8 @@ ${open && html`<${AccountChoice} inherit target=${choice} onChange=${choose} />`
 <${FormActions}><${CancelButton} onCancel=${() => set(false)}>Cancel<//><${ActionButton} class="primary" disabled=${!title.trim() || !prompt.trim()} onClick=${save}>${sub ? 'Queue sub-jobs' : 'Queue job'}<//><//><//>`;
 }
 
-/** @param {{job:any,close?:()=>void}} props - Connected work */
-export function Stack({ job, close }) {
+/** @param {{job:any}} props - Connected work */
+export function Stack({ job }) {
   let review = 0,
     fix = 0;
   return html`<div class="job-stack">
@@ -132,7 +134,6 @@ export function Stack({ job, close }) {
       }
       return html`<a
         href=${href(jobPath(row.id))}
-        onClick=${close}
         aria-current=${row.id === job.id ? 'page' : undefined}
         class=${`stack-step ${row.type}`}
       >
@@ -158,35 +159,6 @@ export function Stack({ job, close }) {
       <code>${job.stack?.[0]?.baseRef ?? 'main'}</code>
     </div>
   </div>`;
-}
-
-/** @param {{job:any}} props - Current position */
-export function StackPill({ job }) {
-  const [open, set] = useState(false);
-  const rows = job.stack ?? [];
-  if (rows.length < 2) {
-    return null;
-  }
-  return html`<button
-      type="button"
-      class="stack-pill"
-      aria-haspopup="dialog"
-      aria-expanded=${open}
-      onClick=${() => set(true)}
-    >
-      <${Icon} name="layers" /> Stack
-      ${rows.findIndex((/** @type {any} */ r) => r.id === job.id) + 1}/${rows.length}
-    </button>
-    <${Modal} title="Stack" open=${open} onClose=${() => set(false)}>
-      ${
-        isAdmin() &&
-        html`<div class="relation-actions control-row" data-size="small">
-          <${SpawnAction} job=${job} label="Add to stack" />
-          <${StackMenu} job=${job} />
-        </div>`
-      }
-      <${Stack} job=${job} close=${() => set(false)} />
-    <//>`;
 }
 
 /** @param {{job:any}} props - Aggregate */
@@ -239,7 +211,7 @@ export function Relations({ job }) {
       ${
         job.stack?.length > 1 &&
         html`<${Disclosure}
-          label="Stack"
+          label=${`Stack ${job.stack.findIndex((/** @type {any} */ r) => r.id === job.id) + 1}/${job.stack.length}`}
           icon="layers"
           class="stack-disclosure"
         >
@@ -250,29 +222,66 @@ export function Relations({ job }) {
   <//>`;
 }
 
+/** How the job that was created relates to the other one. A dependency and a
+ * reference read the other way round from the rest.
+ * @param {any} row - Relation edge and linked job
+ * @param {boolean} sent - Whether the current job points to this relation
+ * @returns {string} What the actor did, up to the linked job's name */
+function deed(row, sent) {
+  const review = row.type === 'references' && row.kind === 'review';
+  const name = names[review ? 'reviewOf' : row.type]?.toLowerCase();
+  if (sent && row.type === 'dependsOn') {
+    return 'made this job depend on';
+  }
+  if (row.type === 'references' && !review) {
+    return sent ? 'made this job refer to' : 'referred to this job in';
+  }
+  return sent ? `created this job as a ${name} of` : `created a ${name}`;
+}
+
 /** @param {{job:any, events?:any[]}} props - The job and visible relations */
 export function RelationEvents({
   job,
   events = [...(job.relations ?? []), ...(job.relatedJobs ?? [])],
 }) {
+  const { merge, bases = [] } = job;
+  const context = {
+    subject: workTitle(job.title ?? '', job.autopilot?.rootTitle),
+    entry: {
+      base: merge?.base,
+      target: merge?.target ?? (bases.length === 1 ? bases[0] : undefined),
+    },
+  };
+  // A second try is a second job of the same kind: a fix of round 1 is not
+  // another try at its review.
+  const titles = new Map(
+    [...Map.groupBy(events, r => deed(r, r.jobId === job.id)).values()].flatMap(
+      rows =>
+        namesOf(rows, context).map(
+          (title, i) => /** @type {const} */ ([rows[i], title])
+        )
+    )
+  );
   return html`<div class="job-stack">
-    ${events.map(
-      r =>
-        html`<div class="stack-step" key=${r.id}>
-          <span>○</span>
-          <div>
-            <${UserLink} actor=${r.actor} />
-            ${r.jobId === job.id ? ` created this job as a ${names[r.type]?.toLowerCase()} of ` : ` created a ${names[r.type]?.toLowerCase()} `}
-            <a href=${href(jobPath(r.id))}>${r.title}</a>
-            <div class="row">
-              <${StateBadge} state=${r.state} />
-              ${r.verdict && html`<${Badge} plain tone=${r.verdict === 'APPROVED' ? 'ok' : 'warn'}>${sentence(r.verdict)}<//>`}
-              ${r.round ? html`<${Badge} plain>Round ${r.round}<//>` : null}
-            </div>
-            <small>${ago(r.at ?? r.createdAt)}</small>
+    ${events.map(r => {
+      const { name, commit, tried } = /** @type {any} */ (titles.get(r));
+      return html`<div class="stack-step" key=${r.id}>
+        <span>○</span>
+        <div>
+          <${UserLink} actor=${r.actor} />
+          ${` ${deed(r, r.jobId === job.id)} `}
+          <a href=${href(jobPath(r.id))}>${name}</a>
+          ${commit && html` <code>${commit.slice(0, 7)}</code>`}
+          ${tried && html` <span class="muted">${tried}</span>`}
+          <div class="row">
+            <${StateBadge} state=${r.state} />
+            ${r.verdict && html`<${Badge} plain tone=${r.verdict === 'APPROVED' ? 'ok' : 'warn'}>${sentence(r.verdict)}<//>`}
+            ${r.round && name !== `Round ${r.round}` ? html`<${Badge} plain>Round ${r.round}<//>` : null}
           </div>
-        </div>`
-    )}
+          <small>${ago(r.at ?? r.createdAt)}</small>
+        </div>
+      </div>`;
+    })}
   </div>`;
 }
 

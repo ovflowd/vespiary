@@ -1,7 +1,8 @@
 # Job relations
 
-Open a job and choose **Sub-jobs & follow-ups** to see related work. Use the stack next to
-its status to move between jobs and review rounds. The Overview shows sub-job progress.
+Open a job and choose **Sub-jobs & follow-ups** to see related work. The **Timeline** card says
+how each related job is linked, and **Stack** in the Relations card moves between jobs and review
+rounds. The header links the parent job. The Overview shows sub-job progress.
 A waiting flag tracks unfinished parts without occupying an executor slot after the parent
 finishes. Sub-job summaries are available in `children` on the parent. Failures appear in
 project notifications. Cancelling a parent can also cancel its queued sub-jobs. Running

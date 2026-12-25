@@ -206,12 +206,12 @@ const ClearButton = ({
  * and can be picked from.
  *
  * @param
- * {{ query: QueueQuery, jobs:ReturnType<typeof useJobs>['jobs'], projects:any[], selection: Selection }}
+ * {{ query: QueueQuery, jobs:ReturnType<typeof useJobs>['jobs'], projects:any[], selection: Selection, children?:Markup }}
  * props - The view and filters, the jobs resource, the projects and the
  * history's selection
  * @returns {Markup} The tab panel
  */
-const JobsPanel = ({ query, jobs, projects, selection }) => {
+const JobsPanel = ({ query, jobs, projects, selection, children }) => {
   const { view, project, state, q } = query;
   const active = view === 'active';
   /** @type {any[]} */
@@ -230,7 +230,8 @@ const JobsPanel = ({ query, jobs, projects, selection }) => {
     aria-labelledby=${`tab-${view}`}
     class="stack"
   >
-    ${jobs.anchor}<${QueueFilters}
+    ${jobs.anchor} ${children}
+    <${QueueFilters}
       projects=${projects}
       project=${project}
       state=${state}
@@ -352,10 +353,10 @@ const switchView = next =>
  * props - The view and filters, the jobs resource and the selection
  * @returns {Markup} The buttons
  */
-const HeaderActions = ({ query, projects, jobs, selection }) => {
-  const { view, state, q } = query;
+const ClearQueueAction = ({ query, projects, jobs, selection }) => {
+  const { state, q } = query;
 
-  if (!isAdmin() || selection.ids.size || view !== 'active') {
+  if (!isAdmin() || selection.ids.size) {
     return null;
   }
 
@@ -396,7 +397,6 @@ function queueTabs(merging, view, lanes) {
  */
 export const QueuePage = () => {
   const query = readQuery();
-  const { view } = query;
   const [enqueueing, setEnqueueing] = useState(false);
   const projects = useResource(signal => api.get('/projects', { signal }), []);
   /** @type {any[]} */
@@ -414,41 +414,41 @@ export const QueuePage = () => {
   };
 
   const actions = { projects: projectList, query, jobs, selection };
-  const tabs = queueTabs(merging, view, merges.data);
+  const limited = isProjectLimited();
+  let description = limited
+    ? 'Your projects’ active jobs.'
+    : 'Jobs running or waiting to run.';
   if (merging) {
-    return html`<${PageHeader}
-        title="Queue"
-      /><${HeldJobs} />${tabs}<${MergePanel}
-        ...${{ projects: projectList, resource: merges }}
-      />`;
+    description = 'Changes in the queue to land.';
+  } else if (query.view === 'history') {
+    description = limited ? 'Your projects’ finished jobs.' : 'Finished jobs.';
   }
 
-  return html`<${PageHeader}
-      title="Queue"
-      description=${
-        isProjectLimited()
-          ? 'Jobs of your projects, in the order they will run.'
-          : 'Jobs for the swarm, in the order they will run.'
-      }
-    >
-      <${HeaderActions} ...${actions} />
-      <${ActionButton}
-        class="primary"
-        onClick=${() => setEnqueueing(true)}
-        disabled=${queueable.length === 0}
-        denied=${deniedReason('queue')}
-      >
-        <${Icon} name="plus" />Queue job
-      <//>
-    <//>
+  return html`<${PageHeader} title="Queue" description=${description} />
     <${HeldJobs} />
-    ${tabs}
-    <${JobsPanel}
-      query=${query}
-      jobs=${{ ...jobs, data: jobs.data && { ...jobs.data, jobs: jobs.data.jobs.map((/** @type {any} */ job) => ({ ...job, merge: entries.find(e => e.id === job.id) })) } }}
-      projects=${projectList}
-      selection=${selection}
-    />
+    ${queueTabs(merging, query.view, merges.data)}
+    ${
+      merging
+        ? html`<${MergePanel} projects=${projectList} resource=${merges} />`
+        : html`<${JobsPanel}
+            query=${query}
+            jobs=${{ ...jobs, data: jobs.data && { ...jobs.data, jobs: jobs.data.jobs.map((/** @type {any} */ job) => ({ ...job, merge: entries.find(e => e.id === job.id) })) } }}
+            projects=${projectList}
+            selection=${selection}
+          >
+            <div class="row end control-row" data-size="medium">
+              ${query.view === 'active' && html`<${ClearQueueAction} ...${actions} />`}
+              <${ActionButton}
+                class="primary"
+                onClick=${() => setEnqueueing(true)}
+                disabled=${queueable.length === 0}
+                denied=${deniedReason('queue')}
+              >
+                <${Icon} name="plus" />Queue job
+              <//>
+            </div>
+          <//>`
+    }
     <${EnqueueDialog}
       open=${enqueueing}
       projects=${queueable}

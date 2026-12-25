@@ -1,7 +1,8 @@
-import { expect, spyOn, waitFor } from 'storybook/test';
+import { expect, spyOn, userEvent, waitFor } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { location, navigate } from '../../lib/router.mjs';
 import { IntegrationsPage } from '../../pages/integrations.mjs';
 import { NodesPage } from '../../pages/nodes.mjs';
 import { ProfilePage } from '../../pages/profile.mjs';
@@ -106,6 +107,44 @@ export const Integrations = {
     await expect(cards).toHaveLength(2);
     await expectCardGaps(cards, 1);
     await expectPagePadding(cards[1]);
+  },
+};
+
+/** @type {StoryObj} */
+export const StableIntegrationTabs = {
+  beforeEach: () => {
+    const previous = location.value;
+    const url = window.location.href;
+    navigate('/integrations/installed', { replace: true });
+    return () => {
+      window.history.replaceState(null, '', url);
+      location.value = previous;
+    };
+  },
+  render: () =>
+    html`<${IntegrationsPage} section=${location.value.path.split('/')[2]} />`,
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('button', { name: 'Add integration' })
+    ).toBeVisible();
+    const tabs = canvas.getByRole('tablist', { name: 'Integrations' });
+    const top = tabs.getBoundingClientRect().top;
+    const marketplace = canvas.queryByRole('tab', { name: 'Marketplace' });
+    if (marketplace) {
+      await userEvent.click(marketplace);
+    } else {
+      await userEvent.selectOptions(
+        canvas.getByRole('combobox', { name: 'More Integrations' }),
+        'marketplace'
+      );
+    }
+    await waitFor(() =>
+      expect(canvas.getByRole('tabpanel').id).toBe('panel-marketplace')
+    );
+    await expect(tabs.getBoundingClientRect().top).toBe(top);
+    await expect(
+      canvas.queryByRole('button', { name: 'Add integration' })
+    ).toBeNull();
   },
 };
 

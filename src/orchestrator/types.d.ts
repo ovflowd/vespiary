@@ -364,6 +364,8 @@ export interface TranscriptCursor {
   dir: string;
   /** Bytes already read, per file name. */
   offsets: Record<string, number>;
+  /** Files whose cursor is inside an oversized line. */
+  discards?: string[];
   /** Recent message ids: one message spans several lines. */
   seen: string[];
 }

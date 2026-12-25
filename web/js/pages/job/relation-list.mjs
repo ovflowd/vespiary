@@ -42,19 +42,6 @@ function shared(values) {
   return first?.count > 1 ? first : { value: undefined, count: 0 };
 }
 
-/** One job shares nothing, so only a success needs no words.
- * @param {any[]} rows - Linked jobs
- * @returns {{state:string,count:number}} State the rows do not repeat */
-export function commonState(rows) {
-  const { value, count } = shared(
-    // On a tie the success stays quiet and the rest stands out.
-    rows
-      .map(row => row.state)
-      .toSorted((a, b) => Number(b === 'succeeded') - Number(a === 'succeeded'))
-  );
-  return { state: value ?? 'succeeded', count };
-}
-
 /** Git and the project's commands use no model, whatever the job stores. That
  * holds for the merge queue's own jobs only, not for one titled like them.
  * @param {any} row - Linked job
@@ -75,9 +62,9 @@ export function commonModel(rows) {
 
 /** Rounds and merge queue jobs repeat, so a second one says which try it is.
  * @param {any[]} rows - Linked jobs, oldest first
- * @param {{subject?:string,entry?:any}} context - Title the reader already knows and the merge queue entry
+ * @param {{subject?:string,entry?:any}} [context] - Title the reader already knows and the merge queue entry
  * @returns {Name[]} Names in the order of the rows */
-function namesOf(rows, { subject, entry }) {
+export function namesOf(rows, { subject, entry } = {}) {
   const stored = rows.map(row => ({
     ...row,
     title: row.originalTitle ?? row.title ?? '',
@@ -101,13 +88,14 @@ function namesOf(rows, { subject, entry }) {
   });
 }
 
-/** @param {{row:any,named:Name,common:string,model?:string}} props - Linked job, its name and what the list says already */
-const RelationRow = ({ row, named, common, model }) => {
+/** @param {{row:any,named:Name,model?:string}} props - Linked job, its name and the model most of the list share */
+const RelationRow = ({ row, named, model }) => {
   const { name, original, commit, tried } = named;
   const state = row.state ?? 'unknown';
   const used = modelOf(row);
   const other = used !== model && used;
-  const differs = state !== common;
+  // Only a success needs no words.
+  const differs = state !== 'succeeded';
   return html`<li>
     <${StateMark} state=${state} />
     <span class="job-relation-name">
@@ -129,27 +117,22 @@ const RelationRow = ({ row, named, common, model }) => {
 };
 
 /**
- * One line per job: its state, name and age, and only then what sets it apart.
+ * One line per job, in order: its state, name and age, and only then what sets
+ * it apart.
  *
- * @param {{rows:any[],common:string,model?:string,subject?:string,entry?:any,ordered?:boolean}} props - Linked jobs, the state and model most of them share, the title the reader knows and the merge queue entry
+ * @param {{rows:any[],model?:string}} props - Linked jobs and the model most of them share
  */
-export const RelationList = ({ rows, common, model, ordered, ...context }) => {
-  const names = namesOf(rows, context);
-  const items = rows.map(
-    (row, i) =>
-      html`<${RelationRow}
-        key=${row.id}
-        row=${row}
-        named=${names[i]}
-        common=${common}
-        model=${model}
-      />`
-  );
-  return ordered
-    ? html`<ol class="job-relation-list">
-        ${items}
-      </ol>`
-    : html`<ul class="job-relation-list">
-        ${items}
-      </ul>`;
+export const RelationList = ({ rows, model }) => {
+  const names = namesOf(rows);
+  return html`<ol class="job-relation-list">
+    ${rows.map(
+      (row, i) =>
+        html`<${RelationRow}
+          key=${row.id}
+          row=${row}
+          named=${names[i]}
+          model=${model}
+        />`
+    )}
+  </ol>`;
 };

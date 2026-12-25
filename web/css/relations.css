@@ -91,29 +91,6 @@ a.stack-step:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-@media (max-width: 36rem) {
-  dialog:has(.job-stack) {
-    margin: auto 0 0;
-    width: 100%;
-    max-width: 100%;
-  }
-}
-.stack-pill {
-  anchor-name: --job-stack;
-  font-variant-numeric: tabular-nums;
-}
-@media (min-width: 50rem) {
-  @supports (position-anchor: --job-stack) {
-    dialog:has(.stack-step):has(.job-stack) {
-      position-anchor: --job-stack;
-      inset: anchor(bottom) anchor(right) auto auto;
-      margin: 0.5rem 0;
-      max-height: min(36rem, 70vh);
-      width: min(28rem, 85vw);
-      position-try-fallbacks: flip-inline, flip-block;
-    }
-  }
-}
 .lineage {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -185,12 +162,11 @@ a.stack-step:hover {
   align-items: center;
   gap: 0.4rem;
 }
-.job-header-context > .single-value,
-.job-relations-trigger {
+.job-header-context > .single-value {
   min-width: 0;
 }
 .job-header-context > span,
-.job-header-context > button:not(.job-relations-trigger) {
+.job-header-context > button {
   flex: none;
 }
 @media (max-width: 36rem) {
@@ -230,12 +206,6 @@ dialog.job-relations {
   z-index: 1;
   padding-block: 0.9rem 0.4rem;
   background: var(--surface);
-}
-.job-relations h3 {
-  margin: 0 0 0.15rem;
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 500;
 }
 .job-relation-list {
   display: grid;

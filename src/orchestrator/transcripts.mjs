@@ -79,28 +79,39 @@ export const startCursor = async dir => {
  *
  * @param {string} file - A transcript file
  * @param {number} from - The offset already read
- * @returns {Promise<{ text: string, next: number }>} The new lines and the next
- * offset
+ * @param {boolean} discard - Whether to skip the rest of an oversized line
+ * @returns {Promise<{ text: string, next: number, discarding: boolean }>} The
+ * new lines and where to resume
  */
-const readLines = async (file, from) => {
+const readLines = async (file, from, discard) => {
   await using handle = await open(file, 'r');
   const info = await handle.stat();
   const start = info.size < from ? 0 : from;
+  const discarding = discard && info.size >= from;
   const length = Math.min(info.size - start, MAX_READ_BYTES);
   if (length <= 0) {
-    return { text: '', next: start };
+    return { text: '', next: start, discarding };
   }
 
   const buffer = Buffer.alloc(length);
   const { bytesRead } = await handle.read(buffer, 0, length, start);
-  const end = buffer.subarray(0, bytesRead).lastIndexOf(0x0a);
+  const chunk = buffer.subarray(0, bytesRead);
+  const end = chunk.lastIndexOf(0x0a);
   if (end === -1) {
-    return { text: '', next: start };
+    // A full chunk with no newline cannot become a line within the read limit.
+    const skip = discarding || bytesRead === MAX_READ_BYTES;
+    return {
+      text: '',
+      next: skip ? start + bytesRead : start,
+      discarding: skip,
+    };
   }
 
+  const first = discarding ? chunk.indexOf(0x0a) + 1 : 0;
   return {
-    text: buffer.subarray(0, end).toString('utf8'),
+    text: chunk.subarray(first, end).toString('utf8'),
     next: start + end + 1,
+    discarding: false,
   };
 };
 
@@ -118,15 +129,22 @@ export const readTranscriptUsage = async (cursor, parseLine) => {
   /** @type {Record<string, number>} */
   const offsets = { ...cursor.offsets };
   const seen = new Set(cursor.seen);
+  const discards = new Set(cursor.discards);
   /** @type {UsageEntry[]} */
   const entries = [];
   const names = await listTranscripts(cursor.dir);
   for (const name of names) {
-    const { text, next } = await readLines(
+    const { text, next, discarding } = await readLines(
       join(cursor.dir, name),
-      offsets[name] ?? 0
+      offsets[name] ?? 0,
+      discards.has(name)
     );
     offsets[name] = next;
+    if (discarding) {
+      discards.add(name);
+    } else {
+      discards.delete(name);
+    }
 
     for (const line of text.split('\n')) {
       const usage = parseLine(line)?.usage;
@@ -141,6 +159,11 @@ export const readTranscriptUsage = async (cursor, parseLine) => {
 
   return {
     entries,
-    cursor: { dir: cursor.dir, offsets, seen: [...seen].slice(-SEEN_LIMIT) },
+    cursor: {
+      dir: cursor.dir,
+      offsets,
+      seen: [...seen].slice(-SEEN_LIMIT),
+      ...(discards.size ? { discards: [...discards] } : {}),
+    },
   };
 };

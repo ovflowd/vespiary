@@ -41,7 +41,10 @@ function describeCheck(run, command, outcome, tail) {
   /** @param {string} text - From the check */
   const clean = text =>
     scrubText(
-      stripVTControlCharacters(maskDiagnosticBlocks(run.mask.mask(text))),
+      // Stripping can join a key that a control sequence had split.
+      run.mask.mask(
+        stripVTControlCharacters(maskDiagnosticBlocks(run.mask.mask(text)))
+      ),
       Infinity,
       run.env.VESPIARY_TOKEN
     );

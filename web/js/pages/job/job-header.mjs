@@ -6,19 +6,18 @@ import { Markdown } from '../../components/markdown.mjs';
 import { MergeBadge } from '../../components/merge-badge.mjs';
 import { JobModelButton } from '../../components/model-picker.mjs';
 import { IssueLinks } from '../../components/reference-chip.mjs';
-import { StackPill } from '../../components/relations.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { workTitle } from '../../components/truncated-text.mjs';
 import { StateBadge } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { PushBadge } from '../queue/push-badge.mjs';
-import { HeaderRelations } from './header-relations.mjs';
+import { HeaderParents } from './header-parents.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
- * The job's navigation, title, relations and actions. What the job is comes
+ * The job's navigation, title, parents and actions. What the job is comes
  * before what can be done with it.
  *
  * @param {{ job: any, titleId?: string, reload?:()=>void, children?: Markup }} props - The job, and its actions
@@ -44,7 +43,7 @@ export const JobHeader = ({
     <${Tooltip} content=${shortened ? job.title : undefined}>
       <h1 id=${titleId} tabindex="-1">${title}</h1>
     <//>
-    <${HeaderRelations} key=${job.id} job=${job} />
+    <${HeaderParents} key=${job.id} job=${job} />
     <div class="job-header-actions control-row" data-size="small">
       <${JobModelButton} key=${job.id} job=${job} reload=${reload} />
       <${StateBadge} state=${job.state} />
@@ -52,7 +51,6 @@ export const JobHeader = ({
       <${MergeBadge} job=${job} />
       <${CiChip} ci=${job.ci} />
       <${ReviewChip} job=${job} />
-      <${StackPill} job=${job} />
       ${(job.ci || job.ciRefresh) && html`<${RefreshCi} project=${job.projectId} jobId=${job.id} />`}
       ${children}
     </div>

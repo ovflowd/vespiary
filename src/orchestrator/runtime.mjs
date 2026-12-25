@@ -15,6 +15,7 @@ import {
   fallbackRefusal,
   mayWork,
 } from './provider-route.mjs';
+import { recordEntries } from './record-entries.mjs';
 import { SignInWatch } from './sign-in.mjs';
 
 /** @import { Logger } from 'pino' */
@@ -498,24 +499,12 @@ export class OrchestratorRuntime {
    * @returns {Promise<void>}
    */
   async recordUsage(entries, source) {
-    for (const entry of entries) {
-      await this.services.usage.record({
-        provider: source.provider,
-        accountId: source.accountId,
-        model: entry.model ?? source.model,
-        effort: source.effort ?? this.session?.effort,
-        role: 'orchestrator',
-        inputTokens: entry.inputTokens,
-        outputTokens: entry.outputTokens,
-        cacheReadTokens: entry.cacheReadTokens,
-        cacheWriteTokens: entry.cacheWriteTokens,
-        reasoningTokens: entry.reasoningTokens,
-        costUsd: entry.costUsd,
-      });
-    }
-
-    await this.services.usage.noteDefaultRun(source, entries);
-    await this.#countToday(entries);
+    // Retrying a partial batch would count earlier rows twice.
+    return this.services.kv.transaction(async () => {
+      const recorded = await recordEntries(this, entries, source);
+      await this.services.usage.noteDefaultRun(source, recorded);
+      await this.#countToday(recorded);
+    });
   }
 
   /**

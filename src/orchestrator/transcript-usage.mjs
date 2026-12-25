@@ -115,7 +115,6 @@ export class TranscriptUsage {
         return false;
       }
 
-      source.cursor = read.cursor;
       await this.runtime.recordUsage(read.entries, {
         provider: source.provider,
         accountId: source.accountId,
@@ -125,8 +124,10 @@ export class TranscriptUsage {
           null,
         effort: this.runtime.session?.defaultEffort,
       });
+      source.cursor = read.cursor;
       await this.#save();
 
+      // A rejected entry is still a reply that got through.
       return read.entries.some(
         entry => entry.inputTokens + entry.outputTokens > 0
       );

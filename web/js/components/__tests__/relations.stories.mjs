@@ -8,7 +8,6 @@ import { ChildList } from '../child-list.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import {
   RelationBadge,
-  StackPill,
   Stack,
   Relations,
   Lineage,
@@ -22,7 +21,6 @@ export default {
   component: RelationBadge,
   subcomponents: {
     ChildActions,
-    StackPill,
     Stack,
     Relations,
     Lineage,
@@ -135,7 +133,7 @@ export const StackControls = {
     const overflowBounds = overflow.getBoundingClientRect();
     await expect(overflowBounds.top).toBeCloseTo(addBounds.top, 0);
     await expect(overflowBounds.left).toBeGreaterThan(addBounds.right);
-    await userEvent.click(card.getByText('Stack', { exact: true }));
+    await userEvent.click(card.getByText('Stack 2/2', { exact: true }));
     await expect(
       card.getAllByRole('button', { name: 'Stack actions' })
     ).toHaveLength(1);
@@ -162,9 +160,7 @@ export const StackControls = {
 };
 export const SevenParts = {
   render: () =>
-    html`<${StackPill} job=${parent} /><${Relations}
-        job=${parent}
-      /><${RelationEvents} job=${parent} />`,
+    html`<${Relations} job=${parent} /><${RelationEvents} job=${parent} />`,
   /** @param {{canvasElement: HTMLElement}} context - Story canvas */
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -210,12 +206,6 @@ export const DeepChain = {
       job=${{ ...rounds[8], stack: [root, ...rounds], relations: [rounds[7]] }}
     />`,
 };
-export const Single = {
-  render: () =>
-    html`<strong>${root.title}</strong
-      ><${StackPill} job=${{ ...root, stack: [root] }} />`,
-};
-
 const review = {
   ...root,
   id: 'j_review',

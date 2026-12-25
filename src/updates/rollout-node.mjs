@@ -168,7 +168,7 @@ const perform = async (ctx, task) => {
       throw error;
     }
     await writeFileAtomic(`${path}.${task.id}.failed`, '', { mode: 0o600 });
-    return { ...base, state: 'checking', detail: String(error) };
+    return { ...base, state: 'checking', detail: cutText(String(error), 500) };
   }
   if (!changing) {
     return { ...base, state: 'healthy' };
