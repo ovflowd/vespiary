@@ -7,7 +7,7 @@ import { finalizeWorkspace } from '#executor/finalize.mjs';
 import { git, gitTry } from '#executor/git.mjs';
 
 import { completeReport } from '../equivalence.mjs';
-import { control, readLane } from '../merge.mjs';
+import { control, lanes, readLane } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
 import { digest } from '../queue-policy.mjs';
 import { group } from '../queue-summary.mjs';
@@ -318,7 +318,11 @@ export async function lab(t, policy) {
           : undefined;
       });
     }
-    return assert.fail('The entry never settled');
+    const lane = await readLane(ctx, p);
+    const entry = lane.entries.find(item => item.id === id);
+    return assert.fail(
+      `The entry never settled: ${entry?.reason ?? entry?.state ?? 'missing'}`
+    );
   }
   /** Everything the target's history ever contained. */
   const history = () => run('log', '-p', '-m', '--format=commit %s', 'main');
@@ -380,6 +384,21 @@ export async function submitAll(repo, names, files = {}) {
 export async function entriesOf({ ctx, p }) {
   const lane = await readLane(ctx, p);
   return new Map(lane.entries.map(e => [e.id, e]));
+}
+
+/** @param {Lab} repo - Fixture
+ * @param {string} id - Queue entry
+ * @returns {Promise<any>} The entry as the API and the CLI get it */
+export async function shown({ ctx }, id) {
+  const [lane] = await lanes(ctx);
+  return lane.entries.find(e => e.id === id);
+}
+
+/** @param {Lab} repo - Fixture
+ * @returns {Promise<string[]>} Titles of every job, without ids */
+export async function started({ t }) {
+  const jobs = await t.services.jobs.list({ limit: 200 });
+  return jobs.map(job => job.title.replace(/ (?:of )?\S+$/, ''));
 }
 
 /** Run leader passes and workers until nothing changes any more.

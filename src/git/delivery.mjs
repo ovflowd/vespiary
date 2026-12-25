@@ -5,12 +5,13 @@ import { alternateProjectClient } from '#src/githosts/project-api.mjs';
 import {
   deliverNativePull,
   matchesPull,
+  pullBody,
   pullTitle,
   readNativePull,
 } from '#src/githosts/pull-delivery.mjs';
 
 import { githubRepository } from './github-repository.mjs';
-import { effectivePolicy, deliveryFor, renderBody } from './policy.mjs';
+import { effectivePolicy, deliveryFor } from './policy.mjs';
 
 /** @typedef {Awaited<ReturnType<typeof githubRepository>>['get']} Request */
 
@@ -230,19 +231,7 @@ const openGitHubPull = async (
   }
   const message = z.string().parse(head.commit.commit.message);
   const { publicUrl } = await ctx.services.settings.get('instance');
-  const body = renderBody(
-    options.template,
-    {
-      why: job.title,
-      job: job.id,
-      reviews: 'No verified review rounds at publication.',
-      trailers: message
-        .split('\n')
-        .filter(line => line.startsWith('Assisted-by:'))
-        .join('\n'),
-    },
-    publicUrl
-  );
+  const body = pullBody(options.template, job, message, publicUrl);
   const response = await get('/pulls', 'POST', {
     title: pullTitle(message),
     body,

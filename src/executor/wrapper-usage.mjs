@@ -5,6 +5,7 @@ import { writeJsonAtomic } from '#core/fs.mjs';
 import { every } from '#core/schedule.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { codexUsageReader } from '#providers/codex/live-usage.mjs';
+import { newestWindows } from '#providers/usage-windows.mjs';
 
 import {
   LIVE_USAGE_FILE,
@@ -40,11 +41,14 @@ export const collectJobOutput = async (run, runChildren) => {
     const output = collector.result();
     const logged = await readUsage?.(output.sessionId, final).catch(() => null);
     if (logged) {
+      output.windows = newestWindows(output.windows, logged.windows);
+    }
+    if (logged?.usage) {
       if (output.usage.length === 0) {
-        output.usage = [logged];
+        output.usage = [logged.usage];
       } else {
         for (const entry of output.usage) {
-          entry.model ??= logged.model;
+          entry.model ??= logged.usage.model;
         }
       }
     }
@@ -53,12 +57,12 @@ export const collectJobOutput = async (run, runChildren) => {
 
   /** Save a changed report for the daemon to pick up on its next tick. */
   const publish = async () => {
-    const { usage } = await snapshot();
-    const current = JSON.stringify(usage);
-    if (usage.length && current !== previous) {
+    const { usage, windows } = await snapshot();
+    const current = JSON.stringify({ usage, windows });
+    if ((usage.length || windows.length) && current !== previous) {
       await writeJsonAtomic(
         join(files.dir, LIVE_USAGE_FILE),
-        run.mask.maskRecord({ attempt: run.spec.attempt, usage }),
+        run.mask.maskRecord({ attempt: run.spec.attempt, usage, windows }),
         { mode }
       );
       previous = current;

@@ -148,10 +148,18 @@ const heartbeat = async (ctx, client, log) => {
   const self = await ctx.services.nodes.get(ctx.nodeId);
   const capacity = await capacityStats(ctx, log);
   const gitSandbox = sandboxProblemOf(ctx.nodeId);
+  const limits = await ctx.services.usageWindows
+    ?.list({ includeUnreportedCodex: true })
+    .catch(() => undefined);
   const result = await client.nodeHeartbeat({
     stats: {
       ...self.stats,
       ...capacity,
+      ...(limits && {
+        codexLimits: limits
+          .filter(record => record.provider === 'codex')
+          .slice(0, 100),
+      }),
       // An alert here stays here, and jobs wait on the primary. Nothing is
       // said before the first try, so the primary keeps what it knows.
       ...(gitSandbox !== undefined && { gitSandbox }),

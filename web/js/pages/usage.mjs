@@ -154,10 +154,13 @@ const PerDay = ({ since }) => {
 const Limits = () => {
   const limits = useResource(
     signal => api.get('/usage/limits', { signal }),
-    []
+    [],
+    { intervalMs: 15_000 }
   );
   /** @type {any[]} */
   const records = limits.data?.limits ?? [];
+
+  const cutoff = (limits.data?.now ?? Date.now()) - 60 * 60 * 1000;
 
   return html`<${Card} title="Usage limits" flush=${true}>
     <${ErrorNotice} error=${limits.error} retry=${limits.reload} />
@@ -165,7 +168,8 @@ const Limits = () => {
       empty=${!limits.loading && records.length === 0}
       fallback=${html`<${Empty} title="No usage limits reported yet"
         >Claude Code and Codex report them while a job or the orchestrator runs
-        on a subscription login.<//
+        on a subscription login. Some setups don’t report limits, including
+        Codex with an API key.<//
       >`}
     >
       <${RowCards}
@@ -173,16 +177,29 @@ const Limits = () => {
         caption="Usage limits by account"
         columns=${['Account', 'Provider', 'Windows']}
       >
-        ${records.map(
-          record =>
-            html`<tr>
-              <th scope="row">${record.label ?? 'Node login (no account)'}</th>
-              <td data-label="Provider">${providerLabel(record.provider)}</td>
-              <td data-label="Windows">
-                <${UsageWindows} windows=${record.windows} />
-              </td>
-            </tr>`
-        )}
+        ${records.map(record => {
+          const windows =
+            record.provider === 'codex'
+              ? record.windows.filter(
+                  (/** @type {{observedAt:number}} */ window) =>
+                    window.observedAt >= cutoff
+                )
+              : record.windows;
+          return html`<tr>
+            <th scope="row">${record.label ?? 'Node login (no account)'}</th>
+            <td data-label="Provider">${providerLabel(record.provider)}</td>
+            <td data-label="Windows">
+              ${
+                windows.length
+                  ? html`<${UsageWindows} windows=${windows} />`
+                  : html`<span class="muted small"
+                      >No recent reading from Codex. Limits are available only
+                      when a subscription run reports them.</span
+                    >`
+              }
+            </td>
+          </tr>`;
+        })}
       <//>
     <//>
   <//>`;

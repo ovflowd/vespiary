@@ -5,7 +5,15 @@ import { createTestServices } from '#test/services.mjs';
 
 import { lanes } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
-import { entriesOf, filesAt, lab, settle, submitAll } from './queue-lab.mjs';
+import {
+  entriesOf,
+  filesAt,
+  lab,
+  settle,
+  shown,
+  started,
+  submitAll,
+} from './queue-lab.mjs';
 
 /** @import {Lab} from './queue-lab.mjs' */
 /** @import {FailureKind,Job} from '#services/types.d.ts' */
@@ -27,21 +35,6 @@ async function named(t, extra) {
     version: '0.3.0',
   });
   return lab(t, { ...policy, ...extra });
-}
-
-/** @param {Lab} repo - Fixture
- * @param {string} id - Queue entry
- * @returns {Promise<any>} The entry as the API and the CLI get it */
-async function shown({ ctx }, id) {
-  const [lane] = await lanes(ctx);
-  return lane.entries.find(e => e.id === id);
-}
-
-/** @param {Lab} repo - Fixture
- * @returns {Promise<string[]>} Titles of every job, without ids */
-async function started({ t }) {
-  const jobs = await t.services.jobs.list({ limit: 200 });
-  return jobs.map(job => job.title.replace(/ (?:of )?\S+$/, ''));
 }
 
 /** @param {Lab} repo - Fixture
@@ -203,20 +196,21 @@ it('blames no member of a batch for a lost check', async () => {
   const isPart = await picks(repo, 'change');
   hooks.end = job =>
     isPart(job) && !ended++ ? { kind: 'process', error: crashed } : undefined;
-  let entries = [];
+  /** @type {string[]} */
+  let states = [];
   for (let i = 0; i < 16; i++) {
     await processProject(ctx, p);
-    entries = await Promise.all(Object.values(ids).map(id => shown(repo, id)));
-    for (const e of entries) {
-      assert.doesNotMatch(e.reason ?? '', /Returned from a batch/);
-    }
+    const [lane] = await lanes(ctx);
+    states = Object.values(ids).map(id => {
+      const entry = lane.entries.find(e => e.id === id);
+      assert.ok(entry, id);
+      assert.doesNotMatch(entry.reason ?? '', /Returned from a batch/);
+      return entry.state;
+    });
     await serve();
     t.clock.advance(60_000);
   }
-  assert.deepEqual(
-    entries.map(e => e.state),
-    ['landed', 'landed', 'landed']
-  );
+  assert.deepEqual(states, ['landed', 'landed', 'landed']);
 });
 
 for (const [cause, end] of /** @type {const} */ ([

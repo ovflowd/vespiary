@@ -125,7 +125,7 @@ it('tells an SSH key without access from a host that is away', async () => {
   }
 });
 
-it('tells a certificate Git does not trust from a host that is away', async t => {
+it('reports an untrusted HTTPS certificate from the installed Git', async t => {
   const home = await mkdtemp(join(tmpdir(), 'vespiary-git-tls-'));
   t.after(() => rm(home, { recursive: true, force: true }));
   const files = { key: join(home, 'key.pem'), cert: join(home, 'cert.pem') };
@@ -167,23 +167,43 @@ it('tells a certificate Git does not trust from a host that is away', async t =>
   await assert.rejects(git(['ls-remote', url], { env: gitEnv(process.env) }), {
     message: 'git transport failed: certificate not trusted',
   });
-  // A Git built with GnuTLS words it differently.
-  const said =
-    "fatal: unable to access 'https://example.org/o/r/': server certificate verification failed. CAfile: none CRLfile: none";
-  const env = {
-    ...gitEnv(process.env),
-    GIT_SSH_COMMAND: `echo "${said}" >&2; false`,
-  };
-  await assert.rejects(
-    git(['ls-remote', 'ssh://git@example.org/o/r'], { env }),
-    { message: 'git transport failed: certificate not trusted' }
-  );
 });
+
+for (const [backend, said] of [
+  ['OpenSSL', 'SSL certificate problem: self-signed certificate'],
+  [
+    'GnuTLS (Ubuntu 24.04)',
+    'server certificate verification failed. CAfile: none CRLfile: none',
+  ],
+  [
+    'GnuTLS (Debian 13, untrusted signer)',
+    'server verification failed: certificate signer not trusted. (CAfile: none CRLfile: none)',
+  ],
+  [
+    'GnuTLS (Debian 13, expired certificate)',
+    'server verification failed: certificate has expired. (CAfile: none CRLfile: none)',
+  ],
+  [
+    'Schannel',
+    'schannel: SEC_E_UNTRUSTED_ROOT (0x80090325) - The certificate chain was issued by an authority that is not trusted.',
+  ],
+]) {
+  it(`reports the certificate diagnostic from ${backend}`, async () => {
+    const env = {
+      ...gitEnv(process.env),
+      GIT_SSH_COMMAND: `echo "fatal: unable to access 'https://example.org/o/r/': ${said}" >&2; false`,
+    };
+    await assert.rejects(
+      git(['ls-remote', 'ssh://git@example.org/o/r'], { env }),
+      { message: 'git transport failed: certificate not trusted' }
+    );
+  });
+}
 
 it('takes a refusal for one, also if its page names a certificate', async t => {
   const server = createServer((_req, res) => {
     res.writeHead(403, { 'content-type': 'text/plain' });
-    res.end('client certificate verification failed');
+    res.end('server verification failed: certificate signer not trusted');
   }).listen(0, '127.0.0.1');
   t.after(() => server.close());
   await once(server, 'listening');

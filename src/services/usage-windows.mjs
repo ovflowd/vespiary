@@ -372,7 +372,18 @@ const record = async (deps, input) => {
  * @returns {Promise<UsageWindowsRecord | null>} The record, or null when none
  * was seen
  */
-const get = (deps, source) => readRecord(deps, windowsKey(source));
+const get = async (deps, source) => {
+  if (source.accountId) {
+    const enabled = await deps.store.get(
+      'SELECT id FROM accounts WHERE id = ? AND enabled = 1',
+      [source.accountId]
+    );
+    if (!enabled) {
+      return null;
+    }
+  }
+  return readRecord(deps, windowsKey(source));
+};
 
 /**
  * The windows of the account the orchestrator's latest state event names.
@@ -390,18 +401,21 @@ const ofOrchestrator = (deps, state) => {
 
 /**
  * Every account's and provider's last seen windows, with the account's label;
- * windows of removed accounts are left out.
+ * windows of disabled or removed accounts are left out.
  *
  * @param {ServiceDeps} deps - The store and master key
+ * @param {{includeUnreportedCodex?:boolean}} [options] - Include enabled Codex accounts awaiting a first reading
  * @returns {Promise<(UsageWindowsRecord & { label: string | null })[]>} The
  * records, by provider and label
  */
-const list = async deps => {
+const list = async (deps, { includeUnreportedCodex = false } = {}) => {
   const rows = await deps.store.all(
     'SELECT key FROM kv WHERE namespace = ? ORDER BY key',
     [USAGE_WINDOWS_KV]
   );
-  const accounts = await deps.store.all('SELECT id, label FROM accounts');
+  const accounts = await deps.store.all(
+    'SELECT id, label, provider FROM accounts WHERE enabled = 1'
+  );
   const labels = new Map(
     accounts.map(row => [String(row.id), String(row.label)])
   );
@@ -417,6 +431,21 @@ const list = async deps => {
       ...found,
       label: found.accountId ? (labels.get(found.accountId) ?? null) : null,
     });
+  }
+
+  if (includeUnreportedCodex) {
+    const reported = new Set(records.map(entry => entry.accountId));
+    for (const account of accounts) {
+      const accountId = String(account.id);
+      if (account.provider === 'codex' && !reported.has(accountId)) {
+        records.push({
+          provider: 'codex',
+          accountId,
+          label: String(account.label),
+          windows: [],
+        });
+      }
+    }
   }
 
   return records.toSorted(
@@ -435,3 +464,13 @@ const list = async deps => {
  */
 export const createUsageWindowsService = deps =>
   bindOperations(deps, { record, get, ofOrchestrator, list });
+
+/** Codex readings shared by the node that owns the accounts. */
+export const codexLimitReports = z
+  .array(
+    recordSchema.extend({
+      provider: z.literal('codex'),
+      label: z.string().max(200).nullable(),
+    })
+  )
+  .max(100);

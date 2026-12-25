@@ -364,6 +364,15 @@ export const fileSettings = async (env, copies, { at, common } = {}) => {
     }
     // One without a full path is in the checkout.
     if (isAbsolute(path)) {
+      // An absent default needs no copy. Clear the setting so Git in the
+      // jail cannot open a file created there after this check.
+      if (set === undefined) {
+        const found = await lstatOrNull(path);
+        if (!found) {
+          settings.push([key, '']);
+          continue;
+        }
+      }
       const named = theirs.own.some(([other]) => other === key);
       const uid = named ? theirs.uid : undefined;
       const file = await patternsFile(key, path, { home, copies, uid });

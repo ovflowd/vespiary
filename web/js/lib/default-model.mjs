@@ -323,7 +323,7 @@ export const effortNote = ({
   const cli = provider ? providerLabel(provider) : '';
 
   if (!level) {
-    const hint = `${cli || 'The CLI'} chooses the level`;
+    const hint = `${cli || 'The CLI'} chooses the level. The default level is unknown.`;
 
     return { chip: `${cli || 'CLI'} default`, hint };
   }

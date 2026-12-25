@@ -226,6 +226,8 @@ it('runs argv hooks in order, strips secrets, warns and blocks', async test => {
     '/usr/bin/bwrap',
     [
       '--unshare-all',
+      '--proc',
+      '/proc',
       '--ro-bind',
       '/usr',
       '/usr',

@@ -27,9 +27,12 @@ const HEADER =
 /** `token <value>`, as GitHub's authorization header has it. */
 const TOKEN_HEADER = /\b(token)\s+([\w.~+/=-]{8,})/gi;
 
-/** `NAME=value` where the name looks like a credential's. */
-const SECRET_ASSIGNMENT =
-  /\b([\w-]{0,80}(?:token|secret|key|password|passwd|credential)[\w-]{0,80})["']?\s*[:=]\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s&;,]+)/gi;
+/** `NAME=` where the name looks like a credential's and a value follows, then
+ * that value, in quotes or bare. */
+const SECRET_NAME =
+  /\b([\w-]{0,80}(?:token|secret|key|password|passwd|credential)[\w-]{0,80})["']?\s*[:=]\s*(?=[^\s&;,])/gi;
+const QUOTED_VALUE = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/y;
+const BARE_VALUE = /[^\s&;,]+/y;
 
 /** A Telegram bot token in a URL path. */
 const TELEGRAM_BOT = /\/bot\d+:[\w-]+/g;
@@ -382,6 +385,46 @@ export const maskDiagnosticBlocks = (text, limit = MAX_DIAGNOSTIC) =>
     .replace(HEADER, '$1 [redacted]');
 
 /**
+ * Mask the value after each name of a credential, also after a name inside
+ * another value: a quote that never closes takes the next one, and `secret:`
+ * above `password:` takes that word for its value.
+ * @param {string} text - Diagnostic
+ * @returns {string} Masked text
+ */
+const maskAssignments = text => {
+  let result = '';
+  let cursor = 0;
+  let bareEnd = 0;
+  SECRET_NAME.lastIndex = 0;
+  for (let match; (match = SECRET_NAME.exec(text));) {
+    const [before, name] = match;
+    const start = match.index + before.length;
+    // The value can hold the next name.
+    SECRET_NAME.lastIndex = match.index + name.length;
+    QUOTED_VALUE.lastIndex = start;
+    let end = QUOTED_VALUE.test(text) ? QUOTED_VALUE.lastIndex : 0;
+    if (!end) {
+      // Names inside one bare value share its end. Finding it anew for each
+      // would take quadratic time.
+      if (start >= bareEnd) {
+        BARE_VALUE.lastIndex = start;
+        BARE_VALUE.test(text);
+        bareEnd = BARE_VALUE.lastIndex;
+      }
+      end = bareEnd;
+    }
+    if (/^token=(?:\.\.\.|…)(?:\)_?)?$/i.test(text.slice(match.index, end))) {
+      continue;
+    }
+    if (match.index >= cursor) {
+      result += `${text.slice(cursor, match.index)}${name}=[redacted]`;
+    }
+    cursor = Math.max(cursor, end);
+  }
+  return result + text.slice(cursor);
+};
+
+/**
  * @param {string} text - Diagnostic
  * @param {number} max - Output limit
  * @param {Forms} forms - Known credential spellings
@@ -389,7 +432,7 @@ export const maskDiagnosticBlocks = (text, limit = MAX_DIAGNOSTIC) =>
  * @returns {string} Clean diagnostic
  */
 const cleanText = (text, max, forms, limit) => {
-  const clean = redactUserinfo(
+  const masked = redactUserinfo(
     maskDiagnosticBlocks(maskSecrets(text, forms) ?? text, limit)
   )
     .replaceAll(/\b((?:__Host-)?vsp_session)\s*=\s*[^;\s]+/gi, '$1=[redacted]')
@@ -403,14 +446,9 @@ const cleanText = (text, max, forms, limit) => {
     .replaceAll(KNOWN_TOKENS, '[redacted]')
     .replaceAll(TOKEN_HEADER, (match, label, value) =>
       /^[a-z]{8,15}$/.test(value) ? match : `${label} [redacted]`
-    )
-    .replaceAll(SECRET_ASSIGNMENT, (match, name) =>
-      /^token=(?:\.\.\.|…)(?:\)_?)?$/i.test(match)
-        ? match
-        : `${name}=[redacted]`
     );
 
-  return cutText(clean, max);
+  return cutText(maskAssignments(masked), max);
 };
 
 /**

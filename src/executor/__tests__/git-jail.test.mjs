@@ -243,7 +243,7 @@ describe('links and programs in a checkout', () => {
 
 describe('a jail that does not work', () => {
   it('stops git, and no probe takes that for an answer', async t => {
-    const h = await jailHome(t, { sandbox: false });
+    const h = await jailHome(t, { isolated: false, sandbox: false });
     assert.ok(h);
     const mine = await h.prepare('j_mine');
     const options = { cwd: mine.root, env: pinnedEnv(mine, h.deps.env) };
@@ -269,9 +269,10 @@ describe('a jail that does not work', () => {
   });
 
   it('is not left out for a command that does not say what it works on', async t => {
-    const h = await jailHome(t, { sandbox: false });
+    const h = await jailHome(t, { isolated: false, sandbox: false });
     assert.ok(h);
     const mine = await h.prepare('j_mine');
+    useJail(h.paths, join(h.home, 'nothing'));
     const { env } = h.deps;
     const own = await mkdtemp(join(h.home, 'own-'));
     const borrowed = {

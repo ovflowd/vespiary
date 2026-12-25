@@ -12,6 +12,22 @@ describe('satellite agent', () => {
   it('heartbeats without its job limit when it cannot work it out', async () => {
     /** @type {any[]} */
     const beats = [];
+    let recording = false;
+    let active = true;
+    const reading = {
+      provider: 'codex',
+      accountId: 'account',
+      label: 'Team',
+      windows: [
+        {
+          kind: 'weekly',
+          usedPercent: 30,
+          observedAt: 1000,
+          resetsAt: null,
+          windowMinutes: 10080,
+        },
+      ],
+    };
     const ctx = /** @type {ModuleContext} */ (
       /** @type {unknown} */ ({
         nodeId: 'nd_sat',
@@ -25,6 +41,14 @@ describe('satellite agent', () => {
           },
         },
         services: {
+          usageWindows: {
+            list: async () => {
+              if (!recording) {
+                throw new Error('the store is busy');
+              }
+              return active ? [reading] : [];
+            },
+          },
           nodes: {
             get: async () => ({
               capabilities: ['agents'],
@@ -57,6 +81,13 @@ describe('satellite agent', () => {
     const reached = await agent.runOnce();
 
     assert.equal(reached, true);
-    assert.deepEqual(beats, [{ stats: { at: 1 } }]);
+    assert.deepEqual(beats.slice(), [{ stats: { at: 1 } }]);
+
+    recording = true;
+    await agent.runOnce();
+    assert.deepEqual(beats[1]?.stats.codexLimits, [reading]);
+    active = false;
+    await agent.runOnce();
+    assert.deepEqual(beats[2]?.stats.codexLimits, []);
   });
 });

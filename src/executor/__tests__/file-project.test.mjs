@@ -6,7 +6,12 @@ import { describe, it } from 'node:test';
 import { createLogger } from '#core/logger.mjs';
 import { createSourceGit } from '#sources/git.mjs';
 import { settleWrites } from '#sources/write-back.mjs';
-import { createExecutorHarness, git, waitForState } from '#test/executor.mjs';
+import {
+  createExecutorHarness,
+  fakeReviewPath,
+  git,
+  waitForState,
+} from '#test/executor.mjs';
 import {
   createFakeRemote,
   FAKE_HOST_KEY,
@@ -111,7 +116,17 @@ describe('executor with a file project', () => {
   it('hands a reviewer the instructions of the last pull, not those of the work', async t => {
     const h = await createExecutorHarness();
     const server = await createFakeRemote();
-    const executor = h.executor({ sourceTools: server.tools });
+    const setupCommand = 'echo theirs > AGENTS.md';
+    const path = await fakeReviewPath(h.paths.home, setupCommand);
+    const executor = h.executor({
+      sourceTools: server.tools,
+      env: {
+        ...process.env,
+        PATH: path,
+        HOME: h.paths.home,
+        XDG_CONFIG_HOME: join(h.paths.home, '.config'),
+      },
+    });
     t.after(async () => {
       await executor.stop();
       await server[Symbol.asyncDispose]();
@@ -136,7 +151,7 @@ describe('executor with a file project', () => {
       sourceKind: 'sftp',
       remote: 'web',
       source: 'www',
-      setupCommand: 'echo theirs > AGENTS.md',
+      setupCommand,
     });
     const input = {
       project: 'site',

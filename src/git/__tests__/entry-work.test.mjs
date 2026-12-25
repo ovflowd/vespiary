@@ -3,30 +3,15 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { control, lanes } from '../merge.mjs';
+import { control } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
-import { entriesOf, lab, submitAll } from './queue-lab.mjs';
+import { entriesOf, lab, shown, started, submitAll } from './queue-lab.mjs';
 
 const red = `1-${'a'.repeat(64)}`;
 const missing = `127-${'b'.repeat(64)}`;
 const policy = { checks: [['npm', 'test']], queueFixOnFailure: true };
 
 /** @import {Lab} from './queue-lab.mjs' */
-
-/** @param {Lab} repo - Fixture
- * @param {string} id - Queue entry
- * @returns {Promise<any>} The entry as the API and the CLI get it */
-async function shown({ ctx }, id) {
-  const [lane] = await lanes(ctx);
-  return lane.entries.find(e => e.id === id);
-}
-
-/** @param {Lab} repo - Fixture
- * @returns {Promise<string[]>} Titles of every job, without ids */
-async function started({ t }) {
-  const jobs = await t.services.jobs.list({ limit: 200 });
-  return jobs.map(job => job.title.replace(/ (?:of )?\S+$/, ''));
-}
 
 /** Lease the next worker and let its node disappear.
  * @param {Lab} repo - Fixture */

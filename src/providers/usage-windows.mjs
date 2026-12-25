@@ -294,7 +294,7 @@ const newestRollout = async root => {
  * timestamp
  * @returns {ObservedWindow[]} Its windows, stamped with the line's time
  */
-const rolloutLineWindows = (line, fallbackAt) => {
+export const rolloutLineWindows = (line, fallbackAt) => {
   if (!line.includes('"rate_limits"')) {
     return [];
   }

@@ -80,19 +80,27 @@ export const modelEffort = (list, model, level) => {
  * @param {string} provider - Empty for swarm default
  * @param {string} node - Optional node affinity
  * @param {boolean} refresh - Ask for fresh discovery
+ * @param {string|null} [accountId] - Pinned account
  * @returns {Promise<Catalogue>} Choices
  */
-export const choices = async (provider, node, refresh) => {
+export const choices = async (provider, node, refresh, accountId) => {
   let id = provider;
   if (!id) {
     const swarm = await loadSection('swarm');
     id = swarm.value.provider;
   }
   const local = ['ollama', 'mlx'].includes(id);
+  const query = new URLSearchParams();
+  if (refresh) {
+    query.set('refresh', '1');
+  }
+  if (accountId) {
+    query.set('account', accountId);
+  }
   const [info, cluster] = await Promise.all([
     api
       .get(
-        `/providers/${encodeURIComponent(id)}/models${refresh ? '?refresh=1' : ''}`
+        `/providers/${encodeURIComponent(id)}/models${query.size ? `?${query}` : ''}`
       )
       .catch(() => null),
     local
@@ -204,12 +212,13 @@ export const display = (list, value, level, stands = '') => {
 };
 
 /**
- * @param {{open:boolean,catalogue?:Catalogue,provider:string,node:string,refresh:number,value:string,level:string,defaults?:DefaultsOf,known:Catalogue|null,stands?:(known:Catalogue|null|undefined,given:ReturnType<DefaultsOf>)=>string}} state - Picker state, what other labels know of the provider and
+ * @param {{open:boolean,accountId?:string|null,catalogue?:Catalogue,provider:string,node:string,refresh:number,value:string,level:string,defaults?:DefaultsOf,known:Catalogue|null,stands?:(known:Catalogue|null|undefined,given:ReturnType<DefaultsOf>)=>string}} state - Picker state, what other labels know of the provider and
  * which model an empty choice comes to
  * @returns {ReturnType<typeof shownFor> & {list?:Catalogue,loading:boolean,given:ReturnType<DefaultsOf>,stands:string}} Available controls and what the settings give
  */
 export const useListing = ({
   open,
+  accountId,
   catalogue,
   provider,
   node,
@@ -225,10 +234,14 @@ export const useListing = ({
     if (!open || catalogue) {
       return undefined;
     }
-    const result = await choices(provider, node, refresh > 0);
-    return { provider, node, result };
-  }, [open, provider, node, refresh, Boolean(catalogue), saved]);
-  const current = data && data.provider === provider && data.node === node;
+    const result = await choices(provider, node, refresh > 0, accountId);
+    return { provider, node, accountId, result };
+  }, [open, provider, node, accountId, refresh, Boolean(catalogue), saved]);
+  const current =
+    data &&
+    data.provider === provider &&
+    data.node === node &&
+    data.accountId === accountId;
   const discovered = current ? data.result : undefined;
   const listed = catalogue ? { provider, ...catalogue } : discovered;
   const info = listed ?? known;

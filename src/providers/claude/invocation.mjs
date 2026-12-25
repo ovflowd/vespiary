@@ -11,6 +11,7 @@ import {
   CLAUDE_CLASSIC_RENDERER,
   CLAUDE_FLAGS,
   CLAUDE_MCP_ALLOW_RULE,
+  ISOLATION_ARGS,
   PRINT_ARGS,
   PROJECT_MEMORY_FILES,
 } from './constants.mjs';
@@ -131,9 +132,7 @@ const settingsFile = (opts, name, tui) => {
  * @returns {string[]} The isolation flags
  */
 const jobIsolationFlags = opts => [
-  CLAUDE_FLAGS.settingSources,
-  CLAUDE_FLAGS.userSettingsOnly,
-  CLAUDE_FLAGS.strictMcpConfig,
+  ...ISOLATION_ARGS,
   ...PROJECT_MEMORY_FILES.flatMap(file => {
     const path = join(opts.cwd, file);
     const found =

@@ -227,7 +227,7 @@ describe('the level nobody chose', () => {
     const base = { provider: 'claude', known: listed, model: '' };
     assert.deepEqual(effortNote({ ...base, set: null, level: '' }), {
       chip: 'Claude Code default',
-      hint: 'Claude Code chooses the level',
+      hint: 'Claude Code chooses the level. The default level is unknown.',
     });
     assert.deepEqual(
       effortNote({

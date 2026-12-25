@@ -96,7 +96,7 @@ export const gitConfigEnv = (pairs, offset = 0) => {
  * certificates it was told to trust. Curl says so with OpenSSL, GnuTLS and
  * Schannel in other words. */
 const CERTIFICATE =
-  /SSL certificate problem|certificate verif(?:y|ication) failed|certificate subject name|self[- ]signed certificate|local issuer certificate|SSL peer certificate|schannel:[^\n]*certificate|trust anchors|error setting certificate (?:file|verify locations)/i;
+  /SSL certificate problem|certificate verif(?:y|ication) failed|server verification failed:|certificate subject name|self[- ]signed certificate|local issuer certificate|SSL peer certificate|schannel:[^\n]*certificate|trust anchors|error setting certificate (?:file|verify locations)/i;
 
 /**
  * Remote diagnostics can contain arbitrary secrets, even outside headers.

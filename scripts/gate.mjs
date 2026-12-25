@@ -7,7 +7,7 @@ import { z } from 'zod';
 
 import { shortDirectory, tempDirectory } from '#test/temp.mjs';
 
-import { command, selection } from './affected.mjs';
+import { command, selection, SUITE_TIMEOUT_MINUTES } from './affected.mjs';
 import { fileSummary, unfinished } from './gate-progress.mjs';
 
 /** @param {unknown[]} args - Diagnostics for stderr */
@@ -15,7 +15,6 @@ const diagnose = (...args) => process.stderr.write(`${format(...args)}\n`);
 /** @param {string} line - Summary output */
 const printLine = line => process.stdout.write(`${line}\n`);
 
-const timeoutMinutes = 60;
 const steps = [
   'format:check',
   'lint',
@@ -148,7 +147,7 @@ async function run(step, selected, known) {
   }
   const child = spawnSync(process.execPath, args, {
     env,
-    timeout: timeoutMinutes * 60_000,
+    timeout: SUITE_TIMEOUT_MINUTES * 60_000,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   });
@@ -175,7 +174,7 @@ async function stepResult(step, child, path, known) {
       failures: [],
       skipped: [],
       timedOut: true,
-      message: `${step} timed out and was stopped after ${timeoutMinutes} minutes`,
+      message: `${step} timed out and was stopped after ${SUITE_TIMEOUT_MINUTES} minutes`,
       unfinished:
         step === 'test' || step === 'test:upgrade'
           ? unfinished(path)

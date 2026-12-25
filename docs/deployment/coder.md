@@ -29,13 +29,13 @@ coder templates push vespiary-azure --variable azure_subscription_id=<subscripti
 The Azure template authenticates the way the `azurerm` provider does on the provisioner: managed
 identity, a service principal in `ARM_*` variables, or the Azure CLI. Other variables:
 
-| Template   | Variable           | Default                           | Notes                                                                                                           |
-| ---------- | ------------------ | --------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Template   | Variable           | Default                           | Notes                                                                                                            |
+| ---------- | ------------------ | --------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `docker`   | `image`            | `ghcr.io/ovflowd/vespiary:latest` | Pin an image tag such as `ghcr.io/ovflowd/vespiary:0.1.0` to use a specific release                        |
-| `docker`   | `docker_socket`    | empty                             | Empty uses the provisioner's default                                                                            |
-| `docker`   | `apparmor_profile` | `vespiary-container`              | Use `docker-default` on workspaces that do not need Bubblewrap                                                  |
+| `docker`   | `docker_socket`    | empty                             | Empty uses the provisioner's default                                                                             |
+| `docker`   | `apparmor_profile` | `vespiary-container`              | Use `docker-default` on workspaces that do not need Bubblewrap                                                   |
 | `vm-azure` | `vespiary_version` | `latest`                          | A release (`latest` or `0.1.0`), installed from its GitHub release tarball, or `main`, packed from a clone |
-| `vm-azure` | `node_version`     | `24.24.0`                         | An exact version, 24.12.0 or later, installed from nodejs.org and checked against its `SHASUMS256.txt`          |
+| `vm-azure` | `node_version`     | `24.24.0`                         | An exact version, 24.12.0 or later, installed from nodejs.org and checked against its `SHASUMS256.txt`           |
 
 ## Parameters
 

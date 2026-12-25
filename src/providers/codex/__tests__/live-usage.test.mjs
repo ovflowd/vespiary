@@ -53,14 +53,32 @@ it('follows only the matching rollout across partial writes and repeated cumulat
     `{"type":"turn_context","payload":{"model":"gpt-5.4"}}\n${tokenCount(50)}\n${tokenCount(60).slice(0, 40)}`
   );
   const live = await read('thread');
-  assert.equal(live?.outputTokens, 50);
+  assert.equal(live?.usage?.outputTokens, 50);
   await appendFile(
     path,
     `${tokenCount(60).slice(40)}\n${tokenCount(60)}\n{"type":"event_msg","payload":{"type":"token_count","info":null}}\n`
+  );
+  const timestamp = '2026-12-17T10:05:00.000Z';
+  await appendFile(
+    path,
+    `${JSON.stringify({
+      timestamp,
+      type: 'event_msg',
+      payload: {
+        type: 'token_count',
+        info: null,
+        rate_limits: { secondary: { used_percent: 42, window_minutes: 10080 } },
+      },
+    })}\n`
   );
   const last = await read('thread');
   const final = parseCodexLine(
     '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens":600,"output_tokens":60,"reasoning_output_tokens":20}}'
   );
-  assert.deepEqual(last, { ...final?.usage?.entries[0], model: 'gpt-5.4' });
+  assert.equal(last?.windows[0]?.usedPercent, 42);
+  assert.equal(last?.windows[0]?.observedAt, Date.parse(timestamp));
+  assert.deepEqual(last?.usage, {
+    ...final?.usage?.entries[0],
+    model: 'gpt-5.4',
+  });
 });

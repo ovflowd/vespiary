@@ -26,6 +26,7 @@ import { dropJail } from '#executor/git-jail.mjs';
 import { gitEnv } from '#executor/git.mjs';
 import { lockDown } from '#executor/repo-guard.mjs';
 import { createWorkspaceContext } from '#executor/workspace-context.mjs';
+import { mockScratchParents } from '#git/__tests__/git-scratch.mjs';
 import { useTestJail } from '#test/git-jail.mjs';
 import {
   createFakeRemote,
@@ -321,7 +322,8 @@ describe('the index of a pull', () => {
 });
 
 describe('the index of a pull where jobs have a user of their own', () => {
-  it('is written by Git in its sandbox, and stays closed when the Git folder is shared', async () => {
+  it('is written by Git in its sandbox, and stays closed when the Git folder is shared', async t => {
+    await mockScratchParents(t);
     await using stack = new AsyncDisposableStack();
     const base = await mkdtempDisposable(join(tmpdir(), 'snap-'));
     stack.use(base);

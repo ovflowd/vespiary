@@ -19,11 +19,10 @@ import { socketPath } from '#test/socket.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { finish } from '../finish.mjs';
-import { newTrackedJob } from '../job-files.mjs';
 import { pushJob } from '../push-job.mjs';
 import { createRuntime } from '../runtime.mjs';
-import { freshState } from '../state.mjs';
 import { unanswered, uncommittedNotice } from '../unpushed.mjs';
+import { exitedJob, queueEdit } from './fixtures/exited-job.mjs';
 
 /** @import { FinalizeInput, FinalizeResult } from '../types.d.ts' */
 
@@ -64,16 +63,7 @@ const scenario = async ({ expireAt, hostDown, integration, outcome }) => {
     signing: 'none',
     isDefault: true,
   });
-  const project = await h.services.projects.create({
-    name: 'demo',
-    sourceKind: 'git',
-    source: 'https://git.example.com/acme/demo.git',
-    pushBranches: true,
-  });
-  await h.services.queue.enqueue(
-    { project: 'demo', title: 'Edit', prompt: 'Go.', provider: 'claude' },
-    { by: 'test' }
-  );
+  const project = await queueEdit(h, true);
   await h.services.nodes.register({
     id: h.nodeId,
     name: 'lab-1',
@@ -114,43 +104,7 @@ const scenario = async ({ expireAt, hostDown, integration, outcome }) => {
       };
     },
   });
-  const job = { ...leased, project };
-  const item = newTrackedJob(h.clock, job, {
-    ...freshState(job),
-    phase: 'launched',
-    push: true,
-    launchedAt: now,
-    workspace: {
-      cwd: h.paths.home,
-      root: h.paths.home,
-      isGit: true,
-      remote: true,
-      repoDir: h.paths.home,
-      commonDir: null,
-      gitDir: null,
-      branch: `vespiary/${leased.id}`,
-      baseCommit: 'b'.repeat(40),
-      created: true,
-      repositoryIdentity: null,
-    },
-  });
-  const files = h.paths.job(leased.id);
-  await mkdir(files.dir, { recursive: true });
-  await writeFile(
-    files.status,
-    JSON.stringify({
-      exitCode: 0,
-      signal: null,
-      reason: 'exit',
-      error: null,
-      isError: false,
-      sessionId: null,
-      resultText: 'Done',
-      usage: [],
-      startedAt: now,
-      finishedAt: now,
-    })
-  );
+  const item = await exitedJob(h, { ...leased, project }, now);
   if (expireAt === 'during-run') {
     h.clock.advance(120_000);
   }
@@ -358,7 +312,10 @@ const checkRepair = async source => {
  * @param {typeof checkRepair} [prepare] - Sets up a job of the merge queue
  */
 const signedRun = async (t, prepare) => {
+  const cleanup = new AsyncDisposableStack();
+  t.after(() => cleanup.disposeAsync());
   const h = await createExecutorHarness();
+  cleanup.use(h);
   const source = await createSourceRepo();
   h.track(source);
   const keys = join(h.paths.home, 'keys');
@@ -366,12 +323,9 @@ const signedRun = async (t, prepare) => {
   const key = await ensureSigningKey({ keyDir: keys, comment: 'test' });
   const socket = socketPath(h.paths.home, 'sign.sock');
   const signer = await serveSigner({ socket, keyFile: key.keyFile });
+  cleanup.defer(() => signer.close());
   const executor = h.executor();
-  t.after(async () => {
-    await executor.stop();
-    await signer.close();
-    await h.cleanup();
-  });
+  cleanup.defer(() => executor.stop());
   await h.services.settings.update('executor', {
     gitUser: { name: 'Ada', email: 'ada@example.com' },
     signing: { enabled: true, socket, publicKey: key.publicKey },

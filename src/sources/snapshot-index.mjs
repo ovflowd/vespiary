@@ -1,10 +1,7 @@
 /**
- * The index a pull of a file project stages its snapshot in. The Git folder of
- * a snapshot repository is shared with jobs of another user, who may add
- * entries there and write what Git opens to their group. So a pull uses
- * neither `index` nor `index.lock` of that folder: its index is in a folder of
- * the daemon's own that nobody else can enter. Jobs cannot take the folder's
- * name first, since the end of it is random.
+ * Jobs can write to the snapshot repository's shared Git directory. Stage each
+ * pull in a daemon-only directory so jobs cannot supply its index or lock file.
+ * A random suffix prevents jobs from reserving the new directory's name.
  */
 import { lstat, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -16,30 +13,24 @@ import { SNAPSHOT_INDEX_PREFIX } from './constants.mjs';
 /** @import { Stats } from 'node:fs' */
 
 /**
- * Whether an entry is a folder that this process's user made.
- *
- * @param {Stats | null} info - The entry, not following a link
- * @returns {boolean} Whether it is the daemon's own
+ * @param {Stats} info - The entry, not following a link
+ * @returns {boolean} Whether the entry is a directory owned by the daemon
  */
 const isOwn = info =>
-  info !== null &&
-  info.isDirectory() &&
-  info.uid === (process.geteuid?.() ?? info.uid);
+  info.isDirectory() && info.uid === (process.geteuid?.() ?? info.uid);
 
 /**
- * Whether nobody but its owner can enter a folder. Without users, as on
- * Windows, the mode says nothing.
+ * On platforms without effective user IDs, mode bits cannot establish privacy.
  *
  * @param {Stats} info - The folder
- * @returns {boolean} Whether it is closed
+ * @returns {boolean} Whether group and other access are disabled where supported
  */
 const isClosed = info =>
   process.geteuid === undefined || (info.mode & 0o077) === 0;
 
 /**
- * The daemon's own folders for the index in a Git folder: the closed one to
- * use, and those to remove. One that was opened to the group is not used
- * again, as anybody can have written to it.
+ * Reuse the first private directory owned by the daemon. Other daemon-owned
+ * directories, including any with group access, are candidates for removal.
  *
  * @param {string} gitDir - The Git folder
  * @returns {Promise<{ kept: string | null, spare: string[] }>} The folders
@@ -57,11 +48,11 @@ const ownFolders = async gitDir => {
     const path = join(gitDir, name);
     const info = await lstat(path).catch(() => null);
 
-    if (!isOwn(info)) {
+    if (info === null || !isOwn(info)) {
       continue;
     }
 
-    if (kept === null && isClosed(/** @type {Stats} */ (info))) {
+    if (kept === null && isClosed(info)) {
       kept = path;
     } else {
       spare.push(path);
@@ -80,9 +71,7 @@ const ownFolders = async gitDir => {
  */
 const makeFolder = async gitDir => {
   try {
-    const dir = await mkdtemp(join(gitDir, SNAPSHOT_INDEX_PREFIX));
-
-    return dir;
+    return await mkdtemp(join(gitDir, SNAPSHOT_INDEX_PREFIX));
   } catch (error) {
     const reason = /** @type {Error} */ (error).message;
 
@@ -95,10 +84,9 @@ const makeFolder = async gitDir => {
 };
 
 /**
- * A new, empty index for one pull, so that the snapshot holds exactly what
- * was pulled. Git reads a missing index as an empty one. The caller holds the
- * repository's pull lock, so a lock file that a stopped Git left there is
- * nobody's.
+ * Git treats a missing index as empty, so each snapshot includes only files
+ * from this pull. The caller holds the repository's pull lock, so any index
+ * lock left by a previous pull is stale.
  *
  * @param {string} repoDir - The snapshot repository
  * @returns {Promise<{ file: string, left: string[] }>} The index file for
@@ -118,7 +106,6 @@ export const newIndex = async repoDir => {
   }
 
   let dir = kept;
-
   if (dir === null) {
     dir = await makeFolder(gitDir);
   }

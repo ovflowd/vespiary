@@ -168,3 +168,16 @@ it('tells a picker when a provider’s settings set the level by themselves', as
   const set = await told({ CLAUDE_CODE_EFFORT_LEVEL: 'low' });
   assert.equal(set, true);
 });
+
+const mark = (
+  /** @type {({id: string, default_effort: string} | {id: string, default_effort: null})[]} */ reports
+) =>
+  catalogue('claude', [], reports).find(row => row.name === 'sonnet')
+    ?.defaultEffort;
+
+it('only marks a Claude alias default when every account reports the same level', () => {
+  const alias = { id: 'sonnet', default_effort: 'medium' };
+  assert.equal(mark([alias, alias]), 'medium');
+  assert.equal(mark([alias, { ...alias, default_effort: 'high' }]), undefined);
+  assert.equal(mark([alias, { ...alias, default_effort: null }]), undefined);
+});

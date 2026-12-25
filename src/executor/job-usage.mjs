@@ -14,7 +14,11 @@ import { jobStatusSchema } from './schemas.mjs';
 /** @import { ExecutorRuntime, JobStatus, TrackedJob } from './types.d.ts' */
 
 const PENDING_USAGE = 'executor-pending-usage';
-const snapshotSchema = jobStatusSchema.pick({ attempt: true, usage: true });
+const snapshotSchema = jobStatusSchema.pick({
+  attempt: true,
+  usage: true,
+  windows: true,
+});
 
 /**
  * Records the whole attempt, including any revisions to per-message counts.
@@ -122,6 +126,13 @@ const readSnapshot = async (runtime, item, now) => {
   if (item.lastUsage !== current) {
     await saveUsage(runtime, item, result.data.usage);
     item.lastUsage = current;
+  }
+  if (result.data.windows?.length) {
+    await runtime.ctx.services.usageWindows.record({
+      provider: item.state.job.provider,
+      accountId: item.state.accountId,
+      windows: result.data.windows,
+    });
   }
   // Not before it is saved, so that a failure is tried again.
   item.usageFile = file;

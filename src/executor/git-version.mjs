@@ -1,4 +1,4 @@
-import { tmpdir } from 'node:os';
+import { parse } from 'node:path';
 
 import { compareVersions, extractVersion } from '#updates/versions.mjs';
 
@@ -36,7 +36,12 @@ export const oldGitProblem = line => {
  * @returns {Promise<string | null>} What is wrong with it, if anything
  */
 export const installedGitProblem = async env => {
-  const options = { cwd: tmpdir(), env: gitEnvironmentFrom(env) };
+  // The version probe needs no checkout. The temp root can carry a sandbox
+  // mount placeholder named .git.
+  const options = {
+    cwd: parse(process.cwd()).root,
+    env: gitEnvironmentFrom(env),
+  };
   const line = await gitTry(['--version'], options);
   return line === null
     ? `Git does not run here, Vespiary needs ${MIN_GIT_VERSION} or newer.`

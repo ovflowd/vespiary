@@ -103,6 +103,35 @@ describe('usage windows service', () => {
     );
   });
 
+  it('hides deactivated accounts from current limits until reactivated', async () => {
+    const account = await codexAccount('main');
+    const source = { provider: 'codex', accountId: account.id };
+    const unreported = await t.services.usageWindows.list({
+      includeUnreportedCodex: true,
+    });
+    assert.deepEqual(
+      unreported.find(row => row.accountId === account.id)?.windows,
+      []
+    );
+    await t.services.usageWindows.record({
+      ...source,
+      windows: [seen('session', 10)],
+    });
+    await t.services.accounts.update(account.id, { enabled: false });
+    const status = await t.services.usageWindows.ofOrchestrator(source);
+    const visible = await t.services.usageWindows.list({
+      includeUnreportedCodex: true,
+    });
+    assert.equal(status, null);
+    assert.equal(
+      visible.some(row => row.accountId === account.id),
+      false
+    );
+    await t.services.accounts.update(account.id, { enabled: true });
+    const restored = await t.services.usageWindows.get(source);
+    assert.equal(restored?.windows[0]?.usedPercent, 10);
+  });
+
   it("forgets an account's windows when it is removed or its credential changes", async () => {
     const account = await codexAccount('main');
     const source = { provider: 'codex', accountId: account.id };

@@ -417,6 +417,8 @@ describe('GitHub workflows', () => {
     const found = await run(
       'git',
       [
+        '-c',
+        `safe.directory=${ROOT}`,
         'grep',
         // Linked job worktrees can belong to the daemon. Search their files
         // like a source archive without opening the shared Git repository.

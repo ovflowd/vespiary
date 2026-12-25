@@ -133,7 +133,9 @@ export const Listing = {
     await userEvent.click(canvas.getByRole('button'));
     const range = canvas.getByRole('slider');
     await expect(
-      canvas.getByText('OpenAI Codex chooses the level')
+      canvas.getByText(
+        'OpenAI Codex chooses the level. The default level is unknown.'
+      )
     ).toBeVisible();
     // The trigger, the popover's model button and the effort chip.
     await expect(canvas.getAllByText('OpenAI Codex default')).toHaveLength(3);
@@ -1902,6 +1904,12 @@ const providerDaemon = (saved = {}, own = 'medium', more = {}) => {
           preferredModels: [...section.preferredModels],
           models: [
             {
+              name: 'sonnet',
+              label: 'Sonnet',
+              efforts: claudeLevels,
+              ...(own && { defaultEffort: own }),
+            },
+            {
               name: 'claude-opus-5-5',
               label: 'Claude Opus 5.5',
               efforts: claudeLevels,
@@ -1933,8 +1941,8 @@ const providerDaemon = (saved = {}, own = 'medium', more = {}) => {
 };
 
 /** A job's picker, as a form holds it. */
-const DraftedDefaults = ({ effort: first = '' }) => {
-  const [model, setModel] = useState('');
+const DraftedDefaults = ({ effort: first = '', model: firstModel = '' }) => {
+  const [model, setModel] = useState(firstModel);
   const [effort, setEffort] = useState(first);
   return html`<${ModelPicker}
     provider="claude"
@@ -1994,7 +2002,9 @@ export const EffortDefaultUnknown = {
   play: async context => {
     const panel = await openPicker(context);
     await expect(
-      panel.getByText('Claude Code chooses the level')
+      panel.getByText(
+        'Claude Code chooses the level. The default level is unknown.'
+      )
     ).toBeVisible();
     await expect(panel.getByRole('slider')).toHaveAttribute(
       'aria-valuetext',
@@ -2188,5 +2198,26 @@ export const EffortSetByProviderEnvironment = {
     await expect(
       panel.getByRole('button', { name: 'high' })
     ).not.toHaveAttribute('aria-description');
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const AliasEffortDefault = {
+  beforeEach: () => providerDaemon(),
+  render: () => html`<${DraftedDefaults} model="sonnet" />`,
+  play: async context => {
+    const trigger = await context.canvas.findByRole('button', {
+      name: /Model and effort Claude Sonnet/,
+    });
+    await userEvent.click(trigger);
+    const panel = within(context.canvas.getByRole('dialog'));
+    await panel.findByText('Claude Code default (medium)');
+    await expect(panel.getByRole('slider')).toHaveAttribute(
+      'aria-valuetext',
+      'Default, medium'
+    );
+    await expect(
+      panel.getByRole('button', { name: 'medium' })
+    ).toHaveAccessibleDescription('Default');
   },
 };

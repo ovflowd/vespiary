@@ -19,6 +19,7 @@ import { createTestServices } from '#test/services.mjs';
 import { SIGHTINGS } from '../branch-plan.mjs';
 import { inspectLanded } from '../landed-work.mjs';
 import { digest } from '../queue-policy.mjs';
+import { mockScratchParents } from './git-scratch.mjs';
 
 /** @param {import('#test/types.d.ts').TestServices} t - Scratch home */
 async function clone(t) {
@@ -164,6 +165,7 @@ it('compares in the sandbox of Git where jobs have a user of their own', async t
   await writeFile(program, '#!/bin/sh\necho "$*" >>"$0.log"\nexit 126\n', {
     mode: 0o700,
   });
+  await mockScratchParents(test);
   useJail(t.paths, program);
   test.after(() => dropJail(t.paths));
   await assert.rejects(look(work), JailError);
@@ -201,6 +203,7 @@ it('sees only the objects of the clone there', async test => {
   const folder = join(objects, elsewhere.slice(0, 2));
   await rename(folder, join(own, 'objects'));
   await symlink(join(own, 'objects'), folder);
+  await mockScratchParents(test);
   await useTestJail(t.paths);
   test.after(() => dropJail(t.paths));
   const found = await look(inClone, elsewhere);

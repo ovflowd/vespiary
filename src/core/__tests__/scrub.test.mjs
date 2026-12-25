@@ -195,6 +195,45 @@ it('leaves unrelated mixed escapes and near matches untouched', () => {
   }
 });
 
+const later = 'password="Pa55phraseQwertyuiop"';
+for (const [name, input] of [
+  [
+    'after a quote that never closes',
+    `api_key: "cut\n${'ok\n'.repeat(9)}${later}`,
+  ],
+  [
+    'after a single quote that never closes',
+    `SECRET='cut\nok\n${later.replaceAll('"', "'")}`,
+  ],
+  ['below another name without a value', 'secret:\n  password: Pa55phrase'],
+  [
+    'with lines of its own after a quote that never closes',
+    'key = "see\npassword="\nPa55phrase\n"',
+  ],
+  [
+    'in the last line of a quoted value',
+    'secret="first\nPa55phrase token=end"',
+  ],
+]) {
+  it(`masks a value ${name}`, () => {
+    const clean = scrubText(input, Infinity);
+    assert.doesNotMatch(clean, /Pa55phrase/);
+    assert.equal(scrubText(clean, Infinity), clean);
+  });
+}
+
+it('scales linearly on names inside one value', () => {
+  const small = 'key='.repeat(6000);
+  const large = small.repeat(3);
+  assert.equal(scrubText(large, Infinity), 'key=[redacted]');
+  assertLinear(
+    () => scrubText(small, Infinity),
+    () => scrubText(large, Infinity),
+    'names in one value',
+    8
+  );
+});
+
 it('scales linearly on repeated header prefixes', () => {
   const small = 'a-'.repeat(175_000);
   const large = small.repeat(3);

@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import {
   lstat,
   mkdir,
+  readdir,
   realpath,
   rename,
   rm,
@@ -262,11 +263,22 @@ export const ownersRepository = async (homes, folder) => {
   for (let top = folder; ; top = dirname(top)) {
     const git = join(top, '.git');
     const info = await lstatOrNull(git);
+    // Sandbox mount placeholders can leave an empty .git directory above
+    // an unrelated working directory. Git does not treat it as a repository.
+    if (info?.isDirectory()) {
+      const files = await readdir(git);
+      if (!files.length) {
+        if (top === dirname(top)) {
+          return null;
+        }
+        continue;
+      }
+    }
     if (info && !info.isFile()) {
       const common = await checkCommon(homes, git);
       return { common, gitDir: git };
     }
-    if (info) {
+    if (info?.isFile()) {
       const copies = join(homes[0].home, OWN_FILES);
       const { copy, named } = await copyGitFile(git, copies);
       const gitDir = outsideHomes(homes, named);

@@ -14,16 +14,15 @@ mock.module('node:fs/promises', {
   },
 });
 
-const { mkdir, writeFile } = files;
+const { writeFile } = files;
 const { createExecutorHarness } = await import('#test/executor.mjs');
 const { END_TRIES, JAIL_RETRY_MS } = await import('../constants.mjs');
 const { errorKind } = await import('../failure-kind.mjs');
 const { finish } = await import('../finish.mjs');
 const { jailBroke } = await import('../jail-health.mjs');
 const { dropJail, JailError, useJail } = await import('../git-jail.mjs');
-const { newTrackedJob } = await import('../job-files.mjs');
 const { createRuntime } = await import('../runtime.mjs');
-const { freshState } = await import('../state.mjs');
+const { exitedJob, queueEdit } = await import('./fixtures/exited-job.mjs');
 
 /** @import { TestContext } from 'node:test' */
 /** @import { FinalizeResult } from '../types.d.ts' */
@@ -52,6 +51,10 @@ const unsaved = {
 const ended = async t => {
   const h = await createExecutorHarness();
   const { paths, services } = h;
+  t.after(async () => {
+    dropJail(paths);
+    await h.cleanup();
+  });
   const programs = {
     works: join(paths.home, 'works'),
     refused: join(paths.home, 'refused'),
@@ -59,20 +62,7 @@ const ended = async t => {
   await writeFile(programs.works, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
   await writeFile(programs.refused, REFUSED, { mode: 0o700 });
   useJail(paths, programs.works);
-  t.after(async () => {
-    dropJail(paths);
-    await h.cleanup();
-  });
-  const project = await services.projects.create({
-    name: 'demo',
-    sourceKind: 'git',
-    source: 'https://git.example.com/acme/demo.git',
-    pushBranches: false,
-  });
-  await services.queue.enqueue(
-    { project: 'demo', title: 'Edit', prompt: 'Go.', provider: 'claude' },
-    { by: 'test' }
-  );
+  const project = await queueEdit(h, false);
   const leased = await services.queue.lease({ nodeId: h.nodeId });
   assert.ok(leased);
   const runtime = createRuntime(h.ctx, {}, { release() {} });
@@ -93,43 +83,8 @@ const ended = async t => {
     },
     finalize: async () => ({ ...unsaved, ...saved, ...next.finalize.shift() }),
   });
-  const job = { ...leased, project };
-  const item = newTrackedJob(h.clock, job, {
-    ...freshState(job),
-    phase: 'launched',
-    push: false,
-    launchedAt: h.clock.now(),
-    workspace: /** @type {any} */ ({
-      cwd: paths.home,
-      root: paths.home,
-      isGit: true,
-      remote: true,
-      repoDir: paths.home,
-      commonDir: null,
-      gitDir: null,
-      branch: `vespiary/${leased.id}`,
-      baseCommit: 'b'.repeat(40),
-      created: true,
-      repositoryIdentity: null,
-    }),
-  });
+  const item = await exitedJob(h, { ...leased, project }, 0);
   runtime.tracked.set(item.id, item);
-  await mkdir(paths.job(leased.id).dir, { recursive: true });
-  await writeFile(
-    paths.job(leased.id).status,
-    JSON.stringify({
-      exitCode: 0,
-      signal: null,
-      reason: 'exit',
-      error: null,
-      isError: false,
-      sessionId: null,
-      resultText: 'Done',
-      usage: [],
-      startedAt: 0,
-      finishedAt: 0,
-    })
-  );
   return {
     h,
     runtime,

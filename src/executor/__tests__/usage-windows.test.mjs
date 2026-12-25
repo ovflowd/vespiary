@@ -146,7 +146,11 @@ describe('executor usage windows', () => {
     await waitUntil(
       async () => {
         const current = await h.services.usage.totals({ jobId: job.id });
-        return current.records > 0;
+        const limits = await h.services.usageWindows.get({
+          provider: 'codex',
+          accountId: null,
+        });
+        return current.records > 0 && limits?.windows[0]?.usedPercent === 37.5;
       },
       { what: 'a live Codex snapshot', timeoutMs: 45000 }
     );

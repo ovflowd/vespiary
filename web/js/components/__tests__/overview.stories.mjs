@@ -74,6 +74,8 @@ export default {
     const count = parameters.count ?? 8;
     const previous = status.value;
     const restore = openStream();
+    // Capacity's stories share this page's storage and can leave the jobs open.
+    localStorage.removeItem('vespiary.capacity-facts.person_story');
     const running = parameters.idle ? [] : jobs;
     status.value = {
       now,

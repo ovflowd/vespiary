@@ -165,6 +165,16 @@ export const Mixed = {
       canvasElement,
       canvas.getByRole('heading', { name: 'Logs' })
     );
+    if (
+      globalThis.matchMedia('(max-width: 900px), (pointer: coarse)').matches
+    ) {
+      const details = await canvas.findByRole('button', {
+        name: 'Details of Orchestrator nudged',
+      });
+      const { width, height } = details.getBoundingClientRect();
+      await expect(width).toBeGreaterThanOrEqual(44);
+      await expect(height).toBeGreaterThanOrEqual(44);
+    }
     // The severity it starts with leaves out only debug entries: no filter.
     await expect(
       canvasElement.querySelector('.filters-toggle')

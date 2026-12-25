@@ -8,6 +8,7 @@ import { it } from 'node:test';
 import { minimalEnv } from '#core/process.mjs';
 import { gitEnv } from '#executor/git.mjs';
 import { jobEnvironment } from '#executor/job-environment.mjs';
+import { probeSandbox } from '#executor/sandbox-probe.mjs';
 import {
   createExecutorHarness,
   createSourceRepo,
@@ -61,8 +62,15 @@ it(
   'reviews all of a change whose job replaced the target in the clone, and starts no Git that would not',
   { skip: process.platform === 'win32' },
   async t => {
+    const probe = await probeSandbox(process.env);
+    if (probe.code !== 0) {
+      assert.notEqual(process.env.VESPIARY_REQUIRE_REVIEW_SANDBOX, '1');
+      t.skip(probe.stderr || 'Bubblewrap user namespace probe failed');
+      return;
+    }
+    await using cleanup = new AsyncDisposableStack();
     const h = await createExecutorHarness();
-    t.after(() => h.cleanup());
+    cleanup.defer(() => h.cleanup());
     const { services, ctx, paths } = h;
     const host = await createSourceRepo();
     h.track(host);
@@ -87,7 +95,7 @@ it(
     );
     await chmod(join(bin, 'git'), 0o755);
     const { PATH } = process.env;
-    t.after(() => {
+    cleanup.defer(() => {
       process.env.PATH = PATH;
     });
     process.env.PATH = `${bin}:${PATH}`;
@@ -117,7 +125,7 @@ it(
     });
     await control(ctx, { action: 'grant', id: project.id }, 'operator', true);
     const executor = h.executor();
-    t.after(() => executor.stop());
+    cleanup.defer(() => executor.stop());
     await executor.start();
     const work = await services.queue.enqueue(
       { project: 'demo', title: 'Change', prompt: 'Change', maxAttempts: 1 },

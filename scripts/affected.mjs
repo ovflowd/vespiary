@@ -5,6 +5,9 @@ import { fileURLToPath } from 'node:url';
 
 import { initSync, parse } from 'es-module-lexer';
 
+// The full suite can take close to an hour on a small job node.
+export const SUITE_TIMEOUT_MINUTES = 90;
+
 /** Tests that read every module below a folder, which no import shows.
  * @type {Record<string,string[]>} */
 const SCANS = {
@@ -219,16 +222,16 @@ if (import.meta.main) {
   }
   const args = command(step, selection());
   if (args.length) {
-    // The full suite takes close to an hour on a small job node.
-    const minutes = 90;
     const child = spawnSync(process.execPath, args, {
       stdio: 'inherit',
-      timeout: minutes * 60_000,
+      timeout: SUITE_TIMEOUT_MINUTES * 60_000,
     });
     if (child.error) {
-      process.stderr.write(
-        `The ${step} run did not finish within ${minutes} minutes: ${child.error.message}\n`
-      );
+      const message =
+        'code' in child.error && child.error.code === 'ETIMEDOUT'
+          ? `${step} timed out after ${SUITE_TIMEOUT_MINUTES} minutes`
+          : child.error.message;
+      process.stderr.write(`${message}\n`);
     }
     process.exitCode = child.status ?? 1;
   } else {

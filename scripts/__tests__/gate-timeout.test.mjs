@@ -62,7 +62,7 @@ function gate(hang, ...args) {
 
 it('names the timed-out step and only unfinished files in both formats', () => {
   const output = gate(true);
-  assert.match(output, /test timed out and was stopped after 60 minutes/);
+  assert.match(output, /test timed out and was stopped after 90 minutes/);
   assert.match(output, /running: slow.mjs/);
   assert.match(output, /queued: queued.mjs/);
   assert.doesNotMatch(output, /done.mjs/);
@@ -74,7 +74,7 @@ it('names the timed-out step and only unfinished files in both formats', () => {
   assert.equal(result.step, 'test');
   assert.equal(result.status, 'failed');
   assert.equal(result.timedOut, true);
-  assert.match(result.message, /stopped after 60 minutes/);
+  assert.match(result.message, /stopped after 90 minutes/);
   assert.deepEqual(result.unfinished, {
     running: ['slow.mjs'],
     queued: ['queued.mjs'],

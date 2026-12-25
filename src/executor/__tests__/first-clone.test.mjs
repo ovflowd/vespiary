@@ -20,6 +20,8 @@ import { describe, it } from 'node:test';
 import { pathExists, readFileOrNull } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
+import { sandboxProblem } from '#test/git-jail.mjs';
+import { tempDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { gitConfigEnv } from '../git.mjs';
@@ -201,7 +203,13 @@ const modeOf = async path => {
   return (info.mode & 0o7777).toString(8);
 };
 
-describe('the first clone of a project, with an agent user', () => {
+const skip = await (async () => {
+  await using probe = await tempDirectory('vespiary-first-probe-');
+  const problem = await sandboxProblem(createPaths(probe.path));
+  return problem ?? false;
+})();
+
+describe('the first clone of a project, with an agent user', { skip }, () => {
   it('lets no job write into clones before they are closed', async t => {
     const { prepare, paths, ran, planted, got } = await setup(t);
     const both = [{ name: 'demo' }, { name: 'other' }];

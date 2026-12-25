@@ -9,6 +9,8 @@ import { capabilities } from '../utils.mjs';
  */
 export const CLAUDE_FLAGS = Object.freeze({
   print: '-p',
+  inputFormat: '--input-format',
+  noSessionPersistence: '--no-session-persistence',
   outputFormat: '--output-format',
   streamJson: 'stream-json',
   verbose: '--verbose',
@@ -25,6 +27,13 @@ export const CLAUDE_FLAGS = Object.freeze({
   strictMcpConfig: '--strict-mcp-config',
   appendSystemPromptFile: '--append-system-prompt-file',
 });
+
+/** Keep project settings and MCP servers out of jobs and model discovery. */
+export const ISOLATION_ARGS = Object.freeze([
+  CLAUDE_FLAGS.settingSources,
+  CLAUDE_FLAGS.userSettingsOnly,
+  CLAUDE_FLAGS.strictMcpConfig,
+]);
 
 /** Print mode with the JSON event stream, for jobs and headless turns. */
 export const PRINT_ARGS = Object.freeze([

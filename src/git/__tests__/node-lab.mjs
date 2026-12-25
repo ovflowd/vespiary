@@ -67,5 +67,5 @@ export async function daemon(repo, test, { name, files = {}, isolated }) {
     });
     return { result, from: String(workspace.commonDir) };
   };
-  return { user, build };
+  return { user, paths, build };
 }

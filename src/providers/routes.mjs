@@ -14,6 +14,7 @@ import {
   configuredCatalogue,
   discoverModels,
   modelDefaults,
+  preferredAndSavedModels,
 } from './catalogue.mjs';
 import { DETECT_REFRESH_FLOOR_MS } from './constants.mjs';
 import { localModelName } from './local/models.mjs';
@@ -41,6 +42,10 @@ import { getProvider, listProviders } from './registry.mjs';
  */
 
 export const detectQuery = z.strictObject({ refresh: queryFlag });
+
+export const providerModelsQuery = detectQuery.extend({
+  account: z.string().max(64).optional(),
+});
 
 export const providerListQuery = detectQuery.extend({
   project: z.string().min(1).optional(),
@@ -217,7 +222,8 @@ const localModels = (adapter, all, detected) => {
  */
 const modelsRoute = async (ctx, detector, request) => {
   const { id } = validate(idParams, request.params);
-  const { refresh } = validate(detectQuery, request.query);
+  const { refresh, account } = validate(providerModelsQuery, request.query);
+  const force = refresh && authOf(request).role === 'admin';
   const adapter = getProvider(id);
   const all = await ctx.services.settings.getAll();
   const settings =
@@ -225,30 +231,22 @@ const modelsRoute = async (ctx, detector, request) => {
   const { preferredModels } = settings;
   const defaults = await modelDefaults(ctx, all, id);
   if (!(id in LOCAL_RUNTIMES)) {
-    const known = new Set(preferredModels);
-    if ('model' in settings && settings.model) {
-      known.add(settings.model);
-    }
-    for (const role of [all.swarm, all.orchestrator]) {
-      if (role.provider === id && role.model) {
-        known.add(role.model);
-      }
-    }
-    const listing = await discoverModels(
-      ctx,
-      id,
-      refresh && authOf(request).role === 'admin'
-    );
+    const listing = await discoverModels(ctx, id, force, account);
     return {
       provider: id,
       preferredModels,
       defaults,
       efforts: effortLevels(id),
-      models: configuredCatalogue(id, settings, [...known], listing),
+      models: configuredCatalogue(
+        id,
+        settings,
+        preferredAndSavedModels(all, id),
+        listing
+      ),
     };
   }
   const detected = await detector.detect(adapter.id, all.providers, {
-    force: refresh && authOf(request).role === 'admin',
+    force,
   });
 
   return {

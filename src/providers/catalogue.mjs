@@ -7,6 +7,7 @@ import { claudeDefaultEffort, effortLevels } from '#config/effort.mjs';
 import { modelId } from '#config/fields.mjs';
 
 import { accountHome } from './accounts.mjs';
+import { claudeModelResolutions } from './claude/models.mjs';
 import { KEY_CHECKS, KEY_CHECK_TIMEOUT_MS } from './constants.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -104,6 +105,7 @@ const report = z.object({
   available: z.boolean().optional(),
   disabled: z.boolean().optional(),
   default_effort: z.unknown().optional(),
+  supported_efforts: z.array(z.string()).optional(),
 });
 /** @typedef {z.infer<typeof report>} Report */
 
@@ -131,7 +133,13 @@ const contextSize = name => {
  */
 const cliEffort = (provider, name, matches) => {
   if (provider === 'claude') {
-    return claudeDefaultEffort(name);
+    const versioned = claudeDefaultEffort(name);
+    if (versioned) {
+      return versioned;
+    }
+    const levels = new Set(matches.map(item => item.default_effort));
+    const [level] = levels;
+    return levels.size === 1 && typeof level === 'string' ? level : null;
   }
   const told = new Set(
     matches.flatMap(item =>
@@ -190,8 +198,14 @@ export const catalogue = (provider, configured, reports, complete = false) => {
       .replace('Gpt', 'GPT');
     const context =
       info?.context_window ?? info?.max_input_tokens ?? contextSize(name);
-    const efforts = effortLevels(provider, name);
-    const own = efforts.length ? cliEffort(provider, name, matches) : null;
+    const efforts = effortLevels(provider, name).filter(level =>
+      matches.every(
+        item =>
+          !item.supported_efforts || item.supported_efforts.includes(level)
+      )
+    );
+    const level = cliEffort(provider, name, matches);
+    const own = level && efforts.includes(level) ? level : null;
     return {
       name,
       label: info?.display_name || label,
@@ -317,25 +331,75 @@ const collect = async (ctx, enabled) => {
 };
 
 /**
+ * Include a report of unknown effort for each account whose CLI cannot resolve an alias.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {(Account|undefined)[]} accounts - Eligible accounts, or node login
+ * @returns {Promise<Listing>} Alias reports from every eligible account
+ */
+const collectClaude = async (ctx, accounts) => {
+  const lists = await Promise.all(
+    accounts.map(async account => {
+      try {
+        return await claudeModelResolutions(ctx, account);
+      } catch {
+        return null;
+      }
+    })
+  );
+  return {
+    complete: false,
+    models: lists.flatMap(models =>
+      aliases.map(id => {
+        const model = models?.get(id);
+        return {
+          id,
+          default_effort: claudeDefaultEffort(model?.resolvedModel ?? ''),
+          supported_efforts: model?.supportedEffortLevels,
+        };
+      })
+    ),
+  };
+};
+
+/**
  * Cache per daemon and account set. A changed key invalidates the listing.
  * @param {ModuleContext} ctx - Daemon
  * @param {string} provider - Adapter id
  * @param {boolean} refresh - Admin requested a refresh
+ * @param {string} [accountId] - Pinned account
  * @returns {Promise<Listing>} Union of enabled account reports
  */
-export const discoverModels = async (ctx, provider, refresh) => {
-  const enabled = await ctx.services.accounts.list({ provider, enabled: true });
+export const discoverModels = async (
+  ctx,
+  provider,
+  refresh,
+  accountId = ''
+) => {
+  const accounts = await ctx.services.accounts.list({
+    provider,
+    enabled: true,
+  });
+  const enabled = accountId
+    ? accounts.filter(account => account.id === accountId)
+    : accounts;
+  if (accountId && !enabled.length) {
+    return { complete: false, models: [] };
+  }
   const key = JSON.stringify(
     enabled.map(a => [a.id, a.secret.fingerprint, a.authKind])
   );
   const entries = cache.get(ctx) ?? new Map();
   cache.set(ctx, entries);
-  const old = entries.get(provider);
+  const scope = JSON.stringify([provider, accountId]);
+  const old = entries.get(scope);
   if (!refresh && old?.key === key && Date.now() - old.at < TTL) {
     return old.result;
   }
-  const result = collect(ctx, enabled);
-  entries.set(provider, { key, at: Date.now(), result });
+  const result =
+    provider === 'claude'
+      ? collectClaude(ctx, enabled.length ? enabled : [undefined])
+      : collect(ctx, enabled);
+  entries.set(scope, { key, at: Date.now(), result });
   return result;
 };
 
@@ -361,4 +425,24 @@ export const modelDefaults = async ({ services }, { providers, swarm }, id) => {
         : null,
     lastRuns: runs.map(({ accountId, model }) => ({ accountId, model })),
   };
+};
+
+/**
+ * @param {import('#config/types.d.ts').Settings} all - Every settings section
+ * @param {string} id - Provider
+ * @returns {string[]} Preferred models and models saved for this provider
+ */
+export const preferredAndSavedModels = (all, id) => {
+  const settings =
+    all.providers[/** @type {keyof typeof all.providers} */ (id)];
+  const known = new Set(settings.preferredModels);
+  if ('model' in settings && settings.model) {
+    known.add(settings.model);
+  }
+  for (const role of [all.swarm, all.orchestrator]) {
+    if (role.provider === id && role.model) {
+      known.add(role.model);
+    }
+  }
+  return [...known];
 };

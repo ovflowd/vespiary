@@ -720,9 +720,9 @@ describe('projects, people and accounts', () => {
     });
     const table = await ok(['accounts', 'ls']);
     assert.match(table.stdout, /WEEK/);
-    assert.match(table.stdout, /64% \(in 3h\)/);
+    assert.doesNotMatch(table.stdout, /64% \(in 3h\)/);
     const limits = await ok(['usage', 'limits']);
-    assert.match(limits.stdout, /codex\s+work\s+week\s+64\.4%/);
+    assert.doesNotMatch(limits.stdout, /codex\s+work/);
     await ok([
       'accounts',
       'update',
@@ -736,6 +736,9 @@ describe('projects, people and accounts', () => {
     const shared = await ok(['accounts', 'ls', '--provider', 'codex']);
     assert.match(shared.stdout, /SHARE/);
     assert.match(shared.stdout, /office .* 3 +100\.0%/);
+    assert.match(shared.stdout, /64% \(in 3h\)/);
+    const restored = await ok(['usage', 'limits']);
+    assert.match(restored.stdout, /codex\s+office\s+week\s+64\.4%/);
     const kept = await json([
       'accounts',
       'update',

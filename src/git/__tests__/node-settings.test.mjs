@@ -3,9 +3,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { sandboxProblem } from '#test/git-jail.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { parseCommit } from '../commit-payload.mjs';
+import { mockScratchParents } from './git-scratch.mjs';
 import { cluster, SATELLITE } from './lending-lab.mjs';
 import { daemon } from './node-lab.mjs';
 
@@ -58,6 +60,10 @@ async function users(t, test, { files, isolated, ...policy }) {
     files: files.primary,
     isolated,
   });
+  if (isolated) {
+    // Landing scratch belongs to the primary, outside the remote repository.
+    repo.ctx.paths = primary.paths;
+  }
   const built = { [SATELLITE]: satellite, [t.nodeId]: primary };
   repo.ctx.env = { PATH: process.env.PATH, HOME: primary.user };
   repo.hooks.build = (job, signing) =>
@@ -117,6 +123,15 @@ describe('a candidate on nodes whose users have Git settings of their own', () =
     const how = `${mergeMethod}, repair ${conflicts ? 'on' : 'off'}${isolated ? ', with an agent user' : ''}`;
     it(`is the commit the queue prepared, byte for byte (${how})`, async test => {
       await using t = await createTestServices();
+      if (isolated) {
+        // An isolated checkout needs a bind mount for its private worktree list.
+        const missing = await sandboxProblem(t.paths);
+        if (missing) {
+          test.skip(missing);
+          return;
+        }
+        await mockScratchParents(test);
+      }
       const files = { satellite: BUILDER, primary: PLANNER };
       const { repo, seen, lentRows, item } = await nodes(t, test, {
         mergeMethod,

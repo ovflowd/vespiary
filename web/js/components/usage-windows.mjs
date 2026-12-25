@@ -177,7 +177,8 @@ export const UsageWindows = ({ windows, compact, empty = 'None reported' }) => {
 export const useWindowsByAccount = () => {
   const limits = useResource(
     signal => api.get('/usage/limits', { signal }),
-    []
+    [],
+    { intervalMs: 15_000 }
   );
   /** @type {any[]} */
   const records = limits.data?.limits ?? [];

@@ -121,6 +121,15 @@
 .review-chains li.decision .truncate {
   flex: 1 1 100%;
 }
+@media (max-width: 900px), (pointer: coarse) {
+  .review-chains .row-actions.control-row {
+    --control-height: 2.75rem;
+  }
+  .review-chains button.link.small,
+  .review-chains + button {
+    min-height: 2.75rem;
+  }
+}
 .review-next {
   flex: 1 1 10rem;
   min-width: 0;

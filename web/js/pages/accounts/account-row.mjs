@@ -162,7 +162,7 @@ export const AccountRow = ({
   onLogin,
   onWeight,
 }) =>
-  html`<tr>
+  html`<tr class="agent-account">
     <th scope="row">
       ${account.label}
       <div class="muted small">${accountMethod(account)}</div>
@@ -175,7 +175,10 @@ export const AccountRow = ({
       <${Weight} account=${account} onWeight=${onWeight} />
     </td>
     <td data-label="Usage limits">
-      <${UsageWindows} windows=${windows} compact=${true} />
+      <${UsageWindows}
+        windows=${account.enabled === false ? undefined : windows}
+        compact=${true}
+      />
     </td>
     <td class="small nowrap wide-only" data-label="Last used">
       <${Time} at=${account.lastUsedAt} />

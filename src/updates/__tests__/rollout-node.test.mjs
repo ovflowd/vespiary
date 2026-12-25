@@ -14,6 +14,8 @@ import { requestPath } from '../system-updates.mjs';
 it('updates a node whose Git is too old for the merge queue', async t => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-release-'));
   const tools = {
+    // Doctor probes the sandbox with `true`. No jobs run in this fixture.
+    bwrap: 'for arg do :; done; test "$arg" = true',
     git: 'echo "git version 2.39.5"',
     claude: 'echo "2.1.352 (Claude Code)"',
     codex: 'echo "codex-cli 0.150.0"',
@@ -27,7 +29,12 @@ it('updates a node whose Git is too old for the merge queue', async t => {
     process.env = env;
   });
   const PATH = `${dir.path}:${dirname(process.execPath)}:/usr/bin:/bin`;
-  const clean = { HOME: dir.path, OPENAI_API_KEY: 'test', PATH };
+  const clean = {
+    TMPDIR: dir.path,
+    HOME: dir.path,
+    OPENAI_API_KEY: 'test',
+    PATH,
+  };
   process.env = clean;
   await using node = await startTestDaemon({ env: clean });
   const { ctx } = node.daemon;

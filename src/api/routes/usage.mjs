@@ -1,8 +1,10 @@
 import { z } from 'zod';
 
+import { nodeHealth } from '#cluster/health.mjs';
 import { DAY_MS } from '#core/constants.mjs';
 import { parseSince } from '#core/time.mjs';
 import { USAGE_GROUPS } from '#services/constants.mjs';
+import { codexLimitReports } from '#services/usage-windows.mjs';
 
 import { requireRead } from '../auth/guard.mjs';
 import { readScope } from '../auth/scope.mjs';
@@ -86,9 +88,28 @@ const getUsage = async (ctx, request) => {
  * @returns {Promise<{ now: number, limits: unknown[] }>} The records
  */
 const getLimits = async ctx => {
-  const limits = await ctx.services.usageWindows.list();
-
-  return { now: ctx.clock.now(), limits };
+  const now = ctx.clock.now();
+  const limits = await ctx.services.usageWindows.list({
+    includeUnreportedCodex: true,
+  });
+  const nodes = await ctx.services.nodes.list();
+  for (const node of nodes) {
+    if (node.id === ctx.nodeId || nodeHealth(node, now) !== 'online') {
+      continue;
+    }
+    const reports = codexLimitReports.safeParse(node.stats.codexLimits);
+    if (reports.success) {
+      limits.push(
+        ...reports.data.map(record => ({
+          ...record,
+          label: record.label
+            ? `${record.label} (${node.name})`
+            : `Node login (${node.name})`,
+        }))
+      );
+    }
+  }
+  return { now, limits };
 };
 
 /** @type {RouteSpec[]} */

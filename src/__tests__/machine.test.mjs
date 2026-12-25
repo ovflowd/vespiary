@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import {
+  access,
+  chmod,
+  constants,
+  mkdir,
+  realpath,
+  writeFile,
+} from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
@@ -48,7 +56,20 @@ it(
     };
 
     const test = await probe('probe.test.mjs');
-    assert.equal(test.TMPDIR, '/tmp');
+    const writable = await Promise.all(
+      ['/tmp', '/var/tmp'].map(async folder => {
+        try {
+          await access(folder, constants.W_OK);
+          return existsSync(join(folder, '.git')) ? null : folder;
+        } catch {
+          return null;
+        }
+      })
+    );
+    const scratchPath = await realpath(scratch);
+    assert.equal(test.TMPDIR, writable.find(Boolean) ?? scratchPath);
+    const tempPath = await realpath(test.TMPDIR);
+    assert.equal(dirname(test.HOME), tempPath);
     assert.match(test.HOME, /\/vsp-user-\w+$/);
     assert.equal(test.umask, 0o022);
     assert.equal(test.VESPIARY_HOME, undefined);

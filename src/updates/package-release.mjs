@@ -118,10 +118,10 @@ export const stageRelease = async (
  * @param {string} id - Attempt
  */
 export const awaitHealth = async (request, id) => {
+  const prefix = `${request}.${id}`;
   const until = Date.now() + 300000;
   while (Date.now() < until) {
     await delay(2000);
-    const prefix = `${request}.${id}`;
     const failed = await lstat(`${prefix}.failed`).catch(() => null);
     if (failed?.isFile()) {
       throw new Error('Doctor or smoke lease failed');
@@ -177,11 +177,13 @@ export const refreshService = async (
   await run('systemctl', ['restart', 'vespiary.service'], options);
 };
 
-/** @param {string} path - Unit file, null when it is not there */
+/**
+ * @param {string} path - Unit file
+ * @returns {Promise<string|null>} Unit contents, or null on any read error
+ */
 const unitText = async path => {
   try {
-    const text = await readFile(path, 'utf8');
-    return text;
+    return await readFile(path, 'utf8');
   } catch {
     return null;
   }

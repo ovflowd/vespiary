@@ -200,6 +200,15 @@
   gap: 0.5rem;
   white-space: nowrap;
 }
+@media (max-width: 900px), (pointer: coarse) {
+  .agent-account .account-weight > button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+  .agent-account .row-actions.control-row {
+    --control-height: 2.75rem;
+  }
+}
 .row-cards th .setting-link {
   font-weight: 400;
 }
@@ -337,6 +346,11 @@
 .log-list .sk-row td:nth-child(2) {
   width: 100%;
   min-width: 12rem;
+}
+@media (max-width: 900px), (pointer: coarse) {
+  .log-list .actions-cell > button.icon.small {
+    --icon-height: 2.75rem;
+  }
 }
 /* On a phone: what happened, how bad and when, and below it about what. */
 @container log-list (width < 40rem) {

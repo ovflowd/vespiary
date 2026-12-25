@@ -5,7 +5,11 @@ import { z } from 'zod';
 import { lstatOrNull, readFrom } from '#core/fs.mjs';
 
 import { CODEX_WINDOW_SCAN } from '../constants.mjs';
-import { findCodexRollout } from '../usage-windows.mjs';
+import {
+  findCodexRollout,
+  newestWindows,
+  rolloutLineWindows,
+} from '../usage-windows.mjs';
 import { parseJsonLine } from '../utils.mjs';
 import { codexUsage } from './parser.mjs';
 
@@ -26,7 +30,7 @@ const totals = z.object({
  * incomplete writes and long stretches of tool output.
  *
  * @param {Record<string,string>} env - The wrapper environment
- * @returns {(thread: string | null, final?: boolean) => Promise<UsageEntry | null>} Latest totals
+ * @returns {(thread: string | null, final?: boolean) => Promise<{usage: UsageEntry | null, windows: import("../types.d.ts").ObservedWindow[]} | null>} Latest totals and limits
  */
 export const codexUsageReader = env => {
   /** @type {string | null} */
@@ -36,27 +40,30 @@ export const codexUsageReader = env => {
   /** @type {string | null} */
   let model = null;
 
+  /** @type {import("../types.d.ts").ObservedWindow[]} */
+  let windows = [];
   let offset = 0;
 
   /**
    * Read usage from a complete event, ignoring unrelated tool output.
    *
    * @param {string} line - One session log line
+   * @param {number} writtenAt - Rollout modification time
    */
-  const observe = line => {
+  const observe = (line, writtenAt) => {
+    windows = newestWindows(windows, rolloutLineWindows(line, writtenAt));
     if (!line.includes('"token_count"') && !line.includes('"turn_context"')) {
       return;
     }
     const event = parseJsonLine(line);
-    const payload = event?.payload;
     if (event?.type === 'turn_context') {
-      const parsed = modelId.safeParse(payload?.model);
+      const parsed = modelId.safeParse(event.payload?.model);
       if (parsed.success) {
         model = parsed.data;
       }
     }
-    if (event?.type === 'event_msg' && payload?.type === 'token_count') {
-      const parsed = totals.safeParse(payload.info?.total_token_usage);
+    if (event?.type === 'event_msg' && event.payload?.type === 'token_count') {
+      const parsed = totals.safeParse(event.payload.info?.total_token_usage);
       if (parsed.success) {
         last = { ...codexUsage(parsed.data), model };
       }
@@ -70,13 +77,10 @@ export const codexUsageReader = env => {
    * @param {boolean} final - Whether the agent has exited
    */
   const readPages = async (path, final) => {
-    let limit = Infinity;
-    if (final) {
-      const info = await lstatOrNull(path);
-      limit = info?.size ?? 0;
-      if (limit < offset) {
-        offset = 0;
-      }
+    const info = await lstatOrNull(path);
+    const limit = final ? (info?.size ?? 0) : Infinity;
+    if (limit < offset) {
+      offset = 0;
     }
     const pages = final ? Infinity : 8;
     for (let page = 0; offset < limit && page < pages; page++) {
@@ -87,7 +91,10 @@ export const codexUsageReader = env => {
         break;
       }
       offset = chunk.offset;
-      chunk.text.split('\n').slice(0, -1).forEach(observe);
+      chunk.text
+        .split('\n')
+        .slice(0, -1)
+        .forEach(line => observe(line, Math.trunc(info?.mtimeMs ?? 0)));
     }
   };
 
@@ -100,10 +107,9 @@ export const codexUsageReader = env => {
     if (!file) {
       file = await findCodexRollout(home, thread);
     }
-    if (!file) {
-      return null;
+    if (file) {
+      await readPages(file, final);
     }
-    await readPages(file, final);
-    return last;
+    return last || windows.length ? { usage: last, windows } : null;
   };
 };

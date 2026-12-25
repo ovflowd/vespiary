@@ -96,13 +96,29 @@ export const Limits = {
   beforeEach: () => {
     const get = spyOn(api, 'get').mockImplementation(async path =>
       path.startsWith('/usage/limits')
-        ? { limits: [limit('team', 'claude'), limit('support-desk', 'codex')] }
+        ? {
+            limits: [
+              limit('team', 'claude'),
+              limit('support-desk', 'codex'),
+              {
+                label: 'Night shift',
+                provider: 'codex',
+                windows: limit('Night shift', 'codex').windows.map(window => ({
+                  ...window,
+                  observedAt: Date.now() - 24 * HOUR,
+                })),
+              },
+            ],
+          }
         : { rows: [], totals: row('', 0) }
     );
     return () => get.mockRestore();
   },
   play: async ({ canvas, canvasElement }) => {
     await canvas.findByText('team');
+    await expect(
+      canvas.getByText(/No recent reading from Codex/)
+    ).toBeVisible();
     for (const line of canvasElement.querySelectorAll('.meter-head')) {
       const [name, value] = [...line.children].map(part =>
         part.getBoundingClientRect()

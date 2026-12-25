@@ -6,10 +6,10 @@ import { pathToFileURL } from 'node:url';
 import { createLogger } from '#core/logger.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
-import { useTestJail } from '#test/git-jail.mjs';
+import { sandboxProblem } from '#test/git-jail.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
-import { dropJail } from '../git-jail.mjs';
+import { dropJail, useJail } from '../git-jail.mjs';
 import { gitEnv } from '../git.mjs';
 import { publish, repositoryIdentity } from '../publish.mjs';
 import { createWorkspaceManager } from '../workspace.mjs';
@@ -30,7 +30,12 @@ async function site(t, isolated = false) {
   t.after(() => home[Symbol.asyncDispose]());
   const paths = createPaths(home.path);
   if (isolated) {
-    await useTestJail(paths);
+    const problem = await sandboxProblem(paths);
+    if (problem) {
+      t.skip(problem);
+      return null;
+    }
+    useJail(paths);
     t.after(() => dropJail(paths));
   }
   const env = gitEnv({
@@ -74,7 +79,11 @@ async function site(t, isolated = false) {
 for (const isolated of [false, true]) {
   for (const kinds of [['tags'], ['heads'], ['tags', 'heads']]) {
     it(`starts a job at the commit, whatever else has its id for a name: ${kinds.join(' and ')}${isolated ? ', with an agent user' : ''}`, async t => {
-      const { host, prepare, cwd } = await site(t, isolated);
+      const project = await site(t, isolated);
+      if (!project) {
+        return;
+      }
+      const { host, prepare, cwd } = project;
       const tip = git(host, ['rev-parse', 'main']);
       for (const kind of kinds) {
         git(cwd, ['update-ref', `refs/${kind}/${tip}`, 'HEAD']);
@@ -89,7 +98,9 @@ for (const isolated of [false, true]) {
 }
 
 it('pushes the commit, whatever else has its id for a name', async t => {
-  const { host, project, env, cwd } = await site(t);
+  const source = await site(t);
+  assert.ok(source);
+  const { host, project, env, cwd } = source;
   const options = { cwd, env };
   const identity = await repositoryIdentity(project, options);
   const id = 'j_0123456789012345678901';

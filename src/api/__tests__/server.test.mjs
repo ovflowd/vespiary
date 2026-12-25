@@ -1110,14 +1110,17 @@ describe('API server', () => {
     });
     const limits = await d.adminFetch('/api/v1/usage/limits');
     const limitsBody = await expectJson(limits, 200);
-    assert.deepEqual(
-      limitsBody.limits.map((/** @type {any} */ entry) => [
-        entry.provider,
-        entry.label,
-      ]),
-      [['codex', null]]
+    const reported = limitsBody.limits.find(
+      (/** @type {any} */ entry) =>
+        entry.provider === 'codex' && entry.label === null
     );
-    assert.equal(limitsBody.limits[0].windows[0].usedPercent, 12);
+    assert.equal(reported?.windows[0].usedPercent, 12);
+    for (const unreported of limitsBody.limits.filter(
+      (/** @type {any} */ entry) =>
+        entry.provider === 'codex' && entry.label !== null
+    )) {
+      assert.deepEqual(unreported.windows, []);
+    }
     const nodes = await d.adminFetch('/api/v1/nodes');
     const nodesBody = await expectJson(nodes, 200);
     assert.equal(nodesBody.nodes.length, 1);

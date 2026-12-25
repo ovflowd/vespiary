@@ -119,16 +119,37 @@ const previousPull = async (client, branch, base) => {
 };
 
 /**
- * The title of a job's pull request, which the Git host shows: it has no cut
- * mark and mentions nobody.
- *
- * @param {string} message - The message of the commit
- * @returns {string} Its first line, masked and at most 100 long
+ * Scrub the first commit line and neutralize mentions in the host's title.
+ * @param {string} message - Commit message
+ * @returns {string} Title truncated to 100 characters without a cut marker
  */
 export const pullTitle = message =>
   truncate(scrubText(message.split('\n')[0], Infinity), 100).replaceAll(
     '@',
     '＠'
+  );
+
+/**
+ * Render the publication details shared by all pull request hosts.
+ * @param {string} template - Body format
+ * @param {Job} job - Published job
+ * @param {string} message - Verified tip's commit message
+ * @param {string|null} publicUrl - Dashboard URL
+ * @returns {string} Pull request body
+ */
+export const pullBody = (template, job, message, publicUrl) =>
+  renderBody(
+    template,
+    {
+      why: job.title,
+      job: job.id,
+      reviews: 'No verified review rounds at publication.',
+      trailers: message
+        .split('\n')
+        .filter(line => line.startsWith('Assisted-by:'))
+        .join('\n'),
+    },
+    publicUrl
   );
 
 /**
@@ -215,19 +236,7 @@ export const deliverNativePull = async (
   }
   const message = z.string().parse(head.body.commit.message);
   const title = pullTitle(message);
-  const body = renderBody(
-    options.template,
-    {
-      why: job.title,
-      job: job.id,
-      reviews: 'No verified review rounds at publication.',
-      trailers: message
-        .split('\n')
-        .filter(line => line.startsWith('Assisted-by:'))
-        .join('\n'),
-    },
-    publicUrl
-  );
+  const body = pullBody(options.template, job, message, publicUrl);
   const request = createPayload(client.kind, {
     title,
     body,
