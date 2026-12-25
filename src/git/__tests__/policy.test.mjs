@@ -235,6 +235,9 @@ it('runs argv hooks in order, strips secrets, warns and blocks', async test => {
       '--ro-bind-try',
       '/lib64',
       '/lib64',
+      // A nested sandbox can permit namespaces but refuse the hook's proc mount.
+      '--proc',
+      '/proc',
       '/usr/bin/true',
     ],
     { timeout: 5000, env: {} }
