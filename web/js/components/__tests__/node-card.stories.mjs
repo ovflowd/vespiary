@@ -199,9 +199,13 @@ export const Grid = {
       name: 'Housekeeping on node-2',
     });
     await expect(files).toHaveAttribute('aria-disabled', 'true');
-    await expect(
-      canvas.getByRole('button', { name: 'Remove node-2' })
-    ).toBeVisible();
+    const remove = satellite.getByRole('button', { name: 'Remove node-2' });
+    await expect(remove).toBeVisible();
+    await expect(remove).toHaveClass('danger');
+    await expect(remove.textContent).toBe('');
+    const { width, height } = remove.getBoundingClientRect();
+    await expect(width).toBe(height);
+    await expect(height).toBeGreaterThanOrEqual(32);
     await expect(
       canvas.getAllByRole('link', { name: 'Runner pools' })
     ).not.toHaveLength(0);
@@ -232,6 +236,36 @@ export const Grid = {
         1
       );
     }
+  },
+};
+
+/** @type {StoryObj<typeof NodeCard>} */
+export const RemoveNode = {
+  beforeEach: () => {
+    const remove = spyOn(api, 'del').mockResolvedValue(undefined);
+    return () => remove.mockRestore();
+  },
+  play: async ({ canvas }) => {
+    const remove = canvas.getByRole('button', { name: 'Remove node-2' });
+    await expect(remove).toHaveAttribute('aria-haspopup', 'dialog');
+    await userEvent.hover(remove);
+    await waitFor(() =>
+      expect(canvas.getByRole('tooltip')).toHaveTextContent(/^Remove node-2$/)
+    );
+    await userEvent.click(remove);
+    const modal = await canvas.findByRole('alertdialog', {
+      name: 'Remove node-2?',
+    });
+    const dialog = within(modal);
+    const confirm = dialog.getByRole('button', { name: 'Remove node' });
+    await expect(confirm).toBeDisabled();
+    await expect(api.del).not.toHaveBeenCalled();
+    await userEvent.type(
+      dialog.getByRole('textbox', { name: 'Type node-2 to confirm' }),
+      'node-2'
+    );
+    await userEvent.click(confirm);
+    await expect(api.del).toHaveBeenCalledExactlyOnceWith('/nodes/n_sat');
   },
 };
 

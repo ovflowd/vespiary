@@ -71,7 +71,7 @@ const removeNode = async node => {
 /**
  * The actions of one node as icon buttons: its dialogs (info, updates,
  * housekeeping, shared files, a satellite's tunnel), draining and resuming,
- * and removal, a text button; the node serving the dashboard cannot be
+ * and removal. The node serving the dashboard cannot be
  * removed. A dialog that cannot open from here says why in its tooltip.
  * Anyone but an owner gets the info only.
  *
@@ -110,7 +110,7 @@ export const NodeActions = ({
   }
 
   return html`<${CardActions}
-    remove=${node.id === selfId ? null : html`<${ActionButton} class="small danger" label=${`Remove ${node.name}`} opensDialog onClick=${() => run(removeNode)}><${Icon} name="trash" />Remove<//>`}
+    remove=${node.id === selfId ? null : html`<${ActionButton} class="small icon danger" label=${`Remove ${node.name}`} opensDialog onClick=${() => run(removeNode)}><${Icon} name="trash" /><//>`}
   >
     ${info}
     <${NodeModels} node=${node} initial=${models} />

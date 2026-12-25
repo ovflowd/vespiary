@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it, mock } from 'node:test';
 
+import { authState } from '../../lib/session.mjs';
 import {
   aheadOfRelease,
   availableUpdates,
@@ -25,6 +26,7 @@ const { AvailableUpdates, ComponentsTable, UncheckedLine } =
   await import('../updates/node-updates.mjs');
 const { SystemSection } = await import('../updates/system-updates.mjs');
 const { NodeDialog } = await import('../nodes.mjs');
+const { NodeActions } = await import('../nodes/node-actions.mjs');
 
 /**
  * The components a tree renders, by name, with their props, depth first.
@@ -49,6 +51,37 @@ const propsOf = (node, name) => {
     ...[node.props?.children].flat().flatMap(child => propsOf(child, name)),
   ];
 };
+
+it('offers node removal only to owners and only for other nodes', () => {
+  const previous = authState.value;
+  const props = {
+    node: { id: 'n_sat', name: 'node-2', role: 'satellite' },
+    selfId: 'n_primary',
+    updates: 0,
+    open: () => {},
+    reload: async () => {},
+  };
+  try {
+    authState.value = null;
+    assert.equal(
+      propsOf(NodeActions(props), 'CardActions')[0].remove,
+      undefined
+    );
+
+    authState.value = /** @type {any} */ ({
+      user: { rights: { admin: true } },
+    });
+    const [remote] = propsOf(NodeActions(props), 'CardActions');
+    assert.equal(remote.remove.props.label, 'Remove node-2');
+    const [local] = propsOf(
+      NodeActions({ ...props, selfId: props.node.id }),
+      'CardActions'
+    );
+    assert.equal(local.remove, null);
+  } finally {
+    authState.value = previous;
+  }
+});
 
 const ITEMS = [
   {
