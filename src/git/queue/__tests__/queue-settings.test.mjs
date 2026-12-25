@@ -362,8 +362,9 @@ it('keeps what somebody decided before the queue of an earlier release was back'
   await tick(ctx);
   const back = await readLane(ctx, p);
   assert.equal(back.paused, true);
-  assert.ok(back.grant);
   assert.equal(back.automatic, undefined);
+  // The grant of that release ends: it did not count the review that is off here.
+  assert.equal(back.grant, undefined);
   const [shown] = await lanes(ctx);
   assert.equal(shown.automatic, true);
 });

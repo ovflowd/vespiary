@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { z } from 'zod';
 
 import { ownBuild } from '#core/build.mjs';
@@ -15,6 +17,7 @@ import {
   STALE_AFTER_MS,
 } from './constants.mjs';
 import { forwardOf, forwardViews } from './forward-state.mjs';
+import { recentPool } from './pool-reading.mjs';
 
 /** @import { JobCapacity } from '#executor/types.d.ts' */
 /** @import { NodeInfo } from '#services/types.d.ts' */

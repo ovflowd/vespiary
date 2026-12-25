@@ -63,9 +63,10 @@ The result of a job that ran the shorter list says so first, `metadata.gateCheck
 branch by hand. That work gets the full set from nobody, so run `checks` yourself before you do.
 
 Only an admin can change the setting. It is read from the settings of the primary, never from the
-repository or the job. A satellite does not read these settings of the primary, so with `jobChecks` set
-the primary sends it both lists: `checks` with the project, and the shorter one only for a job that may
-run it. A satellite on an older version always runs `checks`.
+repository or the job. A satellite gets both lists from the primary: `checks` with the project, and
+the shorter one only for a job that may run it. The checks that
+[a satellite adds](cluster.md#rules-from-the-primary) run after the shorter list too. A satellite on
+an older version always runs `checks`.
 
 Several nodes on one PostgreSQL database all need a version that knows `jobChecks` before you set it.
 An older one cannot read the queue's settings with it and prepares no jobs. Before you go back to such
@@ -298,10 +299,10 @@ members before it land. That member returns to the end of the queue with the rea
 alone, where it lands, gets repaired, uses its own retries or fails with its own result. The
 members after it start over without spending retries.
 
-With `pauseOnRedBase`, a failing base pauses the queue with all members still waiting. The
-queue shows the reason and sends one alert. Fix the cause, then select **Resume**. Without
-it, a failure that the base has too only counts if `allowBaselineFailures` is false or the
-command could not run. Each entry then fails with a reason that names the target or the
+With `pauseOnRedBase`, a failing base pauses the queue with all members still waiting, even if the
+change on it would pass. The queue shows the reason and sends one alert. Fix the cause, then select
+**Resume**. Without it, a failure that the base has too only counts if `allowBaselineFailures` is
+false or the command could not run. Each entry then fails with a reason that names the target or the
 command.
 
 If a member is removed, replaced or loses its approval, the members before it are tested

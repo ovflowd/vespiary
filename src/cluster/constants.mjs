@@ -21,6 +21,10 @@ export const KV_NAMESPACE = 'cluster';
 export const KV_STALE_KEY = 'stale-nodes';
 /** On a satellite, the rules of its primary. */
 export const KV_RULES_KEY = 'primary-rules';
+/** The satellites that start no jobs, with the start of their daemon. */
+export const KV_SANDBOX_KEY = 'sandbox-nodes';
+/** The most of a satellite's reason that an alert repeats. */
+export const SANDBOX_REASON_MAX = 1000;
 
 /** How often a satellite heartbeats to its primary. */
 export const HEARTBEAT_MS = 15_000;
@@ -168,6 +172,7 @@ export const PRIMARY_FEATURES = Object.freeze([
   ACCOUNT_USE_FEATURE,
   JOIN_CODES_FEATURE,
   PRIMARY_RULES_FEATURE,
+  ACCOUNT_LABEL_FEATURE,
   FAILURE_KIND_FEATURE,
   GATE_FAILURE_SUMMARY_FEATURE,
   JOB_WAITS_FEATURE,

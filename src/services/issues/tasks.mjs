@@ -1,6 +1,6 @@
-import { policyFor } from '#git/queue-policy.mjs';
-import { readLane } from '#git/queue-state.mjs';
-import { group } from '#git/queue-summary.mjs';
+import { policyFor } from '#git/queue/policy.mjs';
+import { readLane } from '#git/queue/state.mjs';
+import { group } from '#git/queue/summary.mjs';
 
 import { ACTIVE_STATES, TASK_STATES } from '../constants.mjs';
 import { createKvService } from '../kv.mjs';
@@ -13,7 +13,7 @@ import {
 import { fromJson, inProjects, sqlList, whereClause } from '../utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { Entry, Lane } from '#git/merge.mjs' */
+/** @import { Entry, Lane } from '#git/queue/merge.mjs' */
 /** @import { Project, ServiceDeps } from '../types.d.ts' */
 /** @import { IssueDeps, IssueSummary, Landing, Task, TaskPage, TaskQuery, TaskState } from './types.d.ts' */
 

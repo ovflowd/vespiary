@@ -84,8 +84,14 @@ describe('satellite agent', () => {
 
     const build = await ownBuild();
     assert.equal(reached, true);
-    assert.deepEqual(beats, [
-      { stats: { at: 1, build, agentUser: false, rulesProblem: null } },
-    ]);
+    const stats = { at: 1, build, agentUser: false, rulesProblem: null };
+    assert.deepEqual(beats.slice(), [{ stats }]);
+
+    recording = true;
+    await agent.runOnce();
+    assert.deepEqual(beats[1]?.stats.codexLimits, [reading]);
+    active = false;
+    await agent.runOnce();
+    assert.deepEqual(beats[2]?.stats.codexLimits, []);
   });
 });

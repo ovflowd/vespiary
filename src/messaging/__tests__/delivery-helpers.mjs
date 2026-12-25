@@ -113,6 +113,7 @@ const pausedAdapter = (boundary, pause, sent) => {
   class Bot {
     botInfo = { id: 1 };
     api = {
+      config: { use() {} },
       /** @param {string} chatId - Destination
        * @param {string} text - Telegram message
        * @param {{parse_mode?: string}} options - Message formatting */

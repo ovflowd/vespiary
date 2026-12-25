@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { assertConfirmed } from '#access/sensitive.mjs';
 import { invalid } from '#core/errors.mjs';
 import { installCommand } from '#git/install-command.mjs';
-import { commitRoot } from '#git/queue-policy.mjs';
+import { commitRoot } from '#git/queue/policy.mjs';
 import { withCi } from '#services/ci.mjs';
 import { createSchema } from '#services/projects.mjs';
 

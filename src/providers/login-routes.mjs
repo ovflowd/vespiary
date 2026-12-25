@@ -1,5 +1,3 @@
-import { z } from 'zod';
-
 import { requireAdmin } from '#api/auth/guard.mjs';
 import { idParams, validate } from '#api/helpers.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
@@ -7,17 +5,14 @@ import { shellJoin, shellQuote } from '#core/shell.mjs';
 
 import { accountHome } from './accounts.mjs';
 import { loginFlowsFor } from './login-cli.mjs';
+import { loginStartBody, loginCancelQuery } from './login-schemas.mjs';
 import { getProvider } from './registry.mjs';
 import { noStore, ownerOf } from './session-routes.mjs';
 
 /** @import { FastifyInstance } from 'fastify' */
 /** @import { Account } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { LoginSessions } from './login-sessions.mjs' */
-
-export const loginStartBody = z.strictObject({
-  method: z.string().min(1).max(64).optional(),
-});
+/** @import { NodeLogins } from './node-logins.mjs' */
 
 /**
  * The per-account home a `cli_login` account runs with, the command that
@@ -84,7 +79,7 @@ export const loginInstructions = async (ctx, account) => {
  *
  * @param {FastifyInstance} app - The API's Fastify instance
  * @param {ModuleContext} ctx - The module context
- * @param {LoginSessions} logins - The node's sign-ins
+ * @param {NodeLogins} logins - The sign-ins here and on nodes
  * @returns {void}
  */
 export const registerLoginRoutes = (app, ctx, logins) => {
@@ -93,7 +88,7 @@ export const registerLoginRoutes = (app, ctx, logins) => {
     { preHandler: requireAdmin() },
     async (request, reply) => {
       const { id } = validate(idParams, request.params);
-      const { method } = validate(loginStartBody, request.body);
+      const { method, node } = validate(loginStartBody, request.body);
       const account = await ctx.services.accounts.get(id);
       const ready = await ctx.services.accounts.ready(
         account.provider,
@@ -104,6 +99,7 @@ export const registerLoginRoutes = (app, ctx, logins) => {
       }
       const session = await logins.start(account, {
         method,
+        node,
         owner: ownerOf(request),
       });
 
@@ -121,11 +117,12 @@ export const registerLoginRoutes = (app, ctx, logins) => {
     { preHandler: requireAdmin() },
     async (request, reply) => {
       const { id } = validate(idParams, request.params);
+      const { node } = validate(loginCancelQuery, request.query);
       const account = await ctx.services.accounts.get(id);
 
       noStore(reply);
 
-      return logins.cancelAccount(account.id);
+      return logins.cancelAccount(account.id, node);
     }
   );
 };

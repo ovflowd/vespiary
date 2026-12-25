@@ -8,20 +8,25 @@ import { digest } from './policy.mjs';
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {Entry} e - Work the checks belong to
- * @param {{ref:string|undefined,checks:string[][]}} tested - Commit and project checks
+ * @param {{id?:string}} e - Work the checks belong to, if any
+ * @param {{ref:string|undefined,checks:string[][],setup?:string,maxAttempts?:number}} target - Commit, project checks, a setup command the project does not have yet, and how often a lost run starts
  * @returns {Promise<string>} New check job */
-async function enqueueCheck(ctx, p, e, { ref, checks }) {
+export async function enqueueCheck(
+  ctx,
+  p,
+  e,
+  { ref, checks, setup, maxAttempts = 1 }
+) {
   const run = await ctx.services.queue.enqueue(
     {
       project: p.id,
       parentId: e.id,
-      maxAttempts: 1,
-      title: `Check ${ref}`,
+      maxAttempts,
+      title: `Check ${ref ?? 'the default branch'}`,
       mode: 'ro',
       baseRef: ref,
       prompt: 'Run project merge checks',
-      metadata: { checks },
+      metadata: { checks, setup },
     },
     { by: 'merge-queue' }
   );

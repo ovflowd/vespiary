@@ -31,7 +31,7 @@ const STARTER =
  * daemon goes through `ownCommand`, the others are not its own.
  */
 const STARTS = Object.freeze({
-  'cli/commands/orchestrator.mjs': "a person's terminal",
+  'cli/commands/orchestrator-session.mjs': "a person's terminal",
   'cli/node-probe.mjs': 'on the machine that `nodes add --ssh` asks, not here',
   'cli/settings-edit.mjs': "a person's editor",
   'cluster/forward-ssh.mjs': 'own',

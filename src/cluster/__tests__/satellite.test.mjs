@@ -287,7 +287,7 @@ describe('satellite cluster API', () => {
     await projects.update('demo', { providerOverrides: {} });
   });
 
-  it('sends the checks of the instance with a job once jobs have their own', async () => {
+  it('sends the checks of the instance with a job, whatever jobs run themselves', async () => {
     const token = await nodeToken('sat-checks');
     const client = createRemoteQueueClient({ primaryUrl: primary.url, token });
     await client.join({
@@ -298,10 +298,7 @@ describe('satellite cluster API', () => {
     const checks = [['npm', 'test']];
     const { queue, settings } = primary.services;
     // A satellite reads the settings of its own instance, not these.
-    for (const [jobChecks, sent] of /** @type {const} */ ([
-      [[], {}],
-      [[['npm', 'run', 'test:changed']], { mergeQueue: { checks } }],
-    ])) {
+    for (const jobChecks of [[], [['npm', 'run', 'test:changed']]]) {
       await settings.update('mergeQueue', { checks, jobChecks });
       const queued = await queue.enqueue(
         { project: 'demo', title: 'work', prompt: 'p' },
@@ -309,7 +306,9 @@ describe('satellite cluster API', () => {
       );
       const leased = await client.lease({});
       assert.equal(leased?.id, queued.id);
-      assert.deepEqual(leased.project.providerOverrides, sent);
+      assert.deepEqual(leased.project.providerOverrides, {
+        mergeQueue: { checks },
+      });
       await queue.cancel(queued.id, { by: 'test' });
     }
     await settings.update('mergeQueue', { checks: [], jobChecks: [] });

@@ -86,7 +86,7 @@ export const primaryRules = async ({ config, services }) => {
  * @param {T[]} second - The entries to add
  * @returns {T[]} Every entry of both
  */
-const union = (first, second) => [
+export const union = (first, second) => [
   ...first,
   ...second.filter(
     entry => !first.some(known => isDeepStrictEqual(known, entry))
@@ -263,6 +263,18 @@ export const ruledProject = (project, defaults) => {
 
   return { project: withGitRules(project, rules), gitRules: rules };
 };
+
+/**
+ * The satellite's own checks that a leased job runs with those of the
+ * primary's settings. Its gate runs them with the shorter list for jobs too
+ * (`mergeQueue.jobChecks`).
+ *
+ * @param {{ gitRules?: Partial<GitRules> }} answer - The lease's answer
+ * @param {NodeRules | undefined} rules - The satellite's rules
+ * @returns {string[][] | undefined} Its checks, if it adds any to the job's
+ */
+export const addedChecks = ({ gitRules: theirs }, rules) =>
+  theirs?.checks && rules?.git.checks.length ? rules.git.checks : undefined;
 
 /**
  * A leased project with the satellite's own Git rules next to those its jobs

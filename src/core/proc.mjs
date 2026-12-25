@@ -110,12 +110,12 @@ export const processStartTime = async pid => {
 };
 
 /**
- * Whether a process exists, for platforms without /proc.
+ * Whether a process or a process group exists, with or without /proc.
  *
- * @param {number} pid - The process
+ * @param {number} pid - The process, or a group's leader as a negative number
  * @returns {boolean} True when it exists, even as someone else's
  */
-const processExists = pid => {
+export const processExists = pid => {
   try {
     process.kill(pid, 0);
 

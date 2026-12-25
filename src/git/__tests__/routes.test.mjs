@@ -13,6 +13,7 @@ import { createLogger } from '#core/logger.mjs';
 import { drawQr } from '#core/qr.mjs';
 import { VERSION } from '#core/version.mjs';
 import { createGitModule } from '#git/index.mjs';
+import { appKey } from '#test/app-key.mjs';
 import { ownerSession, startTestDaemon } from '#test/daemon.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { acknowledge } from '#test/terms.mjs';

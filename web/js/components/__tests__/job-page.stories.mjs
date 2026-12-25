@@ -24,6 +24,7 @@ import { JobHeader, PromptCard } from '../../pages/job/job-header.mjs';
 import { LogPanel } from '../../pages/job/log-view.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { JobActions } from '../job-actions.mjs';
+import { GATE_ERROR, GATE_OUTPUT } from './gate-failure-output.mjs';
 import { lane, refused } from './merge-fixtures.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */

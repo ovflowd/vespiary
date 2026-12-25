@@ -8,7 +8,7 @@ import { cli } from '#cli/__tests__/fixtures/cli.mjs';
 import { unavailable } from '#core/errors.mjs';
 import { readJson } from '#core/fs.mjs';
 import { VERSION } from '#core/version.mjs';
-import { dropJail } from '#executor/git-jail.mjs';
+import { dropJail } from '#executor/git-jail/index.mjs';
 import { createGitModule } from '#git/index.mjs';
 import { createSecurityModule } from '#security/index.mjs';
 import { isolatedExecutor } from '#test/agent-launcher.mjs';
@@ -310,6 +310,39 @@ describe("the primary's rules on a satellite", () => {
       second.prePush.map((/** @type {any} */ item) => item.command),
       [['cargo', 'fmt']]
     );
+  });
+
+  it("run the node's own checks after the shorter list for jobs", async t => {
+    const resources = resourcesOf(t);
+    const primary = await startPrimary(resources);
+    const source = await createSourceRepo();
+    await createDemo(primary, source);
+    await primary.services.projects.update('demo', {
+      defaultBranch: 'main',
+      pushBranches: true,
+    });
+    await primary.services.settings.update('mergeQueue', {
+      enabled: true,
+      baseBranches: ['main'],
+      checks: [['npm', 'test']],
+      jobChecks: [['npm', 'run', 'test:changed']],
+    });
+    const { h, agent } = await joinSatellite(resources, primary);
+    h.track(source);
+    await h.services.settings.update('mergeQueue', {
+      checks: [['node', '--check', 'a.mjs']],
+    });
+    await h.agentEnv({ FAKE_AGENT_SLEEP_MS: '60000' });
+    const executor = await isolatedExecutor(resources, h);
+    await beat(agent);
+    const job = await enqueue(primary);
+    await executor.start();
+    const launch = await launchOf(primary, h, executor, job.id);
+
+    assert.deepEqual(launch.gate?.commands, [
+      ['npm', 'run', 'test:changed'],
+      ['node', '--check', 'a.mjs'],
+    ]);
   });
 
   it('come with each job, so a change holds for the next one, also when the daemon restarts', async t => {

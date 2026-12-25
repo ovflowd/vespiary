@@ -15,7 +15,7 @@ import {
   recordTerms,
   requireTerms,
 } from '#integrations/terms.mjs';
-import { namespace } from '#services/catalog.mjs';
+import { namespace } from '#services/catalog/index.mjs';
 
 import { searchCatalogue } from './catalogue.mjs';
 import { CATALOGUE_TAGS } from './constants.mjs';

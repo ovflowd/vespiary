@@ -22,7 +22,7 @@ mock.module('../constants.mjs', {
 
 const { longestWait, strangerOn } = await import('../forward-port.mjs');
 const { createPrimaryClient } = await import('../primary.mjs');
-const { createTunnelClient } = await import('../tunnel-client.mjs');
+const { createTunnelClient } = await import('../tunnel/client.mjs');
 const { createSatelliteAgent } = await import('../satellite.mjs');
 
 const HEX = PORT.toString(16).toUpperCase().padStart(4, '0');

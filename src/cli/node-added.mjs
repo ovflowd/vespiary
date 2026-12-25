@@ -2,11 +2,11 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { unavailable } from '#core/errors.mjs';
 import { shellJoin } from '#core/shell.mjs';
+import { AGENT_NAMES } from '#providers/installers.mjs';
 import { getProvider } from '#providers/registry.mjs';
 
 import { DAEMON_POLL_MS, NODE_ONLINE_WAIT_MS } from './constants.mjs';
 import { SANDBOX_DOCS } from './doctor/sandbox.mjs';
-import { AGENT_NAMES } from './installers.mjs';
 import { AGAIN } from './node-machine.mjs';
 
 /** @import { NodeProbe } from './node-types.d.ts' */

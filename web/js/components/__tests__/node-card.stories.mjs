@@ -303,7 +303,7 @@ export const AtCapacity = {
  *
  * @type {StoryObj<typeof NodeCard>}
  */
-export const RemoveNode = {
+export const RemovalConsequences = {
   render: () =>
     html`<div class="grid node-grid">
       ${['satellite', 'member'].map(

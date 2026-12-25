@@ -16,11 +16,9 @@ import {
   stopRepairs,
   unfinished,
 } from './gate-workers.mjs';
-import { assertHooksRun } from './integration.mjs';
-import { supersede } from './queue-hygiene.mjs';
-import { digest } from './queue-policy.mjs';
-import { reviewed, sourceBranch } from './queue-state.mjs';
-import { failureText } from './queue-summary.mjs';
+import { supersede } from './hygiene.mjs';
+import { assertHooksRun } from './integration-guards.mjs';
+import { digest } from './policy.mjs';
 import { inherit } from './repair-origin.mjs';
 import { reviewed, sourceBranch } from './state.mjs';
 import { failureText } from './summary.mjs';

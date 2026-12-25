@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
-import { saveLane } from '#git/queue-state.mjs';
+import { poolReading } from '#cluster/pool-reading.mjs';
+import { saveLane } from '#git/queue/state.mjs';
 import { OUTBOX_NAMESPACE } from '#messaging/constants.mjs';
 import { notifyMentions } from '#messaging/mentions.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';

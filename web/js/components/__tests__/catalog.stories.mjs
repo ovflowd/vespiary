@@ -59,7 +59,7 @@ const manual = {
 export default {
   title: 'Data/AgentCatalog',
   component: Marketplace,
-  subcomponents: { MarketplaceDetail, SkillFile, SkillFiles },
+  subcomponents: { DraftTitle, MarketplaceDetail, SkillFile, SkillFiles },
   args: {
     path: '/integrations/marketplace',
     categories: { servers: 'MCP servers', skills: 'Skills' },

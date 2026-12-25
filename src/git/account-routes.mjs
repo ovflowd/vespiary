@@ -5,10 +5,10 @@ import { createManagedAccount } from '#src/githosts/sign-in.mjs';
 
 import { testAccount } from './checks.mjs';
 import { cliLoginDir, cliLoginName, removeCliLoginDir } from './cli-login.mjs';
-import { accountBody, accountInput } from './inputs.mjs';
+import { accountBody, accountInput, accountPatch } from './inputs.mjs';
 import { accountView } from './job-tools.mjs';
 import { keyTools } from './keys.mjs';
-import { accountPatch, checkDeps, idParams } from './manage-inputs.mjs';
+import { checkDeps, idParams } from './manage-inputs.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { z } from 'zod' */

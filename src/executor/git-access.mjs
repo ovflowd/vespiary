@@ -17,9 +17,9 @@ import { signingConfig } from './commit-signing.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { isSignedCandidate } from './integration-job.mjs';
 import { keepTrying } from './settle.mjs';
-import { keyBlob, sshsigKey } from './sshsig.mjs';
+import { keyBlob, signerKey } from './sshsig.mjs';
 
-export { keyBlob, sshsigKey } from './sshsig.mjs';
+export { keyBlob, signerKey, sshsigKey } from './sshsig.mjs';
 
 /** @import { GitModuleOptions } from '#git/host-deps.mjs' */
 /** @import { GitGrant, GrantPurpose } from '#git/types.d.ts' */
@@ -41,9 +41,6 @@ const EMPTY_GRANT = Object.freeze({
   tools: null,
   notes: [],
 });
-
-/** What the signer key check asks the local signer to sign. */
-const SIGNER_PROBE = Buffer.from('vespiary signer key probe\n');
 
 /** How long the token the executor's own commit signs with lives. */
 const COMMIT_TOKEN_TTL_MS = 10 * MINUTE_MS;
@@ -132,7 +129,6 @@ export const createGitGrants = (ctx, hostOptions = {}) => {
           jobId: item.id,
           projectId: item.state.job.projectId,
           via: 'executor',
-          candidate: isSignedCandidate(item.state.job),
         },
         { format: kind === 'gpg' ? 'openpgp' : 'ssh', data }
       );
@@ -193,22 +189,6 @@ const heldKeyConfig = async (runtime, signing) => {
     ['commit.gpgsign', 'true'],
     ['tag.gpgsign', 'true'],
   ];
-};
-
-/**
- * The key this node's signer signs with.
- *
- * @param {string} socket - The signer socket
- * @returns {Promise<string | null>} The key blob, or null without an answer
- */
-export const signerKey = async socket => {
-  try {
-    const signature = await requestSignature(socket, SIGNER_PROBE);
-
-    return sshsigKey(signature);
-  } catch {
-    return null;
-  }
 };
 
 /**
@@ -429,6 +409,8 @@ const NO_ACCESS = Object.freeze({
 /**
  * The API access the executor's own commit signs with, for a key Vespiary
  * holds: the job's agent token on a satellite, else a short-lived job token.
+ * The token of the lease goes with it, because the signer of another node
+ * signs a candidate only for the node that holds the job.
  * Only a job leased before 0.4 needs the latter, so it can go in a later
  * release.
  *

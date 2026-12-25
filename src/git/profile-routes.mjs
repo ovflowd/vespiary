@@ -1,11 +1,11 @@
-import { audit, validate } from '#api/helpers.mjs';
+import { audit, validate, authOf, sessionPerson } from '#api/helpers.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { publicView } from '#services/git.mjs';
 
 import { checkProfile } from './checks.mjs';
-import { profileInput } from './inputs.mjs';
+import { profileInput, profilePatch } from './inputs.mjs';
 import { keyTools } from './keys.mjs';
-import { checkDeps, idParams, profilePatch } from './manage-inputs.mjs';
+import { checkDeps, idParams } from './manage-inputs.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { z } from 'zod' */
@@ -37,7 +37,10 @@ const prepareProfile = async (ctx, body) => {
  */
 export const addProfile = async (ctx, request, reply) => {
   const input = await prepareProfile(ctx, request.body);
-  const profile = await ctx.services.git.createProfile(input);
+  const profile = await ctx.services.git.createProfile(
+    input,
+    sessionPerson(authOf(request))
+  );
   await audit(ctx.services, request, {
     action: 'git.profile.create',
     target: profile.id,
@@ -123,12 +126,11 @@ export const updateProfile = async (ctx, request) => {
           : signerSocket,
     });
   }
-  const profile = await ctx.services.git.updateProfile(current.id, {
-    ...changes,
-    expectedUpdatedAt,
-    signerSocket,
-    replacement,
-  });
+  const profile = await ctx.services.git.updateProfile(
+    current.id,
+    { ...changes, expectedUpdatedAt, signerSocket, replacement },
+    sessionPerson(authOf(request))
+  );
   await audit(ctx.services, request, {
     action: 'git.profile.update',
     target: profile.id,

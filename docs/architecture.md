@@ -169,7 +169,7 @@ For each job, the executor:
 5. Renews the lease every 15 seconds while the agent runs. Then it records usage, keeps the first
    lines of `result.md` as the summary, writes the [final commits](#final-commits), pushes the
    branch if the project says so, completes or fails the job, and revokes its token. A push that
-   fails does not fail the job: the job succeeds with `pushError` saying why, and an alert. If its
+   fails does not fail the job: the job succeeds with `pushError` saying which node has the work, why and what to do, and an alert. If its
    work cannot be committed or signed, the job fails, and the work stays on the node. If the queue
    is unreachable, it retries the result for up to about a minute and a half while it holds the
    lease.

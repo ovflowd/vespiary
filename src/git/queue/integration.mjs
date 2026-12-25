@@ -1,8 +1,6 @@
 /** @import {Project} from '#services/types.d.ts' */
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { git } from '#executor/git.mjs';
-import { mergeReviewed } from '#executor/landing-rule.mjs';
-import { NO_HOOKS } from '#services/queue/node-holds.mjs';
 
 import { opensBatch } from './batch.mjs';
 import {
@@ -18,6 +16,7 @@ import { equivalent, cleanIntegration, contains } from './equivalence.mjs';
 import { validateIntegration } from './evidence.mjs';
 import { verifyRange } from './fast-forward.mjs';
 import { heldRepairs } from './hygiene.mjs';
+import { assertHooksRun, pinCheckout } from './integration-guards.mjs';
 import {
   access,
   readBase,
@@ -257,6 +256,22 @@ async function buildHere(ctx, work, { policy, source, job }) {
   return true;
 }
 
+/** The entry's repair or review, and whether it still runs.
+ * @param {ModuleContext} ctx - Leader
+ * @param {import('./merge.mjs').Entry} e - Active entry */
+async function activeRepair(ctx, e) {
+  if (!e.repair?.active) {
+    return { waiting: false, active: undefined };
+  }
+  const active = await ctx.services.jobs.get(e.repair.active);
+  const waiting = ['queued', 'leased', 'running'].includes(active.state);
+  // Another model can take over a repair, but nobody else the review.
+  if (waiting && e.repair.review !== active.id) {
+    await expire(ctx, active);
+  }
+  return { waiting, active };
+}
+
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {import('#services/types.d.ts').Job} source - Reviewed job
@@ -278,16 +293,9 @@ export async function check(ctx, p, source, work) {
   }
   await assertJudged(ctx, job, 'integration');
   const request = { ctx, e, policy, source };
-  let active;
-  if (e.repair?.active) {
-    active = await jobs.get(e.repair.active);
-    if (['queued', 'leased', 'running'].includes(active.state)) {
-      // Another model can take over a repair, but nobody else the review.
-      if (e.repair.review !== active.id) {
-        await expire(ctx, active);
-      }
-      return;
-    }
+  const { waiting, active } = await activeRepair(ctx, e);
+  if (waiting) {
+    return;
   }
   const remote = await access(ctx, p, work.cleanup, e);
   const { options } = remote;
@@ -310,44 +318,6 @@ export async function check(ctx, p, source, work) {
     return;
   }
   return schedule(request, job, work, { ...remote, p });
-}
-
-/** A worker that no node can run because of Git hooks would stay queued for
- * good. A node that drains or is silent may still come back for it.
- * @param {ModuleContext} ctx - Leader
- * @param {import('#services/types.d.ts').Job} job - Queued worker
- * @param {string} [failure] - What the worker was to repair */
-export async function assertHooksRun(ctx, job, failure) {
-  const { nodes, queue } = ctx.services;
-  const all = await nodes.list();
-  const lastSeenAt = ctx.clock.now();
-  const hold = await queue.jobHold(
-    job.id,
-    all.map(node => ({ ...node, draining: false, lastSeenAt }))
-  );
-  if (hold === NO_HOOKS) {
-    await queue.cancel(job.id, { by: 'merge-queue' });
-    const reason = 'No matching node has the agent user that Git hooks need';
-    throw conflict(failure ? `${failure}. ${reason}` : reason);
-  }
-}
-
-/** @param {import('./merge.mjs').Entry} e - Active entry
- * @param {import('#services/types.d.ts').Job} job - Integration
- * @param {string} current - Base the worker had to check out */
-function pinCheckout(e, job, current) {
-  const { baseCommit } = job.metadata;
-  if (
-    /checkout is at [a-f0-9]+, not the requested (?:base )?[a-f0-9]+/i.test(
-      [job.resultSummary, job.error].join(' ')
-    ) ||
-    (baseCommit && current !== baseCommit)
-  ) {
-    throw conflict(`Integration checkout mismatch. Expected ${current}`);
-  }
-  if (baseCommit === current) {
-    e.base = current;
-  }
 }
 
 /** @param {import('./repair.mjs').Request} request - Active entry
@@ -419,32 +389,6 @@ export async function enqueueChecks(ctx, p, work, policy) {
   }
 }
 
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} p - Git project
- * @param {{id?:string}} e - Work the checks belong to, if any
- * @param {{ref:string|undefined,checks:string[][],setup?:string,maxAttempts?:number}} target - Commit, project checks, a setup command the project does not have yet, and how often a lost run starts
- * @returns {Promise<string>} Check job */
-export async function enqueueCheck(
-  ctx,
-  p,
-  e,
-  { ref, checks, setup, maxAttempts = 1 }
-) {
-  const run = await ctx.services.queue.enqueue(
-    {
-      project: p.id,
-      parentId: e.id,
-      maxAttempts,
-      title: `Check ${ref ?? 'the default branch'}`,
-      mode: 'ro',
-      baseRef: ref,
-      prompt: 'Run project merge checks',
-      metadata: { checks, setup },
-    },
-    { by: 'merge-queue' }
-  );
-  return run.id;
-}
 /** @param {ModuleContext} ctx - Leader
  * @param {import('#services/types.d.ts').Job} job - Waiting worker */
 async function expire(ctx, job) {

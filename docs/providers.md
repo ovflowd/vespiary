@@ -867,13 +867,6 @@ echo "install smc /bin/false" | sudo tee /etc/modprobe.d/no-smc.conf
 sudo modprobe -r smc
 ```
 
-#### Going back to an older version
-
-Before you go back to a version older than 0.3.0-rc.6, remove the settings with
-`vespiary config unset providers.ollama.serverUser` and
-`vespiary config unset providers.mlx.serverUser`. An older version does not know them and uses the
-defaults for all providers instead.
-
 ## Checking a provider for real
 
 `vespiary providers conform` runs a provider with fixed prompts and checks that it behaves as

@@ -91,6 +91,27 @@ it('gives a node at its job limit nothing else when it asks for those candidates
   assert.equal(ordinary?.title, 'ordinary');
 });
 
+it('gives a node that cannot run Git hooks no candidate of a project that has them', async () => {
+  await using t = await createTestServices();
+  const { queue, projects } = t.services;
+  const enqueue = await setup(t);
+  await projects.update('web', {
+    pushBranches: true,
+    providerOverrides: {
+      gitPolicy: { prePush: [{ command: ['npm', 'run', 'lint'] }] },
+    },
+  });
+  await enqueue('candidate', 'merge-queue', {
+    nodeAffinity: 'primary',
+    metadata: candidate,
+  });
+  const ask = { nodeId: 'primary', signedOnly: true };
+  const none = await queue.lease({ ...ask, noGitHooks: true });
+  assert.equal(none, null);
+  const leased = await queue.lease(ask);
+  assert.equal(leased?.title, 'candidate');
+});
+
 it('starts none on a node while an update of it is under way', async () => {
   await using t = await createTestServices();
   const { queue, nodes, kv } = t.services;

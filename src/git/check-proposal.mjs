@@ -10,10 +10,10 @@ import { checksAction } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 import { parseInput } from '#services/utils.mjs';
 
-import { checkName, notRun, unable } from './evidence.mjs';
-import { dismiss, unfinished } from './gate-workers.mjs';
-import { enqueueCheck } from './integration.mjs';
-import { digest, policyFor } from './queue-policy.mjs';
+import { enqueueCheck } from './queue/check-jobs.mjs';
+import { checkName, notRun, unable } from './queue/evidence.mjs';
+import { dismiss, unfinished } from './queue/gate-workers.mjs';
+import { digest, policyFor } from './queue/policy.mjs';
 
 /** @import { Approval, Job, Project } from '#services/types.d.ts' */
 /** @import { ChecksAction, DecisionInput, DecisionOrigin } from '#services/decision-types.d.ts' */

@@ -1,6 +1,7 @@
 import { hash } from 'node:crypto';
 
 import { scrubText } from '#core/scrub.mjs';
+import { truncate } from '#core/text.mjs';
 import { isChecksProposal, isDecision } from '#services/decision-input.mjs';
 
 import { chatView } from './chat-view.mjs';

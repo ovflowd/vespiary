@@ -11,7 +11,7 @@ import {
 } from '#access/groups.mjs';
 import { invalid } from '#core/errors.mjs';
 
-import { canonical } from './canonical.mjs';
+import { canonical } from './catalog/canonical.mjs';
 import { CHAT_KINDS, PERSON_ACTIONS } from './constants.mjs';
 import { assertProjectsKnown, nameKey } from './people-checks.mjs';
 import { fromJson, toJson } from './utils.mjs';

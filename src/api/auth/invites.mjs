@@ -1,11 +1,14 @@
+import { roleWords } from '#access/sensitive.mjs';
 import { HOUR_MS } from '#core/constants.mjs';
 import { notFound } from '#core/errors.mjs';
 
-import { audit, validate } from '../helpers.mjs';
+import { audit, validate, authOf } from '../helpers.mjs';
+import { giverOf } from './passkeys.mjs';
 import { dashboardBaseUrl } from './relying-party.mjs';
 import { inviteBody, inviteParams } from './schemas.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { AuthContext } from './types.d.ts' */
 
 /**
@@ -45,6 +48,32 @@ export const revokeInvite = async (ctx, request) => {
 };
 
 /**
+ * A sign-in link for a person, who may be new.
+ *
+ * @param {AuthContext} ctx - The auth route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<SensitiveAction>} The action
+ */
+export const invites = async (ctx, request) => {
+  const { person } = validate(inviteBody, request.body, 'body');
+
+  if (typeof person === 'string') {
+    const found = await ctx.services.people.get(person);
+
+    return {
+      line: 'waysIn',
+      sentence: `Make a sign-in link for ${found.name}`,
+    };
+  }
+
+  return {
+    line: 'waysIn',
+    // A member unless given, as `inviteFor` adds them.
+    sentence: `Add ${person.name} as ${roleWords(person.roles ?? ['member'])} and make a sign-in link for them`,
+  };
+};
+
+/**
  * Creates an invite link that registers a passkey for a person, adding the
  * person first when they are new.
  *
@@ -59,6 +88,7 @@ export const createInvite = async (ctx, request, reply) => {
     person: body.person,
     label: body.label,
     ttlMs: body.ttlHours * HOUR_MS,
+    by: giverOf(authOf(request)),
   });
   const instance = await ctx.services.settings.get('instance');
   const dashboard = await ctx.dashboardSettings();

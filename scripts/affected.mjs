@@ -343,8 +343,7 @@ if (import.meta.main) {
   if (args.length) {
     const child = spawnSync(process.execPath, args, {
       stdio: 'inherit',
-      // The whole suite on a small node with other jobs needs far more than 30 minutes.
-      timeout: 5400000,
+      timeout: SUITE_TIMEOUT_MINUTES * 60_000,
     });
     if (child.error) {
       const message =

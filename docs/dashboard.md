@@ -529,8 +529,10 @@ The **Installed** section shows each integration as a box: its kind's icon, its 
 kind, then its credential or host, with any command in it as code), its status, what uses it, and an
 agent account's usage windows. Each group lists its boxes by name, so a box never moves when its
 status changes, and on a wider screen every box of a group is as tall as the tallest, its buttons
-lined up. Use Marketplace to add a connection. A local model runtime has no record to disconnect and
-no page: the gear's menu leads to Settings → Agents, where it is turned off.
+lined up. Use Marketplace to add a connection. Open the gear on an agent card or in the **Agents** table
+to change the default model and effort. For Ollama and MLX the gear also offers **Enable** or
+**Disable**. Turning a runtime off keeps its model and server settings. A local model runtime has no
+record to disconnect and no page: the gear's menu also leads to Settings → Agents.
 
 The status is **Connected**, **Error**, **Needs pairing**, **Needs setup**, **Not tested** or
 **Disabled** (`ok`, `failing`, `needs_pairing`, `needs_setup`, `untested` and `disabled` in the API

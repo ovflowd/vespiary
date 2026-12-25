@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { askerOf } from '#access/principal.mjs';
 import { approvalAction, isConfirmed } from '#access/sensitive.mjs';
 import { REF_ALPHABET } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
@@ -20,7 +21,6 @@ import {
   requireRead,
   requireRole,
 } from '../auth/guard.mjs';
-import { askerOf } from '../auth/rights.mjs';
 import { readScope, visibleApproval } from '../auth/scope.mjs';
 import { MAX_APPROVAL_WAIT_SEC } from '../constants.mjs';
 import { actorOf, audit, authOf, mountRoutes, validate } from '../helpers.mjs';

@@ -1,5 +1,5 @@
 import { signInQrQuery } from '#core/qr.mjs';
-import { cleanupRequest } from '#git/cleanup.mjs';
+import { cleanupRequest } from '#git/branches/cleanup.mjs';
 import {
   accountBody,
   accountPatch,
@@ -257,7 +257,7 @@ export const GIT_OPERATIONS = [
     tag: 'Git',
     summary: 'Sign a commit or tag for a job',
     description:
-      "With the key of the job's profile; `data` is the base64 payload git hands its signer. Only for a job on a satellite: elsewhere Vespiary signs a job's final commits itself and refuses.",
+      "With the key of the job's profile; `data` is the base64 payload git hands its signer. Only for a job on a satellite: elsewhere Vespiary signs a job's final commits itself and refuses. For a merge queue candidate that this node's signer signs, `leaseToken` proves the job's lease and `data` must be the commit the queue prepared.",
     roles: AGENT,
     body: signBody,
   },

@@ -197,7 +197,7 @@ const registryRoutes = [
      * @param request - HTTP request */
     async handler(context, request) {
       const auth = authOf(request);
-      const scope = await scopeFor(context, auth);
+      const scope = await scopeFor(context.services, auth);
       const { ids, note } = validate(jobInput, request.body);
       return context.services.followups.queueJob(scope, ids, actorOf(request), {
         note,
@@ -213,7 +213,7 @@ const registryRoutes = [
      * @param request - HTTP request */
     async handler(context, request) {
       const auth = authOf(request);
-      const scope = await scopeFor(context, auth);
+      const scope = await scopeFor(context.services, auth);
       const { project } = validate(cleanUpInput, request.body);
       return context.services.followups.cleanUp(
         scope,

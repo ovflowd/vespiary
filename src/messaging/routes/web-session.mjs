@@ -1,10 +1,6 @@
+import { assertInGroup } from '#api/auth/guard.mjs';
 import { authOf } from '#api/helpers.mjs';
-import {
-  forbidden,
-  hasErrorCode,
-  unauthenticated,
-  VespiaryError,
-} from '#core/errors.mjs';
+import { forbidden, hasErrorCode, VespiaryError } from '#core/errors.mjs';
 
 import { WEB_CHANNEL_ID } from '../constants.mjs';
 import { canUseWebChat } from '../web-chat.mjs';
@@ -22,15 +18,13 @@ import { canUseWebChat } from '../web-chat.mjs';
  * @returns {Promise<void>}
  */
 export const requireChatSession = async request => {
-  const { auth } = request;
-
-  if (!auth) {
-    throw unauthenticated('authentication required');
-  }
+  const auth = authOf(request);
 
   if (auth.via !== 'web' || !auth.personId) {
     throw forbidden('the chat is for people signed in to the dashboard');
   }
+
+  assertInGroup(auth);
 };
 
 /**

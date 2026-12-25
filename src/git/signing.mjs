@@ -2,8 +2,6 @@ import { hash } from 'node:crypto';
 
 import { forbidden, invalid } from '#core/errors.mjs';
 import { isSignedCandidate } from '#executor/integration-job.mjs';
-import { keyBlob, sshsigKey } from '#executor/sshsig.mjs';
-import { requestSignature } from '#security/signer.mjs';
 import { ACTIVE_STATES } from '#services/constants.mjs';
 import { leavesDrafts } from '#services/job-model.mjs';
 
@@ -11,7 +9,7 @@ import { resolveProject } from './grant.mjs';
 import { keyTools, signGpg, signSsh } from './keys.mjs';
 import { lendSignature } from './lent-signature.mjs';
 
-/** @import { Services } from '#services/types.d.ts' */
+/** @import { Job, Services } from '#services/types.d.ts' */
 /** @import { GitProfileRecord, HostDeps, SignRequest, SignResult } from './types.d.ts' */
 
 /**
@@ -21,29 +19,7 @@ import { lendSignature } from './lent-signature.mjs';
  * @property {Partial<HostDeps>} [host] - Binaries, for tests
  * @property {{ now: () => number }} [clock] - The clock the leases run on
  */
-/** @typedef {KeyDeps & { services: Pick<Services, 'jobs'> }} SignDeps */
-
-/**
- * Signs a merge queue candidate that a node with another key makes.
- *
- * @param {KeyDeps} deps - Services
- * @param {GitProfileRecord} profile - Signs through this node's signer
- * @param {Buffer} data - What to sign
- * @returns {Promise<SignResult>} The armored signature
- */
-const signWithSigner = async ({ services }, profile, data) => {
-  const { signing } = await services.settings.get('executor');
-  const socket = profile.signerSocket ?? signing.socket;
-  const signature = await requestSignature(socket, data);
-  if (sshsigKey(signature) !== keyBlob(profile.publicKey)) {
-    throw invalid(
-      `the primary's signer holds another key than the git profile ${profile.name}. Install the profile's key in it`
-    );
-  }
-
-  return { signature: signature.toString(), status: null };
-};
-
+/** @typedef {KeyDeps & { services: Pick<Services, 'jobs' | 'kv' | 'queue' | 'tokens'> }} SignDeps */
 /**
  * Signs with a key Vespiary holds.
  *
@@ -105,7 +81,7 @@ export const signForJob = async (deps, { jobId, format, data, leaseToken }) => {
       jobId,
       projectId: job.projectId,
       via: 'token',
-      candidate: isSignedCandidate(job),
+      lend: isSignedCandidate(job) ? { job, leaseToken } : undefined,
     },
     { format, data }
   );
@@ -114,24 +90,26 @@ export const signForJob = async (deps, { jobId, format, data, leaseToken }) => {
 
 /**
  * Signs with the key of a project's profile, without asking whether the job
- * may have it: only for commits this process writes.
+ * may have it: only for commits this process writes, and through
+ * {@link signForJob}.
  *
- * @param {KeyDeps} deps - Services and binaries
- * @param {{ jobId: string, projectId: string, via: string, candidate?: boolean }} use
- * - What the audit log names, and whether the job makes a merge queue candidate
- * on a node with another key
+ * @param {KeyDeps | SignDeps} deps - Services and binaries
+ * @param {{ jobId: string, projectId: string, via: string, lend?: { job: Job, leaseToken?: string } }} use
+ * - What the audit log names, and the candidate job of a node with another key
+ * that the primary's signer may sign for, see {@link lendSignature}
  * @param {SignRequest} request - What to sign
  * @returns {Promise<SignResult>} The armored signature
  */
 export const signWithProfile = async (
   deps,
-  { jobId, projectId, via, candidate = false },
+  { jobId, projectId, via, lend },
   { format, data }
 ) => {
-  const project = await deps.services.projects.get(projectId);
-  const { profile } = await resolveProject(deps.services, project);
+  const { services } = deps;
+  const project = await services.projects.get(projectId);
+  const { profile } = await resolveProject(services, project);
   const wanted = format === 'ssh' ? 'ssh' : 'gpg';
-  const lent = wanted === 'ssh' && profile?.signing === 'signer' && candidate;
+  const lent = wanted === 'ssh' && profile?.signing === 'signer' && lend;
   if (
     !profile ||
     (!lent && (profile.signing !== wanted || !profile.secretRef))
@@ -147,8 +125,12 @@ export const signWithProfile = async (
   let result;
   if (lent) {
     const now = (deps.clock ?? Date).now();
+    const { job, leaseToken } = lent;
     const request = { job, project, profile, leaseToken, data, now };
-    const { signature, commit } = await lendSignature(services, request);
+    const { signature, commit } = await lendSignature(
+      /** @type {SignDeps} */ (deps).services,
+      request
+    );
     Object.assign(signed, { commit, node: job.leaseNode });
     result = { signature, status: null };
   } else {

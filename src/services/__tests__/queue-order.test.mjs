@@ -3,6 +3,7 @@ import { it } from 'node:test';
 
 import { createProject } from '#test/services.mjs';
 
+import { leavesDrafts } from '../job-model.mjs';
 import { by, queueSuite } from './queue-fixture.mjs';
 
 /** @import { Project } from '../types.d.ts' */
@@ -61,6 +62,54 @@ queueSuite(
           ['build site', 4],
         ]
       );
+    });
+
+    it('notes who writes the final commits, and how far they are, for one lease', async () => {
+      const { queue, jobs, nodes } = t.services;
+      await nodes.register({
+        id: 'sat',
+        name: 'sat',
+        role: 'satellite',
+        version: '1',
+      });
+      const forged = { finalCommits: { node: 'sat', commit: 'x' } };
+      const { id } = await enqueue('work', { metadata: forged });
+      const own = await queue.lease({ nodeId: 'n1' });
+      assert.ok(own);
+      assert.deepEqual(own.metadata.finalCommits, { node: 'n1' });
+      assert.equal(leavesDrafts(own), true);
+      const commit = 'a'.repeat(40);
+      const others = ['b'.repeat(40)];
+      await queue.recordFinalCommit(id, own.leaseToken, {
+        commit: 'x',
+        others,
+      });
+      await queue.recordFinalCommit(id, own.leaseToken, { commit });
+      await assert.rejects(
+        queue.recordFinalCommit(id, 'old', { commit: 'b' }),
+        { code: 'E_CONFLICT' }
+      );
+      await queue.fail(id, own.leaseToken, { error: 'crash' });
+      t.clock.advance(60_000);
+      const away = await queue.lease({ nodeId: 'sat', noFileProjects: true });
+      assert.ok(away);
+      assert.equal(leavesDrafts(away), false);
+      await queue.fail(id, away.leaseToken, { error: 'crash' });
+      t.clock.advance(60_000);
+      const back = await queue.lease({ nodeId: 'n2' });
+      assert.ok(back);
+      assert.deepEqual(back.metadata.finalCommits, {
+        node: 'n2',
+        commit,
+        others,
+      });
+      await queue.complete(id, back.leaseToken, { metadata: { commit } });
+      const done = await jobs.get(id);
+      // Only another attempt reads the other branches.
+      assert.deepEqual(done.metadata.finalCommits, { node: 'n2', commit });
+      await enqueue('look', { mode: 'ro' });
+      const reading = await queue.lease({ nodeId: 'n1' });
+      assert.equal(reading?.metadata.finalCommits, undefined);
     });
 
     it('moves jobs up, down, to the top and to the bottom', async () => {

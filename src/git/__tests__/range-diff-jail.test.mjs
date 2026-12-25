@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { jailHome } from '#executor/__tests__/fixtures/jail-home.mjs';
-import { JailError, useJail } from '#executor/git-jail.mjs';
+import { JailError, useJail } from '#executor/git-jail/index.mjs';
 import { createSourceGit } from '#sources/git.mjs';
 import { git } from '#test/executor.mjs';
 

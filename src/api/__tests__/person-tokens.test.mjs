@@ -2,17 +2,13 @@ import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 
-import { landingDecision } from '#git/landing-decision.mjs';
-import { readLane, saveLane } from '#git/queue-state.mjs';
-import {
-  call as callTool,
-  connect,
-  toolNames,
-} from '#mcp/__tests__/fixtures/client.mjs';
+import { landingDecision } from '#git/queue/landing-decision.mjs';
+import { readLane, saveLane } from '#git/queue/state.mjs';
 import { MAX_PRIORITY } from '#services/constants.mjs';
 import { openStore } from '#store/index.mjs';
 import { signIn, startTestDaemon } from '#test/daemon.mjs';
-import { routesOnly } from '#test/routes-only.mjs';
+import { call as callTool, connect, toolNames } from '#test/mcp-client.mjs';
+import { routeModules } from '#test/route-modules.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { authOfToken, revocationKeys } from '../auth/rights.mjs';
@@ -122,7 +118,7 @@ const jobIn = async project => {
 };
 
 before(async () => {
-  d = await startTestDaemon({ modules: routesOnly() });
+  d = await startTestDaemon({ modules: routeModules() });
   await createProject(d.services, 'alpha');
   await createProject(d.services, 'bravo');
   ({ id: crew } = await d.services.groups.create({
@@ -1039,8 +1035,9 @@ describe('MCP', () => {
 
   it('lets no client deny what it asked for itself, but another of the same name', async () => {
     const label = 'laptop';
-    const one = await machine({ label, role: 'operator' });
-    const other = await machine({ label, role: 'operator' });
+    // Only an admin's client has approval_deny.
+    const one = await machine({ label, role: 'admin' });
+    const other = await machine({ label, role: 'admin' });
     const { ref } = await d.services.approvals.create({
       kind: 'git.push',
       summary: 'Push',

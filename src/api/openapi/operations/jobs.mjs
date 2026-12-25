@@ -5,7 +5,7 @@ import { reviewControl } from '#api/routes/job-review.mjs';
 import { stackBody } from '#api/routes/job-stack.mjs';
 import { listQuery, tailQuery } from '#api/routes/jobs.mjs';
 import { tasksQuery } from '#api/routes/tasks.mjs';
-import { controls } from '#git/merge.mjs';
+import { controls } from '#git/queue/merge.mjs';
 import { removeSchema } from '#services/jobs.mjs';
 
 import { V1 } from '../constants.mjs';

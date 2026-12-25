@@ -1,7 +1,7 @@
 import { assertConfirmed, counted, shown } from '#access/sensitive.mjs';
 import { forbidden } from '#core/errors.mjs';
-import { NEEDS_OWNER } from '#git/landing-approval.mjs';
-import { control, controls, lanes } from '#git/merge.mjs';
+import { NEEDS_OWNER } from '#git/queue/landing-approval.mjs';
+import { control, controls, lanes } from '#git/queue/merge.mjs';
 
 import { requireAdmin } from '../auth/guard.mjs';
 import { isPersonToken } from '../auth/rights.mjs';

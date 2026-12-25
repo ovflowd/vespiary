@@ -6,9 +6,9 @@ import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
 import { proposeChecks } from '../check-proposal.mjs';
-import { tick } from '../processor.mjs';
-import { digest } from '../queue-policy.mjs';
-import { entriesOf, lab, settle } from './queue-lab.mjs';
+import { entriesOf, lab, settle } from '../queue/__tests__/queue-lab.mjs';
+import { digest } from '../queue/policy.mjs';
+import { tick } from '../queue/processor.mjs';
 
 /** @import { Job, Project } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -708,6 +708,6 @@ it('keeps the work in the queue, which then has to pass the new check', async ()
     entries.get(item.id)?.history?.join() ?? '',
     /the checks and the approval start over/
   );
-  // Once on main and once on the candidate.
-  assert.deepEqual(ran, [commands, commands, commands]);
+  // The candidate passes, so the queue does not check main again.
+  assert.deepEqual(ran, [commands, commands]);
 });

@@ -1,7 +1,7 @@
 import { WebSocketServer } from 'ws';
 import { z } from 'zod';
 
-import { parseFrame } from '#cluster/tunnel-protocol.mjs';
+import { parseFrame } from '#cluster/tunnel/protocol.mjs';
 import { forbidden, notFound } from '#core/errors.mjs';
 import { every } from '#core/schedule.mjs';
 

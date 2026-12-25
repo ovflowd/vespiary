@@ -18,7 +18,7 @@ import { idParams } from './manage-inputs.mjs';
  */
 const deviceOwner = request => {
   const auth = authOf(request);
-  return `${auth.via}:${auth.tokenId ?? auth.sessionHash ?? auth.actor}`;
+  return `${auth.via}:${auth.tokenId ?? auth.sessionKey ?? auth.actor}`;
 };
 
 /**

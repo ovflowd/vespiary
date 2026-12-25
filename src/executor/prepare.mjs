@@ -1,6 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 
-import { settingsInForce } from '#cluster/primary-rules.mjs';
+import { settingsInForce, union } from '#cluster/primary-rules.mjs';
 import { unavailable } from '#core/errors.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
 import { checkWorker, hunkJob } from '#git/queue/repair-policy.mjs';
@@ -215,7 +215,9 @@ const gitWorkspace = async (runtime, item, project) => {
     runtime.log.warn({ jobId: item.id }, note);
   }
   item.state.job.checkedLater = grant.checkedLater;
-  item.state.job.jobChecks = grant.jobChecks;
+  const { ownChecks = [] } = item.state.job;
+  item.state.job.jobChecks =
+    grant.jobChecks && union(grant.jobChecks, ownChecks);
 
   const transport = await prepareTransport(runtime.paths.home, grant.transport);
   try {

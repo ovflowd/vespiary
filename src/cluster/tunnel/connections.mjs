@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 
-import { loginTunnel, refuseUpgrade } from '#cluster/tunnel/auth.mjs';
+import { toErrorResponse } from '#api/errors.mjs';
+import { refuseUpgrade } from '#api/upgrade.mjs';
+import { loginTunnel } from '#cluster/tunnel/auth.mjs';
 import { CLOSE, onFrame } from '#cluster/tunnel/dispatch.mjs';
 import { opened, ended } from '#cluster/tunnel/history.mjs';
 import { rememberClosed, send, statsOf } from '#cluster/tunnel/hub-state.mjs';
@@ -199,8 +201,6 @@ export const attach = (state, ws, peer) => {
  * @returns {Promise<void>}
  */
 const upgrade = async (state, { wss, throttle }, { req, socket, head }) => {
-  socket.on('error', () => socket.destroy());
-
   try {
     const peer = await loginTunnel(state.ctx, throttle, req);
 
@@ -210,7 +210,8 @@ const upgrade = async (state, { wss, throttle }, { req, socket, head }) => {
       { err: error, ip: req.socket.remoteAddress },
       'tunnel refused'
     );
-    refuseUpgrade(socket, error);
+    const { status, body } = toErrorResponse(error);
+    refuseUpgrade(socket, status, body);
   }
 };
 

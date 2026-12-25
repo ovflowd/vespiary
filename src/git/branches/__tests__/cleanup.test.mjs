@@ -15,6 +15,7 @@ import { cleanup, sweepBranches } from '#git/branches/cleanup.mjs';
 import { batchSize } from '#git/branches/plan.mjs';
 import { cleanupDestination } from '#git/github-repository.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
+import { finishedWork, saveFinished } from '#git/queue/finished-work.mjs';
 import { registerGitRoutes } from '#git/routes.mjs';
 import { activeSeries } from '#services/review/state.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';

@@ -1,10 +1,19 @@
+import { assertConfirmed, isAsked } from '#access/sensitive.mjs';
+
+import { authOf } from './auth/caller.mjs';
+
 /**
  * @import {
  *   FastifyInstance,
+ *   FastifyReply,
+ *   FastifyRequest,
  *   RouteHandlerMethod,
  * } from 'fastify'
  */
+/** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { RouteSpec } from './types.d.ts' */
+
+/** @typedef {(request: FastifyRequest) => Promise<void>} PreHandler */
 
 /**
  * Turns a context-first handler into a Fastify handler.
@@ -20,7 +29,42 @@ const bindContext = (handler, ctx) =>
   };
 
 /**
- * Registers routes whose handlers take the route context first.
+ * The check of a route on the list of sensitive actions. It runs at the start
+ * of the handler: after the route's guard, once the body is read, and before
+ * anything has happened, so the dashboard can still ask for the passkey. A
+ * route's `preHandler` runs before the body is read (`registerGuards`), where
+ * the action could not be worked out.
+ *
+ * @template C
+ * @param {NonNullable<RouteSpec<C>['sensitive']>} sensitive - Its lines and
+ * what a request would do
+ * @param {C} ctx - The context its action is worked out with
+ * @returns {PreHandler} Asks for a fresh passkey when the request does
+ * something on the list
+ */
+const confirmation =
+  ({ lines, action }, ctx) =>
+  async request => {
+    // A route anybody may call, such as registering a passkey, has no caller.
+    if (request.auth && !isAsked(request.auth, lines)) {
+      return;
+    }
+
+    const wanted = await action?.(ctx, request);
+
+    if (wanted) {
+      await assertConfirmed(
+        /** @type {ModuleContext} */ (/** @type {unknown} */ (ctx)),
+        authOf(request),
+        wanted
+      );
+    }
+  };
+
+/**
+ * Registers routes whose handlers take the route context first. A route on
+ * the list of sensitive actions also names its lines in its `config`, for the
+ * test that every route for owners names one.
  *
  * @template C
  * @param {FastifyInstance} app - The Fastify instance (or plugin scope)
@@ -29,7 +73,35 @@ const bindContext = (handler, ctx) =>
  * @returns {void}
  */
 export const mountRoutes = (app, ctx, routes) => {
-  for (const { handler, ...options } of routes) {
-    app.route({ ...options, handler: bindContext(handler, ctx) });
+  for (const route of routes) {
+    const { handler, sensitive, ...options } = route;
+    const bound = bindContext(handler, ctx);
+
+    if (!sensitive) {
+      app.route({ ...options, handler: bound });
+      continue;
+    }
+
+    const confirmed = confirmation(sensitive, ctx);
+    /** @type {Record<string, unknown>} */
+    const config = { ...options.config, sensitive: sensitive.lines };
+
+    app.route({
+      ...options,
+      config,
+
+      /**
+       * Asks for the confirmation first, then answers.
+       *
+       * @param {FastifyRequest} request - The request
+       * @param {FastifyReply} reply - The reply
+       * @returns {Promise<unknown>} What the route's handler returns
+       */
+      async handler(request, reply) {
+        await confirmed(request);
+
+        return bound.call(this, request, reply);
+      },
+    });
   }
 };

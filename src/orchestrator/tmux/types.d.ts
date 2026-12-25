@@ -4,7 +4,7 @@ import type {
   UsageLimit,
 } from '#providers/types.d.ts';
 
-import type { TranscriptCursor } from './types.d.ts';
+import type { TranscriptCursor } from '../types.d.ts';
 
 /** Runs one tmux command (arguments after `-L <socket>`); rejects on a non-zero exit. */
 /** `input` is written to the client's stdin (`load-buffer -`). */

@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { control, readLane } from '#git/merge.mjs';
-import { supersede } from '#git/queue-hygiene.mjs';
-import { laneFor } from '#git/queue-policy.mjs';
+import { supersede } from '#git/queue/hygiene.mjs';
+import { control, readLane } from '#git/queue/merge.mjs';
+import { laneFor } from '#git/queue/policy.mjs';
 import { issueProvider } from '#test/issue-provider.mjs';
+import { finish, head } from '#test/review.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { finish, head } from './review-fixtures.mjs';
-
-/** @import { Entry } from '#git/merge.mjs' */
+/** @import { Entry } from '#git/queue/merge.mjs' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { StoreDriver, TestServices } from '#test/types.d.ts' */
 /** @import { Project } from '../types.d.ts' */

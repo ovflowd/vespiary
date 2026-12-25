@@ -545,11 +545,11 @@ it('counts sign-in, terms, broken connections and missing CLI nodes once each', 
 });
 
 it('opens each older address below Integrations before an integration’s page', async () => {
-  const main = await readFile(
-    new URL('../../main.mjs', import.meta.url),
+  const source = await readFile(
+    new URL('../../routes.mjs', import.meta.url),
     'utf8'
   );
-  const routes = main.slice(main.indexOf('const ROUTES'));
+  const routes = source.slice(source.indexOf('const ROUTES'));
   const patterns = [...routes.matchAll(/^\s*\[?\s*'(\/[^']*)',/gm)].map(
     found => found[1] ?? ''
   );

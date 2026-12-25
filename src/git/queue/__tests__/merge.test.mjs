@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { MERGE_ROUTES } from '#api/routes/merge-queue.mjs';
-import { createTestServices } from '#test/services.mjs';
+import { addOwner, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
 import { generateSshKey, keyTools } from '../../keys.mjs';

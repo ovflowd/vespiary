@@ -143,9 +143,11 @@ export const jobTools = [
      */
     async run(args, call) {
       assertCanReadJob(call.auth, args.id);
-      const job = await call.services.jobs.get(args.id);
+      const found = await call.services.jobs.get(args.id);
       // Only the executor reads these, and a folder can have hundreds.
-      delete job.metadata.finalCommits?.others;
+      delete found.metadata.finalCommits?.others;
+      const agent = call.auth.role === 'agent';
+      const job = /** @type {typeof found} */ (agent ? ownView(found) : found);
       /** @type {import('#services/types.d.ts').Job[]} */
       let children = [];
       if (!agent) {

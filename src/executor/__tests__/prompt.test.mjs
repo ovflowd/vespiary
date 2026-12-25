@@ -216,7 +216,7 @@ describe('promptText', () => {
     const twice = promptText(paths, { ...base, checks: [hidden, hidden] });
     assert.match(
       twice,
-      /runs `e2e --api-key=\[redacted\] x{100,180}…` here and commits only if it passes\./
+      /runs `e2e --api-key=\[redacted\] x{100,180} … \(cut, \d+ more characters\)` here and commits only if it passes\./
     );
   });
 

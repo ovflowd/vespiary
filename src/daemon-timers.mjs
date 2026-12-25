@@ -1,4 +1,5 @@
 import { every } from '#core/schedule.mjs';
+import { removeCliLogins } from '#git/cli-login.mjs';
 import { namespace as usageLeases } from '#services/usage-lease.mjs';
 
 import { USAGE_RECEIPT_TTL_MS } from './constants.mjs';
@@ -62,6 +63,9 @@ export const startTimers = (ctx, core) => {
       usageLeases,
       ctx.clock.now() - USAGE_RECEIPT_TTL_MS
     );
+
+    const logins = await services.git.forgetRemoved();
+    await removeCliLogins(ctx.paths.home, logins);
   });
   periodic('request-maintenance', 60_000, async () => {
     await services.requests.closeObsolete();

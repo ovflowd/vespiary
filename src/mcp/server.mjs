@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
-import { askerOf, isPersonToken } from '#api/auth/rights.mjs';
+import { askerOf } from '#access/principal.mjs';
+import { isPersonToken } from '#api/auth/rights.mjs';
 import { forbidden, isVespiaryError } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
 

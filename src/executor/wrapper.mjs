@@ -406,7 +406,7 @@ const runChildren = async (run, collector) => {
   }
 
   await saveLogin?.().catch(() => {});
-  return { exit, setupError, reason: supervisor.reason };
+  return { exit, setupError, gateFailureSummary, reason: supervisor.reason };
 };
 
 /**

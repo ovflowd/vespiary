@@ -167,7 +167,7 @@ const Proposals = ({ options }) =>
   html`${options.map(({ action }) => action?.type === 'connect_channel' && html`<${ChannelProposal} action=${action} />`)}
   ${options.map(({ action }) => action?.type === 'add_checks' && html`<${ChecksProposal} action=${action} />`)}`;
 
-/** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, denied?:string|null, list?:import('./approval-detail.mjs').OpenOne, startOpen?:boolean}} props - Decision and answer controls
+/** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, denied?:string|null, list?:import('../lib/use-approval-detail.mjs').OpenOne, startOpen?:boolean}} props - Decision and answer controls
  * @returns {Markup} Approval card with consequences and an optional note
  */
 export const DecisionCard = ({

@@ -48,6 +48,21 @@ export const showPane = async (ctx, base = MAIN_BASE) => {
 };
 
 /**
+ * Why there is nothing to attach to in headless mode, and what to use instead.
+ *
+ * @param {string} base - The orchestrator's route prefix
+ * @returns {string} The reason
+ */
+const noTerminal = base => {
+  const [, group, id] = base.split('/');
+  const [pane, nudge] = ['pane', 'nudge'].map(command =>
+    ['vespiary', group, command, id].filter(Boolean).join(' ')
+  );
+
+  return `this orchestrator runs headless, so it has no terminal: watch it with \`${pane}\` and write to it with \`${nudge}\``;
+};
+
+/**
  * The tmux socket and session an orchestrator runs in.
  *
  * @param {Client} client - The local daemon
@@ -57,6 +72,9 @@ export const showPane = async (ctx, base = MAIN_BASE) => {
 export const tmuxTarget = async (client, base) => {
   try {
     const status = await client.get(`${base}/status`);
+    if (status.mode === 'headless') {
+      throw conflict(noTerminal(base));
+    }
 
     return {
       socket: status.attach?.socket ?? TMUX_SOCKET,

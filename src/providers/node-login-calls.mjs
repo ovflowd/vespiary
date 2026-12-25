@@ -1,4 +1,4 @@
-import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
+import { getTunnelHub } from '#cluster/tunnel/hub.mjs';
 import { isVespiaryError, unavailable, VespiaryError } from '#core/errors.mjs';
 
 import { safeText } from './login-output.mjs';

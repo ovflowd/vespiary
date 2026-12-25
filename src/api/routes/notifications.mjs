@@ -7,6 +7,7 @@ import {
   notifications,
 } from '#services/notifications.mjs';
 
+import { isPersonToken } from '../auth/rights.mjs';
 import { readScope, requestPosterOf } from '../auth/scope.mjs';
 import { audit, authOf, validate } from '../helpers.mjs';
 
@@ -19,6 +20,11 @@ function inboxAction(request) {
     request.method === 'POST'
       ? validate(notificationChange, request.body, 'body')
       : undefined;
+  if (change && isPersonToken(authOf(request))) {
+    throw forbidden(
+      'a token may not change what its person is told: do it on the dashboard'
+    );
+  }
   if (change?.action === 'test' && !authOf(request).personId) {
     throw forbidden('Sign in with a linked profile to test delivery.');
   }

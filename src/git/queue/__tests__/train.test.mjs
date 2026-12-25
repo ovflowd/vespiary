@@ -3,6 +3,8 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { STALE_AFTER_MS } from '#cluster/constants.mjs';
+import { getProvider } from '#providers/registry.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -28,6 +30,83 @@ it('keeps absent patches eligible for integration', async () => {
     await run('branch', '-f', 'main', tip);
     const active = await step();
     assert.equal(active.state, 'rebasing', scenario);
+  }
+});
+
+/** An entry whose integration runs Git hooks.
+ * @param {import('#test/types.d.ts').TestServices} t - Fixture */
+async function hooked(t) {
+  const { add, step, reviewed, different, run } = await patches(t);
+  const { jobs, nodes, queue, settings } = t.services;
+  await add(reviewed);
+  await run('branch', '-f', 'main', different);
+  const { state, integration: id } = await step();
+  assert.equal(state, 'rebasing');
+  const integration = await jobs.get(String(id));
+  await settings.update('gitPolicy', {
+    prePush: [{ command: ['npm', 'run', 'lint'] }],
+  });
+  /** @param {string} node - A live node that asks for work in vain
+   * @param {{noGitHooks?:boolean,unavailable?:Record<string,string>}} offer - Why */
+  async function refuse(node, offer) {
+    await nodes.register({
+      id: node,
+      name: node,
+      role: 'standalone',
+      version: '1',
+    });
+    const request = { nodeId: node, unavailable: {}, ...offer };
+    const job = await queue.lease(request);
+    assert.equal(job, null);
+  }
+  return { step, integration, refuse };
+}
+
+it('fails an entry whose integration no node can run because of Git hooks', async () => {
+  await using t = await createTestServices();
+  const { step, integration, refuse } = await hooked(t);
+  await refuse('node', { noGitHooks: true });
+  const stuck = await step();
+  assert.equal(stuck.state, 'failed');
+  assert.match(String(stuck.reason), /the agent user that Git hooks need/);
+  const { state } = await t.services.jobs.get(integration.id);
+  assert.equal(state, 'cancelled');
+});
+
+it('lets an entry wait for a node that can run its Git hooks but is busy or away', async () => {
+  const by = { by: 'test' };
+  const limited = 'has no account outside cooldown or usage limits';
+  // Nodes are listed by name.
+  for (const [plain, capable] of [
+    ['a', 'b'],
+    ['b', 'a'],
+  ]) {
+    await using t = await createTestServices();
+    const { nodes, queue } = t.services;
+    const { step, integration, refuse } = await hooked(t);
+    const { id, provider } = integration;
+    /** @param {string} hold - Why the job waits, for the queue page */
+    const waits = async hold => {
+      const entry = await step();
+      assert.equal(entry.state, 'rebasing', `${capable}: ${hold}`);
+      const all = await nodes.list();
+      const reason = await queue.jobHold(id, all);
+      assert.equal(reason, hold, capable);
+    };
+    await refuse(capable, { unavailable: { [provider]: limited } });
+    await refuse(plain, { noGitHooks: true });
+    await waits(`${getProvider(provider).label} ${limited}`);
+
+    await nodes.setDraining(capable, true, by);
+    await waits('no matching node has the agent user that Git hooks need');
+    await nodes.setDraining(capable, false, by);
+    t.clock.advance(STALE_AFTER_MS + 1);
+    await refuse(plain, { noGitHooks: true });
+    await waits('no matching node has the agent user that Git hooks need');
+
+    await nodes.remove(capable, by);
+    const alone = await step();
+    assert.equal(alone.state, 'failed', capable);
   }
 });
 

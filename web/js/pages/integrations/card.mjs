@@ -22,7 +22,14 @@ import { href } from '../../lib/router.mjs';
 import { settingsPath } from '../../lib/settings-search.mjs';
 import { TERMS } from '../../lib/terms.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
-import { integrationPath, usersText } from './sections.mjs';
+import { AgentDefault, AgentSettings } from './agent-default.mjs';
+import {
+  GROUP_TITLES,
+  integrationPath,
+  sectionOf,
+  sectionPath,
+  usersText,
+} from './sections.mjs';
 
 /** @import { Markup, Tone, UsageWindow } from '../../types.d.ts' */
 
@@ -297,10 +304,14 @@ const REVIEW_FIRST =
  * integration and its actions
  * @returns {Markup} The gear and its menu
  */
-const Manage = ({ item, onSignIn, reload }) =>
-  html`<${ActionMenu} label=${`Manage ${item.name}`} icon="settings">
-    <a class="button small ghost" href=${href(integrationPath(item))}
-      ><${Icon} name="link" />Open ${item.name}</a
+const Manage = ({ item, onSignIn, reload }) => {
+  const label = `Manage ${item.name}`;
+  // A local model runtime has no page of its own, only its group's.
+  const [path, target] = item.removable
+    ? [integrationPath(item), item.name]
+    : [sectionPath(sectionOf(item.group)), GROUP_TITLES[item.group]];
+  const actions = html` <a class="button small ghost" href=${href(path)}
+      ><${Icon} name="link" />Open ${target}</a
     >
     ${
       item.signIn && !needsSignIn(item) && item.status !== 'disabled'
@@ -343,7 +354,6 @@ const ItemActions = ({ item, reload, onSignIn, onPair }) => {
     }
   >
     ${reason ? html`<${CardAction} label="Manage" icon="settings" denied=${reason} />` : html`<${Manage} item=${item} onSignIn=${onSignIn} reload=${reload} />`}
-    ${item.group === 'agent' && isAdmin() ? html`<${CardAction} label="Models" icon="sparkles" dialog=${(/** @type {()=>void} */ close) => html`<${ProviderListSetting} setting="preferredModels" provider=${item.kind} close=${close} />`} />` : null}
     <${CardAction}
       label="Test"
       icon="check"
@@ -365,6 +375,15 @@ const PageActions = ({ item, reload, onSignIn, onRemoved, step, more }) => {
   return html`<${RowActions}>
     ${reason ? null : step}
     ${item.group === 'agent' && isAdmin() ? html`<${ModelsAction} provider=${item.kind} />` : null}
+    ${
+      item.group === 'agent' && isAdmin()
+        ? html`<${AgentSettings}
+            label=${`Change ${item.name} default`}
+            provider=${item.kind}
+            reload=${reload}
+          />`
+        : null
+    }
     <${ActionButton}
       class="small"
       denied=${reason}
@@ -397,6 +416,7 @@ export const IntegrationItem = ({ item, windows, reload, ...actions }) =>
   >
     ${windows?.length ? html`<${UsageWindows} windows=${windows} />` : null}
     <${UsageLine} item=${item} />
+    ${item.group === 'agent' && html`<${AgentDefault} provider=${item.kind} />`}
     <${TermsStatus} item=${item} reload=${reload} />
     <${actions.onRemoved ? PageActions : ItemActions}
       item=${item}

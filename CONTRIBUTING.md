@@ -243,15 +243,9 @@ To release:
    and `package-lock.json`, set `appVersion` in `deploy/helm/vespiary/Chart.yaml` to the same version
    (a test checks it), run `node --run docs:api` for the version the OpenAPI document carries,
    replace the old version in the install guides and `deploy/compose/.env.example`, which
-   `git grep -n <old version>` finds (links to the notes of an older release stay), and
-   turn the Unreleased section of `CHANGELOG.md` into `## 0.1.0 (date)` above a new, empty
-   Unreleased. Commit that to `main`.
-2. Run `npm run test:upgrade` with the `v0.3.0-rc.3` and `v0.3.0-rc.4` tags available locally. This
-   extracts each tagged source with `git archive`, uses the checkout's installed dependencies and restarts a
-   daemon while fake agents are running. It exercises historical source against current
-   dependencies and does not reproduce the tagged lockfile or test dependency upgrades.
-   Set `VESPIARY_TEST_PG_URL` as above to include PostgreSQL
-   locally. The upgrade test must pass on both SQLite and PostgreSQL in CI before release.
+   `git grep -n <old version>` finds, and turn the Unreleased section of `CHANGELOG.md` into
+   `## <version> (date)` above a new, empty Unreleased. Commit that to `main`.
+2. Wait for CI to pass on that commit.
 3. On a node that runs that commit, check the providers for real with
    `vespiary providers conform claude --account <account>`, the same for `codex`, and
    `vespiary providers conform ollama:<model>`. This spends tokens of those accounts
@@ -259,7 +253,7 @@ To release:
    QEMU, `TMPDIR=/var/tmp node scripts/try-node-vm.mjs` tries the
    [setup script for cloud machines](docs/deployment/cloud.md) on a real Ubuntu.
 4. Tag that commit with a signed tag and push the tag:
-   `git tag -s v0.1.0 -m v0.1.0 && git push origin v0.1.0`.
+   `git tag -s v<version> -m v<version> && git push origin v<version>`.
 
 A release after pre-releases gets one section, since `release.yml` publishes only the lines under
 its `## X.Y.Z` heading as the notes: an intro, then `### Upgrading`, then `### Since X.Y.Z-rc.N`

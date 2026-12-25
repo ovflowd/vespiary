@@ -198,7 +198,7 @@ describe('the approval batch routes: bulk-approve and bulk-decide', () => {
     const headers = await tokenOf('admin');
     const { approve, deny, cancel, review, choose } = await tryAll(headers);
     assert.equal(approve.status, 403);
-    assert.match(approve.body.error.message, /owner session or the local/);
+    assert.match(approve.body.error.message, /needs your passkey/);
     assert.equal(approve.state, 'pending');
     assert.deepEqual([deny.status, deny.state], [200, 'denied']);
     assert.deepEqual([cancel.status, cancel.state], [200, 'cancelled']);

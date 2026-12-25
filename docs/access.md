@@ -57,7 +57,8 @@ work on it as on the person. Two rules follow for whoever writes a route:
 
 - Ask `isPerson(auth)` before applying somebody's limits, never `auth.via === 'web'`: that would let
   their tokens past them. Ask `via` only for what needs a browser, a passkey or a private note.
-- Keep who asked with `askerOf(auth)`. It is the token, not its person, so the person can answer.
+- Keep who asked with `askerOf(auth)` from `src/access/principal.mjs`. It is the token, not its
+  person, so the person can answer.
 
 `src/api/__tests__/person-tokens-routes.test.mjs` calls every route as a person and with a token of
 theirs that has all of their permissions, and compares the answers. A route that treats the two

@@ -49,6 +49,10 @@ export function select(paths) {
   if (!visible.length) {
     return [];
   }
+  // A style sheet can change how any story looks.
+  if (visible.some(path => path.endsWith('.css'))) {
+    return null;
+  }
   return affected(visible)?.['test:storybook'] ?? null;
 }
 

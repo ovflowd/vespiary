@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import { createClusterModule } from '#cluster/index.mjs';
 import { getRemoteQueue } from '#cluster/queue.mjs';
-import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
+import { getTunnelHub } from '#cluster/tunnel/hub.mjs';
 import { shellQuote } from '#core/shell.mjs';
 import { createGitModule } from '#git/index.mjs';
 import { createProvidersModule } from '#providers/index.mjs';

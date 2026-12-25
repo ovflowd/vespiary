@@ -351,6 +351,52 @@ for (const driver of DRIVERS) {
       assert.equal(after, before);
     });
 
+    for (const [what, standing] of /** @type {const} */ ([
+      ['standing approval', true],
+      ['approval', false],
+    ])) {
+      it(`takes back the ${what} of someone moved out of the Owner group`, async () => {
+        await using t = await createTestServices({ driver });
+        const approvalMode = standing ? 'standing' : 'per-entry';
+        const repo = await queued(t, ['one'], { approvalMode });
+        const { ctx, p } = repo;
+        const { groups, people } = t.services;
+        const reviewers = await groups.create({
+          name: 'Reviewers',
+          permissions: ['ask', 'request', 'approve', 'queue'],
+        });
+        const gus = await people.create({
+          name: 'Gus',
+          groups: [{ group: 'owner', projects: null }],
+        });
+        const actor = `person:${gus.id}`;
+        const grant = () =>
+          control(ctx, { action: 'grant', id: p.id }, actor, true);
+        if (standing) {
+          await grant();
+        } else {
+          await passes(repo);
+          await approve(repo, actor);
+        }
+        await people.update(gus.id, {
+          groups: [{ group: reviewers.id, projects: null }],
+        });
+        const before = await main(repo);
+        await passes(repo);
+        const stopped = await entry(repo);
+        assert.equal(stopped.state, 'needs decision');
+        assert.equal(stopped.approved, undefined);
+        await toldOnce(repo, what, standing ? GRANT_LOST : APPROVAL_LOST);
+        const lane = await readLane(ctx, p);
+        assert.equal(lane.grant, undefined);
+        const after = await main(repo);
+        assert.equal(after, before);
+        await assert.rejects(standing ? grant() : approve(repo, actor), {
+          code: 'E_FORBIDDEN',
+        });
+      });
+    }
+
     it('takes no approval of someone without the right', async () => {
       await using t = await createTestServices({ driver });
       const repo = await queued(t);

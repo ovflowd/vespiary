@@ -3,8 +3,8 @@ import { after, before, describe, it } from 'node:test';
 
 import { MINUTE_MS } from '#core/constants.mjs';
 import { proposeChannel } from '#messaging/channel-proposal.mjs';
-import { createDefaultModules } from '#src/modules.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { routeModules } from '#test/route-modules.mjs';
 import { ageSessions } from '#test/sessions.mjs';
 
 import { SESSION_COOKIE_INSECURE } from '../constants.mjs';

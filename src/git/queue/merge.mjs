@@ -1,8 +1,16 @@
+import { policyFor as reviewPolicyFor } from '#services/review/policy.mjs';
+
 import { landingRange } from './batch.mjs';
 import { needsReconciliation } from './edit-entry.mjs';
 import { effortsOf } from './entry-work.mjs';
 import { leaseKey } from './lease.mjs';
-import { policyFor, commitRoot, comparison, projectPage } from './policy.mjs';
+import {
+  policyFor,
+  commitRoot,
+  comparison,
+  projectPage,
+  joinsByItself,
+} from './policy.mjs';
 import { unchanged } from './retry.mjs';
 import { readLane } from './state.mjs';
 import { summary } from './summary.mjs';
@@ -43,6 +51,10 @@ export async function lanes(ctx) {
       continue;
     }
     const policy = await policyFor(ctx, p);
+    const review = await reviewPolicyFor(ctx.services.settings, p);
+    const automatic =
+      joinsByItself(p, policy, review.enabled) &&
+      (review.autoQueue || !review.enabled);
     for (const base of policy.enabled ? policy.bases : []) {
       const lane = await readLane(ctx, p, base);
       const lease = await ctx.services.kv.get(
@@ -73,7 +85,9 @@ export async function lanes(ctx) {
         approvalHours: policy.approvalHours,
         approvalMode: policy.approvalMode,
         commitRoot: commitRoot(p.source),
-        automatic: lane.automatic ?? policy.queueReviewedWork,
+        // Approved work only joins the first branch by itself.
+        automatic:
+          base === policy.bases[0] ? (lane.automatic ?? automatic) : undefined,
         requireSignature: policy.requireSignature,
         checks: policy.checks,
       });

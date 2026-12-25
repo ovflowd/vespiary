@@ -9,9 +9,9 @@ import { nodeHealth } from './health.mjs';
 import { createNodeOps } from './node-ops.mjs';
 import { getRemoteQueue } from './queue.mjs';
 import { forwardBody, tunnelQuery } from './schemas.mjs';
-import { bareUrl } from './tunnel-client-state.mjs';
-import { tunnelUrl } from './tunnel-client.mjs';
-import { getTunnelHub } from './tunnel-hub.mjs';
+import { bareUrl } from './tunnel/client-state.mjs';
+import { tunnelUrl } from './tunnel/client.mjs';
+import { getTunnelHub } from './tunnel/hub.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */

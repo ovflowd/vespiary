@@ -88,6 +88,7 @@ describe('settings for owners', () => {
       'swarm.review.convergence',
       'swarm.review.enabled',
       'swarm.review.paused',
+      'swarm.stallTimeoutMin',
     ]);
 
     for (const section of WHOLE) {

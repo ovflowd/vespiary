@@ -13,7 +13,6 @@ import { nodeRoles } from './agents.mjs';
 /** Where the docs say how to let Codex's sandbox run on Ubuntu. */
 export const SANDBOX_DOCS =
   'docs/deployment/bare-metal.md#codexs-sandbox-on-ubuntu';
-const CONTAINER_DOCS = 'docs/deployment/docker.md#review-isolation';
 
 /**
  * @typedef {object} SandboxCheckOptions

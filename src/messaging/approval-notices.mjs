@@ -2,7 +2,7 @@ import { accessFor, can, projectResource } from '#access/index.mjs';
 import { approvalAction, dashboardPlace } from '#access/sensitive.mjs';
 import { actorName } from '#core/actors.mjs';
 import { scrubText } from '#core/scrub.mjs';
-import { truncate } from '#core/text.mjs';
+import { cutMark, cutText } from '#core/text.mjs';
 import { isForOwners } from '#services/approval-decision.mjs';
 import { SOURCE_WRITE_KIND } from '#services/constants.mjs';
 import { isDecision, mayChoose } from '#services/decision-input.mjs';

@@ -6,9 +6,9 @@ import { leadGroups } from '#core/process-group.mjs';
 import { runCommand } from '#core/process.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { jailed } from '../git-jail.mjs';
-import { pinnedEnv } from '../workspace-context.mjs';
-import { jailHome, runInside } from './fixtures/jail-home.mjs';
+import { jailHome, runInside } from '../../__tests__/fixtures/jail-home.mjs';
+import { pinnedEnv } from '../../workspace-context.mjs';
+import { jailed } from '../index.mjs';
 
 /**
  * @param {string} marker - An argument only this test's processes have

@@ -5,9 +5,9 @@ import { mergeTools } from '#mcp/tools/merge-queue.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { contributors } from '../contributors.mjs';
-import { landingRight } from '../landing-approval.mjs';
-import { control, readLane } from '../merge.mjs';
-import { lab } from './queue-lab.mjs';
+import { lab } from '../queue/__tests__/queue-lab.mjs';
+import { landingRight } from '../queue/landing-approval.mjs';
+import { control, readLane } from '../queue/merge.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */

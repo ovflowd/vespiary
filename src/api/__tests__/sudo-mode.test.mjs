@@ -9,16 +9,16 @@ import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 
 import { MINUTE_MS } from '#core/constants.mjs';
 import { proposeChecks } from '#git/check-proposal.mjs';
-import { landingDecision } from '#git/landing-decision.mjs';
-import { readLane, saveLane } from '#git/queue-state.mjs';
+import { landingDecision } from '#git/queue/landing-decision.mjs';
+import { readLane, saveLane } from '#git/queue/state.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
-import { routesOnly } from '#test/routes-only.mjs';
+import { routeModules } from '#test/route-modules.mjs';
 import { ageSessions, withStore } from '#test/sessions.mjs';
 
 import { createAuthenticator } from '../auth/__tests__/fixtures/authenticator.mjs';
 import { createBrowser } from '../auth/__tests__/fixtures/browser.mjs';
 
-/** @import { Entry } from '#git/merge.mjs' */
+/** @import { Entry } from '#git/queue/merge.mjs' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { SoftAuthenticator } from '../auth/__tests__/fixtures/authenticator.mjs' */
 /** @import { TestBrowser } from '../auth/__tests__/fixtures/browser.mjs' */
@@ -269,7 +269,7 @@ const refusesLanding = (answer, route) => {
 };
 
 before(async () => {
-  d = await startTestDaemon({ modules: routesOnly() });
+  d = await startTestDaemon({ modules: routeModules() });
   browser = createBrowser(d.url);
   const code = await d.services.webSessions.createSetupCode();
   const first = await register(browser, olive.passkey, {

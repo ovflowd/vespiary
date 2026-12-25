@@ -1,5 +1,7 @@
 import { useState } from 'preact/hooks';
 
+import { api } from '../lib/api.mjs';
+import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { useProjects } from '../lib/resources.mjs';
 import { AccountChoice } from './account-status.mjs';

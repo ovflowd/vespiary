@@ -1,16 +1,15 @@
-import { readFile, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 
 import { createApiServer } from '#api/server.mjs';
 import { createLeaderElector } from '#cluster/leader.mjs';
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { applySeed } from '#config/seed.mjs';
 import { createClock } from '#core/clock.mjs';
-import { conflict } from '#core/errors.mjs';
 import { createEventBus } from '#core/events.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
 import { createLogSink, sinkDestination } from '#core/log-sink.mjs';
 import { createLogger } from '#core/logger.mjs';
-import { localUrl, socketAnswers } from '#core/net.mjs';
+import { localUrl } from '#core/net.mjs';
 import { ensureNodeId } from '#core/node-id.mjs';
 import { NAME_NOT_GIVEN, sameNodeName } from '#core/node-name.mjs';
 import { createPaths, ensureHomeDirs } from '#core/paths.mjs';
@@ -24,7 +23,7 @@ import { DEFAULT_INTERVALS, PIDFILE_MODE } from './constants.mjs';
 import { handleSignals } from './daemon-signals.mjs';
 import { startTimers } from './daemon-timers.mjs';
 import { createDefaultModules, createModuleRegistry } from './modules.mjs';
-import { checkHome, checkStart } from './start-checks.mjs';
+import { assertNotRunning, checkHome, checkStart } from './start-checks.mjs';
 import { prepareStore, storeClockFor } from './start-store.mjs';
 
 /** @import { Logger } from 'pino' */
@@ -37,45 +36,6 @@ import { prepareStore, storeClockFor } from './start-store.mjs';
 /** @import { Shutdown } from './shutdown.mjs' */
 
 /**
- * The pid in a pidfile.
- *
- * @param {string} pidfile - The pidfile path
- * @returns {Promise<string>} Its trimmed content, empty when unreadable
- */
-const readPid = async pidfile => {
-  try {
-    const content = await readFile(pidfile, 'utf8');
-
-    return content.trim();
-  } catch {
-    return '';
-  }
-};
-
-/**
- * Refuses a second daemon on the same home before it touches the store: the
- * first one answers on the socket.
- *
- * @param {BootstrapConfig} config - The bootstrap configuration
- * @param {string} pidfile - The pidfile path
- * @returns {Promise<void>}
- */
-const assertNotRunning = async (config, pidfile) => {
-  const running = await socketAnswers(config.socket);
-
-  if (!running) {
-    return;
-  }
-
-  const pid = await readPid(pidfile);
-  const which = pid ? ` (pid ${pid})` : '';
-
-  throw conflict(
-    `a Vespiary daemon is already running for ${config.home}${which}`
-  );
-};
-
-/**
  * Applies the seed and registers this node.
  *
  * @param {Services} services - The service layer
@@ -86,8 +46,18 @@ const assertNotRunning = async (config, pidfile) => {
  */
 const seedAndRegister = async (services, { config, env, nodeId, log }) => {
   await services.terms.defer();
-  await checkBootstrapTerms(services, config.seed);
-  const seeded = await applySeed({ services, seed: config.seed, env });
+  const missing = await checkBootstrapTerms(services, config.seed);
+
+  if (missing.length > 0) {
+    log.warn(
+      { accounts: missing },
+      'left out seeded accounts that do not exist: take a renamed or removed one out of the seed, add a new one with vespiary init --config <file>'
+    );
+  }
+
+  // Nobody is here to accept the terms of an account.
+  const seed = { ...config.seed, accounts: [] };
+  const seeded = await applySeed({ services, seed, env });
 
   if (Object.values(seeded).some(items => items.length > 0)) {
     log.info({ seeded }, 'applied seed');

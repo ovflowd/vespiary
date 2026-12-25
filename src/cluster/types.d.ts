@@ -17,7 +17,7 @@ import type {
 import type { ModuleContext } from '#src/types.d.ts';
 
 import type { ForwardView } from './forward-types.d.ts';
-import type { TUNNEL_OPS } from './tunnel-protocol.mjs';
+import type { TUNNEL_OPS } from './tunnel/protocol.mjs';
 import type {
   ClientTimings,
   ClientTunnelView,
@@ -243,7 +243,8 @@ export type NodeView = NodeInfo & {
   /** The jobs the node holds (leased or running). */
   running: number;
   /** The jobs it runs at once and where the number comes from. */
-  jobCapacity: JobCapacity;
+  jobCapacity: import('#executor/types.d.ts').JobCapacity;
+  pool: ReturnType<typeof import('./pool-reading.mjs').recentPool>;
   /** The id of the code it runs, null when it did not say. */
   build: string | null;
   /** Whether this node runs the same code, null when that is not known. */
@@ -462,25 +463,4 @@ export interface Worker {
 
 export type ClusterLogger = Logger;
 
-export type JobFileKind = 'output' | 'log' | 'setup';
-
-export interface JobFileSource {
-  /** The satellite the file is read from, null for this node. */
-  remote: string | null;
-  tail(
-    lines: number,
-    follow?: boolean,
-    before?: number,
-    /** Read less than the usual cap. A satellite's own is lower already. */
-    maxBytes?: number
-  ): Promise<{
-    text: string;
-    size?: number;
-    olderUnavailable?: boolean;
-    next?: number;
-  }>;
-  from(
-    offset: number,
-    final?: boolean
-  ): Promise<{ text: string; offset?: number }>;
-}
+export type { JobFileKind, JobFileSource } from './job-files.d.ts';

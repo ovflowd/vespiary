@@ -254,7 +254,8 @@ export const NodeReadings = ({ node, headed }) => {
   const metrics = nodeMetrics(node.stats);
   const load = metrics.load.filter(value => value !== null);
 
-  return html`${load.length ? html`<${Entry} term="Load">${load.map(value => value.toFixed(2)).join(' · ')}<//>` : null}
+  return html`<${PoolReadings} node=${node} />
+    ${load.length ? html`<${Entry} term="Load">${load.map(value => value.toFixed(2)).join(' · ')}<//>` : null}
     ${metrics.tempC === null ? null : html`<${Entry} term="Temperature">${Math.round(metrics.tempC)} °C<//>`}
     ${metrics.uptimeSec === null ? null : html`<${Entry} term="Uptime">${duration(metrics.uptimeSec * 1000)}<//>`}
     ${

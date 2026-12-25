@@ -4,8 +4,8 @@ import { humanize } from '#web/lib/settings-labels.mjs';
 
 import { agentOf } from './apply.mjs';
 import { SYSTEM_NODE_TARGET, SYSTEM_PACKAGES_TARGET } from './constants.mjs';
-import { rolloutBody } from './rollout-plan.mjs';
-import { control } from './rollout.mjs';
+import { control } from './rollout/index.mjs';
+import { rolloutBody } from './rollout/plan.mjs';
 import { applyBody } from './schemas.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */

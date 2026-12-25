@@ -133,7 +133,7 @@ const stopFailure = (item, status) => {
   }
 
   return timedOut(item, status)
-    ? `timed out after ${item.state.timeoutMin} min (swarm.jobTimeoutMin)`
+    ? `timed out after ${item.state.timeoutMin} min (swarm.jobTimeoutMin)${duringCheck(item, status)}`
     : null;
 };
 
@@ -154,11 +154,9 @@ export const describeFailure = (item, status, rawTail) => {
   if (status?.error?.startsWith('blocked: gate failing')) {
     return scrubText(status.error, Infinity, item.token);
   }
-  if (item.stopping === 'memory-pause') {
-    return 'memory pressure persisted for one minute while the job was paused';
-  }
-  if (timedOut(item, status)) {
-    return `timed out after ${item.state.timeoutMin} min (swarm.jobTimeoutMin)${duringCheck(item, status)}`;
+  const stopped = stopFailure(item, status);
+  if (stopped) {
+    return stopped;
   }
 
   if (!status) {

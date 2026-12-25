@@ -43,7 +43,11 @@ export async function lab(t, policy) {
   /** Scripted parts. Checks see the tested commit, a repair edits the failing
    * checkout, a node can sign, and a push can fail. No result means that the worker crashed. `end` fails a job
    * before it does anything.
-   * @type {{authorize?:()=>Promise<void>,check:(ref:string,job:Job)=>Promise<string|string[]|undefined>,crash?:string,end?:(job:Job)=>MaybeEnd|Promise<MaybeEnd>,repair?:(job:Job)=>Promise<void>,signing?:string[][],problem?:string,publish?:(job:Job)=>string|undefined,verdict:(job:Job)=>Promise<string|undefined>}} */
+   * `nodes` take the queued workers in turn, and `signing` can depend on the worker.
+   * `build` makes a candidate in the place of this fixture's own checkout, and `sandboxed` says that its Git runs in a sandbox.
+   * `required` answers for the host's required checks, which pass unless a test
+   * says otherwise.
+   * @type {{authorize?:()=>Promise<void>,required?:(sha:string,named?:boolean)=>Promise<boolean>,sandboxed?:boolean,build?:(job:Job & {leaseToken:string},signing?:string[][])=>Promise<{result:FinalizeResult,from:string}>,check:(ref:string,job:Job)=>Promise<string|string[]|undefined>,crash?:string,end?:(job:Job)=>MaybeEnd|Promise<MaybeEnd>,nodes?:string[],satellites?:string[],repair?:(job:Job)=>Promise<void>,signing?:string[][]|((job:Job & {leaseToken:string})=>string[][]|undefined),problem?:string,publish?:(job:Job)=>string|undefined,verdict:(job:Job)=>Promise<string|undefined>}} */
   const hooks = {
     check: async () => 'ok',
     verdict: async () => 'APPROVED',
@@ -278,14 +282,19 @@ export async function lab(t, policy) {
    * @param {(job:Job)=>boolean} [hold] - Workers that keep running */
   async function serve(reply, hold) {
     for (const nodeId of hooks.nodes ?? ['node']) {
-      let job = await queue.lease({ nodeId });
+      // A satellite's requests say that it takes no file projects, which
+      // is also how the queue knows that Vespiary writes no commits there.
+      const ask = hooks.satellites?.includes(nodeId)
+        ? { nodeId, noFileProjects: true }
+        : { nodeId };
+      let job = await queue.lease(ask);
       while (job) {
         if (hold?.(job)) {
           held.push(job);
         } else {
           await perform(job, reply);
         }
-        job = await queue.lease({ nodeId });
+        job = await queue.lease(ask);
       }
     }
   }

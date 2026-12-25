@@ -194,8 +194,8 @@
         "tags": [
           "Status"
         ],
-        "summary": "Show the local memory pool and admission decision",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nReturns the node pool snapshot with byte counts, PSI, slots, admission reason and project-scoped job segments, plus counts of learned and stale profiles. The pool is null before the first scheduler reading.",
+        "summary": "Show node memory pools and admission decisions",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nReturns the node pool snapshot with byte counts, PSI, slots, admission reason and project-scoped job segments, plus counts of learned and stale profiles. Each node includes its job limit and scoped jobs; where that limit is zero, `limitReason` is `paused` (set to zero on purpose) or `runners` (runners take every slot), else null, as it is on a node that runs no agents. Missing or stale pool readings are null.",
         "responses": {
           "200": {
             "description": "OK",
@@ -3896,7 +3896,7 @@
           "Jobs"
         ],
         "summary": "Read a job",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. `heldByMemoryLimit` is true while a running job is slowed by its own soft memory limit rather than by a full node. `pushSkipped` is `project-disabled` when the project kept new commits local, otherwise null. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it. For admins, `accountHold` says why a queued job waits for an account, and `accountHoldUntil` when that ends if it is known, such as the reset of a usage limit. A job's own `agent` token may read it too.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`, `agent`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\n`resources` gives memory usage and limits in bytes, task counts and limits, the configured CPU quota and whether a queued job is waiting for memory. `heldByMemoryLimit` is true while a running job is slowed by its own soft memory limit rather than by a full node. `pushSkipped` is `project-disabled` when the project kept new commits local, otherwise null. `pushError` says why the executor could not commit or push the job's branch, such as a push the remote rejected, or is `null`. Such a job can still be `succeeded`; its work then stays only on the node that ran it, and the text names that node, the cause and the next step. For admins, `accountHold` says why a queued job waits for an account, and `accountHoldUntil` when that ends if it is known, such as the reset of a usage limit. For readers other than job-scoped agents, a stored 500-character `resultSummary` can include one extra character when the report continues. Read the full Markdown with `GET /jobs/{id}/result`. A job's own `agent` token may read it too.",
         "parameters": [
           {
             "name": "id",
@@ -19482,7 +19482,7 @@
           "Git"
         ],
         "summary": "Sign a commit or tag for a job",
-        "description": "Roles: `admin`, `agent`.\n\nWith the key of the job's profile; `data` is the base64 payload git hands its signer. Only for a job on a satellite: elsewhere Vespiary signs a job's final commits itself and refuses.",
+        "description": "Roles: `admin`, `agent`.\n\nWith the key of the job's profile; `data` is the base64 payload git hands its signer. Only for a job on a satellite: elsewhere Vespiary signs a job's final commits itself and refuses. For a merge queue candidate that this node's signer signs, `leaseToken` proves the job's lease and `data` must be the commit the queue prepared.",
         "requestBody": {
           "required": true,
           "content": {

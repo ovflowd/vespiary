@@ -10,7 +10,8 @@ import { isIntegration } from './integration-job.mjs';
 /** @import { LaunchSpec, TrackedJob, Workspace } from './types.d.ts' */
 
 /** Integration jobs have their own baseline-aware checks after integration. An
- * agent that repairs one runs those that the queue saw pass on the target.
+ * agent that repairs one runs those that the queue saw pass on the target. Other
+ * agents run the shorter list for jobs, if theirs may (`mergeQueue.jobChecks`).
  * @param {TrackedJob['state']['job']} job - Job to check
  * @param {Settings} all - Instance settings
  * @returns {string[][]} Checks to run before its commit */
@@ -21,8 +22,10 @@ function completionChecks(job, all) {
   if (isIntegration(job)) {
     return (job.metadata.repairFrom && job.metadata.checks) || [];
   }
-  return resolveQueue(all.mergeQueue, job.project?.providerOverrides ?? {})
-    .checks;
+  return (
+    job.jobChecks ??
+    resolveQueue(all.mergeQueue, job.project?.providerOverrides ?? {}).checks
+  );
 }
 
 /** The pre-push commands of a job, which only writable Git jobs have.
@@ -108,7 +111,8 @@ export function resumeArgs(args, session) {
 /**
  * What a provider's own permissions depend on. Grok needs one for each check,
  * also during read-only jobs and reviews.
- * @param {import('#services/types.d.ts').LeasedJob} job - Job being prepared
+ * @param {import('./types.d.ts').ExecJob} job - Job being prepared, with the
+ * shorter list of checks if it may run that
  * @param {import('./types.d.ts').ResolvedJob} resolved - Checkout and backend
  * @param {Settings} all - Instance defaults
  */
@@ -119,9 +123,12 @@ export async function invocationPermissions(
 ) {
   let checkCommands;
   if (job.provider === 'grok' && detected.via === 'cli') {
+    const gate =
+      job.mode === 'rw' && job.kind === 'agent' && !isIntegration(job);
     const settings = project.providerOverrides;
     checkCommands = await grokChecks(workspace.cwd, [
       ...resolveQueue(all.mergeQueue, settings).checks,
+      ...(gate ? (job.jobChecks ?? []) : []),
       ...effectivePolicy(all.gitPolicy, settings).landing.checks,
     ]);
   }

@@ -1,3 +1,4 @@
+import { cutText } from '#core/text.mjs';
 import { visibleText } from '#web/lib/visible-text.mjs';
 
 import { SHELL_TOOLS, SUMMARY_COMMAND } from './constants.mjs';

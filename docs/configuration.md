@@ -263,6 +263,7 @@ Secret fields take the plain value. Vespiary stores it encrypted, and the settin
 | `swarm.maxAttempts`                | `3`                     | Tries before a failing job is parked                                                                              |
 | `swarm.defaultMode`                | `rw`                    | `rw` (worktree on a branch) or `ro` (read-only)                                                                   |
 | `swarm.jobTimeoutMin`              | `240`                   | A job running longer is stopped and fails, [on satellites](cluster.md#rules-from-the-primary) too                 |
+| `swarm.stallTimeoutMin`            | `45`                    | Quiet minutes before a [hung job](architecture.md#jobs-that-hang) is stopped and tried again, `0` for never       |
 | `swarm.review.paused`              | `false`                 | Pause all review loops and hold queued reviews and fixes, even on projects with overrides                         |
 | `swarm.review.enabled`             | `true`                  | The daemon starts [review autopilot](review-autopilot.md) for finished work                                       |
 | `swarm.review.provider`            | `null`                  | Provider for review jobs. `null` inherits the swarm provider.                                                     |
@@ -434,6 +435,10 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
   `mergeQueue.checks`, `mergeQueue.allowBaselineFailures`, `mergeQueue.waitForRequiredCI`
   and `mergeQueue.pauseOnRedBase`. The checks hold
   [on satellites](cluster.md#rules-from-the-primary) too.
+- `mergeQueue.jobChecks` (not set by default) is a [shorter list of
+  checks](merge-queue.md#run-fewer-checks-in-jobs) for jobs, for example `npm run test:changed` where
+  `mergeQueue.checks` has `npm test`. Only jobs whose work can land through the queue alone run it.
+  Without it, jobs run `mergeQueue.checks`.
 - Batches use `mergeQueue.batchSize` (1 to 16, default 1, which turns them off) and
   `mergeQueue.batchWaitSeconds` (0 to 3600, default 60).
 - Repair of failed checks uses `mergeQueue.gateRepairAttempts` (0 to 5, default 0, which

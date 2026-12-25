@@ -39,6 +39,7 @@ export const initialMetadata = input => {
   delete metadata.finalCommits;
   delete metadata.tokenId;
   delete metadata.askedFor;
+  delete metadata.gateChecks;
   return metadata;
 };
 

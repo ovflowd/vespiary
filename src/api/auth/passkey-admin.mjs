@@ -1,9 +1,14 @@
+import { quoted } from '#access/sensitive.mjs';
+import { removeCliLogins } from '#git/cli-login.mjs';
+
 import { audit, authOf, validate } from '../helpers.mjs';
-import { toPasskey } from './passkeys.mjs';
+import { toPasskey, giverOf, gitRemoved } from './passkeys.mjs';
 import { clearSessionCookies } from './relying-party.mjs';
+import { isPerson } from './rights.mjs';
 import { passkeyParams, passkeyUpdateBody } from './schemas.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { AuthContext } from './types.d.ts' */
 
 /**
@@ -36,7 +41,7 @@ export const removePasskey = async (ctx, request, reply) => {
   const { id } = validate(passkeyParams, request.params, 'params');
   const auth = authOf(request);
   const removed = await ctx.services.webSessions.removeCredential(id, {
-    keepLast: auth.via === 'web',
+    keepLast: isPerson(auth),
   });
 
   await audit(ctx.services, request, {
@@ -50,6 +55,32 @@ export const removePasskey = async (ctx, request, reply) => {
   }
 
   reply.status(204);
+};
+
+/**
+ * Moving a passkey lets its holder sign in as somebody else; a new name
+ * changes nothing.
+ *
+ * @param {AuthContext} ctx - The auth route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<SensitiveAction | null>} The action
+ */
+export const movesPasskey = async (ctx, request) => {
+  const { id } = validate(passkeyParams, request.params, 'params');
+  const body = validate(passkeyUpdateBody, request.body, 'body');
+
+  if (body.person === undefined) {
+    return null;
+  }
+
+  const passkey = await ctx.services.webSessions.getCredential(id);
+  const person = await ctx.services.people.get(body.person);
+  const from = passkey?.personName ? ` from ${passkey.personName}` : '';
+
+  return {
+    line: 'waysIn',
+    sentence: `Move the passkey ${quoted(passkey?.userLabel ?? id)}${from} to ${person.name}`,
+  };
 };
 
 /**
@@ -68,11 +99,14 @@ export const updatePasskey = async (ctx, request) => {
     person = await ctx.services.people.get(body.person);
   }
 
-  const { before, after } = await ctx.services.webSessions.updateCredential(
-    id,
-    { userLabel: body.label, personId: person?.id },
-    { keepLast: authOf(request).via === 'web' }
-  );
+  const auth = authOf(request);
+  const { before, after, git } =
+    await ctx.services.webSessions.updateCredential(
+      id,
+      { userLabel: body.label, personId: person?.id },
+      { keepLast: isPerson(auth), by: giverOf(auth) }
+    );
+  await removeCliLogins(ctx.paths.home, git.logins);
 
   // Sessions are audited as `passkey:<label>`: the old name and person keep
   // earlier entries readable after a rename or a move.
@@ -88,6 +122,7 @@ export const updatePasskey = async (ctx, request) => {
         person: before.personName,
         personId: before.personId,
       },
+      ...gitRemoved(git),
     },
   });
 

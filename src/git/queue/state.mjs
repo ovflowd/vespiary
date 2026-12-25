@@ -11,11 +11,12 @@ import {
   joined,
   recordRetirement,
   resolveApproval,
-} from './queue-alerts.mjs';
-import { sendDigest, stamp, stampLandings, tally } from './queue-digest.mjs';
-import { digest, joinsByItself, laneFor } from './queue-policy.mjs';
-import { group } from './queue-summary.mjs';
-import { settingsChanged, underTerms } from './queue-terms.mjs';
+} from './alerts.mjs';
+import { sendDigest, stamp, stampLandings, tally } from './digest.mjs';
+import { dismiss } from './gate-workers.mjs';
+import { digest, joinsByItself, laneFor } from './policy.mjs';
+import { group } from './summary.mjs';
+import { settingsChanged, underTerms } from './terms.mjs';
 /** @import {Project, Job, Services} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Lane,Entry,Enrollment} from './merge.mjs' */

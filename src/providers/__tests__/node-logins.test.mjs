@@ -7,7 +7,7 @@ import { HEARTBEAT_MS } from '#cluster/constants.mjs';
 import { createNodeOps } from '#cluster/node-ops.mjs';
 import { createRemoteQueueClient } from '#cluster/remote-queue.mjs';
 import { createSatelliteAgent } from '#cluster/satellite.mjs';
-import { createTunnelClient } from '#cluster/tunnel-client.mjs';
+import { createTunnelClient } from '#cluster/tunnel/client.mjs';
 import {
   conflict,
   notFound,

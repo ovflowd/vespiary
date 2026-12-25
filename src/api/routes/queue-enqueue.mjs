@@ -4,7 +4,7 @@ import { forbidden } from '#core/errors.mjs';
 import { enqueueFor } from '#runners/hold.mjs';
 import { accountFields } from '#services/queue/account.mjs';
 
-import { assertMayIn } from '../auth/rights.mjs';
+import { assertMayIn, isPerson } from '../auth/rights.mjs';
 import { visibleProject } from '../auth/scope.mjs';
 import {
   actorOf,
@@ -28,7 +28,7 @@ import { enqueueActor, rerunActor } from './queue-links.mjs';
 export const rerunBody = z.strictObject(accountFields);
 
 /**
- * The fields of a new job only an owner sets from the dashboard: whose paid
+ * The fields of a new job only an owner sets: whose paid
  * account it spends, the node it must run on, the node labels and the GPU
  * that steer it to particular nodes, which job it belongs to, and free
  * metadata other parts of Vespiary read.
@@ -47,11 +47,11 @@ const OWNER_FIELDS = /** @type {const} */ ([
 ]);
 
 /**
- * Throws unless a dashboard session that is not an owner's may queue this
- * job: in one of its person's projects, and with none of `OWNER_FIELDS`.
+ * Throws unless somebody who is not an owner may queue this job: in one of
+ * their projects, and with none of `OWNER_FIELDS`.
  *
  * @param {RouteContext} ctx - The route context
- * @param {Auth} auth - The caller, a dashboard session that is not an admin
+ * @param {Auth} auth - The caller, who acts as a person and is no admin
  * @param {Record<string, unknown>} body - The job
  * @returns {Promise<void>}
  * @throws {VespiaryError} `E_FORBIDDEN` when it may not
@@ -61,7 +61,7 @@ const assertPersonMayEnqueue = async (ctx, auth, body) => {
 
   if (owners.length > 0) {
     throw forbidden(
-      `only an owner can set ${owners.join(', ')} when queueing from the dashboard`
+      `only an owner can set ${owners.join(', ')} when queueing${auth.via === 'web' ? ' from the dashboard' : ''}`
     );
   }
 
@@ -100,7 +100,7 @@ export const enqueue = async (ctx, request, reply) => {
   const auth = authOf(request);
   const body = /** @type {Record<string, unknown>} */ (request.body ?? {});
 
-  if (auth.via === 'web' && auth.role !== 'admin') {
+  if (isPerson(auth) && auth.role !== 'admin') {
     await assertPersonMayEnqueue(ctx, auth, body);
     delete body.accountId;
     delete body.accountFailover;
@@ -155,12 +155,8 @@ export const rerunJob = async (ctx, request, reply) => {
     ...choice,
     release: auth.role === 'admin',
   });
-  const { job, approvalRef } = await enqueueFor(
-    ctx.services,
-    auth,
-    input,
-    rerunActor(auth, actorOf(request))
-  );
+  const who = await rerunActor(ctx, auth, actorOf(request), input.project);
+  const { job, approvalRef } = await enqueueFor(ctx.services, auth, input, who);
 
   await audit(ctx.services, request, {
     action: 'job.rerun',

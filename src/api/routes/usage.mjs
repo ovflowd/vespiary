@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { nodeHealth } from '#cluster/health.mjs';
 import { DAY_MS } from '#core/constants.mjs';
 import { parseSince } from '#core/time.mjs';
+import { newestWindows } from '#providers/usage-windows.mjs';
 import { USAGE_GROUPS } from '#services/constants.mjs';
-import { codexLimitReports } from '#services/usage-windows.mjs';
+import { boundWindow, codexLimitReports } from '#services/usage-windows.mjs';
 
 import { requireRead } from '../auth/guard.mjs';
 import { readScope } from '../auth/scope.mjs';
@@ -83,7 +84,7 @@ const getUsage = async (ctx, request) => {
 
 /**
  * The usage windows (5-hour session, weekly) last seen per account, and per
- * provider for runs with no account.
+ * provider for runs with no account, with the Codex readings of every node.
  *
  * @param {RouteContext} ctx - The route context
  * @returns {Promise<{ now: number, limits: unknown[] }>} The records
@@ -93,21 +94,34 @@ const getLimits = async ctx => {
   const limits = await ctx.services.usageWindows.list({
     includeUnreportedCodex: true,
   });
+  const byAccount = new Map(
+    limits
+      .filter(record => record.accountId)
+      .map(record => [record.accountId, record])
+  );
   const nodes = await ctx.services.nodes.list();
   for (const node of nodes) {
     if (node.id === ctx.nodeId || nodeHealth(node, now) !== 'online') {
       continue;
     }
     const reports = codexLimitReports.safeParse(node.stats.codexLimits);
-    if (reports.success) {
-      limits.push(
-        ...reports.data.map(record => ({
-          ...record,
-          label: record.label
-            ? `${record.label} (${node.name})`
-            : `Node login (${node.name})`,
-        }))
-      );
+    const seen = Math.min(node.lastSeenAt, now);
+    for (const record of reports.data ?? []) {
+      // Nothing the node read is newer than its last sign of life.
+      const windows = record.windows.map(window => boundWindow(window, seen));
+      // A node signs in to an account of this primary under the same id.
+      const known = byAccount.get(record.accountId);
+      if (known?.provider === record.provider) {
+        known.windows = newestWindows(known.windows, windows);
+        continue;
+      }
+      limits.push({
+        ...record,
+        windows,
+        label: record.label
+          ? `${record.label} (${node.name})`
+          : `Node login (${node.name})`,
+      });
     }
   }
   return { now, limits };

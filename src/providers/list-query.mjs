@@ -8,6 +8,10 @@ import { authOf, queryFlag, validate } from '#api/helpers.mjs';
 
 export const detectQuery = z.strictObject({ refresh: queryFlag });
 
+export const providerModelsQuery = detectQuery.extend({
+  account: z.string().max(64).optional(),
+});
+
 export const providerListQuery = detectQuery.extend({
   project: z.string().min(1).optional(),
   nodeAffinity: z.string().min(1).optional(),

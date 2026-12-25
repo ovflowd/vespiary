@@ -1,7 +1,7 @@
 import { KV_NAMESPACE } from './constants.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
-/** @import { Behind } from './rollout-plan.mjs' */
+/** @import { Behind } from './rollout/plan.mjs' */
 /**
  * @import {
  *   ApplyResult,

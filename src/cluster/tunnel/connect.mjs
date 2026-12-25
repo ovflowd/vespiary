@@ -3,6 +3,7 @@ import { Agent, globalAgent } from 'node:https';
 import { WebSocket } from 'ws';
 
 import { TUNNEL_PATH, TUNNEL_PRIMARY_FRAME_MAX } from '#cluster/constants.mjs';
+import { assertOwnForward } from '#cluster/forward-port.mjs';
 import {
   failPending,
   helloFrame,
@@ -190,3 +191,21 @@ export const connectOnce = (state, node, announce) =>
       resolve(outcome);
     });
   });
+
+/**
+ * Opens one connection, unless its address is somebody else's by now.
+ *
+ * @param {ClientState} state - The client
+ * @param {TunnelStart} node - This node
+ * @param {boolean} announce - Whether to name its ops in the hello
+ * @returns {ReturnType<typeof connectOnce>} As for `connectOnce`
+ */
+export const connectSafely = async (state, node, announce) => {
+  try {
+    await assertOwnForward(state.url);
+  } catch (error) {
+    return { welcomed: false, error };
+  }
+
+  return connectOnce(state, node, announce);
+};

@@ -1,8 +1,7 @@
 import { z } from 'zod';
 
-import { principalOf } from '#access/principal.mjs';
+import { askerOf } from '#access/principal.mjs';
 import { jobFor } from '#api/auth/guard.mjs';
-import { askerOf } from '#api/auth/rights.mjs';
 import { MAX_APPROVAL_WAIT_SEC } from '#api/constants.mjs';
 import { deciderOf } from '#api/routes/approval-batch.mjs';
 import { forbidden } from '#core/errors.mjs';
@@ -180,10 +179,7 @@ export const approvalTools = [
      */
     async run(args, call) {
       const approval = await call.services.approvals.get(args.ref);
-      const own = await call.services.approvals.isAskedBy(
-        approval.id,
-        askerOf(call.auth)
-      );
+      const own = await askedByCaller(call, approval);
 
       if (own) {
         throw forbidden(

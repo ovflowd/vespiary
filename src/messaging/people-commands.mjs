@@ -1,6 +1,6 @@
 import { refuseElsewhere } from '#access/sensitive.mjs';
 import { personAction } from '#api/sensitive-words.mjs';
-import { truncate } from '#core/text.mjs';
+import { cutText } from '#core/text.mjs';
 import { CHAT_KINDS, PERSON_ACTIONS } from '#services/constants.mjs';
 import { describeRights } from '#services/permissions.mjs';
 

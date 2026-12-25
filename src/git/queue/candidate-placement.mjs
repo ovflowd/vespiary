@@ -1,6 +1,6 @@
 import { conflict } from '#core/errors.mjs';
-import { keyBlob, signerKey } from '#executor/git-access.mjs';
 import { named } from '#executor/landing-rule.mjs';
+import { keyBlob, signerKey } from '#executor/sshsig.mjs';
 import { runsAgents } from '#services/nodes.mjs';
 
 import { resolveProject } from '../grant.mjs';

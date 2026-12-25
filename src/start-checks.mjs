@@ -3,13 +3,13 @@ import { readFile } from 'node:fs/promises';
 import { conflict } from '#core/errors.mjs';
 import { socketAnswers } from '#core/net.mjs';
 import { currentUserName } from '#core/process.mjs';
-import { installedGitProblem } from '#executor/git-version.mjs';
 import {
   foreignAdvice,
   named,
   stripHomeWrites,
 } from '#executor/home-writes.mjs';
-import { wipeLeftoverEnvFiles } from '#orchestrator/tmux-launch.mjs';
+import { installedGitProblem } from '#git/version.mjs';
+import { wipeLeftoverEnvFiles } from '#orchestrator/tmux/launch.mjs';
 import { deployedProblems, RECOVERY } from '#security/deployed-hooks.mjs';
 import { runsAgents } from '#services/nodes.mjs';
 

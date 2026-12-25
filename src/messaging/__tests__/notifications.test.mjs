@@ -690,6 +690,32 @@ describe('notifications', () => {
     assert.match(dms(h).at(-1)?.text ?? '', /Which branch\?/);
   });
 
+  it("links issues to the instance's address where a channel's own is empty", async () => {
+    h = await createHarness({
+      channels: [
+        {
+          id: 'own',
+          platform: 'whatsapp',
+          options: { issueBase: 'https://own.example/' },
+        },
+        { id: 'empty', platform: 'whatsapp', options: { issueBase: '' } },
+      ],
+    });
+    const { hub, services } = h;
+    await services.settings.update('instance', {
+      issueBase: 'https://instance.example/',
+    });
+    await hub.reconcile();
+    /** @param {string} id - The channel */
+    const linked = id => {
+      const runtime = hub.runtime(id);
+      assert.ok(runtime);
+      return hub.format(runtime, { kind: 'progress', text: 'Closed #7' });
+    };
+    assert.match(linked('own'), /https:\/\/own\.example\/7/);
+    assert.match(linked('empty'), /https:\/\/instance\.example\/7/);
+  });
+
   it('sends nothing once this node is no longer the leader', async () => {
     h = await createHarness();
     await h.receive({
@@ -726,6 +752,15 @@ describe('notifications', () => {
   });
 });
 
+/**
+ * Runs the supervisor, then waits for the start it may have begun.
+ * @param {Harness['hub']} hub
+ */
+const supervised = async hub => {
+  await hub.supervise();
+  await hub.runtime('wa')?.start.over;
+};
+
 describe('channel supervision', () => {
   it('restarts a channel in error on connect', async () => {
     h = await createHarness();
@@ -756,10 +791,10 @@ describe('channel supervision', () => {
     h = await createHarness();
     const first = h.platform();
     first.memory.setStatus('error', 'polling stopped');
-    await h.hub.supervise();
+    await supervised(h.hub);
     assert.equal(h.platform(), first, 'not before the backoff');
     h.clock.advance(31_000);
-    await h.hub.supervise();
+    await supervised(h.hub);
     assert.notEqual(h.platform(), first);
     assert.equal(h.hub.describe('wa').status, 'connected');
   });
@@ -769,7 +804,7 @@ describe('channel supervision', () => {
     await h.hub.disconnect('wa');
     const stopped = h.platform();
     h.clock.advance(3_600_000);
-    await h.hub.supervise();
+    await supervised(h.hub);
     assert.equal(h.platform(), stopped);
     assert.equal(h.hub.describe('wa').status, 'stopped');
   });

@@ -37,8 +37,10 @@ const commands = async ({ deps, job, question }) => {
   const instructions = await readTextFile(join(tree, 'AGENTS.md'), {
     maxBytes: 65536,
   }).catch(() => null);
+  const queue = resolveQueue(queueDefaults, settings);
   const checks = [
-    ...resolveQueue(queueDefaults, settings).checks,
+    ...queue.checks,
+    ...(queue.jobChecks ?? []),
     ...policy.prePush.map(hook => hook.command),
     ...policy.preMerge.map(hook => hook.command),
   ];

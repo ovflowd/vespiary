@@ -1,0 +1,53 @@
+import { randomToken } from '#core/ids.mjs';
+
+import { LEASE_TOKEN_BYTES } from '../constants.mjs';
+import { recordFallback } from './fallbacks.mjs';
+import { estimateMemory } from './memory.mjs';
+import { claim } from './rows.mjs';
+
+/** @import { Row } from '#store/types.d.ts' */
+/** @import { LeaseRequest, QueueDeps } from '../types.d.ts' */
+/** @import { leaseTurns } from './lease-turns.mjs' */
+
+/** @typedef {Awaited<ReturnType<typeof leaseTurns>>} Turns */
+
+/**
+ * Estimate only when the node sent a memory offer.
+ * @param {QueueDeps} deps - Queue storage
+ * @param {Row} row - Routed job
+ * @param {LeaseRequest['memory']} offer - Node headroom
+ * @param {Map<string, number>} learned - What this lease has read already
+ */
+const candidateEstimate = (deps, row, offer, learned) =>
+  offer ? estimateMemory(deps, row, offer, learned) : undefined;
+
+/**
+ * Claim a job if its memory fits. If not, the turns say what comes next.
+ * @param {QueueDeps} deps - Services
+ * @param {LeaseRequest} request - Node
+ * @param {{candidate:Row,target:Row,decision:Parameters<typeof recordFallback>[2]|false}} routed - Job and where it runs
+ * @param {Turns} turns - What the node remembers
+ * @returns {Promise<'claimed'|'next'|'hold'>} Whether to go on to the next job
+ */
+export const claimFitting = async (deps, request, routed, turns) => {
+  const { candidate, target, decision } = routed;
+  const { nodeId, memory } = request;
+  const estimate = await candidateEstimate(deps, target, memory, turns.learned);
+  if (estimate !== undefined && estimate > (memory?.free ?? Infinity)) {
+    return turns.pass(candidate, estimate) ? 'next' : 'hold';
+  }
+  const claimed = await claim(deps, candidate, {
+    nodeId,
+    token: randomToken(LEASE_TOKEN_BYTES),
+    now: deps.clock.now(),
+    memoryEstimate: estimate,
+    memoryCeiling: memory?.ceiling,
+  });
+  if (!claimed) {
+    return 'next';
+  }
+  if (decision) {
+    await recordFallback(deps, candidate, decision);
+  }
+  return 'claimed';
+};

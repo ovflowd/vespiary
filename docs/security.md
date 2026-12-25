@@ -27,18 +27,18 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
 
 ## Who can do what
 
-| Who                          | Proves it with                                                                                  | Can                                                                                                                                                                                                                                                                              |
-| ---------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Anyone with the unix socket  | File permissions: the socket is 0600 in `$VESPIARY_HOME/run`                                    | Everything (admin)                                                                                                                                                                                                                                                               |
-| Dashboard users              | A passkey, which belongs to a person on the People page. There are no passwords.                | An owner: everything (admin). Anyone else: read what an observer reads, and take the actions their roles, groups or own permissions give in chat ([the dashboard](#the-dashboard))                                                                                               |
-| Somebody's program           | An API token of theirs                                                                          | What its list allows of what that person may at that moment ([tokens](#tokens)). Over MCP it only reads                                                                                                                                                                          |
-| MCP clients and older tokens | A bearer token with a role: `admin`, `operator`, `orchestrator`, `agent`, `observer`, `node`    | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles)); MCP clients may get theirs through [OAuth](mcp.md#oauth)                                                                                                                                         |
-| A person's own MCP client    | An `operator` token, from `vespiary tokens create` or [OAuth](mcp.md#oauth) consent             | Over MCP only: steer the queue, answer requests, deny approvals but never approve one, drain nodes and turn capabilities off, stop runner pools, each destructive step confirmed ([mcp.md](mcp.md#roles)). Over REST it reads like an observer. No settings, accounts or secrets |
-| The orchestrator             | An `orchestrator` token                                                                         | Steer the queue, reply and ask people, but not decide approvals                                                                                                                                                                                                                  |
-| A job's agent                | An `agent` token for that job, revoked when the job ends                                        | Report progress, ask the orchestrator, request approvals, propose checks for its own project                                                                                                                                                                                     |
-| A satellite                  | A `node` token bound to one node id                                                             | Lease and report jobs and its versions, read the [rules for its jobs](cluster.md#rules-from-the-primary), take its pending update, and open its own node's tunnel, nothing else                                                                                                  |
-| A remote runner session      | A `runner` token for its slot, minted per session and revoked after it (per instance for Codex) | Ask the orchestrator and read its own requests, talk to other runner sessions over MCP. No REST route. Jobs that follow its requests need approval                                                                                                                               |
-| People in chat               | Their platform identity, linked to a person                                                     | What their roles, groups or own permissions allow: talk, ask for work, approve, steer the queue ([messaging.md](messaging.md#permissions))                                                                                                                                       |
+| Who                          | Proves it with                                                                                  | Can                                                                                                                                                                                                                                                                                      |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Anyone with the unix socket  | File permissions: the socket is 0600 in `$VESPIARY_HOME/run`                                    | Everything (admin)                                                                                                                                                                                                                                                                       |
+| Dashboard users              | A passkey, which belongs to a person on the People page. There are no passwords.                | An owner: everything (admin). Anyone else: read what an observer reads, and take the actions their roles, groups or own permissions give in chat ([the dashboard](#the-dashboard))                                                                                                       |
+| Somebody's program           | An API token of theirs                                                                          | What its list allows of what that person may at that moment ([tokens](#tokens)). Over MCP it only reads                                                                                                                                                                                  |
+| MCP clients and older tokens | A bearer token with a role: `admin`, `operator`, `orchestrator`, `agent`, `observer`, `node`    | What the role allows ([api.md](api.md#authentication), [mcp.md](mcp.md#roles)); MCP clients may get theirs through [OAuth](mcp.md#oauth)                                                                                                                                                 |
+| A person's own MCP client    | An `operator` token, from `vespiary tokens create` or [OAuth](mcp.md#oauth) consent             | Over MCP only: steer the queue, answer requests, withdraw its own approvals, never decide one, drain nodes and turn capabilities off, stop runner pools, each destructive step confirmed ([mcp.md](mcp.md#roles)). Over REST it reads like an observer. No settings, accounts or secrets |
+| The orchestrator             | An `orchestrator` token                                                                         | Steer the queue, reply and ask people, but not decide approvals                                                                                                                                                                                                                          |
+| A job's agent                | An `agent` token for that job, revoked when the job ends                                        | Report progress, ask the orchestrator, request approvals, propose checks for its own project                                                                                                                                                                                             |
+| A satellite                  | A `node` token bound to one node id                                                             | Lease and report jobs and its versions, read the [rules for its jobs](cluster.md#rules-from-the-primary), take its pending update, and open its own node's tunnel, nothing else                                                                                                          |
+| A remote runner session      | A `runner` token for its slot, minted per session and revoked after it (per instance for Codex) | Ask the orchestrator and read its own requests, talk to other runner sessions over MCP. No REST route. Jobs that follow its requests need approval                                                                                                                                       |
+| People in chat               | Their platform identity, linked to a person                                                     | What their roles, groups or own permissions allow: talk, ask for work, approve, steer the queue ([messaging.md](messaging.md#permissions))                                                                                                                                               |
 
 A route checks its caller before it reads the body of the request, so nobody it refuses can make the
 daemon hold a large one.
@@ -321,7 +321,7 @@ When someone who is not an owner signs an MCP client in through [OAuth](mcp.md#o
 more than `observer` only while whoever authorized it is an owner: once they no longer are, its
 access token is revoked at once and it refreshes into `observer`, and it is signed out at once when
 they are removed from People or limited to some projects, whether that is done from the dashboard,
-chat or the CLI. A client authorized before 0.3.0 keeps its role: remove it to end it. What happens to
+chat or the CLI. What happens to
 the person's tokens is [above](#tokens).
 
 Whose passkey it is is what an owner said, not something the passkey proves: an owner can add a
@@ -482,7 +482,8 @@ only what they may read of an entry. Only an owner, or the CLI on the socket, re
 The janitor prunes events after `janitor.eventRetentionDays` (30) or beyond `janitor.eventMaxRows`
 (200 000), which alerts and the events holding a chat channel's or an orchestrator's state don't
 count against, and the audit log after `janitor.auditRetentionDays` (365).
-A satellite's own alerts and errors stay in its own store.
+A satellite's own alerts and errors stay in its own store. Only that
+[Git cannot run in its sandbox](#git-on-the-work-of-jobs) is raised on the primary too.
 Every dashboard session is also told that something in an area changed, such as the accounts, but not
 what or by whom.
 
@@ -725,19 +726,19 @@ or the timeout the agent asked for, and expired means no.
 
 Only people answer approvals: someone with the `approve` permission for the approval's project
 (an `owner` or `approver`, or a person given it of their own or by a group) in a chat group or in a
-direct message. **This loosens a default:** before 0.3.0, a direct message could not answer unless
-`messaging.approvals.inDm` was on. Approvals now arrive there, so the upgrade turns it on, and
-identity, rights and project are checked as in a group. If it was off and a chat platform is
-connected, owners get one notice about it in the dashboard. Turn it off to accept answers only in
-the group. [Some](#sensitive-actions) are only for owners, who approve them on the dashboard with
+direct message. Identity, rights and project are checked in a direct message as in a
+group. Turn `messaging.approvals.inDm` off to accept answers only in the group. [Some](#sensitive-actions) are only for owners, who approve them on the dashboard with
 their passkey. Dashboard chat cards link to the Approvals page, which requires the same `approve`
 permission for the project. CLI admins may decide through the same service, and so may
 [a token](#tokens) of somebody with that permission, when its list has it.
-No MCP tool approves. An `operator` or `admin` MCP client may deny an approval
-(`approval_deny`) or withdraw one (`approval_cancel`), which only ever refuses what waits on it. A
-confirmation form in an MCP client is the client's word, not Vespiary's check: a model holding the
-token could tick it itself, so it never stands in for a person approving. The orchestrator, agents
-and runners never decide an approval.
+the group. Dashboard chat cards link to the Approvals page, which requires the same `approve` permission
+for the project. CLI admins may decide through the same service.
+No MCP tool approves. An `admin` MCP client may deny an approval (`approval_deny`), and an
+`admin` client may withdraw one (`approval_cancel`), which only ever refuses what waits on it. An
+`operator` client withdraws only an approval it asked for, as its token may not withdraw one over
+the REST API. A confirmation form in an MCP client is the client's word, not Vespiary's check: a
+model holding the token could tick it itself, so it never stands in for a person approving. The
+orchestrator, agents and runners never decide an approval.
 
 **Recorded owner decision (Claudio, 2026-12-19).** Owners may approve requests made by their
 own agent tokens. Each token acts under its own ID. Bearer tokens (including admin, OAuth, job
@@ -748,8 +749,7 @@ for. An MCP client that signed in is one asker, however often its token is repla
 orchestrator.
 
 Self-approval is allowed in two cases. An owner who is the only one with a passkey may land work they
-queued or wrote ([merge queue](merge-queue.md#authorize-landing)). **This loosens a default:** up to
-0.3.0-rc.5 nobody could approve such work on an installation with one owner. It ends as soon as another
+queued or wrote ([merge queue](merge-queue.md#authorize-landing)). It ends as soon as another
 owner has a passkey or an open invite, needs the same passkey confirmation as any landing, and is
 marked in the audit log. An owner who loses the role, the passkey or the account still counts for 24
 hours.
@@ -790,10 +790,18 @@ orchestrator says about a landing is quoted or labelled as its words and shown a
 links. Chat apps do not get it.
 A review, message or check report alone cannot authorize an update. A standing grant trusts
 the integration executor and review workflow for its duration, and whoever can queue a review: the
-orchestrator and `operator` MCP clients can. A
-[change of the queue's settings](merge-queue.md#change-the-settings) ends it, and approvals
-given before the change no longer count. Restrict who can change checks, signing and repository
-configuration.
+orchestrator and `operator` MCP clients can. The grant ends by itself when a setting changes that
+decides what it lands: those of the queue, of its repairs and of the reviews, with the provider
+that reviews ([change the settings](merge-queue.md#change-the-settings)). It does not end for a
+change of the model, the effort, the fallbacks or the accounts a review runs with, wherever they
+are set, or of a provider's own settings, such as its command or whether it is enabled: revoke it
+before changing those. Restrict who can change checks, signing and repository configuration.
+
+Jobs may run a [shorter list of checks](merge-queue.md#run-fewer-checks-in-jobs) than the queue, if an
+admin sets one. Only work that can land through an enabled queue with checks gets it, and the queue
+still runs all of them. Work on a branch with a pull request that Vespiary opened does not get it, and
+Vespiary opens none for work that ran it. It does not see a [pull request or merge made by
+hand](merge-queue.md#run-fewer-checks-in-jobs). No job, repository file or agent token can choose the list.
 
 The leader verifies ancestry before a leased push and uses a non-forcing GitHub ref update
 for single-parent squashes with HTTPS credentials. Protect GitHub bases against force pushes

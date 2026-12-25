@@ -3,12 +3,12 @@ import { z } from 'zod';
 import { VespiaryError, conflict, isVespiaryError } from '#core/errors.mjs';
 import { cutText } from '#core/text.mjs';
 
-import { checkName } from './check-name.mjs';
+import { checkName } from '../check-name.mjs';
 import { forPerson, passing } from './failure-cause.mjs';
 import { rawReport, unconfirmed } from './summary.mjs';
 import { assertJudged, withoutReport } from './unjudged.mjs';
 
-export { checkName } from './check-name.mjs';
+export { checkName } from '../check-name.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Entry} from './merge.mjs' */

@@ -6,7 +6,7 @@ import { after, before, describe, it } from 'node:test';
 import { SENSITIVE } from '#access/sensitive.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
-import { routesOnly } from '#test/routes-only.mjs';
+import { routeModules } from '#test/route-modules.mjs';
 
 import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
 import { OPERATIONS } from '../openapi/operations/index.mjs';

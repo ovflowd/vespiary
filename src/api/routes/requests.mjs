@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { can } from '#access/index.mjs';
-import { principalOf } from '#access/principal.mjs';
+import { askerOf } from '#access/principal.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { notifyMentions } from '#messaging/mentions.mjs';
 import { assertRequestClaim } from '#orchestrator/request-claim.mjs';
@@ -20,7 +20,7 @@ import {
   requireRead,
   requireRole,
 } from '../auth/guard.mjs';
-import { askerOf, isPerson, principalOf } from '../auth/rights.mjs';
+import { isPerson, principalOf } from '../auth/rights.mjs';
 import { readScope, requestPosterOf, visibleRequest } from '../auth/scope.mjs';
 import {
   actorOf,

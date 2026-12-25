@@ -1047,9 +1047,9 @@ const BAD_FORMS =
  * start git in one. */
 const ELSEWHERE = {
   // Own fetch and diff repositories without a checkout, and two commits.
-  'src/git/containment.mjs': ['diff'],
-  'src/git/equivalence.mjs': ['diff'],
-  'src/git/integration.mjs': ['diff', 'diff'],
+  'src/git/queue/containment.mjs': ['diff'],
+  'src/git/queue/equivalence.mjs': ['diff'],
+  'src/git/queue/integration.mjs': ['diff', 'diff'],
   'src/git/range-diff.mjs': ['diff'],
   'src/sources/writes.mjs': ['diff'],
   // The files it pulls never have a `.git`, and agents cannot write there.

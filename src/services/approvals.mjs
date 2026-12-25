@@ -19,7 +19,7 @@ import {
   addMessage,
   findByMessage,
   countPending,
-  isAskedBy,
+  askedBy,
 } from './approval-read.mjs';
 import { personPrincipal, record, tokenPrincipal } from './audit.mjs';
 import { APPROVAL_POLL_MS } from './constants.mjs';
@@ -400,7 +400,6 @@ export const createApprovalsService = (
       addMessage,
       findByMessage,
       countPending,
-      isAskedBy,
       projectOf,
     }
   );

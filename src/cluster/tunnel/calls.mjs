@@ -3,8 +3,8 @@ import { unavailable } from '#core/errors.mjs';
 import { TUNNEL_CALL_TIMEOUT_MS, TUNNEL_MAX_IN_FLIGHT } from '../constants.mjs';
 import { OP_RESULTS, responseError } from './protocol.mjs';
 
-/** @import { PendingCall } from './tunnel-types.d.ts' */
-/** @import { CallBook, CallOutcome, TunnelOp } from './types.d.ts' */
+/** @import { PendingCall } from './types.d.ts' */
+/** @import { CallBook, CallOutcome, TunnelOp } from '../types.d.ts' */
 
 /** @typedef {(nodeId: string, frame: unknown) => number} SendToNode */
 /** @typedef {(nodeId: string, op: TunnelOp, outcome: CallOutcome, metrics: {ms:number,bytesIn:number,bytesOut:number}) => void} ObserveCall */

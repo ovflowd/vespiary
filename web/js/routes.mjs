@@ -9,9 +9,11 @@ import { href, location, match, navigate } from './lib/router.mjs';
 import { authState } from './lib/session.mjs';
 import { AlertsPage } from './pages/alerts.mjs';
 import { ApprovalsPage } from './pages/approvals.mjs';
+import { ConfirmPage } from './pages/confirm.mjs';
 import { FollowupsPage } from './pages/followups.mjs';
 import { IntegrationsPage } from './pages/integrations.mjs';
 import { CatalogPanel } from './pages/integrations/catalog.mjs';
+import { IntegrationPage } from './pages/integrations/instance.mjs';
 import { ModelsPanel } from './pages/integrations/models.mjs';
 import { IntegrationCatalogue } from './pages/integrations/picker.mjs';
 import { JobPage } from './pages/job.mjs';
@@ -30,6 +32,7 @@ import { RequestsPage } from './pages/requests.mjs';
 import { SecurityPage } from './pages/security.mjs';
 import { SettingsPage } from './pages/settings.mjs';
 import { SetupPage } from './pages/setup.mjs';
+import { TasksPage } from './pages/tasks.mjs';
 import { TunnelPage } from './pages/tunnel.mjs';
 import { UpdatesPage } from './pages/updates.mjs';
 import { UsagePage } from './pages/usage.mjs';
@@ -62,6 +65,7 @@ const Redirect = ({ to }) => {
 const ROUTES = [
   ['/', 'Overview', () => html`<${OverviewPage} />`],
   ['/queue', 'Queue', () => html`<${QueuePage} />`],
+  ['/tasks', 'Tasks', () => html`<${TasksPage} />`],
   ['/jobs/:id', 'Job', params => html`<${JobPage} id=${params.id} />`],
   ['/orchestrator', 'Orchestrator', () => html`<${OrchestratorPage} />`],
   [
@@ -115,6 +119,23 @@ const ROUTES = [
     'Integrations',
     () => html`<${IntegrationsPage} section="git" />`,
   ],
+  // The local model runtimes have settings but no record of their own.
+  [
+    '/integrations/agents/ollama',
+    'Settings',
+    () => html`<${Redirect} to="/settings/providers/ollama" />`,
+  ],
+  [
+    '/integrations/agents/mlx',
+    'Settings',
+    () => html`<${Redirect} to="/settings/providers/mlx" />`,
+  ],
+  [
+    '/integrations/:section/:ref',
+    'Integration',
+    params =>
+      html`<${IntegrationPage} section=${params.section} id=${params.ref} />`,
+  ],
   [
     '/integrations/:section',
     'Integrations',
@@ -144,6 +165,8 @@ const ROUTES = [
     () => html`<${ProfilePage} notifications />`,
   ],
   ['/profile/sessions', 'Sessions', () => html`<${ProfilePage} sessions />`],
+  ['/profile/tokens', 'API tokens', () => html`<${ProfilePage} tokens />`],
+  ['/profile/git', 'Git', () => html`<${ProfilePage} git />`],
   [
     '/profile/:id',
     'Profile',
@@ -164,6 +187,8 @@ const ROUTES = [
       html`<${SettingsPage} section=${params.section} tab=${params.tab} />`,
   ],
   ['/security', 'Security', () => html`<${SecurityPage} />`],
+  // Where the consent page of MCP clients sends somebody to use the passkey.
+  ['/confirm', 'Confirm', () => html`<${ConfirmPage} />`],
   ['/setup', 'Setup', () => html`<${SetupPage} />`],
   [
     '/setup/:step',

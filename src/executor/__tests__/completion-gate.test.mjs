@@ -9,7 +9,7 @@ import fs, {
 } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { it, mock } from 'node:test';
 
 import { gitPolicySchema } from '#config/sections/git-policy.mjs';
@@ -145,9 +145,8 @@ function count(outcome) {
   return outcome === 'repair' ? 2 : 1;
 }
 
-// The masking takes the word "basic" for a login header and hides everything
-// after it. The quotes keep it, and what the hook says, out of the command.
-const refuse = 'echo a ba"sic" test; seq 2000; echo hook says "no"; exit 1';
+// The quotes keep what the hook says out of the command.
+const refuse = 'seq 2000; echo hook says "no"; exit 1';
 const stop = 'touch ../jobs/push/stop; exec sleep 5';
 /** A check, a push hook, and who ran until the job ended.
  * @type {{name:string,quiet?:boolean,check?:string,hook:string,failure?:string,seconds?:number,ran:string,passes?:boolean,stopped?:boolean,says?:RegExp}[]} */
@@ -221,7 +220,29 @@ const pushes = [
     ran: 'agent check hook agent check hook',
     passes: true,
     // What the agent itself printed is not part of the hook's output.
-    says: /timed out after 1 s\): .*\n\[vespiary\] pre-push failed/,
+    says: /timed out after 1 s\): .*\nEnd of the output:\n\[vespiary\] pre-push failed/,
+  },
+  {
+    name: 'naming the failed tests and hiding secrets',
+    hook: 'cat printed; exit 1',
+    ran: 'agent check hook agent check hook agent check hook',
+    says: /Failed tests:\n✖ adds numbers \(1ms\)\n✖ signs in with password=\[redacted\] \(1ms\)\nEnd of the output:\n[\s\S]*\npushing with \[redacted\]\n/,
+  },
+  {
+    // The masking takes the word "basic" for a login header. All is masked
+    // before it is cut, so it hides everything after the word.
+    name: 'printing a word that looks like a header',
+    hook: 'echo a ba"sic" test; seq 2000; echo hook says "no"; exit 1',
+    ran: 'agent check hook agent check hook agent check hook',
+    says: /End of the output:\na basic \[redacted\]$/,
+  },
+  {
+    // The part that is read starts inside the first key, without the line
+    // that says what it is.
+    name: 'printing more than is read, from inside a private key',
+    hook: 'cat cut; exit 1',
+    ran: 'agent check hook agent check hook agent check hook',
+    says: /pre-push failed \(block, exit code 1\): \[.*\]$/,
   },
   {
     name: 'stopped during the check',
@@ -244,10 +265,21 @@ for (const { name, quiet, check = 'true', hook, ran, ...end } of pushes) {
     const jobId = 'push';
     const cwd = join(home, 'work');
     await mkdir(cwd);
+    const begin = '-----BEGIN PRIVATE KEY-----\n';
+    const key = `${begin}${'leaked\n'.repeat(500)}-----END PRIVATE KEY-----\n`;
     // Longer than the part of the output that the agent gets.
+    await writeFile(join(cwd, 'key'), key);
+    // All but 900 of the 48 KiB that are read are a key without an end.
     await writeFile(
-      join(cwd, 'key'),
-      `-----BEGIN PRIVATE KEY-----\n${'leaked\n'.repeat(500)}-----END PRIVATE KEY-----\n`
+      join(cwd, 'cut'),
+      `${key}${begin}${'leaked\n'.repeat(8000)}`.slice(
+        0,
+        key.length + 48 * 1024 - 900
+      )
+    );
+    await writeFile(
+      join(cwd, 'printed'),
+      `✖ adds numbers (1ms)\n✖ signs in with password=leaked-phrase (1ms)\n${'detail\n'.repeat(3000)}pushing with ghp_leaked0123456789abcdef\n`
     );
     const files = createPaths(home).job(jobId);
     await mkdir(files.scratch, { recursive: true });
@@ -322,6 +354,13 @@ END
       const last = end.passes ? feedback : status.error;
       if (ran.endsWith('hook')) {
         assert.match(last, /pre-push failed \(block, .*\["\/bin\/sh","-c",/);
+        if (!end.passes) {
+          assert.match(
+            status.gateFailureSummary,
+            /^Check failed · pre-push failed \(block, /
+          );
+          assert.doesNotMatch(status.gateFailureSummary, /leaked/);
+        }
       }
       assert.match(last, end.says ?? /hook says no/);
       assert.doesNotMatch(`${feedback}${status.error}`, /leaked/);
@@ -505,11 +544,12 @@ it('settles quota text from a failing check without provider failover', async t 
   );
 });
 
-for (const [list, enabled] of /** @type {const} */ ([
-  ['jobChecks', true],
-  ['checks', false],
+for (const [list, enabled, own] of /** @type {const} */ ([
+  ['jobChecks', true, false],
+  ['checks', false, false],
+  ['jobChecks', true, true],
 ])) {
-  it(`runs ${list} and says so when the merge queue is ${enabled ? 'on' : 'off'}`, async t => {
+  it(`runs ${list} and says so when the merge queue is ${enabled ? 'on' : 'off'}${own ? ', with the checks of its node' : ''}`, async t => {
     const h = await createExecutorHarness();
     const source = await createSourceRepo();
     h.track(source);
@@ -539,6 +579,15 @@ for (const [list, enabled] of /** @type {const} */ ([
       { project: 'demo', provider: 'claude', title: 'Work', prompt: 'edit' },
       { by: 'test' }
     );
+    if (own) {
+      // A satellite's lease carries what its own settings add.
+      const { queue } = h.services;
+      const lease = queue.lease;
+      t.mock.method(queue, 'lease', async (/** @type {any} */ request) => {
+        const leased = await lease(request);
+        return leased && { ...leased, ownChecks: [command('own')] };
+      });
+    }
     await executor.start();
     const done = await waitForState(h.services, job.id, [
       'succeeded',
@@ -547,7 +596,7 @@ for (const [list, enabled] of /** @type {const} */ ([
     ]);
     assert.equal(done.state, 'succeeded', done.error ?? '');
     const commands = await readFile(ran, 'utf8');
-    assert.equal(commands, `${list}\n`);
+    assert.equal(commands, own ? `${list}\nown\n` : `${list}\n`);
     assert.equal(done.metadata.gatePassed, true);
     assert.equal(done.metadata.gateChecks, list);
     const { id } = await h.services.queue.enqueue(

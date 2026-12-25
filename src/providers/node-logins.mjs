@@ -1,7 +1,7 @@
 import { hash } from 'node:crypto';
 
 import { nodeByRef } from '#cluster/node-ref.mjs';
-import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
+import { getTunnelHub } from '#cluster/tunnel/hub.mjs';
 import {
   conflict,
   hasErrorCode,

@@ -1,12 +1,15 @@
 import { ID_PREFIX } from '#core/constants.mjs';
-import { conflict, notFound } from '#core/errors.mjs';
+import { notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 
 import { credentialChange, storeCredential } from './account-credentials.mjs';
+import { refuseTakenLabel } from './account-label.mjs';
 import { get, getRow } from './account-read.mjs';
 import { createSchema, updateSchema } from './account-schemas.mjs';
 import { announceUsable } from './account-usable.mjs';
 import { record } from './audit.mjs';
+import { DELETED_ACCOUNTS } from './constants.mjs';
+import { setValue } from './kv.mjs';
 import { forgetAccountWindows } from './usage-windows.mjs';
 import { forUpdate, parseInput, toFlag, toJson } from './utils.mjs';
 
@@ -20,22 +23,17 @@ import { forUpdate, parseInput, toFlag, toJson } from './utils.mjs';
  * service
  * @param {import('zod').input<typeof createSchema>} input - The account; `secret` is
  * plaintext or an existing `secret:<id>` ref
+ * @param {{ id?: string, verifiedAt?: number }} [options] - The id the account
+ * has on the primary, and when its login passed the test
  * @returns {Promise<Account>} The account
  */
-export const create = async (deps, input) => {
+export const create = async (deps, input, options = {}) => {
   const { store, tx, clock, secretsService } = deps;
   const data = parseInput(createSchema, input, 'account');
-  const id = newId(ID_PREFIX.account);
+  const id = options.id ?? newId(ID_PREFIX.account);
 
   await tx.run(async () => {
-    const existing = await store.get(
-      'SELECT id FROM accounts WHERE provider = ? AND label = ?',
-      [data.provider, data.label]
-    );
-
-    if (existing) {
-      throw conflict(`account ${data.provider}/${data.label} already exists`);
-    }
+    await refuseTakenLabel(deps, data.provider, data.label);
 
     let secretId = null;
 
@@ -48,8 +46,8 @@ export const create = async (deps, input) => {
     }
 
     await store.run(
-      `INSERT INTO accounts (id, provider, label, auth_kind, secret_id, enabled, weight, limits, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO accounts (id, provider, label, auth_kind, secret_id, enabled, weight, limits, created_at, last_verified_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         id,
         data.provider,
@@ -60,8 +58,10 @@ export const create = async (deps, input) => {
         data.weight,
         toJson(data.limits),
         clock.now(),
+        options.verifiedAt ?? null,
       ]
     );
+    await tx.changed('account');
   });
 
   return get(deps, id);
@@ -87,6 +87,7 @@ export const update = async (deps, id, patch, actor) => {
     if (!row) {
       throw notFound(`account ${id} not found`);
     }
+    await refuseTakenLabel(deps, row.provider, data.label, row.label);
     /** @type {[string, SqlValue | undefined][]} */
     const fields = [
       ['label = ?', data.label],
@@ -118,6 +119,7 @@ export const update = async (deps, id, patch, actor) => {
         `UPDATE accounts SET ${sets.join(', ')} WHERE id = ?`,
         [...params, id]
       );
+      await deps.tx.changed('account');
     }
 
     if (data.secret && actor?.personId) {
@@ -144,9 +146,10 @@ export const update = async (deps, id, patch, actor) => {
 };
 
 /**
- * Deletes an account, and the secret made for it once nothing uses it.
+ * Deletes an account, and the secret made for it once nothing uses it. Keeps
+ * its id for the nodes that signed it in.
  *
- * @param {AccountsDeps} deps - The store, transactor and secrets service
+ * @param {AccountsDeps} deps - The store, transactor, clock and secrets service
  * @param {string} id - The account id
  * @returns {Promise<void>}
  */
@@ -162,6 +165,11 @@ export const remove = (deps, id) =>
     }
 
     await forgetAccountWindows(deps, id);
+    await setValue(deps, {
+      namespace: DELETED_ACCOUNTS,
+      key: id,
+      value: { at: deps.clock.now() },
+    });
 
     if (removed.secret_id) {
       await deps.secretsService.release(removed.secret_id);
@@ -171,13 +179,12 @@ export const remove = (deps, id) =>
 /**
  * Notes that a run used an account.
  *
- * @param {ServiceDeps} deps - The store and clock
+ * @param {ServiceDeps} deps - The store, clock and transactor
  * @param {string} id - The account id
  * @returns {Promise<void>}
  */
-export const markUsed = async ({ store, clock }, id) => {
-  await store.run('UPDATE accounts SET last_used_at = ? WHERE id = ?', [
-    clock.now(),
-    id,
-  ]);
+export const markUsed = async ({ store, clock, tx }, id) => {
+  const params = [clock.now(), id];
+  await store.run('UPDATE accounts SET last_used_at = ? WHERE id = ?', params);
+  await tx.changed('account');
 };

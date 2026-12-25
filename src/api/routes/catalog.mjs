@@ -25,7 +25,7 @@ import { authOf, audit, mountRoutes, validate } from '../helpers.mjs';
 
 /** @import {FastifyInstance, FastifyRequest} from 'fastify' */
 /** @import {SensitiveAction} from '#access/sensitive.mjs' */
-/** @import {Action} from '#services/hub-index.mjs' */
+/** @import {Action} from '#services/catalog/hub-index.mjs' */
 /** @import {RouteContext,RouteSpec} from '../types.d.ts' */
 
 export const catalogRequest = z.union(

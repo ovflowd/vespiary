@@ -1,36 +1,102 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 
-import { LIVE_RELOAD_DEBOUNCE_MS } from './constants.mjs';
-import { subscribe } from './live.mjs';
+import {
+  LIVE_RELOAD_DEBOUNCE_MS,
+  LIVE_RELOAD_MAX_WAIT_MS,
+  LIVE_REOPEN_SPREAD_MS,
+} from './constants.mjs';
+import { debounced } from './debounce.mjs';
+import { onReopen, subscribe } from './live.mjs';
 
 /** @import { Resource, ResourceOptions } from '../types.d.ts' */
 
 /**
- * Calls `reload` (debounced) whenever a live event matching one of `events`
- * arrives.
+ * Calls `refresh` (debounced) when a live event matching one of `events`
+ * arrives, and once after the stream opened again, for what was missed.
  *
- * @param {string[] | undefined} events - Live event patterns, or none
- * @param {number} debounceMs - Quiet time before reloading
+ * @param {string[]} events - Live event patterns
+ * @param {number} quietMs - Quiet time before refreshing
+ * @param {() => Promise<void>} refresh - Loads the data again
+ * @returns {() => void} Stops it, and drops a refresh that is still waiting
+ */
+export const followLive = (events, quietMs, refresh) => {
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let catchUp;
+  const { call, cancel } = debounced(
+    () => {
+      // A replayed event got here first: this refresh covers the gap too.
+      clearTimeout(catchUp);
+      void refresh();
+    },
+    { quietMs, maxMs: LIVE_RELOAD_MAX_WAIT_MS }
+  );
+  const unsubscribe = subscribe(events, call);
+  const stopReopen = onReopen(() => {
+    clearTimeout(catchUp);
+    catchUp = setTimeout(call, Math.random() * LIVE_REOPEN_SPREAD_MS);
+  });
+
+  return () => {
+    unsubscribe();
+    stopReopen();
+    clearTimeout(catchUp);
+    cancel();
+  };
+};
+
+/**
+ * Keeps a refresh that comes while the tab is hidden until it is shown.
+ *
+ * @param {() => Promise<void>} refresh - Loads the data again
+ * @returns {{ call: () => Promise<void>, stop: () => void }} Refreshes now or
+ * then, and stops waiting
+ */
+const onceShown = refresh => {
+  let waiting = false;
+  /** Refreshes a tab in view, and notes it for a hidden one. */
+  const call = async () => {
+    waiting = document.visibilityState === 'hidden';
+    if (!waiting) {
+      await refresh();
+    }
+  };
+  /** Catches up once the tab is shown. */
+  const show = () => {
+    if (waiting) {
+      void call();
+    }
+  };
+  /** Stops waiting. */
+  const stop = () => document.removeEventListener('visibilitychange', show);
+  document.addEventListener('visibilitychange', show);
+
+  return { call, stop };
+};
+
+/**
+ * Calls `reload` as `followLive` does while the component is mounted.
+ *
+ * @param {ResourceOptions} options - Live event patterns, the quiet time before
+ * reloading, and whether a hidden tab waits until it is shown
  * @param {() => Promise<void>} reload - Refresh function
  * @returns {void}
  */
-const useLiveReload = (events, debounceMs, reload) => {
+const useLiveReload = (
+  { events, whenShown, debounceMs = LIVE_RELOAD_DEBOUNCE_MS },
+  reload
+) => {
   const key = events?.join(',') ?? '';
   useEffect(() => {
     if (!key) {
       return undefined;
     }
 
-    /** @type {ReturnType<typeof setTimeout> | undefined} */
-    let timer;
-    const unsubscribe = subscribe(key.split(','), () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => void reload(), debounceMs);
-    });
+    const shown = whenShown ? onceShown(reload) : null;
+    const stop = followLive(key.split(','), debounceMs, shown?.call ?? reload);
 
     return () => {
-      clearTimeout(timer);
-      unsubscribe();
+      stop();
+      shown?.stop();
     };
   }, [key]);
 };
@@ -75,11 +141,7 @@ const useReloadTriggers = (options, { controller, refreshPending }, reload) => {
     }
     await reload();
   };
-  useLiveReload(
-    options.events,
-    options.debounceMs ?? LIVE_RELOAD_DEBOUNCE_MS,
-    refresh
-  );
+  useLiveReload(options, refresh);
   usePolling(options.intervalMs, async () => {
     if (!controller.current) {
       await reload();
@@ -149,11 +211,13 @@ export const useResource = (loader, deps, options = {}) => {
 
   /** @param {T} value - Data returned by a successful write */
   const replace = value => {
-    controller.current?.abort();
-    controller.current = null;
     setData(value);
     setError(null);
     setLoading(false);
+    // A load that is still running may have read the data before the write.
+    if (controller.current) {
+      void reload();
+    }
   };
 
   return { data, error, loading, reload, replace };

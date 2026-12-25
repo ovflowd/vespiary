@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { landPolicy, resolveQueue } from '#config/sections/merge-queue.mjs';
+import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { conflict } from '#core/errors.mjs';
 import { validRepo } from '#services/issues/references.mjs';
 import { FOLDER_QUEUE } from '#web/lib/folder-queue.mjs';
@@ -39,37 +39,6 @@ export function joinsByItself(p, policy, autopilot) {
     Boolean(autopilot && own?.queueReviewedWork !== false)
   );
 }
-/** Per repair setting, the value that adds nothing to what a standing grant
- * may land: autoland after a repair off, its lightweight review on, and the
- * others as they ship. */
-const uncounted = (() => {
-  const shipped = landPolicy.parse({});
-  return {
-    autoLandAfterRepair: false,
-    requireLightweightReview: shipped.requireLightweightReview,
-    gateRepairAttempts: shipped.gateRepairAttempts,
-    repairModels: shipped.repairModels,
-    regenerate: shipped.regenerate,
-  };
-})();
-/** The repair settings that count towards the terms of a standing grant. Any
- * other value of one changes them, which ends the grant. Without standing
- * approval there is no grant to end, and no queue has to start over.
- * @param {ReturnType<typeof landPolicy.parse>} policy - Queue settings */
-const repairTerms = policy => {
-  if (policy.approvalMode !== 'standing') {
-    return [];
-  }
-  const names = /** @type {(keyof typeof uncounted)[]} */ (
-    Object.keys(uncounted)
-  );
-  const counted = names.filter(
-    name => JSON.stringify(policy[name]) !== JSON.stringify(uncounted[name])
-  );
-  return counted.length
-    ? [Object.fromEntries(counted.map(name => [name, policy[name]]))]
-    : [];
-};
 /** `key` names the queue of one remote branch, whatever its settings. `terms`
  * stands for the settings that decide what may land, so an approval or a check
  * result can only count under those it was given under. `formerKey` is the

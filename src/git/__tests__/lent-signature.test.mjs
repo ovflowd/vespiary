@@ -187,7 +187,10 @@ describe('a candidate that another node builds', () => {
     await processProject(repo.ctx, repo.p);
     const keys = await t.services.kv.keys(LENDING);
     assert.deepEqual(keys, [], 'nothing is prepared for lending');
-    const job = await t.services.queue.lease({ nodeId: SATELLITE });
+    const job = await t.services.queue.lease({
+      nodeId: SATELLITE,
+      noFileProjects: true,
+    });
     assert.equal(job?.metadata.requireSignature, false);
     assert.equal(job?.nodeAffinity, null);
     await assert.rejects(
@@ -255,7 +258,10 @@ it('queues a candidate without a plan for the node with the key', async test => 
     conflicted
   );
   assert.equal(unsigned.nodeAffinity, null, 'a queue without signatures');
-  const elsewhere = await t.services.queue.lease({ nodeId: SATELLITE });
+  const elsewhere = await t.services.queue.lease({
+    nodeId: SATELLITE,
+    noFileProjects: true,
+  });
   assert.equal(elsewhere?.id, unsigned.id, 'the other node gets only that one');
   // A node that takes no jobs runs no command of the repository.
   const generator = () =>

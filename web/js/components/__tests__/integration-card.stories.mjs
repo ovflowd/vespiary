@@ -11,6 +11,7 @@ import { IntegrationItem } from '../../pages/integrations/card.mjs';
 import { CardAction, CardActions } from '../card-actions.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { EmptyIntegrationCard, IntegrationCard } from '../integration-card.mjs';
+import { modelSetting } from '../model-settings.mjs';
 import { expectCardPadding } from './card-padding.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -65,13 +66,13 @@ export const Connected = {
       );
     }
     await userEvent.click(manage);
-    await expect(canvas.queryByRole('dialog')).toBeNull();
-    const menu = canvas.getByRole('group', { name: 'Manage Work' });
+    const menu = canvas.getByRole('dialog', { name: 'Manage Work' });
+    const entries = ['Open Work', 'Sign in again', 'Disconnect'];
     await expect(
-      [...menu.querySelectorAll('a, button, hr')].map(
-        entry => entry.textContent
-      )
-    ).toEqual(['Open Work', 'Sign in again', 'Disconnect']);
+      [...menu.querySelectorAll('a, button')]
+        .map(entry => entry.textContent?.trim() ?? '')
+        .filter(text => entries.includes(text))
+    ).toEqual(entries);
     await expect(
       within(menu).getByRole('link', { name: 'Open Work' })
     ).toHaveAttribute('href', '#/integrations/agents/ac_1');

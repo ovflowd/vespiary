@@ -1,8 +1,7 @@
 import { z } from 'zod';
 
-import { principalOf } from '#access/principal.mjs';
+import { askerOf } from '#access/principal.mjs';
 import { callerRef, isScopedRole, jobFor } from '#api/auth/guard.mjs';
-import { askerOf } from '#api/auth/rights.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { postSchema } from '#services/requests.mjs';
 

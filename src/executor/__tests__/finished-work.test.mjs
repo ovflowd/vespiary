@@ -323,12 +323,9 @@ const signedRun = async (t, prepare) => {
   const key = await ensureSigningKey({ keyDir: keys, comment: 'test' });
   const socket = socketPath(h.paths.home, 'sign.sock');
   const signer = await serveSigner({ socket, keyFile: key.keyFile });
+  cleanup.defer(() => signer.close());
   const executor = h.executor({ retryMs: 1 });
-  t.after(async () => {
-    await executor.stop();
-    await signer.close();
-    await h.cleanup();
-  });
+  cleanup.defer(() => executor.stop());
   await h.services.settings.update('executor', {
     gitUser: { name: 'Ada', email: 'ada@example.com' },
     signing: { enabled: true, socket, publicKey: key.publicKey },

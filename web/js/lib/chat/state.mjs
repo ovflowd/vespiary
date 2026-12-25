@@ -79,7 +79,8 @@ export const chatAvailable = () => {
 };
 
 /**
- * Whether the signed-in person may attach files: owners and approvers.
+ * Whether the signed-in person may attach files: owners, approvers and people
+ * whose group may approve.
  *
  * @returns {boolean} True when Attach shows
  */

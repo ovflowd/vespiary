@@ -3,7 +3,7 @@ import { after, before, describe, it } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 
 import { startTestDaemon } from '#test/daemon.mjs';
-import { routesOnly } from '#test/routes-only.mjs';
+import { routeModules } from '#test/route-modules.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
@@ -201,7 +201,7 @@ const addCaller = async (name, person, permissions) => {
 };
 
 before(async () => {
-  d = await startTestDaemon({ modules: routesOnly() });
+  d = await startTestDaemon({ modules: routeModules() });
   await d.services.settings.update('dashboard', { origins: [ORIGIN] });
   await createProject(d.services, 'alpha');
   await createProject(d.services, 'bravo');

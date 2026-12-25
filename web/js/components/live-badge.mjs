@@ -43,10 +43,9 @@ export const LiveBadge = ({ state = connection.value, paused, toggle }) => {
       ><//
     >`;
   }
-  const word = paused ? 'Paused' : CONNECTION_TEXT[known];
-  const action = `${word} – ${paused ? 'resume' : 'pause'} live updates`;
-  return html`<${Tooltip} content=${action} toggleOnClick=${false}>
-    <button type="button" class=${look} aria-label=${action} onClick=${toggle}>
+  const name = `${status} – ${paused ? 'resume' : 'pause'} live updates`;
+  return html`<${Tooltip} content=${name} toggleOnClick=${false}>
+    <button type="button" class=${look} aria-label=${name} onClick=${toggle}>
       ${text}
     </button>
   <//>`;

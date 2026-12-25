@@ -1,3 +1,8 @@
+import { requestSignature } from '#security/signer.mjs';
+
+/** What the signer key check asks the local signer to sign. */
+const SIGNER_PROBE = Buffer.from('vespiary signer key probe\n');
+
 /** The magic an SSH signature blob starts with. */
 const SSHSIG_MAGIC = 'SSHSIG';
 
@@ -38,3 +43,19 @@ export const sshsigKey = armored => {
  * @returns {string | undefined} The key blob
  */
 export const keyBlob = publicKey => publicKey?.trim().split(/\s+/)[1];
+
+/**
+ * The key this node's signer signs with.
+ *
+ * @param {string} socket - The signer socket
+ * @returns {Promise<string | null>} The key blob, or null without an answer
+ */
+export const signerKey = async socket => {
+  try {
+    const signature = await requestSignature(socket, SIGNER_PROBE);
+
+    return sshsigKey(signature);
+  } catch {
+    return null;
+  }
+};

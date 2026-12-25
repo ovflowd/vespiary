@@ -17,7 +17,7 @@ import {
   USAGE_SETTLEMENT_FEATURE,
 } from './constants.mjs';
 import { termsOffer, recordHeldTerms } from './lease-terms.mjs';
-import { withOwnRules } from './primary-rules.mjs';
+import { addedChecks, withOwnRules } from './primary-rules.mjs';
 import { createPrimaryClient } from './primary.mjs';
 
 /** @import { GitGrant, GrantPurpose } from '#git/types.d.ts' */
@@ -250,8 +250,11 @@ const leasedJob = (result, baseUrl, request) => {
     return null;
   }
 
+  const ownChecks = addedChecks(result, request.rules);
+
   return {
     ...result.job,
+    ...(ownChecks && { ownChecks }),
     project: withOwnRules(result, request.rules),
     agent: reachableAccess(baseUrl, result.agent),
   };

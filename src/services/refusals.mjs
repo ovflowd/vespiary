@@ -1,6 +1,6 @@
 import { fromJson, sqlList } from './utils.mjs';
 
-/** @import {Lane} from '#git/merge.mjs' */
+/** @import {Lane} from '#git/queue/merge.mjs' */
 /** @import {ServiceDeps} from './types.d.ts' */
 /** @typedef {{id:string,project:string,title:string,reason:string,at:number}} Refusal */
 

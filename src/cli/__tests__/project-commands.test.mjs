@@ -130,6 +130,16 @@ describe('projects, people and accounts', () => {
     assert.equal(reset.permissions, null);
     assert.deepEqual(reset.aliases, ['Rob']);
     assert.equal(reset.description, '');
+    const observes = await ok(['people', 'set', 'Bob', 'roles', 'observer']);
+    assert.match(
+      observes.stdout,
+      /Bob is an observer and may ask; every project; DMs and groups/
+    );
+    const member = await ok(['people', 'set', 'Bob', 'roles', 'member']);
+    assert.match(
+      member.stdout,
+      /Bob is a member and may ask, request; every project/
+    );
     const listed = await ok(['people', 'ls']);
     assert.match(listed.stdout, /ask, request; every project/);
     const badAction = await fails(['people', 'allow', 'Bob', 'fly']);

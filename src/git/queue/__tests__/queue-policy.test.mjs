@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { mergeQueueSchema } from '#config/sections/merge-queue.mjs';
+import { SECTION_SCHEMAS } from '#config/settings.mjs';
 import { CLI_REFRESH_MS } from '#git/cli-tokens.mjs';
 import { doctorChecks } from '#git/doctor.mjs';
 import { buildGrant } from '#git/grant.mjs';
 import { createGitModule } from '#git/index.mjs';
-import { laneFor } from '#git/queue-policy.mjs';
+import { laneFor } from '#git/queue/policy.mjs';
 import { backfill } from '#store/migrations/018_serial_queue.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
@@ -54,7 +55,13 @@ it('finds the queue that 0.3 stored under its settings, and keeps one key for al
   };
   const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
     /** @type {unknown} */ ({
-      services: { settings: { get: async () => defaults } },
+      services: {
+        settings: {
+          // The terms of a standing grant read the review settings too.
+          get: async (/** @type {string} */ section) =>
+            section === 'swarm' ? SECTION_SCHEMAS.swarm.parse({}) : defaults,
+        },
+      },
     })
   );
   const keys = new Set();

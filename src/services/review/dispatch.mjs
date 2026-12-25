@@ -132,6 +132,15 @@ async function childSpec(ctx, kind) {
   if (kind === 'fix') {
     const defaults = await deps.settings.get('mergeQueue');
     const { checks } = resolveQueue(defaults, project.providerOverrides);
+    const jobs = {
+      get: getJob.bind(null, deps),
+      hasPull: hasPull.bind(null, deps),
+    };
+    const shorter = await jobChecksFor(
+      { settings: deps.settings, jobs },
+      project,
+      { branch: work.branch, baseRef: fixBase(work) ?? null, metadata: {} }
+    );
     return {
       prompt: fixPrompt(work, policy, data.history, shorter ?? checks),
       target: policy.fix,

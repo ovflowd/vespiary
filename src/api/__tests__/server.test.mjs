@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { createLogger } from '#core/logger.mjs';
+import { VERSION } from '#core/version.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 import { acknowledge } from '#test/terms.mjs';
@@ -16,6 +18,15 @@ before(async () => {
   d = await startTestDaemon();
 });
 after(() => d.stop());
+
+/** @param {number} usedPercent - Read @param {number} observedAt - When */
+const reading = (usedPercent, observedAt) => ({
+  kind: 'session',
+  usedPercent,
+  resetsAt: null,
+  windowMinutes: 300,
+  observedAt,
+});
 
 describe('API server', () => {
   it('accepts a bodyless follow-up export and checks the requested record', async () => {
@@ -1122,6 +1133,98 @@ describe('API server', () => {
     );
     const unlinkedBody = await expectJson(unlinked, 200);
     assert.deepEqual(unlinkedBody.identities, {});
+  });
+
+  it('lists an account once when a node also reads its limits', async () => {
+    const { accounts, nodes, usageWindows } = d.services;
+    const account = await accounts.create({
+      provider: 'codex',
+      label: 'shared',
+      authKind: 'api_key',
+      secret: 'sk-shared-0123456789',
+    });
+    await usageWindows.record({
+      provider: 'codex',
+      accountId: account.id,
+      windows: [reading(12, 1)],
+    });
+    await nodes.register({
+      id: 'n_reader',
+      name: 'reader',
+      role: 'satellite',
+      version: VERSION,
+    });
+    await nodes.heartbeat('n_reader', {
+      stats: {
+        codexLimits: [
+          {
+            provider: 'codex',
+            accountId: account.id,
+            label: 'shared',
+            windows: [reading(40, 2)],
+          },
+        ],
+      },
+    });
+    const response = await d.adminFetch('/api/v1/usage/limits');
+    const { limits } = await expectJson(response, 200);
+    const rows = limits.filter(
+      (/** @type {any} */ row) => row.accountId === account.id
+    );
+    assert.deepEqual(
+      rows.map((/** @type {any} */ row) => [
+        row.label,
+        row.windows[0]?.usedPercent,
+      ]),
+      [['shared', 40]]
+    );
+    const other = await accounts.create({
+      provider: 'claude',
+      label: 'other',
+      authKind: 'api_key',
+      secret: 'sk-ant-other-0123456789',
+    });
+    await nodes.heartbeat('n_reader', {
+      stats: {
+        codexLimits: [account.id, other.id].map(accountId => ({
+          provider: 'codex',
+          accountId,
+          label: 'ahead',
+          windows: [{ ...reading(1, 0), observedAt: 9e15 }],
+        })),
+      },
+    });
+    // Later than the node's sign of life, which bounds what it read.
+    await sleep(5);
+    await usageWindows.record({
+      provider: 'codex',
+      accountId: account.id,
+      windows: [{ ...reading(77, 0), observedAt: Date.now() }],
+    });
+    await usageWindows.record({
+      provider: 'claude',
+      accountId: other.id,
+      windows: [reading(55, 1)],
+    });
+    const later = await d.adminFetch('/api/v1/usage/limits');
+    const current = await expectJson(later, 200);
+    const percent = (/** @type {string} */ id) =>
+      current.limits
+        .filter((/** @type {any} */ row) => row.accountId === id)
+        .map((/** @type {any} */ row) => [
+          row.provider,
+          row.windows[0]?.usedPercent,
+        ]);
+    const shared = percent(account.id);
+    assert.deepEqual(shared, [['codex', 77]]);
+    const foreign = percent(other.id);
+    assert.deepEqual(foreign, [
+      ['claude', 55],
+      ['codex', 1],
+    ]);
+    await accounts.remove(other.id);
+    await nodes.remove('n_reader', { by: 'test' });
+    await accounts.remove(account.id);
   });
 
   it('reports usage, nodes and job files', async () => {

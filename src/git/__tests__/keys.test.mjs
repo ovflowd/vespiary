@@ -206,7 +206,7 @@ describe('git signing keys', () => {
     assert.match(signature, /SSH SIGNATURE/);
   });
 
-  it("lends the primary's signer only to candidates of the merge queue", async test => {
+  it("lends the primary's signer only to candidates of the merge queue, for a commit it prepared", async test => {
     await using t = await createTestServices();
     const { home } = t.paths;
     const key = await ensureSigningKey({
@@ -227,8 +227,8 @@ describe('git signing keys', () => {
       role: 'satellite',
       version: '1',
     });
-    const other = await generateSshKey(tools, 'other');
-    const profile = /** @type {const} */ ({
+    await t.services.git.createProfile({
+      name: 'bot',
       userName: 'Bot',
       userEmail: 'bot@example.com',
       signing: 'signer',

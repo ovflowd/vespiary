@@ -142,7 +142,7 @@ const mountResource = async (t, loader, options) => {
     },
   });
   mounts += 1;
-  const { useResource } = await import(`../hooks.mjs?test=${mounts}`);
+  const { useResource } = await import(`../use-resource.mjs?test=${mounts}`);
   const { replace } = useResource(
     loader,
     [],

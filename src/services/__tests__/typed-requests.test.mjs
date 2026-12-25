@@ -41,7 +41,10 @@ const post = (text, extra = {}) =>
 it('answers only known facts, audits each rule and suppresses wakes', async () => {
   await t.services.projects.update('demo', {
     providerOverrides: {
-      mergeQueue: { checks: [['npm', 'run', 'test:ci']] },
+      mergeQueue: {
+        checks: [['npm', 'run', 'test:ci']],
+        jobChecks: [['npm', 'run', 'test:changed']],
+      },
     },
   });
   const tree = t.paths.worktree('demo', jobId);

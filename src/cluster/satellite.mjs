@@ -25,7 +25,7 @@ import { followRules } from './follow-rules.mjs';
 import { longestWait } from './forward-port.mjs';
 import { createNodeOps } from './node-ops.mjs';
 import { noteRules, rulesState } from './primary-rules.mjs';
-import { tunnelTimings } from './tunnel-settings.mjs';
+import { tunnelTimings } from './tunnel/settings.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { JobCapacity } from '#executor/types.d.ts' */
@@ -183,10 +183,22 @@ const heartbeat = async (ctx, client, log) => {
   const capacity = await capacityStats(ctx, log);
   const build = await ownBuild();
   const logins = await loginStats(ctx, log);
+  const gitSandbox = sandboxProblemOf(ctx.nodeId);
+  const limits = await ctx.services.usageWindows
+    ?.list({ includeUnreportedCodex: true })
+    .catch(() => undefined);
   const result = await report(ctx, client, {
     ...self.stats,
     ...capacity,
     ...logins,
+    ...(limits && {
+      codexLimits: limits
+        .filter(record => record.provider === 'codex')
+        .slice(0, 100),
+    }),
+    // An alert here stays here, and jobs wait on the primary. Nothing is
+    // said before the first try, so the primary keeps what it knows.
+    ...(gitSandbox !== undefined && { gitSandbox }),
     build,
     agentUser: ctx.config.executor.agentUser !== null,
     rulesProblem: rulesState(ctx).problem,

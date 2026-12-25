@@ -7,7 +7,7 @@
  * @param {(error: unknown) => void} onError - Receives the failure, if any
  * @returns {Promise<void>}
  */
-const settle = async (task, onError) => {
+export const settle = async (task, onError) => {
   try {
     await task();
   } catch (error) {

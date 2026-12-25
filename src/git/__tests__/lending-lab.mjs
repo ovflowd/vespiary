@@ -114,6 +114,7 @@ export async function cluster(t, test, policy, userName = 'Author') {
   });
   const repo = await lab(t, { requireSignature: true, checks, ...policy });
   repo.hooks.nodes = [SATELLITE, t.nodeId];
+  repo.hooks.satellites = [SATELLITE];
   repo.hooks.signing = job => {
     seen.job = job;
     if (job.metadata.mergeHead) {
@@ -158,7 +159,10 @@ export async function leased(t, test, policy = {}, two = false) {
     ({ a: id } = await submitAll(repo, ['a']));
   }
   await processProject(repo.ctx, repo.p);
-  const job = await t.services.queue.lease({ nodeId: SATELLITE });
+  const job = await t.services.queue.lease({
+    nodeId: SATELLITE,
+    noFileProjects: true,
+  });
   assert.match(String(job?.title), /^Integrate/);
   const { id: jobId, leaseToken } = /** @type {NonNullable<typeof job>} */ (
     job

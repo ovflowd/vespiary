@@ -226,7 +226,9 @@ effective approval.
 ## Completion checks and moving bases
 
 Writable author jobs run the argument vectors in `mergeQueue.checks` in their worktrees.
-Project overrides take precedence over instance settings. You can add checks yourself or let
+Project overrides take precedence over instance settings. With `mergeQueue.jobChecks` set, a job
+whose work can land through the merge queue alone runs that [shorter
+list](merge-queue.md#run-fewer-checks-in-jobs) instead. You can add checks yourself or let
 [agents propose them](merge-queue.md#let-agents-propose-checks). Configure lint, type checking,
 formatting, and your project's test and Storybook commands there. Test commands can use
 a project script to select affected tests. The executor runs checks with the setup

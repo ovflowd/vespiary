@@ -3,7 +3,7 @@ import { hash, timingSafeEqual } from 'node:crypto';
 import { nodeOwner } from '#cluster/binding.mjs';
 import { forbidden, isVespiaryError } from '#core/errors.mjs';
 import { cutText } from '#core/text.mjs';
-import { keyBlob, sshsigKey } from '#executor/git-access.mjs';
+import { keyBlob, sshsigKey } from '#executor/sshsig.mjs';
 import { requestSignature } from '#security/signer.mjs';
 
 import { parseCommit, signedCommitId } from './commit-payload.mjs';

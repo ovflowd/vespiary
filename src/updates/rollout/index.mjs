@@ -10,8 +10,8 @@ import { preview } from './plan.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {NodeInfo} from '#services/types.d.ts' */
-/** @import {ReleaseReport} from './rollout-node.mjs' */
-/** @import {Behind,Plan,Step,Control} from './rollout-plan.mjs' */
+/** @import {ReleaseReport} from './node.mjs' */
+/** @import {Behind,Plan,Step,Control} from './plan.mjs' */
 const KEY = 'rollout';
 const DRAIN_MS = 15 * 60000;
 const INSTALL_MS = 37 * 60000;

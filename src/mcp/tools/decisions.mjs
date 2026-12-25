@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-import { askerOf } from '#api/auth/rights.mjs';
-import { fileDecision } from '#git/landing-decision.mjs';
+import { askerOf } from '#access/principal.mjs';
+import { fileDecision } from '#git/queue/landing-decision.mjs';
 import { assertRequestClaim } from '#orchestrator/request-claim.mjs';
 import { decisionInput } from '#services/decision-input.mjs';
 

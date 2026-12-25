@@ -5,7 +5,11 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { authorize } from '#mcp/tool-decision.mjs';
-import { changeCatalog, payload, readCatalog } from '#services/catalog.mjs';
+import {
+  changeCatalog,
+  payload,
+  readCatalog,
+} from '#services/catalog/index.mjs';
 import { MAX_OPEN_ASKS } from '#services/constants.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';

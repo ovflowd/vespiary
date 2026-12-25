@@ -1,4 +1,4 @@
-import { askerOf } from '#api/auth/rights.mjs';
+import { askerOf } from '#access/principal.mjs';
 import { DAY_MS } from '#core/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
@@ -59,7 +59,9 @@ const consume = async (call, approval) => {
  */
 export const askedByCaller = async (call, approval) => {
   const asked = await call.services.approvals.askedBy(approval.id, {
-    principal: principalOf(call.auth),
+    // Not the person behind a token: a program never counts as whoever it
+    // acts for.
+    principal: askerOf(call.auth),
     scope: call.auth.scope,
   });
 
@@ -74,21 +76,16 @@ export const askedByCaller = async (call, approval) => {
  * operation, by this caller: labels do not tell, as two programs may have the
  * same one.
  *
- * @param {ToolCall} call - The caller and the services
  * @param {Approval} approval - The approval presented
  * @param {string} kind - The kind it must be
  * @param {Record<string, unknown>} match - What it must have been granted for
- * @returns {Promise<void>}
+ * @param {boolean} own - Whether this caller asked for it
+ * @returns {void}
  */
-const assertMatches = async (call, approval, kind, match) => {
+const assertMatches = (approval, kind, match, own) => {
   if (approval.kind !== kind) {
     throw forbidden(`approval ${approval.ref} is not a ${kind} approval`);
   }
-
-  const own = await call.services.approvals.isAskedBy(
-    approval.id,
-    askerOf(call.auth)
-  );
 
   if (!own) {
     throw forbidden(`approval ${approval.ref} was requested by someone else`);
@@ -117,12 +114,8 @@ export const approvalFor = async (call, request) => {
 
   if (request.ref) {
     approval = await call.services.approvals.get(request.ref);
-    await assertMatches(
-      call,
-      approval,
-      request.kind,
-      request.match ?? request.detail
-    );
+    const own = await askedByCaller(call, approval);
+    assertMatches(approval, request.kind, request.match ?? request.detail, own);
   } else {
     // Never authorize an operation by matching two redacted inputs.
     const detail = scrubRecord(request.detail);

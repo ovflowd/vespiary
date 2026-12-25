@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tmpdir, uptime } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
@@ -134,6 +134,13 @@ describe('groupAlive', () => {
     const gone = await groupAlive(pid, dir.path);
     assert.equal(gone, false, 'the group is gone');
   });
+});
+
+it('knows when the node started', async () => {
+  const startedAt = await nodeStartedAt(0);
+  const age = -startedAt;
+  assert.ok(age >= process.uptime() * 1000);
+  assert.ok(age <= (uptime() + 1) * 1000);
 });
 
 describe('isProcessAlive', () => {

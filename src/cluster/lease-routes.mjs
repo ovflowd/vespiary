@@ -178,6 +178,24 @@ const readingOf = async (ctx, job, project) => {
 };
 
 /**
+ * An older satellite refuses the whole policy of a queue with a setting it does
+ * not know, so `jobChecks` stays here. The job's grant says when the shorter
+ * list applies.
+ *
+ * @param {Project} project - The job's project
+ * @returns {Project} It, as a satellite gets it
+ */
+const satelliteProject = project => {
+  const providerOverrides = /** @type {Record<string, any>} */ (
+    structuredClone(project.providerOverrides)
+  );
+  delete providerOverrides.mergeQueue?.jobChecks;
+  delete providerOverrides.land?.jobChecks;
+
+  return { ...project, providerOverrides };
+};
+
+/**
  * Reads the rules that go with a leased job, whatever its project.
  *
  * @param {Pick<ModuleContext['services'], 'settings'>} services - The services
@@ -188,36 +206,11 @@ const rulesReader = async ({ settings }) => {
   const defaults = await gitRules(settings);
   const rules = await rulesToSend(settings);
 
-  return project => ({ ...ruledProject(project, defaults), rules });
-};
+  return project => {
+    const ruled = ruledProject(project, defaults);
 
-/**
- * An older satellite refuses the whole policy of a queue with a setting it does
- * not know. The job's grant says when the shorter list of checks applies. In
- * every other case the job must run those of the queue, and a satellite does
- * not read the settings of this instance.
- *
- * @param {ModuleContext} ctx - The module context
- * @param {Project} project - The job's project
- * @returns {Promise<Project>} It, as a satellite gets it
- */
-const satelliteProject = async (ctx, project) => {
-  const defaults = await ctx.services.settings.get('mergeQueue');
-  const providerOverrides = /** @type {Record<string, any>} */ (
-    structuredClone(project.providerOverrides)
-  );
-  const { checks, jobChecks } = {
-    ...defaults,
-    ...providerOverrides.land,
-    ...providerOverrides.mergeQueue,
+    return { ...ruled, project: satelliteProject(ruled.project), rules };
   };
-  if (checks.length && jobChecks?.length) {
-    providerOverrides.mergeQueue = { ...providerOverrides.mergeQueue, checks };
-  }
-  delete providerOverrides.mergeQueue?.jobChecks;
-  delete providerOverrides.land?.jobChecks;
-
-  return { ...project, providerOverrides };
 };
 
 /**

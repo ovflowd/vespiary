@@ -274,7 +274,7 @@ export const forgetAccountWindows = async ({ store }, accountId) => {
  * @param {number} now - The daemon's time
  * @returns {ObservedWindow} The window, bounded
  */
-const boundWindow = (window, now) => {
+export const boundWindow = (window, now) => {
   const observedAt = Math.min(window.observedAt, now);
   const windowMinutes =
     window.windowMinutes === null

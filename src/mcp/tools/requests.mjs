@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-import { principalOf } from '#access/principal.mjs';
 import { callerRef, isScopedRole } from '#api/auth/guard.mjs';
 import { readScope } from '#api/auth/scope.mjs';
 import { forbidden } from '#core/errors.mjs';

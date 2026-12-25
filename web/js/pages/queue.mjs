@@ -400,7 +400,6 @@ const closeForm = () => setQuery({ enqueue: null });
  */
 export const QueuePage = () => {
   const query = readQuery();
-  const { view } = query;
   const projects = useProjects();
   /** @type {any[]} */
   const projectList = projects.data?.projects ?? [];
@@ -430,24 +429,7 @@ export const QueuePage = () => {
     description = limited ? 'Your projects’ finished jobs.' : 'Finished jobs.';
   }
 
-  return html`<${PageHeader}
-      title="Queue"
-      description=${
-        isProjectLimited()
-          ? 'Jobs of your projects, in the order they will run.'
-          : 'Jobs for the swarm, in the order they will run.'
-      }
-    >
-      <${HeaderActions} ...${actions} />
-      <${ActionButton}
-        class="primary"
-        onClick=${() => setQuery({ enqueue: '1' })}
-        disabled=${queueable.length === 0}
-        denied=${deniedReason('queue')}
-      >
-        <${Icon} name="plus" />Queue job
-      <//>
-    <//>
+  return html`<${PageHeader} title="Queue" description=${description} />
     <${HeldJobs} />
     ${queueTabs(merging, query.view, merges.data)}
     ${
@@ -463,7 +445,7 @@ export const QueuePage = () => {
               ${query.view === 'active' && html`<${ClearQueueAction} ...${actions} />`}
               <${ActionButton}
                 class="primary"
-                onClick=${() => setEnqueueing(true)}
+                onClick=${() => setQuery({ enqueue: '1' })}
                 disabled=${queueable.length === 0}
                 denied=${deniedReason('queue')}
               >

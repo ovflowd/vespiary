@@ -1,18 +1,6 @@
 import { validate } from '#api/helpers.mjs';
 import { forbidden, invalid, VespiaryError } from '#core/errors.mjs';
 
-import { assertInGroup } from '#api/auth/guard.mjs';
-import { authOf, validate } from '#api/helpers.mjs';
-import {
-  conflict,
-  forbidden,
-  hasErrorCode,
-  invalid,
-  notFound,
-  VespiaryError,
-} from '#core/errors.mjs';
-
-import { discardFile, storeAttachment } from '../attachments.mjs';
 import { chatWait } from '../chat-wait.mjs';
 import { commandsFor } from '../commands.mjs';
 import { WEB_CHANNEL_ID, WEB_MESSAGES_PER_HOUR } from '../constants.mjs';
@@ -28,113 +16,6 @@ import { deleteUpload, getUpload } from './web-uploads.mjs';
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { Person } from '#services/types.d.ts' */
 /** @import { MessagingRouteContext } from '../types.d.ts' */
-
-/** Images a browser may show from the chat; anything else is a download. */
-const INLINE_TYPES = new Set([
-  'image/png',
-  'image/jpeg',
-  'image/gif',
-  'image/webp',
-]);
-
-/** The largest body the upload route reads, whatever the settings say. */
-const UPLOAD_HARD_LIMIT = 1024 * 1024 * 1024;
-
-const FILES_REFUSED =
-  'only owners, approvers and people whose group may approve can send files';
-
-/** Uploads being read now, per person; the store counts only stored ones. */
-const inFlight = new Map();
-
-/** Who sends each upload being read, as `preParsing` found them. */
-const uploaders = new WeakMap();
-
-/**
- * Lets in a dashboard session with a person, and nobody else: the chat is
- * that person's, so a token or the socket, even an admin's, has none.
- *
- * @param {FastifyRequest} request - The request
- * @returns {Promise<void>}
- */
-const requireChatSession = async request => {
-  const auth = authOf(request);
-
-  if (auth.via !== 'web' || !auth.personId) {
-    throw forbidden('the chat is for people signed in to the dashboard');
-  }
-
-  assertInGroup(auth);
-};
-
-/**
- * The signed-in person as they are now, refused unless they may still talk
- * to the orchestrator from the dashboard. Read on every request: the
- * session's copy may be older than a change of their rights.
- *
- * @param {MessagingRouteContext} ctx - Route context
- * @param {FastifyRequest} request - The request
- * @returns {Promise<Person>} The person
- */
-const chatPerson = async (ctx, request) => {
-  const auth = authOf(request);
-  /** @type {Person} */
-  let person;
-
-  try {
-    person = await ctx.services.people.get(String(auth.personId), {
-      idOnly: true,
-    });
-  } catch (error) {
-    if (hasErrorCode(error, 'E_NOT_FOUND')) {
-      throw forbidden('this person is no longer in People');
-    }
-
-    throw error;
-  }
-
-  if (!canUseWebChat(person)) {
-    throw forbidden(
-      `${person.name} may not talk to the orchestrator from the dashboard`
-    );
-  }
-
-  return person;
-};
-
-/**
- * The running dashboard chat, on the leader.
- *
- * @param {MessagingRouteContext} ctx - Route context
- * @returns {WebPlatform} Its adapter
- */
-const webPlatform = ctx => {
-  const runtime = ctx.hub().runtime(WEB_CHANNEL_ID);
-
-  if (!runtime?.platform) {
-    throw new VespiaryError(
-      'E_UNAVAILABLE',
-      'the dashboard chat is turned off',
-      { details: { reason: 'off' } }
-    );
-  }
-
-  return /** @type {WebPlatform} */ (runtime.platform);
-};
-
-/**
- * An upload as the panel sees it: never where it is stored.
- *
- * @param {WebChatUpload} upload - The upload
- * @returns {{ id: string, kind: string, name: string, mime: string, size: number }}
- * Its public fields
- */
-const uploadView = upload => ({
-  id: upload.id,
-  kind: upload.kind,
-  name: upload.original,
-  mime: upload.mime,
-  size: upload.size,
-});
 
 /**
  * The person's thread after `after`, or its newest page, with how far they

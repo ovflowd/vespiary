@@ -71,6 +71,8 @@ export type ExecJob = LeasedJob & {
   checkedLater?: boolean;
   /** From the same grant: what its gate runs instead of the merge queue's checks. */
   jobChecks?: string[][];
+  /** A satellite's own checks, which its gate runs next to `jobChecks`. */
+  ownChecks?: string[][];
 };
 
 /** Isolated: the login files copied into the job's own account home, by name, with the login they last got from it. */

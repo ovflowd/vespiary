@@ -3,7 +3,11 @@ import { listQuery as accountsQuery } from '#api/routes/accounts.mjs';
 import { signInQrQuery } from '#core/qr.mjs';
 import { acceptance } from '#integrations/terms.mjs';
 import { conformBody } from '#providers/conformance/routes.mjs';
-import { detectQuery, providerListQuery } from '#providers/list-query.mjs';
+import {
+  detectQuery,
+  providerListQuery,
+  providerModelsQuery,
+} from '#providers/list-query.mjs';
 import {
   catalogueQuery,
   modelActionBody,

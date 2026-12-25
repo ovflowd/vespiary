@@ -95,12 +95,15 @@ export const ChangedElsewhere = {
     const secret = within(dialog).getByLabelText(/^New API key/);
     await userEvent.type(secret, 'typed');
 
-    accounts = [{ ...account, enabled: false }];
     usedPercent = 100;
     signal();
-
-    await within(row).findByText('Disabled', {}, { timeout: 1000 });
     await within(row).findByText('100%', {}, { timeout: 1000 });
+
+    accounts = [{ ...account, enabled: false }];
+    signal();
+    await within(row).findByText('Disabled', {}, { timeout: 1000 });
+    // A disabled account shows no limits.
+    await expect(within(row).queryByText('100%')).toBeNull();
     await expect(secret).toHaveValue('typed');
   },
 };

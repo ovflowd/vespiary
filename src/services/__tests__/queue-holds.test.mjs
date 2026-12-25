@@ -10,6 +10,8 @@ import { by, queueSuite } from './queue-fixture.mjs';
 
 /** @type {Awaited<ReturnType<typeof import('#test/services.mjs').createTestServices>>} */
 let t;
+/** @type {import('../types.d.ts').Project} */
+let project;
 
 /** @param {string} id @param {'member'|'satellite'} role */
 const join = (id, role) =>
@@ -118,6 +120,12 @@ queueSuite(
     });
     it('uses satellite account eligibility with primary policy', async () => {
       const { queue, settings, accounts } = t.services;
+      await t.services.nodes.register({
+        id: 'n1',
+        name: 'n1',
+        role: 'satellite',
+        version: '1',
+      });
       await settings.update('swarm', { fallbacks: ['claude', 'grok'] });
       const account = await reviewedAccount(t.services, {
         provider: 'claude',
@@ -355,6 +363,71 @@ queueSuite(
     });
 
     describe('jobs every live node refuses', () => {
+      it('leaves writing jobs with Git hooks to a node that can run them, and says why they wait', async () => {
+        const { queue, projects, settings, jobs } = t.services;
+        const plain = await join('plain', 'satellite');
+        const isolated = await join('isolated', 'satellite');
+        await settings.update('gitPolicy', {
+          prePush: [{ command: ['npm', 'run', 'lint'] }],
+        });
+        await projects.update(project.id, { pushBranches: true });
+        const hooked = await enqueue('hooked');
+        const review = await enqueue('read only', { mode: 'ro' });
+        /** @param {string} nodeId @param {boolean} [noGitHooks] */
+        const poll = (nodeId, noGitHooks) =>
+          queue.lease({
+            nodeId,
+            unavailable: {},
+            noFileProjects: true,
+            satelliteReady: () => true,
+            pendingTerms: ['ready:codex'],
+            noGitHooks,
+          });
+
+        const other = await poll('plain', true);
+        assert.equal(
+          other?.id,
+          review.id,
+          'jobs without hooks still run there'
+        );
+        const none = await poll('plain', true);
+        assert.equal(none, null);
+        const reason =
+          'no matching node has the agent user that Git hooks need';
+        const held = await queue.holds([plain]);
+        assert.deepEqual(held, { total: 1, reasons: { [reason]: 1 } });
+        const hold = await queue.jobHold(hooked.id, [plain]);
+        assert.equal(hold, reason);
+
+        const both = await queue.holds([plain, isolated]);
+        assert.equal(both.total, 0, 'another node may still take it');
+        const waiting = await jobs.get(hooked.id);
+        assert.equal(waiting.attempts, 0);
+        const leased = await poll('isolated', false);
+        assert.equal(leased?.id, hooked.id);
+        await queue.fail(hooked.id, leased.leaseToken, { error: 'x' });
+
+        // A project of its own can do without the hooks of every other one.
+        await projects.update(project.id, {
+          providerOverrides: { gitPolicy: { prePush: [] } },
+        });
+        const free = await enqueue('without');
+        const taken = await poll('plain', true);
+        assert.equal(taken?.id, free.id);
+        await projects.update(project.id, {
+          providerOverrides: { gitPolicy: { repoPrePush: true } },
+        });
+        await enqueue('repository hook');
+        const refused = await poll('plain', true);
+        assert.equal(refused, null);
+        const older = await poll('plain');
+        assert.equal(
+          older?.title,
+          'repository hook',
+          'an older node as before'
+        );
+      });
+
       it('says why a failover pin waits on a satellite without a usable account', async () => {
         const { queue, accounts, jobs } = t.services;
         const satellite = await join('sat', 'satellite');
@@ -535,7 +608,8 @@ queueSuite(
       assert.equal(third?.id, pinned.id);
     });
   },
-  services => {
+  (services, testProject) => {
     t = services;
+    project = testProject;
   }
 );

@@ -1,12 +1,13 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { MAX_BACKOFF_STEPS, WARN_EVERY_FAILURES } from '#cluster/constants.mjs';
+import { longestWait } from '#cluster/forward-port.mjs';
 import {
   failureOf,
   handshakeStatus,
   timingsOf,
 } from '#cluster/tunnel/client-state.mjs';
-import { connectOnce } from '#cluster/tunnel/connect.mjs';
+import { connectSafely } from '#cluster/tunnel/connect.mjs';
 
 /** @import { ClientState } from '#cluster/tunnel/client-state.mjs' */
 /** @import { TunnelStart } from '#cluster/types.d.ts' */
@@ -65,7 +66,12 @@ export const loop = async (state, node, signal) => {
   let first = true;
 
   while (!signal.aborted) {
-    state.timings = await timingsOf(node);
+    const timings = await timingsOf(node);
+
+    state.timings = {
+      ...timings,
+      retryMaxMs: longestWait(state.url, timings.retryMaxMs),
+    };
     state.phase = first ? 'connecting' : 'reconnecting';
     first = false;
     state.retry = { failures, delayMs: null, nextAt: null };
@@ -73,7 +79,7 @@ export const loop = async (state, node, signal) => {
     // Asked before every hello: the primary may have been upgraded or
     // downgraded while the tunnel was down.
     const announce = await whetherToAnnounce(node);
-    const outcome = await connectOnce(state, node, announce);
+    const outcome = await connectSafely(state, node, announce);
 
     failures = outcome.welcomed ? 0 : failures + 1;
 
