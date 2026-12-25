@@ -1,0 +1,534 @@
+import assert from 'node:assert/strict';
+import { chmod, stat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { it } from 'node:test';
+
+import { git } from '#test/executor.mjs';
+
+import { integrateBase } from '../base-freshness.mjs';
+import { clearScratch } from '../job-files.mjs';
+import { createWorkspaceContext } from '../workspace-context.mjs';
+import { completion, job, project, setup } from './workspace-fixture.mjs';
+
+for (const pending of [false, true]) {
+  it(`recovers retained edits with an older pending merge ${pending}`, async t => {
+    const { source, manager } = await setup(t);
+    const task = job('j_restart', { title: 'resume', metadata: {} });
+    const repo = project(source);
+    const { root } = await manager.prepare(task, repo);
+    await writeFile(join(root, 'README.md'), 'job\n');
+    if (pending) {
+      git(root, ['commit', '-am', 'job']);
+      await writeFile(join(source, 'README.md'), 'old main\n');
+      git(source, ['commit', '-am', 'old base']);
+      await manager.prepare(task, repo);
+      assert.ok(git(root, ['ls-files', '-u']));
+      await writeFile(join(root, 'README.md'), 'resolution\n');
+    }
+    await writeFile(join(root, 'new'), 'untracked\n');
+    await writeFile(join(source, pending ? 'later' : 'README.md'), 'main\n');
+    git(source, ['add', '.']);
+    git(source, ['commit', '-m', 'move']);
+    const tip = git(source, ['rev-parse', 'HEAD']);
+    const workspace = await manager.prepare(task, repo);
+    const check = () => manager.refreshBase?.(workspace, task, repo, {});
+    if (!pending) {
+      await assert.rejects(async () => check(), /conflict marker/);
+      const refused = await manager.finalize({
+        workspace,
+        job: task,
+        push: false,
+        gitUser: { name: 'Test', email: null },
+        signing: null,
+        pushEnv: {},
+      });
+      assert.match(refused.error ?? '', /conflict marker/);
+      assert.equal(refused.committed, false);
+      await writeFile(join(root, 'README.md'), 'resolution\n');
+    }
+    const stale = await check();
+    assert.equal(stale, null);
+    const result = await manager.finalize({
+      workspace,
+      job: task,
+      push: false,
+      gitUser: { name: 'Test', email: null },
+      signing: null,
+      pushEnv: {},
+    });
+    assert.equal(result.error, null);
+    git(root, ['merge-base', '--is-ancestor', tip, 'HEAD']);
+    assert.equal(git(root, ['show', 'HEAD:new']), 'untracked');
+    assert.equal(git(root, ['show', 'HEAD:README.md']), 'resolution');
+  });
+}
+
+it('retains staged, working and untracked versions if checkout fails', async t => {
+  const { source, manager, deps } = await setup(t);
+  const task = job('j_interrupt');
+  const workspace = await manager.prepare(task, project(source));
+  const { root } = workspace;
+  await writeFile(join(root, 'README.md'), 'staged');
+  git(root, ['add', 'README.md']);
+  const index = git(root, ['write-tree']);
+  await writeFile(join(root, 'README.md'), 'working');
+  await writeFile(join(root, 'new'), 'draft');
+  git(source, ['commit', '--allow-empty', '-m', 'move']);
+  const context = createWorkspaceContext(deps);
+  const run = context.run;
+  context.run = async (args, options) => {
+    if (args[0] === 'read-tree') {
+      throw new Error('interrupted');
+    }
+    return run(args, options);
+  };
+  await assert.rejects(integrateBase(context, workspace, task), /interrupted/);
+  const saved = git(root, [
+    'for-each-ref',
+    '--format=%(objectname)',
+    'refs/worktree/vespiary/',
+  ]);
+  assert.equal(
+    git(root, ['show', `refs/worktree/vespiary-index/${index}:README.md`]),
+    'staged'
+  );
+  assert.equal(git(root, ['show', `${saved}:README.md`]), 'working');
+  assert.equal(git(root, ['show', `${saved}:new`]), 'draft');
+  const retry = await manager.prepare(task, project(source));
+  const stale = await manager.refreshBase?.(retry, task, project(source), {});
+  assert.equal(stale, null);
+});
+
+it('stages an on-disk resolution of an unmerged index at the current base', async t => {
+  const { source, manager } = await setup(t);
+  const task = job('j_resolved');
+  const repo = project(source);
+  const { root } = await manager.prepare(task, repo);
+  await writeFile(join(root, 'README.md'), 'job\n');
+  git(root, ['commit', '-am', 'job']);
+  await writeFile(join(source, 'README.md'), 'main\n');
+  git(source, ['commit', '-am', 'base']);
+  const workspace = await manager.prepare(task, repo);
+  await writeFile(join(root, 'README.md'), 'combined\n');
+  assert.ok(git(root, ['ls-files', '-u']));
+  const stale = await manager.refreshBase?.(workspace, task, repo, {});
+  assert.equal(stale, null);
+  assert.equal(git(root, ['ls-files', '-u']), '');
+  assert.equal(git(root, ['show', ':README.md']), 'combined');
+});
+
+for (const method of [
+  'clean',
+  'dirty',
+  'keep',
+  'rebase',
+  'squash',
+  'replay-keep',
+  'replay-squash',
+  'replay-rebase',
+]) {
+  it(`protects ignored work during base checkout (${method})`, async t => {
+    const { source, manager } = await setup(t);
+    await writeFile(join(source, '.gitignore'), 'temp\n');
+    git(source, ['add', '.gitignore']);
+    git(source, ['commit', '-m', 'ignore']);
+    const task = job('j_private');
+    const repo = project(source);
+    const workspace = await manager.prepare(task, repo);
+    const { root } = workspace;
+    await writeFile(join(root, 'temp'), 'private');
+    if (method === 'dirty') {
+      await writeFile(join(root, 'draft'), 'draft');
+    }
+    await writeFile(join(source, 'temp'), 'main');
+    git(source, ['add', '-f', 'temp']);
+    git(source, ['commit', '-m', 'track']);
+    if (method === 'clean' || method === 'dirty') {
+      await assert.rejects(manager.prepare(task, repo), /overwrite ignored/);
+    } else {
+      const result = await manager.finalize({
+        ...completion,
+        workspace,
+        job: job(task.id, {
+          createdBy: 'merge-queue',
+          metadata: {
+            mergeHead: git(source, ['rev-parse', 'HEAD']),
+            mergeMethod: method.replace('replay-', ''),
+            replayChange: method.startsWith('replay-'),
+            reviewedBase: workspace.baseCommit,
+            deterministic: true,
+          },
+        }),
+      });
+      assert.match(result.error ?? '', /overwrite ignored/);
+    }
+    const contents = await readFile(join(root, 'temp'), 'utf8');
+    assert.equal(contents, 'private');
+  });
+}
+
+for (const dirty of [false, true, 'local']) {
+  it(`accepts Setext headings (dirty ${dirty})`, async t => {
+    const { source, manager } = await setup(t);
+    const task = job('j_heading', { title: 'heading', metadata: {} });
+    const repo = project(source);
+    const { root } = await manager.prepare(task, repo);
+    if (dirty) {
+      await writeFile(join(root, 'draft'), 'draft');
+    }
+    await writeFile(
+      join(dirty === 'local' ? root : source, 'heading.md'),
+      'Heading\n=======\n'
+    );
+    git(source, ['add', '.']);
+    git(source, ['commit', '--allow-empty', '-m', 'heading']);
+    const workspace = await manager.prepare(task, repo);
+    const stale = await manager.refreshBase?.(workspace, task, repo, {});
+    assert.equal(stale, null);
+    const result = await manager.finalize({
+      ...completion,
+      workspace,
+      job: task,
+    });
+    assert.equal(result.error, null);
+    assert.equal(git(root, ['show', 'HEAD:heading.md']), 'Heading\n=======');
+  });
+}
+
+for (const action of ['refresh', 'prepare', 'finalize']) {
+  it(`saves staged work alongside unresolved entries during ${action}`, async t => {
+    const { source, manager } = await setup(t);
+    const task = job('j_staged', { title: 'save', metadata: {} });
+    const repo = project(source);
+    const { root } = await manager.prepare(task, repo);
+    await writeFile(join(root, 'README.md'), 'job\n');
+    git(root, ['commit', '-am', 'job']);
+    await writeFile(join(source, 'README.md'), 'main\n');
+    git(source, ['commit', '-am', 'main']);
+    const workspace = await manager.prepare(task, repo);
+    assert.ok(git(root, ['ls-files', '-u']));
+    await writeFile(join(root, 'draft'), 'staged');
+    git(root, ['add', 'draft']);
+    await writeFile(join(root, 'draft'), 'working');
+    await writeFile(join(root, 'README.md'), 'resolved\n');
+    if (action === 'prepare') {
+      git(source, ['commit', '--allow-empty', '-m', 'advance']);
+      await manager.prepare(task, repo);
+    } else if (action === 'refresh') {
+      const stale = await manager.refreshBase?.(workspace, task, repo, {});
+      assert.equal(stale, null);
+    } else {
+      const result = await manager.finalize({
+        ...completion,
+        workspace,
+        job: task,
+      });
+      assert.equal(result.error, null);
+    }
+    const saved = git(root, [
+      'for-each-ref',
+      '--format=%(objectname)',
+      'refs/worktree/vespiary-index/',
+    ]);
+    assert.equal(git(root, ['show', `${saved}:draft`]), 'staged');
+    assert.equal(git(root, ['show', ':draft']), 'working');
+  });
+}
+
+for (const [kind, newline] of [
+  ['LF', '\n'],
+  ['CRLF', '\r\n'],
+  ['large', '\n'],
+]) {
+  it(`stages resolved text and rejects remaining markers (${kind})`, async t => {
+    const { source, manager } = await setup(t);
+    const task = job('j_text', { title: 'resolve', metadata: {} });
+    const repo = project(source);
+    const tail =
+      kind === 'large'
+        ? 'common text for a generated file\n'.repeat(530000)
+        : '';
+    /** @param {string} line */
+    const content = line => `a${newline}${line}${newline}${tail}`;
+    await writeFile(join(source, 'README.md'), content('b'));
+    git(source, ['commit', '-am', 'original']);
+    const { root } = await manager.prepare(task, repo);
+    await writeFile(join(root, 'README.md'), content('job'));
+    await writeFile(join(source, 'README.md'), content('main'));
+    git(source, ['commit', '-am', 'main']);
+    const workspace = await manager.prepare(task, repo);
+    const file = join(root, 'README.md');
+    const unresolved = await readFile(file, 'utf8');
+    assert.ok(unresolved.includes(`>>>>>>> ${workspace.baseCommit}${newline}`));
+    await writeFile(file, content('resolved'));
+    const stale = await manager.refreshBase?.(workspace, task, repo, {});
+    assert.equal(stale, null);
+    assert.equal(
+      git(root, ['rev-parse', ':README.md']),
+      git(root, ['hash-object', 'README.md'])
+    );
+    await writeFile(file, unresolved);
+    await assert.rejects(
+      async () => manager.refreshBase?.(workspace, task, repo, {}),
+      /conflict marker/
+    );
+  });
+}
+
+for (const kind of ['binary', 'delete']) {
+  it(`requires explicit resolution of marker-free conflicts (${kind})`, async t => {
+    const { source, manager, deps } = await setup(t);
+    const task = job('j_explicit', { title: 'resolve', metadata: {} });
+    const repo = project(source);
+    const { root } = await manager.prepare(task, repo);
+    if (kind === 'binary') {
+      await writeFile(join(root, 'README.md'), 'job\0');
+    } else {
+      await rm(join(root, 'README.md'));
+    }
+    await writeFile(
+      join(source, 'README.md'),
+      kind === 'binary' ? 'main\0' : 'main'
+    );
+    git(source, ['commit', '-am', 'main']);
+    const workspace = await manager.prepare(task, repo);
+    const scratch = deps.paths.job(task.id).scratch;
+    await mkdir(scratch, { recursive: true });
+    const wrong = join(
+      scratch,
+      `merge-resolved-${git(root, ['rev-parse', 'HEAD'])}`
+    );
+    await writeFile(wrong, '');
+    await assert.rejects(
+      async () => manager.refreshBase?.(workspace, task, repo, {}),
+      /explicitly/
+    );
+    const result = await manager.finalize({
+      ...completion,
+      workspace,
+      job: task,
+    });
+    assert.match(result.error ?? '', /explicitly/);
+    assert.ok(git(root, ['ls-files', '-u']));
+    const { gitDir, baseCommit } = workspace;
+    assert.ok(gitDir);
+    const { mode } = await stat(gitDir);
+    await chmod(gitDir, 0o555);
+    try {
+      if (kind === 'binary') {
+        await writeFile(join(root, 'README.md'), 'resolved\0');
+      } else {
+        await rm(join(root, 'README.md'));
+      }
+      assert.ok(git(root, ['ls-files', '-u']));
+      assert.ok(
+        workspace.baseUpdate?.includes(
+          `touch "$TMPDIR/merge-resolved-${baseCommit}"`
+        )
+      );
+      await writeFile(join(scratch, `merge-resolved-${baseCommit}`), '');
+    } finally {
+      await chmod(gitDir, mode);
+    }
+    await clearScratch(scratch, workspace.pendingMerge);
+    await assert.rejects(stat(wrong), { code: 'ENOENT' });
+    const stale = await manager.refreshBase?.(workspace, task, repo, {});
+    assert.equal(stale, null);
+    const done = await manager.finalize({
+      ...completion,
+      workspace,
+      job: task,
+    });
+    assert.equal(done.error, null);
+    if (kind === 'binary') {
+      assert.equal(git(root, ['show', 'HEAD:README.md']), 'resolved\0');
+    } else {
+      assert.equal(git(root, ['ls-files', 'README.md']), '');
+    }
+  });
+}
+
+for (const committed of [false, true]) {
+  it(`resumes landed continuations after main advances (committed ${committed})`, async t => {
+    const { source, manager } = await setup(t);
+    const repo = project(source);
+    const fixCommit = git(source, ['rev-parse', 'HEAD']);
+    git(source, ['branch', 'topic']);
+    const task = job('j_landed', {
+      title: 'repair',
+      metadata: { fixBranch: 'topic', fixCommit },
+    });
+    const { root, branch } = await manager.prepare(task, repo);
+    await writeFile(join(root, 'demo.test.js'), 'repair');
+    if (committed) {
+      git(root, ['add', '.']);
+      git(root, ['commit', '-m', 'repair']);
+    }
+    git(source, ['commit', '--allow-empty', '-m', 'advance']);
+    const workspace = await manager.prepare({ ...task, branch }, repo);
+    assert.equal(workspace.branch, branch);
+    const result = await manager.finalize({
+      ...completion,
+      workspace,
+      job: task,
+    });
+    assert.equal(result.error, null);
+    assert.equal(result.testsOnlyFix, true);
+    assert.equal(git(root, ['show', 'HEAD:demo.test.js']), 'repair');
+    git(root, [
+      'merge-base',
+      '--is-ancestor',
+      git(source, ['rev-parse', 'HEAD']),
+      'HEAD',
+    ]);
+  });
+}
+
+for (const explicit of [false, true]) {
+  it(`requires explicit staging after upstream removes ignore rules (${explicit})`, async t => {
+    const { source, manager } = await setup(t);
+    await writeFile(join(source, '.gitignore'), 'private.txt\n');
+    git(source, ['add', '.']);
+    git(source, ['commit', '-m', 'ignore']);
+    const repo = project(source),
+      task = job('j_ignore', { title: 'ignore', metadata: {} });
+    const { root } = await manager.prepare(task, repo);
+    await writeFile(join(root, 'private.txt'), 'secret');
+    git(source, ['rm', '.gitignore']);
+    git(source, ['commit', '-m', 'remove rule']);
+    await manager.prepare(task, repo);
+    if (explicit) {
+      git(root, ['add', 'private.txt']);
+    }
+    git(source, ['commit', '--allow-empty', '-m', 'again']);
+    const workspace = await manager.prepare(task, repo);
+    const stale = await manager.refreshBase?.(workspace, task, repo, {});
+    assert.equal(stale, null);
+    assert.equal(
+      git(root, ['ls-files', 'private.txt']),
+      explicit ? 'private.txt' : ''
+    );
+    const result = await manager.finalize({
+      ...completion,
+      workspace,
+      job: task,
+    });
+    assert.equal(result.error, null);
+    assert.equal(
+      git(root, ['ls-tree', '--name-only', 'HEAD', 'private.txt']),
+      explicit ? 'private.txt' : ''
+    );
+    const contents = await readFile(join(root, 'private.txt'), 'utf8');
+    assert.equal(contents, 'secret');
+  });
+}
+
+for (const interrupt of [
+  'none',
+  'read-tree',
+  'update-index',
+  'edited',
+  'staged',
+]) {
+  it(`resumes unresolved merges across base advances after ${interrupt}`, async t => {
+    const { source, manager, deps } = await setup(t);
+    const repo = project(source),
+      task = job('j_resume', { title: 'resume', metadata: {} });
+    const first = await manager.prepare(task, repo);
+    const { root } = first;
+    await writeFile(join(root, 'README.md'), 'job\n');
+    await writeFile(join(source, 'README.md'), 'main\n');
+    git(source, ['commit', '-am', 'move']);
+    const previous = git(source, ['rev-parse', 'HEAD']);
+    if (interrupt === 'none') {
+      await manager.prepare(task, repo);
+    } else {
+      const context = createWorkspaceContext(deps);
+      const run = context.run;
+      context.run = async (args, options) => {
+        const result = await run(args, options);
+        if (
+          args[0] === (interrupt === 'read-tree' ? interrupt : 'update-index')
+        ) {
+          throw new Error('interrupted');
+        }
+        return result;
+      };
+      await assert.rejects(integrateBase(context, first, task), /interrupted/);
+    }
+    const resolved = interrupt === 'edited' || interrupt === 'staged';
+    if (resolved) {
+      await writeFile(join(root, 'README.md'), 'resolution\n');
+      if (interrupt === 'staged') {
+        git(root, ['add', 'README.md']);
+      }
+    }
+    git(source, ['commit', '--allow-empty', '-m', 'advance']);
+    for (let i = 0; i < 2; i++) {
+      const pending = await manager.prepare(task, repo);
+      if (resolved) {
+        assert.equal(git(root, ['show', ':README.md']), 'resolution');
+        continue;
+      }
+      assert.equal(pending.baseCommit, previous);
+      const contents = await readFile(join(root, 'README.md'), 'utf8');
+      assert.match(contents, /<<<<<<<.*\njob/);
+    }
+    await writeFile(join(root, 'README.md'), 'resolution\n');
+    const workspace = await manager.prepare(task, repo);
+    const result = await manager.finalize({
+      ...completion,
+      workspace,
+      job: task,
+    });
+    assert.equal(result.error, null);
+    assert.equal(git(root, ['show', 'HEAD:README.md']), 'resolution');
+    git(root, [
+      'merge-base',
+      '--is-ancestor',
+      git(source, ['rev-parse', 'HEAD']),
+      'HEAD',
+    ]);
+  });
+}
+
+for (const attrs of ['', '-diff', 'conflict-marker-size=11']) {
+  it(`accepts local Setext headings and rejects unresolved conflicts (${attrs})`, async t => {
+    const { source, manager } = await setup(t);
+    await writeFile(
+      join(source, '.gitattributes'),
+      attrs ? `README.md ${attrs}\n` : ''
+    );
+    git(source, ['add', '.']);
+    git(source, ['commit', '-m', 'attrs']);
+    const repo = project(source),
+      task = job('j_markers', { title: 'heading', metadata: {} });
+    const { root } = await manager.prepare(task, repo);
+    const heading = 'Heading\n=======\n';
+    await writeFile(join(root, 'heading.md'), heading);
+    await writeFile(join(root, 'README.md'), 'job\n');
+    await writeFile(join(source, 'README.md'), 'main\n');
+    git(source, ['commit', '-am', 'move']);
+    const workspace = await manager.prepare(task, repo);
+    await assert.rejects(
+      async () => manager.refreshBase?.(workspace, task, repo, {}),
+      /conflict marker/
+    );
+    const refused = await manager.finalize({
+      ...completion,
+      workspace,
+      job: task,
+    });
+    assert.match(refused.error ?? '', /conflict marker/);
+    await writeFile(join(root, 'README.md'), heading);
+    const stale = await manager.refreshBase?.(workspace, task, repo, {});
+    assert.equal(stale, null);
+    const result = await manager.finalize({
+      ...completion,
+      workspace,
+      job: task,
+    });
+    assert.equal(result.error, null);
+    assert.equal(git(root, ['show', 'HEAD:heading.md']), heading.trim());
+  });
+}

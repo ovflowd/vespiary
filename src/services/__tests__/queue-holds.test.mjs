@@ -1,0 +1,541 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { satelliteReadiness } from '#cluster/lease-terms.mjs';
+import { reviewedAccount } from '#test/terms.mjs';
+import { TERMS } from '#web/lib/terms.mjs';
+
+import { accountReasons } from '../queue/fallbacks.mjs';
+import { by, queueSuite } from './queue-fixture.mjs';
+
+/** @type {Awaited<ReturnType<typeof import('#test/services.mjs').createTestServices>>} */
+let t;
+
+/** @param {string} id @param {'member'|'satellite'} role */
+const join = (id, role) =>
+  t.services.nodes.register({ id, name: id, role, version: '1' });
+
+queueSuite(
+  (enqueue, expectOrder) => {
+    it('counts drains and provider cooldowns only for matching queued jobs', async () => {
+      const { queue, nodes, accounts } = t.services;
+      const node = await nodes.register({
+        id: 'worker',
+        name: 'worker',
+        role: 'member',
+        version: '1',
+      });
+      await enqueue('waiting', { provider: 'claude' });
+      const drain = await queue.holds([{ ...node, draining: true }]);
+      assert.deepEqual(drain.reasons, { 'node draining': 1 });
+      const account = await accounts.create({
+        provider: 'claude',
+        label: 'primary',
+        authKind: 'cli_login',
+      });
+      await accounts.setError(account.id, 'temporary');
+      const cooldown = await queue.holds([node]);
+      assert.deepEqual(cooldown.reasons, { 'provider cooldown': 1 });
+      const hidden = await queue.holds([node], { projectIds: [] });
+      assert.equal(hidden.total, 0);
+    });
+
+    it('parks (holds), resumes in place and retries at the end', async () => {
+      const a = await enqueue('a');
+      await enqueue('b');
+      await enqueue('c');
+      const held = await t.services.queue.park(a.id, by);
+      assert.equal(held.state, 'parked');
+      assert.equal(held.metadata.parkReason, 'held');
+      assert.equal(t.eventsOf('job.parked')[0]?.data.title, 'a');
+      await expectOrder(['b', 'c']);
+      const resumed = await t.services.queue.resume(a.id, by);
+      assert.equal(resumed.state, 'queued');
+      assert.equal(resumed.metadata.parkReason, undefined);
+      await expectOrder(['a', 'b', 'c']);
+      await t.services.queue.cancel(a.id, by);
+      const retried = await t.services.queue.retry(a.id, by);
+      assert.equal(retried.state, 'queued');
+      await expectOrder(['b', 'c', 'a']);
+      await t.services.queue.park(a.id, by);
+      await assert.rejects(t.services.queue.park(a.id, by), {
+        code: 'E_CONFLICT',
+      });
+      const fresh = await enqueue('d');
+      await assert.rejects(t.services.queue.retry(fresh.id, by), {
+        code: 'E_CONFLICT',
+      });
+    });
+
+    it('counts a limited soft pin when the other login is unsigned', async () => {
+      const { queue, accounts } = t.services;
+      const a = await reviewedAccount(t.services, {
+        provider: 'codex',
+        label: 'primary',
+        authKind: 'api_key',
+        secret: 'test',
+      });
+      await accounts.create({
+        provider: 'codex',
+        label: 'other',
+        authKind: 'cli_login',
+      });
+      await accounts.setCooldown(a.id, {
+        until: t.clock.now() + 60000,
+        error: 'usage limit',
+      });
+      await enqueue('soft', { accountId: a.id, accountFailover: true });
+      const held = await queue.holds([]);
+      assert.deepEqual(held.reasons, { 'account primary is usage limited': 1 });
+    });
+
+    describe('signed-out fallback routing', () => {
+      for (const skipFirst of [true, false]) {
+        it(`routes around signed-out accounts after cooldown (skip first fallback: ${skipFirst})`, async () => {
+          const { queue, accounts, settings } = t.services;
+          await settings.update('swarm', { fallbacks: ['claude', 'grok'] });
+          for (const provider of /** @type {const} */ (['codex', 'claude'])) {
+            const a = await reviewedAccount(t.services, {
+              provider,
+              label: provider,
+              authKind: 'api_key',
+              secret: 'test',
+            });
+            if (provider === 'codex' || skipFirst) {
+              await accounts.setError(a.id, 'Authentication failed');
+            }
+            if (provider === 'codex') {
+              await enqueue('strict', { accountId: a.id });
+            }
+          }
+          t.clock.advance(3600000);
+          const job = await enqueue('auto');
+          const leased = await queue.lease({ nodeId: 'n1' });
+          assert.equal(leased?.id, job.id);
+          assert.equal(leased.provider, skipFirst ? 'grok' : 'claude');
+        });
+      }
+    });
+    it('uses satellite account eligibility with primary policy', async () => {
+      const { queue, settings, accounts } = t.services;
+      await settings.update('swarm', { fallbacks: ['claude', 'grok'] });
+      const account = await reviewedAccount(t.services, {
+        provider: 'claude',
+        label: 'primary',
+        authKind: 'cli_login',
+      });
+      await accounts.setCooldown(account.id, {
+        until: t.clock.now() + 60000,
+        error: 'weekly',
+      });
+      await settings.update('providers', { claude: { enabled: false } });
+      await enqueue('satellite');
+      const lease = await queue.lease({
+        nodeId: 'n1',
+        noFileProjects: true,
+        unavailable: { codex: 'has no enabled accounts' },
+      });
+      assert.equal(lease?.provider, 'claude');
+    });
+
+    it('skips missing first and fallback CLIs despite unknown auth', async () => {
+      const { queue, settings } = t.services;
+      await settings.update('swarm', { fallbacks: ['grok', 'claude'] });
+      await enqueue('missing');
+      const lease = await queue.lease({
+        nodeId: 'n1',
+        unavailable: { codex: 'is unavailable', grok: 'is unavailable' },
+      });
+      assert.equal(lease?.provider, 'claude');
+    });
+
+    describe('account pin routing', () => {
+      for (const { mode, kept } of [
+        { mode: 'inherit', kept: false },
+        { mode: 'replace', kept: false },
+        { mode: 'keep', kept: true },
+        { mode: 'explicit', kept: true },
+      ]) {
+        it(`leases reviews after a swarm provider change (${mode})`, async () => {
+          const { queue, settings } = t.services;
+          const key = {
+            authKind: /** @type {const} */ ('api_key'),
+            secret: 'test',
+          };
+          const codex = await reviewedAccount(t.services, {
+            ...key,
+            provider: 'codex',
+            label: 'first',
+          });
+          const claude = await reviewedAccount(t.services, {
+            ...key,
+            provider: 'claude',
+            label: 'second',
+          });
+          await settings.update('swarm', {
+            review: {
+              provider: mode === 'keep' ? 'codex' : null,
+              account: codex.id,
+              accountFailover: true,
+            },
+          });
+          await settings.update('swarm', {
+            provider: 'claude',
+            ...(mode === 'replace' && { review: { account: claude.id } }),
+            ...(mode === 'explicit' && { review: { provider: 'codex' } }),
+          });
+          const replacement = mode === 'replace' ? claude.id : null;
+          const expected = kept ? codex.id : replacement;
+          const swarm = await settings.get('swarm');
+          assert.equal(swarm.review.account, expected);
+          assert.equal(swarm.review.accountFailover, kept);
+          const job = await enqueue('inspect', { kind: 'review' });
+          assert.equal(job.accountId, expected);
+          const lease = await queue.lease({ nodeId: 'n1' });
+          assert.equal(lease?.id, job.id);
+          assert.equal(lease?.provider, kept ? 'codex' : 'claude');
+        });
+      }
+
+      for (const disabled of [true, false]) {
+        it(`reports the strict pin's hold when all accounts are blocked (disabled: ${disabled})`, async () => {
+          const { queue, accounts } = t.services;
+          for (const label of ['first', 'second']) {
+            const account = await accounts.create({
+              provider: 'codex',
+              label,
+              authKind: 'cli_login',
+            });
+            if (label === 'second') {
+              await enqueue('strict', { accountId: account.id });
+            }
+            if (disabled) {
+              await accounts.update(account.id, { enabled: false });
+            }
+          }
+          const held = await queue.holds([]);
+          const reason = disabled ? 'disabled' : 'signed out';
+          assert.deepEqual(held.reasons, {
+            [`account second is ${reason}`]: 1,
+          });
+        });
+      }
+    });
+
+    it('applies a failover-only change to the pin the job keeps', async () => {
+      const { queue, settings } = t.services;
+      const on = { accountFailover: true };
+      const pinned = await enqueue('strict', { accountId: 'primary' });
+      const edit = { ...by, partial: true, mayChangeAccount: true };
+      const edited = await queue.setModel(pinned.id, on, edit);
+      assert.equal(edited.accountId, 'primary');
+      assert.equal(edited.metadata.accountFailover, true);
+      await queue.park(pinned.id, by);
+      const resumed = await queue.resume(pinned.id, by, {
+        accountFailover: false,
+      });
+      assert.equal(resumed.metadata.accountFailover, false);
+      await queue.cancel(pinned.id, by);
+      const copy = await queue.rerunInput(pinned.id, on);
+      assert.equal(copy.accountId, 'primary');
+      assert.equal(copy.accountFailover, true);
+      const strict = await queue.rerunInput(pinned.id);
+      assert.equal(strict.accountFailover, false);
+      const retried = await queue.retry(pinned.id, by, on);
+      assert.equal(retried.accountId, 'primary');
+      assert.equal(retried.metadata.accountFailover, true);
+
+      await settings.update('swarm', { account: 'team' });
+      const inherited = await enqueue('inherited', on);
+      assert.equal(inherited.accountId, 'team');
+      assert.equal(inherited.metadata.accountFailover, true);
+      await settings.update('swarm', { accountFailover: true });
+      const refused = await enqueue('refused', { accountFailover: false });
+      assert.equal(refused.accountId, 'team');
+      assert.equal(refused.metadata.accountFailover ?? false, false);
+    });
+
+    it('clears the old account and failover when switching providers', async () => {
+      const job = await enqueue('switch', {
+        provider: 'codex',
+        accountId: 'primary',
+        accountFailover: true,
+      });
+      const changed = await t.services.queue.setModel(
+        job.id,
+        { provider: 'claude', model: null, effort: null },
+        { ...by, mayChangeAccount: true }
+      );
+      assert.equal(changed.accountId, null);
+      assert.equal(changed.metadata.accountFailover, false);
+    });
+
+    it('holds disabled pins until switched, and permits same-provider failover', async () => {
+      const { queue, accounts, settings } = t.services;
+      const a = await reviewedAccount(t.services, {
+        provider: 'codex',
+        label: 'primary',
+        authKind: 'api_key',
+        secret: 'test',
+      });
+      const b = await reviewedAccount(t.services, {
+        provider: 'codex',
+        label: 'secondary',
+        authKind: 'api_key',
+        secret: 'test',
+      });
+      await settings.update('swarm', { account: a.id });
+      const pinned = await enqueue('strict');
+      const soft = await enqueue('soft', {
+        accountId: a.id,
+        accountFailover: true,
+      });
+      await accounts.update(a.id, { enabled: false });
+      const held = await queue.holds([]);
+      assert.deepEqual(held.reasons, { 'account primary is disabled': 1 });
+      const first = await queue.lease({ nodeId: 'n1' });
+      assert.equal(first?.id, soft.id);
+      const chosen = await accounts.pick('codex', {
+        availableOnly: true,
+        pinned: a.id,
+        accountFailover: true,
+      });
+      assert.equal(chosen?.id, b.id);
+      const running = await queue.markRunning(
+        soft.id,
+        String(first?.leaseToken),
+        { usedAccountId: b.id }
+      );
+      assert.equal(running.metadata.usedAccountId, b.id);
+      assert.equal(running.accountId, a.id);
+      const changed = await queue.setModel(
+        pinned.id,
+        { accountId: null },
+        { ...by, partial: true, mayChangeAccount: true }
+      );
+      assert.equal(changed.attempts, 0);
+      const next = await queue.lease({ nodeId: 'n1' });
+      assert.equal(next?.id, pinned.id);
+    });
+
+    it('runs Automatic on the CLI login once every managed account is disabled', async () => {
+      const { queue, accounts, settings } = t.services;
+      await settings.update('swarm', { fallbacks: ['claude'] });
+      const account = await reviewedAccount(t.services, {
+        provider: 'codex',
+        label: 'primary',
+        authKind: 'api_key',
+        secret: 'test',
+      });
+      const strict = await enqueue('strict', { accountId: account.id });
+      const soft = await enqueue('soft', {
+        accountId: account.id,
+        accountFailover: true,
+      });
+      const auto = await enqueue('auto');
+      await accounts.update(account.id, { enabled: false });
+      /** @type {Map<string, string>} */
+      const reasons = new Map();
+      await accountReasons(accounts, reasons);
+      const unavailable = Object.fromEntries(reasons);
+      const leased = await queue.lease({ nodeId: 'n1', unavailable });
+      assert.equal(leased?.id, auto.id);
+      assert.equal(leased.provider, 'codex');
+      const picked = await accounts.pick('codex', { availableOnly: true });
+      assert.equal(picked, null);
+      const none = await queue.lease({ nodeId: 'n1', unavailable });
+      assert.equal(none, null);
+      const held = await queue.holds([]);
+      assert.equal(held.total, 2);
+      for (const { id } of [strict, soft]) {
+        const waiting = await t.services.jobs.get(id);
+        assert.equal(waiting.accountId, account.id);
+        assert.equal(waiting.attempts, 0);
+      }
+    });
+
+    describe('jobs every live node refuses', () => {
+      it('says why a failover pin waits on a satellite without a usable account', async () => {
+        const { queue, accounts, jobs } = t.services;
+        const satellite = await join('sat', 'satellite');
+        const pin = await reviewedAccount(t.services, {
+          provider: 'codex',
+          label: 'primary',
+          authKind: 'api_key',
+          secret: 'test',
+        });
+        const job = await enqueue('soft', {
+          accountId: pin.id,
+          accountFailover: true,
+        });
+        const auto = await enqueue('auto', { nodeAffinity: 'elsewhere' });
+        const reason = 'no node has a usable account for this pin';
+        /** @param {readonly string[] | undefined} terms @param {Record<string,string>} [unavailable] */
+        const poll = (terms, unavailable = {}) => {
+          const pendingTerms = terms && [...terms];
+          return queue.lease({
+            nodeId: 'sat',
+            noFileProjects: true,
+            unavailable,
+            pendingTerms,
+            satelliteReady: satelliteReadiness(pendingTerms).satelliteReady,
+          });
+        };
+        const unknown = await queue.holds([satellite]);
+        assert.equal(unknown.total, 0, 'it has not asked for work yet');
+        for (const [pendingTerms, unavailable] of /** @type {const} */ ([
+          [[], {}],
+          [undefined, {}],
+          [[], { codex: 'is signed out' }],
+        ])) {
+          const refused = await poll(pendingTerms, unavailable);
+          assert.equal(refused, null);
+          const held = await queue.holds([satellite]);
+          assert.deepEqual(held, { total: 1, reasons: { [reason]: 1 } });
+          const hold = await queue.jobHold(job.id, [satellite]);
+          assert.equal(hold, reason);
+        }
+        const other = await queue.jobHold(auto.id, [satellite]);
+        assert.equal(other, null, 'no live node matches it');
+
+        await poll(['codex', 'codex:theirs']);
+        const terms = await queue.holds([satellite]);
+        assert.deepEqual(terms.reasons, {
+          'OpenAI Codex account terms need review on its node': 1,
+        });
+
+        const member = await join('member', 'member');
+        const both = await queue.holds([satellite, member]);
+        assert.equal(both.total, 0, 'another node may still take it');
+
+        const leased = await poll(['ready:codex:theirs']);
+        assert.equal(leased?.id, job.id);
+        const after = await queue.jobHold(job.id, [satellite]);
+        assert.equal(after, null);
+        const current = await jobs.get(job.id);
+        assert.equal(current.attempts, 0);
+        const kept = await accounts.get(pin.id);
+        assert.equal(kept.lastError, null);
+      });
+
+      it('says that the provider of a job is off on the satellite it waits for', async () => {
+        const { queue, settings } = t.services;
+        await settings.update('providers', { perplexity: { enabled: true } });
+        const member = await join('member', 'member');
+        const satellite = await join('sat', 'satellite');
+        const job = await enqueue('research', {
+          provider: 'perplexity',
+          mode: 'ro',
+          nodeAffinity: 'sat',
+        });
+        const refused = await queue.lease({
+          nodeId: 'sat',
+          noFileProjects: true,
+          unavailable: { perplexity: 'is disabled' },
+        });
+        assert.equal(refused, null);
+        const hold = await queue.jobHold(job.id, [member, satellite]);
+        assert.equal(hold, 'Perplexity is disabled on sat');
+      });
+
+      it('says why Automatic waits when accounts are disabled and the CLI is signed out', async () => {
+        const { queue, accounts, settings } = t.services;
+        const node = await join('n1', 'member');
+        const account = await reviewedAccount(t.services, {
+          provider: 'codex',
+          label: 'primary',
+          authKind: 'api_key',
+          secret: 'test',
+        });
+        await accounts.update(account.id, { enabled: false });
+        const job = await enqueue('auto');
+        const unavailable = { codex: 'is signed out' };
+        const refused = await queue.lease({ nodeId: 'n1', unavailable });
+        assert.equal(refused, null);
+        const reason =
+          'every managed OpenAI Codex account is disabled and its CLI is signed out';
+        const held = await queue.holds([node]);
+        assert.deepEqual(held, { total: 1, reasons: { [reason]: 1 } });
+        const hold = await queue.jobHold(job.id, [node]);
+        assert.equal(hold, reason);
+
+        await settings.update('swarm', { fallbacks: ['claude'] });
+        const routed = await queue.holds([node]);
+        assert.equal(routed.total, 0, 'a fallback can run it');
+        const leased = await queue.lease({ nodeId: 'n1', unavailable });
+        assert.equal(leased?.provider, 'claude');
+      });
+    });
+
+    it('holds an upgrade review without consuming a job attempt', async () => {
+      const { accounts, queue, kv } = t.services;
+      const account = await accounts.create({
+        provider: 'codex',
+        label: 'legacy',
+        authKind: 'api_key',
+        secret: 'test',
+      });
+      await reviewedAccount(t.services, {
+        provider: 'codex',
+        label: 'current',
+        authKind: 'api_key',
+        secret: 'test',
+      });
+      const job = await enqueue('waiting', {
+        provider: 'codex',
+        accountId: account.id,
+      });
+      const other = await enqueue('ready', { provider: 'codex' });
+      const first = await queue.lease({ nodeId: 'n1' });
+      assert.equal(first?.id, other.id);
+      const waiting = await t.services.jobs.get(job.id);
+      assert.equal(waiting.state, 'queued');
+      assert.equal(waiting.attempts, 0);
+      await kv.set('integration.terms', `codex:${account.id}`, {
+        version: TERMS.codex.version,
+      });
+      const next = await queue.lease({ nodeId: 'n1' });
+      assert.equal(next?.id, job.id);
+    });
+
+    it('holds the jobs of a provider whose every account waits for a reset', async () => {
+      const accounts = t.services.accounts;
+      const a = await reviewedAccount(t.services, {
+        provider: 'claude',
+        label: 'a',
+        authKind: 'api_key',
+        secret: 'test',
+      });
+      const b = await reviewedAccount(t.services, {
+        provider: 'claude',
+        label: 'b',
+        authKind: 'api_key',
+        secret: 'test',
+      });
+      const until = t.clock.now() + 3_600_000;
+      await accounts.setCooldown(a.id, { until, error: 'usage limit' });
+      const pinned = await enqueue('pinned', {
+        provider: 'claude',
+        accountId: a.id,
+      });
+      const free = await enqueue('free', { provider: 'claude' });
+      const first = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(first?.id, free.id);
+
+      await accounts.setCooldown(b.id, { until, error: 'usage limit' });
+      const codex = await enqueue('codex', { provider: 'codex' });
+      await enqueue('held', { provider: 'claude' });
+      const second = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(second?.id, codex.id);
+      const none = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(none, null);
+
+      t.clock.advance(3_600_000);
+      const third = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.equal(third?.id, pinned.id);
+    });
+  },
+  services => {
+    t = services;
+  }
+);

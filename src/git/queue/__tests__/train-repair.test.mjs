@@ -1,0 +1,404 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+
+import { createTestServices } from '#test/services.mjs';
+
+import { validateIntegration } from '../evidence.mjs';
+import { trainKey } from '../lease.mjs';
+import { control, readLane } from '../merge.mjs';
+import { digest } from '../policy.mjs';
+import { approver } from '../standing-grant.mjs';
+import { addFile, patches, setup } from './train-fixture.mjs';
+
+it('queues a single repair only for verified squash conflicts', async () => {
+  for (const conflict of [true, false]) {
+    await using t = await createTestServices();
+    const { add, step, finish, base, run, reviewed, different } =
+      await patches(t);
+    await add(reviewed);
+    await step();
+    await run('branch', '-f', 'main', different);
+    await step();
+    t.clock.advance(5000);
+    const retry = await step();
+    const job = await t.services.jobs.get(String(retry.integration));
+    assert.equal(job.metadata.deterministic, true);
+    const result = await run(
+      'merge-tree',
+      '--write-tree',
+      `--merge-base=${base}`,
+      'HEAD',
+      conflict ? reviewed : 'missing'
+    ).catch(error => error.message);
+    await finish(result, { baseCommit: different });
+    const failed = await step();
+    assert.equal(failed.state, 'failed');
+    assert.equal(Boolean(failed.fix), conflict, result);
+    const again = await step();
+    assert.equal(again.fix, failed.fix);
+  }
+});
+
+for (const scenario of ['retry', 'disabled', 'exhausted']) {
+  it(`verifies hunk workers and queue policy (${scenario})`, async () => {
+    await using t = await createTestServices();
+    const repo = await setup(t, {
+      checks: [['npm', 'test']],
+      repairModels: ['claude', 'codex'],
+      maxRepairAttempts: scenario === 'exhausted' ? 1 : 2,
+    });
+    const { p, add, step, finish, head, run } = repo;
+    // A diverged target needs integration instead of a fast-forward.
+    const base = repo.moved;
+    await add();
+    await run('branch', '-f', 'main', base);
+    await step();
+    const hunk = {
+      path: 'a',
+      before: '',
+      after: '',
+      main: 'one',
+      incoming: 'two',
+    };
+    const replay = { files: ['a'], intent: 'both', hunks: [hunk] };
+    await finish('INTEGRATED', { baseCommit: base, committed: false, replay });
+    const start = await step();
+    assert.ok(start.repair?.active, start.reason);
+    const worker = await t.services.jobs.get(start.repair.active);
+    assert.equal(worker.mode, 'ro');
+    assert.equal(worker.provider, 'claude');
+    if (scenario === 'disabled') {
+      await t.services.projects.update(p.id, {
+        providerOverrides: { land: { enabled: true, conflicts: false } },
+      });
+      const next = await t.services.queue.lease({ nodeId: 'node' });
+      assert.equal(next, null);
+      return;
+    }
+    await finish('invalid', {});
+    const next = await step();
+    if (scenario === 'exhausted') {
+      assert.equal(next.state, 'failed');
+      assert.match(String(next.reason), /exhausted/);
+      await step();
+      const requests = await t.services.requests.listOpen();
+      assert.deepEqual(requests, []);
+      const alerts = t.eventsOf('alert').map(e => e.data.kind);
+      assert.ok(alerts.includes('merge.failure'));
+      assert.equal(next.fix, undefined);
+      return;
+    }
+    assert.equal(next.repair?.attempts[1].target, 'codex', next.reason);
+    await finish('["one two"]', {});
+    const applying = await step();
+    const job = await t.services.jobs.get(String(applying.integration));
+    assert.deepEqual(job.metadata.answers, ['one two'], applying.reason);
+    await finish('INTEGRATED', {
+      baseCommit: base,
+      commit: head,
+      committed: true,
+      pushed: true,
+      commits: 1,
+      mergeBranch: 'candidate',
+      replay: {
+        ...replay,
+        hunks: [{ ...hunk, resolution: 'one two' }],
+        comparison: 'combined',
+        equivalent: false,
+      },
+    });
+    const reviewing = await step();
+    assert.ok(reviewing.repair?.review, reviewing.reason);
+    await finish('APPROVED', {});
+    await step();
+    const checking = await step();
+    assert.equal(checking.state, 'checking', checking.reason);
+    await finish('', { baseCommit: head, mergeReport: ['ok'] });
+    const verified = await step();
+    assert.equal(verified.state, 'needs decision', verified.reason);
+    assert.equal(verified.repair?.verified?.head, head);
+  });
+}
+
+it('refuses a repaired rebase that was compared only as a whole', () => {
+  const [base, head, commit] = ['a', 'b', 'c'].map(s => s.repeat(40));
+  const entry = /** @type {import('../merge.mjs').Entry} */ (
+    /** @type {unknown} */ ({ base, head, reviewedBase: base })
+  );
+  const replay = { files: [], hunks: [], intent: '', equivalent: false };
+  /** @param {object} report - Replay evidence */
+  const validate = report =>
+    validateIntegration(
+      /** @type {any} */ ({
+        state: 'succeeded',
+        resultSummary: 'INTEGRATED',
+        metadata: {
+          deterministic: true,
+          reviewedBase: base,
+          mergeHead: head,
+          committed: true,
+          pushed: true,
+          commits: 2,
+          commit,
+          baseCommit: base,
+          mergeBranch: 'candidate',
+          mergeSource: 'source',
+          replay: report,
+        },
+      }),
+      entry,
+      'source',
+      'rebase'
+    );
+  assert.throws(() => validate(replay), /not compared commit by commit/);
+  validate({ ...replay, applied: [head] });
+  assert.equal(entry.candidate, commit);
+});
+
+it('limits standing grants to vetted repairs', () => {
+  const entry = {
+    id: 'a',
+    priority: 0,
+    review: 'r',
+    head: 'head',
+    reviewedAt: 10,
+    depends: [],
+    state: 'needs decision',
+    candidate: 'new',
+  };
+  const policy = /** @type {const} */ ({
+    approvalMode: 'standing',
+    autoLandAfterRepair: true,
+  });
+  const strict = { ...policy, autoLandAfterRepair: false };
+  const lane = {
+    name: 'demo',
+    key: 'key',
+    terms: 't',
+    project: 'demo',
+    base: 'main',
+    paused: false,
+    entries: [entry],
+    grant: { actor: 'owner', since: 0, until: 20 },
+  };
+  /** @param {Parameters<typeof approver>[3]} rules - Queue settings
+   * @param {import('../merge.mjs').Entry} work - Tested work */
+  const granted = (rules, work) => approver(lane, work, 15, rules) === 'owner';
+  /** @param {boolean} equivalent - Patch comparison
+   * @param {string} [approved] - Commit seen by the reviewer */
+  const repaired = (equivalent, approved) => ({
+    ...entry,
+    repair: {
+      policy: '',
+      models: [],
+      stage: 'verified',
+      attempts: [],
+      report: { files: [], intent: '', hunks: [], equivalent },
+      approved,
+    },
+  });
+  assert.equal(granted(policy, repaired(false)), false);
+  assert.equal(granted(policy, repaired(false, 'old')), false);
+  assert.equal(granted(policy, repaired(false, 'new')), true);
+  assert.equal(granted(policy, repaired(true)), true);
+  assert.equal(granted(strict, repaired(true)), false);
+  assert.equal(granted(strict, entry), true);
+});
+
+it('records a regeneration as the integration worker of its entry', async () => {
+  await using t = await createTestServices();
+  const { p, add, step, finish, head, moved, run } = await setup(t, {
+    checks: [['npm', 'test']],
+  });
+  const id = await add();
+  await run('branch', '-f', 'main', moved);
+  const active = await step(id);
+  await finish('INTEGRATED', {
+    baseCommit: moved,
+    commit: head,
+    committed: true,
+    pushed: true,
+    commits: 1,
+    mergeBranch: 'candidate',
+    replay: {
+      files: ['package-lock.json'],
+      intent: 'both',
+      hunks: [],
+      generate: true,
+    },
+  });
+  const entry = await step(id);
+  assert.equal(entry.repair?.stage, 'regenerating', entry.reason);
+  assert.notEqual(entry.integration, active.integration);
+  const key = trainKey(digest(p.source), 'main', id);
+  const worker = await t.services.kv.get('merge.train', key);
+  assert.equal(worker, entry.integration);
+  const { metadata } = await t.services.jobs.get(String(worker));
+  assert.equal(metadata.requireSignature, false);
+});
+
+for (const scenario of ['unlanded parent', 'before upgrade']) {
+  it(`refuses a rebased candidate without conflict repair (${scenario})`, async () => {
+    await using t = await createTestServices();
+    const repo = await setup(t, {
+      approvalMode: 'standing',
+      conflicts: false,
+      mergeMethod: 'rebase',
+    });
+    const { add, step, run, base, moved, finish, ctx, p } = repo;
+    await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
+    const b = await addFile(repo, base, 'b');
+    const c = await addFile(repo, b, 'c');
+    await run('branch', '-f', 'main', moved);
+    const id = await add(c, 'c', b);
+    const active = await step(id);
+    const job = await t.services.jobs.get(String(active.integration));
+    assert.equal(job.metadata.reviewedBase, b);
+    assert.equal(job.metadata.deterministic, true);
+    await run('branch', '-D', 'b', 'c');
+    await run('branch', 'c', c);
+    const parent = await addFile(repo, moved, 'b');
+    const commit = await run(
+      'commit-tree',
+      `${c}^{tree}`,
+      '-p',
+      parent,
+      '-m',
+      'c'
+    );
+    await run('branch', 'candidate', commit);
+    await finish('INTEGRATED', {
+      baseCommit: moved,
+      commit,
+      committed: true,
+      pushed: true,
+      commits: 2,
+      mergeBranch: 'candidate',
+    });
+    await step(id);
+    const landing = await step(id);
+    assert.equal(landing.state, 'landing', landing.reason);
+    if (scenario === 'before upgrade') {
+      const { metadata } = await t.services.jobs.get(job.id);
+      metadata.deterministic = false;
+      await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+        JSON.stringify(metadata),
+        job.id,
+      ]);
+    }
+    const refused = await step(id);
+    assert.equal(refused.state, 'failed');
+    assert.match(
+      String(refused.reason),
+      scenario === 'before upgrade'
+        ? /mismatched reviewed range/
+        : /outside the reviewed range/
+    );
+    const main = await run('rev-parse', 'main');
+    assert.equal(main, moved);
+  });
+}
+
+it('defers a rejected speculative repair until its predecessor changes', async () => {
+  await using t = await createTestServices();
+  const { add, step, finish, base, head, moved, run, ctx, p } = await setup(t, {
+    checks: [['npm', 'test']],
+    repairModels: ['claude'],
+    maxRepairAttempts: 1,
+  });
+  await run('branch', 'other', moved);
+  const first = await add();
+  const id = await add(moved, 'other');
+  await step(id);
+  const hunk = {
+    path: 'a',
+    before: '',
+    after: '',
+    main: 'one',
+    incoming: 'two',
+  };
+  const replay = { files: ['a'], intent: 'both', hunks: [hunk] };
+  await finish('INTEGRATED', { baseCommit: head, committed: false, replay });
+  await finish('', { baseCommit: head, mergeReport: ['ok'] });
+  await step(id);
+  await finish('["one two"]', {});
+  await step(id);
+  await finish('INTEGRATED', {
+    baseCommit: head,
+    commit: moved,
+    committed: true,
+    pushed: true,
+    commits: 1,
+    mergeBranch: 'candidate',
+    replay: {
+      ...replay,
+      hunks: [{ ...hunk, resolution: 'one two' }],
+      comparison: 'combined',
+      equivalent: false,
+    },
+  });
+  const reviewing = await step(id);
+  assert.ok(reviewing.repair?.review, reviewing.reason);
+  await finish('BLOCKER', {});
+  for (let i = 0; i < 3; i++) {
+    const entry = await step(id);
+    assert.equal(entry.state, 'rebasing');
+    assert.equal(entry.deferred, head);
+    // The rejected review stays recorded for the verdict after promotion.
+    assert.equal(entry.repair?.active, reviewing.repair.review);
+    const next = await t.services.queue.lease({ nodeId: 'node' });
+    assert.equal(next, null, 'dispatched another worker');
+  }
+  await control(
+    ctx,
+    { action: 'approve', id: first, candidate: head, expected: base },
+    'person:operator',
+    true
+  );
+  await step(first);
+  const landed = await step(first);
+  assert.equal(landed.state, 'landed', landed.reason);
+  const failed = await step(id);
+  assert.equal(failed.state, 'failed');
+  assert.match(String(failed.reason), /attempts exhausted/);
+  await control(ctx, { action: 'retry', id }, 'owner', true);
+  const lane = await readLane(ctx, p);
+  const retried = lane.entries.find(e => e.id === id);
+  assert.equal(retried?.deferred, undefined);
+  assert.equal(retried?.repair, undefined);
+});
+
+it('follows a recovered fix to the branch that holds it', async () => {
+  for (const stored of ['recovered', 'before upgrade']) {
+    await using t = await createTestServices();
+    const { step, run, base, head, input, actor, finish, ctx } = await setup(t);
+    const { jobs, queue } = t.services;
+    const work = await queue.enqueue({ ...input, branch: 'parent' }, actor);
+    await run('branch', 'parent', base);
+    await finish('Done', {
+      commit: head,
+      baseCommit: base,
+      pushed: false,
+      mergeBranch: 'parent',
+    });
+    const done = await jobs.get(work.id);
+    const sent = await jobs.recordPush(done, null, { branch: 'topic' });
+    assert.equal(sent.branch, 'topic');
+    assert.equal(sent.metadata.mergeBranch, 'topic');
+    if (stored === 'before upgrade') {
+      await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+        JSON.stringify({ ...sent.metadata, mergeBranch: 'parent' }),
+        work.id,
+      ]);
+    }
+    await queue.enqueue(
+      { ...input, kind: 'review', parentId: work.id, mode: 'ro' },
+      actor
+    );
+    await finish('APPROVED', { baseCommit: head });
+    await control(ctx, { action: 'add', id: work.id }, 'owner', true);
+    const entry = await step(work.id);
+    assert.equal(entry.sourceBranch, 'topic', stored);
+    assert.equal(entry.state, 'checking', entry.reason);
+  }
+});
