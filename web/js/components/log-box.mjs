@@ -11,6 +11,7 @@ import { inlineReferences } from './reference-inline.mjs';
  * @property {string} label - Accessible name, e.g. `Agent output`
  * @property {string} text - The text, shown as is
  * @property {string} [empty] - What to show without text, `(empty)` by default
+ * @property {boolean} [literal] - Show plain text without resolving references
  * @property {boolean} [references] - Resolve URLs in job output
  * @property {boolean} [tall] - Grow to most of the screen before scrolling
  * @property {boolean} [terminal] - Terminal output: keep its own line breaks
@@ -39,15 +40,20 @@ export const LogBox = ({
   empty = '(empty)',
   tall,
   references,
+  literal,
   terminal,
   boxRef,
   onScroll,
 }) => {
-  const content = references
-    ? inlineReferences(text, true).map(part =>
-        typeof part === 'string' ? jobWords(part) : part
-      )
-    : jobWords(text);
+  /** @type {Markup} */
+  let content = text;
+  if (!literal) {
+    content = references
+      ? inlineReferences(text, true).map(part =>
+          typeof part === 'string' ? jobWords(part) : part
+        )
+      : jobWords(text);
+  }
   return html`<div class=${terminal ? 'terminal-fit' : undefined}>
     <pre
       ref=${boxRef}

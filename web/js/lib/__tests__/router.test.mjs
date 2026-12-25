@@ -3,12 +3,18 @@ import { describe, it } from 'node:test';
 
 // The router reads the location when it loads.
 globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/' },
+  location: { hash: '#/jobs?q=one?two&filter=open' },
   addEventListener() {},
 });
-const { jobPath, match } = await import('../router.mjs');
+const { jobPath, location, match } = await import('../router.mjs');
 
 describe('router', () => {
+  it('preserves question marks within the query', () => {
+    assert.equal(location.value.path, '/jobs');
+    assert.equal(location.value.query.get('q'), 'one?two');
+    assert.equal(location.value.query.get('filter'), 'open');
+  });
+
   it('decodes the parameters of a matching path', () => {
     assert.deepEqual(match('/jobs/:id', '/jobs/a%20b'), { id: 'a b' });
     assert.equal(match('/jobs/:id', '/nodes/a'), null);

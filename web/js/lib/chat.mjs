@@ -9,6 +9,7 @@ import { connection, subscribe } from './live.mjs';
 import { rights } from './rights.mjs';
 import { authState } from './session.mjs';
 import { status } from './status.mjs';
+import { readPreference, writePreference } from './storage.mjs';
 
 /** @import { ChatCommand, ChatFile, ChatMessage, ChatWait } from '../types.d.ts' */
 
@@ -313,9 +314,9 @@ chatIdentity.subscribe(() => {
   resetChat();
   if (typeof window !== 'undefined') {
     for (const key of [OPEN_KEY, WIDTH_KEY]) {
-      localStorage.removeItem(key);
+      writePreference(key, null);
       if (preferenceOwner) {
-        localStorage.removeItem(`${key}.${preferenceOwner}`);
+        writePreference(`${key}.${preferenceOwner}`, null);
       }
     }
   }
@@ -328,7 +329,7 @@ chatIdentity.subscribe(() => {
  * @returns {string | null} Saved value
  */
 export const chatPreference = key =>
-  preferenceOwner ? localStorage.getItem(`${key}.${preferenceOwner}`) : null;
+  preferenceOwner ? readPreference(`${key}.${preferenceOwner}`) : null;
 
 /**
  * Save a panel preference for the current person.
@@ -338,7 +339,7 @@ export const chatPreference = key =>
  */
 export const saveChatPreference = (key, value) => {
   if (preferenceOwner) {
-    localStorage.setItem(`${key}.${preferenceOwner}`, value);
+    writePreference(`${key}.${preferenceOwner}`, value);
   }
 };
 

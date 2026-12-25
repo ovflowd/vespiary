@@ -24,6 +24,7 @@ import {
 } from '../installers.mjs';
 import { processIo } from '../io.mjs';
 import { installService } from '../service.mjs';
+import { which } from '../system.mjs';
 import {
   defaultServicePath,
   renderSocketUnit,
@@ -37,6 +38,17 @@ import { cli, fakeBin, tempDir } from './fixtures/cli.mjs';
 
 const execFileAsync = promisify(execFile);
 const listen = { host: '127.0.0.1', port: 7700 };
+
+it('ignores directories when looking for executables', async t => {
+  const { dir, cleanup } = await tempDir();
+  t.after(cleanup);
+  const path = join(dir, 'tool');
+  await mkdir(path);
+  const direct = await which(path, {});
+  const fromPath = await which('tool', { PATH: dir });
+  assert.equal(direct, null);
+  assert.equal(fromPath, null);
+});
 
 describe('systemd unit', () => {
   it('renders a user unit that keeps jobs alive across restarts', () => {

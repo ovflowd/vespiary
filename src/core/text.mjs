@@ -46,6 +46,14 @@ export const quoteData = value =>
   );
 
 /**
+ * @param {string} text - Text somebody else wrote
+ * @returns {string} It on one line, without what a reader may not see or may
+ * see in another order
+ */
+export const onOneLine = text =>
+  text.replaceAll(UNSEEN, ' ').replaceAll(/\s+/g, ' ').trim();
+
+/**
  * @param {string} text - A name somebody else can have chosen
  * @returns {boolean} Whether it holds a character that `quoteData` writes out
  */

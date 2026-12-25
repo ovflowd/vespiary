@@ -15,12 +15,14 @@ import { describe, it } from 'node:test';
 import { createLogger } from '#core/logger.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
+import { useTestJail } from '#test/git-jail.mjs';
 import { useFixtureUmask } from '#test/host.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { integrateBase } from '../base-freshness.mjs';
 import { PermanentJobError } from '../errors.mjs';
 import { finalizeWorkspace } from '../finalize.mjs';
+import { dropJail } from '../git-jail.mjs';
 import { gitConfigEnv, gitEnv } from '../git.mjs';
 import { clearScratch } from '../job-files.mjs';
 import { publish, repositoryIdentity } from '../publish.mjs';
@@ -32,8 +34,9 @@ import { createWorkspaceManager } from '../workspace.mjs';
 
 /**
  * @param {TestContext} t
+ * @param {boolean} [isolated] - Run Git in the test jail
  */
-async function setup(t) {
+async function setup(t, isolated = false) {
   const source = await createSourceRepo();
   const home = await mkdtemp(join(tmpdir(), 'vespiary-ws-'));
   t.after(async () => {
@@ -49,7 +52,11 @@ async function setup(t) {
     }),
     log: createLogger({ level: 'silent' }),
   };
-  const manager = createWorkspaceManager(deps);
+  if (isolated) {
+    await useTestJail(deps.paths);
+    t.after(() => dropJail(deps.paths));
+  }
+  const manager = createWorkspaceManager({ ...deps, isolated });
   /** @param {Job} task - Job with a repository recorded before execution */
   const preparePush = async task => {
     const target = project(source);
@@ -1472,8 +1479,7 @@ describe('the end of a job in a project folder', () => {
   useFixtureUmask();
 
   it('runs no git in the checkout while an agent user could set what it runs', async t => {
-    const { source, deps } = await setup(t);
-    const manager = createWorkspaceManager({ ...deps, isolated: true });
+    const { source, manager } = await setup(t, true);
     const repo = project(source);
     const task = job('j_sparse', { title: 'work', metadata: {} });
     const workspace = await manager.prepare(task, repo);
@@ -1508,8 +1514,7 @@ describe('the end of a job in a project folder', () => {
   });
 
   it('tells a job without a branch only the reason, since it has nothing to save', async t => {
-    const { source, deps } = await setup(t);
-    const manager = createWorkspaceManager({ ...deps, isolated: true });
+    const { source, manager } = await setup(t, true);
     const review = job('j_review', { mode: 'ro', kind: 'review' });
     const workspace = await manager.prepare(review, project(source));
     git(source, ['sparse-checkout', 'set', '--cone', '.']);

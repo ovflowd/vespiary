@@ -11,6 +11,7 @@ import {
   KnownChecks,
   KnownProblems as ProblemsBadge,
   RefreshCi,
+  ReviewedCommit,
 } from '../ci.mjs';
 
 const settings = { observe: true, notify: true, workflows: ['Build', 'Tests'] };
@@ -46,7 +47,8 @@ export default {
     CiActions,
     BranchCi,
     KnownChecks,
-    ProblemsBadge,
+    KnownProblems: ProblemsBadge,
+    ReviewedCommit,
     RefreshCi,
   },
 };
@@ -148,5 +150,16 @@ export const BranchBadges = {
       canvas.getByRole('button', { name: /^6 known problems/ })
     );
     await expect(opened).toHaveBeenCalledTimes(2);
+  },
+};
+
+/** @type {import('@storybook/preact-vite').StoryObj} */
+export const Reviewed = {
+  render: () => html`<${ReviewedCommit} entry=${{ head: current.sha }} />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(current.sha.slice(0, 7))).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Copy reviewed SHA' })
+    ).toBeVisible();
   },
 };

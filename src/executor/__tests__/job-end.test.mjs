@@ -104,7 +104,10 @@ const isolated = async (
   t,
   { slots = 1, groups, cli = false, setupCommand } = {}
 ) => {
-  const h = await createExecutorHarness({ maxConcurrentJobs: slots });
+  const h = await createExecutorHarness({
+    isolated: true,
+    maxConcurrentJobs: slots,
+  });
   await h.services.settings.update('swarm', { memory: { pressureAvg10: 100 } });
   const socket = socketPath(h.paths.home, 'launch.sock');
   const journal = join(h.paths.home, 'journal');

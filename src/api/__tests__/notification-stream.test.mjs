@@ -35,14 +35,36 @@ const first = async response => {
   assert.ok(reader);
   const decoder = new TextDecoder();
   let text = '';
-  while (!text.includes('event: ')) {
+  let event;
+  while (!event) {
     const chunk = await reader.read();
     assert.ok(!chunk.done);
-    text += decoder.decode(chunk.value);
+    text += decoder.decode(chunk.value, { stream: true });
+    event = /event: notification\.read\ndata: [^\n]+\n\n/.exec(text)?.[0];
   }
   await reader.cancel();
-  return text;
+  return event;
 };
+
+it('reads the whole event when data arrives in a later chunk', async () => {
+  const encoder = new TextEncoder();
+  const event =
+    'event: notification.read\ndata: {"type":"notification.read"}\n\n';
+  const response = new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode('event: notification.read\n'));
+        controller.enqueue(
+          encoder.encode('data: {"type":"notification.read"}\n')
+        );
+        controller.enqueue(encoder.encode('\n'));
+        controller.close();
+      },
+    })
+  );
+  const received = await first(response);
+  assert.equal(received, event);
+});
 
 it(
   'streams committed reads to both tabs, including replay, only for that person',
@@ -74,11 +96,11 @@ it(
       assert.equal(read.statusCode, 200, read.body);
       const frames = await responses;
       for (const frame of frames) {
-        assert.match(frame, /event: notification\.read/);
+        assert.match(frame, /\ndata: \{.*"type":"notification\.read"/);
       }
       const replay = await d.httpFetch(`${path}&since=${since}`, { headers });
       const replayed = await first(replay);
-      assert.match(replayed, /event: notification\.read/);
+      assert.equal(replayed, frames[0]);
       const recent = await d.httpFetch(
         '/api/v1/events/recent?types=notification.read',
         { headers: other }

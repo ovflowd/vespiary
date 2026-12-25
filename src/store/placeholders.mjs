@@ -63,7 +63,30 @@ const literalEnd = (sql, index) => {
   }
 
   if (pair === '/*') {
-    return commentEnd(sql, index, '*/');
+    let depth = 1;
+    let cursor = index + 2;
+    while (cursor < sql.length && depth > 0) {
+      if (sql.startsWith('/*', cursor)) {
+        depth += 1;
+        cursor += 2;
+      } else if (sql.startsWith('*/', cursor)) {
+        depth -= 1;
+        cursor += 2;
+      } else {
+        cursor += 1;
+      }
+    }
+    return cursor;
+  }
+
+  if (sql[index] === '$' && !/[\w$\u0080-\uFFFF]/.test(sql[index - 1] ?? '')) {
+    const delimiter = /^\$(?:[a-z_\u0080-\uFFFF][\w\u0080-\uFFFF]*)?\$/i.exec(
+      sql.slice(index)
+    )?.[0];
+    if (delimiter) {
+      const end = sql.indexOf(delimiter, index + delimiter.length);
+      return end === -1 ? sql.length : end + delimiter.length;
+    }
   }
 
   return null;

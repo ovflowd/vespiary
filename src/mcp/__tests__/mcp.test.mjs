@@ -331,9 +331,13 @@ describe('MCP server', () => {
     assert.equal(repeated.data.approval.ref, approval.ref);
     const attached = await readLane(ctx, project);
     assert.equal(attached.entries[0]?.decisionRef, approval.ref);
+    const owner = await isolated.services.people.create({
+      name: 'Owner',
+      roles: ['owner'],
+    });
     await approvals.decide(approval.ref, {
       roles: ['owner'],
-      by: 'person:owner',
+      by: `person:${owner.id}`,
       via: 'web',
       approve: true,
       option: 'Land',
@@ -906,6 +910,12 @@ describe('MCP server', () => {
         'GH013: unverified signature\n  - commit abc'
       );
       const status = await ok(clients.orchestrator, 'get_live_status');
+      assert.match(
+        status.text,
+        new RegExp(
+          `unacknowledged finished jobs shown: ${status.data.unacked.length}\\b`
+        )
+      );
       assert.equal(
         status.data.unacked.find(
           (/** @type {any} */ item) => item.id === job.id

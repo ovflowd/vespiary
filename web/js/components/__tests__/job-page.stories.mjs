@@ -1,17 +1,29 @@
 import { render } from 'preact';
 import { useState } from 'preact/hooks';
-import { expect, spyOn, userEvent, within } from 'storybook/test';
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
-import { api } from '../../lib/api.mjs';
+import { api, ApiError } from '../../lib/api.mjs';
+import { RESULT_SUMMARY_CHARS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { jobPath, location, navigate } from '../../lib/router.mjs';
-import { JobFileTabs, JobPage, ResultBody } from '../../pages/job.mjs';
+import { status } from '../../lib/status.mjs';
+import {
+  JobError,
+  JobFileTabs,
+  JobPage,
+  ResultBody,
+} from '../../pages/job.mjs';
 import { JobComments } from '../../pages/job/comments.mjs';
-import { JobDetailsCard, JobTimeline } from '../../pages/job/job-details.mjs';
+import {
+  JobDetails,
+  JobDetailsCard,
+  JobTimeline,
+} from '../../pages/job/job-details.mjs';
 import { JobHeader, PromptCard } from '../../pages/job/job-header.mjs';
 import { LogPanel } from '../../pages/job/log-view.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { JobActions } from '../job-actions.mjs';
+import { GATE_ERROR, GATE_OUTPUT } from './gate-failure-output.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -90,6 +102,125 @@ export const RequestedBy = {
       'href',
       '#/people?person=person_story'
     );
+    await expect(canvas.queryByRole('separator')).toBeNull();
+  },
+};
+
+const FINISHED_JOB = {
+  ...JOB,
+  startedAt: JOB.createdAt + MINUTE,
+  finishedAt: JOB.createdAt + 3 * MINUTE,
+};
+
+const SHORT_REPORT = RESULT.replace(/^## /, '# ');
+const REPORT_INTRO = `${SHORT_REPORT}
+
+# What changed
+
+The test now covers the same checkout path customers use. It verifies the displayed total after applying a discount and confirms that the order saves the same amount. The cart and receipt agree even when items have fractional prices.
+
+The final check uses JavaScript syntax-tree analysis to find rounding in the checkout code.`;
+const LONG_REPORT = `${REPORT_INTRO}
+
+# Verification
+
+${'The checkout total matched the amount saved on the order. The receipt showed the correct items, taxes, and discounts.\n\n'.repeat(480)}# Final checks
+
+The checkout tests passed.`;
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const ShortReport = {
+  render: () =>
+    html`<${JobTimeline}
+      job=${{ ...FINISHED_JOB, resultSummary: SHORT_REPORT }}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('heading', { name: 'Fixed' })).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Read full report' })
+    ).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const LongReport = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get')
+      .mockImplementationOnce(async () => {
+        await new Promise(resolve => setTimeout(resolve, 400));
+        return LONG_REPORT;
+      })
+      .mockRejectedValueOnce(new Error('Unavailable'))
+      .mockResolvedValue(LONG_REPORT);
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<${JobTimeline}
+      job=${{
+        ...FINISHED_JOB,
+        resultSummary: LONG_REPORT.slice(0, RESULT_SUMMARY_CHARS + 1),
+      }}
+    />`,
+  play: async ({ canvas }) => {
+    const open = canvas.getByRole('button', { name: 'Read full report' });
+    await expect(
+      canvas.getByText('The final check uses JavaScript syntax-tree…')
+    ).toBeVisible();
+    await expect(api.get).not.toHaveBeenCalled();
+    await userEvent.click(open);
+
+    const sheet = await canvas.findByRole('dialog', { name: 'Job report' });
+    const dialog = within(sheet);
+    const loading = await dialog.findByRole('status');
+    await expect(loading).toHaveTextContent('Loading report');
+    await dialog.findByRole('heading', { name: 'Final checks' });
+    const box = getComputedStyle(sheet);
+    await expect(box.marginBottom).not.toBe('0px');
+    await expect(api.get).toHaveBeenCalledWith(`${jobPath(JOB.id)}/result`, {
+      signal: expect.any(AbortSignal),
+    });
+    const report = dialog.getByRole('region', { name: 'Report text' });
+    await expect(report.scrollHeight).toBeGreaterThan(report.clientHeight);
+
+    await userEvent.click(dialog.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(open).toHaveFocus());
+    await userEvent.click(open);
+    const nextSheet = await canvas.findByRole('dialog', { name: 'Job report' });
+    const reopened = within(nextSheet);
+    const alert = await reopened.findByRole('alert');
+    await expect(alert).toHaveTextContent('Could not load the report.');
+    await userEvent.click(reopened.getByRole('button', { name: 'Close' }));
+  },
+};
+
+const HUGE_LIST = `${'- ok\n'.repeat(3200)}\nFinal verdict: changes requested.`;
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const ReportBeyondTheFormattingLimit = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue(HUGE_LIST);
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<${JobTimeline}
+      job=${{
+        ...FINISHED_JOB,
+        resultSummary: HUGE_LIST.slice(0, RESULT_SUMMARY_CHARS + 1),
+      }}
+    />`,
+  play: async ({ canvas }) => {
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Read full report' })
+    );
+    const sheet = await canvas.findByRole('dialog', { name: 'Job report' });
+    const dialog = within(sheet);
+    const verdict = await dialog.findByText(
+      /Final verdict: changes requested\./,
+      undefined,
+      { timeout: 5000 }
+    );
+    await expect(verdict).toBeInTheDocument();
+    await expect(dialog.getByText('Too large to format.')).toBeVisible();
   },
 };
 
@@ -118,6 +249,71 @@ const REVIEWS = Array.from({ length: 10 }, (_, i) => ({
   round: i + 1,
   state: i === 9 ? 'cancelled' : 'succeeded',
 }));
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const TimelineWithReviewRounds = {
+  render: () =>
+    html`<${JobTimeline}
+      job=${{
+        ...JOB,
+        startedAt: JOB.createdAt + MINUTE,
+        finishedAt: JOB.createdAt + 5 * MINUTE,
+        relatedJobs: [
+          {
+            ...REVIEWS[0],
+            title: 'Review the checkout fix',
+            actor: 'review-autopilot',
+            verdict: 'CHANGES REQUESTED',
+          },
+          {
+            ...REVIEWS[1],
+            title: 'Address checkout feedback',
+            type: 'fixOf',
+            actor: 'review-autopilot',
+          },
+        ],
+      }}
+    />`,
+  play: async ({ canvas }) => {
+    const divider = canvas.getByRole('separator');
+    const events = canvas.getByRole('list', {
+      name: 'What happened to the job',
+    });
+    await expect(divider.nextElementSibling).toBe(events);
+    await expect(within(events).getByText('Created')).toBeVisible();
+    await expect(within(events).getByText('Started')).toBeVisible();
+
+    const rounds = within(
+      /** @type {HTMLElement} */ (divider.previousElementSibling)
+    );
+    await expect(
+      rounds.getByRole('link', { name: 'Review the checkout fix' })
+    ).toBeVisible();
+    await expect(
+      rounds.getByRole('link', { name: 'Address checkout feedback' })
+    ).toBeVisible();
+    const first = rounds.getByText('Round 1');
+    const second = rounds.getByText('Round 2');
+    await expect(first).toHaveClass('badge');
+    await expect(second).toHaveClass('badge');
+    const badges = /** @type {HTMLElement} */ (first.parentElement);
+    await expect([...badges.children].map(badge => badge.textContent)).toEqual([
+      'Succeeded',
+      'Changes requested',
+      'Round 1',
+    ]);
+    const layout = getComputedStyle(badges);
+    await expect(layout.flexWrap).toBe('wrap');
+    await expect(layout.rowGap).toBe(layout.columnGap);
+    await expect(Number.parseFloat(layout.rowGap)).toBeGreaterThan(0);
+    for (const badge of badges.children) {
+      const style = getComputedStyle(badge);
+      await expect(style.marginInlineStart).toBe('0px');
+      await expect(style.marginInlineEnd).toBe('0px');
+      await expect(badge.getBoundingClientRect().height).toBeLessThan(28);
+    }
+  },
+};
 
 const REVIEW_REFERENCES = REVIEWS.map(review => ({
   ...review,
@@ -375,7 +571,10 @@ export const Details = {
         job=${{ ...JOB, metadata: { ...JOB.metadata, usedAccountId: 'acc_gone' } }}
         project=${PROJECT}
         nodeName="hive-east"
-        accounts=${[{ id: 'acc_me', label: 'team', provider: 'claude' }]}
+        accounts=${[
+          { id: 'acc_me', label: 'team', provider: 'claude' },
+          { id: 'acc_gone', removed: true },
+        ]}
       />
     </div>`,
   play: async ({ canvasElement }) => {
@@ -386,8 +585,8 @@ export const Details = {
     await expect(canvas.getByRole('link', { name: 'hive-east' })).toBeVisible();
     await expect(canvas.getByText('team · Claude Code')).toBeVisible();
     await expect(canvas.queryByText('acc_me')).toBeNull();
-    // Only an account that is gone has nothing but its id.
-    await expect(canvas.getByText('acc_gone')).toBeVisible();
+    await expect(canvas.getByText('Account no longer exists')).toBeVisible();
+    await expect(canvas.queryByText('acc_gone')).toBeNull();
     await expect(
       canvas.getByRole('button', { name: 'Copy worktree path' })
     ).toBeVisible();
@@ -723,5 +922,159 @@ export const PartlyMeasured = {
     for (const term of ['Memory', 'Memory estimate', 'Limits']) {
       await expect(canvas.queryByText(term)).toBeNull();
     }
+  },
+};
+
+const TIMELINE_JOB = {
+  ...JOB,
+  accountId: null,
+  pid: null,
+  branch: null,
+  leaseNode: null,
+  metadata: {},
+  startedAt: JOB.createdAt + MINUTE,
+  finishedAt: JOB.createdAt + 2 * MINUTE,
+};
+
+const LONG_TIMELINE_JOB = {
+  ...TIMELINE_JOB,
+  relations: Array.from({ length: 60 }, (_, i) => ({
+    id: `j_related_${i}`,
+    type: 'reviewOf',
+    title: `Review checkout totals, round ${i + 1}`,
+    actor: 'main',
+    state: 'succeeded',
+    at: JOB.createdAt + i * MINUTE,
+    verdict: i % 2 ? 'APPROVED' : 'CHANGES REQUESTED',
+  })),
+  resultSummary:
+    `${'Checkout totals now use cents throughout the calculation. '.repeat(9)}`.slice(
+      0,
+      RESULT_SUMMARY_CHARS + 1
+    ),
+};
+
+/** @param {{job:any}} props - The job to show alongside its timeline */
+const DetailsAndTimeline = ({ job }) =>
+  html`<div class="job-details-layout">
+    <div class="grid pair">
+      <${JobDetailsCard} job=${job} project=${PROJECT} />
+      <${JobTimeline} job=${job} />
+    </div>
+  </div>`;
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const LongTimeline = {
+  render: () => html`<${DetailsAndTimeline} job=${LONG_TIMELINE_JOB} />`,
+  play: async ({ canvas, canvasElement }) => {
+    const [details, timeline] = canvasElement.querySelectorAll('.pair > .card');
+    const region = canvas.getByRole('region', { name: 'Timeline entries' });
+    const row = details.getBoundingClientRect();
+    const card = timeline.getBoundingClientRect();
+    if (window.innerWidth >= 900) {
+      await expect(card.top).toBe(row.top);
+      await expect(card.height).toBe(row.height);
+    } else {
+      await expect(region.clientHeight).toBeLessThanOrEqual(480);
+    }
+    await expect(region.scrollHeight).toBeGreaterThan(region.clientHeight);
+    await expect(region.scrollWidth).toBe(region.clientWidth);
+    const entry = canvas.getByText('Review checkout totals, round 1');
+    const badge = entry.closest('.stack-step')?.querySelector('.badge');
+    await expect(badge?.getBoundingClientRect().height).toBeLessThan(26);
+    await expect(getComputedStyle(entry).fontSize).toBe('13.6px');
+    region.focus();
+    await expect(region).toHaveFocus();
+    await expect(region).toHaveAttribute('tabindex', '0');
+    const more = canvas.getByRole('button', { name: 'Show more' });
+    more.scrollIntoView({ block: 'center' });
+    const before = region.scrollTop;
+    await userEvent.click(more);
+    await expect(
+      canvas.getByText('Review checkout totals, round 60')
+    ).toBeInTheDocument();
+    await expect(region.scrollTop).toBe(before);
+    // Related jobs, a divider, the job's own events, then its cut-off report.
+    const events = canvas.getByRole('list', {
+      name: 'What happened to the job',
+    });
+    const [divider] = canvas.getAllByRole('separator');
+    await expect(divider.nextElementSibling).toBe(events);
+    await expect(
+      canvas.getByRole('button', { name: 'Read full report' })
+    ).toBeInTheDocument();
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const ShortTimeline = {
+  render: () => html`<${DetailsAndTimeline} job=${TIMELINE_JOB} />`,
+  play: async ({ canvas }) => {
+    const region = canvas.getByRole('region', { name: 'Timeline entries' });
+    await expect(region.scrollHeight).toBe(region.clientHeight);
+    await expect(region.clientHeight).toBeLessThan(250);
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const FailedCheck = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      text: GATE_OUTPUT,
+      next: 0,
+    });
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<${JobError} job=${{ ...JOB, state: 'failed', error: GATE_ERROR }} />`,
+  play: async ({ canvas }) => {
+    const notice = canvas.getByRole('status');
+    await expect(notice).toHaveTextContent(
+      'npm run test:changed (exit 1). 2 tests failed'
+    );
+    await expect(notice).toHaveTextContent('closes the menu with Escape');
+    await expect(notice).not.toHaveTextContent('j_01demo');
+    await expect(
+      canvas.queryByRole('region', { name: 'Agent output' })
+    ).toBeNull();
+    await userEvent.click(canvas.getByText('Show output'));
+    const output = await canvas.findByRole('region', { name: 'Agent output' });
+    await expect(output.textContent).toContain(GATE_OUTPUT);
+    await expect(output.querySelector('img')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const AutomaticAccountOnSatellite = {
+  beforeEach: () => {
+    const previous = status.value;
+    status.value = /** @type {any} */ ({ node: { id: 'primary' } });
+    const get = spyOn(api, 'get').mockImplementation(async path => {
+      if (path.startsWith('/accounts/')) {
+        throw new ApiError(404, 'E_NOT_FOUND', 'Account not found');
+      }
+      return path.startsWith('/nodes/') ? { name: 'hive-east' } : PROJECT;
+    });
+    return () => {
+      status.value = previous;
+      get.mockRestore();
+    };
+  },
+  render: () =>
+    html`<${JobDetails}
+      job=${{
+        ...TIMELINE_JOB,
+        state: 'running',
+        leaseNode: 'satellite',
+        metadata: {
+          usedAccountId: 'acc_personal',
+          usedAccountLabel: 'Personal',
+        },
+      }}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('Automatic')).toBeVisible();
+    await expect(canvas.getByText('Personal · OpenAI Codex')).toBeVisible();
+    await expect(canvas.queryByText('acc_personal')).toBeNull();
   },
 };

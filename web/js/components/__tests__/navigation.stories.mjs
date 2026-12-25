@@ -427,3 +427,30 @@ export const NoSatellites = {
     await expect(link.querySelector('.count')).toBeNull();
   },
 };
+
+/** @type {StoryObj<typeof Navigation>} */
+export const ConnectedSatellites = {
+  beforeEach: () => open('/tunnel', BUSY),
+  render: () =>
+    html`<${TunnelContext.Provider}
+      value=${
+        /** @type {any} */ ({
+          data: { transport: 'hub', connected: 3, listening: true },
+        })
+      }
+    >
+      <div style="width: 15rem"><${Navigation} /></div>
+    <//>`,
+  play: async ({ canvas }) => {
+    const link = canvas.getByRole('link', {
+      name: /^Tunnel\s*, 3 satellites connected$/,
+    });
+    const badge = link.querySelector('.count');
+    await expect(badge).toHaveClass('calm');
+    await expect(badge?.getBoundingClientRect().height).toBeLessThan(26);
+    await expect(link.querySelector('.nav-alarm')).toBeNull();
+    await userEvent.hover(link);
+    const tip = await canvas.findByRole('tooltip');
+    await expect(tip).toHaveTextContent('3 satellites connected');
+  },
+};

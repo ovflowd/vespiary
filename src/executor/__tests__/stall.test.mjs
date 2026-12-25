@@ -10,6 +10,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 import { createManualClock } from '#test/clock.mjs';
+import { childProcPid } from '#test/proc.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { exitKind } from '../failure-kind.mjs';
@@ -130,7 +131,7 @@ const jobRunning = async script => {
   await once(child.stdout, 'data');
   const item = /** @type {TrackedJob} */ (
     /** @type {unknown} */ ({
-      pid: { pid: child.pid, startTime: 0 },
+      pid: { pid: childProcPid(child.pid), startTime: 0 },
       state: { launcher: 'detached' },
     })
   );
@@ -158,9 +159,10 @@ const movedUnder = async (t, agent) => {
   const [line] = await once(child.stdout, 'data');
   const agentPid = Number(line);
   t.after(() => process.kill(agentPid, 'SIGKILL'));
+  const pid = childProcPid(child.pid);
   const item = /** @type {TrackedJob} */ (
     /** @type {unknown} */ ({
-      pid: { pid: child.pid, startTime: 0, agentPid },
+      pid: { pid, startTime: 0, agentPid: childProcPid(agentPid, pid) },
       state: { launcher: 'detached' },
     })
   );
@@ -238,7 +240,7 @@ describe('what the processes of a job did', () => {
     await once(child.stdout, 'data');
     const item = /** @type {TrackedJob} */ (
       /** @type {unknown} */ ({
-        pid: { pid: child.pid, startTime: 0 },
+        pid: { pid: childProcPid(child.pid), startTime: 0 },
         state: { launcher: 'detached' },
       })
     );
@@ -259,16 +261,16 @@ describe('what the processes of a job did', () => {
     // The worker is started through a shell that ends: nobody of the job is
     // its parent any more. The agent itself only waits.
     const worker = 'for (const end = Date.now() + 20000; Date.now() < end;);';
-    const agent = `require('node:child_process').spawn('sh', ['-c', 'exec "$0" -e "$1" > /dev/null 2>&1 &', process.execPath, ${JSON.stringify(worker)}], { detached: true, stdio: 'ignore' });
-      console.log(1); setTimeout(() => {}, 20000);`;
+    const agent = `const pid = require('node:child_process').execFileSync('sh', ['-c', 'exec "$0" -e "$1" > /dev/null 2>&1 & echo $!', process.execPath, ${JSON.stringify(worker)}]);
+      process.stdout.write(pid); setTimeout(() => {}, 20000);`;
     const jobId = `job-${process.pid}-${Date.now()}`;
     const child = spawn(process.execPath, ['-e', agent], {
       env: { ...process.env, VESPIARY_JOB_ID: jobId },
       stdio: ['ignore', 'pipe', 'ignore'],
     });
-    await once(child.stdout, 'data');
+    const [workerPid] = await once(child.stdout, 'data');
     const state = { launcher: 'detached' };
-    const pid = { pid: child.pid, startTime: 0 };
+    const pid = { pid: childProcPid(child.pid), startTime: 0 };
     const [own, another, grouped] = /** @type {TrackedJob[]} */ (
       /** @type {unknown} */ ([
         { id: jobId, pid, state },
@@ -285,7 +287,7 @@ describe('what the processes of a job did', () => {
     let workers = [];
     t.after(() => {
       child.kill('SIGKILL');
-      workers.forEach(left => process.kill(left, 'SIGKILL'));
+      process.kill(Number(workerPid), 'SIGKILL');
     });
     await waitUntil(
       async () => {
@@ -293,7 +295,7 @@ describe('what the processes of a job did', () => {
         const carried = await carrying(listed, own);
         workers = carried
           .map(stat => stat.pid)
-          .filter(left => left !== child.pid);
+          .filter(left => left !== pid.pid);
 
         return workers.length > 0 || listed.length === 0;
       },

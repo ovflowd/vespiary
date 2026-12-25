@@ -50,7 +50,7 @@ const items = listings({});
 export default {
   title: 'Data/AgentCatalog',
   component: Marketplace,
-  subcomponents: { MarketplaceDetail, SkillFiles },
+  subcomponents: { DraftTitle, MarketplaceDetail, SkillFiles },
   args: {
     path: '/integrations/marketplace',
     categories: { servers: 'MCP servers', skills: 'Skills' },

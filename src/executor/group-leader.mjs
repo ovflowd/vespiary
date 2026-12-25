@@ -112,6 +112,9 @@ process.once('message', message => {
       signalGroup(process.pid, signal);
     }
   });
+  if (process.argv[2] === '--private-files') {
+    process.umask(0o077);
+  }
   const child = spawn(command, args, { env, stdio: 'inherit' });
   child.once('error', error => {
     void finish({ code: null, signal: null, spawnError: error.message });

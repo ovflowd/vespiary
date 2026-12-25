@@ -38,3 +38,7 @@ describe('clock', () => {
     );
   });
 });
+
+it('finds the UTC day before the Unix epoch', () => {
+  assert.equal(startOfUtcDay(-1), Date.UTC(1969, 11, 31));
+});

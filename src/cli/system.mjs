@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { access, realpath } from 'node:fs/promises';
+import { access, realpath, stat } from 'node:fs/promises';
 import { delimiter, isAbsolute, join } from 'node:path';
 
 import { runCommand } from '#core/process.mjs';
@@ -16,7 +16,9 @@ const isExecutable = async path => {
   try {
     await access(path, constants.X_OK);
 
-    return true;
+    const info = await stat(path);
+
+    return info.isFile();
   } catch {
     return false;
   }

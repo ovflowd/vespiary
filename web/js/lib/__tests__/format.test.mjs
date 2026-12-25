@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { attemptLabel, percentOf } from '../format.mjs';
+import { ago, attemptLabel, dateTime, percentOf } from '../format.mjs';
 
 describe('attemptLabel', () => {
   it('says nothing before an attempt failed', () => {
@@ -52,4 +52,9 @@ describe('percentOf', () => {
     assert.equal(percentOf(300, 200), 100);
     assert.equal(percentOf(-1, 200), 0);
   });
+});
+
+it('formats the Unix epoch in relative and exact dates', () => {
+  assert.match(ago(0), /ago/);
+  assert.equal(dateTime(0), dateTime(1));
 });

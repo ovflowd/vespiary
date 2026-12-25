@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { reviewSandbox } from '#test/bubblewrap.mjs';
 import {
   createExecutorHarness,
   createSourceRepo,
@@ -10,8 +11,6 @@ import {
   waitForState,
 } from '#test/executor.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
-
-import { probeSandbox } from '../sandbox-probe.mjs';
 
 const KEY = 'fictional-project-key';
 
@@ -33,10 +32,8 @@ console.error('using ' + env.PERPLEXITY_API_KEY);
 `;
 
 it('gives the key of a Perplexity review to its CLI only, and the reviewed commit no say in it', async t => {
-  const probe = await probeSandbox(process.env);
-  if (probe.code !== 0) {
-    assert.notEqual(process.env.VESPIARY_REQUIRE_REVIEW_SANDBOX, '1');
-    t.skip(probe.stderr || 'Bubblewrap user namespace probe failed');
+  const works = await reviewSandbox(t);
+  if (!works) {
     return;
   }
   // The reviewer cannot write coverage outside its folder, and would say so.

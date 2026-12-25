@@ -31,11 +31,12 @@ export const LiveBadge = ({ state = connection.value, paused, toggle }) => {
     'badge',
     paused ? 'neutral' : `live-badge ${TONES[known]}`
   );
+  const status = paused ? 'Paused' : CONNECTION_TEXT[known];
   const text = paused
-    ? 'Paused'
+    ? status
     : html`<span class=${classes('live-indicator', known)} aria-hidden="true"
           ><span class="live-dot"></span></span
-        >${CONNECTION_TEXT[known]}`;
+        >${status}`;
   if (!toggle) {
     return html`<${Tooltip} content=${DETAILS[known]} description=${null}
       ><span class=${look}
@@ -43,9 +44,12 @@ export const LiveBadge = ({ state = connection.value, paused, toggle }) => {
       ><//
     >`;
   }
-  const action = paused ? 'Paused – resume live updates' : 'Pause live updates';
-  return html`<${Tooltip} content=${action} toggleOnClick=${false}>
-    <button type="button" class=${look} aria-label=${action} onClick=${toggle}>
+  const name = `${status} – ${paused ? 'resume' : 'pause'} live updates`;
+  return html`<${Tooltip}
+    content=${paused ? name : 'Pause live updates'}
+    toggleOnClick=${false}
+  >
+    <button type="button" class=${look} aria-label=${name} onClick=${toggle}>
       ${text}
     </button>
   <//>`;

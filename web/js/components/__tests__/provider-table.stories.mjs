@@ -56,7 +56,7 @@ const PROVIDERS = [
   {
     id: 'mlx',
     label: 'MLX',
-    enabled: true,
+    enabled: false,
     capabilities: { swarm: true },
     detected: {
       installed: false,
@@ -126,7 +126,7 @@ export const StatusCells = {
 };
 
 /**
- * A cluster of Linux nodes: no node can run MLX, so it has no row.
+ * Disabled MLX stays manageable even when no node can run it.
  *
  * @type {StoryObj<typeof ProviderTable>}
  */
@@ -139,7 +139,11 @@ export const LinuxCluster = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.queryByRole('rowheader', { name: /MLX/ })).toBeNull();
+    await expect(canvas.getByRole('rowheader', { name: 'MLX' })).toBeVisible();
+    await expect(canvas.getByText('Disabled')).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Manage MLX' })
+    ).toBeVisible();
     await expect(
       canvas.getByRole('rowheader', { name: 'Ollama' })
     ).toBeVisible();

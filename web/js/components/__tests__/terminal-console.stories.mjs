@@ -128,7 +128,7 @@ export const Live = {
     await waitFor(() => expect(closes).toBe(1));
     await userEvent.click(canvas.getByLabelText('Expand console'));
     await waitFor(() => expect(opens).toBe(2));
-    await userEvent.click(canvas.getByLabelText('Pause live updates'));
+    await userEvent.click(canvas.getByLabelText('Live – pause live updates'));
     await waitFor(() => expect(closes).toBe(2));
     await userEvent.click(
       canvas.getByLabelText('Paused – resume live updates')
@@ -267,7 +267,7 @@ export const Paused = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByText(/Claude Code/);
-    await userEvent.click(canvas.getByLabelText('Pause live updates'));
+    await userEvent.click(canvas.getByLabelText('Live – pause live updates'));
     await expect(
       canvas.getByLabelText('Paused – resume live updates')
     ).toHaveTextContent('Paused');

@@ -1,6 +1,8 @@
 import { useState } from 'preact/hooks';
 
+import { ActionButton } from '../../components/buttons.mjs';
 import { levelName } from '../../components/effort-scale.mjs';
+import { Icon } from '../../components/icons.mjs';
 import { ModelPicker } from '../../components/model-popover.mjs';
 import { SkeletonText } from '../../components/skeleton.mjs';
 import { orchestratorDefaults } from '../../lib/default-model.mjs';
@@ -13,7 +15,7 @@ import {
 } from '../../lib/model-choices.mjs';
 import { savedDefault } from '../../lib/provider-default.mjs';
 import { useProviderModels } from '../../lib/provider-models.mjs';
-import { isAdmin } from '../../lib/rights.mjs';
+import { loadSection, patchSection } from '../../lib/settings.mjs';
 
 /** @import { Selection } from '../../components/model-popover.mjs' */
 
@@ -62,41 +64,65 @@ const defaultEffort = (provider, known) => {
 /** @param {{provider:string}} props - Provider whose settings the card edits */
 export const AgentDefault = ({ provider }) => {
   const known = useProviderModels(provider);
+  const effort =
+    known && ['claude', 'codex'].includes(provider)
+      ? defaultEffort(provider, known)
+      : '';
+  return known === undefined
+    ? html`<${SkeletonText} count=${1} label="Loading the default model" />`
+    : html`<p class="small muted">
+        <span>Default model · ${defaultName(provider, known)}</span>
+        ${effort && html` · <span>Default effort · ${effort}</span>`}
+      </p>`;
+};
+
+/** @param {{provider:string,label:string,enabled?:boolean,reload:()=>void,children?:import('../../types.d.ts').Markup}} props - Provider settings and other gear actions */
+export const AgentSettings = ({
+  provider,
+  label,
+  enabled,
+  reload,
+  children,
+}) => {
   const [draft, select] = useState(
     /** @type {Selection} */ ({ model: null, effort: null })
   );
   /** Reset the editor to the saved choice. */
   const reset = () => select({ model: null, effort: null });
-  const name = providerLabel(provider);
-  const effort =
-    known && ['claude', 'codex'].includes(provider)
-      ? defaultEffort(provider, known)
-      : '';
-
-  return html`<div class="stack">
+  /** Change only the runtime switch, keeping the model and server. */
+  const toggle = async () => {
+    const { version } = await loadSection('providers');
+    await patchSection(
+      'providers',
+      { [provider]: { enabled: !enabled } },
+      version
+    );
+    reload();
+  };
+  return html`<${ModelPicker}
+    provider=${provider}
+    label=${label}
+    detail=${label}
+    triggerClass="small icon ghost"
+    triggerContent=${html`<${Icon} name="settings" />`}
+    value=${draft.model ?? ''}
+    effort=${draft.effort}
+    defaults=${orchestratorDefaults}
+    apply=${select}
+    onOpen=${reset}
+    onProviderDefaultSaved=${() => {
+      reset();
+      reload();
+    }}
+  >
     ${
-      known === undefined
-        ? html`<${SkeletonText} count=${2} label="Loading the default model" />`
-        : html`<p class="small muted">
-            <span>Default model · ${defaultName(provider, known)}</span>
-            ${effort && html`<br /><span>Default effort · ${effort}</span>`}
-          </p>`
+      enabled !== undefined &&
+      html`<${ActionButton} class="small ghost" onClick=${toggle}>
+        <${Icon}
+          name=${enabled ? 'pause' : 'play'}
+        />${enabled ? 'Disable' : 'Enable'}
+      <//>`
     }
-    ${
-      isAdmin() &&
-      html`<div>
-        <${ModelPicker}
-          provider=${provider}
-          label=${`Change ${name} default`}
-          triggerContent=${`Change ${name} default`}
-          value=${draft.model ?? ''}
-          effort=${draft.effort}
-          defaults=${orchestratorDefaults}
-          apply=${select}
-          onOpen=${reset}
-          onProviderDefaultSaved=${reset}
-        />
-      </div>`
-    }
-  </div>`;
+    ${children}
+  <//>`;
 };

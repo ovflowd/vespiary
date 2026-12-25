@@ -41,7 +41,7 @@ it('reads what a provider has saved', () => {
   const own = { ...none, defaults: { model: 'grok-4' } };
   assert.equal(savedDefault(own).model, 'grok-4');
   assert.equal(clearable('grok', own), true);
-  // A local or Perplexity model is what it runs, not a default to take back.
+  // A Perplexity model is what it runs, not a default to take back.
   assert.equal(clearable('perplexity', own), false);
   const set = { ...none, defaults: { effort: 'high' } };
   assert.equal(clearable('claude', set), true);
@@ -86,7 +86,21 @@ it('takes back what each provider can leave to its CLI', async () => {
     [
       { claude: { preferredModels: [], defaultEffort: null } },
       { grok: { preferredModels: [], model: null } },
-      { ollama: { preferredModels: [] } },
+      { ollama: { preferredModels: [], model: null } },
+    ]
+  );
+});
+
+it('saves a local default ahead of the swarm model, as for other providers', async () => {
+  const patched = settings({});
+  for (const provider of ['ollama', 'mlx']) {
+    await saveProviderDefault(provider, { model: 'qwen', effort: '' });
+  }
+  assert.deepEqual(
+    patched.map(([, body]) => body),
+    [
+      { ollama: { preferredModels: ['qwen'] } },
+      { mlx: { preferredModels: ['qwen'] } },
     ]
   );
 });

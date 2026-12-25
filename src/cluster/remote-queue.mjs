@@ -4,7 +4,9 @@ import { unavailable } from '#core/errors.mjs';
 
 import {
   ACCOUNT_USE_FEATURE,
+  ACCOUNT_LABEL_FEATURE,
   FAILURE_KIND_FEATURE,
+  GATE_FAILURE_SUMMARY_FEATURE,
   JOB_WAITS_FEATURE,
   LEASE_HEARTBEAT_TIMEOUT_MS,
   LEASE_PROTOCOL,
@@ -124,17 +126,22 @@ const leaseCalls = (primary, serves) => ({
    *
    * @param {string} id - The job
    * @param {string} leaseToken - The lease's fencing token
-   * @param {{ usedAccountId?: string | null, attempt?: string, pid?: number | null, branch?: string | null }} [info] - The
+   * @param {{ usedAccountId?: string | null, usedAccountLabel?: string | null, attempt?: string, pid?: number | null, branch?: string | null }} [info] - The
    * agent's pid and branch
    * @returns {Promise<Job>} The job
    */
-  markRunning: (id, leaseToken, { usedAccountId, ...info } = {}) =>
+  markRunning: (
+    id,
+    leaseToken,
+    { usedAccountId, usedAccountLabel, ...info } = {}
+  ) =>
     primary.request(
       'POST',
       '/cluster/running',
       leaseBody(id, leaseToken, {
         ...info,
         ...(serves(ACCOUNT_USE_FEATURE) && { usedAccountId }),
+        ...(serves(ACCOUNT_LABEL_FEATURE) && { usedAccountLabel }),
       })
     ),
 
@@ -172,6 +179,9 @@ const leaseCalls = (primary, serves) => ({
       '/cluster/fail',
       leaseBody(id, leaseToken, {
         ...failure,
+        gateFailureSummary: serves(GATE_FAILURE_SUMMARY_FEATURE)
+          ? failure.gateFailureSummary
+          : undefined,
         kind: serves(FAILURE_KIND_FEATURE) ? failure.kind : undefined,
         memory: serves(MEMORY_POOL_FEATURE) ? failure.memory : undefined,
         ...(serves(USAGE_SETTLEMENT_FEATURE) && { attempt }),

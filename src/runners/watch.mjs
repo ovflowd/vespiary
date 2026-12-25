@@ -7,7 +7,13 @@ import { findKind } from './kinds.mjs';
 /** @import { RunnerPool } from './types.d.ts' */
 
 /** States in which a pool that should run is not serving sessions. */
-const DOWN_STATES = new Set(['down', 'failed', 'degraded', 'not-installed']);
+const DOWN_STATES = new Set([
+  'down',
+  'failed',
+  'degraded',
+  'blocked',
+  'not-installed',
+]);
 
 /**
  * Appends a runner alert. Its text names the pool, node and state only:

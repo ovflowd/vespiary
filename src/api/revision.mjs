@@ -2,7 +2,7 @@ import { invalid } from '#core/errors.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 
-const IF_MATCH = /^(?:W\/)?"?(\d+)"?$/;
+const IF_MATCH = /^(?:(?:W\/)?"(\d+)"|(\d+))$/;
 
 /**
  * Reads the expected revision from `If-Match`: `"3"`, `W/"3"` or
@@ -25,5 +25,5 @@ export const expectedVersion = request => {
     throw invalid('If-Match must be a numeric revision, e.g. "3"');
   }
 
-  return Number(match[1]);
+  return Number(match[1] ?? match[2]);
 };

@@ -53,7 +53,7 @@ const readLine = (state, line) => {
   if (field === 'data') {
     state.data.push(value);
   } else if (field === 'event') {
-    state.event = value;
+    state.event = value || 'message';
   } else if (field === 'id') {
     state.id = value;
   }
@@ -73,16 +73,23 @@ export async function* parseSse(body) {
   /** @type {SseState} */
   const state = { data: [], event: 'message', id: undefined };
   let buffer = '';
+  let endsWithCr = false;
 
   for await (const chunk of body) {
-    buffer += decoder.decode(chunk, { stream: true });
+    const decoded = decoder.decode(chunk, { stream: true });
+    if (!decoded) {
+      continue;
+    }
 
-    const lines = buffer.split('\n');
+    // A CR already ended the line, even if its paired LF arrives later.
+    buffer += endsWithCr ? decoded.replace(/^\n/, '') : decoded;
+    endsWithCr = decoded.endsWith('\r');
 
+    const lines = buffer.split(/\r\n?|\n/);
     buffer = lines.pop() ?? '';
 
     for (const line of lines) {
-      const event = readLine(state, line.replace(/\r$/, ''));
+      const event = readLine(state, line);
 
       if (event) {
         yield event;

@@ -4,6 +4,7 @@ import { enqueueWatched } from '#runners/hold.mjs';
 import { JOB_STATES, QUEUE_LIST_LIMIT } from '#services/constants.mjs';
 import { enqueueSchema } from '#services/queue/manage.mjs';
 import { prioritySchema } from '#services/utils.mjs';
+import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 
 import {
   confirmIfPerson,
@@ -397,7 +398,7 @@ export const queueTools = [
           ? `\n  result: ${clip(job.resultSummary.replaceAll(/\s+/g, ' '), 300, { where: 'job_result has the whole text' })}`
           : '';
         const error = job.error
-          ? `\n  error: ${clip(job.error, 300, { where: WHOLE_JOB })}`
+          ? `\n  error: ${gateFailureSummary(job) ?? clip(job.error, 300, { where: WHOLE_JOB })}`
           : '';
         const unpushed = unpushedLine(job, 300);
         const push = unpushed ? `\n  ${unpushed}` : '';

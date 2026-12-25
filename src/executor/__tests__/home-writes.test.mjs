@@ -8,6 +8,7 @@ import {
   symlink,
   writeFile,
 } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { describe, it, mock } from 'node:test';
 
@@ -281,6 +282,7 @@ describe("write access to the daemon's home", { skip }, () => {
     ctx.services.projects.list = () => listed.promise;
     await makeOpen(temp.path, ['.local/bin/claude']);
     t.mock.timers.enable({ apis: ['setTimeout'] });
+    syncBuiltinESMExports();
 
     const waiting = stripHomeWrites(ctx);
     t.mock.timers.tick(10_000);
@@ -289,6 +291,7 @@ describe("write access to the daemon's home", { skip }, () => {
     assert.match(String(warnings), /goes on in the background/);
     listed.resolve([]);
     t.mock.timers.reset();
+    syncBuiltinESMExports();
     await waitUntil(async () => {
       const modes = await modesOf(temp.path, ['.local/bin/claude']);
       return modes['.local/bin/claude'] === '755';

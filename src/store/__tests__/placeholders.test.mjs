@@ -19,4 +19,11 @@ describe('toPostgresPlaceholders', () => {
       `SELECT '?', 'it''s ?', "col?" FROM t -- what?\nWHERE x = $1 /* ? */ AND y = $2`
     );
   });
+
+  it('skips dollar-quoted strings and nested block comments', () => {
+    assert.equal(
+      toPostgresPlaceholders('SELECT $$?$$, $tag$?$tag$, ? /* /* ? */ ? */, ?'),
+      'SELECT $$?$$, $tag$?$tag$, $1 /* /* ? */ ? */, $2'
+    );
+  });
 });

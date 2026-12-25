@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals';
 
 import { THEME_KEY, THEMES } from './constants.mjs';
+import { readPreference, writePreference } from './storage.mjs';
 
 /** @typedef {typeof THEMES[number]} Theme */
 
@@ -10,7 +11,7 @@ import { THEME_KEY, THEMES } from './constants.mjs';
  * @returns {Theme} `light` or `dark` when chosen, else `system`
  */
 const stored = () => {
-  const value = localStorage.getItem(THEME_KEY);
+  const value = readPreference(THEME_KEY);
 
   return value === 'light' || value === 'dark' ? value : 'system';
 };
@@ -38,11 +39,7 @@ apply(theme.value);
 export const setTheme = value => {
   theme.value = value;
 
-  if (value === 'system') {
-    localStorage.removeItem(THEME_KEY);
-  } else {
-    localStorage.setItem(THEME_KEY, value);
-  }
+  writePreference(THEME_KEY, value === 'system' ? null : value);
 
   apply(value);
 };

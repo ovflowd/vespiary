@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { readJson, writeJsonAtomic } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
+import { reviewSandbox } from '#test/bubblewrap.mjs';
 import {
   createExecutorHarness,
   createSourceRepo,
@@ -17,8 +18,6 @@ import {
 } from '#test/executor.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
-
-import { probeSandbox } from '../sandbox-probe.mjs';
 
 const CLI = fileURLToPath(
   new URL('../../../bin/vespiary.mjs', import.meta.url)
@@ -96,19 +95,8 @@ echo installed > "$HOME/.cache/tool"
 echo built > built.txt
 `;
 
-/** @param {import('node:test').TestContext} t - Skipped without namespaces
- * @returns {Promise<boolean>} Whether a review can run here */
-async function sandboxed(t) {
-  const probe = await probeSandbox(process.env);
-  if (probe.code !== 0) {
-    assert.notEqual(process.env.VESPIARY_REQUIRE_REVIEW_SANDBOX, '1');
-    t.skip(probe.stderr || 'Bubblewrap user namespace probe failed');
-  }
-  return probe.code === 0;
-}
-
 it('lets neither the reviewed commit nor its setup configure the reviewer', async t => {
-  const works = await sandboxed(t);
+  const works = await reviewSandbox(t);
   if (!works) {
     return;
   }

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  LOCAL_PROVIDER_IDS,
   MAX_CONCURRENT_JOBS,
   MAX_JOB_ATTEMPTS,
   MAX_REVIEW_ROUNDS,
@@ -352,6 +353,15 @@ export const providersSchema = z
         url: origin.default('http://127.0.0.1:8080'),
       })
       .prefault({}),
+  })
+  // Older dashboards saved a new default at the head of the retry list.
+  // Keep the model jobs already used, including the rest of that list.
+  .overwrite(providers => {
+    for (const id of LOCAL_PROVIDER_IDS) {
+      const local = providers[id];
+      local.model = local.preferredModels[0] ?? local.model;
+    }
+    return providers;
   })
   .prefault({});
 

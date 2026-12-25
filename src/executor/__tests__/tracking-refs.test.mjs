@@ -20,6 +20,7 @@ import {
   createExecutorHarness,
   createSourceRepo,
   git,
+  reviewOptions,
   waitForState,
 } from '#test/executor.mjs';
 import { sandboxProblem, useTestJail } from '#test/git-jail.mjs';
@@ -679,7 +680,8 @@ for (const { name, defaultBranch, ref } of [
 ]) {
   it(`shows a review all commits of a job that changed ${name} in the clone`, async t => {
     const h = await createExecutorHarness();
-    const executor = h.executor();
+    const options = await reviewOptions(h.paths.home);
+    const executor = h.executor(options);
     t.after(async () => {
       await executor.stop();
       await h.cleanup();

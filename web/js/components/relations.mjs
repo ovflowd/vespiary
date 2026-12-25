@@ -39,10 +39,6 @@ const icons = {
   references: 'search',
   dependsOn: 'queue',
 };
-/** @param {any} item - Related job */
-const link = item =>
-  html`<a href=${href(jobPath(item.id))}>${item.title}</a>${' '}
-    <${StateBadge} state=${item.state} />`;
 /** @param {{edge:any,source?:any,label?:string,compact?:boolean}} props - Outgoing or incoming link */
 export function RelationBadge({ edge, source, label, compact }) {
   const parent = source ?? edge;
@@ -254,21 +250,26 @@ export function Relations({ job }) {
   <//>`;
 }
 
-/** @param {{job:any}} props - Live relations */
-export function RelationEvents({ job }) {
+/** @param {{job:any, events?:any[]}} props - The job and visible relations */
+export function RelationEvents({
+  job,
+  events = [...(job.relations ?? []), ...(job.relatedJobs ?? [])],
+}) {
   return html`<div class="job-stack">
-    ${[...(job.relations ?? []), ...(job.relatedJobs ?? [])].map(
+    ${events.map(
       r =>
-        html`<div class="stack-step">
+        html`<div class="stack-step" key=${r.id}>
           <span>○</span>
           <div>
             <${UserLink} actor=${r.actor} />
             ${r.jobId === job.id ? ` created this job as a ${names[r.type]?.toLowerCase()} of ` : ` created a ${names[r.type]?.toLowerCase()} `}
-            ${link(r)}
-            ${r.verdict && html`<${Badge} plain tone=${r.verdict === 'APPROVED' ? 'ok' : 'warn'}>${sentence(r.verdict)}<//>`}
-            ${r.round && `Round ${r.round}`}<small
-              >${ago(r.at ?? r.createdAt)}</small
-            >
+            <a href=${href(jobPath(r.id))}>${r.title}</a>
+            <div class="row">
+              <${StateBadge} state=${r.state} />
+              ${r.verdict && html`<${Badge} plain tone=${r.verdict === 'APPROVED' ? 'ok' : 'warn'}>${sentence(r.verdict)}<//>`}
+              ${r.round ? html`<${Badge} plain>Round ${r.round}<//>` : null}
+            </div>
+            <small>${ago(r.at ?? r.createdAt)}</small>
           </div>
         </div>`
     )}

@@ -12,6 +12,8 @@ export type MarkdownProps = {
     reference: Reference
   ) => ResolvedReference | null | undefined;
   maxLength?: number;
+  /** Render the bounded document in one scrollable view. */
+  allBlocks?: boolean;
   lazy?: boolean;
   softBreaks?: boolean;
   stickyHeader?: boolean;

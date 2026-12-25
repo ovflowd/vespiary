@@ -71,6 +71,7 @@
   padding-left: 2rem;
 }
 .compact-chips .chips {
+  position: relative;
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: none;

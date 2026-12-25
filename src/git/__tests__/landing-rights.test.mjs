@@ -1,0 +1,908 @@
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import { describe, it } from 'node:test';
+
+import { answerDecision } from '#api/routes/approval-batch.mjs';
+import { MINUTE_MS } from '#core/constants.mjs';
+import { conflict } from '#core/errors.mjs';
+import { createFakeHost } from '#test/fake-git-host.mjs';
+import { addOwner, createTestServices } from '#test/services.mjs';
+import { DRIVERS } from '#test/stores.mjs';
+
+import { control, readLane, saveLane } from '../merge.mjs';
+import { processProject } from '../processor.mjs';
+import { requiredCheckReader } from '../required-reader.mjs';
+import { entriesOf, lab, submitAll } from './queue-lab.mjs';
+
+/** @import {TestServices} from '#test/types.d.ts' */
+/** @import {Lab} from './queue-lab.mjs' */
+/** @import {Entry} from '../merge.mjs' */
+/** @typedef {Lab & {ids:Record<string,string>}} Queued */
+
+const ADA = 'person:ada';
+const WAITS = /^The standing approval waits for the required checks of /;
+const ASKS = /^The standing approval does not apply/;
+const GRANT_LOST = /gave the standing approval can no longer authorize/;
+const APPROVAL_LOST = /^Whoever approved this can no longer authorize/;
+
+/** Checked work under the standing approval of Ada, an owner who is not the
+ * only one.
+ * @param {TestServices} t - Services
+ * @param {string[]} [names] - One entry each
+ * @param {object} [policy] - Queue settings
+ * @returns {Promise<Queued>} The queue */
+const queued = async (t, names = ['one'], policy = {}) => {
+  const repo = await lab(t, policy);
+  await addOwner(t, 'ada');
+  const ids = await submitAll(repo, names);
+  const { approvalMode } = /** @type {{approvalMode?:string}} */ (policy);
+  if (approvalMode !== 'per-entry') {
+    await control(repo.ctx, { action: 'grant', id: repo.p.id }, ADA, true);
+  }
+  return { ...repo, ids };
+};
+
+/** Run some leader passes and their workers, however far that gets.
+ * @param {Lab} repo - Fixture
+ * @param {number} [count] - Passes */
+const passes = async (repo, count = 8) => {
+  for (let i = 0; i < count; i++) {
+    await processProject(repo.ctx, repo.p);
+    await repo.serve();
+  }
+};
+
+/** @param {Queued} repo - Fixture
+ * @param {string} [name] - Which entry
+ * @returns {Promise<Entry>} Its entry */
+const entry = async (repo, name = 'one') => {
+  const entries = await entriesOf(repo);
+  const found = entries.get(repo.ids[name]);
+  assert.ok(found);
+  return found;
+};
+
+/** @param {Lab} repo - Fixture
+ * @returns {Promise<string>} The commit the target holds */
+const main = repo => repo.run('rev-parse', 'main');
+
+/** @param {Lab} repo - Fixture
+ * @returns {Promise<number>} Landing requests that wait for an answer */
+const open = async ({ t }) => {
+  const pending = await t.services.approvals.pending();
+  return pending.length;
+};
+
+/** @param {Queued} repo - Fixture
+ * @param {string} actor - Who approves in the queue
+ * @param {string} [name] - Which entry */
+const approve = async (repo, actor, name = 'one') => {
+  const { id, base: expected, candidate } = await entry(repo, name);
+  const input = /** @type {const} */ ({ action: 'approve', id });
+  await control(repo.ctx, { ...input, expected, candidate }, actor, true);
+};
+
+/** @param {Queued} repo - Fixture
+ * @param {string} why - What the history has to say once
+ * @param {RegExp} text - Its words */
+const toldOnce = async (repo, why, text) => {
+  const { history = [] } = await entry(repo);
+  assert.equal(history.filter(line => text.test(line)).length, 1, why);
+};
+
+/** Move the target from outside, and let the queue build the work again, which
+ * it starts after a short delay.
+ * @param {Queued} repo - Fixture */
+const moveTarget = async repo => {
+  await repo.work('switch', '-qfC', 'other', 'target');
+  await repo.commit('moved', { moved: 'moved\n' });
+  await repo.publish('HEAD');
+  await passes(repo, 2);
+  repo.t.clock.advance(MINUTE_MS);
+  await passes(repo);
+};
+
+/** @param {Lab} repo - Fixture
+ * @returns {Promise<any[]>} The requests that wait for an answer */
+const openRequests = ({ t }) => t.services.approvals.pending();
+
+/** Answer the one open request as a signed-in person does on the dashboard.
+ * @param {Queued} repo - Fixture
+ * @param {string} id - Person
+ * @param {string} option - Their choice
+ * @param {string} [name] - Entry it is about */
+const choose = async (repo, id, option, name = 'one') => {
+  const { t, ctx } = repo;
+  const { decisionRef } = await entry(repo, name);
+  const request = await t.services.approvals.get(String(decisionRef));
+  const signedIn = `key-${id}-${t.clock.now()}`;
+  await t.services.webSessions.addCredential({
+    id: signedIn,
+    userLabel: 'Laptop',
+    personId: id,
+    publicKey: Buffer.from('key'),
+  });
+  t.clock.advance(1);
+  const roles = /** @type {['owner']} */ (['owner']);
+  await answerDecision(
+    /** @type {any} */ (ctx),
+    {
+      role: 'admin',
+      actor: 'passkey:Laptop',
+      via: 'web',
+      authenticatedAt: t.clock.now(),
+      credentialId: signedIn,
+      personId: id,
+      personRoles: roles,
+      personPermissions: null,
+    },
+    request,
+    { option }
+  );
+};
+
+const LAND = 'Land tested commit';
+const PARK = 'Keep parked';
+
+/** Checked work whose standing approval has waited long enough to ask.
+ * @param {TestServices} t - Services
+ * @param {string[]} [names] - One entry each
+ * @param {object} [policy] - Queue settings
+ * @returns {Promise<Queued & {checks:{pass:boolean}}>} The queue, and its checks */
+const longWait = async (t, names = ['one'], policy = {}) => {
+  const repo = await queued(t, names, policy);
+  const checks = { pass: false };
+  repo.hooks.required = async () => checks.pass;
+  await passes(repo);
+  t.clock.advance(31 * MINUTE_MS);
+  await passes(repo, 3);
+  return { ...repo, checks };
+};
+
+const losses = /** @type {[string,(t:TestServices)=>Promise<unknown>][]} */ ([
+  ['demoted', t => t.services.people.update('ada', { roles: ['member'] })],
+  ['removed', t => t.services.people.remove('ada')],
+]);
+
+/** A GitHub repository whose branch rule and check results a test sets, read by
+ * the real reader. The queue's own remote stays a folder.
+ * @param {Lab} repo - Fixture */
+const github = async repo => {
+  const { projects, git } = repo.t.services;
+  const project = await projects.create({
+    name: 'web',
+    sourceKind: 'git',
+    source: 'https://github.com/acme/web.git',
+  });
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  await git.createAccount({
+    label: 'app',
+    host: 'github.com',
+    hostType: 'github',
+    method: 'github-app',
+    appId: '1',
+    secret: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    isDefault: true,
+  });
+  const answer = {
+    /** @type {number|undefined} */
+    total: undefined,
+    status: 200,
+    checks: [{ context: 'test', app_id: null }],
+    /** @type {string|null|undefined} */
+    conclusion: 'success',
+  };
+  const api = 'https://api.github.com';
+  const base = `GET ${api}/repos/acme/web`;
+  /** @type {Record<string,import('#test/fake-git-host.mjs').FakeRoute>} */
+  const routes = {
+    [`${base}/installation`]: () => ({ body: { id: 7 } }),
+    [`POST ${api}/app/installations/7/access_tokens`]: () => ({
+      status: 201,
+      body: { token: 'ghs_checks' },
+    }),
+    [`${base}/branches/main/protection/required_status_checks`]: () => ({
+      status: answer.status,
+      body:
+        answer.status === 200
+          ? { checks: answer.checks }
+          : { message: 'Branch not protected' },
+    }),
+    [`${base}/commits/SHA/check-runs`]: () => ({
+      body: {
+        total_count: answer.total,
+        check_runs:
+          answer.conclusion === undefined
+            ? []
+            : [
+                {
+                  name: 'test',
+                  app: { id: 1 },
+                  conclusion: answer.conclusion,
+                },
+              ],
+      },
+    }),
+    [`${base}/commits/SHA/status`]: () => ({ body: { statuses: [] } }),
+  };
+  const host = createFakeHost(
+    new Proxy(routes, {
+      get: (all, key) => all[String(key).replace(/[a-f0-9]{40}/, 'SHA')],
+    })
+  );
+  repo.ctx.requiredChecks = (ctx, _, branch) =>
+    requiredCheckReader(ctx, project, branch, {
+      fetch: host.fetch,
+      now: repo.t.clock.now,
+    });
+  /** @returns {string[]} Commits whose check runs were read */
+  const asked = () =>
+    host.calls.flatMap(
+      ({ url }) => /commits\/(\w+)\/check-runs/.exec(url)?.[1] ?? []
+    );
+  return { answer, asked };
+};
+
+for (const driver of DRIVERS) {
+  describe(`The right behind a landing (${driver})`, () => {
+    for (const [how, lose] of losses) {
+      it(`ends the standing approval of a giver who is ${how}`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await queued(t);
+        const before = await main(repo);
+        await lose(t);
+        await passes(repo);
+        const lane = await readLane(repo.ctx, repo.p);
+        assert.equal(lane.grant, undefined);
+        const stopped = await entry(repo);
+        assert.equal(stopped.state, 'needs decision');
+        await toldOnce(repo, how, GRANT_LOST);
+        const asked = await open(repo);
+        assert.equal(asked, 1);
+        const after = await main(repo);
+        assert.equal(after, before);
+      });
+
+      it(`withdraws the approval of someone who is ${how}`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await queued(t, ['one'], { approvalMode: 'per-entry' });
+        await passes(repo);
+        await approve(repo, ADA);
+        const before = await main(repo);
+        await lose(t);
+        await passes(repo);
+        const stopped = await entry(repo);
+        assert.equal(stopped.state, 'needs decision');
+        assert.equal(stopped.approved, undefined);
+        await toldOnce(repo, how, APPROVAL_LOST);
+        const asked = await open(repo);
+        assert.equal(asked, 1);
+        const after = await main(repo);
+        assert.equal(after, before);
+      });
+
+      for (const [when, standing] of /** @type {const} */ ([
+        ['the standing approval', true],
+        ['the approval', false],
+      ])) {
+        it(`pushes nothing if the giver of ${when} is ${how} during the last reads`, async () => {
+          await using t = await createTestServices({ driver });
+          const repo = await queued(t, ['one'], {
+            approvalMode: standing ? 'standing' : 'per-entry',
+          });
+          let lost = false;
+          const drop = async () => {
+            if (!lost) {
+              lost = true;
+              await lose(t);
+            }
+          };
+          // A person's approval needs no checks: lose it at the last checks.
+          if (!standing) {
+            repo.hooks.authorize = drop;
+          }
+          repo.hooks.required = async () => {
+            const { state } = await entry(repo);
+            if (state === 'landing') {
+              await drop();
+            }
+            return true;
+          };
+          if (!standing) {
+            await passes(repo);
+            await approve(repo, ADA);
+          }
+          const before = await main(repo);
+          await passes(repo);
+          assert.ok(lost);
+          const after = await main(repo);
+          assert.equal(after, before);
+          const stopped = await entry(repo);
+          assert.equal(stopped.state, 'needs decision');
+          await toldOnce(repo, how, standing ? GRANT_LOST : APPROVAL_LOST);
+          const asked = await open(repo);
+          assert.equal(asked, 1);
+        });
+      }
+    }
+
+    it('asks again if who answered the request lost the right before the queue read it', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await queued(t, ['one'], { approvalMode: 'per-entry' });
+      await passes(repo);
+      const { decisionRef } = await entry(repo);
+      const request = await t.services.approvals.get(String(decisionRef));
+      await t.services.approvals.decide(request.id, {
+        approve: true,
+        option: 'Land tested commit',
+        passkeyConfirmed: true,
+        by: ADA,
+        via: 'web',
+        roles: ['owner'],
+      });
+      await t.services.people.remove('ada');
+      const before = await main(repo);
+      await passes(repo);
+      const asked = await entry(repo);
+      assert.equal(asked.approved, undefined);
+      assert.notEqual(asked.decisionRef, decisionRef);
+      const requests = await open(repo);
+      assert.equal(requests, 1);
+      const after = await main(repo);
+      assert.equal(after, before);
+    });
+
+    it('takes no approval of someone without the right', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await queued(t);
+      const { ctx, p } = repo;
+      const member = await t.services.people.create({
+        name: 'Ben',
+        roles: ['member'],
+      });
+      for (const actor of [`person:${member.id}`, 'person:nobody', 'cli']) {
+        await assert.rejects(
+          control(ctx, { action: 'grant', id: p.id }, actor, true),
+          { code: 'E_FORBIDDEN' }
+        );
+      }
+      repo.hooks.required = async () => false;
+      await passes(repo, 4);
+      await assert.rejects(approve(repo, `person:${member.id}`), {
+        code: 'E_FORBIDDEN',
+      });
+    });
+  });
+
+  describe(`Checks behind a standing approval (${driver})`, () => {
+    it('asks a person where the host is not GitHub', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await queued(t);
+      delete repo.ctx.requiredChecks;
+      const before = await main(repo);
+      await passes(repo);
+      const stopped = await entry(repo);
+      assert.equal(stopped.state, 'needs decision');
+      assert.match(String(stopped.reason), ASKS);
+      assert.match(String(stopped.reason), /GitHub repository/);
+      const asked = await open(repo);
+      assert.equal(asked, 1);
+      const after = await main(repo);
+      assert.equal(after, before);
+      await approve(repo, ADA);
+      await passes(repo);
+      const done = await entry(repo);
+      assert.equal(done.state, 'landed');
+    });
+
+    for (const [what, change, why] of /** @type {const} */ ([
+      ['the branch is not protected', { status: 404 }, /HTTP 404/],
+      ['the rule names no check', { checks: [] }, /names no required check/],
+      ['a check failed', { conclusion: 'failure' }, /Required CI failed/],
+    ])) {
+      it(`asks a person when ${what}`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await queued(t);
+        const { answer } = await github(repo);
+        const passing = { ...answer };
+        Object.assign(answer, change);
+        const before = await main(repo);
+        await passes(repo);
+        const stopped = await entry(repo);
+        assert.equal(stopped.state, 'needs decision');
+        assert.match(String(stopped.reason), ASKS);
+        assert.match(String(stopped.reason), why);
+        const asked = await open(repo);
+        assert.equal(asked, 1);
+        // Once a person was asked, the answer is theirs.
+        Object.assign(answer, passing);
+        await passes(repo);
+        const after = await main(repo);
+        assert.equal(after, before);
+      });
+    }
+
+    for (const [what, change, reason] of /** @type {const} */ ([
+      ['has not reported', { conclusion: undefined }, WAITS],
+      ['still runs', { conclusion: null }, WAITS],
+      ['cannot be read for now', { status: 502 }, /HTTP 502/],
+    ])) {
+      for (const waitForRequiredCI of what === 'cannot be read for now'
+        ? [false]
+        : [false, true]) {
+        it(`waits while a required check ${what}${waitForRequiredCI ? ' and every entry waits for them' : ''}`, async () => {
+          await using t = await createTestServices({ driver });
+          const repo = await queued(t, ['one'], { waitForRequiredCI });
+          const { answer, asked } = await github(repo);
+          const passing = { ...answer };
+          Object.assign(answer, change);
+          const before = await main(repo);
+          await passes(repo);
+          const waiting = await entry(repo);
+          assert.match(
+            waiting.state,
+            waitForRequiredCI ? /^checking$/ : /^needs decision$/
+          );
+          if (!waitForRequiredCI) {
+            assert.match(String(waiting.reason), reason);
+          }
+          const requests = await open(repo);
+          assert.equal(requests, 0);
+          const held = await main(repo);
+          assert.equal(held, before);
+          Object.assign(answer, passing);
+          await passes(repo);
+          const done = await entry(repo);
+          assert.equal(done.state, 'landed');
+          const landed = await main(repo);
+          assert.equal(landed, done.candidate);
+          assert.equal(asked().at(-1), landed);
+        });
+      }
+    }
+
+    it('lets a person answer a request while the standing approval waits', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await queued(t);
+      const { ctx, p } = repo;
+      await control(ctx, { action: 'revoke', id: p.id }, ADA, true);
+      await passes(repo);
+      const { decisionRef } = await entry(repo);
+      const request = await t.services.approvals.get(String(decisionRef));
+      repo.hooks.required = async () => false;
+      await control(ctx, { action: 'grant', id: p.id }, ADA, true);
+      await passes(repo);
+      const waiting = await entry(repo);
+      assert.match(String(waiting.reason), WAITS);
+      await t.services.approvals.decide(request.id, {
+        approve: true,
+        option: 'Land tested commit',
+        passkeyConfirmed: true,
+        by: ADA,
+        via: 'web',
+        roles: ['owner'],
+      });
+      await passes(repo);
+      const done = await entry(repo);
+      assert.equal(done.state, 'landed');
+    });
+
+    it('stops saying that it waits once the standing approval is revoked', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await queued(t);
+      repo.hooks.required = async () => false;
+      await passes(repo);
+      const waiting = await entry(repo);
+      assert.match(String(waiting.reason), WAITS);
+      await control(repo.ctx, { action: 'revoke', id: repo.p.id }, ADA, true);
+      await passes(repo);
+      const asked = await entry(repo);
+      assert.equal(asked.reason, undefined);
+      assert.ok(asked.decisionRef);
+    });
+
+    for (const [what, change] of /** @type {const} */ ([
+      ['is pending', false],
+      ['cannot be given', new Error('no rule')],
+    ])) {
+      it(`pushes nothing if the proof ${what} right before the push`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await queued(t);
+        let atPush = false;
+        repo.hooks.required = async () => {
+          const { state } = await entry(repo);
+          if (state !== 'landing') {
+            return true;
+          }
+          atPush = true;
+          if (change) {
+            throw change;
+          }
+          return false;
+        };
+        const before = await main(repo);
+        await passes(repo);
+        assert.ok(atPush);
+        const stopped = await entry(repo);
+        assert.equal(stopped.state, 'needs decision');
+        assert.match(String(stopped.reason), change ? ASKS : WAITS);
+        const after = await main(repo);
+        assert.equal(after, before);
+      });
+    }
+
+    it('asks for the proof again after a restart before the push', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await queued(t);
+      for (let i = 0; i < 10; i++) {
+        const { state } = await entry(repo);
+        if (state === 'landing') {
+          break;
+        }
+        await passes(repo, 1);
+      }
+      // Stop between the pass that decided and the one that pushes.
+      const decided = await entry(repo);
+      assert.equal(decided.state, 'landing');
+      const before = await main(repo);
+      repo.hooks.required = async () => false;
+      await passes(repo);
+      const stopped = await entry(repo);
+      assert.equal(stopped.state, 'needs decision');
+      const after = await main(repo);
+      assert.equal(after, before);
+    });
+
+    it('proves the tip of a batch, or asks about each of its members', async () => {
+      await using t = await createTestServices({ driver });
+      const names = ['one', 'two'];
+      const repo = await queued(t, names, { batchSize: 2 });
+      const { answer, asked } = await github(repo);
+      answer.conclusion = null;
+      const before = await main(repo);
+      await passes(repo, 12);
+      const waiting = await entry(repo, 'two');
+      assert.equal(waiting.state, 'needs decision');
+      assert.match(String(waiting.reason), WAITS);
+      assert.deepEqual([...new Set(asked())], [waiting.candidate]);
+      const held = await main(repo);
+      assert.equal(held, before);
+      answer.status = 404;
+      await passes(repo);
+      const requests = await open(repo);
+      assert.equal(requests, 2);
+      for (const name of names) {
+        const stopped = await entry(repo, name);
+        assert.match(String(stopped.reason), ASKS);
+        await approve(repo, ADA, name);
+      }
+      await passes(repo);
+      const landed = await main(repo);
+      assert.equal(landed, waiting.candidate);
+    });
+
+    it('lands a batch once its tip passed', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await queued(t, ['one', 'two'], { batchSize: 2 });
+      const { asked } = await github(repo);
+      await passes(repo, 12);
+      const first = await entry(repo);
+      const last = await entry(repo, 'two');
+      assert.deepEqual([first.state, last.state], ['landed', 'landed']);
+      assert.deepEqual([...new Set(asked())], [last.candidate]);
+    });
+
+    for (const waitForRequiredCI of [false, true]) {
+      it(`leaves what a person approved as it was, ${waitForRequiredCI ? 'waiting' : 'not waiting'} for required checks`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await queued(t, ['one'], {
+          approvalMode: 'per-entry',
+          waitForRequiredCI,
+        });
+        /** @type {(boolean|undefined)[]} */
+        const read = [];
+        repo.hooks.required = async (_, named) => {
+          read.push(named);
+          return true;
+        };
+        if (waitForRequiredCI) {
+          // A rule that names no check passed for a person before, and does so.
+          const { answer } = await github(repo);
+          answer.checks = [];
+        }
+        await passes(repo);
+        await approve(repo, ADA);
+        await passes(repo);
+        const done = await entry(repo);
+        assert.equal(done.state, 'landed');
+        assert.deepEqual(read, []);
+      });
+    }
+  });
+
+  describe(`A long wait behind a standing approval (${driver})`, () => {
+    it('asks a person once after half an hour, and lands if the checks pass first', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await queued(t, ['one', 'two']);
+      let pass = false;
+      repo.hooks.required = async () => pass;
+      const before = await main(repo);
+      await passes(repo);
+      t.clock.advance(29 * MINUTE_MS);
+      await passes(repo, 3);
+      const early = await openRequests(repo);
+      assert.equal(early.length, 0);
+      t.clock.advance(2 * MINUTE_MS);
+      await passes(repo, 3);
+      const [first] = await openRequests(repo);
+      assert.ok(first);
+      assert.match(first.detail.context, /waits for required checks/);
+      t.clock.advance(10 * MINUTE_MS);
+      await passes(repo, 6);
+      const still = await openRequests(repo);
+      assert.deepEqual(
+        still.map(request => request.ref),
+        [first.ref]
+      );
+      const behind = await entry(repo, 'two');
+      assert.equal(behind.state, 'waiting');
+      const held = await main(repo);
+      assert.equal(held, before);
+      pass = true;
+      await passes(repo, 16);
+      const done = await entry(repo);
+      assert.equal(done.state, 'landed');
+      const closed = await t.services.approvals.get(first.ref);
+      assert.equal(closed.state, 'cancelled');
+    });
+
+    it('starts the half hour over for another candidate', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await queued(t);
+      repo.hooks.required = async () => false;
+      await passes(repo);
+      const first = await entry(repo);
+      t.clock.advance(20 * MINUTE_MS);
+      await moveTarget(repo);
+      t.clock.advance(20 * MINUTE_MS);
+      await passes(repo, 3);
+      const rebuilt = await entry(repo);
+      assert.match(String(rebuilt.candidate), /^[a-f0-9]{40}$/);
+      assert.notEqual(rebuilt.candidate, first.candidate);
+      const early = await openRequests(repo);
+      assert.equal(early.length, 0);
+      t.clock.advance(11 * MINUTE_MS);
+      await passes(repo, 3);
+      const due = await openRequests(repo);
+      assert.equal(due.length, 1);
+    });
+
+    it('starts the half hour over when a batch gets another tip', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await queued(t, ['one', 'two'], { batchSize: 2 });
+      repo.hooks.required = async () => false;
+      await passes(repo, 12);
+      const first = await entry(repo);
+      t.clock.advance(20 * MINUTE_MS);
+      const id = repo.ids.two;
+      await control(repo.ctx, { action: 'remove', id }, ADA, true);
+      await passes(repo, 4);
+      t.clock.advance(20 * MINUTE_MS);
+      await passes(repo, 3);
+      // The first member stayed as it was, and the commit to check did not.
+      const alone = await entry(repo);
+      assert.equal(alone.candidate, first.candidate);
+      assert.match(String(alone.reason), WAITS);
+      const early = await openRequests(repo);
+      assert.equal(early.length, 0);
+      t.clock.advance(11 * MINUTE_MS);
+      await passes(repo, 3);
+      const due = await openRequests(repo);
+      assert.equal(due.length, 1);
+    });
+
+    it('takes a yes on that request only with the right to approve', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await longWait(t);
+      await addOwner(t, 'eve');
+      const member = await t.services.people.create({
+        name: 'Ben',
+        roles: ['member'],
+      });
+      await assert.rejects(choose(repo, member.id, LAND), {
+        code: 'E_FORBIDDEN',
+      });
+      // The answer counted when it was given, and no longer when it is read.
+      await choose(repo, 'eve', LAND);
+      await t.services.people.update('eve', { roles: ['member'] });
+      const before = await main(repo);
+      await passes(repo);
+      const after = await main(repo);
+      assert.equal(after, before);
+      const stopped = await entry(repo);
+      assert.equal(stopped.approved, undefined);
+      const again = await openRequests(repo);
+      assert.equal(again.length, 1);
+    });
+
+    it('lets no author say yes to their own work on that request', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await longWait(t);
+      const lane = await readLane(repo.ctx, repo.p);
+      const next = structuredClone(lane);
+      next.entries[0].people = [ADA];
+      await saveLane(repo.ctx, lane, next);
+      // Another owner who can approve, so the work is not Ada's to approve.
+      await t.services.webSessions.addCredential({
+        id: 'key-operator',
+        userLabel: 'Desk',
+        personId: 'operator',
+        publicKey: Buffer.from('key'),
+      });
+      await assert.rejects(choose(repo, 'ada', LAND), {
+        code: 'E_FORBIDDEN',
+      });
+      await choose(repo, 'operator', LAND);
+      await passes(repo);
+      const done = await entry(repo);
+      assert.equal(done.state, 'landed');
+      assert.equal(done.approved, 'person:operator');
+    });
+
+    it('does not put a yes on a candidate that was built afterwards', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await longWait(t);
+      const first = await entry(repo);
+      await choose(repo, 'operator', LAND);
+      await moveTarget(repo);
+      const rebuilt = await entry(repo);
+      assert.match(String(rebuilt.candidate), /^[a-f0-9]{40}$/);
+      assert.notEqual(rebuilt.candidate, first.candidate);
+      assert.equal(rebuilt.approved, undefined);
+      assert.equal(rebuilt.state, 'needs decision');
+    });
+
+    it('lands nothing on the standing approval once a person said no', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await longWait(t, ['one', 'two']);
+      const first = await entry(repo);
+      await choose(repo, 'operator', PARK);
+      const before = await main(repo);
+      repo.checks.pass = true;
+      await passes(repo);
+      const parked = await entry(repo);
+      assert.equal(parked.state, 'needs decision');
+      assert.match(String(parked.reason), ASKS);
+      const behind = await entry(repo, 'two');
+      assert.equal(behind.state, 'waiting');
+      const after = await main(repo);
+      assert.equal(after, before);
+      const none = await openRequests(repo);
+      assert.equal(none.length, 0);
+      // Built again on a moved target, the answer is still theirs.
+      await moveTarget(repo);
+      const rebuilt = await entry(repo);
+      assert.match(String(rebuilt.candidate), /^[a-f0-9]{40}$/);
+      assert.notEqual(rebuilt.candidate, first.candidate);
+      assert.equal(rebuilt.state, 'needs decision');
+      const held = await repo.run('log', '--format=%s', '-1', 'main');
+      assert.equal(held, 'moved');
+      const again = await openRequests(repo);
+      assert.equal(again.length, 1);
+      await approve(repo, ADA);
+      await passes(repo);
+      const done = await entry(repo);
+      assert.equal(done.state, 'landed');
+    });
+
+    it('does not land a newer round of work a person said no to', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await longWait(t);
+      const { id, head } = await entry(repo);
+      await choose(repo, 'operator', PARK);
+      await repo.work('switch', '-q', 'one');
+      await repo.commit('more', { more: 'more\n' });
+      const next = await repo.submit(head, id);
+      await repo.review(next);
+      repo.checks.pass = true;
+      const before = await main(repo);
+      await passes(repo, 4);
+      t.clock.advance(MINUTE_MS);
+      await passes(repo);
+      const lane = await readLane(repo.ctx, repo.p);
+      const newer = lane.entries.find(e => e.id === next.id);
+      assert.equal(newer?.state, 'needs decision');
+      assert.match(String(newer?.reason), /answered without approving it/);
+      const after = await main(repo);
+      assert.equal(after, before);
+    });
+
+    it('does not land a yes once the reviewed branch moved', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await longWait(t);
+      const { id } = await entry(repo);
+      await choose(repo, 'operator', LAND);
+      await repo.work('switch', '-q', 'one');
+      await repo.commit('unreviewed', { sneaked: 'sneaked\n' });
+      await repo.work(
+        'push',
+        '-qf',
+        'origin',
+        `HEAD:refs/heads/vespiary/${id}`
+      );
+      const before = await main(repo);
+      await passes(repo);
+      const after = await main(repo);
+      assert.equal(after, before);
+    });
+
+    it('heeds a no that arrives while the checks turn green', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await longWait(t);
+      let answered = false;
+      repo.hooks.required = async () => {
+        if (!answered) {
+          answered = true;
+          await choose(repo, 'operator', PARK);
+        }
+        return true;
+      };
+      const before = await main(repo);
+      await passes(repo);
+      const after = await main(repo);
+      assert.equal(after, before);
+      const parked = await entry(repo);
+      assert.equal(parked.state, 'needs decision');
+    });
+
+    it('asks once for each member of a waiting batch', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await longWait(t, ['one', 'two'], { batchSize: 2 });
+      await passes(repo);
+      const both = await openRequests(repo);
+      assert.equal(both.length, 2);
+      repo.checks.pass = true;
+      await passes(repo);
+      const first = await entry(repo);
+      const last = await entry(repo, 'two');
+      assert.deepEqual([first.state, last.state], ['landed', 'landed']);
+      const left = await openRequests(repo);
+      assert.equal(left.length, 0);
+    });
+
+    it('shows a check name from the host as plain text', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await queued(t);
+      const name = 'test\u202e\u001b[31m\n[x](http://evil.test)';
+      const { answer: host } = await github(repo);
+      host.checks = [{ context: name, app_id: null }];
+      host.conclusion = null;
+      repo.ctx.requiredChecks = async () => async () => {
+        throw conflict(`Required CI failed: ${name}`);
+      };
+      await passes(repo);
+      const stopped = await entry(repo);
+      assert.match(String(stopped.reason), /Required CI failed: test /);
+      assert.doesNotMatch(String(stopped.reason), /[\p{Cc}\p{Cf}]/u);
+      const [request] = await openRequests(repo);
+      assert.doesNotMatch(JSON.stringify(request.detail), /evil/);
+    });
+
+    it('waits while the host lists fewer results than it has', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await queued(t);
+      const { answer: host } = await github(repo);
+      host.total = 101;
+      const before = await main(repo);
+      await passes(repo);
+      const waiting = await entry(repo);
+      assert.match(String(waiting.reason), WAITS);
+      const held = await main(repo);
+      assert.equal(held, before);
+      host.total = 1;
+      await passes(repo);
+      const done = await entry(repo);
+      assert.equal(done.state, 'landed');
+    });
+  });
+}

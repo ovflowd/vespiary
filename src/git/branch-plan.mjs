@@ -1,5 +1,6 @@
 import { DAY_MS } from '#core/constants.mjs';
-import { git, gitTry } from '#executor/git.mjs';
+import { GitFailure } from '#executor/git-said.mjs';
+import { git, gitTry, MergeConflictError } from '#executor/git.mjs';
 import { HISTORY_STATES } from '#services/constants.mjs';
 import { protectedRefMatcher } from '#services/job-branch.mjs';
 import { activeSeries } from '#services/review/state.mjs';
@@ -261,7 +262,8 @@ async function recorded(options, tips, { landings, jobs }) {
  * @param {GitOptions} options - Recovery repository
  * @param {string} tip - Target
  * @param {string} sha - Branch
- * @returns {Promise<string|undefined>} Why nothing would be lost */
+ * @returns {Promise<string|null|undefined>} Why nothing would be lost, or null
+ * when Git could not compare */
 export async function onTarget(options, tip, sha) {
   const missing = await git(
     ['rev-list', '--boundary', '--reverse', sha, `^${tip}`, '--'],
@@ -285,12 +287,21 @@ export async function onTarget(options, tip, sha) {
     return;
   }
   for (const start of commits.map(commit => commit.replace(/^-/, ''))) {
-    const merged = await gitTry(
-      ['merge-tree', '--write-tree', `--merge-base=${start}`, tip, sha],
-      options
-    );
-    if (merged?.trim() !== target) {
-      return;
+    try {
+      const merged = await git(
+        ['merge-tree', '--write-tree', `--merge-base=${start}`, tip, sha],
+        options
+      );
+      if (merged.trim() !== target) {
+        return;
+      }
+    } catch (error) {
+      // A conflict is an answer. Any other failure of Git is none: null.
+      const answered = error instanceof MergeConflictError;
+      if (answered || error instanceof GitFailure) {
+        return answered ? undefined : null;
+      }
+      throw error;
     }
   }
   return 'already on the target';
@@ -299,13 +310,13 @@ export async function onTarget(options, tip, sha) {
 /** Results by archive and target, then by branch commit. They depend on nothing
  * but the two commits, so a backlog that cannot be cleaned up costs little per
  * sweep.
- * @type {Map<string,{tip:string|undefined,reasons:Map<string,string|undefined>}>} */
+ * @type {Map<string,{tip:string|undefined,reasons:Map<string,string|null|undefined>}>} */
 const checked = new Map();
 
 /** @param {GitOptions} options - Recovery repository
  * @param {string} target - Branch
  * @param {string|undefined} tip - Its commit
- * @returns {Map<string,string|undefined>} What is known about that commit */
+ * @returns {Map<string,string|null|undefined>} What is known about that commit */
 function resultsOf({ cwd }, target, tip) {
   const key = JSON.stringify([cwd, target]);
   let known = checked.get(key);
@@ -375,7 +386,7 @@ async function prover({ options, url }, finished, state) {
     if (proof) {
       return proof;
     }
-    if (tip && !reasons.has(sha)) {
+    if (tip && (!reasons.has(sha) || reasons.get(sha) === null)) {
       const found = await onTarget(options, tip, sha);
       reasons.set(sha, found);
     }

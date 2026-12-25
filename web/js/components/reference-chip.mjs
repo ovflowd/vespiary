@@ -63,7 +63,7 @@ const Details = ({ item, id }) =>
  */
 const useResolved = ({ refText, project, resolve, enabled }) => {
   const [resolved, setResolved] = useState(
-    /** @type {{ref:string,item:Reference|null}|null} */ (null)
+    /** @type {{ref:string,project?:string,item:Reference|null}|null} */ (null)
   );
   useEffect(() => {
     if (!enabled) {
@@ -75,18 +75,20 @@ const useResolved = ({ refText, project, resolve, enabled }) => {
       try {
         const item = await resolve(refText, controller.signal, project);
         if (!controller.signal.aborted) {
-          setResolved({ ref: refText, item });
+          setResolved({ ref: refText, project, item });
         }
       } catch {
         if (!controller.signal.aborted) {
-          setResolved({ ref: refText, item: null });
+          setResolved({ ref: refText, project, item: null });
         }
       }
     };
     void load();
     return () => controller.abort();
   }, [enabled, refText, project, resolve]);
-  return resolved?.ref === refText ? resolved : null;
+  return resolved?.ref === refText && resolved.project === project
+    ? resolved
+    : null;
 };
 
 /**

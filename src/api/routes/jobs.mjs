@@ -223,8 +223,10 @@ const getJob = async (ctx, request) => {
       accountHold = await ctx.services.queue.jobHold(id, nodes);
     }
   }
+  const resultSummary = await ctx.services.jobs.reportPreview(job);
   return {
     ...decorated,
+    resultSummary,
     ...(accountHold && { accountHold, accountHoldUntil }),
     stack,
     resources,

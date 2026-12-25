@@ -1,5 +1,5 @@
 import childProcess from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync } from 'node:fs';
 import { readdir, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
@@ -13,6 +13,7 @@ import {
   processTree,
   signalGroup,
 } from '#executor/proc.mjs';
+import { launchedChild, namespaceIds, readProc } from '#test/proc.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 /** @import { ChildProcess, SpawnOptions } from 'node:child_process' */
@@ -22,28 +23,6 @@ import { waitUntil } from '#test/wait.mjs';
 const launchHook = new URL('./upgrade-wrapper-launch.mjs', import.meta.url)
   .href;
 const launchFile = 'upgrade-child-identities';
-
-/**
- * Reads proc data that may disappear when a child exits.
- * @param {string} path - File in the mounted proc filesystem
- */
-function readProc(path) {
-  try {
-    return readFileSync(`/proc/${path}`, 'utf8');
-  } catch {
-    return '';
-  }
-}
-
-/**
- * Reads namespace IDs in order from the proc mount's namespace inward.
- * @param {string} status - A proc status file
- * @param {'NSpid' | 'NSpgid'} field - The ID to read
- */
-function namespaceIds(status, field) {
-  const values = status.match(new RegExp(`^${field}:[ \t]+([\\d \t]+)$`, 'm'));
-  return values?.[1]?.trim().split(/\s+/).map(Number) ?? [];
-}
 
 /**
  * Tracks descendants of recorded launches, keeping their identities after
@@ -97,31 +76,6 @@ export function killOwnedGroups(
       signaled.add(p.pgrp);
     }
   }
-}
-
-/**
- * Resolves a newly spawned child in the proc mount's namespace.
- * @param {number} pid - Child PID in the runner's namespace
- * @param {number[]} self - Runner's PIDs in proc
- */
-function launchedChild(pid, self) {
-  const [runner] = self;
-  if (runner === undefined) {
-    return null;
-  }
-  // The kernel reports this thread's children in proc's namespace.
-  const candidates =
-    self.length === 1
-      ? [String(pid)]
-      : readProc(`${runner}/task/${runner}/children`).trim().split(/\s+/);
-  for (const candidate of candidates.filter(Boolean)) {
-    const stat = parseProcStat(readProc(`${candidate}/stat`));
-    const ids = namespaceIds(readProc(`${candidate}/status`), 'NSpid');
-    if (stat?.ppid === runner && ids[self.length - 1] === pid) {
-      return stat;
-    }
-  }
-  return null;
 }
 
 /**

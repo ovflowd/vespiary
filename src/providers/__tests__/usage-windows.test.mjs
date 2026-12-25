@@ -33,6 +33,32 @@ const tokenCount = (timestamp, rateLimits) =>
   });
 
 describe('Claude Code usage windows', () => {
+  it('ignores inherited property names as window kinds', () => {
+    assert.deepEqual(
+      [
+        claudeRateLimitWindow({ rateLimitType: 'constructor' }),
+        claudeStatusLineWindows({ toString: { used_percentage: 10 } }),
+      ],
+      [null, []]
+    );
+  });
+
+  it('ignores boolean Claude usage and reset values', () => {
+    assert.deepEqual(
+      claudeRateLimitWindow({
+        rateLimitType: 'five_hour',
+        utilization: false,
+        resetsAt: true,
+      }),
+      {
+        kind: 'session',
+        usedPercent: null,
+        resetsAt: null,
+        windowMinutes: 300,
+      }
+    );
+  });
+
   it('reads a rate_limit_event from the stream', () => {
     const event = parseClaudeLine(
       JSON.stringify({
@@ -114,6 +140,43 @@ describe('Claude Code usage windows', () => {
 });
 
 describe('Codex usage windows', () => {
+  it('keeps a null Codex reset unknown and accepts zero seconds', () => {
+    assert.deepEqual(
+      codexRateLimitWindows(
+        {
+          primary: { used_percent: 5, resets_in_seconds: null },
+          secondary: { used_percent: 15, resets_in_seconds: 0 },
+        },
+        NOW
+      ).map(window => window.resetsAt),
+      [null, NOW]
+    );
+  });
+
+  it('ignores boolean Codex usage, reset and window length values', () => {
+    assert.deepEqual(
+      codexRateLimitWindows(
+        {
+          primary: { used_percent: true },
+          secondary: {
+            used_percent: 15,
+            window_minutes: true,
+            resets_in_seconds: false,
+          },
+        },
+        NOW
+      ),
+      [
+        {
+          kind: 'weekly',
+          usedPercent: 15,
+          resetsAt: null,
+          windowMinutes: null,
+        },
+      ]
+    );
+  });
+
   it('names the slots by their length, and reads both reset forms', () => {
     assert.deepEqual(
       codexRateLimitWindows(

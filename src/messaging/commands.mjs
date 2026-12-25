@@ -13,6 +13,7 @@ import {
   resolveJob,
 } from './command-utils.mjs';
 import { CHAT_LIST_LIMIT, RECENTLY_FINISHED } from './constants.mjs';
+import { gateFailureInChat } from './gate-failure.mjs';
 import { PEOPLE_COMMANDS } from './people-commands.mjs';
 import { QUEUE_COMMANDS } from './queue-commands.mjs';
 
@@ -184,11 +185,16 @@ const COMMANDS = {
 
       ctx.visibility.projectId = job.projectId;
       delete ctx.visibility.requiredProjects;
+      let error = job.error
+        ? `Error: ${cutText(job.error, 300, { where: 'the dashboard has the whole text' })}`
+        : null;
+      const gate = await gateFailureInChat(ctx.services, job, job.id);
+      if (gate) {
+        error = `Error: ${gate}`;
+      }
       const optional = [
         job.branch ? `Branch \`${job.branch}\`` : null,
-        job.error
-          ? `Error: ${cutText(job.error, 300, { where: 'the dashboard has the whole text' })}`
-          : null,
+        error,
         job.metadata.cancelled
           ? `Cancelled: ${cutText(job.metadata.cancelled.reason, 300, { where: 'the dashboard has the whole text' })}`
           : null,

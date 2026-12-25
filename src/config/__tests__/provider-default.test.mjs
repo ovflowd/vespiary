@@ -8,7 +8,7 @@ import {
   providerEffort,
 } from '../provider-default.mjs';
 import { providersSchema } from '../sections/agents.mjs';
-import { defaultSettings } from '../settings.mjs';
+import { defaultSettings, mergeSection } from '../settings.mjs';
 
 it('knows the documented default level of named Claude models only', () => {
   assert.equal(claudeDefaultEffort('claude-opus-5-5'), 'medium');
@@ -73,4 +73,20 @@ it('launches an orchestrator with its own choice, else the provider’s', () => 
   );
   assert.equal(own.model, 'claude-sonnet-5');
   assert.equal(own.effort, 'low');
+});
+
+it('keeps the existing local job default and retry order across an upgrade and later edits', () => {
+  const providers = providersSchema.parse({
+    ollama: { model: 'missing', preferredModels: ['chosen', 'retry'] },
+    mlx: { model: 'unavailable' },
+  });
+  assert.equal(providers.ollama.model, 'chosen');
+  assert.equal(providers.mlx.model, 'unavailable');
+  const patch = mergeSection('providers', providers, {
+    ollama: { model: 'new' },
+  });
+  const edited = providersSchema.parse(patch);
+  assert.equal(edited.ollama.model, 'new');
+  assert.equal(providerDefault(edited, 'ollama').model, 'new');
+  assert.deepEqual(edited.ollama.preferredModels, ['new', 'retry']);
 });

@@ -11,7 +11,7 @@ import {
   SETUP_CODE_GROUP,
   SETUP_CODE_TTL_MS,
 } from './constants.mjs';
-import { fromFlag, num, parseInput } from './utils.mjs';
+import { fromFlag, fromJson, num, parseInput } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Invite, ServiceDeps, SetupState } from './types.d.ts' */
@@ -320,7 +320,7 @@ export const wizardState = async ({ store }) => {
   );
   return {
     step: row?.wizard_step ?? null,
-    skipped: JSON.parse(row?.wizard_skipped ?? '[]'),
+    skipped: fromJson(row?.wizard_skipped, []) ?? [],
     completedAt: num(row?.wizard_completed_at),
     completedBy: row?.wizard_completed_by ?? null,
   };

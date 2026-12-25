@@ -13,6 +13,9 @@ export const JOB_STATES = [
 /** The states in which a node holds the job. */
 export const ACTIVE_STATES = ['leased', 'running'];
 
+/** The stored prefix of a finished job's report, in UTF-16 code units. */
+export const RESULT_SUMMARY_CHARS = 500;
+
 /** Vespiary's docs, on GitHub, for links out of the dashboard. */
 export const DOCS_URL = 'https://github.com/ovflowd/vespiary/blob/main/docs';
 /** Vespiary's releases on GitHub, each at `/tag/v<version>`. */

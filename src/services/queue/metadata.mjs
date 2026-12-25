@@ -13,6 +13,8 @@ export const initialMetadata = input => {
   const metadata = { ...input };
   delete metadata.accountFailover;
   delete metadata.usedAccountId;
+  delete metadata.usedAccountLabel;
+  delete metadata.gateFailureSummary;
   delete metadata.providerCooldowns;
   delete metadata.attemptedTargets;
   delete metadata.usageLimitUntil;

@@ -93,6 +93,7 @@ const tokenCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
  */
 export const jobStatusSchema = z.object({
   gatePassed: z.boolean().optional(),
+  gateFailureSummary: z.string().max(1200).optional(),
   mergeReport: z.array(z.string().max(100)).max(64).optional(),
   checkProblems: z.array(z.string().max(300)).max(64).optional(),
   resourceError: z.string().max(120).optional(),

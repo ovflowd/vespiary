@@ -5,7 +5,7 @@
  * @returns {{ parts: number[], pre: string | null }} Its pieces
  */
 export const piecesOf = version => {
-  const [core = '', ...pre] = version.replace(/^v/, '').split('-');
+  const [core = '', ...pre] = version.replaceAll(/^v|\+.*$/g, '').split('-');
 
   return {
     parts: core.split('.').map(part => Number.parseInt(part, 10) || 0),

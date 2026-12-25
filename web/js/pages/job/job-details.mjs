@@ -1,8 +1,6 @@
-import { ActionButton } from '../../components/buttons.mjs';
 import { RelatedRunAgain } from '../../components/job-actions.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { LongValue } from '../../components/long-value.mjs';
-import { Markdown } from '../../components/markdown.mjs';
 import { JobModelButton } from '../../components/model-picker.mjs';
 import { PagingFooter, useWindowedList } from '../../components/paging.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
@@ -18,13 +16,14 @@ import {
   DASH,
   dateTime,
   duration,
-  providerLabel,
   sentenceCase,
 } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { isAdmin } from '../../lib/rights.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
+import { status } from '../../lib/status.mjs';
+import { JobAccount, loadAccount } from './job-account.mjs';
+import { JobReport } from './job-report.mjs';
 
 /** @import { Markup, TimelineEntry, TimelineKind } from '../../types.d.ts' */
 
@@ -54,15 +53,6 @@ const useItem = (id, load) => {
  * @returns {Promise<any>} The project
  */
 const loadProject = (id, signal) => api.get(`/projects/${id}`, { signal });
-
-/**
- * Reads an account.
- *
- * @param {string} id - The encoded id
- * @param {AbortSignal} signal - Cancels the request
- * @returns {Promise<any>} The account
- */
-const loadAccount = (id, signal) => api.get(`/accounts/${id}`, { signal });
 
 /**
  * Reads a node.
@@ -303,7 +293,11 @@ export const JobDetails = ({ job, reload }) => {
   )?.name;
   const usedId = job.metadata?.usedAccountId ?? null;
   const pinned = useItem(job.accountId ?? null, loadAccount);
-  const used = useItem(usedId === job.accountId ? null : usedId, loadAccount);
+  const remote = job.leaseNode && job.leaseNode !== status.value?.node?.id;
+  const used = useItem(
+    remote || usedId === job.accountId ? null : usedId,
+    loadAccount
+  );
 
   return html`<${JobDetailsCard}
     job=${job}
@@ -431,59 +425,35 @@ export const jobTimeline = (job, now = Date.now()) => {
  * @returns {Markup} The card
  */
 export const JobTimeline = ({ job }) => {
-  const { items, paging } = useWindowedList(jobTimeline(job), job.id);
-  return html`<${Card} title="Timeline"
-    ><${RelationEvents} job=${job} />
-    <${Timeline}
-      label="What happened to the job"
-      entries=${items}
-    />${paging ? html`<${PagingFooter} paging=${paging} />` : null}
-    ${
-      job.resultSummary
-        ? html`<hr />
-            <${Markdown} class="small" source=${job.resultSummary} />`
-        : null
-    }
+  const relations = [...(job.relations ?? []), ...(job.relatedJobs ?? [])];
+  const { items, paging } = useWindowedList(relations, job.id);
+  return html`<${Card} title="Timeline" class="job-timeline">
+    <div
+      class="job-timeline-body"
+      role="region"
+      aria-label="Timeline entries"
+      tabindex="0"
+    >
+      ${
+        relations.length
+          ? html`<${RelationEvents} job=${job} events=${items} />
+              ${paging ? html`<${PagingFooter} paging=${paging} automatic=${false} moreLabel="Show more" endLabel="All entries shown" />` : null}
+              <hr />`
+          : null
+      }
+      <${Timeline}
+        label="What happened to the job"
+        entries=${jobTimeline(job)}
+      />
+      ${
+        job.resultSummary
+          ? html`<${JobReport}
+              key=${job.id}
+              jobId=${job.id}
+              summary=${job.resultSummary}
+            />`
+          : null
+      }
+    </div>
   <//> `;
 };
-
-/**
- * An account by its name and provider, or by its id once it is gone.
- *
- * @param {string} id - The account
- * @param {any[]} [accounts] - Those that were found
- * @returns {string} e.g. `team · Claude Code`
- */
-const accountName = (id, accounts) => {
-  const account = accounts?.find(item => item.id === id);
-
-  return account ? `${account.label} · ${providerLabel(account.provider)}` : id;
-};
-
-/** @param {{job:any,accounts?:any[],reload?:()=>void}} props - Policy and last attempt */
-const JobAccount = ({ job, accounts, reload }) => html`
-  <${Entry} term="Account"
-    >${job.accountId ? accountName(job.accountId, accounts) : 'Automatic'}${job.metadata?.accountFailover ? ' (failover allowed)' : ''}
-    ${
-      job.accountHold &&
-      html`<p class="error">
-        ${job.accountHold}${job.accountHoldUntil ? ` until ${dateTime(job.accountHoldUntil)}` : ''}
-      </p>`
-    }
-    ${
-      isAdmin() &&
-      job.state === 'queued' &&
-      job.accountId &&
-      html`<${ActionButton}
-        onClick=${async () => {
-          await api.patch(`/jobs/${encodeURIComponent(job.id)}/model`, {
-            accountId: null,
-          });
-          reload?.();
-        }}
-        >Switch to Automatic<//
-      >`
-    }
-  <//>
-  ${job.metadata?.usedAccountId && html`<${Entry} term="Account used">${accountName(job.metadata.usedAccountId, accounts)}<//>`}
-`;

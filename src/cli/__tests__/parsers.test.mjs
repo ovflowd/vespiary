@@ -113,6 +113,7 @@ describe('init flag parsers', () => {
       () => parseProjectArg('noequals', temp.dir),
       /name=<git-url\|path>/
     );
+    assert.throws(() => parseProjectArg('web=', temp.dir), /is empty/);
   });
 
   it('parses --person with roles after the last colon', () => {
@@ -156,6 +157,7 @@ describe('init flag parsers', () => {
     });
     assert.throws(() => parseAccountArg('gemini=env:X'), /unknown provider/);
     assert.throws(() => parseAccountArg('claude:magic=env:X'), /kind must be/);
+    assert.throws(() => parseAccountArg('codex:login:typo'), /kind must be/);
     assert.throws(() => parseAccountArg('claude'), /needs =<env:VAR/);
   });
 });

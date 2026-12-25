@@ -5,10 +5,11 @@ import { lostApprovers } from '#services/landing-approvers.mjs';
 
 import { landingUnits, leaderOf } from './batch.mjs';
 import { contributors, nameContributors, ownPart } from './contributors.mjs';
+import { group } from './queue-summary.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Entry,Lane} from './merge.mjs' */
-/** @typedef {{denied?:string,own?:boolean,alone?:boolean}} Right */
+/** @typedef {{denied?:string,own?:boolean,alone?:boolean,lost?:boolean}} Right */
 /** @typedef {Pick<Lane,'project'|'name'|'entries'>} Owned */
 /** @typedef {Pick<Entry,'id'|'author'|'requester'|'people'>} Tested */
 
@@ -17,13 +18,31 @@ export const NEEDS_OWNER =
 
 const ended =
   'Another person can approve this work now, so the queue asks again';
+const approvalLost =
+  'Whoever approved this can no longer authorize landings, so the queue asks again';
+const grantLost =
+  'Whoever gave the standing approval can no longer authorize landings, so it ended';
 
-/** An approval of one's own work stopped counting before it landed. */
+/** What allowed a landing stopped counting before the push. */
 export class ApprovalEnded extends VespiaryError {
   constructor() {
-    super('E_CONFLICT', ended);
+    super('E_CONFLICT', 'The landing is no longer approved');
   }
 }
+
+/** Whether a landing may rest on someone. Asked anew every time, because a
+ * person can lose the role or the account after they approved.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Pick<Lane,'project'|'name'>} lane - Queue of the project
+ * @param {string} actor - Who approved, or gave the standing approval
+ * @returns {Promise<boolean>} Whether they are a person who can authorize landings on the project now */
+export const holdsRight = async ({ services }, { project, name }, actor) => {
+  const allowed = await accessFor(services.people).peopleWith(
+    'decision.authorize',
+    projectResource({ id: project, name })
+  );
+  return allowed.some(({ id }) => actor === `person:${id}`);
+};
 
 /** Another person who can approve landings, or may in a moment.
  * @param {ModuleContext} ctx - Daemon
@@ -81,6 +100,10 @@ export const landingRight = async (ctx, lane, entry, actor) => {
   if (!person) {
     return { denied: NEEDS_OWNER };
   }
+  const held = await holdsRight(ctx, lane, actor);
+  if (!held) {
+    return { denied: NEEDS_OWNER, lost: true };
+  }
   let { people } = entry;
   if (!people) {
     people = await contributors(ctx, lane, entry);
@@ -122,10 +145,15 @@ export async function assertApprover(ctx, lane, id, actor) {
  * @param {Lane} lane - Current queue
  * @param {Entry} entry - Work about to land */
 export const assertStands = async (ctx, lane, entry) => {
-  if (!entry.approved || entry.approved !== entry.actor) {
+  const actor = entry.actor ?? '';
+  if (entry.approved !== actor) {
+    const held = await holdsRight(ctx, lane, actor);
+    if (!held) {
+      throw new ApprovalEnded();
+    }
     return;
   }
-  const { denied } = await landingRight(ctx, lane, entry, entry.approved);
+  const { denied } = await landingRight(ctx, lane, entry, actor);
   if (denied) {
     throw new ApprovalEnded();
   }
@@ -136,10 +164,57 @@ export const assertStands = async (ctx, lane, entry) => {
 export const ownApproval = alone =>
   alone ? { selfApproved: true, onlyApprover: true } : {};
 
-const open = new Set(['needs decision', 'approved', 'landing']);
+const open = new Set(['needs decision', 'approved', 'landing', 'checking']);
 
-/** Take back approvals that their own author or requester gave while nobody
- * else could, once somebody else can. The rest of a batch keeps its own.
+/** Stop a landing. One push carries a whole batch, so all of it waits again.
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Work that may not land as it stands */
+export const takeBack = (lane, entry) => {
+  for (const item of landingUnits(lane, leaderOf(lane, entry))) {
+    // Checks that still run have to finish first.
+    if (
+      (item === entry && item.state !== 'checking') ||
+      item.state === 'landing'
+    ) {
+      item.state = 'needs decision';
+      delete item.actor;
+    }
+  }
+};
+
+/** @param {Entry} entry - Work whose landing stopped
+ * @param {string} why - What its history says about it */
+const note = (entry, why) => {
+  entry.history = [...(entry.history ?? []), why].slice(-20);
+};
+
+/** A standing approval ends for good once its giver loses the right.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Queue without a push under way */
+const endGrant = async (ctx, lane) => {
+  const { grant } = lane;
+  if (!grant) {
+    return;
+  }
+  const held = await holdsRight(ctx, lane, grant.actor);
+  if (held) {
+    return;
+  }
+  delete lane.grant;
+  for (const entry of lane.entries) {
+    if (!entry.approved && ['Waiting', 'Landing'].includes(group(entry))) {
+      if (entry.state === 'landing') {
+        takeBack(lane, entry);
+      }
+      note(entry, grantLost);
+    }
+  }
+};
+
+/** Take back what no longer allows a landing: a standing approval or an approval
+ * whose giver lost the right, and an approval that its own author or requester
+ * gave while nobody else could, once somebody else can. The rest of a batch
+ * keeps its own.
  * Work from before the queue kept the names of its people gets them first.
  * @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Queue without a push under way */
@@ -148,24 +223,25 @@ export const withdrawEnded = async (ctx, lane) => {
     return;
   }
   await nameContributors(ctx, lane);
+  await endGrant(ctx, lane);
   for (const entry of lane.entries) {
     if (!entry.approved || !open.has(entry.state)) {
       continue;
     }
-    const { denied } = await landingRight(ctx, lane, entry, entry.approved);
+    const { denied, lost } = await landingRight(
+      ctx,
+      lane,
+      entry,
+      entry.approved
+    );
     if (!denied) {
       continue;
     }
-    for (const item of landingUnits(lane, leaderOf(lane, entry))) {
-      if (item === entry || item.state === 'landing') {
-        item.state = 'needs decision';
-        delete item.actor;
-      }
-    }
+    takeBack(lane, entry);
     delete entry.approved;
     delete entry.approvedBase;
     delete entry.approvedHead;
     delete entry.decisionRef;
-    entry.history = [...(entry.history ?? []), ended].slice(-20);
+    note(entry, lost ? approvalLost : ended);
   }
 };

@@ -11,6 +11,7 @@ import { HOUR_MS } from '#core/constants.mjs';
 export const createRateLimiter = clock => {
   /** @type {Map<string, number[]>} */
   const windows = new Map();
+  let swept = clock.now();
 
   /**
    * The send times of `key` within the last hour; older ones are forgotten.
@@ -22,9 +23,35 @@ export const createRateLimiter = clock => {
     const since = clock.now() - HOUR_MS;
     const kept = (windows.get(key) ?? []).filter(at => at > since);
 
-    windows.set(key, kept);
+    if (kept.length > 0) {
+      windows.set(key, kept);
+    } else {
+      windows.delete(key);
+    }
 
     return kept;
+  };
+
+  /**
+   * Once an hour, drops the keys that sent nothing within the last one: some
+   * never come back, and anyone who writes to a channel makes a key.
+   *
+   * @returns {void}
+   */
+  const sweep = () => {
+    const since = clock.now() - HOUR_MS;
+
+    if (swept > since) {
+      return;
+    }
+
+    swept = clock.now();
+
+    for (const [key, list] of windows) {
+      if ((list.at(-1) ?? since) <= since) {
+        windows.delete(key);
+      }
+    }
   };
 
   return {
@@ -36,6 +63,8 @@ export const createRateLimiter = clock => {
      * @returns {boolean} True when a slot was taken
      */
     take(key, perHour) {
+      sweep();
+
       const list = recent(key);
 
       if (list.length >= perHour) {
@@ -43,6 +72,7 @@ export const createRateLimiter = clock => {
       }
 
       list.push(clock.now());
+      windows.set(key, list);
 
       return true;
     },
@@ -83,6 +113,15 @@ export const createRateLimiter = clock => {
      */
     used(key) {
       return recent(key).length;
+    },
+
+    /**
+     * How many keys are held in memory.
+     *
+     * @returns {number} Keys
+     */
+    size() {
+      return windows.size;
     },
   };
 };

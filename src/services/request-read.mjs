@@ -159,10 +159,10 @@ export const listOpen = async (deps, waitingOn, scope = null) => {
  * @returns {Promise<void>}
  */
 export const markRepliesSeen = async ({ store }, id, count) => {
-  await store.run('UPDATE requests SET replies_seen = ? WHERE id = ?', [
-    count,
-    id,
-  ]);
+  await store.run(
+    'UPDATE requests SET replies_seen = ? WHERE id = ? AND replies_seen < ?',
+    [count, id, count]
+  );
 };
 
 /**

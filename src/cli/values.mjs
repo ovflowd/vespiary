@@ -133,5 +133,13 @@ export const parseDurationSec = value => {
 
   const unit = /** @type {keyof typeof DURATION_UNITS_SEC} */ (match[2] || 's');
 
-  return Number(match[1]) * DURATION_UNITS_SEC[unit];
+  const seconds = Number(match[1]) * DURATION_UNITS_SEC[unit];
+
+  if (!Number.isSafeInteger(seconds)) {
+    throw new InvalidArgumentError(
+      'duration in seconds must be a safe integer'
+    );
+  }
+
+  return seconds;
 };

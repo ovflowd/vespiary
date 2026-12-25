@@ -61,6 +61,52 @@ const SuggestionModels = ({ models = {}, onChange }) => {
   <//>`;
 };
 
+/** @param {{provider:string,value:string|null,onChange:(model:string|null)=>void}} props - Saved local model and draft setter */
+const LocalModel = ({ provider, value: selected, onChange }) => {
+  const value = selected ?? '';
+  const listing = useResource(
+    signal => api.get(`/providers/${provider}/models?refresh=1`, { signal }),
+    [provider]
+  );
+  /** @type {import('../lib/model-choices.mjs').Choice[]} */
+  const models = listing.data?.models ?? [];
+  const name = value.startsWith(`${provider}/`)
+    ? value.slice(provider.length + 1)
+    : value;
+  const running = listing.data?.running;
+  const missing = name && !models.some(model => model.name === name);
+  let hint = '';
+  if (listing.loading) {
+    hint = 'Checking available models…';
+  } else if (listing.error || !running) {
+    hint = 'Cannot check available models. Check the server connection.';
+  } else if (missing) {
+    hint =
+      'This model is unavailable on this node. Choose an installed model or install it first.';
+  } else if (!models.length) {
+    hint = 'No models are installed on this node.';
+  }
+  const options = missing
+    ? [
+        ...models,
+        {
+          name,
+          disabledReason: running ? 'Unavailable' : 'Not verified',
+        },
+      ]
+    : models;
+  return html`<${ModelPicker}
+      summary
+      provider=${provider}
+      label="Default model"
+      value=${name}
+      catalogue=${{ models: options, efforts: [] }}
+      refreshCatalogue=${listing.reload}
+      onInput=${(/** @type {string} */ model) => onChange(model || null)}
+    />
+    ${hint && html`<span class="hint" role="status">${hint}</span>`}`;
+};
+
 /** Render model-only settings without offering effort the schema cannot store.
  * @param {string} path - Section
  * @param {string} key - Setting
@@ -98,6 +144,9 @@ export const modelSetting = (path, key, value, onChange) => {
       />
     <//>`;
   }
+  if (['providers.ollama', 'providers.mlx'].includes(path)) {
+    return localSetting(path.slice(10), key, value.model, change);
+  }
   if (path.startsWith('providers.') && key === 'preferredModels') {
     return html`<${PreferenceList}
       provider=${path.slice(10)}
@@ -117,3 +166,22 @@ export const modelSetting = (path, key, value, onChange) => {
   }
   return null;
 };
+
+/** @param {string} provider - Local runtime
+ * @param {string} key - Setting
+ * @param {string|null} model - Selected model
+ * @param {(value:string|null)=>void} change - Update the draft
+ */
+function localSetting(provider, key, model, change) {
+  // A handled but empty field prevents the generic form adding a second editor.
+  if (key === 'preferredModels') {
+    return [];
+  }
+  return key === 'model'
+    ? html`<${LocalModel}
+        provider=${provider}
+        value=${model}
+        onChange=${change}
+      />`
+    : null;
+}

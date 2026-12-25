@@ -79,6 +79,12 @@ it('shows only approvals that cover this candidate or review window', () => {
   assert.equal(approval(moved, { grant }), 'Standing landing approval');
   assert.equal(approval(moved, { grant: { ...grant, actor: 'author' } }), '');
   assert.equal(approval(moved, { grant: { ...grant, since: 101 } }), '');
+  const refused = { ...moved, candidate: 'b', unproven: 'b' };
+  assert.equal(approval(refused, { grant }), '');
+  assert.equal(
+    approval({ ...refused, unproven: 'older' }, { grant }),
+    'Standing landing approval'
+  );
 });
 
 it('says how much of the change the target holds', () => {

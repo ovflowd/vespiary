@@ -7,6 +7,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { othersOnTheWay } from '#core/owners.mjs';
 import { runAs } from '#test/account.mjs';
+import { socketPath } from '#test/socket.mjs';
 import { SERVICE_UNITS } from '#updates/package-release.mjs';
 
 import { createClient } from '../client.mjs';
@@ -173,7 +174,7 @@ describe('the guard of commands run as root', { skip: !linux }, () => {
   });
 
   it('ends a request that root’s daemon never answers', async t => {
-    const socket = join(home, 'silent.sock');
+    const socket = socketPath(home, 'silent.sock');
     const server = createServer(() => {});
     await new Promise(resolve => {
       server.listen(socket, () => resolve(null));

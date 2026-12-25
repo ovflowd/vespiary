@@ -11,7 +11,7 @@ import { notifications } from '#services/notifications.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import { adapters, presets, targetOf } from '../adapters.mjs';
+import { adapters, callHost, presets, targetOf } from '../adapters.mjs';
 import {
   plan,
   replacePat,
@@ -30,6 +30,79 @@ import { requestPermission } from '../requests.mjs';
 import { createManagedAccount, prepareDevice } from '../sign-in.mjs';
 
 /** @import { HostKind, HostTarget } from '../types.d.ts' */
+
+it('preserves caller headers when setting the GitHub API version', async () => {
+  const host = createFakeHost({});
+  await callHost(
+    host.fetch,
+    { kind: 'github', baseUrl: presets.github },
+    '/user',
+    {
+      headers: { accept: 'application/vnd.github.raw+json' },
+    }
+  );
+  assert.equal(
+    host.calls[0]?.headers.accept,
+    'application/vnd.github.raw+json'
+  );
+  assert.equal(host.calls[0]?.headers['x-github-api-version'], '2026-03-10');
+});
+
+it('probes a private repository listed after a public one', async () => {
+  const target = {
+    kind: /** @type {const} */ ('github'),
+    baseUrl: presets.github,
+  };
+  const { apiUrl } = targetOf(target);
+  const host = createFakeHost({
+    [`GET ${apiUrl}/user`]: { body: { login: 'developer' } },
+    [`GET ${apiUrl}/user/repos`]: ({ url }) =>
+      new URL(url).searchParams.get('page') === '1'
+        ? {
+            headers: { link: '<ignored>; rel="next"', 'x-total-count': '2' },
+            body: [{ full_name: 'team/public', private: false }],
+          }
+        : { body: [{ full_name: 'team/private', private: true }] },
+    [`GET ${apiUrl}/repos/team/private/contents`]: { body: [] },
+  });
+  const result = await inspect(host.fetch, target, {
+    auth: 'fine-grained',
+    token: 'github_pat_test',
+    selection: { code: 'read' },
+    now: NOW,
+  });
+  assert.equal(result.repositories, 2);
+  assert.ok(
+    host.calls.some(
+      call => call.url === `${apiUrl}/repos/team/private/contents`
+    )
+  );
+});
+
+it('keeps the reported total when a later page fails', async () => {
+  const target = {
+    kind: /** @type {const} */ ('gitea'),
+    baseUrl: 'https://git.example',
+  };
+  const { apiUrl } = targetOf(target);
+  const host = createFakeHost({
+    [`GET ${apiUrl}/user`]: { body: { login: 'developer' } },
+    [`GET ${apiUrl}/user/repos`]: ({ url }) =>
+      new URL(url).searchParams.get('page') === '1'
+        ? {
+            headers: { 'x-total-count': '40' },
+            body: [{ full_name: 'team/public', private: false }],
+          }
+        : { status: 500, body: {} },
+  });
+  const result = await inspect(host.fetch, target, {
+    auth: 'pat',
+    token: 'gitea-test',
+    selection: { code: 'read' },
+    now: NOW,
+  });
+  assert.equal(result.repositories, 40);
+});
 
 const NOW = Date.UTC(2026, 11, 19);
 

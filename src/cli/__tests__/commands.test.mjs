@@ -25,6 +25,42 @@ let env;
 /** @type {ReturnType<typeof createMemoryPlatform> | undefined} */
 let telegram;
 
+it('shows the remote URL as an accounts login option', async () => {
+  const help = await cli(['accounts', 'login', '--help']);
+  assert.match(
+    help.stdout,
+    /vespiary accounts login acc_123 --url https:\/\/vespiary\.example/
+  );
+});
+
+it('uses parsed JSON flags to format command errors', async () => {
+  const text = await cli(['accounts', 'login', 'acc_123', '--url', '--json']);
+  assert.match(text.stderr, /^error: .*not a URL/);
+  const jsonResult = await cli([
+    'accounts',
+    'login',
+    'acc_123',
+    '--url',
+    'invalid',
+    '--json',
+  ]);
+  assert.equal(JSON.parse(jsonResult.stderr).error.code, 'E_INVALID');
+});
+
+it('keeps JSON errors for parse failures and handed-off commands', async () => {
+  const parsing = await cli(['init', '--json', '--account', 'gemini=env:X']);
+  assert.equal(JSON.parse(parsing.stderr).error.code, 'E_INVALID');
+  const handedOff = await cli([
+    'integrations',
+    'add',
+    'claude',
+    '--url',
+    'invalid',
+    '--json',
+  ]);
+  assert.equal(JSON.parse(handedOff.stderr).error.code, 'E_INVALID');
+});
+
 it('changes a queue target on daemons that only expose the POST route', async t => {
   const requests = /** @type {unknown[]} */ ([]);
   const server = createServer(async (req, res) => {

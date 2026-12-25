@@ -11,8 +11,15 @@ import { accountReasons } from '../queue/fallbacks.mjs';
 import { runAgain } from '../queue/rerun.mjs';
 
 /** @import { Project } from '../types.d.ts' */
+/** @import { JobFailure } from '../queue/model-types.d.ts' */
 
 const by = { by: 'tester' };
+
+it('types a job failure kind', () => {
+  // @ts-expect-error An unresolved FailureKind would allow any value.
+  const kind = /** @satisfies {JobFailure['kind']} */ ('unknown');
+  assert.equal(kind, 'unknown');
+});
 
 for (const driver of DRIVERS) {
   describe(`queue (${driver})`, () => {
@@ -978,6 +985,19 @@ for (const driver of DRIVERS) {
       });
     });
 
+    it('keeps the filtered queue counts when a later page becomes empty', async () => {
+      await enqueue('build first', { priority: 5 });
+      const second = await enqueue('build second');
+      await enqueue('lint');
+      const { queue } = t.services;
+      const query = { q: 'build', limit: 1 };
+      const head = await queue.page(query);
+      assert.ok(head.next);
+      await queue.cancel(second.id, by);
+      const page = await queue.page({ ...query, after: head.next });
+      assert.deepEqual(page, { jobs: [], total: 1, waiting: 1, next: null });
+    });
+
     it('clears queued jobs, optionally of one project only', async () => {
       const other = await createProject(t.services, 'other');
       await enqueue('a');
@@ -1019,14 +1039,10 @@ for (const driver of DRIVERS) {
       const retried = await t.services.queue.retry(a.id, by);
       assert.equal(retried.state, 'queued');
       await expectOrder(['b', 'c', 'a']);
-      await assert.rejects(
-        t.services.queue
-          .park(a.id, by)
-          .then(() => t.services.queue.park(a.id, by)),
-        {
-          code: 'E_CONFLICT',
-        }
-      );
+      await t.services.queue.park(a.id, by);
+      await assert.rejects(t.services.queue.park(a.id, by), {
+        code: 'E_CONFLICT',
+      });
       const fresh = await enqueue('d');
       await assert.rejects(t.services.queue.retry(fresh.id, by), {
         code: 'E_CONFLICT',
@@ -1602,6 +1618,28 @@ for (const driver of DRIVERS) {
       );
       const stored = await t.services.jobs.readResult(String(leased?.id));
       assert.equal(stored, report);
+      const job = await t.services.jobs.get(String(leased?.id));
+      assert.equal(job.resultSummary, report.slice(0, 500));
+      const preview = await t.services.jobs.reportPreview(job);
+      assert.equal(preview, report.slice(0, 501));
+    });
+
+    it('keeps a report that fits exactly and ignores whitespace after it', async () => {
+      await enqueue('exact');
+      const leased = await t.services.queue.lease({ nodeId: 'n1' });
+      assert.ok(leased?.leaseToken);
+      const resultSummary = `${'All checks passed. '.repeat(26)}Passed`;
+      assert.equal(resultSummary.length, 500);
+      const job = await t.services.queue.complete(
+        leased.id,
+        leased.leaseToken,
+        {
+          resultSummary,
+          resultText: `\n${resultSummary}\t\n`,
+        }
+      );
+      const preview = await t.services.jobs.reportPreview(job);
+      assert.equal(preview, resultSummary);
     });
 
     it('requeues retryable failures with backoff and parks them when attempts run out', async () => {

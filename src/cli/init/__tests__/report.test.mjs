@@ -66,6 +66,15 @@ const report = overrides => ({
 });
 
 describe('printReport', () => {
+  it('exposes only the declared setup code fields', () => {
+    const { setupCode } = report({
+      setupCode: { code: 'ABCD-EFGH', expiresAt: 0 },
+    });
+
+    // @ts-expect-error An unresolved SetupCode would allow arbitrary fields.
+    assert.equal(setupCode?.unexpected, undefined);
+  });
+
   it('prints every change, install and next step in order', () => {
     const { ctx, text } = capture();
 

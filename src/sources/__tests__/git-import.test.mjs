@@ -291,6 +291,24 @@ describe('importing from Git accounts', () => {
     );
   });
 
+  it('rejects a malformed GitHub App installation listing', async () => {
+    const host = createFakeHost({
+      [`GET ${API}/app/installations`]: { body: [{ id: 'invalid' }] },
+    });
+    await t.services.git.createAccount({
+      label: 'app',
+      host: 'github.com',
+      hostType: 'github',
+      method: 'github-app',
+      appId: '42',
+      secret: APP_KEY,
+    });
+    await assert.rejects(
+      accountRepos(depsWith(host), 'app'),
+      /invalid installation listing/
+    );
+  });
+
   it('lists every installation of a GitHub App and revokes its listing tokens', async () => {
     const host = createFakeHost({
       [`GET ${API}/app/installations`]: { body: [{ id: 1 }, { id: 2 }] },

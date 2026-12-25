@@ -252,16 +252,15 @@ const utf8Prefix = bytes => {
  * The last lines of the end of a file.
  *
  * @param {Buffer} buffer - The end of a file
- * @param {number} size - The whole file's size; when larger than the buffer,
- * the buffer's first (partial) line is dropped
+ * @param {boolean} cut - Whether the buffer starts inside a line, which is
+ * then dropped
  * @param {number} lines - How many lines to keep; 0 keeps everything
  * @param {boolean} [follow] - Preserve record boundaries for the next poll
  * @returns {string} The lines
  */
-const lastLines = (buffer, size, lines, follow = false) => {
+const lastLines = (buffer, cut, lines, follow = false) => {
   const decoded = buffer.toString('utf8');
-  const text =
-    buffer.length < size ? decoded.slice(decoded.indexOf('\n') + 1) : decoded;
+  const text = cut ? decoded.slice(decoded.indexOf('\n') + 1) : decoded;
 
   if (follow) {
     if (lines <= 0) {
@@ -278,6 +277,22 @@ const lastLines = (buffer, size, lines, follow = false) => {
   const kept = all.slice(-lines).join('\n');
 
   return kept ? `${kept}\n` : kept;
+};
+
+/**
+ * Whether a window starting at `start` begins inside a line.
+ *
+ * @param {import('node:fs/promises').FileHandle} handle - The open file
+ * @param {number} start - The window's byte offset
+ * @returns {Promise<boolean>} True unless a line starts there
+ */
+const startsInsideLine = async (handle, start) => {
+  if (start === 0) {
+    return false;
+  }
+  const previous = Buffer.alloc(1);
+  await handle.read(previous, 0, 1, start - 1);
+  return previous[0] !== NEWLINE;
 };
 
 /**
@@ -420,15 +435,19 @@ export const readTail = async (path, lines, options = {}) => {
   const buffer = Buffer.alloc(length);
 
   const { bytesRead } = await handle.read(buffer, 0, length, end - length);
+  const page = buffer.subarray(0, bytesRead);
   if (options.before !== undefined) {
-    const page = buffer.subarray(0, bytesRead);
     const bytes = options.follow ? utf8Prefix(page) : page;
     return tailPage(bytes, end - length + bytes.length, lines);
   }
 
-  const prefix = options.follow ? utf8Prefix(buffer) : buffer;
-  const size = opened.size - (buffer.length - prefix.length);
-  return { text: lastLines(prefix, size, lines, options.follow), size };
+  const start = end - length;
+  const prefix = options.follow ? utf8Prefix(page) : page;
+  const cut = await startsInsideLine(handle, start);
+  return {
+    text: lastLines(prefix, cut, lines, options.follow),
+    size: start + prefix.length,
+  };
 };
 
 /**
@@ -493,10 +512,11 @@ export const readTailOrGzipped = async (path, lines, options = {}) => {
       lines
     );
   }
-  const tail = buffer.subarray(Math.max(0, buffer.length - maxBytes));
+  const start = Math.max(0, buffer.length - maxBytes);
+  const cut = start > 0 && buffer[start - 1] !== NEWLINE;
 
   return {
-    text: lastLines(tail, buffer.length, lines, options.follow),
+    text: lastLines(buffer.subarray(start), cut, lines, options.follow),
     size: buffer.length,
   };
 };

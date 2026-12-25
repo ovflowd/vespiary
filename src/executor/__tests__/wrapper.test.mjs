@@ -353,12 +353,23 @@ it('matches Node failures across timing changes and keeps new test names distinc
   assert.notEqual(result('one', 1), result('two', 1));
 });
 
+it('matches Node failures when a UTF-8 character crosses chunks', () => {
+  const output = Buffer.from(
+    'ℹ fail 1\n✖ failing tests:\n\ntest at test.mjs:5:1\n✖ café (2ms)\n'
+  );
+  const split = output.indexOf(0xc3) + 1;
+  const report = checkOutput();
+  report.output(output.subarray(0, split));
+  report.output(output.subarray(split));
+  assert.equal(report.result(1), result('café', 1));
+});
+
 it('says that the disk was full instead of reporting a failed check', async t => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-full-'));
   const home = dir.path;
   const jobId = 'full';
   const files = createPaths(home).job(jobId);
-  await mkdir(files.scratch, { recursive: true });
+  await mkdir(files.scratch, { recursive: true, mode: 0o700 });
   await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
     version: 1,
     jobId,

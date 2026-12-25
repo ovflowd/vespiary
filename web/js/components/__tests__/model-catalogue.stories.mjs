@@ -6,7 +6,7 @@ import { location } from '../../lib/router.mjs';
 import { TERMS } from '../../lib/terms.mjs';
 import { ModelsPanel } from '../../pages/integrations/models.mjs';
 import { ConfirmHost } from '../dialog.mjs';
-import { FitBadge, ModelCard } from '../model-catalogue.mjs';
+import { FitBadge, ModelCard, NodeSummary } from '../model-catalogue.mjs';
 import { Installations, PullProgress } from '../model-installation.mjs';
 import { InstalledModels } from '../model-inventory.mjs';
 import { TermsHost } from '../terms.mjs';
@@ -149,7 +149,13 @@ const NODE = {
 export default {
   title: 'Data/ModelCard',
   component: ModelCard,
-  subcomponents: { FitBadge, PullProgress, InstalledModels, Installations },
+  subcomponents: {
+    FitBadge,
+    NodeSummary,
+    PullProgress,
+    InstalledModels,
+    Installations,
+  },
   args: {
     model: QWEN3,
     installed: new Set(['ollama:qwen3:8b']),

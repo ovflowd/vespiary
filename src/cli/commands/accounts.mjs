@@ -296,7 +296,7 @@ const registerLogin = (io, accounts) => {
     'vespiary accounts login codex/default',
     'vespiary accounts login claude/team --method setup-token',
     'vespiary accounts login codex/default --qr',
-    'vespiary --url https://vespiary.example accounts login acc_123',
+    'vespiary accounts login acc_123 --url https://vespiary.example',
     'vespiary accounts login codex/default --cancel',
   ]);
   bind(io, clientOptions(login), async (ctx, ref) => {

@@ -1,5 +1,6 @@
 import { invalid } from '#core/errors.mjs';
 
+import { LOCAL_PROVIDER_IDS } from './constants.mjs';
 import {
   applyAccountPatch,
   orchestratorSchema,
@@ -126,6 +127,9 @@ export const secretPaths = (section, value) => {
  */
 export function mergeSection(section, current, patch) {
   const schema = SECTION_SCHEMAS[section];
+  if (section === 'providers' && isPlainObject(patch)) {
+    return mergeProviders(current, patch);
+  }
   if (
     (section !== 'orchestrator' && section !== 'swarm') ||
     !isPlainObject(patch)
@@ -148,4 +152,31 @@ export function mergeSection(section, current, patch) {
     changes.review = review;
   }
   return mergePatch(current, changes, schema);
+}
+
+/** Keep an existing retry list in step with edits to a local default.
+ * @param {Settings['providers']} current - Saved providers
+ * @param {Record<string, unknown>} patch - Provider changes
+ */
+function mergeProviders(current, patch) {
+  const changes = { ...patch };
+  for (const id of LOCAL_PROVIDER_IDS) {
+    const change = patch[id];
+    const previous = current[id]?.preferredModels;
+    if (
+      previous?.length &&
+      isPlainObject(change) &&
+      Object.hasOwn(change, 'model') &&
+      !Object.hasOwn(change, 'preferredModels')
+    ) {
+      const { model } = change;
+      changes[id] = {
+        ...change,
+        preferredModels: model
+          ? [model, ...previous.slice(1).filter(name => name !== model)]
+          : [],
+      };
+    }
+  }
+  return mergePatch(current, changes, providersSchema);
 }

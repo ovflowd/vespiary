@@ -17,7 +17,13 @@ import { commandFailure, runCommand } from '#core/process.mjs';
 
 import { COMMAND_PROBE_TIMEOUT_MS, GIT_AUTH_ENV } from './constants.mjs';
 import { chmodNoFollow } from './files.mjs';
-import { fixedFile, refusal, takeWrites, within } from './git-jail-fixed.mjs';
+import {
+  fixedFile,
+  foreignWay,
+  refusal,
+  takeWrites,
+  within,
+} from './git-jail-fixed.mjs';
 import {
   NEEDED,
   outside,
@@ -217,15 +223,12 @@ export const copyChecked = async (file, info, folder) => {
 export const copyGitFile = async (file, copies) => {
   const folder = dirname(file);
   const { uid: owner } = await stat(folder);
-  const { info, foreign } = await fixedFile(file, { owner, link: file });
+  const { info, foreign } = await fixedFile(file, {
+    owner,
+    look: ['cat', '-v', file],
+  });
   if (foreign) {
-    throw refusal(
-      foreign,
-      'belongs to another user, who could choose the repository there',
-      [['ls', '-ld', foreign]],
-      look =>
-        `see whose it is with ${look}. If a job made it, the owner must remove it while no job runs`
-    );
+    throw foreignWay(foreign);
   }
   if (!info) {
     throw conflict(`${file} changed while it was read: try again`);

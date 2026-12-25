@@ -24,11 +24,11 @@ import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
 
 import { agentStreams } from './agent-streams.mjs';
+import { checkFolders, checkParent } from './check-environment.mjs';
 import { LAUNCH_FILE, SETUP_MARKER, STOP_FILE } from './constants.mjs';
 import { withoutDebugSignal } from './debug-signal.mjs';
 import { configurationFailure } from './failure.mjs';
 import { runGitHooks } from './git-hooks.mjs';
-import { gitConfigEnv, workspaceConfig } from './git.mjs';
 import { jobEnvironment } from './job-environment.mjs';
 import { clearScratch, shareAccount, signStatus } from './job-files.mjs';
 import { processStartTime } from './proc.mjs';
@@ -154,10 +154,7 @@ const runSetup = async (run, supervisor) => {
   const startedAt = Date.now();
   const result = await supervisor.run(invocation.command, invocation.args, {
     cwd: run.spec.cwd,
-    env: {
-      ...invocation.env,
-      ...gitConfigEnv(workspaceConfig(run.spec.workspaceRoot)),
-    },
+    env: invocation.env,
     stdio: ['ignore', log.fd, log.fd],
   });
   clearTimeout(timer);
@@ -277,7 +274,7 @@ const runAgent = async (run, supervisor, io) => {
  * @param {WrapperRun} run - The launch
  * @param {Supervisor} supervisor - Runs them and stops them
  * @param {AgentIo} io - The agent's streams and the collector of its stdout
- * @returns {Promise<{ exit: ChildExit, setupError: string | null }>} How the
+ * @returns {Promise<Omit<ChildrenEnd, 'reason'>>} How the
  * agent ended, and why the run failed otherwise
  */
 const runGated = async (run, supervisor, io) => {
@@ -327,6 +324,26 @@ const openLog = ({ files, mask, mode }, collector, stack) => {
 };
 
 /**
+ * Reviews have their own sandbox and temporary home.
+ * @param {LaunchSpec} spec - The launch
+ */
+const needsCheckFolders = spec =>
+  spec.gate ||
+  spec.checks?.length ||
+  (spec.setup && !spec.review && !spec.setup.reviewInstall);
+
+/**
+ * @param {WrapperRun} run - The launch, which gets the folders
+ * @param {AsyncDisposableStack} stack - Removes them with the run
+ */
+const addCheckFolders = async (run, stack) => {
+  if (needsCheckFolders(run.spec)) {
+    const parent = await checkParent(run.files.dir);
+    run.checkDirs = await checkFolders(parent, stack);
+  }
+};
+
+/**
  * Runs setup (when the launch asks for it) and then the agent, with the job's
  * output files open.
  *
@@ -354,12 +371,14 @@ const runChildren = async (run, collector) => {
     })
   );
   let setupError = null;
+  let gateFailureSummary;
   let saveLogin;
   try {
     if (spec.review) {
       await clearReviews(files.dir);
       await exportReview(run);
     }
+    await addCheckFolders(run, stack);
     if (spec.setup) {
       setupError = await runSetup(run, supervisor);
     }
@@ -379,7 +398,11 @@ const runChildren = async (run, collector) => {
       exit = await runChecks(run, supervisor, { output, collector });
     } else {
       const io = { stdin, stderr, output, collector, leftovers: stack };
-      ({ exit, setupError } = await runGated(run, supervisor, io));
+      ({ exit, setupError, gateFailureSummary } = await runGated(
+        run,
+        supervisor,
+        io
+      ));
     }
   }
 
@@ -390,7 +413,7 @@ const runChildren = async (run, collector) => {
       exit = { ...exit, code: 1 };
     }
   }
-  return { exit, setupError, reason: supervisor.reason };
+  return { exit, setupError, gateFailureSummary, reason: supervisor.reason };
 };
 
 /**

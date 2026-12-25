@@ -92,8 +92,14 @@ The effort line rings the level an empty choice comes to:
 ### A provider's own default
 
 An admin can save the model, and for Claude Code and Codex the effort, that a run gets when nothing
-else chooses them. Each agent's card under **Integrations > Agents** shows both: select
-the button that changes the provider's default, pick them and select **Make provider default**.
+else chooses them. Open the gear on an agent card under **Integrations > Installed** or beside
+the provider under **Integrations > Agents**, pick them and select **Make provider default**.
+
+For Ollama and MLX, the model **Test** checks is the one the card shows: `providers.<id>.model`
+follows the first preferred model whenever there is one. Changing `model` replaces that first entry
+and keeps the remaining retry choices. An unavailable model stays selected until you change it.
+**Settings → Agents** shows when it is missing and lists the models the server on this node offers.
+
 The pickers that choose a run's or a role's model have the same button. You can also set them in **Settings** or with the CLI:
 
 ```sh
@@ -102,7 +108,8 @@ vespiary config set providers.claude.defaultEffort high
 ```
 
 **Let Claude Code choose** (or **Clear provider default**) removes them, including the rest of the
-preferred models. From the CLI, set `preferredModels` to `[]` and `defaultEffort` to `null`.
+preferred models. From the CLI, set `preferredModels` to `[]` and `defaultEffort` to `null`, and for Ollama
+and MLX also `model` to `null`.
 
 The first that applies wins:
 

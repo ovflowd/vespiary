@@ -61,4 +61,4 @@ export const createStoreClock = ({ base, read }) => {
  * @param {number} at - A timestamp in ms since the epoch
  * @returns {number} Midnight UTC of that day, in ms since the epoch
  */
-export const startOfUtcDay = at => at - (at % DAY_MS);
+export const startOfUtcDay = at => Math.floor(at / DAY_MS) * DAY_MS;

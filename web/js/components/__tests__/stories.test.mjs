@@ -58,15 +58,17 @@ const modules = async () => {
 };
 
 /**
- * The components a module exports: its PascalCase constants.
+ * The components a module exports: its PascalCase constants and functions.
  *
  * @param {string} text - The module's source
  * @returns {string[]} The component names
  */
 const exportedComponents = text =>
-  [...text.matchAll(/^export const ([A-Z][a-z]\w*)\s*=/gm)].map(
-    match => /** @type {string} */ (match[1])
-  );
+  [
+    ...text.matchAll(
+      /^export (?:const ([A-Z][a-z]\w*)\s*=|function ([A-Z][a-z]\w*)\s*\()/gm
+    ),
+  ].map(match => /** @type {string} */ (match[1] ?? match[2]));
 
 /**
  * What the stories cover: each story file's component and subcomponents.
@@ -88,7 +90,10 @@ const storied = async () => {
     covered.set(component, file);
     const subcomponents = /^\s+subcomponents: \{([^}]*)\},$/m.exec(text);
     for (const name of subcomponents?.[1]?.split(',') ?? []) {
-      covered.set(name.trim(), file);
+      const [key] = name.trim().split(':', 1);
+      if (key) {
+        covered.set(key, file);
+      }
     }
   }
 
@@ -96,6 +101,15 @@ const storied = async () => {
 };
 
 describe('component stories', () => {
+  it('finds PascalCase function exports as well as constants', () => {
+    assert.deepEqual(
+      exportedComponents(
+        'export function First() {}\nexport const Second = () => null;\nexport function helper() {}'
+      ),
+      ['First', 'Second']
+    );
+  });
+
   it('lists only feature modules that exist', () => {
     for (const path of FEATURE_MODULES) {
       assert.ok(existsSync(join(COMPONENTS, path)), `${path} is gone`);

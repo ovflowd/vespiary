@@ -218,8 +218,8 @@ const MoreRows = ({ grid }) =>
 const loadedCount = count =>
   count ? html`<span class="page-count">${count} loaded</span>` : null;
 
-/** @param {{paging:Paging,automatic:boolean,endLabel:string}} props - Loads more, or says that nothing is left */
-const Continue = ({ paging, automatic, endLabel }) => {
+/** @param {{paging:Paging,automatic:boolean,endLabel:string,moreLabel:string}} props - Loads more, or says that nothing is left */
+const Continue = ({ paging, automatic, endLabel, moreLabel }) => {
   const { busy, next, load, paused } = paging;
   if (!next) {
     return html`<button
@@ -239,13 +239,13 @@ const Continue = ({ paging, automatic, endLabel }) => {
     aria-disabled=${busy}
     onClick=${() => load(true)}
   >
-    ${paused ? 'Keep searching' : 'Load older'}
+    ${paused ? 'Keep searching' : moreLabel}
   </button>`;
 };
 
 /**
  * Re-observes after each page so short lists can fill a tall viewport.
- * @param {{automatic?:boolean,endLabel?:string,up?:boolean,table?:boolean,grid?:string,paging:Paging}} props - Current paging state
+ * @param {{automatic?:boolean,endLabel?:string,moreLabel?:string,up?:boolean,table?:boolean,grid?:string,paging:Paging}} props - Current paging state
  * @returns {Markup} Status and keyboard fallback
  */
 export const PagingFooter = ({
@@ -254,6 +254,7 @@ export const PagingFooter = ({
   grid,
   automatic = true,
   endLabel = 'No older entries',
+  moreLabel = 'Load older',
   paging,
 }) => {
   const marker = usePrefetch(paging, automatic, up);
@@ -263,12 +264,12 @@ export const PagingFooter = ({
   }
 
   return html`<div ref=${marker} class="paging-footer">
-    ${next && !table ? html`<div class="paging-rows" aria-hidden="true"><${MoreRows} grid=${grid} /></div>` : null}
+    ${next && !table && automatic ? html`<div class="paging-rows" aria-hidden="true"><${MoreRows} grid=${grid} /></div>` : null}
     ${loadedCount(paging.count)}
     <span class=${paused ? 'muted small' : 'sr-only'} aria-live="polite"
       >${paused ? searchStatus(empty) : message}</span
     >
-    ${failed ? html`<span role="alert">Could not load older entries.</span> <button type="button" class="small" onClick=${() => load(true)}>${reload ? 'Reload list' : 'Retry'}</button>` : html`<${Continue} ...${{ paging, automatic, endLabel }} />`}
+    ${failed ? html`<span role="alert">Could not load older entries.</span> <button type="button" class="small" onClick=${() => load(true)}>${reload ? 'Reload list' : 'Retry'}</button>` : html`<${Continue} ...${{ paging, automatic, endLabel, moreLabel }} />`}
   </div>`;
 };
 

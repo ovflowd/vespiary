@@ -152,4 +152,20 @@ describe('rate limiter', () => {
     assert.equal(limiter.take('a', 2), true);
     assert.equal(limiter.used('a'), 2);
   });
+
+  it('forgets keys that sent nothing within the hour', () => {
+    const clock = createManualClock();
+    const limiter = createRateLimiter(clock);
+    assert.equal(limiter.used('asked'), 0);
+    assert.equal(limiter.take('none', 0), false);
+    assert.equal(limiter.size(), 0);
+    limiter.take('once', 2);
+    clock.advance(1_800_000);
+    limiter.take('later', 2);
+    clock.advance(1_800_000);
+    limiter.take('now', 2);
+    // `once` never came back, and is gone all the same.
+    assert.equal(limiter.size(), 2);
+    assert.equal(limiter.used('later'), 1);
+  });
 });

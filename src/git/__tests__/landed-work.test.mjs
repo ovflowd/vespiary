@@ -5,6 +5,7 @@ import {
   readdir,
   readFile,
   rename,
+  rm,
   symlink,
   writeFile,
 } from 'node:fs/promises';
@@ -16,10 +17,9 @@ import { git } from '#executor/git.mjs';
 import { sandboxProblem, useTestJail } from '#test/git-jail.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import { SIGHTINGS } from '../branch-plan.mjs';
+import { onTarget, SIGHTINGS } from '../branch-plan.mjs';
 import { inspectLanded } from '../landed-work.mjs';
 import { digest } from '../queue-policy.mjs';
-import { mockScratchParents } from './git-scratch.mjs';
 
 /** @param {import('#test/types.d.ts').TestServices} t - Scratch home */
 async function clone(t) {
@@ -144,6 +144,53 @@ it('finds work that somebody squashed into the target by hand', async () => {
   assert.deepEqual(undone, [false]);
 });
 
+it('retries a failed landing comparison against the same target', async () => {
+  await using t = await createTestServices();
+  const { cwd, commit, fetched, look } = await clone(t);
+  const base = await commit('', { a: '1\n' });
+  const work = await commit(base, { a: '2\n' });
+  const tip = await commit(work, { b: 'new\n' });
+  await fetched(tip);
+  const object = join(cwd, '.git/objects', tip.slice(0, 2), tip.slice(2));
+  const hidden = join(t.paths.home, 'hidden-tip');
+  await rename(object, hidden);
+  const before = await look(work);
+  assert.deepEqual(before, [false]);
+  await rename(hidden, object);
+  const after = await look(work);
+  assert.deepEqual(after, [true]);
+});
+
+it('gives no answer when Git cannot merge, instead of failing', async () => {
+  await using t = await createTestServices();
+  const { cwd, run, commit } = await clone(t);
+  const base = await commit('', { a: '1\n2\n3\n' });
+  const work = await commit(base, { a: 'one\n2\n3\n' });
+  const tip = await commit(base, { a: '1\n2\nthree\n' });
+  // Only the merge itself reads the contents.
+  const blob = await run('rev-parse', `${base}:a`);
+  const object = join(cwd, '.git/objects', blob.slice(0, 2), blob.slice(2));
+  await rm(object, { force: true });
+  const env = { PATH: process.env.PATH ?? '', HOME: t.paths.home };
+  const reason = await onTarget({ cwd, env }, tip, work);
+  assert.equal(reason, null);
+});
+
+it('lets no commit it cannot compare hold up the others', async () => {
+  await using t = await createTestServices();
+  const { commit, fetched, look } = await clone(t);
+  const work = await commit('', { a: '1\n' });
+  await fetched(work);
+  // As many as one pass compares, as of commits that another node holds.
+  const absent = Array.from({ length: 20 }, (_, i) =>
+    (i + 1).toString(16).padStart(40, '0')
+  );
+  const first = await look(...absent, work);
+  assert.equal(first.at(-1), false);
+  const second = await look(...absent, work);
+  assert.equal(second.at(-1), true);
+});
+
 it('believes the host about the target, not the clone', async () => {
   await using t = await createTestServices();
   const { run, commit, fetched, look } = await clone(t);
@@ -165,7 +212,6 @@ it('compares in the sandbox of Git where jobs have a user of their own', async t
   await writeFile(program, '#!/bin/sh\necho "$*" >>"$0.log"\nexit 126\n', {
     mode: 0o700,
   });
-  await mockScratchParents(test);
   useJail(t.paths, program);
   test.after(() => dropJail(t.paths));
   await assert.rejects(look(work), JailError);
@@ -203,7 +249,6 @@ it('sees only the objects of the clone there', async test => {
   const folder = join(objects, elsewhere.slice(0, 2));
   await rename(folder, join(own, 'objects'));
   await symlink(join(own, 'objects'), folder);
-  await mockScratchParents(test);
   await useTestJail(t.paths);
   test.after(() => dropJail(t.paths));
   const found = await look(inClone, elsewhere);

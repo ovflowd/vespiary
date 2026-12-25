@@ -21,7 +21,8 @@ mock.module('#core/owners.mjs', {
   },
 });
 
-const { cli, fakeBin, tempDir } = await import('./fixtures/cli.mjs');
+const { cli, fakeBin, listenAtHome, socketHome, tempDir } =
+  await import('./fixtures/cli.mjs');
 const linux = process.platform === 'linux' && process.getuid?.() !== 0;
 
 describe(
@@ -32,6 +33,8 @@ describe(
   () => {
     /** @type {{ dir: string, cleanup: () => Promise<void> }} */
     let temp;
+    /** @type {Awaited<ReturnType<typeof tempDir>>} */
+    let configDir;
     /** @type {string} */
     let home;
     /** @type {string} */
@@ -43,9 +46,10 @@ describe(
     const env = { PATH: '/usr/bin:/bin', HOME: '/nonexistent' };
 
     before(async () => {
-      temp = await tempDir('vsp-own-');
-      home = join(temp.dir, 'daemon');
-      roots = join(temp.dir, 'roots');
+      temp = await socketHome();
+      home = temp.dir;
+      configDir = await tempDir('vsp-own-');
+      roots = join(configDir.dir, 'roots');
       marker = join(home, 'marker');
       await mkdir(join(home, 'run'), { recursive: true });
       await mkdir(roots);
@@ -74,14 +78,13 @@ describe(
         });
         response.end(JSON.stringify(answer ?? {}));
       });
-      await new Promise(resolve => {
-        server.listen(join(home, 'run', 'vespiary.sock'), () => resolve(null));
-      });
+      await listenAtHome(server, home);
     });
 
     after(async () => {
       server.close();
       await temp.cleanup();
+      await configDir.cleanup();
     });
 
     it('does not lead doctor or any other command there', async () => {

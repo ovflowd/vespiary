@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { expect, fn, userEvent, waitFor } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
@@ -100,6 +100,9 @@ export const KeepsFocus = {
 /** Rows that move and go, as a queue's do after each action. */
 const Rows = () => {
   useKeepFocus();
+  const [focusReady, setFocusReady] = useState(false);
+  // This effect runs after useKeepFocus has attached its listener.
+  useEffect(() => setFocusReady(true), []);
   const [rows, setRows] = useState(['Build', 'Review', 'Deploy']);
   /** @param {string} row - The row to move */
   const down = row => {
@@ -107,7 +110,7 @@ const Rows = () => {
     const next = rows.toSpliced(index, 1);
     setRows(next.toSpliced(index + 1, 0, row));
   };
-  return html`<ul class="stack">
+  return html`<ul class="stack" data-focus-ready=${focusReady}>
     ${rows.map(
       row =>
         html`<li key=${row} class="row">
@@ -145,6 +148,12 @@ const rowsOf = canvas =>
 export const InRowsThatMove = {
   render: () => html`<${Rows} />`,
   play: async ({ canvas }) => {
+    await waitFor(() =>
+      expect(canvas.getByRole('list')).toHaveAttribute(
+        'data-focus-ready',
+        'true'
+      )
+    );
     const down = canvas.getByRole('button', { name: 'Move down: Build' });
     down.focus();
     for (const order of [
@@ -178,10 +187,18 @@ export const HeldKeyActsOnOneRow = {
   render: () => html`<${Rows} />`,
   play: async ({ canvas }) => {
     const user = userEvent.setup({ delay: 30 });
+    await waitFor(() =>
+      expect(canvas.getByRole('list')).toHaveAttribute(
+        'data-focus-ready',
+        'true'
+      )
+    );
     canvas.getByRole('button', { name: 'Remove Build' }).focus();
     await user.keyboard('{Enter>12/}');
     await expect(rowsOf(canvas)).toEqual(['Review', 'Deploy']);
-    await expect(canvas.getAllByRole('listitem')[0]).toHaveFocus();
+    await waitFor(() =>
+      expect(canvas.getByText('Review', { selector: 'li' })).toHaveFocus()
+    );
     await user.keyboard('{Enter}{ >6/}');
     await expect(rowsOf(canvas)).toEqual(['Review', 'Deploy']);
     await user.tab();

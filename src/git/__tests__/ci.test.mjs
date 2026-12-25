@@ -172,6 +172,28 @@ it('observes a pushed job by SHA, backs off on 304 and stops on success', async 
   assert.deepEqual(notices, []);
 });
 
+it('shows a published job even when its stored CI result is corrupt', async () => {
+  await using t = await createTestServices();
+  const s = t.services;
+  const p = await setup(s);
+  const { id } = await s.queue.enqueue(
+    { project: p.id, title: 'Build', prompt: 'Build' },
+    { by: 'test' }
+  );
+  const lease = await s.queue.lease({ nodeId: 'n1' });
+  assert.ok(lease);
+  const done = await s.queue.complete(id, lease.leaseToken, {
+    metadata: { pushed: true, commit: a },
+  });
+  await t.store.run(
+    'INSERT INTO ci_results (project_id,sha,source,result) VALUES (?,?,?,?)',
+    [p.id, a, p.source, '{']
+  );
+  const [shown] = await s.ci.decorate([done]);
+  assert.equal(shown.id, id);
+  assert.equal(shown.ci, undefined);
+});
+
 it('tracks a force push, keeps one scoped notice until recovery and records failed steps', async () => {
   await using t = await createTestServices();
   const { services: s, clock } = t;

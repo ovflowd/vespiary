@@ -28,8 +28,27 @@ describe('a cut message', () => {
     );
     assert.equal(
       cutText('word '.repeat(30), 60, { where: 'job_get has it' }),
-      `${'word '.repeat(6).trim()} … (cut, 121 more characters: job_get has it)`
+      'word word word … (cut, 136 more characters: job_get has it)'
     );
+  });
+
+  it('keeps both cuts within small limits', () => {
+    for (const limit of [0, 1, 10, 40]) {
+      const text = 'a'.repeat(100);
+      assert.ok(cutText(text, limit).length <= limit);
+      assert.ok(cutStart(text, limit).length <= limit);
+    }
+  });
+
+  it('does not count what wrap adds, however much that is', () => {
+    const unseen = '\u200B'.repeat(4000);
+    assert.equal(cutText(unseen, 4000, { wrap: quoteData }), quoteData(unseen));
+  });
+
+  it('keeps whole surrogate pairs at the start of the retained tail', () => {
+    const cut = cutStart('😀'.repeat(30), 34);
+    assert.equal(cut, '(cut, 56 characters before) … 😀😀');
+    assert.ok(cut.isWellFormed());
   });
 
   it('does not end inside a path', () => {

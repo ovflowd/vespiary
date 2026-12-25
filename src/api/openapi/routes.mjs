@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 
 import { requireRead } from '../auth/guard.mjs';
+import { acceptedEncoding, isCrossSite, matchesEtag } from '../compression.mjs';
 import { ETAG_LENGTH } from '../constants.mjs';
 import { allowSource } from '../csp.mjs';
 import { WEB_DIR } from '../routes/web-assets.mjs';
@@ -142,21 +143,24 @@ const lazyRedoc = () => {
  */
 const serveRedoc = getRedoc => async (request, reply) => {
   const redoc = await getRedoc();
-  const accepted = String(request.headers['accept-encoding'] ?? '');
-  const gzipped = /\bgzip\b/.test(accepted);
-  const etag = `"${redoc.digest}${gzipped ? '-gzip' : ''}"`;
+  // Prefer the cached gzip body. The shared hook can still encode with Brotli.
+  const encoding = acceptedEncoding(
+    request.headers['accept-encoding'],
+    isCrossSite(request) ? ['gzip'] : ['gzip', 'br']
+  );
+  const etag = `"${redoc.digest}${encoding ? `-${encoding}` : ''}"`;
 
   reply.header('etag', etag);
   reply.header('cache-control', 'no-cache');
   reply.header('vary', 'accept-encoding');
 
-  if (request.headers['if-none-match'] === etag) {
+  if (matchesEtag(request, etag)) {
     return reply.status(304).send();
   }
 
   reply.type('text/javascript; charset=utf-8');
 
-  if (gzipped) {
+  if (encoding === 'gzip') {
     reply.header('content-encoding', 'gzip');
 
     return reply.send(redoc.gzipped);

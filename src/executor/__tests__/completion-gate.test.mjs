@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import {
+import fs, {
+  lstat,
   mkdir,
   mkdtempDisposable,
   readFile,
   writeFile,
 } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 
 import { readJson, writeJsonAtomic } from '#core/fs.mjs';
@@ -40,7 +42,7 @@ for (const outcome of [
     await mkdir(cwd, { recursive: true });
     execFileSync('git', ['init', '-q'], { cwd: root });
     const files = createPaths(home).job(jobId);
-    await mkdir(files.scratch, { recursive: true });
+    await mkdir(files.scratch, { recursive: true, mode: 0o700 });
     const env = {
       PATH: process.env.PATH,
       HOME: home,
@@ -54,7 +56,7 @@ for (const outcome of [
     const first = outcome === 'spawn error' ? 'rm "$0"' : 'true';
     const check = `set -e
     test -z "$VESPIARY_TOKEN"
-    test "$GIT_CONFIG_COUNT" = 4
+    test "$GIT_CONFIG_COUNT" = 6
     test "$GIT_CONFIG_VALUE_2" = /dev/null
     GIT_TEST_ASSUME_DIFFERENT_OWNER=1 git status --porcelain
     echo checked >> attempts
@@ -150,7 +152,18 @@ it('settles quota text from a failing check without provider failover', async t 
   ]);
   assert.equal(done.state, 'failed', done.error ?? '');
   assert.equal(done.attempts, 1);
-  assert.match(done.error ?? '', /blocked: gate failing/);
+  assert.match(
+    done.error ?? '',
+    /blocked: gate failing[\s\S]+Error: insufficient_quota/
+  );
+  assert.match(
+    String(done.metadata.gateFailureSummary),
+    /^Check failed.*\(exit 1\).*Error: insufficient_quota$/
+  );
+  assert.equal(
+    h.eventsOf('job.failed').at(-1)?.data.gateFailureSummary,
+    done.metadata.gateFailureSummary
+  );
 });
 
 for (const [list, enabled] of /** @type {const} */ ([
@@ -222,7 +235,7 @@ for (const stage of ['setup', 'checks']) {
     const root = join(home, 'work');
     const cwd = join(root, 'src');
     await mkdir(cwd, { recursive: true });
-    await mkdir(files.scratch, { recursive: true });
+    await mkdir(files.scratch, { recursive: true, mode: 0o700 });
     execFileSync('git', ['init', '-q'], { cwd: root });
     const command =
       'test -z "$VESPIARY_TOKEN" && test "$GIT_CONFIG_VALUE_2" = /dev/null && GIT_TEST_ASSUME_DIFFERENT_OWNER=1 git status --porcelain && touch checked';
@@ -252,5 +265,152 @@ for (const stage of ['setup', 'checks']) {
     assert.equal(code, 0);
     const marker = await readFile(join(cwd, 'checked'), 'utf8');
     assert.equal(marker, '');
+  });
+}
+
+for (const stage of ['completion', 'merge']) {
+  for (const scenario of [
+    'restricted parent',
+    'writable ancestor',
+    'read-only cache',
+    ...(process.platform === 'linux' ? ['cleanup error'] : []),
+  ]) {
+    it(`records ${stage} checks with a ${scenario}`, async t => {
+      await using work = await mkdtempDisposable(
+        join(tmpdir(), 'vsp-wrapper-')
+      );
+      const home = await fs.realpath(work.path);
+      const jobId = 'check';
+      const files = createPaths(home).job(jobId);
+      await mkdir(files.scratch, { recursive: true, mode: 0o700 });
+      const env = { PATH: process.env.PATH, TMPDIR: join(home, 'missing') };
+      const cache =
+        scenario === 'read-only cache' ? 'chmod 555 "$TMPDIR/mod"' : 'true';
+      const check = `set -e
+        echo "$TMPDIR" > observed
+        mkdir "$TMPDIR/mod"
+        echo x > "$TMPDIR/mod/go.mod"
+        ${cache}`;
+      const checks = [['/bin/sh', '-c', check]];
+      await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
+        version: 1,
+        jobId,
+        attempt: 'first',
+        provider: 'claude',
+        parser: 'claude',
+        model: null,
+        command: '/bin/true',
+        args: [],
+        cwd: home,
+        stdin: 'ignore',
+        timeoutMs: 5000,
+        ...(stage === 'completion'
+          ? { gate: gateSpec(checks, [], env, home) }
+          : { checks, checksEnv: ['PATH'] }),
+      });
+      if (scenario === 'writable ancestor') {
+        await fs.chmod(dirname(files.dir), 0o777);
+      }
+      const { access } = fs;
+      let refused = false;
+      /** @type {typeof access} */
+      const restricted = async (path, mode) => {
+        if (path === '/tmp' || path === '/private/tmp') {
+          throw new Error('read-only system temp');
+        }
+        if (scenario === 'cleanup error' && path === '/proc/self/fd') {
+          refused = true;
+          throw new Error('unavailable procfs');
+        }
+        await access(path, mode);
+      };
+      t.mock.method(fs, 'access', restricted);
+      syncBuiltinESMExports();
+      t.after(() => {
+        t.mock.restoreAll();
+        syncBuiltinESMExports();
+      });
+      const code = await runExecWrapper({ home, jobId, env });
+      const status = await readJson(files.status, null);
+      if (scenario === 'writable ancestor') {
+        assert.equal(status.reason, 'setup-error');
+        assert.match(status.error, /Untrusted parent/);
+        return;
+      }
+      assert.equal(code, 0, status.error);
+      assert.equal(status.exitCode, 0);
+      if (stage === 'completion') {
+        assert.equal(status.gatePassed, true);
+      } else {
+        assert.deepEqual(status.mergeReport, ['ok']);
+      }
+      const observed = await readFile(join(home, 'observed'), 'utf8');
+      const tree = dirname(observed.trim());
+      assert.equal(dirname(tree), files.dir);
+      if (scenario === 'cleanup error') {
+        assert.equal(refused, true);
+      } else {
+        await assert.rejects(lstat(tree), { code: 'ENOENT' });
+      }
+    });
+  }
+}
+
+for (const stage of ['setup only', 'completion', 'merge']) {
+  it(`keeps setup installs and group access for shared jobs with ${stage}`, async () => {
+    await using work = await mkdtempDisposable(join(tmpdir(), 'vsp-shared-'));
+    const home = await fs.realpath(work.path);
+    const jobId = 'shared';
+    const files = createPaths(home).job(jobId);
+    await mkdir(files.scratch, { recursive: true, mode: 0o700 });
+    const cwd = join(home, 'work');
+    await mkdir(cwd);
+    const env = {
+      PATH: process.env.PATH,
+      HOME: files.scratch,
+      TMPDIR: files.scratch,
+    };
+    const check =
+      'grep -q installed "$HOME/tool" && mkdir coverage && echo done > report';
+    const checks = [['/bin/sh', '-c', check]];
+    const gate = gateSpec(checks, [], env, cwd);
+    await writeJsonAtomic(join(files.dir, LAUNCH_FILE), {
+      version: 1,
+      jobId,
+      attempt: 'first',
+      provider: 'claude',
+      parser: 'claude',
+      model: null,
+      command: '/bin/sh',
+      args: ['-c', 'grep -q installed "$HOME/tool" && touch agent'],
+      cwd,
+      shared: true,
+      stdin: 'ignore',
+      timeoutMs: 5000,
+      setup: {
+        command: 'echo installed > "$HOME/tool"',
+        env: gate.env,
+        timeoutMs: 5000,
+      },
+      gate: stage === 'completion' ? gate : undefined,
+      checks: stage === 'merge' ? checks : undefined,
+      checksEnv: gate.env,
+    });
+    const mask = process.umask();
+    try {
+      const code = await runExecWrapper({ home, jobId, env });
+      assert.equal(code, 0);
+    } finally {
+      process.umask(mask);
+    }
+    if (stage !== 'merge') {
+      await lstat(join(cwd, 'agent'));
+    }
+    if (stage !== 'setup only') {
+      const report = await lstat(join(cwd, 'report'));
+      const coverage = await lstat(join(cwd, 'coverage'));
+      assert.equal(report.mode & 0o777, 0o660);
+      assert.equal(coverage.mode & 0o777, 0o770);
+    }
   });
 }

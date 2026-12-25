@@ -130,6 +130,7 @@ export const selectAccount = async (runtime, item) => {
       : error;
   }
 
+  item.state.accountLabel = account?.label ?? null;
   if (!account) {
     return null;
   }

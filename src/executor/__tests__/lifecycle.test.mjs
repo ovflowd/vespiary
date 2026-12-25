@@ -773,6 +773,7 @@ describe('executor lifecycle', () => {
       assert.equal(done.state, 'queued');
       assert.equal(done.attempts, 0);
       assert.equal(done.metadata.usedAccountId, account.id);
+      assert.equal(done.metadata.usedAccountLabel, account.label);
       const after = await h.services.accounts.get(account.id);
       assert.match(after.lastError ?? '', expected);
     });

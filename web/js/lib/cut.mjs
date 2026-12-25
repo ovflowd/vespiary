@@ -42,8 +42,9 @@ const cutPoint = (text, room) => {
 /**
  * Shortens a message, an error, a reason or a next step and says so in fixed
  * words that no message ends in by itself: half an instruction reads like a
- * whole one otherwise. The result has at most `limit` characters if the limit
- * leaves room for the mark.
+ * whole one otherwise. The kept text and the mark have at most `limit`
+ * characters, what `wrap` adds comes on top. A limit too small for the mark
+ * leaves a single ellipsis.
  *
  * @param {string} text - The text
  * @param {number} limit - The most characters of the result
@@ -62,9 +63,12 @@ export const cutText = (text, limit, { where = '', wrap } = {}) => {
   const body = before ? text.slice(0, before.index) : text;
   const lost = before ? Number(before[1]) : 0;
   const room = limit - cutMark(lost + body.length, where).length;
+  if (room < 0) {
+    return limit >= 1 ? '…' : '';
+  }
   // Never half an emoji.
   const kept = body
-    .slice(0, cutPoint(body, Math.max(room, Math.floor(limit / 2))))
+    .slice(0, cutPoint(body, room))
     .replace(/[\uD800-\uDBFF]$/, '')
     .trimEnd();
   return `${put(kept)}${cutMark(lost + body.length - kept.length, where)}`;
@@ -86,11 +90,17 @@ export const cutStart = (text, limit) => {
   const body = before ? text.slice(before[0].length) : text;
   const lost = before ? Number(before[1]) : 0;
   const mark = `(cut, ${lost + body.length} characters before) … `;
-  const room = Math.max(limit - mark.length, Math.floor(limit / 2));
-  const from = body.length - room;
+  if (mark.length > limit) {
+    return limit >= 1 ? '…' : '';
+  }
+  const room = limit - mark.length;
+  const from = Math.max(0, body.length - room);
   const word = /\s/.test(body[from - 1] ?? ' ')
     ? 0
     : body.slice(from).search(/\s/);
-  const kept = body.slice(from + Math.max(word, 0)).trimStart();
+  const kept = body
+    .slice(from + Math.max(word, 0))
+    .replace(/^[\uDC00-\uDFFF]/, '')
+    .trimStart();
   return `(cut, ${lost + body.length - kept.length} characters before) … ${kept}`;
 };

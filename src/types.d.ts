@@ -33,6 +33,11 @@ export interface ModuleContext {
   url(): string | null;
   secrets: Secrets;
   clock: Clock;
+  /**
+   * Reads the required checks of a project's host, GitHub's when unset. Tests
+   * set it, as their remotes are folders.
+   */
+  requiredChecks?: typeof import('./git/required-reader.mjs').requiredCheckReader;
 }
 
 export interface Module {

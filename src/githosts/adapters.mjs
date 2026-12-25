@@ -179,7 +179,9 @@ export const callHost = (fetch, target, path, options) => {
   const version = target.kind === 'github' && cloud ? '2026-03-10' : undefined;
   return hostRequest(fetch, apiUrl + path, {
     ...options,
-    headers: version ? { 'x-github-api-version': version } : undefined,
+    headers: version
+      ? { ...options?.headers, 'x-github-api-version': version }
+      : options?.headers,
     ...(options?.token && !options.auth && target.kind === 'gitea'
       ? { auth: `token ${options.token}` }
       : {}),

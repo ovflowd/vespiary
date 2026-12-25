@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { createTestServices } from '#test/services.mjs';
+import { addOwner, createTestServices } from '#test/services.mjs';
 
 import { control, readLane, saveLane } from '../merge.mjs';
 import {
@@ -182,6 +182,7 @@ it('never lands on an unknown target if a red one pauses the queue', async () =>
   e.checks = e.checks?.slice(-1);
   await saveLane(ctx, old, lane);
   const { candidate, base: expected } = e;
+  await addOwner(t, 'owner');
   await control(
     ctx,
     { action: 'approve', id: e.id, candidate, expected },

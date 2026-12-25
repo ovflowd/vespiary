@@ -1,4 +1,4 @@
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { COPIED_MS } from '../lib/constants.mjs';
 import { classes, html, wordsOf } from '../lib/html.mjs';
@@ -173,6 +173,10 @@ export const SubmitButton = ({ busy, disabled, icon, children }) =>
  */
 export const useCopy = text => {
   const [copied, setCopied] = useState(false);
+  const timer = useRef(
+    /** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined)
+  );
+  useEffect(() => () => clearTimeout(timer.current), []);
   /** Copies the text, or explains that the browser refused. */
   const copy = async () => {
     try {
@@ -180,7 +184,8 @@ export const useCopy = text => {
         typeof text === 'function' ? text() : text
       );
       setCopied(true);
-      setTimeout(() => setCopied(false), COPIED_MS);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), COPIED_MS);
     } catch {
       toastError(
         new Error(

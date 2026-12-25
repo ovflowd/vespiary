@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { globSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { it } from 'node:test';
 
 import { affected, command, selection } from '../affected.mjs';
@@ -79,6 +79,16 @@ it('runs full suites for shared, missing and unknown inputs', () => {
 it('limits each test, as the CI does', () => {
   const args = command('test', { test: ['a.test.mjs'], 'test:storybook': [] });
   assert.ok(args.includes('--test-timeout=180000'));
+});
+
+it('runs test files side by side, also where Node sees only two CPUs', () => {
+  const args = command('test', { test: ['a.test.mjs'], 'test:storybook': [] });
+  const { scripts } = JSON.parse(
+    readFileSync(new URL('../../package.json', import.meta.url), 'utf8')
+  );
+  for (const run of [args.join(' '), scripts.test]) {
+    assert.match(run, /--test-concurrency=4/);
+  }
 });
 
 const GUARD = '.github/__tests__/workflows.test.mjs';

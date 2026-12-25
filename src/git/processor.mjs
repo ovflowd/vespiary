@@ -11,7 +11,7 @@ import { needsPerson } from './failure-cause.mjs';
 import { advanceRepairs, repairable, startRepair } from './gate-repair.mjs';
 import { confirmLanding } from './inspect-landing.mjs';
 import { check, integrate } from './integration.mjs';
-import { UnknownSwap, approver, remote, ciReady } from './land.mjs';
+import { UnknownSwap, remote } from './land.mjs';
 import { ApprovalEnded, withdrawEnded } from './landing-approval.mjs';
 import { requestLanding } from './landing-decision.mjs';
 import { nextEntry, readLane, reviewed, saveLane } from './merge.mjs';
@@ -33,6 +33,7 @@ import { failureText } from './queue-summary.mjs';
 import { SettingsChanged, settingsChanged } from './queue-terms.mjs';
 import { assertPolicy, retryRepair, verifyRepair } from './repair.mjs';
 import { landingMethod } from './reviewed-range.mjs';
+import { approver, ciReady, holdGranted } from './standing-grant.mjs';
 import { restack, prepareFollowers } from './train.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
@@ -407,7 +408,8 @@ async function decide(ctx, p, work, { source, policy }) {
     }
   }
   await verifyRepair(ctx, e);
-  await requestLanding(ctx, p, work, policy);
+  const held = await holdGranted(ctx, p, work, policy);
+  await requestLanding(ctx, p, { ...work, held }, policy);
   const who = approver(lane, e, ctx.clock.now(), policy);
   if (policy.waitForRequiredCI && (checking || who)) {
     const ready = await ciReady(ctx, p, lane, e);
@@ -416,7 +418,7 @@ async function decide(ctx, p, work, { source, policy }) {
       return;
     }
   }
-  if (who && nextEntry(lane) === e) {
+  if (who && !held && nextEntry(lane) === e) {
     e.actor = who;
     e.state = 'landing';
   }

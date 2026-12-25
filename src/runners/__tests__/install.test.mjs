@@ -15,11 +15,15 @@ import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { mockScratchParents } from '#test/scratch-parents.mjs';
+
 import { planCodexInstall } from '../codex/install.mjs';
 import { planGithubInstall } from '../github/install.mjs';
 import { planRunnerInstall, runRunnerInstall } from '../install.mjs';
 
 /** @import { InstallStep } from '../types.d.ts' */
+
+mockScratchParents();
 
 const HOME = '/srv/vespiary';
 
@@ -215,6 +219,17 @@ describe('running a runner install', () => {
     );
     const text = await readFile(join(real, 'new', 'file'), 'utf8');
     assert.equal(text, 'x');
+  });
+
+  it('adds a name to a list on a line of its own, once', async () => {
+    const path = join(dir, 'cron.deny');
+    /** @type {InstallStep} */
+    const step = { kind: 'line', path, line: 'slot1' };
+
+    await writeFile(path, 'alice');
+    await runRunnerInstall([step, step], { env: process.env });
+    const text = await readFile(path, 'utf8');
+    assert.equal(text, 'alice\nslot1\n');
   });
 
   it('replaces a script by a new file, so that one that runs is read to its end', async () => {

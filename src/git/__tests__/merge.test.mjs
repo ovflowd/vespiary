@@ -4,16 +4,16 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
-import { createTestServices } from '#test/services.mjs';
+import { addOwner, createTestServices } from '#test/services.mjs';
 
 import { regressions } from '../evidence.mjs';
 import { fastForward } from '../fast-forward.mjs';
 import { generateSshKey, keyTools } from '../keys.mjs';
-import { approver } from '../land.mjs';
 import { control, controls, nextEntry, readLane, saveLane } from '../merge.mjs';
 import { processProject, tick } from '../processor.mjs';
 import { saveOutcome } from '../queue-audit.mjs';
 import { prune } from '../queue-hygiene.mjs';
+import { approver } from '../standing-grant.mjs';
 import { repository } from './merge-repo.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Lane} from '../merge.mjs' */
@@ -116,6 +116,7 @@ for (const scenario of [
         log: console,
       })
     );
+    await addOwner(t, 'owner');
     const { source, run, head, base, moved } = await repository(t.paths.home);
     const { projects, queue } = t.services;
     const p = await projects.create({
@@ -1345,6 +1346,7 @@ it('retires approved reviews on every confirmed landing', async () => {
 
 it('lands a manually reviewed job that was queued without a branch', async () => {
   await using t = await createTestServices();
+  await addOwner(t, 'owner');
   const ctx = /** @type {ModuleContext} */ (
     /** @type {unknown} */ ({
       ...t,

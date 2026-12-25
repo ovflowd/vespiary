@@ -13,11 +13,12 @@ import { api } from '../../lib/api.mjs';
 import { KEPT_CREDENTIAL, PLATFORMS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { integrationStatus, kindInfo } from '../../lib/integration-kinds.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { settingsPath } from '../../lib/settings-search.mjs';
 import { TERMS } from '../../lib/terms.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
-import { AgentDefault } from './agent-default.mjs';
+import { AgentDefault, AgentSettings } from './agent-default.mjs';
 import {
   GROUP_TITLES,
   sectionOf,
@@ -218,9 +219,9 @@ export const needsReview = item =>
  * @param {Omit<ItemProps,'onPair'|'windows'>} props - Integration and actions
  * @returns {Markup} The gear and its menu
  */
-const Manage = ({ item, onSignIn, reload }) =>
-  html`<${ActionMenu} label=${`Manage ${item.name}`} icon="settings">
-    <a
+const Manage = ({ item, onSignIn, reload }) => {
+  const label = `Manage ${item.name}`;
+  const actions = html` <a
       class="button small ghost"
       href=${href(sectionPath(sectionOf(item.group)))}
       ><${Icon} name="link" />Open ${GROUP_TITLES[item.group]}</a
@@ -236,8 +237,17 @@ const Manage = ({ item, onSignIn, reload }) =>
           </button>`
         : null
     }
-    <${RemoveAction} item=${item} reload=${reload} />
-  <//>`;
+    <${RemoveAction} item=${item} reload=${reload} />`;
+  return item.group === 'agent' && isAdmin()
+    ? html`<${AgentSettings}
+        label=${label}
+        provider=${item.kind}
+        enabled=${item.removable ? undefined : item.status !== 'disabled'}
+        reload=${reload}
+        >${actions}<//
+      >`
+    : html`<${ActionMenu} label=${label} icon="settings">${actions}<//>`;
+};
 
 /**
  * One integration as a card: its kind, status, what uses it, and its

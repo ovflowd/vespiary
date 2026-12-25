@@ -3,10 +3,10 @@ import { createHash } from 'node:crypto';
 import { isVespiaryError } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
 import { mainModel } from '#providers/usage.mjs';
+import { RESULT_SUMMARY_CHARS } from '#web/lib/constants.mjs';
 
 import { returnLogin } from './account-lending.mjs';
 import { cleanup, removeCredentials } from './cleanup.mjs';
-import { SUMMARY_CHARS } from './constants.mjs';
 import { fail, wasSignedOut } from './finish-failure.mjs';
 import { integrationBase } from './integration-job.mjs';
 import { canFinish, endWaits, holdUnsaved } from './jail-health.mjs';
@@ -221,7 +221,7 @@ const succeed = async (runtime, item, { status, metadata }) => {
     runtime.queue.complete(item.id, item.token, {
       ...usage,
       exitCode: 0,
-      resultSummary: result.trim().slice(0, SUMMARY_CHARS) || null,
+      resultSummary: result.trim().slice(0, RESULT_SUMMARY_CHARS) || null,
       resultText: result,
       metadata,
       memory: {

@@ -1,5 +1,6 @@
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
+import { COPIED_MS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { CopyButton, CopyCommand, CopyValue, SecretOnce } from '../buttons.mjs';
 import { LongValue } from '../long-value.mjs';
@@ -116,5 +117,31 @@ export const Command = {
       document.getElementById(button.getAttribute('aria-describedby') ?? '')
     );
     await waitFor(() => expect(tip).toBeVisible());
+  },
+};
+
+/** @type {StoryObj<typeof CopyButton>} */
+export const RepeatedCopy = {
+  play: async ({ canvas }) => {
+    const write = spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    const schedule = spyOn(globalThis, 'setTimeout');
+    const cancel = spyOn(globalThis, 'clearTimeout');
+    try {
+      const button = canvas.getByRole('button', { name: 'Copy' });
+      await userEvent.click(button);
+      const first = schedule.mock.calls.findIndex(
+        ([, delay]) => delay === COPIED_MS
+      );
+      await expect(first).toBeGreaterThanOrEqual(0);
+      await userEvent.click(button);
+      await expect(write).toHaveBeenCalledTimes(2);
+      await expect(cancel).toHaveBeenCalledWith(
+        schedule.mock.results[first]?.value
+      );
+    } finally {
+      cancel.mockRestore();
+      schedule.mockRestore();
+      write.mockRestore();
+    }
   },
 };

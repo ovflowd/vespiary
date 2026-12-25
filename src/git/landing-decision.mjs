@@ -2,10 +2,15 @@ import { conflict, forbidden, hasErrorCode } from '#core/errors.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
 import { batchBinding, landingRange, leaderOf } from './batch.mjs';
-import { approver, ciReady } from './land.mjs';
 import { landingRight } from './landing-approval.mjs';
 import { comparison, digest, policyFor, projectPage } from './queue-policy.mjs';
 import { readLane, saveLane } from './queue-state.mjs';
+import {
+  approver,
+  ciReady,
+  waitedLong,
+  waitsForChecks,
+} from './standing-grant.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Approval} from '#services/types.d.ts' */
@@ -120,10 +125,13 @@ const approvalFor = async (ctx, lane, entry, key) => {
     }
   }
   const landing = await landingFacts(ctx, lane, entry, key);
+  const waited = waitsForChecks(entry)
+    ? ' The standing approval waits for required checks that have not passed. It still lands this if they pass before anybody answers. Any answer but yes stops it.'
+    : '';
   return ctx.services.approvals.createDecision(
     {
       title: `Land reviewed work on ${lane.name}/${lane.base}`.slice(0, 200),
-      context: `Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${together(lane, entry)} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
+      context: `Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${together(lane, entry)}${waited} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
       options: [
         {
           label: LAND,
@@ -313,12 +321,16 @@ export const fileDecision = async (ctx, input, origin) => {
 /** Ask for the landing decision once an entry is checked and nobody approved it.
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Project
- * @param {QueueWork} work - Checked queue candidate
+ * @param {QueueWork & {held?:boolean}} work - Checked queue candidate, and whether a standing approval waits for required checks
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Queue policy */
-export const requestLanding = async (ctx, p, { lane, entry }, policy) => {
+export const requestLanding = async (ctx, p, { lane, entry, held }, policy) => {
+  const now = ctx.clock.now();
+  // While the standing approval waits, an open request can still be answered,
+  // and one is filed once the wait is long.
+  const asks = held && (entry.decisionRef || waitedLong(entry, now));
   if (
     entry.state !== 'needs decision' ||
-    approver(lane, entry, ctx.clock.now(), policy)
+    (!asks && approver(lane, entry, now, policy))
   ) {
     return;
   }

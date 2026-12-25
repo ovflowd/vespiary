@@ -142,6 +142,52 @@ describe('the API reference at /api/docs', () => {
     assert.equal(dashboard.statusCode, 404, 'not kept with the dashboard');
   });
 
+  it('serves plain Redoc when gzip is explicitly refused', async () => {
+    const plain = await get(REDOC_PATH, tokens.observer);
+    const refused = await get(REDOC_PATH, tokens.observer, {
+      'accept-encoding': 'gzip;q=0, br;q=0, *;q=1',
+    });
+
+    assert.equal(refused.statusCode, 200);
+    assert.equal(refused.headers['content-encoding'], undefined);
+    assert.equal(refused.headers.etag, plain.headers.etag);
+    assert.deepEqual(refused.rawPayload, plain.rawPayload);
+  });
+
+  it('uses a distinct tag when the shared compression hook serves Brotli', async () => {
+    const plain = await get(REDOC_PATH, tokens.observer);
+    const brotli = await get(REDOC_PATH, tokens.observer, {
+      'accept-encoding': 'gzip;q=0, br',
+      'if-none-match': String(plain.headers.etag),
+    });
+
+    assert.equal(brotli.statusCode, 200);
+    assert.equal(brotli.headers['content-encoding'], 'br');
+    assert.notEqual(brotli.headers.etag, plain.headers.etag);
+  });
+
+  it('revalidates Redoc against a weak tag in a list or a wildcard', async () => {
+    const headers = { 'accept-encoding': 'gzip' };
+    const gzipped = await get(REDOC_PATH, tokens.observer, headers);
+    const etag = String(gzipped.headers.etag);
+
+    for (const known of [`"other", W/${etag}`, '*']) {
+      const cached = await get(REDOC_PATH, tokens.observer, {
+        ...headers,
+        'if-none-match': known,
+      });
+
+      assert.equal(cached.statusCode, 304, known);
+      assert.equal(cached.headers.etag, etag);
+      assert.equal(cached.body, '');
+    }
+
+    const differentEncoding = await get(REDOC_PATH, tokens.observer, {
+      'if-none-match': etag,
+    });
+    assert.equal(differentEncoding.statusCode, 200);
+  });
+
   it('serves the OpenAPI document of this daemon, with itself as the server', async () => {
     const response = await get(DOCUMENT_PATH, tokens.observer);
     const document = response.json();
@@ -156,6 +202,18 @@ describe('the API reference at /api/docs', () => {
       ['/']
     );
   });
+});
+
+it('documents the OpenAPI operation summary on its own field', async () => {
+  const types = await readFile(
+    new URL('../types.d.ts', import.meta.url),
+    'utf8'
+  );
+
+  assert.match(
+    types,
+    /\/\*\* A short sentence for the sidebar, without a final period\. \*\/\s+summary: string;/
+  );
 });
 
 describe('the reference policy', () => {

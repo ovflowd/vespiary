@@ -74,6 +74,7 @@ export const runningBody = z.strictObject({
   attempt: z.string().uuid().optional(),
   limits: launchLimits.optional(),
   usedAccountId: z.string().max(128).nullish(),
+  usedAccountLabel: z.string().min(1).max(200).nullish(),
   pid: z.number().int().min(0).nullable().optional(),
   branch: z.string().min(1).max(200).nullable().optional(),
 });
@@ -93,6 +94,7 @@ export const failBody = z.strictObject({
   ...leaseRef,
   attempt: runningBody.shape.attempt,
   error: z.string().min(1).max(4000),
+  gateFailureSummary: z.string().max(1200).optional(),
   // A newer node may know more kinds. The text still says what happened.
   kind: z.preprocess(
     kind => FAILURE_KINDS.find(known => known === kind),

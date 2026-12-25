@@ -224,7 +224,7 @@ for (const mergeMethod of methods) {
           await control(
             repo.ctx,
             { action: 'grant', id: repo.p.id },
-            'operator',
+            'person:operator',
             true
           );
         }

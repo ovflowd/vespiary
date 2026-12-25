@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readdir } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { describe, it } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 
 import { unavailable } from '#core/errors.mjs';
 import {
@@ -12,6 +11,7 @@ import {
 } from '#test/executor.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { STALL_SAMPLE_MS } from '../stall.mjs';
 import {
   agentOf,
   enqueueSleeper,
@@ -156,26 +156,28 @@ describe('a job whose agent hangs', () => {
     );
     const { queue } = h.services;
     const { waits } = queue;
+    const answer = Promise.withResolvers();
     let asked = 0;
     queue.waits = async () => {
       asked += 1;
-      await sleep(4000);
+      await answer.promise;
       throw unavailable('no answer');
     };
-    /** @type {number[]} */
-    const looks = [];
+    let looks = 0;
     const executor = h.executor({
       sampleJobActivity: async (/** @type {{ id: string }} */ item) => {
         if (item.id !== other.id) {
           return quiet();
         }
-        looks.push(Date.now());
+        looks += 1;
 
-        return { cpuUsec: looks.length * 60e6, ioBytes: 1 };
+        return { cpuUsec: looks * 60e6, ioBytes: 1 };
       },
     });
     t.after(async () => {
+      answer.resolve(undefined);
       queue.waits = waits;
+      answer.resolve(null);
       await executor.stop();
       await h.cleanup();
     });
@@ -185,11 +187,28 @@ describe('a job whose agent hangs', () => {
     await agentOf(h, job.id);
     await agentOf(h, other.id);
 
-    await pass(h, 10, async () => asked > 0);
+    await waitUntil(
+      async () => {
+        if (asked > 0) {
+          return true;
+        }
+        await executor.beat();
+        h.clock.advance(STALL_SAMPLE_MS);
+        return false;
+      },
+      { intervalMs: 450, what: 'the quiet job to ask the primary' }
+    );
     assert.equal(asked, 1);
-    // Longer than the answer takes.
-    await pass(h, 12);
-    const gaps = looks.slice(1).map((at, index) => at - looks[index]);
-    assert.ok(Math.max(...gaps) < 2000, `looks ${gaps.join(', ')} ms apart`);
+    // Keep the request pending through two samples, so a pass already in
+    // progress when the request started cannot satisfy the test by itself.
+    for (let sample = 0; sample < 2; sample += 1) {
+      const before = looks;
+      await executor.beat();
+      h.clock.advance(STALL_SAMPLE_MS);
+      await waitUntil(() => looks > before, {
+        what: 'the other job to be sampled while the primary is silent',
+      });
+    }
+    assert.equal(asked, 1);
   });
 });

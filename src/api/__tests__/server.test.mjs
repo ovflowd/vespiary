@@ -1183,6 +1183,19 @@ describe('API server', () => {
     assert.equal(jobUsageBody.totals.records, 0);
   });
 
+  it('names the invalid time bound in usage and logs queries', async () => {
+    for (const path of ['usage', 'logs']) {
+      for (const bound of ['since', 'until']) {
+        const response = await d.adminFetch(`/api/v1/${path}?${bound}=bad`);
+        const body = await expectJson(response, 400);
+        assert.match(
+          JSON.stringify(body),
+          new RegExp(`\\b${bound} must be ms`)
+        );
+      }
+    }
+  });
+
   it('reports a memory wait only when both eligible satellites are blocked', async () => {
     await d.services.projects.create({
       name: 'remote',

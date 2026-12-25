@@ -1,4 +1,5 @@
-import { expect, userEvent, waitFor } from 'storybook/test';
+import { useState } from 'preact/hooks';
+import { expect, fireEvent, userEvent, waitFor } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
@@ -199,3 +200,32 @@ export const ProgressReferences = {
     }
   },
 };
+
+/** @type {import('@storybook/preact-vite').StoryObj<typeof ReferenceChip>} */
+export const ProjectChange = {
+  render: () => {
+    const [project, setProject] = useState('first');
+    return html`<button onClick=${() => setProject('second')}>
+        Change project
+      </button>
+      <${ReferenceChip}
+        refText=${issue.url}
+        project=${project}
+        resolve=${resolveForProject}
+      />`;
+  },
+  play: async ({ canvas }) => {
+    const link = canvas.getByRole('link');
+    await userEvent.hover(link);
+    const tooltip = await canvas.findByRole('tooltip');
+    await expect(tooltip).toHaveTextContent(issue.title);
+    await fireEvent.click(
+      canvas.getByRole('button', { name: 'Change project' })
+    );
+    await waitFor(() => expect(canvas.queryByRole('tooltip')).toBeNull());
+  },
+};
+
+/** @type {typeof import('../reference-chip.mjs').resolveReference} */
+const resolveForProject = async (_ref, _signal, project) =>
+  project === 'first' ? issue : new Promise(() => {});

@@ -40,6 +40,7 @@ export type StatusReason =
 
 export interface JobStatus {
   gatePassed?: boolean;
+  gateFailureSummary?: string;
   mergeReport?: string[];
   /** Why a check could not run, or an empty text, in the same order. */
   checkProblems?: string[];
@@ -176,7 +177,7 @@ export interface Supervisor extends Disposable {
   run(
     command: string,
     args: string[],
-    spawnOptions: SpawnOptions,
+    spawnOptions: SpawnOptions & { privateFiles?: boolean },
     onStart?: (child: ChildProcess) => void
   ): Promise<ChildExit>;
 }
@@ -188,6 +189,7 @@ export type JobFiles = ReturnType<Paths['job']>;
 export interface WrapperRun {
   mergeReport?: string[];
   checkProblems?: string[];
+  checkDirs?: Record<string, string>;
   spec: LaunchSpec;
   files: JobFiles;
   /** What the wrapper's files get: group-readable when it runs as the agent user. */
@@ -217,5 +219,6 @@ export interface AgentIo {
 export interface ChildrenEnd {
   exit: ChildExit;
   setupError: string | null;
+  gateFailureSummary?: string;
   reason: Supervisor['reason'];
 }

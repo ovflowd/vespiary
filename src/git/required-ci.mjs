@@ -8,6 +8,7 @@ const requirements = z.object({
   ),
 });
 const runs = z.object({
+  total_count: z.number().optional(),
   check_runs: z.array(
     z.object({
       name: z.string(),
@@ -17,6 +18,7 @@ const runs = z.object({
   ),
 });
 const statuses = z.object({
+  total_count: z.number().optional(),
   statuses: z.array(z.object({ context: z.string(), state: z.string() })),
 });
 
@@ -58,17 +60,25 @@ export function passed(required, results, legacy) {
  * @param {(path:string)=>Promise<any>} get - Bound repository API
  * @param {string} base - Protected branch
  * @param {string} sha - Candidate commit
+ * @param {boolean} [named] - For a standing approval: refuse a rule that names
+ * no check, because nothing would have passed, and count results the host did
+ * not all list as not passed
  * @returns {Promise<boolean>} Whether each required check passed
  */
-export async function requiredContexts(get, base, sha) {
+export async function requiredContexts(get, base, sha, named = false) {
   const required = await get(
     `branches/${encodeURIComponent(base)}/protection/required_status_checks`
   );
   const checks = await get(`commits/${sha}/check-runs?per_page=100`);
   const status = await get(`commits/${sha}/status?per_page=100`);
-  return passed(
-    requirements.parse(required),
-    runs.parse(checks),
-    statuses.parse(status)
-  );
+  const rule = requirements.parse(required);
+  if (named && !rule.checks.length) {
+    throw conflict(`The protection of ${base} names no required check`);
+  }
+  const latest = runs.parse(checks);
+  const legacy = statuses.parse(status);
+  const unread =
+    Number(latest.total_count) > latest.check_runs.length ||
+    Number(legacy.total_count) > legacy.statuses.length;
+  return passed(rule, latest, legacy) && !(named && unread);
 }

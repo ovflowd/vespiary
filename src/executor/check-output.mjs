@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { StringDecoder } from 'node:string_decoder';
 
 const TAIL_LIMIT = 128 * 1024;
 /** Node's spec reporter repeats failures at the end, after variable timings.
@@ -20,26 +21,35 @@ export function failedTests(tail) {
 export function checkOutput() {
   const stdout = createHash('sha256');
   const stderr = createHash('sha256');
+  const outputText = new StringDecoder('utf8');
+  const errorText = new StringDecoder('utf8');
   let tail = '';
   let errors = '';
+  /** Flushes both decoders and returns the bounded output tails. */
+  const ends = () => {
+    tail = (tail + outputText.end()).slice(-TAIL_LIMIT);
+    errors = (errors + errorText.end()).slice(-TAIL_LIMIT);
+    return [tail, errors];
+  };
   return {
     /** @param {Buffer} chunk - Standard output */
     output(chunk) {
       stdout.update(chunk);
-      tail = (tail + chunk.toString()).slice(-TAIL_LIMIT);
+      tail = (tail + outputText.write(chunk)).slice(-TAIL_LIMIT);
     },
     /** @param {Buffer} chunk - Diagnostic output */
     error(chunk) {
       stderr.update(chunk);
-      errors = (errors + chunk.toString()).slice(-TAIL_LIMIT);
+      errors = (errors + errorText.write(chunk)).slice(-TAIL_LIMIT);
     },
     /** What standard output and standard error ended with. */
-    ends: () => [tail, errors],
+    ends,
     /** @param {number} code - Check exit code */
     result(code) {
       if (code === 0) {
         return 'ok';
       }
+      ends();
       const tests = failedTests(tail);
       const evidence = tests ? JSON.stringify(tests) : stdout.digest('hex');
       const hash = stderr.update(evidence).digest('hex');

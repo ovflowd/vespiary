@@ -1,30 +1,21 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import {
-  access,
-  chmod,
-  constants,
-  mkdir,
-  realpath,
-  writeFile,
-} from 'node:fs/promises';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { it } from 'node:test';
-import { pathToFileURL } from 'node:url';
 
 import { tempDirectory } from '#test/temp.mjs';
 
-const setup = pathToFileURL(
-  join(import.meta.dirname, 'fixtures', 'machine.mjs')
-).href;
+const setup = import.meta.resolve('#test/machine.mjs');
 
 /** Prints what a test file would work with. */
 const PROBE = `
+import { statSync } from 'node:fs';
 const { HOME, TMPDIR, VESPIARY_HOME, GIT_CONFIG_COUNT, XDG_CONFIG_HOME } =
   process.env;
 console.log(JSON.stringify({ HOME, TMPDIR, VESPIARY_HOME, GIT_CONFIG_COUNT,
-  XDG_CONFIG_HOME, umask: process.umask() }));
+  XDG_CONFIG_HOME, umask: process.umask(), mode: statSync(TMPDIR).mode & 0o777 }));
 `;
 
 it(
@@ -34,8 +25,8 @@ it(
     await using dir = await tempDirectory('vsp-machine-');
     const scratch = join(dir.path, 'scratch');
     await mkdir(scratch);
-    // As a job's scratch folder: its group can rename what is in it.
     await chmod(scratch, 0o770);
+    await mkdir(join(scratch, '.git'));
     const env = {
       PATH: process.env.PATH,
       HOME: scratch,
@@ -44,33 +35,33 @@ it(
       XDG_CONFIG_HOME: scratch,
       GIT_CONFIG_COUNT: '0',
     };
+    /** @param {string[]} args - Run Node under the system unit's mask. */
+    const run = (...args) =>
+      execFileSync(
+        '/bin/sh',
+        [
+          '-c',
+          'umask 007 && exec "$@"',
+          'sh',
+          process.execPath,
+          '--import',
+          setup,
+          ...args,
+        ],
+        { env, encoding: 'utf8' }
+      );
     /** @param {string} name - The probe's file name */
     const probe = async name => {
       const file = join(dir.path, name);
       await writeFile(file, PROBE);
-      const out = execFileSync(process.execPath, ['--import', setup, file], {
-        env,
-        encoding: 'utf8',
-      });
-      return JSON.parse(out);
+      return JSON.parse(run(file));
     };
 
     const test = await probe('probe.test.mjs');
-    const writable = await Promise.all(
-      ['/tmp', '/var/tmp'].map(async folder => {
-        try {
-          await access(folder, constants.W_OK);
-          return existsSync(join(folder, '.git')) ? null : folder;
-        } catch {
-          return null;
-        }
-      })
-    );
-    const scratchPath = await realpath(scratch);
-    assert.equal(test.TMPDIR, writable.find(Boolean) ?? scratchPath);
-    const tempPath = await realpath(test.TMPDIR);
-    assert.equal(dirname(test.HOME), tempPath);
-    assert.match(test.HOME, /\/vsp-user-\w+$/);
+    assert.equal(dirname(test.TMPDIR), scratch);
+    assert.equal(test.mode, 0o700);
+    assert.equal(dirname(test.HOME), test.TMPDIR);
+    assert.equal(existsSync(test.TMPDIR), false);
     assert.equal(test.umask, 0o022);
     assert.equal(test.VESPIARY_HOME, undefined);
     assert.equal(test.XDG_CONFIG_HOME, undefined);
@@ -78,7 +69,15 @@ it(
 
     // What a test starts keeps the environment the test gave it.
     const started = await probe('started.mjs');
+    assert.equal(started.umask, 0o007);
     assert.equal(started.HOME, scratch);
     assert.equal(started.VESPIARY_HOME, '/var/lib/vespiary');
+
+    // Exercise both ancestry walks, including their refusals below TMPDIR.
+    run(
+      '--test',
+      'src/executor/__tests__/git-jail-stays.test.mjs',
+      'src/runners/__tests__/install.test.mjs'
+    );
   }
 );

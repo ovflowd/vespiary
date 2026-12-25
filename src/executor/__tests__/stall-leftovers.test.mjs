@@ -11,6 +11,7 @@ import {
   isAlive,
   waitForState,
 } from '#test/executor.mjs';
+import { requiresProc } from '#test/host.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { endLeftovers } from '../leftovers.mjs';
@@ -70,8 +71,15 @@ const helpersIn = async (file, count) => {
   return pids;
 };
 
+const skip = await requiresProc();
+
 describe('what a job that hangs left running outside its process group', () => {
   it('is ended before the next attempt starts in the same worktree, and nothing else is', async t => {
+    // Cleanup can signal a process only with its verified local start time.
+    if (skip) {
+      t.skip(skip);
+      return;
+    }
     const h = await createExecutorHarness();
     const dir = await mkdtemp(join(tmpdir(), 'vespiary-helper-'));
     const file = join(dir, 'pids');
@@ -161,7 +169,7 @@ describe('ending what a stopped job left', () => {
   it('kills a process that does not end when asked', async t => {
     const { runtime, item } = await stopped();
     if (item.pid?.startTime === null) {
-      t.skip('no /proc on this host');
+      t.skip(skip || 'cannot read the process start time from /proc');
 
       return;
     }
@@ -199,7 +207,7 @@ describe('ending what a stopped job left', () => {
     ])) {
       const { runtime, item } = await stopped(job);
       if (item.pid?.startTime === null) {
-        t.skip('no /proc on this host');
+        t.skip(skip || 'cannot read the process start time from /proc');
 
         return;
       }
@@ -217,7 +225,7 @@ describe('ending what a stopped job left', () => {
     const before = await bystander(t, { jobId: item.id });
     const began = await processStartTime(before);
     if (began === null) {
-      t.skip('no /proc on this host');
+      t.skip(skip || 'cannot read the process start time from /proc');
 
       return;
     }

@@ -29,11 +29,12 @@ import { readLane, saveLane, reviewed, sourceBranch } from './queue-state.mjs';
 import { summary } from './queue-summary.mjs';
 import { resolveOutcome } from './reconcile.mjs';
 import { restored } from './repair-origin.mjs';
+import { grantStanding } from './standing-grant.mjs';
 /** @import {Project, Job} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /**
  * @typedef {{project:string,id:string,head:string,review:string,autopilot?:boolean}} Enrollment
- * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,people?:string[],approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,decisionRef?:string,retries?:number,fix?:string,sourceBranch?:string,reviewedBase?:string,inspected?:string,settled?:string,rebases?:number,started?:number,transportRetries?:number,credentials?:number,retryAt?:number,attempt?:number,limit?:number,account?:string,alerted?:boolean|string,cause?:string,series?:string,supersededBy?:string,history?:string[],direct?:boolean,stackedOn?:string,repair?:import("./repair.mjs").Repair,range?:{bases:string[],base?:string},unverified?:string,netRange?:boolean,reworked?:boolean,deferred?:string,repairs?:string[],batch?:import("./batch.mjs").Batch,leader?:string,solo?:boolean,gate?:import("./gate-repair.mjs").Gate,comparedAt?:number,overlap?:import('./containment.mjs').Coverage,needsPerson?:boolean,failedAt?:number,leftAt?:number,finishedAt?:number}} Entry
+ * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,people?:string[],approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,decisionRef?:string,retries?:number,fix?:string,sourceBranch?:string,reviewedBase?:string,inspected?:string,settled?:string,rebases?:number,started?:number,transportRetries?:number,credentials?:number,retryAt?:number,attempt?:number,limit?:number,account?:string,alerted?:boolean|string,cause?:string,series?:string,supersededBy?:string,history?:string[],direct?:boolean,stackedOn?:string,repair?:import("./repair.mjs").Repair,range?:{bases:string[],base?:string},unverified?:string,netRange?:boolean,reworked?:boolean,deferred?:string,repairs?:string[],batch?:import("./batch.mjs").Batch,leader?:string,solo?:boolean,unproven?:string,checksWait?:{candidate:string,since:number},gate?:import("./gate-repair.mjs").Gate,comparedAt?:number,overlap?:import('./containment.mjs').Coverage,needsPerson?:boolean,failedAt?:number,leftAt?:number,finishedAt?:number}} Entry
  * @typedef {{project:string,name:string,base:string,key:string,terms:string,paused:boolean,pauseReason?:string,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number},digest?:import('./queue-digest.mjs').Digest}} Lane
  */
 export { readLane, saveLane, reviewed };
@@ -201,13 +202,7 @@ async function resolveWork(ctx, { action, id, enrollment }) {
 async function configure(ctx, p, lane, { input, actor }) {
   const { action } = input;
   if (action === 'grant') {
-    const { approvalMode, approvalHours } = await policyFor(ctx, p);
-    if (approvalMode !== 'standing') {
-      throw conflict('Select standing approval in merge queue settings first');
-    }
-    const since = ctx.clock.now();
-    const hours = Math.min(input.hours ?? approvalHours, approvalHours);
-    lane.grant = { actor, since, until: since + hours * 3600000 };
+    await grantStanding(ctx, p, lane, { actor, hours: input.hours });
   } else if (action === 'revoke') {
     delete lane.grant;
   } else if (action === 'automatic' || action === 'manual') {

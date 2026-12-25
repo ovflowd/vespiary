@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import {
-  access,
   constants,
   link,
   mkdir,
@@ -18,6 +17,7 @@ import { it } from 'node:test';
 
 import { pathExists } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
+import { reviewSandbox } from '#test/bubblewrap.mjs';
 import {
   createExecutorHarness,
   createSourceRepo,
@@ -30,7 +30,6 @@ import { writeReviewDependency } from '#test/review-dependency.mjs';
 import { setupSpec } from '../launch-files.mjs';
 import { materialize } from '../review-export.mjs';
 import { checkInstallTree, reviewInvocation } from '../review-install.mjs';
-import { probeSandbox } from '../sandbox-probe.mjs';
 
 /** @import { ExecutorRuntime, Workspace } from '../types.d.ts' */
 /** @import { Job } from '#services/types.d.ts' */
@@ -164,23 +163,8 @@ for (const kind of /** @type {const} */ (['tarball', 'directory'])) {
 }
 
 it('confines a parent review and npm ci to a private commit export', async t => {
-  const probe = await probeSandbox(process.env);
-  if (probe.code !== 0) {
-    assert.notEqual(
-      process.env.VESPIARY_REQUIRE_REVIEW_SANDBOX,
-      '1',
-      probe.stderr
-    );
-    // A read-only proc mount can also leave the mapping helper waiting.
-    const readOnly = await access('/proc/self/uid_map', constants.W_OK).then(
-      () => false,
-      error => error.code === 'EROFS'
-    );
-    t.skip(
-      readOnly
-        ? 'Bubblewrap cannot set up a user namespace with read-only /proc/self/uid_map'
-        : probe.stderr || 'Bubblewrap user namespace probe failed'
-    );
+  const works = await reviewSandbox(t);
+  if (!works) {
     return;
   }
   const h = await createExecutorHarness();

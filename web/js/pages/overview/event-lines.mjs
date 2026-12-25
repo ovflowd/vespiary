@@ -5,6 +5,7 @@ import {
   headline,
   stateLabel,
 } from '../../lib/approvals.mjs';
+import { gateFailureSummary } from '../../lib/gate-failure.mjs';
 import { PUSH_CAUSES, pushLine } from '../../lib/push-outcome.mjs';
 import { href } from '../../lib/router.mjs';
 import { termsFailure } from '../../lib/terms.mjs';
@@ -157,7 +158,7 @@ const jobNote = (event, titles) => {
       const failure = termsFailure(data.error, data.provider);
       return failure
         ? `Terms review needed for ${failure.name}`
-        : data.error || undefined;
+        : (gateFailureSummary(data) ?? (data.error || undefined));
     }
     case 'job.requeued':
       return requeueNote(data, titles);

@@ -38,7 +38,12 @@ import {
  * @returns {number | null} The percentage, or null when absent or malformed
  */
 const percent = (value, scale) => {
-  if (value === null || value === undefined || value === '') {
+  if (
+    value === null ||
+    value === undefined ||
+    value === '' ||
+    typeof value === 'boolean'
+  ) {
     return null;
   }
 
@@ -58,7 +63,7 @@ const percent = (value, scale) => {
 const epochSeconds = value => {
   const number = Number(value);
 
-  return value !== null && Number.isFinite(number) && number > 0
+  return typeof value !== 'boolean' && Number.isFinite(number) && number > 0
     ? Math.round(number * 1000)
     : null;
 };
@@ -75,11 +80,12 @@ const epochSeconds = value => {
  * @returns {UsageWindow | null} The window, or null when it names none
  */
 export const claudeRateLimitWindow = info => {
-  const known = CLAUDE_WINDOW_KINDS[String(info.rateLimitType)];
-  if (!known) {
+  const name = String(info.rateLimitType);
+  if (!Object.hasOwn(CLAUDE_WINDOW_KINDS, name)) {
     return null;
   }
 
+  const known = CLAUDE_WINDOW_KINDS[name];
   const refused =
     info.status === 'rejected' &&
     !CLAUDE_OVERAGE_ALLOWED.has(String(info.overageStatus));
@@ -109,11 +115,15 @@ export const claudeStatusLineWindows = rateLimits => {
   /** @type {UsageWindow[]} */
   const windows = [];
   for (const [name, value] of Object.entries(rateLimits)) {
-    const known = CLAUDE_WINDOW_KINDS[name];
-    if (!known || !value || typeof value !== 'object') {
+    if (
+      !Object.hasOwn(CLAUDE_WINDOW_KINDS, name) ||
+      !value ||
+      typeof value !== 'object'
+    ) {
       continue;
     }
 
+    const known = CLAUDE_WINDOW_KINDS[name];
     windows.push({
       kind: known.kind,
       usedPercent: percent(value.used_percentage, 1),
@@ -164,11 +174,17 @@ const codexWindow = (slot, value, observedAt) => {
 
   const minutes = Number(value.window_minutes);
   const windowMinutes =
-    Number.isInteger(minutes) && minutes > 0 ? minutes : null;
-  const resetsIn = Number(value.resets_in_seconds);
+    typeof value.window_minutes !== 'boolean' &&
+    Number.isInteger(minutes) &&
+    minutes > 0
+      ? minutes
+      : null;
+  const resetsIn = Number(value.resets_in_seconds ?? Number.NaN);
   const resetsAt =
     epochSeconds(value.resets_at) ??
-    (Number.isFinite(resetsIn) && resetsIn >= 0
+    (typeof value.resets_in_seconds !== 'boolean' &&
+    Number.isFinite(resetsIn) &&
+    resetsIn >= 0
       ? observedAt + Math.round(resetsIn * 1000)
       : null);
 

@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
   chmod,
@@ -16,9 +17,12 @@ import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
 import { shellQuote } from '#core/shell.mjs';
 import { createExecutor } from '#executor/executor.mjs';
+import { dropJail } from '#executor/git-jail.mjs';
 import { mockHookHost } from '#test/hook-host.mjs';
 
+import { reviewSandboxProblem } from './bubblewrap.mjs';
 import { GIT_IDENTITY, ISOLATED_GIT_ENV, TEST_KEY } from './constants.mjs';
+import { namespaceIds, readProc } from './proc.mjs';
 import { createTestServices } from './services.mjs';
 import { waitUntil } from './wait.mjs';
 
@@ -74,6 +78,24 @@ exec "$@"
     { mode: 0o700 }
   );
   return `${bin}:${process.env.PATH}`;
+}
+
+/**
+ * For tests of what a review is shown rather than of its confinement: the real
+ * sandbox where it works, else the stand-in of `fakeReviewPath`.
+ *
+ * @param {string} home - Disposable fixture home
+ * @param {string} [setup] - Exact setup command for the test project
+ * @returns {Promise<{ env?: NodeJS.ProcessEnv }>} Options for the executor
+ */
+export async function reviewOptions(home, setup) {
+  const problem = await reviewSandboxProblem();
+  if (!problem) {
+    return {};
+  }
+  assert.notEqual(process.env.VESPIARY_REQUIRE_REVIEW_SANDBOX, '1', problem);
+  const path = await fakeReviewPath(home, setup);
+  return { env: { ...process.env, HOME: home, PATH: path } };
 }
 
 const WRAPPER_ENTRY = join(import.meta.dirname, 'wrapper-entry.mjs');
@@ -256,6 +278,8 @@ export const fakeJobGroups = (left = () => []) => ({
  * @returns {Promise<void>}
  */
 const endJobs = async linesFile => {
+  // The proc mount can list host PIDs even though kill takes local PIDs.
+  const level = namespaceIds(readProc('self/status'), 'NSpid').length - 1;
   const mine = `FAKE_AGENT_LINES_FILE=${linesFile}`;
   const names = await readdir('/proc').catch(() => []);
   const pids = names.filter(name => /^\d+$/.test(name)).map(Number);
@@ -264,9 +288,13 @@ const endJobs = async linesFile => {
       const env = await readFile(`/proc/${pid}/environ`, 'utf8').catch(
         () => ''
       );
-      if (pid !== process.pid && env.split('\0').includes(mine)) {
+      if (!env.split('\0').includes(mine)) {
+        return;
+      }
+      const local = namespaceIds(readProc(`${pid}/status`), 'NSpid')[level];
+      if (local > 1 && local !== process.pid) {
         try {
-          process.kill(pid, 'SIGKILL');
+          process.kill(local, 'SIGKILL');
         } catch {
           // It ended meanwhile.
         }
@@ -292,6 +320,10 @@ export const createExecutorHarness = async (options = {}) => {
   const bin = join(paths.home, 'bin');
   await mkdir(bin, { recursive: true, mode: 0o700 });
   await chmod(bin, 0o700);
+  if (options.isolated) {
+    const { useTestJail } = await import('./git-jail.mjs');
+    await useTestJail(paths);
+  }
   const ctx = await createExecutorContext(test);
   const linesFile = join(paths.home, 'agent-lines.jsonl');
   await writeFile(linesFile, `${claudeStream('Done: all good.')}\n`);
@@ -305,6 +337,7 @@ export const createExecutorHarness = async (options = {}) => {
    * @returns {Promise<void>}
    */
   const cleanup = async () => {
+    dropJail(paths);
     await endJobs(linesFile);
     for (const dir of tracked) {
       await rm(dir, { recursive: true, force: true });

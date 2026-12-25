@@ -114,55 +114,30 @@ export const refusal = (path, problem, commands, advice) => {
 
 /**
  * The refusal of what jobs could change. Closing it does not undo what a job did
- * before, so the owner has to look at a file that names the repository.
+ * before, so the owner has to look at what leads to the repository.
  *
  * @param {string} path - The folder or file
  * @param {string[]} modes - The modes that close it, the better one first
- * @param {string} [link] - The `.git` file that it is or that lies behind it
+ * @param {string[]} [look] - What shows where the repository is
  * @returns {Error} What to throw
  */
-const openRefusal = (path, modes, link) =>
+const openRefusal = (path, modes, look) =>
   refusal(
     path,
     'can be changed by its group or by others',
-    [
-      ...modes.map(mode => ['chmod', mode, path]),
-      ...(link ? [['cat', '-v', link]] : []),
-    ],
+    [...modes.map(mode => ['chmod', mode, path]), ...(look ? [look] : [])],
     (...commands) => {
-      const look = link ? commands.pop() : undefined;
+      const shown = look ? commands.pop() : undefined;
       const [close, stick] = commands;
       return [
         `run ${close}`,
         stick ? `, or ${stick} if they have to write there` : '',
-        look
-          ? `, and once no job is running look with ${look} whether that still names your repository, as a job can have changed it`
+        shown
+          ? `, and once no job is running look with ${shown} whether that still names your repository, as a job can have changed it`
           : '',
       ].join('');
     }
   );
-
-/**
- * Refuses a folder of the owner whose place is not fixed.
- *
- * @param {string} path - Without links
- * @param {string} [link] - The `.git` file that lies behind it
- * @returns {Promise<void>}
- */
-export const assertStays = async (path, link) => {
-  const above = [dirname(path)];
-  while (above[0] !== dirname(above[0])) {
-    above.unshift(dirname(above[0]));
-  }
-  // From the top: nobody can move the first open folder, so it is safe to name.
-  for (const dir of above) {
-    const info = await lstatOrNull(dir);
-    // The mode of a link says nothing.
-    if (!info?.isSymbolicLink() && changeable(info)) {
-      throw openRefusal(dir, ['go-w', '+t'], link);
-    }
-  }
-};
 
 /**
  * Takes write access to a file in the home of the daemon's user, and to the
@@ -237,11 +212,11 @@ const stepsOf = path =>
 /**
  * @param {string} place - Where a path ends
  * @param {Stats} info - What is there
- * @param {{ kind: 'file' | 'folder', link?: string }} options - What it has to
- * be, and the same place if it is a `.git` file
+ * @param {{ kind: 'file' | 'folder', look?: string[] }} options - What it has to
+ * be, and as for `openRefusal`
  * @returns {{ file: string, info: Stats }} The file or folder
  */
-const endOf = (place, info, { kind, link }) => {
+const endOf = (place, info, { kind, look }) => {
   if (kind === 'file' ? !info.isFile() : !info.isDirectory()) {
     throw conflict(`${place} is not a ${kind}`);
   }
@@ -251,26 +226,23 @@ const endOf = (place, info, { kind, link }) => {
     if (kind === 'folder' && !changeable(info)) {
       throw conflict(`others can put files into ${place}: name a file instead`);
     }
-    throw openRefusal(place, ['go-w'], link);
+    throw openRefusal(place, ['go-w'], look);
   }
   return { file: place, info };
 };
 
 /**
- * Follows a path to its file like the kernel. Jobs must not have made a folder
- * or link on the way, or be able to change one.
+ * Follows a path like the kernel, until jobs could change the next step or made
+ * it.
  *
  * @param {string} path - An absolute path
- * @param {{ owner?: number, home?: string, link?: string, kind?: 'file' | 'folder' }} [options]
- * - Who else than root and this user counts, the user's home without links, the
- * path again if it is that of a `.git` file, and whether it leads to a folder
- * @returns {Promise<{ file: string | null, info?: Stats, foreign?: string }>}
- * The file without links, null for none, and what jobs made on the way
+ * @param {{ owner?: number, home?: string }} options - Who else than root and
+ * this user counts, and the user's home without links
+ * @returns {Promise<{ file: string | null, info?: Stats, foreign?: string, open?: string }>}
+ * Where it ends, null for nowhere, what jobs made on the way, and the folder
+ * where they could change what is at the end
  */
-export const fixedFile = async (
-  path,
-  { owner, home, link, kind = 'file' } = {}
-) => {
+const follow = async (path, { owner, home }) => {
   let folder = '/';
   let names = stepsOf(path);
   for (let links = 0; links < LINKS_MAX;) {
@@ -286,7 +258,11 @@ export const fixedFile = async (
     if (!info || (info.isCharacterDevice() && info.uid === 0)) {
       return { file: null };
     }
-    await assertStays(place, link);
+    // The folders above this one were checked on the way here.
+    const holder = await lstatOrNull(folder);
+    if (changeable(holder)) {
+      return { file: place, info, open: folder };
+    }
     const inHome = home !== undefined && within(home, folder);
     if (isForeign(info.uid, { owner, inHome })) {
       return { file: null, foreign: place };
@@ -303,10 +279,66 @@ export const fixedFile = async (
       folder = place;
       names = rest;
     } else {
-      return endOf(place, info, { kind, link });
+      return { file: place, info };
     }
   }
   throw conflict(`${path} has too many links on the way`);
+};
+
+/**
+ * Follows a path to its file, which jobs must not be able to change.
+ *
+ * @param {string} path - An absolute path
+ * @param {Parameters<typeof follow>[1] & { look?: string[], kind?: 'file' | 'folder' }} [options]
+ * - As for `follow`, what shows the owner where the repository is, and whether
+ * it leads to a folder
+ * @returns {ReturnType<typeof follow>} The file or folder, or what `follow` found
+ */
+export const fixedFile = async (
+  path,
+  { look, kind = 'file', ...options } = {}
+) => {
+  const found = await follow(path, options);
+  if (found.open) {
+    throw openRefusal(found.open, ['go-w', '+t'], look);
+  }
+  return found.file && found.info
+    ? endOf(found.file, found.info, { kind, look })
+    : found;
+};
+
+/**
+ * @param {string} foreign - What another user made on the way to a repository
+ * @returns {Error} What to do about it
+ */
+export const foreignWay = foreign =>
+  refusal(
+    foreign,
+    'belongs to another user, who could choose the repository there',
+    [['ls', '-ld', foreign]],
+    look =>
+      `see whose it is with ${look}. If a job made it, the owner must remove it while no job runs`
+  );
+
+/**
+ * Follows the path of an owner's folder, which leads to a repository: jobs must
+ * not be able to change it.
+ *
+ * @param {string} path - An absolute path
+ * @returns {Promise<string | null>} The folder without links, or null for none
+ */
+export const fixedFolder = async path => {
+  const there = await stat(path).catch(() => null);
+  const found = await follow(path, { owner: there?.uid });
+  const { file, info, foreign, open } = found;
+  if (open) {
+    const look = info?.isSymbolicLink() ? ['ls', '-ld', `${file}`] : undefined;
+    throw openRefusal(open, ['go-w', '+t'], look);
+  }
+  if (foreign) {
+    throw foreignWay(foreign);
+  }
+  return info?.isDirectory() ? file : null;
 };
 
 /**

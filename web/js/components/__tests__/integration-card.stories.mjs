@@ -12,6 +12,7 @@ import { CardAction, CardActions } from '../card-actions.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { EmptyIntegrationCard, IntegrationCard } from '../integration-card.mjs';
 import { InlineCode } from '../markdown.mjs';
+import { modelSetting } from '../model-settings.mjs';
 import { expectCardPadding } from './card-padding.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -69,20 +70,15 @@ export const Connected = {
       );
     }
     await userEvent.click(manage);
-    await expect(canvas.queryByRole('dialog')).toBeNull();
-    const menu = canvas.getByRole('group', { name: 'Manage Work' });
-    await expect(
-      [...menu.querySelectorAll('a, button, hr')].map(
-        entry => entry.textContent
-      )
-    ).toEqual(['Open Agents', 'Sign in again', 'Disconnect']);
+    const menu = canvas.getByRole('dialog', { name: 'Manage Work' });
+    await expect(within(menu).getByText('Open Agents')).toBeVisible();
     await userEvent.click(within(menu).getByText('Sign in again'));
     await expect(onSignIn).toHaveBeenCalled();
-    await expect(menu).not.toBeVisible();
+    await expect(canvas.queryByRole('dialog')).toBeNull();
     await expect(manage).toHaveFocus();
 
     await userEvent.click(manage);
-    await userEvent.click(within(menu).getByText('Disconnect'));
+    await userEvent.click(canvas.getByText('Disconnect'));
     const dialog = await canvas.findByRole('alertdialog', {
       name: 'Disconnect Work?',
     });
@@ -433,11 +429,9 @@ export const ProviderDefault = {
     const original = await canvas.findByText('Default model · GPT-5.5');
     await expect(original).toBeVisible();
     await expect(canvas.getByText('Default effort · High')).toBeVisible();
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Change OpenAI Codex default' })
-    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Manage Work' }));
     const dialog = await canvas.findByRole('dialog', {
-      name: 'Change OpenAI Codex default',
+      name: 'Manage Work',
     });
     const editor = within(dialog);
     const model = await editor.findByRole('button', {
@@ -534,4 +528,58 @@ export const ModelWithoutEffort = {
 export const SavedDefault = {
   render: () => agent('ok'),
   beforeEach: () => defaultFixture(),
+};
+
+/** @type {StoryObj<typeof IntegrationCard>} */
+export const LocalDefault = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === '/settings/providers'
+        ? { version: 3, value: {} }
+        : {
+            running: true,
+            models: [{ name: 'qwen3:8b' }],
+            defaults: { model: 'llama3.1:8b' },
+          }
+    );
+    const patch = spyOn(api, 'patch').mockResolvedValue({});
+    return () => {
+      get.mockRestore();
+      patch.mockRestore();
+    };
+  },
+  render: () =>
+    html`<div class="stack">
+      <${IntegrationItem}
+        item=${{ name: 'Ollama', ref: 'ollama', kind: 'ollama', group: 'agent', status: 'disabled', removable: false, acceptance: { person: 'Owner', at: 1 } }}
+        onSignIn=${fn()}
+        onPair=${fn()}
+        reload=${fn()}
+      />
+      ${modelSetting('providers.ollama', 'model', { model: 'llama3.1:8b' }, fn())}
+    </div>`,
+  play: async ({ canvas }) => {
+    const warning = await canvas.findByText(/This model is unavailable/);
+    await expect(warning).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: /Default model Llama/ })
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'llama3.1:8b' }));
+    await expect(
+      canvas.getByRole('option', { name: /llama3.1:8b/ })
+    ).toBeDisabled();
+    await expect(
+      canvas.getByRole('option', { name: 'qwen3:8b' })
+    ).toBeEnabled();
+    await userEvent.keyboard('{Escape}{Escape}');
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Manage Ollama' })
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Enable' }));
+    await expect(api.patch).toHaveBeenCalledWith(
+      '/settings/providers',
+      { ollama: { enabled: true } },
+      { headers: { 'if-match': '"3"' } }
+    );
+  },
 };

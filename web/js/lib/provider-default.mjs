@@ -11,8 +11,8 @@ import { loadSection, patchSection } from './settings.mjs';
 
 /** Providers whose settings have a level of their own. */
 const WITH_EFFORT = new Set(['claude', 'codex']);
-/** Providers whose CLI takes over when their `model` setting is empty. */
-const WITH_MODEL = new Set(['copilot', 'grok']);
+/** Providers with a nullable model setting. */
+const WITH_MODEL = new Set(['copilot', 'grok', 'ollama', 'mlx']);
 
 /**
  * @param {Catalogue | null | undefined} known - The provider's defaults

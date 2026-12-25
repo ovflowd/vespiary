@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { ReviewActions, ReviewHistory } from '../components/autopilot.mjs';
 import { ActionButton } from '../components/buttons.mjs';
 import { ChildList } from '../components/child-list.mjs';
+import { Disclosure } from '../components/disclosure.mjs';
 import { SelectField } from '../components/fields.mjs';
 import { JobActions } from '../components/job-actions.mjs';
 import { Markdown } from '../components/markdown.mjs';
@@ -16,6 +17,7 @@ import { StartFailure } from '../components/terms.mjs';
 import { Card, ErrorNotice, PageHeader } from '../components/ui.mjs';
 import { api, ApiError } from '../lib/api.mjs';
 import { ACTIVE_STATES, FINISHED_STATES } from '../lib/constants.mjs';
+import { gateFailureSummary } from '../lib/gate-failure.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
@@ -27,6 +29,7 @@ import { JobApprovals } from './job/approval-notice.mjs';
 import { JobComments } from './job/comments.mjs';
 import { JobDetails, JobTimeline } from './job/job-details.mjs';
 import { JobHeader, PromptCard } from './job/job-header.mjs';
+import { readJobReport } from './job/job-report.mjs';
 import { LogView } from './job/log-view.mjs';
 import { PushNotice } from './job/push-notice.mjs';
 import { UsageAndLoad } from './job/usage-and-load.mjs';
@@ -51,9 +54,7 @@ const RESULT_ANCHOR = 'result';
  */
 const fetchResult = async (jobId, signal) => {
   try {
-    return await api.get(`/jobs/${encodeURIComponent(jobId)}/result`, {
-      signal,
-    });
+    return await readJobReport(jobId, signal);
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       return null;
@@ -160,6 +161,27 @@ const JobFiles = ({ job, tab, setTab }) => {
   <//>`;
 };
 
+/** @param {{job: any}} props - The job with a failed attempt */
+export const JobError = ({ job }) => {
+  const [open, setOpen] = useState(false);
+  if (!job.error) {
+    return null;
+  }
+  const gate = gateFailureSummary(job);
+  return html`<${Notice} tone="danger" role="status" title="Last error">
+    <p>${gate ?? html`<${StartFailure} source=${job} />`}</p>
+    ${
+      gate &&
+      html`<${Disclosure}
+        label="Show output"
+        onToggle=${(/** @type {Event & {currentTarget: HTMLDetailsElement}} */ event) => setOpen(event.currentTarget.open)}
+      >
+        ${open && html`<${LogView} jobId=${job.id} kind="output" active=${false} gateEvidence=${job.error} />`}
+      <//>`
+    }
+  <//>`;
+};
+
 /**
  * @param {{job:any,reload:()=>void,tab:string,setTab:(tab:string)=>void}} props - Job and tab state
  * @returns {Markup} The overview section
@@ -171,21 +193,17 @@ const Overview = ({ job, reload, tab, setTab }) => {
   );
   return html`<div class="relations-layout">
     <div class="stack">
-      ${
-        job.error
-          ? html`<${Notice} tone="danger" role="status" title="Last error">
-              <p><${StartFailure} source=${job} /></p>
-            <//>`
-          : null
-      }
+      <${JobError} job=${job} />
       ${!job.autopilot?.reason?.includes(job.pushError) && html`<${PushNotice} reason=${job.pushError} commit=${job.metadata?.commits > 0 && job.metadata.pushed === false ? job.metadata.commit : null} />`}
       <${ReviewHistory} job=${job} reload=${reload} approval=${approval} />
       <${JobApprovals} pending=${pending} />
       ${job.catalog ? html`<${JobCatalog} catalog=${job.catalog} />` : null}
-      <div class="grid pair">
-        ${job.links?.issues.length || job.links?.board || job.links?.milestone ? html`<${Card} title="Linked issues"><${IssueLinks} links=${job.links} grouping=${true} /><//>` : null}
-        <${JobDetails} job=${job} reload=${reload} />
-        <${JobTimeline} job=${job} />
+      <div class="job-details-layout">
+        <div class="grid pair">
+          ${job.links?.issues.length || job.links?.board || job.links?.milestone ? html`<${Card} title="Linked issues"><${IssueLinks} links=${job.links} grouping=${true} /><//>` : null}
+          <${JobDetails} job=${job} reload=${reload} />
+          <${JobTimeline} job=${job} />
+        </div>
       </div>
       <${PromptCard} prompt=${job.prompt} />
       <${MemoryLinks} job=${job} />

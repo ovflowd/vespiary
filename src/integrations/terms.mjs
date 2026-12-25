@@ -2,7 +2,12 @@ import { z } from 'zod';
 
 import { authOf, validate } from '#api/helpers.mjs';
 import { invalid, forbidden, conflict } from '#core/errors.mjs';
-import { connectionKind, TERMS, settingsConnections } from '#web/lib/terms.mjs';
+import {
+  connectionKind,
+  localDefault,
+  TERMS,
+  settingsConnections,
+} from '#web/lib/terms.mjs';
 
 export const acceptance = z.object({
   challengeId: z.string().min(1),
@@ -117,8 +122,8 @@ export const recordTerms = async (services, receipt, ref) => {
  */
 export const modelChanged = (kind, models, current) =>
   (kind === 'ollama' || kind === 'mlx') &&
-  models?.[kind]?.model &&
-  models[kind].model !== current?.[kind]?.model;
+  localDefault(models?.[kind]) &&
+  localDefault(models[kind]) !== localDefault(current?.[kind]);
 
 /** Check settings imports for new channels and local model selections.
  * @param {import('#services/types.d.ts').Services} services - Store

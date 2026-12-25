@@ -42,6 +42,9 @@ const host = createFakeHost({
   'GET https://gitea.example.com/api/v1/repos/me/site': {
     body: { permissions: { push: true } },
   },
+  'GET http://127.0.0.1:8080/v1/models': {
+    body: { data: [{ id: 'mlx-community/Qwen' }] },
+  },
   'GET http://127.0.0.1:11434/api/tags': {
     body: { models: [{ name: 'qwen3-coder:30b' }] },
   },
@@ -205,7 +208,7 @@ describe('integrations', () => {
     );
     assert.equal(all.get(`agent:${made.codex.id}`).signIn, true);
     assert.equal(claude.signIn, false);
-    assert.match(all.get('agent:ollama').detail, /model qwen3-coder:30b/);
+    assert.doesNotMatch(all.get('agent:ollama').detail, /qwen3-coder/);
     assert.equal(all.has('agent:mlx'), false, 'an unused runtime is not shown');
     const tea = all.get(`git:${made.tea.id}`);
     assert.equal(tea.kind, 'gitea');
@@ -328,6 +331,21 @@ describe('integrations', () => {
     });
     const missing = await runTest('agent:ollama');
     assert.match(missing.detail, /no model llama3/);
+
+    await d.services.settings.update('providers', {
+      ollama: { preferredModels: ['qwen3-coder:30b'] },
+      mlx: { model: 'missing', preferredModels: ['mlx-community/Qwen'] },
+    });
+    for (const id of ['ollama', 'mlx']) {
+      const result = await runTest(`agent:${id}`);
+      assert.equal(result.ok, true, result.detail);
+    }
+    await d.services.settings.update('providers', {
+      ollama: { model: 'llama3' },
+      mlx: { model: null },
+    });
+    const replaced = await runTest('agent:ollama');
+    assert.match(replaced.detail, /no model llama3/);
 
     const tea = await runTest('git:tea');
     assert.equal(tea.ok, true, tea.detail);

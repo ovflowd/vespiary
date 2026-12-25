@@ -7,11 +7,14 @@
  */
 import { createLogger } from '#core/logger.mjs';
 import { createPaths, ensureHomeDirs } from '#core/paths.mjs';
+import { mockScratchParents } from '#test/scratch-parents.mjs';
 
 import { chmodNoFollow } from '../../files.mjs';
 import { useJail } from '../../git-jail.mjs';
 import { gitEnv } from '../../git.mjs';
 import { createWorkspaceManager } from '../../workspace.mjs';
+
+mockScratchParents();
 
 process.umask(0o007);
 const [home = '', user = '', input = '[]'] = process.argv.slice(2);

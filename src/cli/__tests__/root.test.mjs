@@ -12,7 +12,7 @@ import {
 import { createServer } from 'node:http';
 import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
-import { after, before, beforeEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { runAs } from '#test/account.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
@@ -24,7 +24,7 @@ import { buildProgram } from '../index.mjs';
 import { serviceConfig } from '../install-reviews.mjs';
 import { renderUnit, unitPath } from '../systemd.mjs';
 import { installTerms } from '../terms.mjs';
-import { cli, fakeBin, tempDir } from './fixtures/cli.mjs';
+import { cli, fakeBin, listenAtHome, socketHome } from './fixtures/cli.mjs';
 
 /** @import { TestContext } from 'node:test' */
 
@@ -50,17 +50,13 @@ describe('commands run as root', { skip: !linux }, () => {
   let home;
   /** @type {Record<string, string>} */
   let env;
-  let count = 0;
 
-  before(async () => {
-    temp = await tempDir('vsp-root-');
-  });
-  after(async () => {
+  afterEach(async () => {
     await temp.cleanup();
   });
   beforeEach(async () => {
-    count += 1;
-    home = join(temp.dir, `h${count}`);
+    temp = await socketHome();
+    home = temp.dir;
     await mkdir(join(home, 'run'), { recursive: true });
     env = { PATH: '/usr/bin:/bin', HOME: '/nonexistent' };
   });
@@ -216,9 +212,7 @@ describe('commands run as root', { skip: !linux }, () => {
       });
       response.end(JSON.stringify(answer ?? {}));
     });
-    await new Promise(resolve => {
-      server.listen(join(home, 'run', 'vespiary.sock'), () => resolve(null));
-    });
+    await listenAtHome(server, home);
     t.after(() => server.close());
 
     asRoot(t);

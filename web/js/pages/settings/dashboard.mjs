@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { TextField } from '../../components/fields.mjs';
 import { Card } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
+import { readPreference, writePreference } from '../../lib/storage.mjs';
 
 const KEY = 'vespiary.activityLimit';
 const MIN = 10;
@@ -17,7 +18,7 @@ const valid = limit => Number.isInteger(limit) && limit >= MIN && limit <= MAX;
 
 /** Read this browser's activity limit, ignoring stale or invalid values. */
 export const activityLimit = () => {
-  const count = Number(localStorage.getItem(KEY));
+  const count = Number(readPreference(KEY));
   return valid(count) ? count : 25;
 };
 
@@ -29,7 +30,7 @@ export const DashboardSettings = () => {
   const edit = next => {
     setValue(next);
     if (valid(Number(next))) {
-      localStorage.setItem(KEY, String(Number(next)));
+      writePreference(KEY, String(Number(next)));
     }
   };
 

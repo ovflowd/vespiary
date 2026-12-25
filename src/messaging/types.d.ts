@@ -421,6 +421,7 @@ export interface RateLimiter {
   release(key: string): void;
   nextSlotAt(key: string, perHour: number): number;
   used(key: string): number;
+  size(): number;
 }
 
 export interface CommandContext {

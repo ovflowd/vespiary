@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import { deleteAt, getAt, setAt } from '#core/value-path.mjs';
 
+import { intArg } from '../arguments.mjs';
 import { formatTime, humanTimes } from '../format.mjs';
 import { coerceValue, schemaAt } from '../schema-values.mjs';
 import { formatPath, parsePath, resolvePath } from '../settings-path.mjs';
@@ -11,6 +12,17 @@ import {
   parseDurationSec,
   parseProviderSpec,
 } from '../values.mjs';
+
+it('rejects unsafe integer arguments and duration totals', () => {
+  const parse = intArg();
+  const huge = '9'.repeat(400);
+  for (const value of ['9007199254740992', huge]) {
+    assert.throws(() => parse(value), /safe integer/);
+  }
+  for (const value of ['9007199254740992', '9007199254740991m', huge]) {
+    assert.throws(() => parseDurationSec(value), /safe integer/);
+  }
+});
 
 describe('parseProviderSpec', () => {
   it('splits provider and model at the first colon', () => {

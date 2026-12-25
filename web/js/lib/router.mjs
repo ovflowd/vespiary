@@ -16,7 +16,9 @@ import { signal } from '@preact/signals';
  */
 const read = () => {
   const raw = globalThis.window?.location.hash.replace(/^#/, '') || '/';
-  const [path = '/', search = ''] = raw.split('?');
+  const separator = raw.indexOf('?');
+  const path = separator === -1 ? raw : raw.slice(0, separator);
+  const search = separator === -1 ? '' : raw.slice(separator);
 
   return {
     path: path.startsWith('/') ? path : `/${path}`,

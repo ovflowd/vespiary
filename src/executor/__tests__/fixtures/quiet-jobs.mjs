@@ -2,6 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { readJson } from '#core/fs.mjs';
 import { createSourceRepo } from '#test/executor.mjs';
+import { childProcPid } from '#test/proc.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { jobActivity } from '../../job-activity.mjs';
@@ -125,7 +126,15 @@ export const realTraffic = () => {
   return {
     looks: () => looks,
     async sample(item, processes) {
-      const { ioBytes } = await jobActivity(item, processes);
+      // The sampled tree and /proc/<pid>/io use the outer PID namespace.
+      // In particular, exclude the wrapper's own repeated reads there.
+      const wrapper = childProcPid(item.pid?.pid);
+      if (!wrapper || !item.pid) {
+        return { cpuUsec: 1, ioBytes: null };
+      }
+      const agentPid = childProcPid(item.pid.agentPid ?? undefined, wrapper);
+      const pid = { ...item.pid, pid: wrapper, agentPid: agentPid ?? null };
+      const { ioBytes } = await jobActivity({ ...item, pid }, processes);
       if (ioBytes === null) {
         return { cpuUsec: 1, ioBytes: null };
       }

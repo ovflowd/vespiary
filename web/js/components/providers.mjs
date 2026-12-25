@@ -5,12 +5,9 @@ import { INSTALLABLE_AGENTS } from '../lib/constants.mjs';
 import { DASH, providerLabel, sentenceCase } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import {
-  hostsSuffix,
-  providerShown,
-  useNodes,
-} from '../lib/provider-hosts.mjs';
+import { hostsSuffix, useNodes } from '../lib/provider-hosts.mjs';
 import { isAdmin } from '../lib/rights.mjs';
+import { AgentSettings } from '../pages/integrations/agent-default.mjs';
 import { ActionButton, CopyCommand } from './buttons.mjs';
 import { Icon } from './icons.mjs';
 import { installation } from './login-tool.mjs';
@@ -208,12 +205,12 @@ export const LoginBadge = ({ provider }) => {
 /**
  * One provider row: installed version, login, and the roles it can take.
  *
- * @param {{ provider: any, opencodeMissing: boolean, where: string }} props
+ * @param {{ provider: any, opencodeMissing: boolean, where: string, reload:()=>void }} props
  * - An entry of GET /providers, whether OpenCode is missing here, and where
  * it runs when only some nodes can
  * @returns {Markup} The table row
  */
-const ProviderRow = ({ provider, opencodeMissing, where }) => {
+const ProviderRow = ({ provider, opencodeMissing, where, reload }) => {
   const { roles, blocked } = rolesOf(provider);
   const [editing, setEditing] = useState(false);
 
@@ -230,11 +227,24 @@ const ProviderRow = ({ provider, opencodeMissing, where }) => {
     </td>
     <td data-label="Logged in"><${LoginBadge} provider=${provider} /></td>
     <td data-label="Can be">
-      ${roles.length > 0 ? html`<span class="small">${sentenceCase(roles.join(', '))}</span> ` : null}
-      ${blocked.map(entry => html`<${Badge} plain=${true} detail=${entry.why}>No ${entry.role}<//>`)}
-      ${roles.length === 0 && blocked.length === 0 ? DASH : null}
+      ${
+        provider.enabled === false
+          ? html`<${Badge}>Disabled<//>`
+          : html` ${roles.length > 0 ? html`<span class="small">${sentenceCase(roles.join(', '))}</span> ` : null}
+            ${blocked.map(entry => html`<${Badge} plain=${true} detail=${entry.why}>No ${entry.role}<//>`)}
+            ${roles.length === 0 && blocked.length === 0 ? DASH : null}`
+      }
     </td>
     <${ActionsCell}>
+      ${
+        isAdmin() &&
+        html`<${AgentSettings}
+          label=${`Manage ${provider.label ?? providerLabel(provider.id)}`}
+          provider=${provider.id}
+          enabled=${['mlx', 'ollama'].includes(provider.id) ? provider.enabled : undefined}
+          reload=${reload}
+        />`
+      }
       ${
         provider.id === 'grok' && isAdmin()
           ? html`<${ActionButton}
@@ -251,15 +261,18 @@ const ProviderRow = ({ provider, opencodeMissing, where }) => {
 };
 
 /**
- * The provider table and the install hint for missing CLIs. A local runtime
- * no node can run is left out, and one only some can names them.
+ * The provider table includes disabled and unsupported local runtimes.
  *
- * @param {{ busy?:boolean, list: any[], nodes?: any[] | null }} props - Entries of GET
+ * @param {{ busy?:boolean, list: any[], reload?:()=>void, nodes?: any[] | null }} props - Entries of GET
  * /providers, and the cluster's nodes, null while unknown
  * @returns {Markup} The table and hint, or nothing for an empty list
  */
-export const ProviderTable = ({ busy, list: all, nodes = null }) => {
-  const list = all.filter(provider => providerShown(provider.id, nodes));
+export const ProviderTable = ({
+  busy,
+  list,
+  nodes = null,
+  reload = () => {},
+}) => {
   if (!busy && list.length === 0) {
     return null;
   }
@@ -287,7 +300,7 @@ export const ProviderTable = ({ busy, list: all, nodes = null }) => {
       caption="Agent CLIs"
       columns=${['Provider', 'Installed', 'Logged in', 'Can be', ACTIONS_COLUMN]}
     >
-      ${list.map(provider => html`<${ProviderRow} provider=${provider} opencodeMissing=${opencodeMissing} where=${hostsSuffix(provider.id, nodes)} />`)}
+      ${list.map(provider => html`<${ProviderRow} reload=${reload} provider=${provider} opencodeMissing=${opencodeMissing} where=${hostsSuffix(provider.id, nodes)} />`)}
     <//>
     ${
       notInstalled.length > 0
@@ -345,6 +358,7 @@ export const ProviderStatus = () => {
           />`
     }
     <${ProviderTable}
+      reload=${providers.reload}
       busy=${providers.loading}
       list=${providers.data?.providers ?? []}
       nodes=${nodes}

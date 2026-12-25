@@ -1,3 +1,5 @@
+import type { FailureKind } from '../models.d.ts';
+
 export interface LeaseRequest {
   nodeId: string;
   capacity?: number | null;
@@ -46,6 +48,7 @@ export interface JobFailure {
   baseMoved?: boolean;
   modelRejected?: boolean;
   error: string;
+  gateFailureSummary?: string;
   retryable?: boolean;
   exitCode?: number | null;
   /**

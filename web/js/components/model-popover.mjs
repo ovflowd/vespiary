@@ -39,6 +39,7 @@ import { usePrefixedId } from './ui.mjs';
  * @property {boolean} [inherit] - Offer the swarm provider
  * @property {string} [inherited] - The provider that is, if known
  * @property {boolean} [summary] - Show the selection on the trigger
+ * @property {()=>void} [refreshCatalogue] - Refresh supplied models
  * @property {Catalogue} [catalogue] - Supplied models instead of discovery
  * @property {string} [label] - Accessible trigger and panel name
  * @property {string} [error] - Form validation error
@@ -251,7 +252,7 @@ const usePicker = props => {
     id: usePrefixedId('model'),
     open,
     toggle,
-    reload,
+    reload: props.refreshCatalogue ?? reload,
     refresh,
     listing,
     unset,
@@ -364,7 +365,7 @@ const modelControls = (props, picker) => {
         ${!pending && effortControl(props, picker)}
         ${!pending && defaultControl(props, picker)} `
     }
-    ${props.children && html`<div class="model-target" inert=${busy}>${props.children}</div>`}
+    ${props.children && html`<div class="model-target" inert=${busy} onClick=${props.onProviderDefaultSaved ? picker.close : undefined}>${props.children}</div>`}
     ${
       props.confirm &&
       html`<button

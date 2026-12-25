@@ -2,6 +2,7 @@ import { can, recipientsFor } from '#access/index.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { gitHostNotices } from '#src/githosts/notices.mjs';
 import { senderText } from '#web/lib/actors.mjs';
+import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 import { changeOf, isQuoted } from '#web/lib/landing-change.mjs';
 
 import { DECISION_KIND } from './constants.mjs';
@@ -117,10 +118,10 @@ const jobItem = job => {
   const done = job.state === 'succeeded';
   const failed = job.state === 'failed' || (!done && !job.held && !!job.error);
   const severity = done || job.held ? 'info' : 'warning';
-  const reason = ((failed && job.error) || job.state).replaceAll(
-    /\b[0-9a-f]{40}\b/g,
-    sha => sha.slice(0, 7)
-  );
+  const reason = (
+    (failed && (gateFailureSummary(job) ?? job.error)) ||
+    job.state
+  ).replaceAll(/\b[0-9a-f]{40}\b/g, sha => sha.slice(0, 7));
   // The number of failures stays out of the key: it drops as old events are
   // pruned, and a dismissed notice would come back. A retry starts the attempts
   // over, so its failures need the number of retries.

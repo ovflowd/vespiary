@@ -112,7 +112,7 @@ const NAV = [
     label: 'Tunnel',
     icon: 'link',
     group: 'Observe',
-    counted: ['node connected', 'nodes connected'],
+    counted: ['satellite connected', 'satellites connected'],
   },
   { path: '/updates', label: 'Updates', icon: 'updates', group: 'Observe' },
   {
@@ -225,6 +225,7 @@ const NavLink = ({ item, compact }) => {
   const { count, alarm, said } = useNavState(item);
   const merges = useMergeQueue().data;
   const queue = item.path === '/queue';
+  const tunnel = item.path === '/tunnel';
   const words = [
     item.label,
     said,
@@ -233,7 +234,7 @@ const NavLink = ({ item, compact }) => {
 
   return html`<li>
     <${Tooltip}
-      content=${(compact || alarm) && words.join(', ')}
+      content=${(compact || alarm || (tunnel && said)) && words.join(', ')}
       description=${null}
       toggleOnClick=${false}
     >
@@ -245,7 +246,7 @@ const NavLink = ({ item, compact }) => {
         <span class=${compact ? 'sr-only' : undefined}>${item.label}</span>
         ${said && html`<span class="sr-only">, ${said}</span>`}
         ${alarm && html`<span class="nav-alarm"><${Icon} name="alert" /></span>`}
-        ${count === null ? null : html`<span class="count" data-tone=${queue ? 'info' : undefined} aria-hidden="true">${count}</span>`}
+        ${count === null ? null : html`<span class=${tunnel ? 'count calm' : 'count'} data-tone=${queue ? 'info' : undefined} aria-hidden="true">${count}</span>`}
         ${queue && html`<${MergeCount} />`}
       </a>
     <//>

@@ -107,6 +107,11 @@ export const parseProjectArg = (value, cwd) => {
   const { source, branch } = splitBranch(value.slice(eq + 1));
   const defaultBranch = branch ? { defaultBranch: branch } : {};
 
+  // Resolved, it would be the current directory: what an unset variable leaves.
+  if (!source) {
+    throw invalid(`--project ${name}: the git URL or path is empty`);
+  }
+
   if (GIT_URL.test(source) || SCP_URL.test(source)) {
     return { name, sourceKind: 'git', source, ...defaultBranch };
   }
@@ -163,7 +168,7 @@ export const parseAccountArg = value => {
   const eq = value.indexOf('=');
   const head = eq === -1 ? value : value.slice(0, eq);
   const source = eq === -1 ? null : value.slice(eq + 1);
-  const [provider = '', kindText = ''] = head.split(':');
+  const [provider = '', kindText = '', extra] = head.split(':');
 
   if (!(/** @type {readonly string[]} */ (PROVIDER_IDS).includes(provider))) {
     throw invalid(
@@ -173,7 +178,7 @@ export const parseAccountArg = value => {
 
   const named = ACCOUNT_KINDS[kindText];
 
-  if (!named) {
+  if (!named || extra !== undefined) {
     throw invalid(`--account ${head}: kind must be api-key, oauth or login`);
   }
 

@@ -1,6 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { MODEL_REJECTION } from '#providers/limits.mjs';
+import { GATE_FAILURE_PREFIX } from '#web/lib/gate-failure.mjs';
 
 import {
   ACTIVE_STATES_SQL,
@@ -10,7 +11,7 @@ import {
   MAX_USAGE_LIMIT_REQUEUES,
 } from '../constants.mjs';
 import { closeObsolete } from '../request-maintenance.mjs';
-import { toJson } from '../utils.mjs';
+import { fromJson, toJson } from '../utils.mjs';
 import { rejectModel } from './fallbacks.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { reviewStopped } from './review-stop.mjs';
@@ -22,6 +23,7 @@ import { jobSubject } from './rows.mjs';
 /**
  * @typedef {object} Failure
  * @property {string} error - What went wrong
+ * @property {string} [gateFailureSummary] - Plain-text summary of the check output
  * @property {boolean} [baseMoved] - The agent has to work on a newer target.
  * Older satellites send it whenever the target moved
  * @property {boolean} [modelRejected] - Confirmed by the agent
@@ -287,6 +289,50 @@ function retryBudget(row, failure) {
   return { attempts, baseRetry, connectionLosses, usageLimited, retryable };
 }
 
+/** @param {QueueDeps} deps - Queue storage
+ * @param {Row} row - Job before applying the failure
+ * @param {Failure} failure - Executor report
+ * @param {{error:string,attempts:number,change:FailureChange}} applied - Stored evidence, attempts and event
+ */
+const publishFailure = async (
+  deps,
+  row,
+  failure,
+  { error, attempts, change }
+) => {
+  const gateFailureSummary =
+    error.startsWith(GATE_FAILURE_PREFIX) && failure.gateFailureSummary
+      ? scrubText(failure.gateFailureSummary, 1200, failure.guardToken)
+      : null;
+  if (gateFailureSummary || fromJson(row.metadata, {}).gateFailureSummary) {
+    const current = await deps.store.get(
+      'SELECT metadata FROM jobs WHERE id = ?',
+      [row.id]
+    );
+    const metadata = fromJson(current?.metadata, {});
+    if (gateFailureSummary) {
+      metadata.gateFailureSummary = gateFailureSummary;
+    } else {
+      delete metadata.gateFailureSummary;
+    }
+    await deps.store.run('UPDATE jobs SET metadata = ? WHERE id = ?', [
+      toJson(metadata),
+      row.id,
+    ]);
+  }
+  await deps.tx.append(change.event, jobSubject(row), {
+    jobId: row.id,
+    projectId: row.project_id,
+    title: row.title,
+    nodeId: row.lease_node,
+    attempts,
+    error,
+    ...change.extra,
+    ...(gateFailureSummary && { gateFailureSummary }),
+    ...(failure.memoryFailure && { failureKind: 'memory' }),
+  });
+};
+
 /**
  * Shared by `fail` and `reclaimExpired`: back to queued with backoff, or
  * parked once attempts run out, or failed when not retryable.
@@ -344,16 +390,7 @@ export const applyFailure = async (deps, row, failure) => {
   if (outcome !== 'requeued') {
     await closeObsolete(deps, row.id);
   }
-  await deps.tx.append(change.event, jobSubject(row), {
-    jobId: row.id,
-    projectId: row.project_id,
-    title: row.title,
-    nodeId: row.lease_node,
-    attempts,
-    error,
-    ...change.extra,
-    ...(failure.memoryFailure && { failureKind: 'memory' }),
-  });
+  await publishFailure(deps, row, failure, { error, attempts, change });
 
   return outcome;
 };

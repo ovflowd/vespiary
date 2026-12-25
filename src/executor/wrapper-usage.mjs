@@ -98,7 +98,11 @@ export const collectJobOutput = async (run, runChildren) => {
  * @returns {Omit<JobStatus, 'resultText' | 'startedAt' | 'finishedAt'>} The
  * status, without result text and times
  */
-export const describeExit = (run, { exit, setupError, reason }, output) => {
+export const describeExit = (
+  run,
+  { exit, setupError, gateFailureSummary, reason },
+  output
+) => {
   const setupFailed =
     setupError !== null &&
     (reason === 'exit' || setupError.startsWith('blocked: gate failing'));
@@ -122,6 +126,7 @@ export const describeExit = (run, { exit, setupError, reason }, output) => {
   return {
     attempt: run.spec.attempt,
     exitCode: exit.code,
+    gateFailureSummary,
     signal: exit.signal,
     reason: finalReason,
     // The daemon keeps no more of it, and reads no status of any length.

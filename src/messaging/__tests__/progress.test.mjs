@@ -89,6 +89,34 @@ describe('progress reporter', () => {
     assert.equal(privateNotices(h).length, 1);
   });
 
+  it('reports the gate summary with a link to the stored output', async () => {
+    h = await createHarness();
+    await h.services.settings.update('instance', {
+      publicUrl: 'https://hive.example',
+    });
+    const jobId = 'j_01AAAAAAAAAAAAAAAAAAAAAC3';
+    await emit(h, 'job.failed', {
+      jobId,
+      title: 'Broken check',
+      error:
+        'blocked: gate failing\n["npm","run","test:changed"] (1)\nRaw stack trace',
+      gateFailureSummary:
+        'Check failed · npm run test:changed (exit 1). 1 test failed · prints `<a>` safely',
+    });
+    await h.hub.progress.idle();
+    await h.hub.progress.flush();
+    const text = privateNotices(h)[0]?.text ?? '';
+    assert.match(
+      text,
+      /npm run test:changed \(exit 1\). 1 test failed · prints ˋ<a>ˋ safely/
+    );
+    assert.match(
+      text,
+      /https:\/\/hive\.example\/jobs\/j_01AAAAAAAAAAAAAAAAAAAAAC3/
+    );
+    assert.doesNotMatch(text, /Raw stack trace/);
+  });
+
   it('includes everything at the verbose level and only the essentials when quiet', async () => {
     h = await createHarness({
       messaging: { progress: { level: 'verbose', dailyBrief: null } },
@@ -476,6 +504,20 @@ describe('daily brief', () => {
     assert.match(text, /0 running, 1 queued, 0 parked/);
     assert.match(text, /\*\*Alerts \(24 h\)\*\* close to the limit x1/);
     assert.match(text, /Working on the release/);
+  });
+
+  it('shows a board excerpt shorter than the note that it is cut', async () => {
+    h = await createHarness();
+    const lines = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
+    await h.services.board.set(lines.join('\n'), { by: 'orchestrator' });
+    const text = await buildBrief(h.services, {
+      now: h.clock.now(),
+      timezone: 'UTC',
+    });
+    assert.match(
+      text,
+      /\*\*Board\*\*\na\nb\nc\nd\ne\nf\ng\nh … \(cut, 4 more characters\)/
+    );
   });
 
   it("reports main's state in the brief whatever another orchestrator did", async () => {

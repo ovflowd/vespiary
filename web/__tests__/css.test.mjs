@@ -5,8 +5,23 @@ import { describe, it } from 'node:test';
 
 import { WEB_DIR } from '#api/routes/web-assets.mjs';
 
-const source = await readFile(join(WEB_DIR, 'css/app.css'), 'utf8');
-const css = source.replaceAll(/\/\*[\s\S]*?\*\//g, '');
+/**
+ * Read the dashboard stylesheet and its local imports.
+ * @param {string} name - Stylesheet filename
+ * @returns {Promise<string>} Stylesheet with its imports expanded
+ */
+const readCss = async name => {
+  const source = await readFile(join(WEB_DIR, 'css', name), 'utf8');
+  const css = source.replaceAll(/\/\*[\s\S]*?\*\//g, '');
+  const imports = [...css.matchAll(/^@import ['"]\.\/([\w-]+\.css)['"];/gm)];
+  let expanded = css;
+  for (const [statement, file] of imports) {
+    const imported = await readCss(file);
+    expanded = expanded.replace(statement, () => imported);
+  }
+  return expanded;
+};
+const css = await readCss('app.css');
 
 /** Innermost rule blocks (media queries flattened): selector and declarations. */
 const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(found => ({
@@ -57,6 +72,10 @@ const minmaxCalls = value => {
 describe('dashboard stylesheet on narrow screens', () => {
   it('the rules were found', () => {
     assert.ok(rules.length > 100, `parsed ${rules.length} rules`);
+  });
+
+  it('checks rules from imported stylesheets', () => {
+    assert.ok(rules.some(rule => rule.selector === '.md-options.md-grid'));
   });
 
   it('every scroll container positions its content, so absolutely positioned children are clipped by it', () => {

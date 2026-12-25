@@ -145,10 +145,10 @@ async function resultsFor({ store }, commits) {
       defaultBranch: row.default_branch,
       providerOverrides: fromJson(row.provider_overrides, {}),
     };
-    const saved = JSON.parse(row.result);
+    const saved = fromJson(row.result, null);
     if (
       settingsFor(project)?.observe &&
-      saved.config === fingerprint(project)
+      saved?.config === fingerprint(project)
     ) {
       results.set(row.project_id + row.sha, saved.result);
     }

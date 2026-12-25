@@ -123,9 +123,11 @@ export const NODE_NAME_FEATURE = 'node-name-from-host';
 export const USAGE_SETTLEMENT_FEATURE = 'usage-settlement';
 /** The primary records which account a job ran on. */
 export const ACCOUNT_USE_FEATURE = 'account-use';
+export const ACCOUNT_LABEL_FEATURE = 'account-label';
 
 /** The primary stores what ended a job. */
 export const FAILURE_KIND_FEATURE = 'failure-kind';
+export const GATE_FAILURE_SUMMARY_FEATURE = 'gate-failure-summary';
 
 /**
  * What this primary serves beyond the base satellite API, so a newer
@@ -150,6 +152,8 @@ export const PRIMARY_FEATURES = Object.freeze([
   MEMORY_POOL_FEATURE,
   TERMS_FEATURE,
   ACCOUNT_USE_FEATURE,
+  ACCOUNT_LABEL_FEATURE,
   FAILURE_KIND_FEATURE,
+  GATE_FAILURE_SUMMARY_FEATURE,
   JOB_WAITS_FEATURE,
 ]);

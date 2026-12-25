@@ -67,7 +67,9 @@ export const Live = {
     const canvas = within(root);
     await canvas.findByText('Live');
     // One control says that it is live and pauses it, as small as a badge.
-    const live = canvas.getByRole('button', { name: 'Pause live updates' });
+    const live = canvas.getByRole('button', {
+      name: 'Live – pause live updates',
+    });
     await expectLiveAlignment(root, live);
     await expect(live.getBoundingClientRect().height).toBeLessThan(28);
     await expect(url).toBe(`/audit/stream?${filters}&after=au_2`);

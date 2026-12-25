@@ -116,6 +116,8 @@ describe('satellite cluster API', () => {
     const beat = await client.heartbeat(queued.id, leased.leaseToken);
     assert.ok(beat.leaseExpiresAt > Date.now());
     const running = await client.markRunning(queued.id, leased.leaseToken, {
+      usedAccountId: 'ac_satellite_only',
+      usedAccountLabel: 'Personal',
       pid: 4242,
       limits: {
         state: 'enforced',
@@ -127,6 +129,7 @@ describe('satellite cluster API', () => {
       branch: 'vespiary/x',
     });
     assert.equal(running.state, 'running');
+    assert.equal(running.metadata.usedAccountLabel, 'Personal');
     const start = await primary.services.eventsLog.latest('job.started', {
       subjectId: queued.id,
     });
@@ -179,6 +182,7 @@ describe('satellite cluster API', () => {
     assert.equal(detail.resources.cpuQuota, '75%');
     assert.equal(detail.resources.limitState, 'enforced');
     assert.equal(done.resultSummary, 'all good');
+    assert.equal(detail.metadata.usedAccountLabel, 'Personal');
     const result = await primary.services.jobs.readResult(queued.id);
     assert.equal(
       result,

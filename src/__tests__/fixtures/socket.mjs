@@ -2,9 +2,14 @@ import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { after } from 'node:test';
 
-// The gate holds the directory open until all test workers have exited.
-export const socketRoot = process.env.VESPIARY_SOCKET_TMPDIR ?? tmpdir();
+import { shortDirectory } from './temp.mjs';
+
+// The private directory belongs to this test process, even outside the gate.
+const resources = new AsyncDisposableStack();
+after(() => resources.disposeAsync());
+export const socketRoot = await shortDirectory(tmpdir(), resources);
 assert.equal(realpathSync(socketRoot), realpathSync(tmpdir()));
 
 /**

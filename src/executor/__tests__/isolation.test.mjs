@@ -39,16 +39,9 @@ import { claudeLogin } from './fixtures/logins.mjs';
 // The fake launcher shares the host's real agent slice on a Vespiary runner.
 // Keep unrelated jobs' PSI out of the simulated host's admission decisions.
 const createExecutorHarness = async () => {
-  const h = await harness();
+  const h = await harness({ isolated: true });
   await h.services.settings.update('swarm', { memory: { pressureAvg10: 100 } });
-  await useTestJail(h.paths);
-  return {
-    ...h,
-    async cleanup() {
-      dropJail(h.paths);
-      await h.cleanup();
-    },
-  };
+  return h;
 };
 
 const LAUNCHER_ENTRY = new URL(

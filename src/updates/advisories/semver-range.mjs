@@ -36,21 +36,22 @@ const compare = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
  * @returns {number[] | null} One to three numbers, or null when not a version
  */
 const partsOf = text => {
-  const parts = [];
+  const pieces = text.replace(/^v/, '').split('-')[0]?.split('.') ?? [];
 
-  for (const piece of text.replace(/^v/, '').split('-')[0]?.split('.') ?? []) {
-    if (/^[xX*]$/.test(piece)) {
-      break;
-    }
-
-    if (!/^\d+$/.test(piece)) {
-      return null;
-    }
-
-    parts.push(Number(piece));
+  // Every piece is read: one after an `x` can still spoil the version.
+  if (
+    pieces.length > 3 ||
+    !pieces.every(piece => /^(\d+|[xX*])$/.test(piece))
+  ) {
+    return null;
   }
 
-  return parts.length > 0 && parts.length <= 3 ? parts : null;
+  const wildcard = pieces.findIndex(piece => !/^\d+$/.test(piece));
+  const parts = pieces
+    .slice(0, wildcard === -1 ? pieces.length : wildcard)
+    .map(Number);
+
+  return parts.length > 0 ? parts : null;
 };
 
 /**
@@ -217,6 +218,29 @@ export const satisfies = (version, range) => {
 };
 
 /**
+ * The lowest version a comparator set allows, from the strongest of its lower
+ * bounds.
+ *
+ * @param {Comparator[]} set - The set
+ * @returns {Triple | undefined} The version, or undefined when the set has no
+ * lower bound or allows nothing from it
+ */
+const lowestOf = set => {
+  const low = set
+    .filter(({ op }) => op === '>=' || op === '>' || op === '=')
+    .map(
+      ({ op, version: [major, minor, patch] }) =>
+        /** @type {Triple} */ ([major, minor, op === '>' ? patch + 1 : patch])
+    )
+    .toSorted(compare)
+    .at(-1);
+
+  return low && set.every(comparator => meets(low, comparator))
+    ? low
+    : undefined;
+};
+
+/**
  * The lowest version of a range in a version's major line, from its comparator
  * sets' lower bounds: where a `patched` range says the line is fixed.
  *
@@ -233,11 +257,9 @@ export const lowestInLine = (version, range) => {
   }
 
   const floors = sets
-    .map(set =>
-      set.find(comparator => comparator.op === '>=' || comparator.op === '=')
-    )
-    .filter(comparator => comparator?.version[0] === parsed[0])
-    .map(comparator => /** @type {Comparator} */ (comparator).version)
+    .map(lowestOf)
+    .filter(low => low !== undefined)
+    .filter(low => low[0] === parsed[0])
     .toSorted(compare);
 
   return floors[0] ? floors[0].join('.') : null;
@@ -262,11 +284,7 @@ export const fixInAnotherLine = (version, range) => {
   }
 
   const floors = sets
-    .map(
-      set =>
-        set.find(comparator => comparator.op === '>=' || comparator.op === '=')
-          ?.version
-    )
+    .map(lowestOf)
     .filter(low => low !== undefined)
     .toSorted(compare);
   const newer = floors.find(low => compare(low, parsed) > 0);

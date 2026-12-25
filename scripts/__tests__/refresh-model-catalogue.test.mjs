@@ -63,6 +63,7 @@ describe('refresh-model-catalogue', () => {
     assert.equal(parseSize('5.2GB'), 5_200_000_000);
     assert.equal(parseSize('523MB'), 523_000_000);
     assert.equal(parseSize('-'), null);
+    assert.equal(parseSize('1..2GB'), null);
   });
 
   it("reads a library page's summary, capabilities and tags", () => {

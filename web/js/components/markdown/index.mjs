@@ -160,10 +160,10 @@ const useSectionLink = (ref, section) => {
 /**
  * Batches character and block growth independently.
  * @param {string} source - Current document revision
- * @param {number} [maxLength] - Surface cap
- * @param {boolean} [hasTarget] - Whether a heading was requested
+ * @param {number | undefined} maxLength - Surface cap
+ * @param {boolean} fullSource - Show the whole source without a character batch
  */
-const useBudget = (source, maxLength, hasTarget) => {
+const useBudget = (source, maxLength, fullSource) => {
   const [limit, setLimit] = useState(
     /** @type {number} */ (MARKDOWN_LIMITS.initialChars)
   );
@@ -171,7 +171,7 @@ const useBudget = (source, maxLength, hasTarget) => {
     /** @type {number} */ (MARKDOWN_LIMITS.initialBlocks)
   );
   const hard = boundMarkdown(source, maxLength);
-  const shown = hasTarget
+  const shown = fullSource
     ? { source: hard.source, truncated: false }
     : boundMarkdown(hard.source, limit);
   /**
@@ -232,7 +232,7 @@ const useDocument = (props, anchorPrefix, prefix) => {
   const { shown, hard, blocks, reveal } = useBudget(
     source ?? '',
     maxLength,
-    Boolean(target)
+    Boolean(target || props.allBlocks)
   );
   const { nodes, pending, failed } = useParsed(ready ? shown.source : '', mode);
   const legacy = useLegacyPreview(
@@ -248,7 +248,9 @@ const useDocument = (props, anchorPrefix, prefix) => {
         : null,
     [nodes, pending, prefix, legacy]
   );
-  const visibleBlocks = Math.max(blocks, (section?.block ?? -1) + 1);
+  const visibleBlocks = props.allBlocks
+    ? nodes.length
+    : Math.max(blocks, (section?.block ?? -1) + 1);
   useSectionLink(ref, section);
   return {
     ref,
@@ -296,6 +298,14 @@ export const Markdown = props => {
     [nodes, visibleBlocks, pending, props, prefix]
   );
   const more = nodes.length > visibleBlocks || shown.truncated;
+  // A view that promises the whole document must not stop at a parser limit.
+  const plain =
+    props.allBlocks && (failed || nodes.at(-1)?.kind === 'preview_limit');
+  let content = failed ? shown.source : body;
+  if (plain) {
+    content = html`<small class="muted">Too large to format.</small>
+      <div class="md-plain">${shown.source}</div>`;
+  }
   const controls = markdownControls({
     pending,
     empty: nodes.length === 0,
@@ -312,7 +322,7 @@ export const Markdown = props => {
       'aria-busy': pending || undefined,
       'data-markdown-rendered': rendered ? 'true' : undefined,
     },
-    failed ? shown.source : body,
+    content,
     controls
   );
 };

@@ -308,7 +308,7 @@ export const StateBadge = ({ state }) => {
 export const Time = ({ at, title, exact, compact }) => {
   useTick();
 
-  if (!at) {
+  if (at === null || at === undefined) {
     return html`<span class="muted">never</span>`;
   }
 

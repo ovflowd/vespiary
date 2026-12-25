@@ -179,6 +179,10 @@ const setup = async (test, { group, silent = false } = {}) => {
           makeWASocket: config => {
             const made = baileys.makeWASocket({
               ...config,
+              // The local server answers only number lookups. Keep unanswered
+              // handshakes and queries from holding the worker open for a minute.
+              connectTimeoutMs: 2000,
+              defaultQueryTimeoutMs: 2000,
               waWebSocketUrl: `ws://127.0.0.1:${port}`,
             });
             Object.assign(made, {

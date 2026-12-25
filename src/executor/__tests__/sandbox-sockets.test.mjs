@@ -5,19 +5,22 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
-import { commandFailure, runCommand } from '#core/process.mjs';
-import { tempDirectory } from '#test/temp.mjs';
+import { runCommand } from '#core/process.mjs';
+import { supportsMode } from '#test/bubblewrap.mjs';
+import { socketDirectory } from '#test/temp.mjs';
 
 import { restrictWrites, socketFolders } from '../sandbox-probe.mjs';
 
 for (const mode of /** @type {const} */ (['mount', 'shared'])) {
   it(`leaves no socket of a program outside to connect to (${mode})`, async t => {
-    const works = await runCommand('bwrap', restrictWrites([], ['true'], mode));
-    if (works.code !== 0) {
-      t.skip(`bubblewrap cannot do this here: ${commandFailure(works)}`);
+    const works = await supportsMode(t, mode);
+    if (!works) {
       return;
     }
-    await using dir = await tempDirectory('vespiary-sockets-');
+    await using dir = await socketDirectory(
+      's-',
+      join(`tmux-${process.getuid?.()}`, 's')
+    );
     const run = join(dir.path, 'run');
     const tmux = join(dir.path, `tmux-${process.getuid?.()}`);
     const sockets = [];

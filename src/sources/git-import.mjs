@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { z } from 'zod';
 
-import { invalid } from '#core/errors.mjs';
+import { invalid, unavailable } from '#core/errors.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { shownGit } from '#executor/git-said.mjs';
@@ -99,7 +99,10 @@ const appRepos = async (deps, account) => {
     const listed = installations.safeParse(
       expectOk(found, 'list the App installations').body
     );
-    const some = listed.success ? listed.data : [];
+    if (!listed.success) {
+      throw unavailable('GitHub returned an invalid installation listing');
+    }
+    const some = listed.data;
     every.push(...some);
 
     if (some.length < PAGE_SIZE) {

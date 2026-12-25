@@ -230,7 +230,12 @@ for (const cause of ['the policy', 'the grant']) {
       // This grant starts after the review of the original.
       await control(ctx, { action: 'revoke', id: p.id }, 'operator', true);
       t.clock.advance(60000);
-      await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+      await control(
+        ctx,
+        { action: 'grant', id: p.id },
+        'person:operator',
+        true
+      );
       t.clock.advance(1000);
     }
     await settle(repo, repairIn(repo, 'needs decision'));
@@ -382,7 +387,7 @@ it('needs a decision if the grant does not cover earlier work in the same range'
   const ids = await submitAll(repo, ['first']);
   await control(ctx, { action: 'revoke', id: p.id }, 'operator', true);
   t.clock.advance(60000);
-  await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+  await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
   t.clock.advance(1000);
   await work('switch', '-q', 'first');
   const head = await work('rev-parse', 'HEAD');
@@ -460,7 +465,7 @@ it('needs a decision if the grant does not cover the original review', async () 
   await submitAll(repo, ['bad']);
   await control(ctx, { action: 'revoke', id: p.id }, 'operator', true);
   t.clock.advance(60000);
-  await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+  await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
   t.clock.advance(1000);
   await settle(repo, repairIn(repo, 'needs decision'));
   await processProject(ctx, p);
@@ -474,7 +479,7 @@ it('keeps the age of the original approval', async () => {
   await control(
     ctx,
     { action: 'grant', id: p.id, hours: 168 },
-    'operator',
+    'person:operator',
     true
   );
   script(repo);

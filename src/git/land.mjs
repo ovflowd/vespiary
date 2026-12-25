@@ -10,20 +10,19 @@ import {
 import { assertJobBranch } from '#services/job-branch.mjs';
 
 import { landingTip, landingUnits } from './batch.mjs';
-import { ownPart } from './contributors.mjs';
 import { fastForward } from './fast-forward.mjs';
 import { buildGrant, releaseGrants } from './grant.mjs';
 import { hostDeps } from './host-deps.mjs';
-import { assertStands } from './landing-approval.mjs';
+import { ApprovalEnded, assertStands, takeBack } from './landing-approval.mjs';
 import { assertLease, leaseKey } from './queue-lease.mjs';
 import { policyFor } from './queue-policy.mjs';
 import { readLane, reviewed } from './queue-state.mjs';
 import { SettingsChanged, settingsChanged } from './queue-terms.mjs';
-import { assertApprovals, replaced } from './range-approval.mjs';
+import { assertApprovals } from './range-approval.mjs';
 import { assertOrigins, origins } from './repair-origin.mjs';
 import { assertPolicy } from './repair.mjs';
-import { requiredCheckReader } from './required-reader.mjs';
 import { candidateOf, landingMethod } from './reviewed-range.mjs';
+import { approver, holdGranted } from './standing-grant.mjs';
 import { prepareTransport } from './transport.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
@@ -31,56 +30,6 @@ import { prepareTransport } from './transport.mjs';
 
 /** @typedef {{lane:Lane,entry:Entry,cleanup:AsyncDisposableStack}} QueueWork */
 
-/** Earlier work that lands with an entry: what its combined range adds, and
- * check repairs, unless the queue found that the entry does not hold them.
- * @param {Lane} lane - Current queue
- * @param {Entry} entry - Approved work
- * @returns {Entry[]} The entries it replaced */
-function carried(lane, { range, repairs, ...entry }) {
-  const heads = new Set(range?.bases.slice(0, -1));
-  return replaced(lane, entry).filter(
-    ({ id, head, gate }) =>
-      heads.has(head) || (gate?.of && (repairs?.includes(id) ?? true))
-  );
-}
-
-/** Who allows an entry to land. A standing grant must cover the entry and all
- * that lands with it. A waived review leaves a changed patch to the owner.
- * @param {Lane} lane - Current queue and grant
- * @param {Entry} entry - Tested candidate
- * @param {number} now - Current time
- * @param {Pick<Awaited<ReturnType<typeof policyFor>>,'approvalMode'|'autoLandAfterRepair'>} policy - Queue requirements
- * @returns {string|undefined} Nobody if it needs a decision */
-export function approver(lane, entry, now, policy) {
-  const { repair, candidate } = entry;
-  if (
-    entry.approved &&
-    entry.approvedBase === entry.base &&
-    entry.approvedHead === candidate
-  ) {
-    return entry.approved;
-  }
-  const { grant } = lane;
-  const vetted =
-    !repair ||
-    repair.report.equivalent === true ||
-    Boolean(candidate && repair.approved === candidate);
-  const parts = [entry, ...carried(lane, entry)];
-  const repaired = repair || parts.some(({ gate }) => gate?.of);
-  if (
-    !grant ||
-    grant.until <= now ||
-    policy.approvalMode !== 'standing' ||
-    !vetted ||
-    (!policy.autoLandAfterRepair && repaired)
-  ) {
-    return;
-  }
-  const covered = parts.every(
-    part => !ownPart(part, grant.actor) && grant.since <= part.reviewedAt
-  );
-  return covered ? grant.actor : undefined;
-}
 /** @typedef {{ctx:ModuleContext,project:Project,state:Lane,policy:Awaited<ReturnType<typeof policyFor>>,options:import('#executor/types.d.ts').GitOptions}} Authority */
 
 /** Every member of a batch needs its own current review and approval.
@@ -125,8 +74,14 @@ async function authorizeEntry(authority, entry) {
  */
 async function authorize(ctx, project, lane, { entry, options }) {
   const fresh = await ctx.services.projects.get(project.id);
-  const state = await readLane(ctx, fresh, lane.base);
   const policy = await policyFor(ctx, fresh);
+  // Asks the host, which takes a while, so every other check comes after it.
+  const held = await holdGranted(ctx, fresh, { lane, entry }, policy);
+  if (held) {
+    takeBack(lane, entry);
+    throw new ApprovalEnded();
+  }
+  const state = await readLane(ctx, fresh, lane.base);
   await assertLease(ctx, leaseKey(project.source, lane.base), entry.inFlight);
   const leader = await ctx.verifyLeader();
   if (state.terms !== lane.terms) {
@@ -312,32 +267,6 @@ export class UnknownSwap extends Error {
   }
 }
 
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} project - Pinned remote
- * @param {Lane} lane - Protected branch
- * @param {Entry} entry - Tested candidate */
-export async function ciReady(ctx, project, lane, entry) {
-  const ready = await requiredCheckReader(ctx, project, lane.base);
-  const policy = await policyFor(ctx, project);
-  if (policy.pauseOnRedBase && entry.base) {
-    try {
-      const green = await ready(entry.base);
-      if (!green) {
-        return false;
-      }
-    } catch (error) {
-      if (
-        error instanceof Error &&
-        error.message.includes('Required CI failed')
-      ) {
-        lane.paused = true;
-        throw conflict(`Base ${error.message}`);
-      }
-      throw error;
-    }
-  }
-  return ready(entry.candidate ?? '');
-}
 /** @param {ModuleContext} ctx - Leader
  * @param {Awaited<ReturnType<typeof access>>} accessData - Grant
  * @param {Lane} lane - Current queue

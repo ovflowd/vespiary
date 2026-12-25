@@ -8,6 +8,7 @@ import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { wizardOpen } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
+import { readPreference, writePreference } from '../../lib/storage.mjs';
 import { loadSetupChecks } from '../setup/checks.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -44,7 +45,7 @@ const loadChecks = async signal => {
  */
 const Checklist = () => {
   const [dismissed, setDismissed] = useState(
-    () => localStorage.getItem(CHECKLIST_KEY) === '1'
+    () => readPreference(CHECKLIST_KEY) === '1'
   );
   const checks = useResource(loadChecks, []);
   const reviews = pendingReviews.value;
@@ -60,7 +61,7 @@ const Checklist = () => {
     checks.data.filter(item => item.done).length + Number(!reviews.length);
   /** Hides the checklist for good. */
   const dismiss = () => {
-    localStorage.setItem(CHECKLIST_KEY, '1');
+    writePreference(CHECKLIST_KEY, '1');
     setDismissed(true);
   };
 

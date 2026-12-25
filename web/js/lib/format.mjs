@@ -179,7 +179,7 @@ const briefly = (span, past) => (past ? `${span} ago` : `in ${span}`);
  * @returns {string} e.g. `3 minutes ago`, or a dash when unknown
  */
 export const ago = (at, brief = false) => {
-  if (!at) {
+  if (at === null || at === undefined || Number.isNaN(at)) {
     return DASH;
   }
 
@@ -213,7 +213,10 @@ export const ago = (at, brief = false) => {
  * @param {number | null | undefined} at - Milliseconds since the epoch
  * @returns {string} e.g. `Dec 14, 2026, 3:04 PM`, or a dash when unknown
  */
-export const dateTime = at => (at ? dateTimeFormat.format(at) : DASH);
+export const dateTime = at =>
+  at === null || at === undefined || Number.isNaN(at)
+    ? DASH
+    : dateTimeFormat.format(at);
 
 /**
  * A date without a time, such as a changelog's, the same in every time zone.

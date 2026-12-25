@@ -24,6 +24,7 @@ import {
   readOutput,
   readFile,
   readResult,
+  reportPreview,
 } from './job-read.mjs';
 import { tree, setStack } from './job-relations.mjs';
 import {
@@ -407,6 +408,7 @@ export const createJobsService = (deps, { projects }) =>
       readOutput,
       readFile,
       readResult,
+      reportPreview,
       progress,
       unacked,
       ack,

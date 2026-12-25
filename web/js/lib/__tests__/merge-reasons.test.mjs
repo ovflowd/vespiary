@@ -390,3 +390,16 @@ describe('retirement records', () => {
     );
   });
 });
+
+it('says why a standing approval does not land an entry yet', () => {
+  const entry = { state: 'needs decision', category: 'Landing' };
+  const owner = 'Waiting for an owner to approve landing';
+  assert.equal(statusReason(entry), owner);
+  assert.equal(statusReason({ ...entry, reason: 'Returned' }), owner);
+  for (const reason of [
+    'The standing approval waits for the required checks of abc',
+    'The standing approval does not apply, so a person has to approve this. HTTP 404',
+  ]) {
+    assert.equal(statusReason({ ...entry, reason }), reason);
+  }
+});

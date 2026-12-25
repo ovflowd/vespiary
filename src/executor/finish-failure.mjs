@@ -289,6 +289,7 @@ export const fail = async (runtime, item, status) => {
     runtime.queue.fail(item.id, item.token, {
       ...usage,
       error: failure,
+      gateFailureSummary: status?.gateFailureSummary,
       kind: exitKind(item, status, { resource, message: said }),
       modelRejected,
       retryable:
@@ -304,7 +305,14 @@ export const fail = async (runtime, item, status) => {
       ...(usageLimited && { usageLimited }),
     })
   );
-  runtime.log.warn({ jobId: item.id, error: failure }, 'job failed');
+  runtime.log.warn(
+    {
+      jobId: item.id,
+      error: failure,
+      gateFailureSummary: status?.gateFailureSummary,
+    },
+    'job failed'
+  );
 
   return done;
 };

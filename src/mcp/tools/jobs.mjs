@@ -5,6 +5,7 @@ import { withVisibleParents } from '#api/auth/scope.mjs';
 import { jobFileSource } from '#cluster/job-files.mjs';
 import { conflict, forbidden, invalid } from '#core/errors.mjs';
 import { ago } from '#core/time.mjs';
+import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 
 import { MAX_OUTPUT_CHARS, MAX_RESULT_CHARS } from '../constants.mjs';
 import { mergeTools } from './merge-queue.mjs';
@@ -18,6 +19,17 @@ import {
   unpushedLine,
 } from './shared.mjs';
 import { spawnTools } from './spawn.mjs';
+
+/** @param {import('#services/types.d.ts').Job} job - Job being shown */
+const errorLines = job => {
+  if (!job.error) {
+    return [];
+  }
+  const gate = gateFailureSummary(job);
+  return gate
+    ? [`error: ${gate}`, 'Full check output: job_output for this job.']
+    : [`error: ${job.error}`];
+};
 
 /** @import { ToolCall } from '../types.d.ts' */
 
@@ -73,18 +85,14 @@ const satelliteOutput = async (call, { id, tail, before }) => {
 };
 
 /**
- * Why a job ended, and its later cancel if it had ended before.
+ * Show a cancellation even when the job had already failed.
  *
  * @param {import('#services/types.d.ts').Job} job - The job
  * @param {number} now - The current time
  * @returns {string[]} The lines
  */
-const endLines = ({ error, metadata: { cancelled } }, now) => [
-  ...(error ? [`error: ${error}`] : []),
-  ...(cancelled
-    ? [`cancelled ${ago(cancelled.at, now)}: ${cancelled.reason}`]
-    : []),
-];
+const cancelLines = ({ metadata: { cancelled } }, now) =>
+  cancelled ? [`cancelled ${ago(cancelled.at, now)}: ${cancelled.reason}`] : [];
 
 export const jobTools = [
   ...mergeTools,
@@ -168,7 +176,8 @@ export const jobTools = [
         );
       }
 
-      lines.push(...endLines(job, now));
+      lines.push(...errorLines(job));
+      lines.push(...cancelLines(job, now));
 
       const unpushed = unpushedLine(job, 1000);
       if (unpushed) {

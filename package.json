@@ -83,7 +83,7 @@
     "docs:build": "node scripts/docs.mjs site",
     "docs:mcp": "node scripts/mcp-reference.mjs",
     "typecheck": "tsc && tsc -p tsconfig.web.json",
-    "test": "node --test --experimental-test-module-mocks --test-timeout=180000 --import ./src/__tests__/fixtures/machine.mjs \"src/**/*.test.mjs\" \"web/**/*.test.mjs\" \"deploy/**/*.test.mjs\" \"docs/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \".github/**/*.test.mjs\"",
+    "test": "node --test --experimental-test-module-mocks --test-timeout=180000 --test-concurrency=4 --import ./src/__tests__/fixtures/machine.mjs \"src/**/*.test.mjs\" \"web/**/*.test.mjs\" \"deploy/**/*.test.mjs\" \"docs/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \".github/**/*.test.mjs\"",
     "test:coverage": "c8 node --test --experimental-test-module-mocks --import ./src/__tests__/fixtures/machine.mjs \"src/**/*.test.mjs\" \"web/**/*.test.mjs\" \"deploy/**/*.test.mjs\" \"docs/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \".github/**/*.test.mjs\"",
     "test:ci": "c8 --check-coverage --lines 90 --functions 90 --branches 80 --reporter=lcov --reporter=text-summary node --test --experimental-test-module-mocks --import ./src/__tests__/fixtures/machine.mjs --test-timeout=180000 --test-reporter=@reporters/github --test-reporter-destination=stdout --test-reporter=spec --test-reporter-destination=stdout \"src/**/*.test.mjs\" \"web/**/*.test.mjs\" \"deploy/**/*.test.mjs\" \"docs/**/*.test.mjs\" \"scripts/**/*.test.mjs\" \".github/**/*.test.mjs\"",
     "gate": "node scripts/gate.mjs",

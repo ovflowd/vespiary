@@ -42,3 +42,13 @@ export const InText = {
   render: () =>
     html`<p>Last seen <${Time} at=${Date.now() - 2 * MINUTE} />.</p>`,
 };
+
+/** @type {StoryObj<typeof Time>} */
+export const Epoch = {
+  args: { at: 0 },
+  play: async ({ canvasElement }) => {
+    const time = canvasElement.querySelector('time');
+    await expect(time).toHaveAttribute('datetime', '1970-01-01T00:00:00.000Z');
+    await expect(time).toHaveTextContent(/ago/);
+  },
+};

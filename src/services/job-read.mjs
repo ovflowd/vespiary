@@ -2,6 +2,7 @@ import { notFound } from '#core/errors.mjs';
 import { readTailOrGzipped, readTextFile } from '#core/fs.mjs';
 import { JOB_LOG_FILE } from '#core/paths.mjs';
 import { named } from '#executor/landing-rule.mjs';
+import { RESULT_SUMMARY_CHARS } from '#web/lib/constants.mjs';
 
 import { JOB_STATES, OUTPUT_TAIL_LINES, SHORTER_CHECKS } from './constants.mjs';
 import { toJob } from './job-model.mjs';
@@ -264,6 +265,42 @@ const unrecordedResult = async ({ paths }, { id, kind, state }) => {
   const text = await readTextFile(paths.job(id).result);
 
   return text && kind === 'review' ? 'This review has no valid result.' : text;
+};
+
+/**
+ * For the job page, include one lookahead character from the stored report.
+ * The dashboard uses it to distinguish a cut word from a complete summary.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {Job} job - The visible job
+ * @returns {Promise<string | null>} The summary with any lookahead
+ */
+export const reportPreview = async (
+  { store },
+  { id, resultSummary, state }
+) => {
+  if (state !== 'succeeded' || resultSummary?.length !== RESULT_SUMMARY_CHARS) {
+    return resultSummary;
+  }
+
+  // Match String.trim() before reading only the bounded prefix from the store.
+  const whitespace =
+    ' \t\n\r\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
+  const row = await store.get(
+    'SELECT SUBSTR(TRIM(text, ?), 1, ?) AS prefix FROM job_results WHERE job_id = ?',
+    [whitespace, RESULT_SUMMARY_CHARS + 1, id]
+  );
+  const prefix = String(row?.prefix ?? '');
+  if (prefix.length <= RESULT_SUMMARY_CHARS) {
+    return resultSummary;
+  }
+  // Read through the next code point, even when it takes two code units.
+  return (
+    prefix.slice(0, RESULT_SUMMARY_CHARS) +
+    String.fromCodePoint(
+      /** @type {number} */ (prefix.codePointAt(RESULT_SUMMARY_CHARS))
+    )
+  );
 };
 
 /**

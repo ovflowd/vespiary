@@ -1,5 +1,6 @@
 import { invalid } from '#core/errors.mjs';
 import { namesById } from '#core/text.mjs';
+import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 
 import { enc } from './arguments.mjs';
@@ -128,6 +129,19 @@ const stateText = (out, job) => {
   }
 
   return out.style(STATE_COLORS[job.state] ?? 'reset', job.state);
+};
+
+/** @param {any} job - Job being printed
+ * @returns {[string, unknown][]} Error and where to find the check's output
+ */
+const errorFields = job => {
+  const gate = gateFailureSummary(job);
+  return gate
+    ? [
+        ['error', gate],
+        ['check output', `vespiary jobs logs ${job.id}`],
+      ]
+    : [['error', job.error]];
 };
 
 /**
@@ -292,7 +306,7 @@ export const printJob = (out, job, names) => {
     ['started', formatTime(job.startedAt)],
     ['finished', formatTime(job.finishedAt)],
     ['exit code', job.exitCode],
-    ['error', job.error],
+    ...errorFields(job),
     ...cancelDetails(job),
     ...pushDetails(job),
     ['summary', job.resultSummary],

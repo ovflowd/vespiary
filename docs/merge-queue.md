@@ -490,6 +490,11 @@ A passkey that belongs to nobody in **People** counts too. The request names wha
 The audit log marks an approval of your own work with `onlyApprover`. The queue checks the rule again
 right before it lands. If another owner can approve by then, nothing lands and the queue asks again.
 
+An approval ends when the person who gave it loses the right: they are removed or are no longer an
+owner. The queue checks this again right before it lands. The entry goes back to **needs decision**,
+its history says why, and the queue asks again. The same ends a
+[standing approval](#standing-approvals) its giver set up.
+
 If everyone who can approve had a part in the work, nobody can approve it. Add another owner, or
 queue the change as a new job that does not continue it.
 
@@ -512,11 +517,36 @@ your own, not in the project's folder or in Vespiary's clone
 
 If the candidate changes, the queue withdraws the request and asks again for the new one.
 
+### Standing approvals
+
 To authorize a time window instead, select standing approval in settings,
 then grant it in **Approvals → Merge queue**. It never covers work that its owner queued or wrote.
 Only work reviewed during the window
 qualifies, and earlier approved work that lands with it needs a review from that window too.
 Revoke the grant there or with `vespiary merge-queue revoke demo`.
+
+Without your approval of a candidate, it lands only when GitHub's required checks passed on exactly
+the commit that is pushed, whether or not `waitForRequiredCI` is set. For a batch that commit is its
+tip. The queue reads the checks again right before the push. This needs:
+
+- a GitHub.com or GitHub Enterprise Server repository with a connection that can read branch
+  protection, check runs and statuses,
+- a protected target branch whose rule names at least one required status check (the queue does not
+  read repository rulesets), and
+- workflows that run on the branches that hold the candidates: `vespiary/*`, `vespiary-*`, or a
+  job's own branch when the queue lands it as it is.
+
+While a check has not reported or still runs, or GitHub does not answer for now, the entry waits
+and its row says so. You can approve it yourself in the meantime. After 30 minutes the queue also
+files the landing request, unless `waitForRequiredCI` is set. The standing approval still lands the
+entry if the checks pass before anybody answers. Any other answer to a landing request of a job than
+yes, such as **Keep parked**, stops standing approvals from landing that job, also after the queue
+rebuilds it: only your approval does.
+
+Where there is no proof to be had, such as on another host, an unprotected branch, a rule without a
+required check or a failed check, the standing approval does not apply to that candidate: the queue
+asks you to approve it, and the row says why. It stays your decision until the queue builds a new
+candidate.
 
 ### Change the settings
 

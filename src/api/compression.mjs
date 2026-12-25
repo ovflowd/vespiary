@@ -27,9 +27,10 @@ const QUALITY = {
  * with `q=0` is refused, and `*` stands for those not named.
  *
  * @param {string | string[] | undefined} header - `Accept-Encoding`
+ * @param {Encoding[]} [encodings] - Available encodings, in preference order
  * @returns {Encoding | null} The encoding, or null to send the body as it is
  */
-export const acceptedEncoding = header => {
+export const acceptedEncoding = (header, encodings = ['br', 'gzip']) => {
   /** @type {Map<string, number>} */
   const accepted = new Map();
 
@@ -45,7 +46,7 @@ export const acceptedEncoding = header => {
 
   const rest = accepted.get('*') ?? 0;
 
-  for (const encoding of /** @type {const} */ (['br', 'gzip'])) {
+  for (const encoding of encodings) {
     if ((accepted.get(encoding) ?? rest) > 0) {
       return encoding;
     }
@@ -116,7 +117,7 @@ export const matchesEtag = (request, etag) => {
  * @param {FastifyRequest} request - The request
  * @returns {boolean} True for a cross-site request
  */
-const isCrossSite = request =>
+export const isCrossSite = request =>
   ['cross-site', 'same-site'].includes(
     String(request.headers['sec-fetch-site'] ?? '')
   );

@@ -6,7 +6,7 @@ import { notFound } from '#core/errors.mjs';
 
 import { IMMUTABLE } from '../constants.mjs';
 import { allowSource } from '../csp.mjs';
-import { validate } from '../helpers.mjs';
+import { idParams, validate } from '../helpers.mjs';
 import { registerApiReferenceRoutes } from '../openapi/routes.mjs';
 import { approvalNoticeParams } from './approvals.mjs';
 import { MERMAID_ASSET, markdownAssetHeaders } from './markdown-assets.mjs';
@@ -88,7 +88,16 @@ const serveUi = assets => {
       return ordinary(request, reply);
     }
     mermaid ??= loadMermaid();
-    const asset = await mermaid;
+    const loading = mermaid;
+    let asset;
+    try {
+      asset = await loading;
+    } catch (error) {
+      if (mermaid === loading) {
+        mermaid = undefined;
+      }
+      throw error;
+    }
     reply.headers(markdownAssetHeaders(MERMAID_ASSET));
     return sendAsset(request, reply, { asset, cacheControl: 'no-cache' });
   };
@@ -177,6 +186,10 @@ export const registerWebRoutes = async app => {
     return sendAsset(request, reply, { asset: page, cacheControl: 'no-cache' });
   });
 
+  app.get('/jobs/:id', async (request, reply) => {
+    const { id } = validate(idParams, request.params, 'params');
+    return reply.redirect(`/#/jobs/${encodeURIComponent(id)}`);
+  });
   app.get('/approvals/:ref', async (request, reply) => {
     const { ref } = validate(approvalNoticeParams, request.params, 'params');
     return reply.redirect(`/#/approvals?ref=${ref}`);

@@ -19,9 +19,10 @@ import { authOf, mountRoutes, validate } from '../helpers.mjs';
  * A `since`/`until` query value: ms, an ISO date or a duration back from now.
  *
  * @param {Clock} clock - The clock durations count back from
+ * @param {'since' | 'until'} bound - The query field
  * @returns {z.ZodType<number | undefined>} The schema, resolving to ms
  */
-export const timeSchema = clock =>
+export const timeSchema = (clock, bound) =>
   z
     .string()
     .optional()
@@ -31,7 +32,7 @@ export const timeSchema = clock =>
       if (Number.isNaN(parsed)) {
         context.addIssue({
           code: 'custom',
-          message: 'since must be ms, an ISO date or a duration like 24h / 7d',
+          message: `${bound} must be ms, an ISO date or a duration like 24h / 7d`,
         });
 
         return z.NEVER;
@@ -49,8 +50,8 @@ export const timeSchema = clock =>
 export const usageQuery = clock =>
   z.object({
     by: z.enum(USAGE_GROUPS).default('provider'),
-    since: timeSchema(clock),
-    until: timeSchema(clock),
+    since: timeSchema(clock, 'since'),
+    until: timeSchema(clock, 'until'),
   });
 
 /**

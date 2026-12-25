@@ -45,8 +45,8 @@ export const logsQuery = clock =>
       .optional(),
     project: z.string().min(1).max(100).optional(),
     q: z.string().trim().min(1).max(200).optional(),
-    since: timeSchema(clock),
-    until: timeSchema(clock),
+    since: timeSchema(clock, 'since'),
+    until: timeSchema(clock, 'until'),
   });
 
 /**

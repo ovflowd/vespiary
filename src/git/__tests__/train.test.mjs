@@ -5,20 +5,20 @@ import { it } from 'node:test';
 
 import { unavailable } from '#core/errors.mjs';
 import { backfill } from '#store/migrations/063_merge_queue.mjs';
-import { createTestServices } from '#test/services.mjs';
+import { addOwner, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { validateIntegration } from '../evidence.mjs';
 import { fastForward } from '../fast-forward.mjs';
 import { generateSshKey, keyTools } from '../keys.mjs';
-import { approver } from '../land.mjs';
 import { control, readLane, saveLane } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
 import { incidents } from '../queue-alerts.mjs';
 import { leased, leaseKey, trainKey } from '../queue-lease.mjs';
 import { digest } from '../queue-policy.mjs';
 import { summary } from '../queue-summary.mjs';
+import { approver } from '../standing-grant.mjs';
 import { prepare } from '../train.mjs';
 import { repository } from './merge-repo.mjs';
 
@@ -33,8 +33,10 @@ async function setup(t, policy = {}) {
       isLeader: () => true,
       verifyLeader: async () => true,
       log: console,
+      requiredChecks: async () => async () => true,
     })
   );
+  await addOwner(t, 'operator');
   const { projects, queue } = t.services;
   const p = await projects.create({
     name: 'demo',
@@ -1285,7 +1287,7 @@ for (const mergeMethod of ['squash', 'rebase', 'keep', 'direct', 'agent']) {
         : mergeMethod,
     });
     const { add, step, run, base, moved, input, actor, finish, ctx, p } = repo;
-    await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+    await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
     const a = await addFile(repo, base, 'a');
     const c = await addFile(repo, a, 'c');
     const parentId = await add(a, 'a');
@@ -1764,7 +1766,7 @@ for (const scenario of ['unlanded parent', 'before upgrade']) {
       mergeMethod: 'rebase',
     });
     const { add, step, run, base, moved, finish, ctx, p } = repo;
-    await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+    await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
     const b = await addFile(repo, base, 'b');
     const c = await addFile(repo, b, 'c');
     await run('branch', '-f', 'main', moved);

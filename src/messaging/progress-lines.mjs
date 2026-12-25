@@ -7,6 +7,7 @@ import { PUSH_CAUSES } from '#web/lib/push-outcome.mjs';
 
 import { DETAIL_CHARS, PROGRESS_CHARS, TITLE_CHARS } from './constants.mjs';
 import { shortId } from './format.mjs';
+import { gateFailureInChat } from './gate-failure.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
@@ -70,9 +71,10 @@ const doneLine = (data, job) => {
  * @param {string} type - Event type
  * @param {EventData} data - Event data
  * @param {string} job - The job's short id and title
+ * @param {string|null} gate - Check failure with a route to the output
  * @returns {ProgressLine | null} The line, or null for an event that has none
  */
-const jobLine = (type, data, job) => {
+const jobLine = (type, data, job, gate) => {
   switch (type) {
     case 'job.queued':
       return [2, `\u2795 Queued ${job}`];
@@ -86,7 +88,10 @@ const jobLine = (type, data, job) => {
     case 'job.succeeded':
       return [1, doneLine(data, job)];
     case 'job.failed':
-      return [1, `\u274C Failed ${job}${suffix(data.error)}`];
+      return [
+        1,
+        `\u274C Failed ${job}${gate ? `: ${gate}` : suffix(data.error)}`,
+      ];
     case 'job.requeued':
       return [
         2,
@@ -285,6 +290,14 @@ export const createLineWriter = services => {
 
     const job = await jobLabel(services, event);
 
-    return jobLine(event.type, data, job);
+    let gate = null;
+    if (event.type === 'job.failed') {
+      gate = await gateFailureInChat(
+        services,
+        data,
+        String(data.jobId ?? event.subjectId)
+      );
+    }
+    return jobLine(event.type, data, job, gate);
   };
 };

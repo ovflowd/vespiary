@@ -22,6 +22,10 @@ export const intArg =
 
     const number = Number(value);
 
+    if (!Number.isSafeInteger(number)) {
+      throw new InvalidArgumentError('must be a safe integer');
+    }
+
     if (range.min !== undefined && number < range.min) {
       throw new InvalidArgumentError(`must be >= ${range.min}`);
     }

@@ -13,6 +13,8 @@ import {
   Relations,
   Lineage,
   RelationEvents,
+  Progress,
+  SpawnAction,
 } from '../relations.mjs';
 
 export default {
@@ -25,6 +27,8 @@ export default {
     Relations,
     Lineage,
     RelationEvents,
+    Progress,
+    SpawnAction,
     ChildList,
   },
 };

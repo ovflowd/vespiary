@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { commandFailure, runCommand } from '#core/process.mjs';
 import { finalizeWorkspace } from '#executor/finalize.mjs';
 import { git, gitTry } from '#executor/git.mjs';
+import { addOwner } from '#test/services.mjs';
 
 import { completeReport } from '../equivalence.mjs';
 import { control, lanes, readLane } from '../merge.mjs';
@@ -44,7 +45,9 @@ export async function lab(t, policy) {
    * before it does anything.
    * `nodes` take the queued workers in turn, and `signing` can depend on the worker.
    * `build` makes a candidate in the place of this fixture's own checkout, and `sandboxed` says that its Git runs in a sandbox.
-   * @type {{authorize?:()=>Promise<void>,sandboxed?:boolean,build?:(job:Job & {leaseToken:string},signing?:string[][])=>Promise<{result:FinalizeResult,from:string}>,check:(ref:string,job:Job)=>Promise<string|undefined>,crash?:string,end?:(job:Job)=>MaybeEnd|Promise<MaybeEnd>,nodes?:string[],repair?:(job:Job)=>Promise<void>,signing?:string[][]|((job:Job & {leaseToken:string})=>string[][]|undefined),problem?:string,publish?:(job:Job)=>string|undefined,verdict:(job:Job)=>Promise<string|undefined>}} */
+   * `required` answers for the host's required checks, which pass unless a test
+   * says otherwise.
+   * @type {{authorize?:()=>Promise<void>,required?:(sha:string,named?:boolean)=>Promise<boolean>,sandboxed?:boolean,build?:(job:Job & {leaseToken:string},signing?:string[][])=>Promise<{result:FinalizeResult,from:string}>,check:(ref:string,job:Job)=>Promise<string|undefined>,crash?:string,end?:(job:Job)=>MaybeEnd|Promise<MaybeEnd>,nodes?:string[],repair?:(job:Job)=>Promise<void>,signing?:string[][]|((job:Job & {leaseToken:string})=>string[][]|undefined),problem?:string,publish?:(job:Job)=>string|undefined,verdict:(job:Job)=>Promise<string|undefined>}} */
   const hooks = {
     check: async () => 'ok',
     verdict: async () => 'APPROVED',
@@ -58,6 +61,13 @@ export async function lab(t, policy) {
         return true;
       },
       log: { ...console, warn() {} },
+      requiredChecks:
+        async () =>
+        async (
+          /** @type {string} */ sha,
+          /** @type {boolean|undefined} */ named
+        ) =>
+          hooks.required?.(sha, named) ?? true,
     })
   );
   const p = await projects.create({
@@ -77,9 +87,11 @@ export async function lab(t, policy) {
       },
     },
   });
+  await addOwner(t, 'operator');
   const standing = /** @type {{approvalMode?:string}} */ (policy);
   if (standing.approvalMode !== 'per-entry') {
-    await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+    const grant = /** @type {const} */ ({ action: 'grant', id: p.id });
+    await control(ctx, grant, 'person:operator', true);
   }
   const root = join(t.paths.home, 'checkout');
   const env = {

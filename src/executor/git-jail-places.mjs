@@ -28,8 +28,8 @@ import { keepList } from './checkout-list.mjs';
 import { OWN_GIT } from './constants.mjs';
 import { chmodNoFollow } from './files.mjs';
 import {
-  assertStays,
   changeable,
+  fixedFolder,
   outsideHomes,
   SETTINGS,
   within,
@@ -232,19 +232,17 @@ const checkCommon = async (homes, common) => {
     }
     return common;
   }
+  const target = await fixedFolder(common);
   const info = await lstatOrNull(common);
-  await assertStays(common);
-  if (info?.isDirectory()) {
-    return common;
-  }
   const folder = await stat(dirname(common)).catch(() => null);
   const owners = [0, process.getuid?.(), folder?.uid];
-  if (!info?.isSymbolicLink() || !owners.includes(info.uid)) {
+  if (!target || (info?.isSymbolicLink() && !owners.includes(info.uid))) {
     throw conflict(`${common} is not a Git folder`);
   }
-  const target = await realpath(common);
-  outsideHomes(homes, target);
-  await assertStays(target);
+  // The user's home can hold a project, but no link may lead there.
+  if (target !== common) {
+    outsideHomes(homes, target);
+  }
   return common;
 };
 
@@ -459,13 +457,16 @@ const findPlace = async (homes, command, args, options) => {
   }
   const folder = await realpath(cwd).catch(() => cwd);
   const repository = await ownersRepository(homes, folder);
-  return repository
-    ? {
-        ...repository,
-        cwd: folder,
-        env: { GIT_COMMON_DIR: repository.common },
-      }
-    : null;
+  if (!repository) {
+    return null;
+  }
+  // Also what lies between the repository's top and this folder.
+  await fixedFolder(cwd);
+  return {
+    ...repository,
+    cwd: folder,
+    env: { GIT_COMMON_DIR: repository.common },
+  };
 };
 
 /**

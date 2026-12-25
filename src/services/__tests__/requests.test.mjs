@@ -106,6 +106,21 @@ describe('requests service', () => {
     assert.equal(count, 1);
   });
 
+  it('keeps replies marked seen when an older read finishes later', async () => {
+    const { requests } = t.services;
+    const { id } = await requests.post({
+      text: 'deploy',
+      source: 'mcp',
+      fromLabel: 'agent',
+    });
+    await requests.reply(id, 'on it', { by: 'orchestrator' });
+    await requests.reply(id, 'done', { by: 'orchestrator' });
+    await requests.markRepliesSeen(id, 2);
+    await requests.markRepliesSeen(id, 1);
+    const request = await requests.get(id);
+    assert.equal(request.repliesSeen, 2);
+  });
+
   it('rejects replies until the request is reopened', async () => {
     const posted = await t.services.requests.post({
       text: 'deploy',

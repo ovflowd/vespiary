@@ -291,6 +291,8 @@ function undecide(e) {
   delete e.approvedBase;
   delete e.approvedHead;
   delete e.decisionRef;
+  // The batch gets another tip, which has checks of its own.
+  delete e.unproven;
   delete e.checkedHead;
   delete e.checkedBase;
 }

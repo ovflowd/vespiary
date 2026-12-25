@@ -116,12 +116,16 @@ const printError = ({ io, out, json }, error) => {
  */
 export const main = async (args, io = processIo()) => {
   const program = buildProgram(io);
-  const json = args.includes('--json');
-  const out = createOutput(io, { json });
+  // Until a command has parsed its options, a failure can only go by the
+  // arguments.
+  let json = args.includes('--json');
   let guarded = false;
 
   // Once: a command that runs another one of the program hands it its client.
   program.hook('preAction', async (_, command) => {
+    // A handed-off command may be the first to parse `--json`.
+    json = command.opts().json === true;
+
     if (!guarded) {
       guarded = true;
       await guardRoot(command, { args, io });
@@ -136,6 +140,8 @@ export const main = async (args, io = processIo()) => {
     if (error instanceof CommanderError) {
       return error.exitCode;
     }
+
+    const out = createOutput(io, { json });
 
     if (error instanceof CliExit) {
       if (error.message) {

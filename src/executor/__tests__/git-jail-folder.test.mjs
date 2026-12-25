@@ -10,7 +10,7 @@ import fs, {
   writeFile,
 } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { runCommand } from '#core/process.mjs';
@@ -375,4 +375,125 @@ it('takes the repository of the project folder, whatever top the settings of a w
       /extensions\.worktreeConfig on/
     );
   }
+});
+
+/**
+ * Ways to a repository through a folder beside it. Each makes one, and says
+ * which path in that folder leads there.
+ *
+ * @type {Record<string, (h: Home, at: string) => Promise<{ source: string, turn: string, to?: string }>>}
+ */
+const WAYS = {
+  'for a project folder below the top': async h => {
+    const turn = join(h.root, 'open/part');
+    await mkdir(turn, { recursive: true });
+    await writeFile(join(turn, 'file'), 'content\n');
+    git(h.root, ['add', '-A']);
+    git(h.root, ['commit', '-qm', 'part']);
+    return { source: turn, turn };
+  },
+  'for a link to the project': async (h, at) => {
+    await mkdir(at);
+    await symlink(h.root, join(at, 'hop'));
+    await symlink(join(at, 'hop'), join(at, '../way'));
+    return { source: join(at, '../way'), turn: join(at, 'hop') };
+  },
+  'for a .git link': async (h, at) => {
+    await mkdir(at);
+    await rename(join(h.root, '.git'), join(at, '../real'));
+    await symlink('../real', join(at, 'hop'));
+    await symlink(join(at, 'hop'), join(h.root, '.git'));
+    return { source: h.root, turn: join(at, 'hop'), to: '.git' };
+  },
+  'for a path in a .git file': async (h, at) => {
+    const source = join(at, '../linked');
+    git(h.root, ['worktree', 'add', '-q', '-b', 'linked', source]);
+    await chmod(source, 0o755);
+    await mkdir(at);
+    await symlink(h.root, join(at, 'hop'));
+    await symlink('open/hop', join(at, '../way'));
+    const named = join(at, '../way/.git/worktrees/linked');
+    await writeFile(join(source, '.git'), `gitdir: ${named}\n`);
+    return { source, turn: join(at, 'hop') };
+  },
+};
+
+describe('the way to the repository of a project folder', () => {
+  for (const [what, make] of Object.entries(WAYS)) {
+    it(`refuses an open folder ${what}`, async t => {
+      const h = await jailHome(t);
+      if (!h) {
+        return;
+      }
+      const around = beside(t, h, 'around');
+      await mkdir(around, { mode: 0o755 });
+      const other = await otherRepository(t, h);
+      const { source, turn, to = '' } = await make(h, join(around, 'open'));
+      await chmod(join(h.root, '.git'), 0o755);
+      const project = projectAt(h, source);
+      await chmod(dirname(turn), 0o755);
+      await h.manager.prepare(jailJob('j_closed'), project);
+
+      await chmod(dirname(turn), 0o775);
+      await rename(turn, `${turn}.old`);
+      await symlink(join(other, to), turn);
+      await assert.rejects(
+        h.manager.prepare(jailJob('j_open'), project),
+        error => {
+          const { message } = /** @type {Error} */ (error);
+          assert.ok(message.startsWith(`${dirname(turn)} can be`), message);
+          // The owner also has to look at the link.
+          assert.ok(message.includes(`look with \`ls -ld ${turn}\``), message);
+          return true;
+        }
+      );
+    });
+  }
+
+  it('refuses a .git folder of another user below the top', async t => {
+    const h = await jailHome(t);
+    if (!h) {
+      return;
+    }
+    const part = join(h.root, 'part');
+    await mkdir(part);
+    git(part, ['init', '-q', '-b', 'main']);
+    const { lstat } = fs;
+    t.mock.method(fs, 'lstat', async (/** @type {string} */ path) => {
+      const info = await lstat(path);
+      info.uid += path === join(part, '.git') ? 1 : 0;
+      return info;
+    });
+    syncBuiltinESMExports();
+    t.after(() => {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+    });
+    await assert.rejects(
+      h.manager.prepare(jailJob('j_added'), projectAt(h, part)),
+      /part\/\.git belongs to another user/
+    );
+  });
+
+  it('quotes the path in the command to run', async t => {
+    const h = await jailHome(t);
+    if (!h) {
+      return;
+    }
+    const { folder, file, options } = await linkedWorktree(t, h);
+    const open = `${folder}-it's; touch it; '`;
+    t.after(() => rm(open, { recursive: true, force: true }));
+    await rename(folder, open);
+    await symlink(open, folder);
+    await chmod(join(open, '.git'), 0o664);
+    const error = await runGit(TOP, options).catch(reason => reason);
+    const [, command = ''] = /run `(chmod.*?)`/.exec(error.message) ?? [];
+    await runCommand('/bin/sh', ['-c', command], {
+      cwd: h.root,
+      env: { PATH: process.env.PATH ?? '' },
+    });
+    const { mode } = await fs.stat(file);
+    assert.equal(mode & 0o777, 0o644);
+    await assert.rejects(fs.stat(join(h.root, 'it')), /ENOENT/);
+  });
 });

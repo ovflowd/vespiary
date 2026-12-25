@@ -1,5 +1,5 @@
 import { DAY_MS } from '#core/constants.mjs';
-import { cutText } from '#core/text.mjs';
+import { cutMark, cutText } from '#core/text.mjs';
 import { LEVELS } from '#janitor/constants.mjs';
 import { pressureLevel } from '#janitor/janitor.mjs';
 import { countedAlerts } from '#services/alerts.mjs';
@@ -188,10 +188,17 @@ const boardSection = async services => {
 
   const excerpt = text.split('\n').slice(0, BRIEF_BOARD_LINES).join('\n');
 
+  // The excerpt can be shorter than the words that say it is one, so they
+  // come on top of it.
+  const shown = excerpt.trimEnd();
+  const short = shown.length < text.length && shown.length <= BRIEF_BOARD_CHARS;
+
   return [
     '',
     '**Board**',
-    cutText(text, Math.min(BRIEF_BOARD_CHARS, excerpt.length)),
+    short
+      ? `${shown}${cutMark(text.length - shown.length)}`
+      : cutText(text, BRIEF_BOARD_CHARS),
   ];
 };
 

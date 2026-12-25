@@ -5,14 +5,11 @@ import { describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { pathExists } from '#core/fs.mjs';
-import { commandFailure, runCommand } from '#core/process.mjs';
+import { runCommand } from '#core/process.mjs';
+import { supportsMode } from '#test/bubblewrap.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
-import {
-  detectProcMode,
-  restrictWrites,
-  sandboxedCommand,
-} from '../sandbox-probe.mjs';
+import { restrictWrites, sandboxedCommand } from '../sandbox-probe.mjs';
 import { setupInvocation } from '../setup-invocation.mjs';
 
 /** @import { WrapperRun } from '../types.d.ts' */
@@ -42,12 +39,8 @@ describe('the sandbox /proc modes', () => {
 
   for (const mode of /** @type {const} */ (['mount', 'shared'])) {
     it(`reaches no process outside, and ends all of its own (${mode})`, async t => {
-      const works = await runCommand(
-        'bwrap',
-        restrictWrites([], ['true'], mode)
-      );
-      if (works.code !== 0) {
-        t.skip(`bubblewrap cannot do this here: ${commandFailure(works)}`);
+      const works = await supportsMode(t, mode);
+      if (!works) {
         return;
       }
       await using dir = await tempDirectory('vespiary-pids-');
@@ -73,10 +66,8 @@ read -r _ _ _ _ group _ < /proc/self/stat; echo "$group"`;
   }
 
   it("ends all of a review's setup before it reports its end", async t => {
-    const mode = await detectProcMode(process.env);
-    const works = await runCommand('bwrap', restrictWrites([], ['true'], mode));
-    if (works.code !== 0) {
-      t.skip(`bubblewrap cannot do this here: ${commandFailure(works)}`);
+    const works = await supportsMode(t);
+    if (!works) {
       return;
     }
     await using dir = await tempDirectory('vespiary-setup-');

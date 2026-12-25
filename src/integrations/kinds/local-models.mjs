@@ -115,7 +115,6 @@ export const listLocalRuntimes = async (services, tests) => {
         status,
         detail: joinDetail([
           config.url,
-          model ? `model ${model}` : 'no model set',
           status === 'failing' && tested?.detail,
         ]),
         users,

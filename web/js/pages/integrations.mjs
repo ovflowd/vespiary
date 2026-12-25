@@ -6,6 +6,7 @@ import { TabPanel, Tabs } from '../components/tabs.mjs';
 import { PageHeader } from '../components/ui.mjs';
 import { html } from '../lib/html.mjs';
 import { navigate, location } from '../lib/router.mjs';
+import { readPreference, writePreference } from '../lib/storage.mjs';
 import { AccountsPanel } from './accounts.mjs';
 import { GitPanel } from './git.mjs';
 import { ModelsPanel } from './integrations/models.mjs';
@@ -36,13 +37,13 @@ const savedView = 'vespiary.integrations.view';
 export const IntegrationsPage = ({ section }) => {
   const query = new URLSearchParams(location.value.query);
   const search = query.toString();
-  const tab = integrationView(section, localStorage.getItem(savedView), query);
+  const tab = integrationView(section, readPreference(savedView), query);
   const Panel = PANELS[tab];
   const { list, reports } = useInventory();
   const items = list.data?.integrations ?? [];
   const counts = attentionCounts(items, reports.data?.nodes ?? []);
   useEffect(() => {
-    localStorage.setItem(savedView, tab);
+    writePreference(savedView, tab);
     if (tab !== section) {
       navigate(sectionPath(tab) + (search ? `?${search}` : ''), {
         replace: true,

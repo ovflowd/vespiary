@@ -138,7 +138,7 @@ const replace = async (form, path) => {
  * @param {number} [options.slots] - How many jobs run at once
  */
 const setUp = async (t, { isolated = false, slots = 2 } = {}) => {
-  const h = await createExecutorHarness({ maxConcurrentJobs: slots });
+  const h = await createExecutorHarness({ isolated, maxConcurrentJobs: slots });
   await h.services.settings.update('swarm', {
     jobTimeoutMin: 1,
     memory: { pressureAvg10: 100 },

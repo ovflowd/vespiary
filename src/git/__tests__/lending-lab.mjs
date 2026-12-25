@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { realpath } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 
@@ -9,7 +10,7 @@ import {
   writeSignProgram,
 } from '#security/signer-setup.mjs';
 import { serveSigner } from '#security/signer.mjs';
-import { socketPath } from '#test/socket.mjs';
+import { socketDirectory } from '#test/temp.mjs';
 
 import { LENDING } from '../candidate-plan.mjs';
 import { processProject } from '../processor.mjs';
@@ -35,7 +36,10 @@ export async function cluster(t, test, policy, userName = 'Author') {
     keyDir: join(home, 'keys'),
     comment: 'primary',
   });
-  const socket = socketPath(home, 'run', 'sign.sock');
+  // The signing program runs in a Git jail without /proc. Both sockets
+  // need short paths that can be bound at their real names inside the jail.
+  const sockets = await socketDirectory('s-', 'sign.sock');
+  const socket = join(sockets.path, 'sign.sock');
   const signer = await serveSigner({ socket, keyFile: key.keyFile });
   /** `old` is a node from before 0.3.0-rc.7, which proves no lease. With
    * `lost`, the answer of the signer never reaches the other node.
@@ -60,16 +64,19 @@ export async function cluster(t, test, policy, userName = 'Author') {
       }
     });
   });
-  const lent = socketPath(home, 'run', 'lent.sock');
+  const lent = join(sockets.path, 'lent.sock');
   relay.listen(lent);
   await once(relay, 'listening');
   test.after(async () => {
     relay.close();
     await signer.close();
+    await sockets.remove();
   });
   /** @param {string} name - Program file
    * @param {string} to - Socket it signs through */
   const signing = async (name, to) => {
+    const canonical = await realpath(to);
+    assert.equal(to, canonical, 'the Git jail needs a canonical socket path');
     const program = await writeSignProgram({
       path: join(home, name),
       socket: to,

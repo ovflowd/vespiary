@@ -1,5 +1,7 @@
 import { join } from 'node:path';
 
+import { checkEnvironment } from './check-environment.mjs';
+import { gitConfigEnv, workspaceConfig } from './git.mjs';
 import { setupHome } from './review-home.mjs';
 import { reviewInvocation } from './review-install.mjs';
 import { sandboxedCommand } from './sandbox-probe.mjs';
@@ -25,10 +27,17 @@ const FIRST = Object.freeze(['/bin/sh', '-c', '"$@"; exit $?', 'sh']);
  * @returns {Promise<{ command: string, args: string[], env: Record<string, string> }>} The command, its arguments and environment
  */
 export const setupInvocation = async (run, setup) => {
+  const shell = { command: '/bin/sh', args: ['-c', setup.command] };
+  if (!run.spec.review && !setup.reviewInstall) {
+    return {
+      ...shell,
+      env: checkEnvironment(run, setup.env, run.spec.workspaceRoot),
+    };
+  }
+
   /** @type {{ command: string, args: string[], env: Record<string, string> }} */
   let invocation = {
-    command: '/bin/sh',
-    args: ['-c', setup.command],
+    ...shell,
     env: Object.fromEntries(
       Object.entries(run.env).filter(([name]) => setup.env.includes(name))
     ),
@@ -53,6 +62,10 @@ export const setupInvocation = async (run, setup) => {
     );
   }
 
+  Object.assign(
+    invocation.env,
+    gitConfigEnv(workspaceConfig(run.spec.workspaceRoot))
+  );
   if (!run.spec.review) {
     return invocation;
   }

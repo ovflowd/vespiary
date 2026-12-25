@@ -28,6 +28,7 @@
   height: 1.75rem;
 }
 .file-summary {
+  position: relative;
   max-height: 38vh;
   overflow: auto;
   margin: 0;

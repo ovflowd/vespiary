@@ -5,6 +5,7 @@ import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { authState } from '../lib/session.mjs';
+import { readPreference, writePreference } from '../lib/storage.mjs';
 import { statement, termsFor, TERMS, termsFailure } from '../lib/terms.mjs';
 import { ActionButton, IconButton } from './buttons.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
@@ -262,13 +263,13 @@ export const TermsBanner = ({ reviews }) => {
   const owner = authState.value?.user?.person?.id ?? 'local';
   const key = `vespiary.terms.seen.${owner}`;
   const [seen, setSeen] = useState(
-    () => new Set(localStorage.getItem(key)?.split(','))
+    () => new Set(readPreference(key)?.split(','))
   );
   const keys = reviews.map(review => review.key);
   const snapshot = keys.join(',');
   useEffect(() => {
     if (snapshot) {
-      localStorage.setItem(key, snapshot);
+      writePreference(key, snapshot);
     }
   }, [key, snapshot]);
   if (keys.every(id => seen.has(id))) {

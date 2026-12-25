@@ -113,6 +113,7 @@
 }
 
 .markdown .md-code pre {
+  position: relative;
   margin: 0;
   padding: 0.65rem;
   overflow: auto;
@@ -194,6 +195,7 @@
 }
 
 .md-table {
+  position: relative;
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -301,6 +303,7 @@
 
 .md-diagram-loading,
 .md-drawing {
+  position: relative;
   display: grid;
   place-items: center;
   block-size: var(--md-diagram-height);
@@ -513,7 +516,7 @@ a.md-help:hover {
 }
 .md-options.md-grid {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 2px;
 }
 .md-grid button {

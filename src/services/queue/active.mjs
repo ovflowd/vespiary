@@ -68,7 +68,7 @@ export const heartbeat = async ({ store, clock, leaseTtlMs }, id, token) => {
  * @param {QueueDeps} deps - The store, transactor, clock and lease TTL
  * @param {string} id - The job id
  * @param {string} token - The lease token
- * @param {{ usedAccountId?:string|null,attempt?: string, limits?: import('zod').output<typeof import('#executor/controls.mjs').launchLimits>, pid?: number | null, branch?: string | null }} [info] - The
+ * @param {{ usedAccountId?:string|null, usedAccountLabel?:string|null,attempt?: string, limits?: import('zod').output<typeof import('#executor/controls.mjs').launchLimits>, pid?: number | null, branch?: string | null }} [info] - The
  * agent's pid and the branch it works on
  * @returns {Promise<Job>} The job
  */
@@ -97,6 +97,9 @@ export const markRunning = async (deps, id, token, info = {}) => {
           : toJson({
               ...fromJson(row.metadata, {}),
               usedAccountId: info.usedAccountId,
+              usedAccountLabel: info.usedAccountId
+                ? info.usedAccountLabel
+                : undefined,
             }),
         pid,
         branch,
@@ -279,6 +282,7 @@ export const fail = async (deps, id, token, failure) => {
     }
     await applyFailure(deps, row, {
       error: failure.error,
+      gateFailureSummary: failure.gateFailureSummary,
       memoryRetry: retry !== undefined,
       memoryFailure: failure.memory?.oom,
       connectionLost: kind === 'connection',

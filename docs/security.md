@@ -1062,10 +1062,12 @@ Four things are up to you:
   job that ends while the setting is on fails, with its changes still in its worktree, and the
   janitor keeps the project's worktrees and says why.
 - The same goes for the folder itself and the folders above it: jobs must not be able to rename or
-  replace them. Take the write access away from others and from the groups of the daemon's user, or
-  set the sticky bit. `.git/hooks`, `.git/info` and `.git/worktrees` have to be folders, not links. Where `.git` is a
-  file, as in a linked worktree or a submodule, it has to be its owner's, and jobs must not be able
-  to write to it either.
+  replace them, or a folder that a link on the way leads through. Take the write access away from
+  others and from the groups of the daemon's user, or set the sticky bit. `.git/hooks`, `.git/info`
+  and `.git/worktrees` have to be folders, not links. Where `.git` is a file, as in a linked
+  worktree or a submodule, it has to be its owner's, and jobs must not be able to write to it
+  either. Vespiary refuses a link or folder of the jobs' user on the way. It cannot tell apart a link of
+  yours that a job moved there while a folder was open.
 - A `path` project is for jobs you trust. After others, don't run Git in its folder: use a clone, as
   [Your own commands where jobs write](#your-own-commands-where-jobs-write) says.
 - Keep the kernel's `fs.protected_hardlinks` on, the default in every current distribution, so

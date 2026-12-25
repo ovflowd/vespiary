@@ -60,6 +60,24 @@ describe('Node.js core ranges', () => {
   it('claims nothing for a range or version it cannot read', () => {
     assert.equal(satisfies('24.12.0', 'latest'), null);
     assert.equal(satisfies('not-a-version', '24.x'), null);
+    for (const range of ['24.x.bad', '24.*.', '24.x.x.x', '>=24.x.bad <25']) {
+      assert.equal(satisfies('24.3.0', range), null, range);
+    }
+    assert.equal(satisfies('24.3.0', '24.x.x'), true);
+  });
+
+  it('takes the strongest lower bound of a set as its fix', () => {
+    for (const [range, fixed] of [
+      ['>=24.0.0 >=24.2.0', '24.2.0'],
+      ['>=24.0.0 =24.2.0', '24.2.0'],
+      ['>24.1.0 <25', '24.1.1'],
+      ['>=24.0.0 >24.1.0', '24.1.1'],
+    ]) {
+      assert.equal(lowestInLine('24.0.0', range), fixed, range);
+      assert.equal(fixInAnotherLine('23.0.0', range), fixed, range);
+    }
+    // A set that allows nothing names no fix.
+    assert.equal(lowestInLine('24.0.0', '>24.1.0 <24.1.1'), null);
   });
 
   it('finds the fixed version in the installed line', () => {

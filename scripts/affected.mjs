@@ -288,6 +288,8 @@ export function selection() {
 const NODE_TEST = [
   '--test',
   '--experimental-test-module-mocks',
+  // Under a CPU cap Node runs one file at a time, though a test mostly waits.
+  '--test-concurrency=4',
   // As on CI: a hung test fails under its own name, not as a cut-off suite.
   '--test-timeout=180000',
   '--import',

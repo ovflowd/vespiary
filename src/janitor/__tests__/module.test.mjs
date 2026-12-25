@@ -4,8 +4,10 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { pathExists } from '#core/fs.mjs';
+import { dropJail } from '#executor/git-jail.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
+import { useTestJail } from '#test/git-jail.mjs';
 import { useFixtureUmask } from '#test/host.mjs';
 
 import { createJanitorModule, recordPass } from '../index.mjs';
@@ -239,6 +241,10 @@ const sparseFolder = async (t, env) => {
     source,
   });
   const { paths } = daemon.daemon.ctx;
+  if (env.VESPIARY_AGENT_USER) {
+    await useTestJail(paths);
+    t.after(() => dropJail(paths));
+  }
   const [clean, own] = ['j_clean', 'j_own'].map(id => {
     const dir = paths.worktree('demo', id);
     git(source, ['worktree', 'add', '--quiet', '-b', `vespiary/${id}`, dir]);

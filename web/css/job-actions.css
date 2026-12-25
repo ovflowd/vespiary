@@ -51,6 +51,19 @@
 .job-notes {
   display: contents;
 }
+.job-report-more > button {
+  margin-block-start: 0.35rem;
+}
+.job-report-scroll {
+  position: relative;
+  max-block-size: min(65dvh, calc(100dvh - 8rem));
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.job-report-scroll .md-plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .jobs-table {
   container: jobs / inline-size;
 }

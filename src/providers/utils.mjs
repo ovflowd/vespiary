@@ -32,6 +32,10 @@ export { parseJsonLine } from '#web/lib/provider-lines.mjs';
  * @returns {number} The count, rounded
  */
 export const count = value => {
+  if (typeof value === 'boolean') {
+    return 0;
+  }
+
   const number = Number(value);
 
   return Number.isFinite(number) && number > 0 ? Math.round(number) : 0;
@@ -44,7 +48,12 @@ export const count = value => {
  * @returns {number | null} The cost, or null when absent or malformed
  */
 export const money = value => {
-  if (value === null || value === undefined || value === '') {
+  if (
+    value === null ||
+    value === undefined ||
+    value === '' ||
+    typeof value === 'boolean'
+  ) {
     return null;
   }
 

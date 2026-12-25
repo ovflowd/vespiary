@@ -7,6 +7,7 @@ import {
   LOG_LEVEL_NAMES,
   LOG_LEVELS,
 } from '#services/log-levels.mjs';
+import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 
 import { choice, enc, intArg, list } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
@@ -36,6 +37,10 @@ const LEVEL_STYLES = /** @type {Record<string, string>} */ ({
  */
 export const summaryOf = entry => {
   const data = entry.data ?? {};
+  const gate = gateFailureSummary(data);
+  if (gate) {
+    return gate;
+  }
   const text =
     [data.text, data.msg, data.title, data.error, data.summary].find(
       value => typeof value === 'string' && value

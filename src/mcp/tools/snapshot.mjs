@@ -7,6 +7,7 @@ import { doctorSummary } from '#orchestrator/doctor-policy.mjs';
 import { describeReset } from '#providers/limits.mjs';
 import { ACTIVE_STATES, USAGE_LIMITED_KV } from '#services/constants.mjs';
 import { scrubText } from '#services/logs.mjs';
+import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 
 import { QUEUE_HEAD, UNACKED_SHOWN } from '../constants.mjs';
 import { clip, isoTime, jobLine, jobSummary, WHOLE_JOB } from './shared.mjs';
@@ -266,7 +267,7 @@ const headerLines = snapshot => {
     ...(orchestrator.doctor ? [`Doctor: ${orchestrator.doctor.phase}`] : []),
     ...windowsLines(orchestrator.usageWindows, now),
     `Jobs: ${jobs}`,
-    `Open requests: ${snapshot.requests.open} | pending approvals: ${snapshot.approvals.length} | unacknowledged finished jobs: ${snapshot.unacked.length}`,
+    `Open requests: ${snapshot.requests.open} | pending approvals: ${snapshot.approvals.length} | unacknowledged finished jobs shown: ${snapshot.unacked.length}`,
     `Tokens today: ${usageLine(snapshot.usageToday)}`,
   ];
 };
@@ -301,7 +302,7 @@ export const renderSnapshot = (snapshot, names) => {
       'Parked',
       snapshot.parked.map(
         job =>
-          `${line(job)}${job.error ? `: ${clip(job.error, 160, { where: WHOLE_JOB })}` : ''}`
+          `${line(job)}${job.error ? `: ${gateFailureSummary(job) ?? clip(job.error, 160, { where: WHOLE_JOB })}` : ''}`
       )
     ),
     ...section(

@@ -420,7 +420,7 @@ hides its offers in Marketplace. Existing installations remain available.
 
 The management pages cover these groups.
 
-- **Agents:** provider accounts and the local model runtimes in use. Add, test, enable and remove
+- **Agents:** provider accounts, Ollama and MLX, including disabled runtimes. Add, test, enable and remove
   accounts, see the usage limits left, and **Sign in**, which runs the provider's login on the node
   and shows its link and code. Select an account's **Weight** to change it. The percentage below it
   is its [share of the next automatic runs](providers.md#account-weights).
@@ -444,7 +444,9 @@ The **Installed** section shows each integration as a box: its kind's icon, its 
 kind, then its credential or host, with any command in it as code), its status, what uses it, and an
 agent account's usage windows. Each group lists its boxes by name, so a box never moves when its
 status changes, and on a wider screen every box of a group is as tall as the tallest, its buttons
-lined up. Use Marketplace to add a connection. A local model runtime has no record to disconnect: its card links to Settings → Agents, where it is turned off.
+lined up. Use Marketplace to add a connection. Open the gear on an agent card or in the **Agents** table
+to change the default model and effort. For Ollama and MLX the gear also offers **Enable** or
+**Disable**. Turning a runtime off keeps its model and server settings.
 
 The status is **Connected**, **Error**, **Needs pairing**, **Needs setup**, **Not tested** or
 **Disabled** (`ok`, `failing`, `needs_pairing`, `needs_setup`, `untested` and `disabled` in the API

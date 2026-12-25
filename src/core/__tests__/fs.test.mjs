@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   appendFile,
   mkdtemp,
+  open,
   readdir,
   readFile,
   rm,
@@ -60,6 +61,54 @@ describe('fs helpers', () => {
     assert.equal(all.text, 'one\ntwo\nthree\nfour\n');
     const missing = await readTail(join(dir, 'none'), 5);
     assert.deepEqual(missing, { text: '', size: 0 });
+  });
+
+  it('keeps a first line that starts exactly at the byte cap', async () => {
+    for (const archived of [false, true]) {
+      const file = join(dir, `boundary-${archived}.log`);
+      const text = 'one\ntwo\nthree\n';
+      await writeFile(
+        archived ? `${file}.gz` : file,
+        archived ? gzipSync(text) : text
+      );
+      const aligned = await readTailOrGzipped(file, 0, { maxBytes: 10 });
+      const inside = await readTailOrGzipped(file, 0, { maxBytes: 9 });
+      assert.equal(aligned.text, 'two\nthree\n');
+      assert.equal(inside.text, 'three\n');
+    }
+  });
+
+  it('returns only the bytes read when the file shrinks after stat', async ({
+    mock,
+  }) => {
+    const file = join(dir, 'short.log');
+    await writeFile(file, 'one\ntwo\n');
+    await using handle = await open(file, 'r+');
+    const originalRead = handle.read;
+    mock.method(
+      Object.getPrototypeOf(handle),
+      'read',
+      /**
+       * @this {import('node:fs/promises').FileHandle}
+       * @param {Buffer} buffer
+       * @param {number} offset
+       * @param {number} length
+       * @param {number} position
+       */
+      async function (buffer, offset, length, position) {
+        await handle.truncate(4);
+        const result = await originalRead.call(this, {
+          buffer,
+          offset,
+          length,
+          position,
+        });
+        return result;
+      }
+    );
+
+    const tail = await readTail(file, 0, { follow: true });
+    assert.deepEqual(tail, { text: 'one\n', size: 4 });
   });
 
   it('stitches byte pages over UTF-8 boundaries in plain and archived logs', async () => {

@@ -390,6 +390,27 @@ export const planRunnerInstall = (given, existing = null) => {
   };
 };
 
+/**
+ * Adds a line to a list, once.
+ *
+ * @param {string} path - The list, such as `/etc/cron.deny`
+ * @param {string} line - The line
+ * @returns {Promise<void>}
+ */
+const addLine = async (path, line) => {
+  const current = await readTextFile(path);
+  const text = current ?? '';
+
+  if (text.split('\n').includes(line)) {
+    return;
+  }
+
+  // An admin's list may end without a newline: two names would join.
+  const start = text === '' || text.endsWith('\n') ? '' : '\n';
+
+  await appendFile(path, `${start}${line}\n`, { mode: 0o644 });
+};
+
 /** Commands whose failure means the thing already exists. */
 const IDEMPOTENT = new Set(['useradd', 'groupadd', 'usermod']);
 
@@ -408,12 +429,7 @@ export const runRunnerInstall = async (steps, options) => {
     options.onStep?.(step);
 
     if (step.kind === 'line') {
-      const current = await readTextFile(step.path);
-
-      if (!(current ?? '').split('\n').includes(step.line)) {
-        await appendFile(step.path, `${step.line}\n`, { mode: 0o644 });
-      }
-
+      await addLine(step.path, step.line);
       continue;
     }
 

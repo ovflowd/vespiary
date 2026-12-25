@@ -12,7 +12,7 @@ import {
 import { queueCursor } from './cursor.mjs';
 import { reviewStopped } from './review-stop.mjs';
 import { queuedOrder } from './rows.mjs';
-/** @import {Row} from '#store/types.d.ts' */
+/** @import {Row, SqlValue} from '#store/types.d.ts' */
 /** @import {JobState,Job,QueueDeps} from '../types.d.ts' */
 /**
  * @typedef {{ state?: JobState | JobState[], project?: string, projectIds?: readonly string[] | null, q?: string, relation?:string, after?:string, limit?:number }} QueueFilters
@@ -60,6 +60,7 @@ export const page = async (deps, query = {}) => {
   ]);
   const limit = query.limit ?? QUEUE_LIST_LIMIT;
   const { key, encode } = queueCursor(query, states, projectId);
+  const waitingState = query.state === 'parked' ? 'parked' : 'queued';
   // Count the whole selection before seeking past the saved scheduling key.
   const rows = await deps.store.all(
     `WITH ranked AS (
@@ -72,13 +73,12 @@ export const page = async (deps, query = {}) => {
      FROM ranked JOIN jobs ON jobs.id = ranked.id LEFT JOIN jobs root ON root.id=jobs.review_root AND root.project_id=jobs.project_id
      ${key.length ? 'WHERE (bucket, -jobs.priority, jobs.rank, jobs.created_at, jobs.id) > (?, ?, ?, ?, ?)' : ''}
      ORDER BY bucket, jobs.priority DESC, jobs.rank, jobs.created_at, jobs.id LIMIT ?`,
-    [
-      query.state === 'parked' ? 'parked' : 'queued',
-      ...params,
-      ...key,
-      limit + 1,
-    ]
+    [waitingState, ...params, ...key, limit + 1]
   );
+  const counts = await pageCounts(deps, rows.at(0), key.length > 0, {
+    where,
+    params: [waitingState, ...params],
+  });
   const more = rows.length > limit;
   if (more) {
     rows.pop();
@@ -88,9 +88,29 @@ export const page = async (deps, query = {}) => {
   const last = rows.at(-1);
   return {
     jobs,
-    total: Number(rows[0]?.matched ?? 0),
-    waiting: Number(rows[0]?.waiting ?? 0),
+    ...counts,
     next: last && more ? encode(last) : null,
+  };
+};
+
+/** An empty continuation has no row carrying the window counts.
+ * @param {QueueDeps} deps - Queue services
+ * @param {Row|undefined} row - First row of this page
+ * @param {boolean} continuation - Whether the page skips earlier jobs
+ * @param {{where: string, params: SqlValue[]}} selection - Filters and waiting state
+ */
+const pageCounts = async (deps, row, continuation, { where, params }) => {
+  let counts = row;
+  if (!counts && continuation) {
+    counts = await deps.store.get(
+      `SELECT COUNT(*) AS matched, SUM(CASE WHEN state = ? THEN 1 ELSE 0 END) AS waiting
+       FROM jobs ${where}`,
+      params
+    );
+  }
+  return {
+    total: Number(counts?.matched ?? 0),
+    waiting: Number(counts?.waiting ?? 0),
   };
 };
 

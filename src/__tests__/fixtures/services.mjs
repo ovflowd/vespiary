@@ -80,6 +80,21 @@ export const createTestServices = async (options = {}) => {
 };
 
 /**
+ * Adds an owner under an id of the test's choice, for fixtures that approve or
+ * give a standing approval as `person:<id>`. Adding them twice is one person.
+ *
+ * @param {TestServices} t - The services
+ * @param {string} id - Id and name of the person
+ * @returns {Promise<void>}
+ */
+export const addOwner = async (t, id) => {
+  await t.store.run(
+    'INSERT INTO people (id, name, roles, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',
+    [id, id, '["owner"]', t.clock.now()]
+  );
+};
+
+/**
  * Creates a path-backed project, the minimum most job tests need.
  *
  * @param {Services} services - The services to create it with

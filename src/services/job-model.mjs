@@ -82,7 +82,7 @@ const jobError = error =>
  * @returns {Record<string,any>} Its metadata, with that note only on the job it is about
  */
 const jobMetadata = row => {
-  const { cancelled, ...metadata } = fromJson(row.metadata, {});
+  const { cancelled, ...metadata } = fromJson(row.metadata, {}) ?? {};
   return cancelled &&
     row.state === 'cancelled' &&
     cancelled.at >= Number(row.finished_at)
@@ -193,6 +193,7 @@ export function completionOutcome(row, result) {
     ...result.metadata,
     accountFailover: previous.accountFailover,
     usedAccountId: previous.usedAccountId,
+    usedAccountLabel: previous.usedAccountLabel,
   };
   metadata.model = modelId.safeParse(result.metadata?.model).data;
   for (const key of [

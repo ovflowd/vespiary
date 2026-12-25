@@ -1,20 +1,11 @@
 import { EXIT_CANNOT_START } from '#core/constants.mjs';
 
+import { checkEnvironment } from './check-environment.mjs';
 import { checkOutput } from './check-output.mjs';
 import { checkProblem } from './check-problem.mjs';
 import { metFullDisk } from './failure-kind.mjs';
-import { gitConfigEnv, workspaceConfig } from './git.mjs';
 
 /** @import { AgentIo, ChildExit, Supervisor, WrapperRun } from './types.d.ts' */
-
-/** @param {WrapperRun} run - Launch
- * @returns {Record<string,string>} What a check may see of the job's environment */
-const checkEnv = ({ env, spec }) => ({
-  ...Object.fromEntries(
-    Object.entries(env).filter(([name]) => spec.checksEnv?.includes(name))
-  ),
-  ...gitConfigEnv(workspaceConfig(spec.workspaceRoot)),
-});
 
 /** Runs checks with setup privileges and without a provider process.
  * @param {WrapperRun} run - Launch
@@ -39,7 +30,8 @@ export async function runChecks(run, supervisor, { output, collector }) {
         args,
         {
           cwd: spec.cwd,
-          env: checkEnv(run),
+          env: checkEnvironment(run, spec.checksEnv ?? [], spec.workspaceRoot),
+          privateFiles: !run.spec.shared,
           stdio: ['ignore', 'pipe', 'pipe'],
         },
         child => {

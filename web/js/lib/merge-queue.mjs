@@ -99,6 +99,7 @@ export function approval(e, lane) {
     return 'Landing authorized';
   }
   if (
+    !(e.unproven && e.unproven === e.candidate) &&
     lane.grant?.until > Date.now() &&
     lane.grant.since <= e.reviewedAt &&
     ![e.author, e.requester, ...(e.people ?? [])].includes(lane.grant.actor)

@@ -257,6 +257,7 @@ describe('vespiary doctor', () => {
     d = await startTestDaemon();
     temp = await tempDir();
     bin = await fakeBin(temp.dir, {
+      bwrap: 'exit 1',
       claude: 'echo "2.1.346 (Claude Code)"',
       codex: 'echo "codex-cli 0.177.3"',
       opencode: 'echo "2.5.1"',
@@ -1090,6 +1091,8 @@ describe('parseSse', () => {
     const chunks = [
       'id: 1\nevent: job.state\nda',
       'ta: {"a":1}\n\n: keep-alive\n\nid: 2\ndata: line one\ndata: line two\n\n',
+      'event:\rdata: CR-only\r\rdata: split\r',
+      '\ndata: CRLF\r\n\r\n',
     ];
     const body = new ReadableStream({
       start(controller) {
@@ -1107,6 +1110,8 @@ describe('parseSse', () => {
     assert.deepEqual(events, [
       { id: '1', event: 'job.state', data: '{"a":1}' },
       { id: '2', event: 'message', data: 'line one\nline two' },
+      { id: '2', event: 'message', data: 'CR-only' },
+      { id: '2', event: 'message', data: 'split\nCRLF' },
     ]);
   });
 });

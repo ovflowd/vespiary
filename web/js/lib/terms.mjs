@@ -245,6 +245,10 @@ export const connectionKind = (path, body) => {
   }
 };
 
+/** @param {any} settings - Local runtime settings, including older dashboard writes */
+export const localDefault = settings =>
+  settings?.preferredModels?.[0] ?? settings?.model;
+
 /** Integrations declared in a settings patch.
  * @param {any} settings - Sections
  * @returns {{kind:string,ref:string}[]} Connections
@@ -257,7 +261,7 @@ export const settingsConnections = (settings = {}) => {
   const roles = localRoles(settings);
   for (const kind of ['ollama', 'mlx']) {
     if (
-      settings?.providers?.[kind]?.model ||
+      localDefault(settings?.providers?.[kind]) ||
       roles.some(role => role?.provider === kind)
     ) {
       entries.push({ kind, ref: kind });

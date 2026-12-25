@@ -4,10 +4,18 @@ import { describe, it } from 'node:test';
 import { createClaudeAdapter } from '../claude/index.mjs';
 import { createCodexAdapter } from '../codex/index.mjs';
 import { createUsageAccumulator, usageSince } from '../usage.mjs';
+import { count, money } from '../utils.mjs';
 
 /** @import { UsageEntry } from '../types.d.ts' */
 
 describe('usage accumulator', () => {
+  it('ignores boolean token counts and costs', () => {
+    assert.deepEqual(
+      [count(true), count(false), money(true), money(false)],
+      [0, 0, null, null]
+    );
+  });
+
   it('keeps cost null when no report had one', () => {
     const usage = createUsageAccumulator();
     usage.add({

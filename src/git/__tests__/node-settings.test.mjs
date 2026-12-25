@@ -7,7 +7,6 @@ import { sandboxProblem } from '#test/git-jail.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { parseCommit } from '../commit-payload.mjs';
-import { mockScratchParents } from './git-scratch.mjs';
 import { cluster, SATELLITE } from './lending-lab.mjs';
 import { daemon } from './node-lab.mjs';
 
@@ -130,7 +129,6 @@ describe('a candidate on nodes whose users have Git settings of their own', () =
           test.skip(missing);
           return;
         }
-        await mockScratchParents(test);
       }
       const files = { satellite: BUILDER, primary: PLANNER };
       const { repo, seen, lentRows, item } = await nodes(t, test, {

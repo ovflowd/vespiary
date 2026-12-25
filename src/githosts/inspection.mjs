@@ -197,6 +197,37 @@ const hasMore = ({ headers, body }) =>
     headers.get('link')?.includes('rel="next"') || headers.get('x-next-page')
   );
 
+/** @param {any} item - A repository from a host response
+ * @returns {boolean} Whether it requires authenticated access */
+const privateRepo = item =>
+  item?.private === true || item?.visibility === 'private';
+
+/** @param {Headers} headers - Pagination headers
+ * @returns {number|null} Reported total */
+const listingTotal = headers => {
+  const total = headers.get('x-total') ?? headers.get('x-total-count');
+  return total && /^\d{1,9}$/.test(total) ? Number(total) : null;
+};
+
+/** @param {any} sample - Sample from an earlier page
+ * @param {any[]} items - Current page
+ * @param {boolean} preferPrivate - Look past public samples
+ * @returns {any} The representative item */
+const listingSample = (sample, items, preferPrivate) =>
+  sample === undefined || (preferPrivate && !privateRepo(sample))
+    ? (items.find(privateRepo) ?? sample ?? items[0])
+    : sample;
+
+/** @param {import('#git/http.mjs').HostResponse} result - Current page
+ * @param {number|null} total - Reported total
+ * @param {number} count - Items seen so far
+ * @param {boolean} needsPrivate - Whether a private sample is still sought
+ * @returns {boolean} Whether the listing can stop */
+const listingComplete = (result, total, count, needsPrivate) =>
+  total === null
+    ? !hasMore(result)
+    : !needsPrivate || count >= total || result.body.length === 0;
+
 /**
  * Read a bounded number of pages without following host-supplied links.
  * @param {FetchLike} fetch - Guarded transport
@@ -206,7 +237,9 @@ const hasMore = ({ headers, body }) =>
  * @returns {Promise<Listing>} Total when known and one representative resource
  */
 const listing = async (fetch, target, path, credential) => {
+  const preferPrivate = path === adapters[target.kind].repositories;
   let count = 0;
+  let totalCount = null;
   let sample;
   for (let page = 1; page <= 10; page += 1) {
     const query = new URLSearchParams({
@@ -221,26 +254,26 @@ const listing = async (fetch, target, path, credential) => {
     ).catch(() => null);
     if (result?.status !== 200 || !Array.isArray(result.body)) {
       return {
-        count: null,
+        count: totalCount,
         sample,
         failure: result && permissionDenied(result) ? 'missing' : 'unverified',
       };
     }
-    sample ??=
-      result.body.find(
-        item => item?.private === true || item?.visibility === 'private'
-      ) ?? result.body[0];
+    sample = listingSample(sample, result.body, preferPrivate);
     count += result.body.length;
-    const total =
-      result.headers.get('x-total') ?? result.headers.get('x-total-count');
-    if (total && /^\d{1,9}$/.test(total)) {
-      return { count: Number(total), sample };
-    }
-    if (!hasMore(result)) {
-      return { count, sample };
+    totalCount = listingTotal(result.headers) ?? totalCount;
+    if (
+      listingComplete(
+        result,
+        totalCount,
+        count,
+        preferPrivate && !privateRepo(sample)
+      )
+    ) {
+      return { count: totalCount ?? count, sample };
     }
   }
-  return { count: null, sample };
+  return { count: totalCount, sample };
 };
 
 /**
@@ -367,8 +400,7 @@ export const inspect = async (
   ]);
   const sample = repos.sample;
   const path = sample?.[adapter.pathKey];
-  const isPrivate =
-    sample?.private === true || sample?.visibility === 'private';
+  const isPrivate = privateRepo(sample);
   const publicWrite = auth === 'fine-grained' && sample?.private === false;
   const organization = orgs.sample?.login ?? orgs.sample?.path;
   const grants = await Promise.all(

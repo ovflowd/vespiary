@@ -438,7 +438,7 @@ export interface InitReport {
   /** Sections changed by flags. */
   settings: string[];
   channels: string[];
-  setupCode: SetupCode | null;
+  setupCode: import('./init/types.d.ts').SetupCode | null;
   wizard?: {
     step: string | null;
     completedAt: number | null;

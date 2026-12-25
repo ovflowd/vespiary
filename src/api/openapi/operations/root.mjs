@@ -1,3 +1,4 @@
+import { idParams } from '#api/helpers.mjs';
 import { approvalNoticeParams } from '#api/routes/approvals.mjs';
 
 import { DOCUMENT_PATH, REDOC_PATH, REFERENCE_PATH } from '../constants.mjs';
@@ -68,6 +69,12 @@ export const ROOT_OPERATIONS = [
       PUBLIC
     ),
     params: approvalNoticeParams,
+    status: 302,
+    errors: [400],
+  },
+  {
+    ...hidden('GET', '/jobs/:id', 'Open a job in the dashboard', PUBLIC),
+    params: idParams,
     status: 302,
     errors: [400],
   },

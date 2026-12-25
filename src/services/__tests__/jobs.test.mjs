@@ -34,6 +34,20 @@ for (const driver of DRIVERS) {
     });
     afterEach(() => t.cleanup());
 
+    it('reads stored JSON null as empty job metadata', async () => {
+      const project = await createProject(t.services);
+      const { id } = await t.services.queue.enqueue(
+        { project: project.name, title: 'a', prompt: 'p' },
+        { by: 'a' }
+      );
+      await t.store.run('UPDATE jobs SET metadata = ? WHERE id = ?', [
+        'null',
+        id,
+      ]);
+      const job = await t.services.jobs.get(id);
+      assert.deepEqual(job.metadata, {});
+    });
+
     it('shows no text for a review that has not succeeded', async () => {
       const project = await createProject(t.services);
       const job = await t.services.queue.enqueue(

@@ -36,18 +36,18 @@ import { transcriptRows } from '../../lib/transcript.mjs';
  */
 const requestTail = (kind, jobId, signal, before) => {
   const id = encodeURIComponent(jobId);
-  const params = new URLSearchParams({ tail: '1000', paged: '1' });
-  if (before) {
-    params.set('before', before);
+  const params = new URLSearchParams({
+    tail: '1000',
+    paged: '1',
+    ...(before && { before }),
+  });
+  if (kind === 'log') {
+    return api.get(`/jobs/${id}/log?${params}`, { signal });
   }
-  switch (kind) {
-    case 'log':
-      return api.get(`/jobs/${id}/log?${params}`, { signal });
-    case 'setup':
-      return api.get(`/jobs/${id}/setup?${params}`, { signal });
-    default:
-      return api.get(`/jobs/${id}/output?${params}`, { signal });
+  if (kind === 'setup') {
+    return api.get(`/jobs/${id}/setup?${params}`, { signal });
   }
+  return api.get(`/jobs/${id}/output?${params}`, { signal });
 };
 
 /**
@@ -322,6 +322,7 @@ const FILES =
  * @property {string} text - Its text so far
  * @property {string} status - What the view is doing, such as `Last 1000
  * lines`
+ * @property {boolean} [literal] - Show output as plain text
  * @property {boolean} [live] - More text can come
  * @property {Error | null} [error] - Why it could not be read
  * @property {boolean} [empty] - The file is known to be empty: say so instead
@@ -421,6 +422,7 @@ export const LogPanel = ({
   setAutoscroll = () => {},
   header,
   boxRef: externalRef,
+  literal = false,
 }) => {
   const [wanted, setRaw] = useState(false);
   const parsed = Boolean(rows?.length);
@@ -445,6 +447,7 @@ export const LogPanel = ({
       !raw
         ? html`<${Transcript} rows=${rows} header=${header} boxRef=${boxRef} />`
         : html`<${LogBox}
+            literal=${literal}
             references=${kind === 'output'}
             label=${FILES[kind].label}
             text=${text}
@@ -461,11 +464,11 @@ export const LogPanel = ({
  * Tail of a job file. While the job is active it follows over SSE
  * (`?follow=1`), otherwise it is fetched once.
  *
- * @param {{ jobId: string, kind: JobFile, provider?: string, active: boolean }} props - The job,
+ * @param {{ jobId: string, kind: JobFile, provider?: string, active: boolean, gateEvidence?: string }} props - The job,
  * which file, and whether the job is active
  * @returns {Markup} The log
  */
-export const LogView = ({ jobId, kind, provider, active }) => {
+export const LogView = ({ jobId, kind, provider, active, gateEvidence }) => {
   const {
     text,
     error,
@@ -476,15 +479,12 @@ export const LogView = ({ jobId, kind, provider, active }) => {
     box,
     autoscroll,
     setAutoscroll,
-  } = useTranscript({
-    jobId,
-    kind,
-    active,
-  });
+  } = useTranscript({ jobId, kind, active });
   const [ready, setReady] = useState(false);
   useLayoutEffect(() => setReady(Boolean(box.current && text)), [text]);
+  const visibleText = text || gateEvidence || '';
   const rows = useTranscriptRows(
-    kind === 'output' ? provider : undefined,
+    kind === 'output' && !gateEvidence ? provider : undefined,
     text,
     !active || !streaming
   );
@@ -495,11 +495,12 @@ export const LogView = ({ jobId, kind, provider, active }) => {
   return html`<${LogPanel}
     rows=${rows}
     kind=${kind}
-    text=${text}
+    text=${visibleText}
+    literal=${Boolean(gateEvidence)}
     live=${active}
     status=${unavailable ? 'Older pages unavailable on this satellite.' : statusOf(streaming, active)}
     error=${error}
-    empty=${!unavailable && !active && loaded && !text.trim()}
+    empty=${!unavailable && !active && loaded && !visibleText.trim()}
     autoscroll=${autoscroll}
     setAutoscroll=${setAutoscroll}
     header=${ready && text ? html`<${PagingFooter} up paging=${paging} />` : null}

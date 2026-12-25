@@ -14,6 +14,7 @@ import {
   ReviewHistory,
 } from '../autopilot.mjs';
 import { JobActions } from '../job-actions.mjs';
+import { FreshReview, OwnerActions } from '../review-decisions.mjs';
 import { ReviewProblem } from '../review-problem.mjs';
 import { ReviewProgress } from '../review-progress.mjs';
 import { ReviewCommit, ReviewRounds } from '../review-rounds.mjs';
@@ -22,6 +23,10 @@ export default {
   title: 'Jobs/ReviewAutopilot',
   component: AutopilotBadge,
   subcomponents: {
+    FreshReview,
+    OwnerActions,
+    ReviewActions,
+    ReviewChip,
     ReviewHistory,
     ReviewCommit,
     ReviewRounds,

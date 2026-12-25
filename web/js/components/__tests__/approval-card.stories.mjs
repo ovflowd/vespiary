@@ -7,7 +7,7 @@ import {
   ApprovalState,
   ApprovalRow,
 } from '../approval-card.mjs';
-import { CommitChip, ReviewDetails } from '../approval-review.mjs';
+import { CommitChip, Evidence, ReviewDetails } from '../approval-review.mjs';
 import { expectHeaderAlignment } from './header-alignment.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -80,7 +80,7 @@ export default {
     ApprovalState,
     ApprovalRow,
     CommitChip,
-
+    Evidence,
     ReviewDetails,
   },
   args: { onDecide: async () => {} },

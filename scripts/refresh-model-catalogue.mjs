@@ -45,7 +45,8 @@ export const parseSize = text => {
     return null;
   }
 
-  return Math.round(Number(match[1]) * UNITS[match[2].toUpperCase()]);
+  const bytes = Math.round(Number(match[1]) * UNITS[match[2].toUpperCase()]);
+  return Number.isFinite(bytes) ? bytes : null;
 };
 
 /**

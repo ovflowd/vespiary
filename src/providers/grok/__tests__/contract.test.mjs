@@ -173,7 +173,7 @@ const modelServer = command =>
 const binary = process.env.VESPIARY_TEST_GROK;
 it(
   'enforces the allow rules with Grok Build and a local model',
-  { skip: !binary },
+  { skip: !binary && 'requires a Grok Build binary in VESPIARY_TEST_GROK' },
   async () => {
     await using dir = await mkdtempDisposable(join(tmpdir(), 'grok-'));
     const cwd = join(dir.path, 'repo');

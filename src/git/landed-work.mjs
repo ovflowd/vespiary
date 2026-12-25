@@ -16,15 +16,19 @@ import { branchName, targetStep } from './work-target.mjs';
 /** Comparing takes several Git processes per commit. The rest follows on the
  * next passes. */
 const BATCH = 20;
+/** Failed comparisons to repeat per pass. They have a limit of their own, so
+ * that one which always fails keeps no new commit waiting. */
+const RETRIES = 5;
 
 /** Results by clone and target. They hold until the target moves.
- * @type {Map<string,{tip:string,heads:Map<string,boolean>}>} */
+ * Null means that the comparison failed.
+ * @type {Map<string,{tip:string,heads:Map<string,boolean|null>}>} */
 const compared = new Map();
 
 /** @param {string} repo - Clone
  * @param {string} base - Target branch
  * @param {string} tip - Its commit
- * @returns {Map<string,boolean>} What is known about that commit */
+ * @returns {Map<string,boolean|null>} What is known about that commit */
 function resultsOf(repo, base, tip) {
   const key = JSON.stringify([repo, base]);
   const known = compared.get(key);
@@ -66,13 +70,13 @@ async function borrow(ctx, repo, work) {
 /** @param {ModuleContext} ctx - Daemon
  * @param {string} repo - Clone of one project
  * @param {(Site & {base:string})[]} sites - Commits
- * @param {{left:number}} budget - Comparisons left in this pass
+ * @param {{left:number,retries:number}} budget - Comparisons left in this pass
  * @returns {Promise<string[]>} Loops whose change is on the target */
 async function inspectClone(ctx, repo, sites, budget) {
   const host = await hostBranches(repo);
   /** @type {string[]} */
   const landed = [];
-  /** @type {{id:string,head:string,tip:string,heads:Map<string,boolean>}[]} */
+  /** @type {{id:string,head:string,tip:string,heads:Map<string,boolean|null>}[]} */
   const open = [];
   for (const { id, base, head } of sites) {
     const tip = host?.branches.get(base);
@@ -80,10 +84,14 @@ async function inspectClone(ctx, repo, sites, budget) {
       continue;
     }
     const heads = resultsOf(repo, base, tip);
-    if (heads.get(head)) {
+    const known = heads.get(head);
+    if (known) {
       landed.push(id);
-    } else if (!heads.has(head) && budget.left > 0) {
-      budget.left--;
+      continue;
+    }
+    const pool = known === null ? 'retries' : 'left';
+    if (known !== false && budget[pool] > 0) {
+      budget[pool]--;
       open.push({ id, head, tip, heads });
     }
   }
@@ -94,9 +102,13 @@ async function inspectClone(ctx, repo, sites, budget) {
         const known = await gitTry(['cat-file', '-t', head], options);
         let reason;
         if (known?.trim() === 'commit') {
-          reason = await onTarget(options, tip, head).catch(() => undefined);
+          try {
+            reason = await onTarget(options, tip, head);
+          } catch {
+            reason = null;
+          }
         }
-        heads.set(head, Boolean(reason));
+        heads.set(head, reason === null ? null : Boolean(reason));
         if (reason) {
           landed.push(id);
         }
@@ -161,7 +173,7 @@ async function seenAfterReview(ctx, site, base, seen) {
 export async function inspectLanded(ctx, sites) {
   /** @type {Set<string>} */
   const landed = new Set();
-  const budget = { left: BATCH };
+  const budget = { left: BATCH, retries: RETRIES };
   for (const [id, group] of Map.groupBy(sites, site => site.projectId)) {
     const project = await ctx.services.projects.find(id, { idOnly: true });
     if (project?.sourceKind !== 'git') {

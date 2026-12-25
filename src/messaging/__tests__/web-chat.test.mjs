@@ -432,16 +432,27 @@ describe('dashboard chat', () => {
   it('hides stored /job results when access ends, with a project lookup', async () => {
     const member = await signIn('Lookup main', { roles: ['member'] });
     const project = await createProject(d.services, 'lookup2');
-    await d.services.queue.enqueue(
+    const other = await createProject(d.services, 'lookup-other');
+    const unrelated = await d.services.queue.enqueue(
+      { project: other.id, title: 'Other build', prompt: 'work', priority: 1 },
+      { by: 'test' }
+    );
+    const target = await d.services.queue.enqueue(
       { project: project.id, title: 'Private build', prompt: 'work' },
       { by: 'test' }
     );
-    let job = await d.services.queue.lease({ nodeId: 'node' });
-    // Earlier tests leave their own jobs queued ahead of this one.
-    while (job && job.title !== 'Private build') {
-      job = await d.services.queue.lease({ nodeId: 'node' });
-    }
+    const job = await d.services.queue.lease({
+      nodeId: 'node',
+      projects: [project.id],
+    });
     assert.ok(job);
+    assert.equal(job.id, target.id);
+    const otherJobs = await d.services.queue.list({ project: other.id });
+    assert.equal(
+      otherJobs.find(row => row.id === unrelated.id)?.state,
+      'queued'
+    );
+    await d.services.queue.cancel(unrelated.id, { by: 'test' });
     await d.services.queue.complete(job.id, job.leaseToken, {
       resultSummary: 'Private result',
     });

@@ -11,12 +11,13 @@ import { judge, startChecks } from './check-jobs.mjs';
 import { compare, failedGate } from './evidence.mjs';
 import { beyondBatch } from './failure-cause.mjs';
 import { enqueueChecks } from './integration.mjs';
-import { approver, ciReady, UnknownSwap } from './land.mjs';
+import { UnknownSwap } from './land.mjs';
 import { ApprovalEnded } from './landing-approval.mjs';
 import { requestLanding } from './landing-decision.mjs';
 import { transient } from './queue-retry.mjs';
 import { failureText } from './queue-summary.mjs';
 import { SettingsChanged } from './queue-terms.mjs';
+import { approver, ciReady, holdGranted } from './standing-grant.mjs';
 import { prepare } from './train.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -295,15 +296,16 @@ async function accept(ctx, { lane, entry: e, batch }, { policy, sourceHash }) {
 async function decide(ctx, p, { lane, entry: e }, policy) {
   const units = landingUnits(lane, e);
   const now = ctx.clock.now();
+  const held = await holdGranted(ctx, p, { lane, entry: e }, policy);
   /** @type {(string|undefined)[]} */
   const actors = [];
   for (const entry of units) {
     // The required CI of the tested commit already passed.
     const rules = { ...policy, waitForRequiredCI: false };
-    await requestLanding(ctx, p, { lane, entry }, rules);
+    await requestLanding(ctx, p, { lane, entry, held }, rules);
     actors.push(approver(lane, entry, now, policy));
   }
-  if (!actors.every(Boolean)) {
+  if (held || !actors.every(Boolean)) {
     return;
   }
   for (const [index, item] of units.entries()) {

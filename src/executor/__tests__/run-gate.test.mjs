@@ -7,7 +7,15 @@ import { inspect } from 'node:util';
 
 import { KeyMask } from '#core/key-mask.mjs';
 import { MaskedLog } from '#core/masked-log.mjs';
+import { gateFailureInChat } from '#messaging/gate-failure.mjs';
+import { createProject, createTestServices } from '#test/services.mjs';
+import { DRIVERS } from '#test/stores.mjs';
+import {
+  GATE_FAILURE_PREFIX,
+  summarizeGateFailure,
+} from '#web/lib/gate-failure.mjs';
 
+import { checkFolders } from '../check-environment.mjs';
 import { gateSpec } from '../completion-gate.mjs';
 import { STATUS_ERROR_MAX } from '../constants.mjs';
 import { describeFailure } from '../failure.mjs';
@@ -44,7 +52,10 @@ const runCheck = async (
   });
   /** @type {string[]} */
   const prompts = [];
+  await using stack = new AsyncDisposableStack();
+  const checkDirs = await checkFolders(cwd, stack);
   const run = {
+    checkDirs,
     spec: {
       cwd,
       timeoutMs: 30_000,
@@ -85,6 +96,7 @@ const runCheck = async (
   );
   return {
     error: ended.setupError ?? '',
+    summary: status.gateFailureSummary,
     stored,
     prompt: prompts[0] ?? '',
     log,
@@ -177,14 +189,14 @@ describe('a failed check', () => {
     }
   });
 
-  it('names what follows a test with the word of a header', async () => {
+  it('hides possible header continuations even when they look like tests', async () => {
     const { prompt } = await runCheck(
       ['✖ takes a token: value (1ms)', '✖ second (1ms)', 'last words'].join(
         '\n'
       )
     );
     assert.match(prompt, /✖ takes a token/);
-    assert.match(prompt, /✖ second \(1ms\)/);
+    assert.doesNotMatch(prompt, /✖ second \(1ms\)/);
   });
 
   it('shows the end of an output without test names', async () => {
@@ -277,7 +289,7 @@ describe('secrets in the output of a check', () => {
     it(`hide a value ${name}`, async () => {
       const { stored, prompt } = await runCheck(printed);
       assert.doesNotMatch(stored + prompt, /Pa55phrase/);
-      assert.match(stored, /Failed tests:\n[\s\S]*sid/);
+      assert.match(stored, /cookie: \[redacted\]/);
     });
   }
 
@@ -290,3 +302,89 @@ describe('secrets in the output of a check', () => {
     assert.doesNotMatch(error + prompt, /c2VjcmV0/);
   });
 });
+
+/**
+ * @param {import('#test/types.d.ts').TestServices} t - Fresh store
+ * @param {string} error - Gate evidence
+ * @param {string} summary - Compact failure
+ */
+async function settleCheck(t, error, summary) {
+  const { queue } = t.services;
+  const job = await queue.enqueue(
+    { project: 'demo', title: 'Check', prompt: 'Check' },
+    { by: 'test' }
+  );
+  const lease = await queue.lease({ nodeId: 'n1' });
+  const failed = await queue.fail(job.id, String(lease?.leaseToken), {
+    error,
+    gateFailureSummary: summary,
+    retryable: false,
+  });
+  assert.equal(failed.state, 'failed');
+  assert.equal(failed.metadata.gateFailureSummary, summary);
+  assert.equal(
+    t.eventsOf('job.failed').at(-1)?.data.gateFailureSummary,
+    summary
+  );
+  return failed;
+}
+
+it('masks multiline secrets before selecting gate evidence for events and chat', async () => {
+  await using t = await createTestServices();
+  await createProject(t.services);
+  for (const printed of [
+    'Authorization:\n  hiddenValue\nerror text\nlast line',
+    '-----BEGIN PRIVATE KEY-----\nhiddenValue\n-----END PRIVATE KEY-----\nlast line',
+    'ℹ fail 1\n✖ failing tests:\n-----BEGIN PRIVATE KEY-----\n✖ hiddenValue (1ms)\n-----END PRIVATE KEY-----',
+  ]) {
+    const { error, summary, prompt } = await runCheck(printed);
+    assert.ok(summary);
+    assert.doesNotMatch(error + prompt + summary, /hiddenValue/);
+    const failed = await settleCheck(t, error, summary);
+    const chat = await gateFailureInChat(t.services, failed, failed.id);
+    assert.ok(chat?.includes(summary));
+    assert.doesNotMatch(
+      JSON.stringify(t.eventsOf('job.failed')),
+      /hiddenValue/
+    );
+  }
+});
+
+for (const driver of DRIVERS) {
+  it(`settles gate evidence cut inside an emoji (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    await createProject(t.services);
+    // The retained output has room for 1705 code units, including half the emoji.
+    const suffix = 'b'.repeat(1704);
+    const { stored, summary } = await runCheck(
+      `${'x'.repeat(10000)}\nFAIL foo\n${'x'.repeat(38000)}\n😀${suffix}`
+    );
+    assert.ok(summary);
+    await settleCheck(t, stored, summary);
+    assert.ok(stored.isWellFormed());
+    assert.ok(stored.endsWith(`(cut, 31064 characters before) … ${suffix}`));
+  });
+
+  it(`settles gate summaries at an emoji boundary (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    await createProject(t.services);
+    const prefix = 'a'.repeat(159);
+    const line = `${prefix}😀`;
+    for (const summary of [
+      summarizeGateFailure([line], '1', ''),
+      summarizeGateFailure(['check'], line, ''),
+      summarizeGateFailure(
+        ['check'],
+        '1',
+        `ℹ fail 1\n✖ failing tests:\n✖ ${line} (1ms)`
+      ),
+      summarizeGateFailure(['check'], '1', `not ok 1 - ${line}\n...\n# fail 1`),
+      summarizeGateFailure(['check'], '1', line),
+    ]) {
+      assert.ok(summary.includes(prefix));
+      assert.ok(summary.isWellFormed());
+      assert.doesNotMatch(summary, /😀|�/);
+      await settleCheck(t, GATE_FAILURE_PREFIX, summary);
+    }
+  });
+}

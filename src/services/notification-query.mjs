@@ -76,7 +76,7 @@ export const jobNotices = async (
   // keeps the order of the tables: SQLite would rather walk every job of the
   // project, or every relation of a kind, to find one row.
   const rows = await store.all(
-    `SELECT id,project_id,title,state,attempts,updated_at,finished_at,error, metadata ->> 'parkReason' AS reason, metadata ->> 'retries' AS retries,
+    `SELECT id,project_id,title,state,attempts,updated_at,finished_at,error, metadata ->> 'gateFailureSummary' AS gate_summary, metadata ->> 'parkReason' AS reason, metadata ->> 'retries' AS retries,
     ${finished ? '' : failureColumns(store)}
     (SELECT parent.title FROM job_relations r CROSS JOIN jobs parent
       WHERE r.job_id=page.id AND r.relation='parent' AND parent.id=r.related_id AND parent.project_id=page.project_id LIMIT 1) AS origin
@@ -90,6 +90,7 @@ export const jobNotices = async (
     state: String(row.state),
     origin: row.origin,
     error: typeof row.error === 'string' ? row.error.trim() : '',
+    gateFailureSummary: row.gate_summary,
     series: String(row.series ?? row.id),
     failures: Math.max(1, Number(row.failures)),
     attempts: Number(row.attempts),

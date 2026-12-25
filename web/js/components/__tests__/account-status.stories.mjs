@@ -1,10 +1,17 @@
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, spyOn, userEvent, within } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { dateTime } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { ACCOUNT_COLUMNS } from '../../pages/accounts.mjs';
 import { AccountRow } from '../../pages/accounts/account-row.mjs';
-import { AccountStatus, SignInButton, TestButton } from '../account-status.mjs';
+import {
+  AccountChoice,
+  AccountStatus,
+  RepeatAccount,
+  SignInButton,
+  TestButton,
+} from '../account-status.mjs';
 import { DataTable } from '../ui.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -27,7 +34,7 @@ const failure = {
 export default {
   title: 'Forms/AccountStatus',
   component: AccountStatus,
-  subcomponents: { SignInButton, TestButton },
+  subcomponents: { AccountChoice, RepeatAccount, SignInButton, TestButton },
   args: { account },
 };
 
@@ -158,5 +165,25 @@ export const LongError = {
     await expect(
       canvas.getByRole('region', { name: 'Error for Work' })
     ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof AccountStatus>} */
+export const RepeatWithAccount = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({ accounts: [account] });
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<${RepeatAccount}
+      job=${{ provider: account.provider, accountId: account.id }}
+      choice=${{}}
+    />`,
+  play: async ({ canvas }) => {
+    const option = await canvas.findByRole('option', { name: 'Work' });
+    await expect(option).toBeVisible();
+    await expect(canvas.getByRole('combobox', { name: 'Account' })).toHaveValue(
+      account.id
+    );
   },
 };

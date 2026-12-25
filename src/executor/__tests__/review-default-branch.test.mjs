@@ -3,14 +3,13 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { reviewSandbox } from '#test/bubblewrap.mjs';
 import {
   createExecutorHarness,
   createSourceRepo,
   git,
   waitForState,
 } from '#test/executor.mjs';
-
-import { probeSandbox } from '../sandbox-probe.mjs';
 
 /** A job runs the commands of `MOVE` and ends. A reviewer answers with the
  * instructions it was handed. */
@@ -72,10 +71,8 @@ const cases = [
 
 for (const { name, branch, move, wanted, renamed } of cases) {
   it(`hands a reviewer no instructions of the work: ${name}`, async t => {
-    const probe = await probeSandbox(process.env);
-    if (probe.code !== 0) {
-      assert.notEqual(process.env.VESPIARY_REQUIRE_REVIEW_SANDBOX, '1');
-      t.skip(probe.stderr || 'Bubblewrap user namespace probe failed');
+    const works = await reviewSandbox(t);
+    if (!works) {
       return;
     }
     const h = await createExecutorHarness();

@@ -3,11 +3,15 @@ import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
 import { writeFileAtomic } from '#core/fs.mjs';
-import { scrubText } from '#core/scrub.mjs';
+import { maskDiagnosticBlocks, scrubText } from '#core/scrub.mjs';
 import { cutStart, cutText } from '#core/text.mjs';
+import {
+  GATE_FAILURE_PREFIX,
+  summarizeGateFailure,
+} from '#web/lib/gate-failure.mjs';
 
+import { checkEnvironment } from './check-environment.mjs';
 import { resumeArgs } from './completion-gate.mjs';
-import { gitConfigEnv, workspaceConfig } from './git.mjs';
 
 /** @import {WrapperRun,Supervisor,AgentIo,ChildExit} from './types.d.ts' */
 
@@ -26,18 +30,25 @@ const FAILED_TEST =
   /^[ \t]*(?!● Console$|✖ \d+ problems? \(|not ok .*# (?:TODO|SKIP)\b)(?:test at|[✖✗✘×●]|not ok|(?:--- )?FAIL(?:ED)?:?) +\S.*/gmu;
 
 /** Says which tests failed and how the output ended. Everything is masked
- * before it is cut. The names are masked one by one, because a word like
- * `token:` hides all that follows it. They leave out what pytest adds to a
- * name: the values that it compared.
+ * before selecting test names or lines, while header and key boundaries
+ * are still present.
  * @param {WrapperRun} run - Launch
- * @param {string} command - The command and how it ended
+ * @param {string[]} command - Failing command and arguments
+ * @param {string} outcome - Exit status, signal or launch error
  * @param {string} tail - Bounded end of its output
- * @returns {{error:string,feedback:string}} For the job, and at length for its agent */
-function describeCheck(run, command, tail) {
+ */
+function describeCheck(run, command, outcome, tail) {
   /** @param {string} text - From the check */
   const clean = text =>
-    scrubText(run.mask.mask(text), Infinity, run.env.VESPIARY_TOKEN);
-  const plain = stripVTControlCharacters(run.mask.mask(tail)).trimEnd();
+    scrubText(
+      stripVTControlCharacters(maskDiagnosticBlocks(run.mask.mask(text))),
+      Infinity,
+      run.env.VESPIARY_TOKEN
+    );
+  const plain = clean(tail)
+    .slice(tail.length === TAIL_LIMIT ? CUT_MARGIN : 0)
+    .replace(/^[\uDC00-\uDFFF]/, '')
+    .trimEnd();
   // Node.js repeats all failed tests at the end.
   const listed =
     plain
@@ -47,10 +58,15 @@ function describeCheck(run, command, tail) {
   const names = (listed.match(FAILED_TEST) ?? [])
     .map(name => name.trim().replace(/^(FAILED .*?) - .*/, '$1'))
     .filter(name => name.length <= NAME_MAX);
-  const failed = [...new Set(names.map(clean))].join('\n');
-  const head = cutText(clean(command), COMMAND_MAX);
-  const output = clean(plain).slice(
-    tail.length === TAIL_LIMIT ? CUT_MARGIN : 0
+  const failed = [...new Set(names)].join('\n');
+  const head = cutText(
+    clean(`${JSON.stringify(command)} (${outcome})`),
+    COMMAND_MAX
+  );
+  const summary = summarizeGateFailure(
+    command.map(clean),
+    clean(outcome),
+    plain
   );
 
   /** @param {number} max - Longest report */
@@ -59,13 +75,17 @@ function describeCheck(run, command, tail) {
     if (failed) {
       parts.push('Failed tests:', cutText(failed, max / 2));
     }
-    if (output) {
+    if (plain) {
       parts.push('End of the output:');
-      parts.push(cutStart(output, max - parts.join('\n').length - 1));
+      parts.push(cutStart(plain, max - parts.join('\n').length - 1));
     }
     return parts.join('\n');
   };
-  return { error: report(ERROR_MAX), feedback: report(FEEDBACK_MAX) };
+  return {
+    error: report(ERROR_MAX),
+    feedback: report(FEEDBACK_MAX),
+    summary: scrubText(run.mask.mask(summary), 1200, run.env.VESPIARY_TOKEN),
+  };
 }
 
 /** Run commands with the same environment boundary as setup.
@@ -77,12 +97,7 @@ async function checkGate(run, supervisor, io) {
   if (!gate) {
     return null;
   }
-  const env = {
-    ...Object.fromEntries(
-      Object.entries(run.env).filter(([key]) => gate.env.includes(key))
-    ),
-    ...gitConfigEnv(workspaceConfig(gate.root)),
-  };
+  const env = checkEnvironment(run, gate.env, gate.root);
   const timer = setTimeout(
     () => supervisor.stop('timeout'),
     run.spec.timeoutMs
@@ -98,6 +113,7 @@ async function checkGate(run, supervisor, io) {
         {
           cwd: run.spec.cwd,
           env,
+          privateFiles: !run.spec.shared,
           stdio: ['ignore', 'pipe', 'pipe'],
         },
         child => {
@@ -112,7 +128,13 @@ async function checkGate(run, supervisor, io) {
       if (result.code !== 0 || supervisor.reason !== 'exit') {
         return describeCheck(
           run,
-          `${label} (${result.spawnError ?? result.code ?? result.signal ?? supervisor.reason})`,
+          [command, ...args],
+          String(
+            result.spawnError ??
+              result.code ??
+              result.signal ??
+              supervisor.reason
+          ),
           tail
         );
       }
@@ -142,18 +164,22 @@ export async function finishGate(run, supervisor, io, runAgent) {
     if (!failure) {
       return { exit, setupError: null };
     }
-    const setupError = `blocked: gate failing\n${failure.error}`;
+    const setupError = `${GATE_FAILURE_PREFIX}\n${failure.error}`;
     const args = resumeArgs(
       run.spec.gate?.resumeArgs ?? [],
       io.collector.result().sessionId
     );
     if (attempt === 2 || !args || supervisor.reason !== 'exit') {
-      return { exit: { ...exit, code: 1 }, setupError };
+      return {
+        exit: { ...exit, code: 1 },
+        setupError,
+        gateFailureSummary: failure.summary,
+      };
     }
     const prompt = join(run.files.scratch, 'gate-feedback');
     await writeFileAtomic(
       prompt,
-      `blocked: gate failing\n${failure.feedback}\nFix the underlying problem and finish the original task. Preserve its required final report.\n`,
+      `${GATE_FAILURE_PREFIX}\n${failure.feedback}\nFix the underlying problem and finish the original task. Preserve its required final report.\n`,
       { mode: run.mode }
     );
     await using stdin = await open(prompt, 'r');

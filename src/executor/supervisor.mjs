@@ -46,13 +46,17 @@ const waitForExit = async child => {
  * Keeps agent environment variables out of the supervising Node process, and
  * its debugger closed.
  *
- * @param {SpawnOptions} spawnOptions - Working directory and streams
+ * @param {SpawnOptions & { privateFiles?: boolean }} spawnOptions - Working directory and streams
  * @returns {ChildProcess} The detached group leader
  */
 const startLeader = spawnOptions => {
   const leader = fileURLToPath(new URL('./group-leader.mjs', import.meta.url));
   const stdio = Array.isArray(spawnOptions.stdio) ? spawnOptions.stdio : [];
-  return spawn(process.execPath, [NO_DEBUG_SIGNAL, leader], {
+  const args = [NO_DEBUG_SIGNAL, leader];
+  if (spawnOptions.privateFiles) {
+    args.push('--private-files');
+  }
+  return spawn(process.execPath, args, {
     cwd: spawnOptions.cwd,
     env: {},
     detached: true,
@@ -184,7 +188,7 @@ export const createSupervisor = ({ cancelGraceMs, stopFile }) => {
      *
      * @param {string} command - The executable
      * @param {string[]} args - Its arguments
-     * @param {SpawnOptions} spawnOptions - Its working directory, environment
+     * @param {SpawnOptions & { privateFiles?: boolean }} spawnOptions - Its working directory, environment
      * and stdio
      * @param {(child: ChildProcess) => void} [onStart] - Called once it is
      * spawned

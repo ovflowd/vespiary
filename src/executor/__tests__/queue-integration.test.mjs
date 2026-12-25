@@ -12,9 +12,10 @@ import {
   createExecutorHarness,
   createSourceRepo,
   git,
+  reviewOptions,
   waitForState,
 } from '#test/executor.mjs';
-import { createTestServices } from '#test/services.mjs';
+import { addOwner, createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { gitEnv } from '../git.mjs';
@@ -32,7 +33,8 @@ async function fixture(t, policy, names, setupCommand) {
   const h = await createExecutorHarness();
   const source = await createSourceRepo();
   h.track(source);
-  const executor = h.executor();
+  const options = await reviewOptions(h.paths.home, setupCommand);
+  const executor = h.executor(options);
   t.after(async () => {
     await executor.stop();
     await h.cleanup();
@@ -57,7 +59,10 @@ async function fixture(t, policy, names, setupCommand) {
       },
     },
   });
-  await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+  // The source is a folder, which has no host to ask for required checks.
+  ctx.requiredChecks = async () => async () => true;
+  await addOwner(h, 'operator');
+  await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
   const by = { by: 'test' };
   /** @param {string} resultSummary - Reply
    * @param {object} metadata - Git evidence */

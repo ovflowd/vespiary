@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { createTestServices } from '#test/services.mjs';
+import { addOwner, createTestServices } from '#test/services.mjs';
 
 import { checkLandingChoice, landingDecision } from '../landing-decision.mjs';
 import { readLane, saveLane } from '../queue-state.mjs';
@@ -22,6 +22,7 @@ it('binds a landing choice to the checked candidate and requires a distinct owne
     providerOverrides: { mergeQueue: { enabled: true } },
   });
   const actor = 'person:author';
+  await addOwner(t, 'owner');
   const job = await queue.enqueue(
     { project: project.id, title: 'Reviewed work', prompt: 'Implement it.' },
     { by: actor }

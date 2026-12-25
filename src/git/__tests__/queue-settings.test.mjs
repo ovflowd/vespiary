@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { createTestServices } from '#test/services.mjs';
+import { addOwner, createTestServices } from '#test/services.mjs';
 
 import { checkLandingChoice } from '../landing-decision.mjs';
 import { control, lanes, readLane, saveLane } from '../merge.mjs';
@@ -48,6 +48,7 @@ async function entryOf(repo, id) {
 /** @param {Lab} repo - Fixture
  * @param {string} id - Checked entry */
 async function approve(repo, id) {
+  await addOwner(repo.t, 'owner');
   const { base, candidate } = await entryOf(repo, id);
   await control(
     repo.ctx,
@@ -105,6 +106,7 @@ it('keeps every entry and the history when the settings change', async () => {
 it('never lands an approval or a check result from before the change', async () => {
   await using t = await createTestServices();
   const repo = await lab(t, perEntry);
+  await addOwner(t, 'owner');
   const { ctx, p, jobs, serve } = repo;
   const ids = await submitAll(repo, ['one']);
   await reach(repo, ids.one, 'needs decision');
@@ -197,7 +199,7 @@ for (const batchSize of [1, 3]) {
       assert.equal(entry.solo, undefined);
       assert.equal(entry.inFlight, undefined);
     }
-    await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+    await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
     // The grant covers only work reviewed after it.
     const first = await entryOf(repo, ids.one);
     assert.equal(first.approved, undefined);
@@ -269,7 +271,7 @@ it('brings back the queues that earlier releases left behind', async () => {
   await downgrade(repo);
 
   await configure(repo, { checks: stricter });
-  await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+  await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
   await control(ctx, { action: 'add', id: ids.both }, 'owner', true);
   await control(ctx, { action: 'remove', id: ids.both }, 'owner', true);
   await control(ctx, { action: 'add', id: ids.again }, 'owner', true);
@@ -334,7 +336,7 @@ it('keeps what somebody decided before the queue of an earlier release was back'
   const { ctx, p } = repo;
   const ids = await submitAll(repo, ['open']);
   const decide = (/** @type {any} */ action) =>
-    control(ctx, { action, id: p.id }, 'operator', true);
+    control(ctx, { action, id: p.id }, 'person:operator', true);
   await decide('grant');
   await decide('pause');
   await downgrade(repo);
@@ -384,7 +386,7 @@ for (const batch of [false, true]) {
     await downgrade(repo);
 
     await configure(repo, { checks: stricter, batchSize: 1 });
-    await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+    await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
     await control(ctx, { action: 'add', id: ids.one }, 'owner', true);
     await reach(repo, ids.one, 'landed');
     await downgrade(repo);
@@ -394,7 +396,7 @@ for (const batch of [false, true]) {
     assert.equal(landed.state, 'landed', landed.reason);
     const { paused } = await readLane(ctx, p);
     assert.equal(paused, false);
-    await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+    await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
     await settle(repo, async () => {
       const two = await entryOf(repo, ids.two);
       return ['landed', 'needs decision'].includes(two.state);
@@ -436,17 +438,18 @@ it('keeps a grant given while a pass still ran under the old settings', async ()
   await control(ctx, { action: 'revoke', id: p.id }, 'operator', true);
   const read = await readLane(ctx, p);
   await configure(repo, { checks: stricter });
-  await control(ctx, { action: 'grant', id: p.id }, 'operator', true);
+  await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
   const next = structuredClone(read);
   next.entries[0].reason = 'Written by the older pass';
   await assert.rejects(saveLane(ctx, read, next), { message: 'Queue changed' });
   const { grant } = await readLane(ctx, p);
-  assert.equal(grant?.actor, 'operator');
+  assert.equal(grant?.actor, 'person:operator');
 });
 
 it('keeps an open decision when only the update moved the queue', async () => {
   await using t = await createTestServices();
   const repo = await lab(t, perEntry);
+  await addOwner(t, 'owner');
   const { ctx } = repo;
   const ids = await submitAll(repo, ['one']);
   await reach(repo, ids.one, 'needs decision');

@@ -313,6 +313,18 @@ describe('runner reconciler', () => {
 
     await t.services.runners.recordStatus(
       pool.id,
+      { state: 'blocked', busy: 0, downSince: t.clock.now() - 200_000 },
+      []
+    );
+    await watchRunners(ctx);
+    alerts = t.recorded.filter(event => event.type === 'alert');
+    assert.deepEqual(
+      alerts.map(event => event.data.kind),
+      ['runner.down']
+    );
+
+    await t.services.runners.recordStatus(
+      pool.id,
       { state: 'running', busy: 0 },
       []
     );

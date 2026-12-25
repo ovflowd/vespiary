@@ -26,6 +26,7 @@ const PUBLIC = {
   'GET /readyz': 'readiness probe, names no internals',
   'GET /': 'the dashboard shell, no data',
   'GET /approvals/:ref': 'redirect to the dashboard, no data',
+  'GET /jobs/:id': 'redirect to the dashboard, no data',
   'GET /integrations/git': 'browser OAuth callback handoff',
   'GET /assets/:digest/*': 'dashboard files, no data',
   'GET /ui/*': 'dashboard files, no data',

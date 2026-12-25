@@ -1,7 +1,10 @@
+import { once } from 'node:events';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
+
+import { socketDirectory } from '#test/temp.mjs';
 
 import { main } from '../../index.mjs';
 
@@ -74,6 +77,28 @@ export async function cli(args, options = {}) {
 export async function tempDir(prefix = 'vsp-cli-') {
   const dir = await mkdtemp(join(tmpdir(), prefix));
   return { dir, cleanup: () => rm(dir, { recursive: true, force: true }) };
+}
+
+/**
+ * A home for a fake daemon. Root checks need the canonical path, so it is
+ * short enough for the socket without a symlink.
+ */
+export async function socketHome() {
+  const { path, remove } = await socketDirectory(
+    'd-',
+    join('run', 'vespiary.sock')
+  );
+  return { dir: path, cleanup: remove };
+}
+
+/**
+ * Report bind errors immediately, including a too-long socket path.
+ * @param {import('node:http').Server} server - Fake daemon
+ * @param {string} home - A home from `socketHome`
+ */
+export async function listenAtHome(server, home) {
+  server.listen(join(home, 'run', 'vespiary.sock'));
+  await once(server, 'listening');
 }
 
 /**

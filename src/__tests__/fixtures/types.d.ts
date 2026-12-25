@@ -103,6 +103,8 @@ export interface TestDaemonOptions {
 }
 
 export interface ExecutorHarnessOptions {
+  /** Use the Git jail fixture for a launcher running as an agent user. */
+  isolated?: boolean;
   /** Extra environment for the fake agent. */
   agentEnv?: Record<string, string>;
   maxConcurrentJobs?: number;

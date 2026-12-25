@@ -96,6 +96,8 @@ const resume = async (runtime, item) => {
 
     if (job.state === 'leased') {
       await runtime.queue.markRunning(item.id, item.token, {
+        usedAccountId: item.state.accountId,
+        usedAccountLabel: item.state.accountLabel,
         ...(job.agent && { attempt: item.state.attempt }),
         pid: item.pid?.pid ?? null,
         branch: workspace?.branch ?? null,

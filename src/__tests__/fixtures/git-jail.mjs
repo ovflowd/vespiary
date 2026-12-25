@@ -1,24 +1,14 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { dropJail, jailProblem, useJail } from '#executor/git-jail.mjs';
 
+import { namespaceProblem } from './bubblewrap.mjs';
+import { mockScratchParents } from './scratch-parents.mjs';
+
 /** @import { Paths } from '#core/types.d.ts' */
 
-/**
- * Stands in for bubblewrap: runs the command in its folder, with nothing around
- * it. macOS has no timeout(1) either.
- */
-const NO_SANDBOX = `#!/bin/sh
-cwd=/
-while [ "$1" != -- ]; do
-  if [ "$1" = --chdir ]; then cwd=$2; fi
-  shift
-done
-shift
-if [ "$1" = timeout ]; then shift 4; fi
-cd "$cwd" && exec "$@"
-`;
+mockScratchParents();
 
 /** @type {Promise<string | null> | undefined} */
 let problem;
@@ -32,6 +22,10 @@ let problem;
  */
 export const sandboxProblem = paths => {
   problem ??= (async () => {
+    const reason = namespaceProblem();
+    if (reason) {
+      return reason;
+    }
     useJail(paths);
     const found = await jailProblem(paths);
     dropJail(paths);
@@ -55,6 +49,7 @@ export const useTestJail = async paths => {
   }
   const program = join(paths.home, 'no-sandbox');
   await mkdir(paths.home, { recursive: true });
-  await writeFile(program, NO_SANDBOX, { mode: 0o700 });
+  const script = await readFile(new URL('./git-jail.sh', import.meta.url));
+  await writeFile(program, script, { mode: 0o700 });
   useJail(paths, program);
 };

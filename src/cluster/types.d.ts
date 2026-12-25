@@ -199,15 +199,10 @@ export interface RemoteQueueClient {
   markRunning(
     id: string,
     leaseToken: string,
-    info?: {
-      attempt?: string;
-      limits?: import('zod').output<
-        typeof import('#executor/controls.mjs').launchLimits
-      >;
-      usedAccountId?: string | null;
-      pid?: number | null;
-      branch?: string | null;
-    }
+    info?: Omit<
+      import('zod').output<typeof import('./schemas.mjs').runningBody>,
+      'jobId' | 'leaseToken'
+    >
   ): Promise<Job>;
   complete(id: string, leaseToken: string, result?: JobResult): Promise<Job>;
   fail(id: string, leaseToken: string, failure: Failure): Promise<Job>;

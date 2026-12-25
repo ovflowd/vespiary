@@ -108,6 +108,7 @@ export interface JobState {
   attempt: string;
   phase: JobPhase;
   accountId: string | null;
+  accountLabel?: string | null;
   model: string | null;
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
   workspace: Workspace | null;
