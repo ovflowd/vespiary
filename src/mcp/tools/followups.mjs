@@ -1,19 +1,12 @@
 import { z } from 'zod';
 
-import { readScope } from '#api/auth/scope.mjs';
-import { followupScope } from '#api/routes/followups.mjs';
+import { followupId, scopeFor } from '#api/routes/followups.mjs';
 import { enqueueWatched } from '#runners/hold.mjs';
 
 import { authorizeEnqueue } from './queue-authorization.mjs';
 import { audit, clip, defineTool, result } from './shared.mjs';
 
 /** @import {ToolCall} from '../types.d.ts' */
-
-/** @param {ToolCall} call - Authenticated caller */
-const scopeOf = async ({ services, auth }) => {
-  const projects = await readScope(services, auth);
-  return followupScope(auth, projects);
-};
 
 export const followupTools = [
   defineTool({
@@ -24,17 +17,14 @@ export const followupTools = [
     access: 'read',
     input: z.strictObject({
       for: z.enum(['person', 'agents', 'checks']).default('agents'),
-      after: z
-        .string()
-        .regex(/^[a-f0-9]{64}$/)
-        .optional(),
+      after: followupId.optional(),
       limit: z.number().int().min(1).max(100).default(20),
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
     /** @param args - Part of the list
      * @param call - Authenticated caller */
     async run(args, call) {
-      const scope = await scopeOf(call);
+      const scope = await scopeFor(call.services, call.auth);
       const { items, next } = await call.services.followups.list(scope, args);
       const open = await call.services.followups.counts(scope);
       const lines = items.map(
@@ -73,7 +63,7 @@ export const followupTools = [
      * @param call - Authenticated caller */
     async run(args, call) {
       const actor = await authorizeEnqueue(call, args);
-      const scope = await scopeOf(call);
+      const scope = await scopeFor(call.services, call.auth);
       /** @type {string|null} */
       let held = null;
       const { jobId, count } = await call.services.followups.cleanUp(

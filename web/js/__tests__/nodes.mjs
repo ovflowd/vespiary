@@ -48,3 +48,25 @@ export const renderer = canRender => {
 
   return expand;
 };
+
+/**
+ * Every text child of a rendered tree, in order, without calling components.
+ *
+ * @param {any} node - A node of the html tag's output
+ * @returns {string[]} The text pieces
+ */
+export const textPieces = node => {
+  if (node === null || node === undefined || typeof node === 'boolean') {
+    return [];
+  }
+
+  if (Array.isArray(node)) {
+    return node.flatMap(textPieces);
+  }
+
+  if (typeof node !== 'object') {
+    return [String(node)];
+  }
+
+  return textPieces(node.props?.children);
+};

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { createGitModule } from '#git/index.mjs';
 import { createSourcesModule } from '#sources/index.mjs';
+import { appKey } from '#test/app-key.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 
@@ -14,9 +14,7 @@ import { cli } from './fixtures/cli.mjs';
 
 const FAKE_CLI = fileURLToPath(import.meta.resolve('#test/fake-git-cli.mjs'));
 
-const APP_KEY = generateKeyPairSync('rsa', { modulusLength: 2048 })
-  .privateKey.export({ type: 'pkcs8', format: 'pem' })
-  .toString();
+const APP_KEY = appKey();
 
 /** @type {TestDaemon} */
 let d;

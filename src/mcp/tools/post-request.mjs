@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { principalOf } from '#access/principal.mjs';
 import { callerRef, isScopedRole, jobFor } from '#api/auth/guard.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { postSchema } from '#services/requests.mjs';
@@ -83,7 +84,7 @@ export const postRequest = defineTool({
       kind: args.kind,
       options: args.options,
       timeoutSec: args.timeout_sec,
-      requesterId: call.auth.personId ?? call.auth.principal ?? call.auth.actor,
+      requesterId: principalOf(call.auth),
       title: args.title,
       text: args.text,
       source: 'mcp',

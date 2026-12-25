@@ -2,13 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { nodes as elements } from '../../../__tests__/nodes.mjs';
+import { stubWindow } from '../../../__tests__/window.mjs';
 
 // The router reads the location when it loads.
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/integrations/git?tab=signing' },
-  addEventListener() {},
-  history: { replaceState() {} },
-});
+stubWindow('#/integrations/git?tab=signing');
 const { SignerState, signerDetail } = await import('../signer-panel.mjs');
 
 describe('signerDetail', () => {

@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
+import { principalOf } from '#access/principal.mjs';
 import { forbidden, isVespiaryError } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
 
@@ -232,7 +233,7 @@ export const buildMcpServer = (ctx, auth, client = null) => {
             auth,
             actor: {
               by: auth.actor,
-              principal: auth.personId ?? auth.principal ?? auth.actor,
+              principal: principalOf(auth),
             },
             log,
             client: clientOf(server.server.getClientVersion()) ?? client,

@@ -15,6 +15,7 @@ export const extractVersion = text =>
   VERSION_IN_TEXT.exec(text ?? '')?.[0] ?? null;
 
 export { compareVersions };
+export { hasUpdate, listedUpdate, unchecked } from '#web/lib/update-state.mjs';
 
 /**
  * Whether a version is a prerelease, such as `0.3.0-rc.1`.
@@ -59,45 +60,6 @@ export const stateOf = (installed, latest, options = {}) => {
 
   return compareVersions(installed, latest) >= 0 ? 'current' : 'outdated';
 };
-
-/**
- * Whether a component has something to do: a newer version, or one already
- * on disk that waits for a restart. What the Updates page and `updates ls`
- * list by default; the dashboard's `hasUpdate` in `web/js/lib/updates.mjs`
- * says the same.
- *
- * @param {Pick<UpdateItem, 'state' | 'restartPending'>} item - The component
- * @returns {boolean} True when it can be updated
- */
-export const hasUpdate = item =>
-  item.state === 'outdated' || item.restartPending === true;
-
-/**
- * Whether the updates views list a component: something to update, or a tool
- * Vespiary needs that is not installed. An optional tool that is missing is
- * not reported at all, and a missing agent CLI is a choice, so both stay in
- * the node's full list only. The dashboard's `listedUpdate` says the same.
- *
- * @param {Pick<UpdateItem, 'kind' | 'state' | 'restartPending'>} item - The
- * component
- * @returns {boolean} True when it is listed
- */
-export const listedUpdate = item =>
-  hasUpdate(item) || (item.state === 'missing' && item.kind === 'system');
-
-/**
- * Whether a component's latest version could not be told: its lookup failed,
- * or it was installed in a way Vespiary cannot follow. A system tool of a
- * container image is not: the image's own update brings it. Such a component
- * may be out of date, so its node is never called up to date.
- *
- * @param {Pick<UpdateItem, 'kind' | 'state' | 'install'>} item - The
- * component
- * @returns {boolean} True when its latest is unknown
- */
-export const unchecked = item =>
-  item.state === 'unknown' &&
-  !(item.kind === 'system' && item.install === 'image');
 
 /**
  * Whether a component runs a Vespiary prerelease newer than any release:

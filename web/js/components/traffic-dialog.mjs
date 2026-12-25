@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { downloadBlob } from '../lib/download.mjs';
 import { bytes, DASH, num } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { CountChart } from './chart.mjs';
@@ -79,13 +80,8 @@ const download = rows => {
         .join(',')
     )
     .join('\r\n');
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(
-    new Blob([csv], { type: 'text/csv;charset=utf-8' })
-  );
-  link.download = 'tunnel-calls.csv';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  downloadBlob(blob, 'tunnel-calls.csv');
 };
 
 /** Align the five chart colours with their interval labels.

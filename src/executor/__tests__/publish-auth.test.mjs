@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, writeFileSync } from 'node:fs';
 import {
@@ -22,6 +21,7 @@ import { pathToFileURL } from 'node:url';
 import { pathExists } from '#core/fs.mjs';
 import { shellJoin } from '#core/shell.mjs';
 import { prepareTransport } from '#git/transport.mjs';
+import { appKey } from '#test/app-key.mjs';
 import {
   createExecutorHarness,
   createSourceRepo,
@@ -389,9 +389,7 @@ it('uses the enterprise allow-list for the automatic push probe after an API end
   );
   const host = await listen(t, server);
   const { git: accounts, projects, settings } = h.services;
-  const privateKey = generateKeyPairSync('rsa', { modulusLength: 2048 })
-    .privateKey.export({ type: 'pkcs8', format: 'pem' })
-    .toString();
+  const privateKey = appKey();
   const account = await accounts.createAccount({
     label: 'legacy-app',
     host,

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { principalOf } from '#access/principal.mjs';
 import { jobFor } from '#api/auth/guard.mjs';
 import { MAX_APPROVAL_WAIT_SEC } from '#api/constants.mjs';
 import { deciderOf } from '#api/routes/approval-batch.mjs';
@@ -74,8 +75,7 @@ export const approvalTools = [
         summary: args.summary,
         detail: args.detail ?? {},
         requestedBy: call.auth.actor,
-        requesterId:
-          call.auth.personId ?? call.auth.principal ?? call.auth.actor,
+        requesterId: principalOf(call.auth),
         sessionId: args.session_id ?? null,
         jobId,
         timeoutSec: args.timeout_sec,
@@ -191,7 +191,7 @@ export const approvalTools = [
       const denied = await call.services.approvals.decide(approval.ref, {
         approve: false,
         by: call.auth.actor,
-        principal: call.auth.personId ?? call.auth.principal ?? call.auth.actor,
+        principal: principalOf(call.auth),
         via: 'mcp',
         ...deciderOf(call.auth),
       });

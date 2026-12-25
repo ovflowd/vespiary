@@ -1,42 +1,7 @@
 import { advisoriesOf, hasFixableAdvisories } from './advisories.mjs';
+import { hasUpdate, listedUpdate, unchecked } from './update-state.mjs';
 
-/**
- * Whether a component has something to do: a newer version, or one already
- * on disk that waits for a restart. `hasUpdate` in `src/updates/versions.mjs`
- * says the same for the CLI.
- *
- * @param {{ state: string, restartPending?: boolean }} item - The component
- * @returns {boolean} True when it can be updated
- */
-export const hasUpdate = item =>
-  item.state === 'outdated' || item.restartPending === true;
-
-/**
- * Whether a component counts as an update: something to update, or a tool
- * Vespiary needs that is not installed. A missing agent CLI is a choice and
- * stays in the node's Info. `listedUpdate` in `src/updates/versions.mjs` says
- * the same for the CLI.
- *
- * @param {{ kind: string, state: string, restartPending?: boolean }} item - The
- * component
- * @returns {boolean} True when it is listed
- */
-const listedUpdate = item =>
-  hasUpdate(item) || (item.state === 'missing' && item.kind === 'system');
-
-/**
- * Whether a component's latest version could not be told, so it may be out
- * of date: its lookup failed, or it was installed in a way Vespiary cannot
- * follow. A system tool of a container image is not: the image's update
- * brings it. `unchecked` in `src/updates/versions.mjs` says the same.
- *
- * @param {{ kind: string, state: string, install?: string }} item - The
- * component
- * @returns {boolean} True when its latest is unknown
- */
-export const unchecked = item =>
-  item.state === 'unknown' &&
-  !(item.kind === 'system' && item.install === 'image');
+export { hasUpdate, unchecked };
 
 /**
  * Whether a component is Vespiary running a prerelease newer than every

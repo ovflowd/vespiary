@@ -4,6 +4,7 @@ import { Pagination } from '../components/pagination/pagination.mjs';
 import { html } from './html.mjs';
 import { onePage, pageQuery, readPage, storageKey } from './pagination.mjs';
 import { location, navigate } from './router.mjs';
+import { writePreference } from './storage.mjs';
 
 /**
  * @param {number|undefined} total - Matching rows
@@ -31,11 +32,7 @@ export const usePagination = (
    */
   const change = (target, limit, replace = false) => {
     if (limit !== size) {
-      try {
-        localStorage.setItem(storageKey(prefix), String(limit));
-      } catch {
-        // The URL still works when storage is disabled.
-      }
+      writePreference(storageKey(prefix), String(limit));
     }
     navigate(`${path}?${pageQuery(query, target, limit, prefix)}`, { replace });
   };

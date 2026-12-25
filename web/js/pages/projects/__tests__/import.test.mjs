@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import { KNOWN_HOSTS as SERVER_HOSTS } from '#git/constants.mjs';
 
+import { stubWindow } from '../../../__tests__/window.mjs';
 import { IntegrationIcon } from '../../../components/integration-icon.mjs';
 import { activeIndex, moveActive } from '../../../components/search-picker.mjs';
 import {
@@ -21,11 +22,7 @@ import {
 import { gitHostOf, KNOWN_HOSTS, kindLabel, sourceIcon } from '../sources.mjs';
 
 // The router reads the location when it loads.
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/projects' },
-  addEventListener() {},
-  history: { replaceState() {} },
-});
+stubWindow('#/projects');
 const { ResultOption } = await import('../import-search.mjs');
 const { Listings, largeAccounts } = await import('../use-listings.mjs');
 

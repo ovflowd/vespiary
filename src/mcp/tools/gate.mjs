@@ -1,3 +1,4 @@
+import { principalOf } from '#access/principal.mjs';
 import { DAY_MS } from '#core/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
@@ -58,7 +59,7 @@ const consume = async (call, approval) => {
  */
 export const askedByCaller = async (call, approval) => {
   const asked = await call.services.approvals.askedBy(approval.id, {
-    principal: call.auth.personId ?? call.auth.principal ?? call.auth.actor,
+    principal: principalOf(call.auth),
     scope: call.auth.scope,
   });
 
@@ -124,8 +125,7 @@ export const approvalFor = async (call, request) => {
         summary: scrubText(request.summary ?? request.kind, Infinity),
         detail,
         requestedBy: call.auth.actor,
-        requesterId:
-          call.auth.personId ?? call.auth.principal ?? call.auth.actor,
+        requesterId: principalOf(call.auth),
       },
       { system: true }
     );

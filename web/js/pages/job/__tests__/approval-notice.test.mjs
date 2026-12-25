@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { stubWindow } from '../../../__tests__/window.mjs';
 import { Notice } from '../../../components/notice.mjs';
 
 // The router reads the location when it loads.
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/jobs/j_1' },
-  addEventListener() {},
-  history: { replaceState() {} },
-});
+stubWindow('#/jobs/j_1');
 const { ApprovalNotice } = await import('../approval-notice.mjs');
 const { ApprovalKind } = await import('../../../components/approval-card.mjs');
 

@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { laneFor } from '#git/queue/policy.mjs';
-import { createDefaultModules } from '#src/modules.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { call, connect } from '#test/mcp-client.mjs';
+import { routeModules } from '#test/route-modules.mjs';
 
 const head = 'a'.repeat(40);
 const managed = /** @type {const} */ ([
@@ -24,11 +24,7 @@ const accept = () => ({
 /** A daemon with a paused queue that holds failed work and a grant. */
 async function setup() {
   const d = await startTestDaemon({
-    modules: createDefaultModules().map(m => ({
-      name: m.name,
-      ...(m.routes && { routes: m.routes.bind(m) }),
-      ...(m.rootRoutes && { rootRoutes: m.rootRoutes.bind(m) }),
-    })),
+    modules: routeModules(),
   });
   const { services } = d;
   const project = await services.projects.create({

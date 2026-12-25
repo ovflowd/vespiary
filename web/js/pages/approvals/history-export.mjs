@@ -5,6 +5,7 @@ import { actorById } from '../../lib/actors.mjs';
 import { headline, REVIEW_CHOICES } from '../../lib/approvals.mjs';
 import { collectRows } from '../../lib/bulk.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
+import { downloadBlob } from '../../lib/download.mjs';
 import { html } from '../../lib/html.mjs';
 import { redactText } from '../../lib/redact.mjs';
 import { toastError } from '../../lib/toast.mjs';
@@ -117,16 +118,8 @@ function download(approvals, format) {
           ),
         ].join('\r\n')
       : JSON.stringify(rows, null, 2);
-  const url = URL.createObjectURL(
-    new Blob([text], {
-      type: format === 'csv' ? 'text/csv;charset=utf-8' : 'application/json',
-    })
-  );
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `approvals.${format}`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const type = format === 'csv' ? 'text/csv;charset=utf-8' : 'application/json';
+  downloadBlob(new Blob([text], { type }), `approvals.${format}`);
 }
 
 /** @typedef {(before:string|null, signal:AbortSignal)=>Promise<{items:any[],next:string|null}>} ReadPage */

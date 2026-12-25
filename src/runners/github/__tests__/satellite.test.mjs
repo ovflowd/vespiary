@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { OP_PARAMS, OP_RESULTS } from '#cluster/tunnel/protocol.mjs';
+import { SECOND_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { createCiDriver } from '#test/ci-driver.mjs';
 import { TEST_NODE_ID } from '#test/constants.mjs';
@@ -36,7 +37,6 @@ import { cachePaths } from '../release.mjs';
 
 const TOKEN = 'github_pat_11FAKEFAKEFAKE0123456789abcdefghijkl';
 const SATELLITE = 'n_satellite01';
-const SECONDS = 1000;
 const VERSION = '2.339.1';
 
 /**
@@ -333,7 +333,7 @@ describe('GitHub Actions pools on a satellite', () => {
    * @param {number} [ms] - How long passes first
    * @returns {Promise<void>}
    */
-  const tick = async (ms = 31 * SECONDS) => {
+  const tick = async (ms = 31 * SECOND_MS) => {
     t.clock.advance(ms);
 
     if (online) {
@@ -522,7 +522,7 @@ describe('GitHub Actions pools on a satellite', () => {
 
     await t.services.nodes.setDraining(SATELLITE, false, { by: 'test' });
     online = false;
-    await tick(2 * 60 * SECONDS);
+    await tick(2 * 60 * SECOND_MS);
 
     const down = await t.services.runners.getPool(pool.id);
 
@@ -635,7 +635,7 @@ describe('GitHub Actions pools on a satellite', () => {
 
     // Past the back-off, a fetch that works lets the pool start.
     fetchFails = null;
-    await tick(16 * 60 * SECONDS);
+    await tick(16 * 60 * SECOND_MS);
     await fetching;
     await tick();
     assert.equal(fake.count(/POST .*generate-jitconfig/), 1);
@@ -718,7 +718,7 @@ describe('GitHub Actions pools on a satellite', () => {
     assert.equal(fake.count(/POST .*generate-jitconfig/), 1);
     assert.equal(fake.runners.size, 0, 'its registration was deleted');
 
-    await tick(2 * 60 * SECONDS);
+    await tick(2 * 60 * SECOND_MS);
 
     const status = await slot(pool.id);
 

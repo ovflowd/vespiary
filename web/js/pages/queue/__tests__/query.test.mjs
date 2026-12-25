@@ -3,12 +3,10 @@ import { describe, it } from 'node:test';
 
 import { MAX_JOB_SEARCH } from '#services/constants.mjs';
 
+import { stubWindow } from '../../../__tests__/window.mjs';
+
 // The router reads the location when it loads.
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/queue' },
-  addEventListener() {},
-  history: { replaceState() {} },
-});
+stubWindow('#/queue');
 const { location } = await import('../../../lib/router.mjs');
 const { filterChange, jobsParams, MAX_SEARCH, readQuery } =
   await import('../query.mjs');

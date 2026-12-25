@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
 import { describe, it } from 'node:test';
 
 import { answerDecision } from '#api/routes/approval-batch.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
+import { appKey } from '#test/app-key.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { addOwner, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
@@ -174,14 +174,13 @@ const github = async repo => {
     sourceKind: 'git',
     source: 'https://github.com/acme/web.git',
   });
-  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   await git.createAccount({
     label: 'app',
     host: 'github.com',
     hostType: 'github',
     method: 'github-app',
     appId: '1',
-    secret: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    secret: appKey(),
     isDefault: true,
   });
   const answer = {

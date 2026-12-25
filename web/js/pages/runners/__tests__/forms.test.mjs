@@ -9,16 +9,13 @@ import {
   RUNNER_KINDS,
 } from '#runners/kinds.mjs';
 
+import { stubWindow } from '../../../__tests__/window.mjs';
 import { ActionButton } from '../../../components/buttons.mjs';
 import { FormError } from '../../../components/ui.mjs';
 import { fieldErrors } from '../../../lib/api.mjs';
 
 // The router reads the location when it loads.
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/integrations/runners' },
-  addEventListener() {},
-  history: { replaceState() {} },
-});
+stubWindow('#/integrations/runners');
 const { SourceInputs } = await import('../kinds/github-credential.mjs');
 const { kindView, unknownKind } = await import('../kinds/index.mjs');
 const { addBody, changeBody, poolNodes, restartText, savePool } =

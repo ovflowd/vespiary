@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 
 import { readTextFile } from '#core/fs.mjs';
+import { parseJsonOrNull } from '#core/text.mjs';
 
 import { MAX_EVENT_BYTES, MAX_EVENTS_PER_TICK } from './constants.mjs';
 
@@ -163,18 +164,7 @@ const readEvent = async path => {
  * @returns {HookEvent | null} The event
  */
 export const parseEvent = text => {
-  if (!text) {
-    return null;
-  }
-
-  let value;
-
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return null;
-  }
-
+  const value = parseJsonOrNull(text ?? '');
   const parsed = eventSchema.safeParse(value);
 
   if (!parsed.success) {

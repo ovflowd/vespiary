@@ -1,17 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { stubWindow } from '../../../__tests__/window.mjs';
 import { STATUS_EVENTS } from '../../../lib/constants.mjs';
 import { matches } from '../../../lib/live.mjs';
 
 /** @import { LiveEvent } from '../../../types.d.ts' */
 
 // The router reads the location when it loads.
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/' },
-  addEventListener() {},
-  history: { replaceState() {} },
-});
+stubWindow('#/');
 const {
   ACTIVITY_TYPES,
   activityTimeline,

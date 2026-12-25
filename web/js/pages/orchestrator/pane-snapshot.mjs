@@ -15,6 +15,7 @@ import { html } from '../../lib/html.mjs';
 import { paneLines } from '../../lib/pane-lines.mjs';
 import { useProviderModels } from '../../lib/provider-models.mjs';
 import { authState } from '../../lib/session.mjs';
+import { readPreference, writePreference } from '../../lib/storage.mjs';
 import { terminalColumns, terminalRows } from '../../lib/terminal.mjs';
 import { MAIN } from './fleet.mjs';
 
@@ -209,21 +210,11 @@ const stateChip = item => {
 const useDisclosure = id => {
   const owner = authState.value?.user?.person?.id ?? 'local';
   const key = `vespiary.console.${owner}.${id}`;
-  const [open, setOpen] = useState(() => {
-    try {
-      return localStorage.getItem(key) === 'open';
-    } catch {
-      return false;
-    }
-  });
+  const [open, setOpen] = useState(() => readPreference(key) === 'open');
   /** Keep a temporary full-screen visit separate from the disclosure preference. */
   const toggle = () => {
     setOpen(!open);
-    try {
-      localStorage.setItem(key, open ? 'closed' : 'open');
-    } catch {
-      // Storage may be disabled in a private window.
-    }
+    writePreference(key, open ? 'closed' : 'open');
   };
   return { open, toggle };
 };

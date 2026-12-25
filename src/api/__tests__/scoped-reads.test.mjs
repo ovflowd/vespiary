@@ -4,10 +4,10 @@ import { after, before, describe, it } from 'node:test';
 import { poolReading } from '#cluster/pool-reading.mjs';
 import { OUTBOX_NAMESPACE } from '#messaging/constants.mjs';
 import { notifyMentions } from '#messaging/mentions.mjs';
-import { createDefaultModules } from '#src/modules.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { issueProvider } from '#test/issue-provider.mjs';
 import { FAKE_PRIVATE_KEY } from '#test/remote.mjs';
+import { routeModules } from '#test/route-modules.mjs';
 
 import {
   EVENT_SCOPE_RECHECK_MS,
@@ -195,11 +195,7 @@ const get = async (headers, url, options = {}) => {
 
 before(async () => {
   d = await startTestDaemon({
-    modules: createDefaultModules().map(module => ({
-      name: module.name,
-      ...(module.routes && { routes: module.routes.bind(module) }),
-      ...(module.rootRoutes && { rootRoutes: module.rootRoutes.bind(module) }),
-    })),
+    modules: routeModules(),
   });
 
   for (const name of ['alpha', SECRET]) {

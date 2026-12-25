@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { can } from '#access/index.mjs';
+import { principalOf } from '#access/principal.mjs';
 import { conflict, forbidden, isVespiaryError } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { checkLandingChoice } from '#git/queue/landing-decision.mjs';
@@ -129,7 +130,7 @@ export async function answerDecision(
       approve: true,
       by: actor,
       via: auth.via,
-      principal: auth.personId ?? auth.principal ?? auth.actor,
+      principal: principalOf(auth),
       passkeyConfirmed: landing?.lands === true,
       onlyApprover: landing?.alone,
       ...deciderOf(auth),
@@ -186,7 +187,7 @@ export const bulkDecide = async (ctx, request) => {
         reviewChoice,
         approve: input.action === 'review',
         by: auth.actor,
-        principal: auth.personId ?? auth.principal ?? auth.actor,
+        principal: principalOf(auth),
         via: auth.via,
         ...deciderOf(auth),
       });

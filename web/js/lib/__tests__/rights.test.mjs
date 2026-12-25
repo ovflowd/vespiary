@@ -2,14 +2,11 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { nodes } from '../../__tests__/nodes.mjs';
+import { stubWindow } from '../../__tests__/window.mjs';
 
 // The router reads the location, and the theme the saved choice, when they
 // load.
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/' },
-  addEventListener() {},
-  history: { replaceState() {} },
-});
+stubWindow('#/');
 globalThis.localStorage = /** @type {any} */ ({
   getItem: () => null,
   removeItem() {},

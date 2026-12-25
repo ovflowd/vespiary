@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
 
 import { accountReasons } from '../queue/fallbacks.mjs';
-
-const MIN = 60_000;
-const HOUR = 60 * MIN;
 
 /** @type {Awaited<ReturnType<typeof createTestServices>>} */
 let t;
@@ -43,7 +41,7 @@ const used = ({ id, provider }, usedPercent) =>
       {
         kind: 'session',
         usedPercent,
-        resetsAt: t.clock.now() + HOUR,
+        resetsAt: t.clock.now() + HOUR_MS,
         windowMinutes: 300,
         observedAt: t.clock.now(),
       },
@@ -74,7 +72,7 @@ describe('automatic account rotation', () => {
     const light = await account('light');
     const heavy = await account('heavy', 3);
     const limited = await account('limited', 100);
-    await limit(limited, 1000 * HOUR);
+    await limit(limited, 1000 * HOUR_MS);
     let seed = 42;
     test.mock.method(Math, 'random', () => {
       seed = (seed * 16807) % 2147483647;
@@ -113,7 +111,7 @@ describe('automatic account rotation', () => {
     const moved = await shares();
     assert.deepEqual(moved, { heavy: 0, spare: 100 });
 
-    await limit(spare, HOUR);
+    await limit(spare, HOUR_MS);
     const last = await accounts.resolve('claude');
     assert.equal(last.account?.id, heavy.id, 'used to the end when alone');
     const alone = await shares();
@@ -142,10 +140,10 @@ describe('automatic account rotation', () => {
       [other.id]
     );
 
-    await limit(other, HOUR);
+    await limit(other, HOUR_MS);
     const exhausted = await accounts.exhausted();
     assert.deepEqual(exhausted, [
-      { provider: 'claude', until: t.clock.now() + HOUR },
+      { provider: 'claude', until: t.clock.now() + HOUR_MS },
     ]);
     const held = await accounts.resolve('claude');
     assert.equal(held.reason, 'account other is usage limited');
@@ -159,19 +157,19 @@ describe('automatic account rotation', () => {
     const later = await account('later');
     const sooner = await account('sooner');
     const full = await account('full');
-    await limit(later, 5 * HOUR);
-    await limit(sooner, 2 * HOUR);
+    await limit(later, 5 * HOUR_MS);
+    await limit(sooner, 2 * HOUR_MS);
     await used(full, 100);
     const first = await accounts.resolve('claude');
     assert.deepEqual(first, {
       reason: 'account full is out of quota',
-      until: now + HOUR,
+      until: now + HOUR_MS,
     });
-    await limit(full, 3 * HOUR);
+    await limit(full, 3 * HOUR_MS);
     const next = await accounts.resolve('claude');
     assert.deepEqual(next, {
       reason: 'account sooner is usage limited',
-      until: now + 2 * HOUR,
+      until: now + 2 * HOUR_MS,
     });
     const soft = await accounts.resolve('claude', {
       pinned: off.id,
@@ -179,29 +177,29 @@ describe('automatic account rotation', () => {
     });
     assert.deepEqual(soft, next, 'a disabled soft pin waits for the others');
     const strict = await accounts.resolve('claude', { pinned: later.id });
-    assert.equal(strict.until, now + 5 * HOUR);
+    assert.equal(strict.until, now + 5 * HOUR_MS);
   });
 
   it('waits for a full window that resets after the cooldown', async () => {
     const { accounts } = t.services;
     const only = await account('only');
-    await limit(only, 20 * MIN);
+    await limit(only, 20 * MINUTE_MS);
     await used(only, 100);
     const held = await accounts.resolve('claude');
     assert.deepEqual(held, {
       reason: 'account only is usage limited',
-      until: t.clock.now() + HOUR,
+      until: t.clock.now() + HOUR_MS,
     });
   });
 
   it('forgets a reset limit recorded before errors had a class', async () => {
     const { accounts } = t.services;
     const only = await account('only');
-    await limit(only, 5 * MIN);
+    await limit(only, 5 * MINUTE_MS);
     await t.store.run('UPDATE accounts SET last_error_class = NULL');
     const limited = await accounts.get(only.id);
     assert.equal(limited.lastErrorClass, 'limit');
-    t.clock.advance(5 * MIN);
+    t.clock.advance(5 * MINUTE_MS);
     const reset = await accounts.get(only.id);
     assert.equal(reset.lastError, null);
   });
@@ -209,8 +207,8 @@ describe('automatic account rotation', () => {
   it('forgets a usage limit at its reset, but not a rate limit after it', async () => {
     const { accounts } = t.services;
     const only = await account('only');
-    await limit(only, 5 * MIN);
-    t.clock.advance(5 * MIN);
+    await limit(only, 5 * MINUTE_MS);
+    t.clock.advance(5 * MINUTE_MS);
     const reset = await accounts.get(only.id);
     assert.equal(reset.lastError, null);
     assert.equal(reset.lastErrorClass, null);
@@ -222,16 +220,16 @@ describe('automatic account rotation', () => {
     const cooling = await accounts.resolve('claude');
     assert.deepEqual(cooling, {
       reason: 'account only is cooling down',
-      until: t.clock.now() + 15 * MIN,
+      until: t.clock.now() + 15 * MINUTE_MS,
     });
   });
 
   it('keeps a rejected login after an older limit has reset', async () => {
     const { accounts } = t.services;
     const only = await account('only');
-    await limit(only, 5 * MIN);
+    await limit(only, 5 * MINUTE_MS);
     await accounts.setError(only.id, 'Authentication failed');
-    t.clock.advance(5 * MIN);
+    t.clock.advance(5 * MINUTE_MS);
     const rejected = await accounts.get(only.id);
     assert.equal(rejected.lastErrorClass, 'auth');
   });
@@ -246,7 +244,7 @@ describe('queued jobs and account weights', () => {
       await account('spare', 1, 'codex');
       const kept = await account('kept', 0);
       const shared = await account('shared');
-      await limit(shared, HOUR);
+      await limit(shared, HOUR_MS);
       /** @param {Record<string, unknown>} [input] */
       const enqueue = input =>
         queue.enqueue(
@@ -278,9 +276,9 @@ describe('queued jobs and account weights', () => {
       assert.deepEqual(held, {
         total: 1,
         reasons: { 'usage limit': 1 },
-        until: t.clock.now() + HOUR,
+        until: t.clock.now() + HOUR_MS,
       });
-      t.clock.advance(HOUR);
+      t.clock.advance(HOUR_MS);
       const resumed = await queue.lease({ nodeId: 'n1' });
       assert.equal(resumed?.id, automatic.id);
       assert.equal(resumed?.attempts, 0);

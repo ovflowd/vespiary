@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { principalOf } from '#access/principal.mjs';
 import { MINUTE_MS, REF_ALPHABET } from '#core/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 import { createApprovalSchema } from '#services/approval-input.mjs';
@@ -180,7 +181,7 @@ const requestApproval = async (ctx, request, reply) => {
     ...body,
     jobId: jobFor(auth, body.jobId),
     requestedBy: auth.actor,
-    requesterId: auth.personId ?? auth.principal ?? auth.actor,
+    requesterId: principalOf(auth),
   });
 
   await audit(services, request, {
@@ -240,7 +241,7 @@ const decide = action =>
         passkeyConfirmed: Boolean(passkey),
         approve: action === 'approve',
         by: auth.actor,
-        principal: auth.personId ?? auth.principal ?? auth.actor,
+        principal: principalOf(auth),
         via: auth.via,
         ...deciderOf(auth),
       }

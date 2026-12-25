@@ -1,3 +1,4 @@
+import { inboxOwner } from '#access/principal.mjs';
 import { ADMIN_EVENT_TYPES } from '#services/log-levels.mjs';
 import { canReadAlert } from '#services/notification-posts.mjs';
 import { inboxRecipient } from '#services/notifications.mjs';
@@ -7,10 +8,6 @@ import { inboxRecipient } from '#services/notifications.mjs';
 /** @import { Auth } from '../types.d.ts' */
 /** @typedef {(event: VespiaryEvent) => Promise<VespiaryEvent | null>} EventFilter */
 export const PRIVATE_PREFIX = 'webchat.';
-
-/** @param {Auth} auth - Current caller */
-export const inboxOwner = auth =>
-  auth.personId ? `person:${auth.personId}` : (auth.tokenId ?? auth.actor);
 
 /**
  * Personal events follow the same recipient across tabs, replay and nodes,

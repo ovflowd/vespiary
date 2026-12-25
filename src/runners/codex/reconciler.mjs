@@ -5,6 +5,7 @@ import { readTail } from '#core/fs.mjs';
 import { renderArgsEnv } from '../claude/units.mjs';
 import { INACTIVE_UNIT, STARTUP_GRACE_MS } from '../constants.mjs';
 import { kindOptions } from '../kinds.mjs';
+import { slotScope } from '../slot-token.mjs';
 import { ALIVE, CODEX_UNIT, MCP_TOKEN_ENV } from './constants.mjs';
 import { codexKind } from './kind.mjs';
 import { loginFields, settleLogin, SIGNED_OUT } from './login-state.mjs';
@@ -91,7 +92,7 @@ const renderCodexConfig = ({ pool, n, mcpUrl }) =>
  */
 const syncToken = async (ctx, deps, { pool, slot, layout, wanted }) => {
   const path = join(layout.config(slot.n), 'mcp.env');
-  const scope = `runner:${pool.id}/${slot.n}`;
+  const scope = slotScope(pool, slot);
   const url = ctx.url();
 
   if (!wanted) {

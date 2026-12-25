@@ -1,3 +1,4 @@
+import { principalOf } from '#access/principal.mjs';
 import { unauthenticated } from '#core/errors.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
@@ -31,7 +32,7 @@ export const actorOf = request => {
   return {
     by: auth.actor,
     personId: auth.personId,
-    principal: auth.personId ?? auth.principal ?? auth.actor,
+    principal: principalOf(auth),
   };
 };
 

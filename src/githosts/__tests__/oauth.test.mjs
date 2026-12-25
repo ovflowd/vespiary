@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, hash } from 'node:crypto';
+import { hash } from 'node:crypto';
 import { describe, it } from 'node:test';
 
 import Fastify from 'fastify';
@@ -7,6 +7,7 @@ import Fastify from 'fastify';
 import { createLogger } from '#core/logger.mjs';
 import { registerRequestHooks } from '#src/api/hooks.mjs';
 import { registerWebRoutes } from '#src/api/routes/web.mjs';
+import { appKey } from '#test/app-key.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
@@ -151,11 +152,7 @@ describe('git host app authorization', () => {
     await using fixture = await createTestServices();
     const baseUrl = 'https://github.example.test';
     const target = targetOf({ kind: 'github', baseUrl });
-    const { privateKey } = generateKeyPairSync('rsa', {
-      modulusLength: 2048,
-      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-      publicKeyEncoding: { type: 'spki', format: 'pem' },
-    });
+    const privateKey = appKey();
     const fake = createFakeHost({
       [`GET ${target.apiUrl}/app`]: { body: { slug: 'vespiary' } },
       [`GET ${target.apiUrl}/app/installations`]: {

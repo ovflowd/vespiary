@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/queue' },
-  addEventListener() {},
-  history: { replaceState() {} },
-});
+import { stubWindow } from '../../../__tests__/window.mjs';
+
+stubWindow('#/queue');
 const { deletionScope } = await import('../history.mjs');
 const { activeCommands, removal } = await import('../bulk.mjs');
 const { authState } = await import('../../../lib/session.mjs');

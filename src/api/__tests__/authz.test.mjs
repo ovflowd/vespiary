@@ -4,8 +4,8 @@ import { request as httpRequest } from 'node:http';
 import { after, before, describe, it } from 'node:test';
 
 import { effectivePermissions } from '#services/permissions.mjs';
-import { createDefaultModules } from '#src/modules.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { routeModules } from '#test/route-modules.mjs';
 
 import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
 import { OPERATIONS } from '../openapi/operations/index.mjs';
@@ -272,19 +272,6 @@ const rightOf = key => {
 const CLUSTER_API = '/api/v1/cluster/';
 
 /**
- * Every module with its routes only: route mounting needs no started module,
- * and nothing here should run an orchestrator or a chat bot.
- *
- * @returns {Module[]} The modules
- */
-const routesOnly = () =>
-  createDefaultModules().map(module => ({
-    name: module.name,
-    ...(module.routes && { routes: module.routes.bind(module) }),
-    ...(module.rootRoutes && { rootRoutes: module.rootRoutes.bind(module) }),
-  }));
-
-/**
  * A concrete path for a route pattern: every parameter gets a value that
  * names nothing.
  *
@@ -304,7 +291,7 @@ let d;
 let host = 0;
 
 before(async () => {
-  d = await startTestDaemon({ modules: routesOnly() });
+  d = await startTestDaemon({ modules: routeModules() });
 });
 
 after(() => d.stop());

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { unavailable } from '#core/errors.mjs';
-import { cutText } from '#core/text.mjs';
+import { cutText, parseJsonOrNull } from '#core/text.mjs';
 
 import { START_MARKER } from './constants.mjs';
 
@@ -63,11 +63,7 @@ const jsonLine = line => {
     return null;
   }
 
-  try {
-    return JSON.parse(line);
-  } catch {
-    return null;
-  }
+  return parseJsonOrNull(line);
 };
 
 /**

@@ -1,5 +1,6 @@
 import { unavailable } from '#core/errors.mjs';
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
+import { parseJsonOrNull } from '#core/text.mjs';
 
 import { PROBE_TIMEOUT_MS, SYSTEMCTL_TIMEOUT_MS } from './constants.mjs';
 
@@ -178,13 +179,7 @@ export const probeHealth = async (port, timeoutMs = PROBE_TIMEOUT_MS) => {
       signal: AbortSignal.timeout(timeoutMs),
     });
     const text = await response.text();
-    let body = null;
-
-    try {
-      body = JSON.parse(text);
-    } catch {
-      body = null;
-    }
+    const body = parseJsonOrNull(text);
 
     const valid = body !== null && typeof body === 'object';
 

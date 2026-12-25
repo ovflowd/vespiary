@@ -1,3 +1,4 @@
+import { inboxOwner } from '#access/principal.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { deliveryStatus } from '#messaging/notification-delivery.mjs';
 import {
@@ -6,7 +7,6 @@ import {
   notifications,
 } from '#services/notifications.mjs';
 
-import { inboxOwner } from '../auth/event-filter.mjs';
 import { readScope, requestPosterOf } from '../auth/scope.mjs';
 import { audit, authOf, validate } from '../helpers.mjs';
 

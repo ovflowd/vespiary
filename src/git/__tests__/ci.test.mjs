@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
 import { it } from 'node:test';
 
 import { createClient } from '#cli/client.mjs';
@@ -10,6 +9,7 @@ import { notifications } from '#services/notifications.mjs';
 import { openStore } from '#store/index.mjs';
 import { migrate } from '#store/migrate.mjs';
 import { MIGRATIONS } from '#store/migrations/index.mjs';
+import { appKey } from '#test/app-key.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 import { createTestServices } from '#test/services.mjs';
 
@@ -39,14 +39,14 @@ const step = {
 };
 
 /** @param {Services} services - Fixture
- * @param {string} [appKey] - Use a GitHub App instead of a stored token */
-async function setup(services, appKey) {
+ * @param {string} [appSecret] - Use a GitHub App instead of a stored token */
+async function setup(services, appSecret) {
   await services.git.createAccount({
     label: 'ci',
     host: 'github.com',
     hostType: 'github',
-    ...(appKey
-      ? { method: 'github-app', appId: '123', secret: appKey }
+    ...(appSecret
+      ? { method: 'github-app', appId: '123', secret: appSecret }
       : { method: 'token', secret }),
     isDefault: true,
   });
@@ -260,9 +260,7 @@ it('keeps a dismissed CI incident hidden when the next commit also fails', async
   assert.deepEqual(refreshed, []);
 });
 
-const appKey = generateKeyPairSync('rsa', { modulusLength: 2048 })
-  .privateKey.export({ type: 'pkcs8', format: 'pem' })
-  .toString();
+const APP_KEY = appKey();
 
 /** Issue installation tokens for the same movable repository.
  * @param {import('#test/types.d.ts').TestServices} t - Fixture */
@@ -296,7 +294,7 @@ for (const status of [403, 503, 429]) {
   it(`resumes branch observation after GitHub App installation HTTP ${status}`, async () => {
     await using t = await createTestServices();
     const { services, clock } = t;
-    const p = await setup(services, appKey);
+    const p = await setup(services, APP_KEY);
     const { ctx, state } = appHost(t);
     Object.assign(state, { status: 'completed', conclusion: 'success' });
     await poll(ctx, true);
@@ -332,7 +330,7 @@ it('resumes observation after message-only secondary rate limits at each GitHub 
     await t.test(endpoint, async () => {
       await using fixture = await createTestServices();
       const { services, clock } = fixture;
-      const p = await setup(services, appKey);
+      const p = await setup(services, APP_KEY);
       const { ctx, state } = appHost(fixture);
       const fetch = ctx.host.fetch;
       let limited = false;
@@ -589,7 +587,7 @@ it('preserves legacy CI through replacement saves and settings export', async t 
 it('retries an expired manual refresh after the App cooldown and stops on denial', async () => {
   await using t = await createTestServices();
   const { services, clock } = t;
-  const p = await setup(services, appKey);
+  const p = await setup(services, APP_KEY);
   const { ctx, state } = appHost(t);
   await poll(ctx, true);
   clock.advance(7200000);

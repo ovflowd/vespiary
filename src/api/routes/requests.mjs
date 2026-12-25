@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { can } from '#access/index.mjs';
+import { principalOf } from '#access/principal.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { notifyMentions } from '#messaging/mentions.mjs';
 import { assertRequestClaim } from '#orchestrator/request-claim.mjs';
@@ -120,7 +121,7 @@ const postRequest = async (ctx, request, reply) => {
     fromLabel: auth.actor,
     accountRef: callerRef(auth),
     jobId: jobFor(auth, undefined),
-    requesterId: auth.personId ?? auth.principal ?? auth.actor,
+    requesterId: principalOf(auth),
   });
 
   await audit(ctx.services, request, {

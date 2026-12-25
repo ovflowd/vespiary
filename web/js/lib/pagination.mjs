@@ -1,4 +1,5 @@
 import { location } from './router.mjs';
+import { readPreference } from './storage.mjs';
 
 export const sizes = [10, 25, 50, 100];
 
@@ -24,15 +25,6 @@ export const storageKey = prefix => {
   return `vespiary.rows.${table}.${tab}.${prefix}`;
 };
 
-/** @param {string} prefix - Query key prefix */
-const savedSize = prefix => {
-  try {
-    return localStorage.getItem(storageKey(prefix));
-  } catch {
-    return null;
-  }
-};
-
 /**
  * @param {URLSearchParams} query - Applied filters
  * @param {string} [prefix] - Query key prefix
@@ -42,7 +34,7 @@ export const readPage = (query, prefix = '') => {
   const legacy = Number(query.get(`${prefix}size`));
   const size = Number(
     query.get(`${prefix}rows`) ??
-      (sizes.includes(legacy) ? legacy : savedSize(prefix))
+      (sizes.includes(legacy) ? legacy : readPreference(storageKey(prefix)))
   );
   const page = Number(query.get(`${prefix}page`));
   const limit = sizes.includes(size) ? size : DEFAULT_SIZE;

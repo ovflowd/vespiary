@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { assertCanReadJob, jobFor } from '#api/auth/guard.mjs';
 import { withVisibleParents } from '#api/auth/scope.mjs';
+import { ownView } from '#api/routes/job-stack.mjs';
 import { jobFileSource } from '#cluster/job-files.mjs';
 import { conflict, forbidden, invalid } from '#core/errors.mjs';
 import { ago } from '#core/time.mjs';
@@ -142,15 +143,12 @@ export const jobTools = [
      */
     async run(args, call) {
       assertCanReadJob(call.auth, args.id);
-      const job = await call.services.jobs.get(args.id);
+      const found = await call.services.jobs.get(args.id);
+      const agent = call.auth.role === 'agent';
+      const job = /** @type {typeof found} */ (agent ? ownView(found) : found);
       /** @type {import('#services/types.d.ts').Job[]} */
       let children = [];
-      if (call.auth.role === 'agent') {
-        delete job.relations;
-        delete job.relatedJobs;
-        delete job.children;
-        delete job.followUps;
-      } else {
+      if (!agent) {
         children = await call.services.jobs.list({
           parentId: job.id,
           limit: 50,

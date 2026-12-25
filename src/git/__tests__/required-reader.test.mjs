@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
 import { it } from 'node:test';
 
+import { appKey } from '#test/app-key.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
 
@@ -22,14 +22,13 @@ it('reads the required checks with a GitHub App that has no connection', async (
     sourceKind: 'git',
     source: 'https://github.com/acme/web.git',
   });
-  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
   await git.createAccount({
     label: 'app',
     host: 'github.com',
     hostType: 'github',
     method: 'github-app',
     appId: '1',
-    secret: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    secret: appKey(),
     isDefault: true,
   });
   let status = 200;

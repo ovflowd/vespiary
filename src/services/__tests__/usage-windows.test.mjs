@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { HOUR_MS } from '#core/constants.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { peakPercent, windowActive } from '../usage-windows.mjs';
-
-const HOUR = 60 * 60_000;
 
 /** @type {Awaited<ReturnType<typeof createTestServices>>} */
 let t;
@@ -25,7 +24,7 @@ const seen = (kind, usedPercent, extra = {}) => ({
   kind,
   usedPercent,
   resetsAt:
-    extra.resetsAt === undefined ? t.clock.now() + HOUR : extra.resetsAt,
+    extra.resetsAt === undefined ? t.clock.now() + HOUR_MS : extra.resetsAt,
   windowMinutes: extra.windowMinutes ?? null,
   observedAt: extra.observedAt ?? t.clock.now(),
 });
@@ -173,7 +172,7 @@ describe('usage windows service', () => {
       ranked.map(account => account.label),
       ['fresh', 'high']
     );
-    t.clock.advance(HOUR + 1);
+    t.clock.advance(HOUR_MS + 1);
     const afterReset = await t.services.accounts.candidates('codex');
     assert.equal(afterReset.length, 3);
   });
@@ -202,8 +201,8 @@ describe('usage windows service', () => {
         window.resetsAt,
       ]),
       [
-        ['session', t.clock.now(), t.clock.now() + 5 * HOUR],
-        ['weekly', t.clock.now(), t.clock.now() + 8 * 24 * HOUR],
+        ['session', t.clock.now(), t.clock.now() + 5 * HOUR_MS],
+        ['weekly', t.clock.now(), t.clock.now() + 8 * 24 * HOUR_MS],
       ]
     );
 
@@ -221,7 +220,7 @@ describe('usage windows service', () => {
 
   it('raises one alert for a high window whose reset time wavers', async () => {
     const { id } = await codexAccount('main');
-    const resetsAt = t.clock.now() + HOUR;
+    const resetsAt = t.clock.now() + HOUR_MS;
     for (const jitter of [0, 700, -500, 800]) {
       t.clock.advance(60_000);
       await t.services.usageWindows.record({
@@ -254,7 +253,7 @@ describe('usage windows service', () => {
 
 describe('usage window helpers', () => {
   it('counts a window without a reset for its length after it was seen', () => {
-    const now = 10 * HOUR;
+    const now = 10 * HOUR_MS;
     const window = {
       kind: 'session',
       usedPercent: 50,
@@ -263,13 +262,13 @@ describe('usage window helpers', () => {
       observedAt: now - 30 * 60_000,
     };
     assert.equal(windowActive(window, now), true);
-    assert.equal(windowActive(window, now + HOUR), false);
+    assert.equal(windowActive(window, now + HOUR_MS), false);
     assert.equal(
-      windowActive({ ...window, windowMinutes: null }, now + HOUR),
+      windowActive({ ...window, windowMinutes: null }, now + HOUR_MS),
       true
     );
     assert.equal(peakPercent([window], now), 50);
     assert.equal(peakPercent([{ ...window, usedPercent: null }], now), null);
-    assert.equal(peakPercent([window], now + HOUR), null);
+    assert.equal(peakPercent([window], now + HOUR_MS), null);
   });
 });

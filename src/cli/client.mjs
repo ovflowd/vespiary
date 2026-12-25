@@ -2,6 +2,7 @@ import { ERROR_STATUS } from '#core/constants.mjs';
 import { knownErrorCode, unavailable, VespiaryError } from '#core/errors.mjs';
 import { isRoot } from '#core/owners.mjs';
 import { socketFetch } from '#core/socket-fetch.mjs';
+import { parseJsonOrNull } from '#core/text.mjs';
 
 import { parseSse } from './sse.mjs';
 
@@ -28,20 +29,6 @@ const codeForStatus = status => {
   );
 
   return /** @type {ErrorCode} */ (entry ? entry[0] : 'E_INTERNAL');
-};
-
-/**
- * Parses a body as JSON.
- *
- * @param {string} text - The body
- * @returns {any} The value, or null when the body is not JSON
- */
-const parseJsonOrNull = text => {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
 };
 
 /**

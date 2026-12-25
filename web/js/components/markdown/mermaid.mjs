@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { downloadBlob } from '../../lib/download.mjs';
 import { html } from '../../lib/html.mjs';
 import { ActionButton, CopyButton } from '../buttons.mjs';
 import { SkeletonText } from '../skeleton.mjs';
@@ -7,20 +8,6 @@ import { CodeBlock } from './code.mjs';
 import { useDiagram } from './diagram-client.mjs';
 
 /** @typedef {import('./diagram-client.mjs').Diagram} Diagram */
-
-/**
- * Downloads a standalone diagram export.
- * @param {Blob} blob - The image
- * @param {string} extension - Save format
- */
-const download = (blob, extension) => {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `diagram.${extension}`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-};
 
 /**
  * Keeps SVG markup in the browser's image context.
@@ -48,7 +35,7 @@ const png = async diagram => {
   context.drawImage(image, 0, 0);
   canvas.toBlob(blob => {
     if (blob) {
-      download(blob, 'png');
+      downloadBlob(blob, 'diagram.png');
     }
   });
 };
@@ -120,7 +107,7 @@ const toolbar = ({
       type="button"
       class="small"
       disabled=${!diagram}
-      onClick=${() => diagram && download(new Blob([diagram.svg], { type: 'image/svg+xml' }), 'svg')}
+      onClick=${() => diagram && downloadBlob(new Blob([diagram.svg], { type: 'image/svg+xml' }), 'diagram.svg')}
     >
       Download SVG
     </button>

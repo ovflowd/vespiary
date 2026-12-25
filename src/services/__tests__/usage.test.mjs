@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { DAY_MS } from '#core/constants.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
-
-const DAY = 86_400_000;
 
 for (const driver of DRIVERS) {
   describe(`usage service (${driver})`, () => {
@@ -135,7 +134,7 @@ for (const driver of DRIVERS) {
         role: 'orchestrator',
         outputTokens: 7,
         jobId: 'j_1',
-        at: day0 + DAY,
+        at: day0 + DAY_MS,
       });
       const byEffort = await t.services.usage.summary({ by: 'effort' });
       assert.equal(byEffort.find(row => row.key === 'high')?.costUsd, 0.5);

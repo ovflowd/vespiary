@@ -4,6 +4,7 @@ import { newId } from '#core/ids.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
 import { DESIRED_STATES } from '#runners/constants.mjs';
 import { kindOptions, runnerKind } from '#runners/kinds.mjs';
+import { slotScope } from '#runners/slot-token.mjs';
 
 import { addPoolSchema, updatePoolSchema } from './runner-schemas.mjs';
 import {
@@ -473,7 +474,7 @@ const removePool = async (deps, idOrName, options = {}) => {
     await changed(deps, pool.id, { change: 'removed' });
   });
 
-  return { tokenScopes: slots.map(slot => `runner:${pool.id}/${slot.n}`) };
+  return { tokenScopes: slots.map(slot => slotScope(pool, slot)) };
 };
 
 /**

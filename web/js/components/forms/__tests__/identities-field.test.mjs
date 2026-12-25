@@ -2,13 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { nodes, renderer } from '../../../__tests__/nodes.mjs';
+import { stubWindow } from '../../../__tests__/window.mjs';
 
 // The router reads the location when it loads.
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/people' },
-  addEventListener() {},
-  history: { replaceState() {} },
-});
+stubWindow('#/people');
 const { ChipsField } = await import('../../fields.mjs');
 const { IdentitiesField, identityPlatforms } =
   await import('../identities-field.mjs');

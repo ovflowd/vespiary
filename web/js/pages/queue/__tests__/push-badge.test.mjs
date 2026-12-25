@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { stubWindow } from '../../../__tests__/window.mjs';
+
 // The router reads the location when it loads.
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/queue' },
-  addEventListener() {},
-  history: { replaceState() {} },
-});
+stubWindow('#/queue');
 const { JobRow } = await import('../job-row.mjs');
 const { PushBadge } = await import('../push-badge.mjs');
 const { Badge } = await import('../../../components/ui.mjs');

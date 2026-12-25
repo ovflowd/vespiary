@@ -21,12 +21,10 @@ const audience = z
   .describe(
     'person needs a decision, agents can do without one, checks are failed checks no reviewed change caused. Everything but checks when left out.'
   );
+export const followupId = z.string().regex(/^[a-f0-9]{64}$/);
 export const followupQuery = z.strictObject({
   for: audience.optional(),
-  groupId: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .optional(),
+  groupId: followupId.optional(),
   grouped: z.enum(['page', 'selection']).optional(),
   offset: z.coerce.number().int().min(0).max(2147483647).optional(),
   status: z.enum(['Open', 'Dismissed', 'Exported', 'Job queued']).optional(),
@@ -38,10 +36,7 @@ export const followupQuery = z.strictObject({
     .enum(['0', '1'])
     .transform(value => value === '1')
     .optional(),
-  after: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .optional(),
+  after: followupId.optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 export const dismissInput = z
@@ -54,10 +49,7 @@ const decision = z
   .optional()
   .describe('Your decision, for the agent');
 export const jobInput = z.strictObject({
-  ids: z
-    .array(z.string().regex(/^[a-f0-9]{64}$/))
-    .min(1)
-    .max(100),
+  ids: z.array(followupId).min(1).max(100),
   note: decision,
 });
 export const cleanUpInput = z.strictObject({
@@ -81,10 +73,10 @@ export const followupScope = (auth, projects) => ({
   private: auth.role === 'admin' && projects === null,
 });
 
-/** @param {RouteContext} ctx - Routes
+/** @param {RouteContext['services']} services - Current access grants
  * @param {Auth} auth - Requester */
-async function scopeFor(ctx, auth) {
-  const projects = await readScope(ctx.services, auth);
+export async function scopeFor(services, auth) {
+  const projects = await readScope(services, auth);
   return followupScope(auth, projects);
 }
 
@@ -101,7 +93,7 @@ export async function registerFollowupRoutes(app, ctx) {
        * @param request - HTTP request */
       async handler(context, request) {
         const auth = authOf(request);
-        const scope = await scopeFor(context, auth);
+        const scope = await scopeFor(context.services, auth);
         return context.services.followups.update(
           scope,
           validate(idParams, request.params).id,
@@ -123,7 +115,7 @@ const metricsRoute = {
   /** @param context - Services
    * @param request - HTTP request */
   async handler(context, request) {
-    const scope = await scopeFor(context, authOf(request));
+    const scope = await scopeFor(context.services, authOf(request));
     const metrics = await context.services.reviews.metrics(scope.projects);
     const { person } = await context.services.followups.counts(scope);
     return { ...metrics, followUpCount: person };
@@ -139,7 +131,7 @@ const registryRoutes = [
     /** @param context - Services
      * @param request - HTTP request */
     async handler(context, request) {
-      const scope = await scopeFor(context, authOf(request));
+      const scope = await scopeFor(context.services, authOf(request));
       const options = validate(followupQuery, request.query);
       const service = context.services.followups;
       const load = options.grouped ? service.groups : service.list;
@@ -173,7 +165,7 @@ const registryRoutes = [
     /** @param context - Services
      * @param request - HTTP request */
     async handler(context, request) {
-      const scope = await scopeFor(context, authOf(request));
+      const scope = await scopeFor(context.services, authOf(request));
       const item = await context.services.followups.get(
         scope,
         validate(idParams, request.params).id
@@ -193,7 +185,7 @@ const registryRoutes = [
     /** @param context - Services
      * @param request - HTTP request */
     async handler(context, request) {
-      const scope = await scopeFor(context, authOf(request));
+      const scope = await scopeFor(context.services, authOf(request));
       const { ids, note } = validate(jobInput, request.body);
       return context.services.followups.queueJob(scope, ids, actorOf(request), {
         note,
@@ -207,7 +199,7 @@ const registryRoutes = [
     /** @param context - Services
      * @param request - HTTP request */
     async handler(context, request) {
-      const scope = await scopeFor(context, authOf(request));
+      const scope = await scopeFor(context.services, authOf(request));
       const { project } = validate(cleanUpInput, request.body);
       return context.services.followups.cleanUp(
         scope,
@@ -227,7 +219,7 @@ const exportRoute = {
    * @param request - HTTP request */
   async handler(context, request) {
     const auth = authOf(request);
-    const scope = await scopeFor(context, auth);
+    const scope = await scopeFor(context.services, auth);
     const { id } = validate(idParams, request.params);
     const { issue, confirmedMissing } = validate(
       exportInput,

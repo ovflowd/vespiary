@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import { runCommand } from '#core/process.mjs';
+import { parseJsonOrNull } from '#core/text.mjs';
 
 import { COMMAND_PROBE_TIMEOUT_MS } from './constants.mjs';
 import { unitName } from './launcher.mjs';
@@ -195,12 +196,7 @@ export const namesVictim = (records, group, pid) =>
   records.split('\n').some(line => {
     // A task name can contain a newline. Keep journal record boundaries
     // intact and trust only the suffix appended by the kernel.
-    let message;
-    try {
-      message = JSON.parse(line)?.MESSAGE;
-    } catch {
-      return false;
-    }
+    const message = parseJsonOrNull(line)?.MESSAGE;
     if (typeof message !== 'string') {
       return false;
     }

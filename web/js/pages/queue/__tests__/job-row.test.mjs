@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { nodes, renderer } from '../../../__tests__/nodes.mjs';
+import { nodes, renderer, textPieces } from '../../../__tests__/nodes.mjs';
+import { stubWindow } from '../../../__tests__/window.mjs';
 
 // The router reads the location when it loads.
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/queue' },
-  addEventListener() {},
-  history: { replaceState() {} },
-});
+stubWindow('#/queue');
 const { JobRow } = await import('../job-row.mjs');
 
 const { JobModelButton } = await import('../../../components/model-picker.mjs');
@@ -24,26 +21,6 @@ const project = {
 const expand = renderer(type =>
   ['JobLine', 'JobTitle', 'PriorityBadge'].includes(type.name)
 );
-
-/**
- * Every text piece of a tree.
- *
- * @param {any} node - An expanded node
- * @returns {string[]} The text
- */
-const texts = node => {
-  if (node === null || node === undefined || typeof node === 'boolean') {
-    return [];
-  }
-
-  if (typeof node !== 'object') {
-    return [String(node)];
-  }
-
-  return [Array.isArray(node) ? node : node.props?.children]
-    .flat()
-    .flatMap(texts);
-};
 
 /**
  * A job of the queue view.
@@ -122,13 +99,15 @@ describe('queue job row', () => {
   });
 
   it('a job parked after its only attempt omits the attempt counter', () => {
-    const text = texts(cells(job({ state: 'parked', attempts: 1 }))).join(' ');
+    const text = textPieces(cells(job({ state: 'parked', attempts: 1 }))).join(
+      ' '
+    );
     assert.doesNotMatch(text, /1\/1/);
     assert.doesNotMatch(text, /attempt 2 of 1/);
   });
 
   it('a retried job shows the attempt it is on', () => {
-    const text = texts(
+    const text = textPieces(
       cells(job({ state: 'running', attempts: 1, maxAttempts: 3 }))
     ).join(' ');
     assert.match(text, /2\/3/);
@@ -184,12 +163,12 @@ describe('queue job row', () => {
   });
 
   it('shows a priority as a badge only when it is not 0, in no cell of its own', () => {
-    const plain = texts(cells(job({}))).join(' ');
+    const plain = textPieces(cells(job({}))).join(' ');
     assert.doesNotMatch(plain, /\b(High|Low)\b/);
     const raised = cells(job({ priority: 3 }));
-    assert.match(texts(raised).join(' '), /\bHigh\b/);
+    assert.match(textPieces(raised).join(' '), /\bHigh\b/);
     // #, job, project, state, agent, created and actions: no priority cell.
     assert.equal(raised.length, 7);
-    assert.match(texts(cells(job({ priority: -2 }))).join(' '), /\bLow\b/);
+    assert.match(textPieces(cells(job({ priority: -2 }))).join(' '), /\bLow\b/);
   });
 });

@@ -1,5 +1,17 @@
+import { RUNNER_SCOPE_PREFIX } from './constants.mjs';
+
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { ReconcilerDeps, RunnerPool, RunnerSlot } from '#runners/types.d.ts' */
+
+/**
+ * The token scope of one runner slot.
+ *
+ * @param {{ id: string }} pool - The pool
+ * @param {{ n: number }} slot - The slot
+ * @returns {string} The scope
+ */
+export const slotScope = (pool, slot) =>
+  `${RUNNER_SCOPE_PREFIX}${pool.id}/${slot.n}`;
 
 /**
  * Gives an idle slot a fresh MCP token when its last session used the old
@@ -19,7 +31,7 @@ export const rotateToken = async (ctx, deps, { pool, slot, path }) => {
     return;
   }
 
-  const scope = `runner:${pool.id}/${slot.n}`;
+  const scope = slotScope(pool, slot);
 
   await ctx.services.tokens.revokeScope(scope);
 
@@ -55,7 +67,7 @@ export const dropToken = async (ctx, deps, { pool, slot, path }) => {
   await deps.files.remove(path);
 
   if (slot.tokenId) {
-    await ctx.services.tokens.revokeScope(`runner:${pool.id}/${slot.n}`);
+    await ctx.services.tokens.revokeScope(slotScope(pool, slot));
     await ctx.services.runners.setSlotToken(pool.id, slot.n, null);
   }
 };

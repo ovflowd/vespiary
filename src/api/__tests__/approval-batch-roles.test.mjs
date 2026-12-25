@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
-import { createDefaultModules } from '#src/modules.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { routeModules } from '#test/route-modules.mjs';
 
 import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
 
@@ -20,11 +20,7 @@ const DECIDE = '/api/v1/approvals/bulk-decide';
 
 before(async () => {
   d = await startTestDaemon({
-    modules: createDefaultModules().map(module => ({
-      name: module.name,
-      ...(module.routes && { routes: module.routes.bind(module) }),
-      ...(module.rootRoutes && { rootRoutes: module.rootRoutes.bind(module) }),
-    })),
+    modules: routeModules(),
   });
   await d.services.settings.update('dashboard', {
     origins: ['https://hive.example'],

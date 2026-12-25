@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -14,6 +13,7 @@ import { createLogger } from '#core/logger.mjs';
 import { drawQr } from '#core/qr.mjs';
 import { VERSION } from '#core/version.mjs';
 import { createGitModule } from '#git/index.mjs';
+import { appKey } from '#test/app-key.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { acknowledge } from '#test/terms.mjs';
@@ -26,9 +26,7 @@ import { laneFor } from '../queue/policy.mjs';
 
 const FAKE_CLI = fileURLToPath(import.meta.resolve('#test/fake-git-cli.mjs'));
 
-const APP_KEY = generateKeyPairSync('rsa', { modulusLength: 2048 })
-  .privateKey.export({ type: 'pkcs8', format: 'pem' })
-  .toString();
+const APP_KEY = appKey();
 
 const host = createFakeHost({
   'GET https://api.github.com/user': { body: { login: 'octocat' } },

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { BulkActionBar } from '../components/bulk-action-bar.mjs';
+import { downloadBlob } from './download.mjs';
 import { html } from './html.mjs';
 import { toastError } from './toast.mjs';
 
@@ -15,14 +16,10 @@ export function exportAction(name, rows) {
     icon: 'download',
     /** Download a JSON summary. */
     run: () => {
-      const url = URL.createObjectURL(
-        new Blob([JSON.stringify(rows, null, 2)], { type: 'application/json' })
-      );
-      const link = document.createElement('a');
-      link.download = `${name}.json`;
-      link.href = url;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const blob = new Blob([JSON.stringify(rows, null, 2)], {
+        type: 'application/json',
+      });
+      downloadBlob(blob, `${name}.json`);
     },
   };
 }

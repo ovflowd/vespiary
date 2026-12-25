@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
 
+import { stubWindow } from '../../../__tests__/window.mjs';
+
 // The router reads the location when it loads.
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/setup' },
-  addEventListener() {},
-  history: { replaceState() {} },
-});
+stubWindow('#/setup');
 const { authState } = await import('../../../lib/session.mjs');
 const { markSkipped, resumeStep, skippedSteps, STEPS, stepStates } =
   await import('../steps.mjs');

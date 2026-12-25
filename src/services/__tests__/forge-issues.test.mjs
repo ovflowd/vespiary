@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync } from 'node:crypto';
 import { it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { createLogger } from '#core/logger.mjs';
 import { backfill } from '#store/migrations/071_issue_endpoints.mjs';
+import { appKey } from '#test/app-key.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { bindProvider } from '../issues/forge-items.mjs';
@@ -86,9 +86,7 @@ it("hands the caller a GitHub App's failed read once its token is revoked", asyn
     method: 'github-app',
     appId: '123',
     isDefault: true,
-    secret: generateKeyPairSync('rsa', { modulusLength: 2048 })
-      .privateKey.export({ type: 'pkcs8', format: 'pem' })
-      .toString(),
+    secret: appKey(),
   });
   const project = await services.projects.create({
     name: 'demo',

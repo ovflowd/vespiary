@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { confirmAction } from '../../components/dialog.mjs';
 import { safeHref } from '../../components/markdown/urls.mjs';
 import { Card } from '../../components/ui.mjs';
+import { downloadBlob } from '../../lib/download.mjs';
 import { html } from '../../lib/html.mjs';
 import { useCatalogDraft } from './catalog-draft.mjs';
 /** @param {{rows:any[]}} props - Verified chain */
@@ -27,13 +28,8 @@ export const History = ({ rows }) =>
 /** @param {string} name - Hub
  * @param {string} bundle - Encoded tar */
 export function download(name, bundle) {
-  const link = document.createElement('a');
-  link.download = `${name}.tar`;
-  link.href = URL.createObjectURL(
-    new Blob([Uint8Array.from(atob(bundle), c => c.charCodeAt(0))])
-  );
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  const blob = new Blob([Uint8Array.from(atob(bundle), c => c.charCodeAt(0))]);
+  downloadBlob(blob, `${name}.tar`);
 }
 
 /** What removing an item deletes, by kind. */

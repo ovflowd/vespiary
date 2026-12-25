@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { HOUR_MS } from '#core/constants.mjs';
 import {
   approved,
   by,
@@ -18,8 +19,6 @@ import { fromJson } from '../utils.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @import {Site} from '../review/loop-upkeep.mjs' */
-
-const HOUR = 3600000;
 
 /** @param {TestServices} t - Services
  * @returns {Promise<{open:string[],reasons:string[]}>} Texts of the open review alerts, and why the others closed */
@@ -136,7 +135,7 @@ const endings = {
 async function expired(t) {
   const { reviews, approvals } = t.services;
   const loop = await asking(t);
-  t.clock.advance(25 * HOUR);
+  t.clock.advance(25 * HOUR_MS);
   await approvals.expireDue();
   await reviews.tick();
   const { status } = await loopOf(t, loop.root.id);
@@ -268,7 +267,7 @@ for (const driver of DRIVERS) {
     const before = await reviews.metrics(null);
     assert.equal(before.stuck, 1);
 
-    t.clock.advance(HOUR);
+    t.clock.advance(HOUR_MS);
     await land(t, root.id);
     await upkeep(t);
     const { status, reason } = await loopOf(t, root.id);
@@ -284,7 +283,7 @@ for (const driver of DRIVERS) {
     await using t = await createTestServices({ driver });
     const root = await setup(t);
     await land(t, root.id);
-    t.clock.advance(HOUR);
+    t.clock.advance(HOUR_MS);
     await failFix(t, root);
     await upkeep(t, sites => {
       assert.deepEqual(sites, []);
@@ -315,7 +314,7 @@ for (const driver of DRIVERS) {
     const { queue } = t.services;
     const root = await setup(t);
     const fix = await failFix(t, root);
-    t.clock.advance(HOUR);
+    t.clock.advance(HOUR_MS);
     const first = await queue.rerun(fix.id, by);
     await queue.cancel(first.id, by);
     await upkeep(t);
@@ -440,9 +439,9 @@ for (const driver of DRIVERS) {
   it(`keeps findings made after a landing whose time nobody recorded (${driver})`, async () => {
     await using t = await createTestServices({ driver });
     const reviewedAt = t.clock.now();
-    t.clock.advance(HOUR);
+    t.clock.advance(HOUR_MS);
     const { root } = await asking(t);
-    t.clock.advance(HOUR);
+    t.clock.advance(HOUR_MS);
     const entry = { id: root.id, state: 'landed-equivalent', reviewedAt };
     /** @param {object} times - What the first pass of an update adds */
     const store = times =>
@@ -579,7 +578,7 @@ it('recognizes a retry of an unsuccessful replacement once it takes over', async
   const { queue } = t.services;
   const root = await setup(t);
   await failFix(t, root);
-  t.clock.advance(HOUR);
+  t.clock.advance(HOUR_MS);
   const retry = await queue.rerun(root.id, by);
   await queue.cancel(retry.id, by);
   await upkeep(t);

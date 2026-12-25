@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it, mock } from 'node:test';
 
+import { stubWindow } from '../../__tests__/window.mjs';
 import { authState } from '../../lib/session.mjs';
 import {
   aheadOfRelease,
@@ -12,11 +13,7 @@ import {
 } from '../../lib/updates.mjs';
 
 // The router reads the location when it loads.
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/nodes' },
-  addEventListener() {},
-  history: { replaceState() {} },
-});
+stubWindow('#/nodes');
 // The chart library wants a real document as soon as it loads.
 mock.module('uplot', { defaultExport: class {} });
 const { blockedActions, reachBadge, unreachable } =

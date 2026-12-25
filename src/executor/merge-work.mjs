@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { MAX_COMMAND_OUTPUT_BYTES } from '#core/constants.mjs';
 import { conflict, VespiaryError } from '#core/errors.mjs';
 import { lstatOrNull, readTextFile } from '#core/fs.mjs';
+import { parseJsonOrNull } from '#core/text.mjs';
 
 import { mergeBases } from './branches.mjs';
 import { loadFiles } from './clone.mjs';
@@ -60,14 +61,7 @@ async function readSaved(file, schema, what) {
   if (text === null) {
     return null;
   }
-  /** @type {unknown} */
-  let value;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    value = null;
-  }
-  const saved = schema.safeParse(value);
+  const saved = schema.safeParse(parseJsonOrNull(text));
   if (!saved.success) {
     throw conflict(
       `${what} saved in ${file} is not valid. While no job runs, the owner must remove that file. Then retry the job.`

@@ -4,6 +4,7 @@ import { bytes, duration } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { authState } from '../lib/session.mjs';
+import { readPreference, writePreference } from '../lib/storage.mjs';
 import {
   PoolFacts,
   JobUsage,
@@ -89,22 +90,12 @@ const JobMemory = ({ pool }) => {
  */
 const MemoryByJob = ({ pool, viewer }) => {
   const key = `vespiary.capacity-facts.${viewer}`;
-  const [open, setOpen] = useState(() => {
-    try {
-      return localStorage.getItem(key) === 'open';
-    } catch {
-      return false;
-    }
-  });
+  const [open, setOpen] = useState(() => readPreference(key) === 'open');
   /** @type {(event: Event & { currentTarget: HTMLDetailsElement }) => void} */
   const onToggle = event => {
     const next = event.currentTarget.open;
     setOpen(next);
-    try {
-      localStorage.setItem(key, next ? 'open' : 'closed');
-    } catch {
-      // Storage may be disabled in a private window.
-    }
+    writePreference(key, next ? 'open' : 'closed');
   };
   return html`<${Disclosure}
     open=${open}

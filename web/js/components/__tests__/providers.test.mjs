@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { nodes as descendants } from '../../__tests__/nodes.mjs';
+import { nodes as descendants, textPieces } from '../../__tests__/nodes.mjs';
 import { CopyCommand } from '../buttons.mjs';
 import { installCommands, InstalledBadge, LoginBadge } from '../providers.mjs';
 import { Badge } from '../ui.mjs';
@@ -12,23 +12,10 @@ import { Badge } from '../ui.mjs';
  * @param {any} node - A node of the html tag's output
  * @returns {string[]} The text pieces
  */
-const texts = node => {
-  if (node === null || node === undefined || typeof node === 'boolean') {
-    return [];
-  }
-
-  if (Array.isArray(node)) {
-    return node.flatMap(texts);
-  }
-
-  if (typeof node !== 'object') {
-    const text = String(node).trim();
-
-    return text ? [text] : [];
-  }
-
-  return [node.props?.children].flat().flatMap(texts);
-};
+const texts = node =>
+  textPieces(node)
+    .map(piece => piece.trim())
+    .filter(Boolean);
 
 /**
  * Every `detail` prop of a rendered tree, in order: the badges' tooltips.

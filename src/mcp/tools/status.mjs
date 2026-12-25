@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { inboxOwner } from '#access/principal.mjs';
 import { readScope, requestPosterOf } from '#api/auth/scope.mjs';
 import { invalid } from '#core/errors.mjs';
 import { ago, parseSince } from '#core/time.mjs';
@@ -34,9 +35,7 @@ export const statusTools = [
         {
           projectIds,
           personId: requestPosterOf(auth),
-          owner: auth.personId
-            ? `person:${auth.personId}`
-            : (auth.tokenId ?? auth.actor),
+          owner: inboxOwner(auth),
           admin: auth.role === 'admin',
         },
         ctx.clock.now(),

@@ -4,14 +4,12 @@ import { describe, it } from 'node:test';
 import { EVENT_TYPES } from '#core/constants.mjs';
 import { LOG_CATEGORIES, LOG_LEVEL_NAMES } from '#services/log-levels.mjs';
 
+import { stubWindow } from '../../../__tests__/window.mjs';
+
 /** @import { LogEntry } from '../rows.mjs' */
 
 // The router reads the location when it loads.
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/logs' },
-  addEventListener() {},
-  history: { replaceState() {} },
-});
+stubWindow('#/logs');
 const { CATEGORY_LABELS, LEVELS, fromLive, logsQuery, passes, toRow } =
   await import('../rows.mjs');
 

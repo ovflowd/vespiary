@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { stubWindow } from '../../../__tests__/window.mjs';
+
 // The router reads the location when it loads.
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/security?tab=signer' },
-  addEventListener() {},
-  history: { replaceState() {} },
-});
+stubWindow('#/security?tab=signer');
 const { movedTab } = await import('../../security.mjs');
 const { TABS: GIT_TABS } = await import('../../git.mjs');
 

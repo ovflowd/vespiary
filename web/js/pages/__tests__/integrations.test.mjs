@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import { INTEGRATION_GROUPS } from '#integrations/constants.mjs';
 
+import { stubWindow } from '../../__tests__/window.mjs';
 import {
   GROUP_TITLES,
   integrationView,
@@ -13,11 +14,7 @@ import {
 } from '../integrations/sections.mjs';
 
 // The router reads the location when it loads.
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/integrations' },
-  addEventListener() {},
-  history: { replaceState() {} },
-});
+stubWindow('#/integrations');
 const { describeIntegration, IntegrationItem, pairsHere } =
   await import('../integrations/card.mjs');
 const { countByKind } = await import('../integrations/picker.mjs');
