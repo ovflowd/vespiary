@@ -13,8 +13,8 @@ import {
   readCatalog,
   suspicious,
   namespace,
-} from '#services/catalog.mjs';
-import { bundledSkills } from '#services/market-sources.mjs';
+} from '#services/catalog/index.mjs';
+import { bundledSkills } from '#services/catalog/market-sources.mjs';
 import { compareVersions } from '#updates/versions.mjs';
 import { connectionKind } from '#web/lib/terms.mjs';
 
@@ -138,7 +138,7 @@ export async function registerCatalogRoutes(app, ctx) {
 }
 
 /** Keep acknowledgement fields out of both audit and installation history.
- * @param {import('#services/hub-index.mjs').Action} input - Catalog action */
+ * @param {import('#services/catalog/hub-index.mjs').Action} input - Catalog action */
 function auditData(input) {
   if (input.action === 'hub') {
     return { trustUnsigned: input.hub.trustUnsigned ?? false };
@@ -150,7 +150,7 @@ function auditData(input) {
   return {};
 }
 
-/** @param {import('#services/hub-index.mjs').Action} input - Catalog action */
+/** @param {import('#services/catalog/hub-index.mjs').Action} input - Catalog action */
 function targetOf(input) {
   if ('name' in input) {
     return input.name;
@@ -158,7 +158,7 @@ function targetOf(input) {
   return input.action === 'hub' ? input.hub.name : input.server.name;
 }
 
-/** @param {import('#services/hub-index.mjs').Action} input - Reviewed action
+/** @param {import('#services/catalog/hub-index.mjs').Action} input - Reviewed action
  * @param {Awaited<ReturnType<typeof readCatalog>>} state - Prior declarations */
 function transition(input, state) {
   if (input.action === 'source') {
@@ -185,7 +185,7 @@ function transition(input, state) {
   }
   return pinTransition(input, state ?? { servers: {}, skills: {}, hubs: {} });
 }
-/** @param {Extract<import('#services/hub-index.mjs').Action,{checksum:string}>} input - Pin
+/** @param {Extract<import('#services/catalog/hub-index.mjs').Action,{checksum:string}>} input - Pin
  * @param {NonNullable<Awaited<ReturnType<typeof readCatalog>>>} state - Prior catalog */
 function pinTransition(input, state) {
   if (input.action === 'scope') {

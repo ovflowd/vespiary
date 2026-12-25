@@ -16,8 +16,8 @@ import {
   GIT_TIMEOUTS,
   HARDENED_GIT,
 } from './constants.mjs';
-import { NoRepositoryError } from './git-jail-places.mjs';
-import { jailed, JailError } from './git-jail.mjs';
+import { jailed, JailError } from './git-jail/index.mjs';
+import { NoRepositoryError } from './git-jail/places.mjs';
 import { GitFailure, shownGit } from './git-said.mjs';
 
 /** @import { CommandResult } from '#core/types.d.ts' */

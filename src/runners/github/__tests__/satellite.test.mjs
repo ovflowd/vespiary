@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
-import { OP_PARAMS, OP_RESULTS } from '#cluster/tunnel-protocol.mjs';
+import { OP_PARAMS, OP_RESULTS } from '#cluster/tunnel/protocol.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { createCiDriver } from '#test/ci-driver.mjs';
 import { TEST_NODE_ID } from '#test/constants.mjs';

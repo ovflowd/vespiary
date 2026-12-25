@@ -1,7 +1,7 @@
-import type { DoctorState, PanePrompt, Tmux } from './tmux-types.d.ts';
+import type { DoctorState, PanePrompt, Tmux } from './tmux/types.d.ts';
 export type { DoctorState, PanePrompt, Tmux };
-export type { PaneState, PaneView, Presence } from './tmux-types.d.ts';
-export type { TmuxProbe, TmuxRunner } from './tmux-types.d.ts';
+export type { PaneState, PaneView, Presence } from './tmux/types.d.ts';
+export type { TmuxProbe, TmuxRunner } from './tmux/types.d.ts';
 import type { ChildProcess } from 'node:child_process';
 
 import type { Settings } from '#config/types.d.ts';

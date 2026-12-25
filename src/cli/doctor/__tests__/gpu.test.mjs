@@ -5,8 +5,8 @@ import { describe, it } from 'node:test';
 
 import { socketPath } from '#test/socket.mjs';
 
-import { gpuCheck } from '../doctor/gpu.mjs';
-import { tempDir } from './fixtures/cli.mjs';
+import { tempDir } from '../../__tests__/fixtures/cli.mjs';
+import { gpuCheck } from '../gpu.mjs';
 
 /** @import { GpuProbe } from '#executor/types.d.ts' */
 

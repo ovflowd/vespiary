@@ -107,7 +107,7 @@ const confirmChoice = async ({ approval, option, note }, open) => {
   return true;
 };
 
-/** @param {{approval:any, check?:Markup, onDone:()=>Promise<void>, list?:import('../../components/approval-detail.mjs').OpenOne, startOpen?:boolean}} props - Decision, refresh callback and where it stands */
+/** @param {{approval:any, check?:Markup, onDone:()=>Promise<void>, list?:import('../../lib/use-approval-detail.mjs').OpenOne, startOpen?:boolean}} props - Decision, refresh callback and where it stands */
 export const ChooseDecision = ({
   approval,
   check,

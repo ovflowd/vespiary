@@ -22,7 +22,7 @@ import { describe, it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
 import { createPaths } from '#core/paths.mjs';
-import { dropJail } from '#executor/git-jail.mjs';
+import { dropJail } from '#executor/git-jail/index.mjs';
 import { gitEnv } from '#executor/git.mjs';
 import { lockDown } from '#executor/repo-guard.mjs';
 import { createWorkspaceContext } from '#executor/workspace-context.mjs';

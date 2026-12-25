@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 
 import { accountView } from '#git/job-tools.mjs';
 
-import { CheckField } from '../../components/fields.mjs';
+import { CheckField } from '../../../components/fields.mjs';
 
 // The router reads the location when it loads.
 globalThis.window = /** @type {any} */ ({
@@ -19,7 +19,7 @@ const {
   mappingDraft,
   toolsFor,
   withAccount,
-} = await import('../git/job-tools.mjs');
+} = await import('../job-tools.mjs');
 
 /**
  * An account as GET /git shows it, with the daemon's own `jobTools`.

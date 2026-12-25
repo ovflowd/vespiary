@@ -9,7 +9,7 @@ import { inputPane } from './pane.mjs';
 
 /** @import { PaneHints } from '#providers/types.d.ts' */
 /** @import { PaneView } from './types.d.ts' */
-/** @import { TmuxDriver } from './tmux-driver.mjs' */
+/** @import { TmuxDriver } from './tmux/driver.mjs' */
 
 const CODEX_CHOICES = [
   /^(?:[>›]\s*)?1\.\s+Sign in with ChatGPT$/u,

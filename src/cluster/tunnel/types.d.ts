@@ -1,4 +1,4 @@
-import type { TunnelOp } from './types.d.ts';
+import type { TunnelOp } from '../types.d.ts';
 
 /** How a call over a tunnel ended. */
 export type CallOutcome = 'ok' | 'failed' | 'timeout';

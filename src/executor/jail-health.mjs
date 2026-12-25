@@ -8,7 +8,7 @@ import { inContainer } from '#updates/system.mjs';
 
 import { END_TRIES, JAIL_RETRY_MS } from './constants.mjs';
 import { isDiskFull, lowOnDisk } from './failure-kind.mjs';
-import { JailError, jailProblem } from './git-jail.mjs';
+import { JailError, jailProblem } from './git-jail/index.mjs';
 import { sandboxHint } from './sandbox-hint.mjs';
 
 /** @import { Failure } from './save-branch.mjs' */

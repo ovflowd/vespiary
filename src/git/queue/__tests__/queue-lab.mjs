@@ -9,9 +9,9 @@ import { addOwner } from '#test/services.mjs';
 
 import { completeReport } from '../equivalence.mjs';
 import { control, lanes, readLane } from '../merge.mjs';
+import { digest } from '../policy.mjs';
 import { processProject } from '../processor.mjs';
-import { digest } from '../queue-policy.mjs';
-import { group } from '../queue-summary.mjs';
+import { group } from '../summary.mjs';
 import { repository } from './merge-repo.mjs';
 
 /** @import {FinalizeResult} from '#executor/types.d.ts' */

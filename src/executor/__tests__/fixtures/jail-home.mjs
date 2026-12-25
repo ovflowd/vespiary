@@ -10,7 +10,7 @@ import { createSourceRepo, git } from '#test/executor.mjs';
 import { sandboxProblem, useTestJail } from '#test/git-jail.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import { dropJail } from '../../git-jail.mjs';
+import { dropJail } from '../../git-jail/index.mjs';
 import { gitEnv, runGit } from '../../git.mjs';
 import { repositoryIdentity } from '../../publish.mjs';
 import { pinnedEnv } from '../../workspace-context.mjs';

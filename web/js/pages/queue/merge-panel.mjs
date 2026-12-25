@@ -1,32 +1,27 @@
-import { FilterChips } from '../components/filter-chips.mjs';
-import { RowAction } from '../components/row-actions.mjs';
-import { SkeletonCard } from '../components/skeleton.mjs';
-import { Empty, Card, ErrorNotice, Loaded } from '../components/ui.mjs';
-import { api } from '../lib/api.mjs';
-import { batchOptions } from '../lib/bulk.mjs';
-import { useResource } from '../lib/hooks.mjs';
-import { html } from '../lib/html.mjs';
-import { afterRow } from '../lib/list-focus.mjs';
-import { mergeEntries } from '../lib/merge-queue.mjs';
-import { beingFixed } from '../lib/merge-reasons.mjs';
-import { useMergeQueue } from '../lib/queue-resource.mjs';
-import { href, location, setQuery } from '../lib/router.mjs';
-import { signIn } from '../lib/session.mjs';
-import { needsReconciliation } from './queue/merge-actions.mjs';
+import { FilterChips } from '../../components/filter-chips.mjs';
+import { RowAction } from '../../components/row-actions.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
+import { Empty, Card, ErrorNotice, Loaded } from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
+import { batchOptions } from '../../lib/bulk.mjs';
+import { useResource } from '../../lib/hooks.mjs';
+import { html } from '../../lib/html.mjs';
+import { afterRow } from '../../lib/list-focus.mjs';
+import { mergeEntries } from '../../lib/merge-queue.mjs';
+import { beingFixed } from '../../lib/merge-reasons.mjs';
+import { useMergeQueue } from '../../lib/queue-resource.mjs';
+import { href, location, setQuery } from '../../lib/router.mjs';
+import { signIn } from '../../lib/session.mjs';
+import { needsReconciliation } from './merge-actions.mjs';
 import {
   confirmFailed,
   confirmLanding,
   confirmOutcome,
   confirmRemoval,
-} from './queue/merge-confirm.mjs';
-import { MergeHead } from './queue/merge-head.mjs';
-import { MergeTable, RetiredTable } from './queue/merge-table.mjs';
-import {
-  LANE_TABS,
-  lanePrefix,
-  laneView,
-  tabChange,
-} from './queue/merge-view.mjs';
+} from './merge-confirm.mjs';
+import { MergeHead } from './merge-head.mjs';
+import { MergeTable, RetiredTable } from './merge-table.mjs';
+import { LANE_TABS, lanePrefix, laneView, tabChange } from './merge-view.mjs';
 
 /** @param {{approvals?:boolean}} props - Show project grants on Approvals. */
 export function MergeQueue({ approvals = false }) {

@@ -2,7 +2,7 @@ import { isVespiaryError } from '#core/errors.mjs';
 import { readFrom } from '#core/fs.mjs';
 import { JOB_LOG_FILE } from '#core/paths.mjs';
 
-import { getTunnelHub } from './tunnel-hub.mjs';
+import { getTunnelHub } from './tunnel/hub.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { JobFileKind, JobFileSource } from './types.d.ts' */

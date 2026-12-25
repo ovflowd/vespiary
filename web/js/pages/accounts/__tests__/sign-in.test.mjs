@@ -1,19 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { CopyValue } from '../../components/buttons.mjs';
-import { DeviceSignInLayout } from '../../components/device-sign-in-layout.mjs';
+import { CopyValue } from '../../../components/buttons.mjs';
+import { DeviceSignInLayout } from '../../../components/device-sign-in-layout.mjs';
 import {
   DeviceCode,
   QrCode,
   SIGN_IN_QR_ALT,
-} from '../../components/qr-code.mjs';
-import { SignInResult } from '../../components/sign-in-result.mjs';
-import {
-  isGone,
-  LoginProgress,
-  isRunningConflict,
-} from '../accounts/sign-in.mjs';
+} from '../../../components/qr-code.mjs';
+import { SignInResult } from '../../../components/sign-in-result.mjs';
+import { isGone, LoginProgress, isRunningConflict } from '../sign-in.mjs';
 
 /**
  * Every text child and the `href`s of a rendered tree, in order, with the

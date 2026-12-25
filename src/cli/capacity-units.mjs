@@ -1,7 +1,7 @@
 import { swarmSchema } from '#config/sections/agents.mjs';
 import { executorSchema } from '#config/sections/system.mjs';
 import { systemdEscape } from '#core/shell.mjs';
-import { POOL_SLICE, SYSTEM_POOL } from '#executor/pool-cgroup.mjs';
+import { POOL_SLICE, SYSTEM_POOL } from '#executor/pool/cgroup.mjs';
 
 export const MEMORY_SOCKET_UNIT = 'vespiary-memory.socket';
 export const MEMORY_SERVICE_UNIT = 'vespiary-memory@.service';

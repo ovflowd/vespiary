@@ -9,7 +9,7 @@ import { createTestServices } from '#test/services.mjs';
 import { discover } from '../enrollment.mjs';
 import { control, readLane, saveLane } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
-import { summary } from '../queue-summary.mjs';
+import { summary } from '../summary.mjs';
 import {
   entriesOf,
   filesAt,

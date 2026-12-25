@@ -3,10 +3,10 @@ import { after, before, describe, it } from 'node:test';
 
 import { openStore } from '#store/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { call, connect, ok } from '#test/mcp-client.mjs';
 
 import { createMcpModule } from '../index.mjs';
 import { askedByCaller } from '../tools/gate.mjs';
-import { call, connect, ok } from './fixtures/client.mjs';
 
 /** @import { Client } from '@modelcontextprotocol/sdk/client/index.js' */
 /** @import { Approval } from '#services/types.d.ts' */

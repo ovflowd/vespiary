@@ -3,7 +3,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { mergeEntries, pending } from '../../lib/merge-queue.mjs';
-import { MergeList } from '../../pages/merge-queue.mjs';
+import { MergeList } from '../../pages/queue/merge-panel.mjs';
 import { MergeProjects } from '../../pages/settings/merge-project.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { MergeBadge } from '../merge-badge.mjs';

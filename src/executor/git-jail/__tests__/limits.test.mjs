@@ -20,19 +20,19 @@ import { describe, it } from 'node:test';
 
 import { git } from '#test/executor.mjs';
 
-import { jailFilter } from '../git-jail-filter.mjs';
-import { JailError, useJail } from '../git-jail.mjs';
-import { gitTry, runGit } from '../git.mjs';
-import { pinnedEnv } from '../workspace-context.mjs';
 import {
   clean,
   jailHome,
   jailJob,
   runInside,
   SECRET,
-} from './fixtures/jail-home.mjs';
+} from '../../__tests__/fixtures/jail-home.mjs';
+import { gitTry, runGit } from '../../git.mjs';
+import { pinnedEnv } from '../../workspace-context.mjs';
+import { jailFilter } from '../filter.mjs';
+import { JailError, useJail } from '../index.mjs';
 
-/** @import { FinalizeInput } from '../types.d.ts' */
+/** @import { FinalizeInput } from '../../types.d.ts' */
 
 /** @param {string} path - A file or folder */
 const modeOf = async path => {

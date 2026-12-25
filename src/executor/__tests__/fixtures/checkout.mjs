@@ -14,7 +14,7 @@ import { createPaths } from '#core/paths.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 import { sandboxProblem, useTestJail } from '#test/git-jail.mjs';
 
-import { dropJail } from '../../git-jail.mjs';
+import { dropJail } from '../../git-jail/index.mjs';
 import { gitEnv } from '../../git.mjs';
 import { addWork } from '../../merge-work.mjs';
 import { createWorkspaceContext } from '../../workspace-context.mjs';

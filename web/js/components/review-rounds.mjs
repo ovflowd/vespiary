@@ -1,4 +1,5 @@
 import { html } from '../lib/html.mjs';
+import { roundLabel, findingKey } from '../lib/review-history.mjs';
 import { findingRows, findingUrl, sentence } from '../lib/review-rounds.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { CopyButton } from './buttons.mjs';
@@ -6,7 +7,6 @@ import { Disclosure } from './disclosure.mjs';
 import { RelatedRunAgain } from './job-actions.mjs';
 import { inlineMarkdown, Markdown } from './markdown.mjs';
 import { SpawnAction } from './relations.mjs';
-import { roundLabel, findingKey } from './review-history.mjs';
 import { Timeline } from './timeline.mjs';
 import { Badge, Card } from './ui.mjs';
 

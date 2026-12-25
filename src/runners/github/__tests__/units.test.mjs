@@ -25,7 +25,7 @@ import {
   installManifest,
   installOptions,
   planRunnerInstall,
-} from '../../install.mjs';
+} from '../../claude/install.mjs';
 import { manifestSchema } from '../../manifest.mjs';
 import { createGithubClient } from '../client.mjs';
 import { createGithubHost, RUNNERS_CGROUP, sliceCgroupPath } from '../host.mjs';

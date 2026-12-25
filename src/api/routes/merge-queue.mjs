@@ -1,5 +1,5 @@
 import { forbidden } from '#core/errors.mjs';
-import { control, controls, lanes } from '#git/merge.mjs';
+import { control, controls, lanes } from '#git/queue/merge.mjs';
 
 import { requireAdmin } from '../auth/guard.mjs';
 import { authOf, batchAudit, validate } from '../helpers.mjs';

@@ -5,9 +5,9 @@ import { hasErrorCode } from '#core/errors.mjs';
 import { git, gitEnvironmentFrom, gitTry } from '#executor/git.mjs';
 import { hostBranches } from '#executor/host-branches.mjs';
 
-import { onTarget, SIGHTINGS } from './branch-plan.mjs';
-import { digest } from './queue-policy.mjs';
-import { branchName, targetStep } from './work-target.mjs';
+import { onTarget, SIGHTINGS } from './branches/plan.mjs';
+import { branchName, targetStep } from './branches/work-target.mjs';
+import { digest } from './queue/policy.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {GitOptions} from '#executor/types.d.ts' */
@@ -153,7 +153,7 @@ async function targetOf({ services }, site, fallback) {
  * @param {ModuleContext} ctx - Daemon
  * @param {Site} site - Loop
  * @param {string} base - Target branch
- * @param {import('./branch-plan.mjs').Sightings} seen - Host evidence */
+ * @param {import('./branches/plan.mjs').Sightings} seen - Host evidence */
 async function seenAfterReview(ctx, site, base, seen) {
   const match = site.branches
     .map(name => seen[branchName(name)])

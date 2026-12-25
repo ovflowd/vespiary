@@ -4,8 +4,8 @@ import { after, before, describe, it } from 'node:test';
 
 import { createClusterModule } from '#cluster/index.mjs';
 import { createRemoteQueueClient } from '#cluster/remote-queue.mjs';
-import { createTunnelClient } from '#cluster/tunnel-client.mjs';
-import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
+import { createTunnelClient } from '#cluster/tunnel/client.mjs';
+import { getTunnelHub } from '#cluster/tunnel/hub.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';

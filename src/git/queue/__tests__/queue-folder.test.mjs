@@ -5,9 +5,9 @@ import { createTestServices } from '#test/services.mjs';
 import { FOLDER_QUEUE } from '#web/lib/folder-queue.mjs';
 
 import { control, lanes } from '../merge.mjs';
+import { digest } from '../policy.mjs';
 import { tick } from '../processor.mjs';
-import { digest } from '../queue-policy.mjs';
-import { readLane } from '../queue-state.mjs';
+import { readLane } from '../state.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */

@@ -14,10 +14,10 @@ import { enqueueChecks } from './integration.mjs';
 import { UnknownSwap } from './land.mjs';
 import { ApprovalEnded } from './landing-approval.mjs';
 import { requestLanding } from './landing-decision.mjs';
-import { transient } from './queue-retry.mjs';
-import { failureText } from './queue-summary.mjs';
-import { SettingsChanged } from './queue-terms.mjs';
+import { transient } from './retry.mjs';
 import { approver, ciReady, holdGranted } from './standing-grant.mjs';
+import { failureText } from './summary.mjs';
+import { SettingsChanged } from './terms.mjs';
 import { prepare } from './train.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -25,7 +25,7 @@ import { prepare } from './train.mjs';
 /** @import {QueueWork} from './land.mjs' */
 /** @import {Entry} from './merge.mjs' */
 /** @import {Batch} from './batch.mjs' */
-/** @import {Policy} from './queue-retry.mjs' */
+/** @import {Policy} from './retry.mjs' */
 /** @typedef {QueueWork & {batch:Batch}} BatchWork */
 /** @typedef {{policy:Policy,sourceHash:string}} Inputs */
 

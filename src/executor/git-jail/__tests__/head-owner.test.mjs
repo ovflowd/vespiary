@@ -5,7 +5,7 @@ import { it } from 'node:test';
 
 import { git } from '#test/executor.mjs';
 
-import { leftWork } from './fixtures/left-work.mjs';
+import { leftWork } from '../../__tests__/fixtures/left-work.mjs';
 
 it("leaves the HEAD of another checkout that stands under the job's name", async t => {
   const work = await leftWork(t);

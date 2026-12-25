@@ -6,7 +6,7 @@ import { createOrchestrator } from './controller.mjs';
 import { Coordinator } from './coordinator.mjs';
 import { identityOf, orchestratorSpecs } from './instances.mjs';
 import { registerRoutes } from './routes.mjs';
-import { createTmux } from './tmux.mjs';
+import { createTmux } from './tmux/client.mjs';
 
 /** @import { FastifyInstance } from 'fastify' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */

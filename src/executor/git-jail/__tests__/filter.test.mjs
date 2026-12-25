@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { jailFilter } from '../git-jail-filter.mjs';
-import { runSeccomp } from './fixtures/seccomp.mjs';
+import { runSeccomp } from '../../__tests__/fixtures/seccomp.mjs';
+import { jailFilter } from '../filter.mjs';
 
 /** What the kernel does with a call. */
 const ALLOWED = 0x7fff0000;

@@ -4,11 +4,11 @@ import {
   TUNNEL_HELLO_MS,
   TUNNEL_PING_MS,
   TUNNEL_STATS_NODES,
-} from './constants.mjs';
-import { createCallBook } from './tunnel-calls.mjs';
-import { tunnelTimings } from './tunnel-settings.mjs';
-import { createLinkStats } from './tunnel-stats.mjs';
-import { createTraffic } from './tunnel-traffic.mjs';
+} from '../constants.mjs';
+import { createCallBook } from './calls.mjs';
+import { tunnelTimings } from './settings.mjs';
+import { createLinkStats } from './stats.mjs';
+import { createTraffic } from './traffic.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -23,7 +23,7 @@ import { createTraffic } from './tunnel-traffic.mjs';
  *   TunnelInfo,
  *   TunnelOp,
  *   TunnelState,
- * } from './types.d.ts'
+ * } from '../types.d.ts'
  */
 
 /**

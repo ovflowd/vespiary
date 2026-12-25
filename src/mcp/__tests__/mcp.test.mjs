@@ -4,21 +4,21 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it } from 'node:test';
 
-import { landingDecision } from '#git/landing-decision.mjs';
-import { readLane, saveLane } from '#git/queue-state.mjs';
+import { landingDecision } from '#git/queue/landing-decision.mjs';
+import { readLane, saveLane } from '#git/queue/state.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
-import { createProject } from '#test/services.mjs';
-import { waitUntil } from '#test/wait.mjs';
-
-import { createMcpModule } from '../index.mjs';
-import { TOOLS } from '../server.mjs';
 import {
   call,
   connect,
   ok,
   resourceText,
   toolNames,
-} from './fixtures/client.mjs';
+} from '#test/mcp-client.mjs';
+import { createProject } from '#test/services.mjs';
+import { waitUntil } from '#test/wait.mjs';
+
+import { createMcpModule } from '../index.mjs';
+import { TOOLS } from '../server.mjs';
 
 /** @import { Client } from '@modelcontextprotocol/sdk/client/index.js' */
 /** @import { Approval } from '#services/types.d.ts' */
@@ -283,7 +283,7 @@ describe('MCP server', () => {
     const old = await readLane(ctx, project);
     const sha = 'b'.repeat(40);
     const base = 'c'.repeat(40);
-    /** @type {import('#git/merge.mjs').Entry} */
+    /** @type {import('#git/queue/merge.mjs').Entry} */
     const entry = {
       id: job.id,
       head: 'a'.repeat(40),

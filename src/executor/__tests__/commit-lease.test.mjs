@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { commitAccess } from '../git-access.mjs';
-import { signingNeeds } from '../git-jail-signing.mjs';
+import { signingNeeds } from '../git-jail/signing.mjs';
 
 it("sends the token of the lease with the executor's own commit", async () => {
   const item = {

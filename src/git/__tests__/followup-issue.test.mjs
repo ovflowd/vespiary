@@ -3,7 +3,7 @@ import { describe, it, mock } from 'node:test';
 
 import * as network from '#src/githosts/network.mjs';
 
-import { digest } from '../queue-policy.mjs';
+import { digest } from '../queue/policy.mjs';
 
 // The daemon reaches hosts through the address-checked client, not the global
 // fetch: hand its requests to the fake each case installs.

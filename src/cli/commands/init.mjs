@@ -1,6 +1,7 @@
 import { MAX_CONCURRENT_JOBS, NODE_CAPABILITIES } from '#config/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { isRoot } from '#core/owners.mjs';
+import { AGENT_NAMES } from '#providers/installers.mjs';
 import { PERSON_ROLES } from '#services/constants.mjs';
 
 import {
@@ -19,7 +20,6 @@ import { inputFromFlags } from '../init/flags.mjs';
 import { promptMissing } from '../init/prompts.mjs';
 import { printReport } from '../init/report.mjs';
 import { runInit } from '../init/run.mjs';
-import { AGENT_NAMES } from '../installers.mjs';
 import { assertRootsOwn, ROOT_INIT } from '../root.mjs';
 import { installedHome } from '../systemd.mjs';
 import { reviewInit } from '../terms.mjs';

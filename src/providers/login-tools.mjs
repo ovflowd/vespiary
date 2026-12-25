@@ -2,12 +2,12 @@ import { z } from 'zod';
 
 import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
 import { audit, validate } from '#api/helpers.mjs';
-import { AGENT_NAMES } from '#cli/installers.mjs';
 import { which } from '#cli/system.mjs';
 import { missingCliMessage } from '#core/cli-missing.mjs';
 import { conflict, unavailable } from '#core/errors.mjs';
 import { redactDeep } from '#core/logger.mjs';
 import { stripHomeWrites } from '#executor/home-writes.mjs';
+import { AGENT_NAMES } from '#providers/installers.mjs';
 import { getRequest, withNodeLock } from '#updates/state.mjs';
 
 import { commandRepair } from './login-cli.mjs';

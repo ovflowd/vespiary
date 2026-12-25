@@ -7,6 +7,7 @@ import { gunzipSync } from 'node:zlib';
 
 import { allowSource } from '#api/csp.mjs';
 import { WEB_DIR } from '#api/routes/web-assets.mjs';
+import { buildApi } from '#test/in-process-api.mjs';
 
 import {
   DOCUMENT_PATH,
@@ -15,7 +16,6 @@ import {
   REFERENCE_PATH,
 } from '../constants.mjs';
 import { referencePolicy } from '../routes.mjs';
-import { buildApi } from './fixtures/api.mjs';
 
 /** @type {Awaited<ReturnType<typeof buildApi>>} */
 let api;

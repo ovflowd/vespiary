@@ -2,13 +2,13 @@ import { delimiter, join } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
 import { runCommand } from '#core/process.mjs';
+import { runInstallerScript } from '#providers/installers.mjs';
 
 import {
   INSTALL_TIMEOUT_MS,
   MODEL_PULL_TIMEOUT_MS,
   TOOL_QUERY_TIMEOUT_MS,
 } from './constants.mjs';
-import { runInstallerScript } from './installers.mjs';
 
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { CommandResult } from '#core/types.d.ts' */

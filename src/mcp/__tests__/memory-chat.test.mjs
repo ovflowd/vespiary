@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { startTestDaemon } from '#test/daemon.mjs';
+import { connect, ok } from '#test/mcp-client.mjs';
 
 import { createMcpModule } from '../index.mjs';
-import { connect, ok } from './fixtures/client.mjs';
 
 it('delivers personal context only to the assigned orchestrator for a direct message', async t => {
   const d = await startTestDaemon({ modules: [createMcpModule()] });

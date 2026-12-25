@@ -4,7 +4,7 @@ import { jobFor } from '#api/auth/guard.mjs';
 import { consumePasskey, ownsQueue } from '#api/routes/merge-queue.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
-import { controls, control, lanes } from '#git/merge.mjs';
+import { controls, control, lanes } from '#git/queue/merge.mjs';
 
 import { confirmThen, confirmInput } from './confirm.mjs';
 import { audit, defineTool, result } from './shared.mjs';

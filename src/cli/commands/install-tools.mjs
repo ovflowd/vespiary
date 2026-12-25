@@ -1,5 +1,13 @@
 import { delimiter, dirname } from 'node:path';
 
+import {
+  installRelease,
+  parseToolList,
+  planToolInstall,
+  TOOL_NAMES,
+  toolDownloadText,
+} from '#providers/tool-installers.mjs';
+
 import { examples, list } from '../arguments.mjs';
 import { bind } from '../context.mjs';
 import { CliExit } from '../prompts.mjs';
@@ -8,17 +16,10 @@ import {
   runtimeStepCommand,
 } from '../runtime-installers.mjs';
 import { which } from '../system.mjs';
-import {
-  installRelease,
-  parseToolList,
-  planToolInstall,
-  TOOL_NAMES,
-  toolDownloadText,
-} from '../tool-installers.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { RuntimeStep, RuntimeStepResult } from '../runtime-types.d.ts' */
-/** @import { ToolDownload } from '../tool-installers.mjs' */
+/** @import { ToolDownload } from '#providers/tool-installers.mjs' */
 /** @import { CommandContext, Io } from '../types.d.ts' */
 
 /**

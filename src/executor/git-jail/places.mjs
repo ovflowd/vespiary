@@ -24,21 +24,21 @@ import {
 } from '#core/fs.mjs';
 import { GIT_DIR as OWN_FILES } from '#git/constants.mjs';
 
-import { keepList } from './checkout-list.mjs';
-import { OWN_GIT } from './constants.mjs';
-import { chmodNoFollow } from './files.mjs';
+import { keepList } from '../checkout-list.mjs';
+import { OWN_GIT } from '../constants.mjs';
+import { chmodNoFollow } from '../files.mjs';
 import {
   changeable,
   fixedFolder,
   outsideHomes,
   SETTINGS,
   within,
-} from './git-jail-fixed.mjs';
-import { toBranch } from './git-jail-head.mjs';
-import { copyGitFile } from './git-jail-settings.mjs';
+} from './fixed.mjs';
+import { toBranch } from './head.mjs';
+import { copyGitFile } from './settings.mjs';
 
 /** @import { Paths } from '#core/types.d.ts' */
-/** @import { GitOptions, JailPlace } from './types.d.ts' */
+/** @import { GitOptions, JailPlace } from '../types.d.ts' */
 
 /** Commands of a snapshot repository that read or change its files. */
 const WITH_FILES = new Set(['init', 'add', 'status', 'commit']);

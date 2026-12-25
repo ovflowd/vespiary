@@ -1,10 +1,10 @@
 import { compare } from './evidence.mjs';
-import { digest } from './queue-policy.mjs';
+import { digest } from './policy.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {Entry} from './merge.mjs' */
-/** @import {Policy} from './queue-retry.mjs' */
+/** @import {Policy} from './retry.mjs' */
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project

@@ -29,7 +29,7 @@ import { tempDirectory } from '#test/temp.mjs';
 import { behindBase, integrateBase } from '../base-freshness.mjs';
 import { resolveBase } from '../branches.mjs';
 import { syncClone } from '../clone.mjs';
-import { dropJail } from '../git-jail.mjs';
+import { dropJail } from '../git-jail/index.mjs';
 import { gitEnv } from '../git.mjs';
 import { createWorkspaceContext } from '../workspace-context.mjs';
 import { addWorktree } from '../worktree.mjs';

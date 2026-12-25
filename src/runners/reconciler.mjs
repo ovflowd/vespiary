@@ -2,6 +2,7 @@ import { join } from 'node:path';
 
 import { cutText } from '#core/text.mjs';
 
+import { renderOrchestratorEnv, renderSlotEnv } from './claude/units.mjs';
 import { reconcileCodexPool } from './codex/reconciler.mjs';
 import { sweepCodexInstances } from './codex/reset.mjs';
 import {
@@ -13,7 +14,6 @@ import {
 import { createGithubReconciler } from './github/reconcile.mjs';
 import { findKind, kindOptions, runnerKind } from './kinds.mjs';
 import { orchestratorUnit, runnerLayout, slotUnit } from './manifest.mjs';
-import { renderOrchestratorEnv, renderSlotEnv } from './units.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /**

@@ -1,10 +1,10 @@
 import { hasErrorCode } from '#core/errors.mjs';
 
-import { group } from './queue-summary.mjs';
+import { group } from './queue/summary.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Job} from '#services/types.d.ts' */
-/** @import {Entry,Lane} from './merge.mjs' */
+/** @import {Entry,Lane} from './queue/merge.mjs' */
 /** @typedef {Pick<Entry,'id'|'author'|'requester'>} Named */
 
 const PASSKEY = 'passkey:';

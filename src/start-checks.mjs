@@ -1,8 +1,8 @@
 import { currentUserName } from '#core/process.mjs';
 import { truncate } from '#core/text.mjs';
-import { installedGitProblem } from '#executor/git-version.mjs';
 import { stripHomeWrites } from '#executor/home-writes.mjs';
-import { wipeLeftoverEnvFiles } from '#orchestrator/tmux-launch.mjs';
+import { installedGitProblem } from '#git/version.mjs';
+import { wipeLeftoverEnvFiles } from '#orchestrator/tmux/launch.mjs';
 import { deployedProblems, RECOVERY } from '#security/deployed-hooks.mjs';
 import { runsAgents } from '#services/nodes.mjs';
 

@@ -14,8 +14,8 @@ import { createGitGrants } from './git-access.mjs';
 import { gitEnvironmentFrom } from './git.mjs';
 import { jobActivity } from './job-activity.mjs';
 import { jobGroups } from './job-group.mjs';
-import { poolGroup } from './pool-cgroup.mjs';
-import { sampleCapacityHost, sampleSlice } from './pool.mjs';
+import { poolGroup } from './pool/cgroup.mjs';
+import { sampleCapacityHost, sampleSlice } from './pool/index.mjs';
 import { createWorkspaceManager } from './workspace.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */

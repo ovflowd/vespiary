@@ -7,7 +7,7 @@ import { HARDENED_GIT } from '#executor/constants.mjs';
 import { commitById, git, gitTry } from '#executor/git.mjs';
 import { isolatedEnv } from '#executor/publish.mjs';
 
-import { digest } from './queue-policy.mjs';
+import { digest } from '../queue/policy.mjs';
 
 /** @typedef {{name:string,commit:{sha:string}}} Tip */
 /** @import {GitOptions} from '#executor/types.d.ts' */

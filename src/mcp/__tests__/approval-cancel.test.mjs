@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
-import { landingDecision } from '#git/landing-decision.mjs';
-import { readLane, saveLane } from '#git/queue-state.mjs';
+import { landingDecision } from '#git/queue/landing-decision.mjs';
+import { readLane, saveLane } from '#git/queue/state.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { call, connect, ok } from '#test/mcp-client.mjs';
 
 import { createMcpModule } from '../index.mjs';
-import { call, connect, ok } from './fixtures/client.mjs';
 
 /** @import { Client } from '@modelcontextprotocol/sdk/client/index.js' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
@@ -57,7 +57,7 @@ describe('MCP approval_cancel: who may withdraw an approval', () => {
       { by: 'author' }
     );
     const old = await readLane(ctx, project);
-    /** @type {import('#git/merge.mjs').Entry} */
+    /** @type {import('#git/queue/merge.mjs').Entry} */
     const entry = {
       id: job.id,
       head: 'a'.repeat(40),

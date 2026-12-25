@@ -17,14 +17,14 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { runRootScript, statAnswers } from '#test/root-script.mjs';
 
-import { installManifest, installOptions } from '../../install.mjs';
 import { runnerLayout } from '../../manifest.mjs';
-import { renderSpawnHook } from '../../units.mjs';
+import { installManifest, installOptions } from '../install.mjs';
 import {
   RUNNER_CREDENTIALS_DIR,
   renderRunnerCredential,
   renderRunnerRun,
 } from '../scripts.mjs';
+import { renderSpawnHook } from '../units.mjs';
 
 /** @import { RootScriptOptions } from '#test/types.d.ts' */
 

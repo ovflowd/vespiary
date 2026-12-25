@@ -18,7 +18,7 @@ import {
   submittedLine,
   typedLine,
 } from '../pane.mjs';
-import { createTmux } from '../tmux.mjs';
+import { createTmux } from '../tmux/client.mjs';
 import { queuedMessages } from '../wake-events.mjs';
 import { requestKey } from '../wake.mjs';
 import {

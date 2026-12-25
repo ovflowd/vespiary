@@ -8,10 +8,10 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { TEST_NODE_ID } from '#test/constants.mjs';
 import { createTestServices } from '#test/services.mjs';
 
+import { installManifest, installOptions } from '../claude/install.mjs';
+import { renderOrchestratorUnit, renderResetScript } from '../claude/units.mjs';
 import { bindRulesCheck, runnerDoctor, runnerHostChecks } from '../doctor.mjs';
-import { installManifest, installOptions } from '../install.mjs';
 import { runnerLayout } from '../manifest.mjs';
-import { renderOrchestratorUnit, renderResetScript } from '../units.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
 

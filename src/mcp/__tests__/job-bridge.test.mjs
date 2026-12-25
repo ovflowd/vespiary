@@ -7,7 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 import { collectCalls, deliver, openToolGate } from '#executor/catalog.mjs';
-import { changeCatalog, serverSchema } from '#services/catalog.mjs';
+import { changeCatalog, serverSchema } from '#services/catalog/index.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 const program = `

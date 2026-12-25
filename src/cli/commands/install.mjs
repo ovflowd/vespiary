@@ -2,13 +2,6 @@ import { resolve } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
 import { isRoot } from '#core/owners.mjs';
-
-import { choice, examples, list } from '../arguments.mjs';
-import { completionScript } from '../completion.mjs';
-import { SHELLS } from '../constants.mjs';
-import { bind, optionPath } from '../context.mjs';
-import { installDesktop, USER_INSTALL } from '../desktop.mjs';
-import { serviceConfig } from '../install-reviews.mjs';
 import {
   stepCommand,
   AGENT_NAMES,
@@ -16,7 +9,14 @@ import {
   planAgentInstall,
   runAgentInstall,
   userNpmPrefix,
-} from '../installers.mjs';
+} from '#providers/installers.mjs';
+
+import { choice, examples, list } from '../arguments.mjs';
+import { completionScript } from '../completion.mjs';
+import { SHELLS } from '../constants.mjs';
+import { bind, optionPath } from '../context.mjs';
+import { installDesktop, USER_INSTALL } from '../desktop.mjs';
+import { serviceConfig } from '../install-reviews.mjs';
 import { CliExit } from '../prompts.mjs';
 import {
   planRuntimeInstall,

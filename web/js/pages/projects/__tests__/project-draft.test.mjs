@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { api } from '../../lib/api.mjs';
-import { createDraftStore } from '../../lib/draft-store.mjs';
-import { bindDraftForm } from '../../lib/use-draft-form.mjs';
-import { saveProject } from '../projects/project-draft.mjs';
+import { api } from '../../../lib/api.mjs';
+import { createDraftStore } from '../../../lib/draft-store.mjs';
+import { bindDraftForm } from '../../../lib/use-draft-form.mjs';
+import { saveProject } from '../project-draft.mjs';
 
 for (const host of ['git.example.org:2222', 'git.example.org']) {
   it(`keeps an explicit SSH account on ${host} when editing the repository path`, async t => {

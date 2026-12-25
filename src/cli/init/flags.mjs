@@ -1,10 +1,10 @@
 import { resolve } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
+import { parseAgentList } from '#providers/installers.mjs';
 
 import { POSTGRES_URL } from '../constants.mjs';
 import { readSecret } from '../input.mjs';
-import { parseAgentList } from '../installers.mjs';
 import {
   parseAccountArg,
   parseGroupArgs,

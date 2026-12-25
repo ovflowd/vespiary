@@ -1,8 +1,8 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 
-import { hostRequest } from './http.mjs';
-import { effectivePolicy } from './policy.mjs';
-import { parseRemote } from './remote.mjs';
+import { hostRequest } from '../http.mjs';
+import { effectivePolicy } from '../policy.mjs';
+import { parseRemote } from '../remote.mjs';
 
 /** @import {Services,Project} from '#services/types.d.ts' */
 /** @typedef {Pick<Project,'id'|'source'>} Repository */
@@ -97,7 +97,7 @@ export const observe = async (
  * @param {Services} services - Primary
  * @param {string} projectId - Job project
  * @param {string} jobId - Publishing job
- * @param {import('./types.d.ts').GitGrant} grant - Daemon transport
+ * @param {import('../types.d.ts').GitGrant} grant - Daemon transport
  * @returns {Observer|undefined} Branch observer
  */
 export const watchPush = (

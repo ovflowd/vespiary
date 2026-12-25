@@ -9,10 +9,10 @@ import { conflict } from '#core/errors.mjs';
 import { lstatOrNull, readTextFile } from '#core/fs.mjs';
 import { commandFailure, runCommand } from '#core/process.mjs';
 
-import { COMMAND_PROBE_TIMEOUT_MS } from './constants.mjs';
-import { BWRAP } from './git-jail-command.mjs';
+import { COMMAND_PROBE_TIMEOUT_MS } from '../constants.mjs';
+import { BWRAP } from './command.mjs';
 
-/** @import { GitConfigPair, GitFolders } from './types.d.ts' */
+/** @import { GitConfigPair, GitFolders } from '../types.d.ts' */
 
 /** How long settings read once are used again. */
 const FRESH_MS = 5000;

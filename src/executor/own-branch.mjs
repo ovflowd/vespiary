@@ -11,7 +11,7 @@ import {
   FALLBACK_BRANCH_PREFIX,
 } from '#services/constants.mjs';
 
-import { pathForHand } from './git-jail-fixed.mjs';
+import { pathForHand } from './git-jail/fixed.mjs';
 import { gitConflict } from './git-said.mjs';
 
 /** @import { Stats } from 'node:fs' */

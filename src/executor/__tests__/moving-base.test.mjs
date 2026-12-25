@@ -6,17 +6,12 @@ import { it } from 'node:test';
 import { failBody } from '#cluster/schemas.mjs';
 import { pathExists } from '#core/fs.mjs';
 import {
-  by,
-  changes,
-  head,
-  finish,
-} from '#services/__tests__/review-fixtures.mjs';
-import {
   createExecutorHarness,
   createSourceRepo,
   git,
   waitForState,
 } from '#test/executor.mjs';
+import { by, changes, head, finish } from '#test/review.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { gitEnv } from '../git.mjs';

@@ -1,7 +1,6 @@
+import { AGENTS } from '#providers/installers.mjs';
 import { loginNeeded, resolveLogin } from '#providers/login.mjs';
 import { runsProviderJobs } from '#services/nodes.mjs';
-
-import { AGENTS } from '../installers.mjs';
 
 /** @import { LoginStatus } from '#providers/types.d.ts' */
 /** @import { Check, DetectResult } from '../types.d.ts' */

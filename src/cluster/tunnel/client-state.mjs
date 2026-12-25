@@ -6,8 +6,8 @@ import {
   TUNNEL_RETRY_MAX_MS,
   TUNNEL_RETRY_MIN_MS,
   TUNNEL_SILENCE_MS,
-} from './constants.mjs';
-import { createLinkStats } from './tunnel-stats.mjs';
+} from '../constants.mjs';
+import { createLinkStats } from './stats.mjs';
 
 /** @import { WebSocket } from 'ws' */
 /**
@@ -16,7 +16,7 @@ import { createLinkStats } from './tunnel-stats.mjs';
  *   ClientTunnelView,
  *   LinkStats,
  *   TunnelStart,
- * } from './types.d.ts'
+ * } from '../types.d.ts'
  */
 
 /**

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { findingStatus, reviewNumber, roundLabel } from '../review-history.mjs';
+import {
+  findingStatus,
+  reviewNumber,
+  roundLabel,
+} from '../../lib/review-history.mjs';
 
 it('marks only explicitly linked findings as filed', () => {
   const title = 'Same title';

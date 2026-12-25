@@ -1,4 +1,4 @@
-import { group } from './queue-summary.mjs';
+import { group } from './summary.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Lane,Entry} from './merge.mjs' */
 

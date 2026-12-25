@@ -6,10 +6,10 @@ import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
-import { call, connect, ok } from '#mcp/__tests__/fixtures/client.mjs';
 import { createMcpModule } from '#mcp/index.mjs';
 import { openStore } from '#store/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { call, connect, ok } from '#test/mcp-client.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { SESSION_COOKIE_INSECURE } from '../../../constants.mjs';

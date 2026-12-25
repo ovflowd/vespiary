@@ -6,7 +6,7 @@ import { invalid } from '#core/errors.mjs';
 import { isNotFound, writeFileAtomic } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { commandFailure, runCommand } from '#core/process.mjs';
-import { POOL_SLICE } from '#executor/pool-cgroup.mjs';
+import { POOL_SLICE } from '#executor/pool/cgroup.mjs';
 
 import { boundAgentUser } from './agent-bounds.mjs';
 import {

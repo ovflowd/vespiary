@@ -7,8 +7,8 @@ import { mergeReviewed, named } from '#executor/landing-rule.mjs';
 import { mergeTree, record, sharedVersion } from '#executor/shared-version.mjs';
 import { runsAgents } from '#services/nodes.mjs';
 
-import { storedMessage } from './commit-payload.mjs';
-import { resolveProject } from './grant.mjs';
+import { storedMessage } from '../commit-payload.mjs';
+import { resolveProject } from '../grant.mjs';
 
 /** @import {GitOptions} from '#executor/types.d.ts' */
 /** @import {Run} from '#executor/conflict-hunks.mjs' */

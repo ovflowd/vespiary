@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 
 import { HARDENED_GIT, OWN_GIT } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
-import { useJail } from './git-jail.mjs';
+import { useJail } from './git-jail/index.mjs';
 import { git, gitTry } from './git.mjs';
 import { MERGES, refuseMovedTwice } from './submodule-moves.mjs';
 

@@ -22,7 +22,7 @@ import { tempDirectory } from '#test/temp.mjs';
 
 import { cleanup } from '../cleanup.mjs';
 import { ACCOUNT_DIR } from '../constants.mjs';
-import { jobsRunAs } from '../git-jail-fixed.mjs';
+import { jobsRunAs } from '../git-jail/fixed.mjs';
 import { removeTree } from '../remove-tree.mjs';
 
 /** @import { TestContext } from 'node:test' */

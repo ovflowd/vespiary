@@ -3,8 +3,8 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { it } from 'node:test';
 
-import { taskOf, triesOf, workOf } from '#git/entry-work.mjs';
-import { summary } from '#git/queue-summary.mjs';
+import { taskOf, triesOf, workOf } from '#git/queue/entry-work.mjs';
+import { summary } from '#git/queue/summary.mjs';
 
 import { compact } from '../commands/merge-queue.mjs';
 import { cli } from './fixtures/cli.mjs';

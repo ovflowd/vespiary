@@ -11,8 +11,8 @@ import { DRIVERS } from '#test/stores.mjs';
 import { landingRight, NEEDS_OWNER } from '../landing-approval.mjs';
 import { landingDecision } from '../landing-decision.mjs';
 import { control, lanes, readLane, saveLane } from '../merge.mjs';
+import { digest } from '../policy.mjs';
 import { processProject } from '../processor.mjs';
-import { digest } from '../queue-policy.mjs';
 import { lab } from './queue-lab.mjs';
 
 /** @import {Auth} from '#api/types.d.ts' */

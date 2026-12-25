@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { MINUTE_MS } from '#core/constants.mjs';
+import { setup, finish, awaitRetry } from '#test/review.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
-
-import { setup, finish, awaitRetry } from './review-fixtures.mjs';
 
 it('keeps failed review attempts on one terminal infrastructure alert', async () => {
   await using t = await createTestServices();

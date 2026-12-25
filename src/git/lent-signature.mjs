@@ -6,13 +6,13 @@ import { cutText } from '#core/text.mjs';
 import { keyBlob, sshsigKey } from '#executor/git-access.mjs';
 import { requestSignature } from '#security/signer.mjs';
 
-import { LENDING, REFUSED } from './candidate-plan.mjs';
 import { parseCommit, signedCommitId } from './commit-payload.mjs';
 import { difference, plannedCommit, refusal } from './lent-commit.mjs';
-import { readLane } from './queue-state.mjs';
+import { LENDING, REFUSED } from './queue/candidate-plan.mjs';
+import { readLane } from './queue/state.mjs';
 
 /** @import { Job, Project, Services } from '#services/types.d.ts' */
-/** @import { Lending } from './candidate-plan.mjs' */
+/** @import { Lending } from './queue/candidate-plan.mjs' */
 /** @import { GitProfileRecord } from './types.d.ts' */
 
 /**

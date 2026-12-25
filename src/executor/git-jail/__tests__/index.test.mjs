@@ -17,10 +17,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { git } from '#test/executor.mjs';
 
-import { dropJail, JailError, jailProblem, useJail } from '../git-jail.mjs';
-import { gitTry, runGit } from '../git.mjs';
-import { pinnedEnv } from '../workspace-context.mjs';
-import { jailHome, runInside, SECRET } from './fixtures/jail-home.mjs';
+import {
+  jailHome,
+  runInside,
+  SECRET,
+} from '../../__tests__/fixtures/jail-home.mjs';
+import { gitTry, runGit } from '../../git.mjs';
+import { pinnedEnv } from '../../workspace-context.mjs';
+import { dropJail, JailError, jailProblem, useJail } from '../index.mjs';
 
 /** @param {string} text - Output with a name in each line */
 const names = text => text.split('\n').filter(Boolean).toSorted();

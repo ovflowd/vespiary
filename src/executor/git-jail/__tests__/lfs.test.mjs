@@ -8,11 +8,11 @@ import { it } from 'node:test';
 import { pathExists } from '#core/fs.mjs';
 import { git } from '#test/executor.mjs';
 
-import { gitConfigEnv } from '../git.mjs';
-import { serveGit } from './fixtures/git-login-host.mjs';
-import { jailHome, jailJob } from './fixtures/jail-home.mjs';
+import { serveGit } from '../../__tests__/fixtures/git-login-host.mjs';
+import { jailHome, jailJob } from '../../__tests__/fixtures/jail-home.mjs';
+import { gitConfigEnv } from '../../git.mjs';
 
-/** @import { FinalizeInput } from '../types.d.ts' */
+/** @import { FinalizeInput } from '../../types.d.ts' */
 
 const installed = await pathExists('/usr/bin/git-lfs');
 const skip = !installed && 'needs Git LFS in /usr/bin';

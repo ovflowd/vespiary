@@ -11,13 +11,9 @@ import {
   TUNNEL_NODE_FRAME_MAX,
   TUNNEL_PATH,
   TUNNEL_PRIMARY_FRAME_MAX,
-} from './constants.mjs';
-import {
-  loginTunnel,
-  refuseUpgrade,
-  tunnelStillValid,
-} from './tunnel-auth.mjs';
-import { opened, ended, history, snapshot } from './tunnel-history.mjs';
+} from '../constants.mjs';
+import { loginTunnel, refuseUpgrade, tunnelStillValid } from './auth.mjs';
+import { opened, ended, history, snapshot } from './history.mjs';
 import {
   hubState,
   rememberClosed,
@@ -27,15 +23,15 @@ import {
   statsOf,
   tunnelInfo,
   tunnelView,
-} from './tunnel-hub-state.mjs';
+} from './hub-state.mjs';
 import {
   apiAnswer,
   BASE_TUNNEL_OPS,
   errorResponse,
   nodeFrame,
   parseFrame,
-} from './tunnel-protocol.mjs';
-import { closeReason, messageSize } from './tunnel-stats.mjs';
+} from './protocol.mjs';
+import { closeReason, messageSize } from './stats.mjs';
 
 /** @import { IncomingMessage } from 'node:http' */
 /** @import { Duplex } from 'node:stream' */
@@ -50,10 +46,10 @@ import { closeReason, messageSize } from './tunnel-stats.mjs';
  *   TunnelInfo,
  *   TunnelOp,
  *   TunnelPeer,
- * } from './types.d.ts'
+ * } from '../types.d.ts'
  */
 
-/** @import { HubState } from './tunnel-hub-state.mjs' */
+/** @import { HubState } from './hub-state.mjs' */
 
 /** Close codes in the private range, so a node can tell them apart. */
 const CLOSE = Object.freeze({

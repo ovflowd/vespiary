@@ -6,7 +6,7 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { location, navigate } from '../../lib/router.mjs';
 import { ResultBody } from '../../pages/job.mjs';
-import { Editor } from '../../pages/memory-dialogs.mjs';
+import { Editor } from '../../pages/memory/dialogs.mjs';
 import { ClampedMarkdown, InlineCode, Markdown } from '../markdown.mjs';
 import { CodeBlock } from '../markdown/code.mjs';
 import { MARKDOWN_LIMITS } from '../markdown/limits.mjs';

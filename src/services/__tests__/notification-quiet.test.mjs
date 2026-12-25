@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { formatMessage } from '#messaging/format.mjs';
+import { finish, next, setup } from '#test/review.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 
 import { groupNotices, feedOf } from '../notification-groups.mjs';
 import { item } from '../notification-sources.mjs';
 import { notifications } from '../notifications.mjs';
-import { finish, next, setup } from './review-fixtures.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
 

@@ -2,7 +2,7 @@ import { mkdir } from 'node:fs/promises';
 
 import { unavailable } from '#core/errors.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
-import { checkWorker, hunkJob } from '#git/repair-policy.mjs';
+import { checkWorker, hunkJob } from '#git/queue/repair-policy.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { getProvider } from '#providers/registry.mjs';
 import { jobRoleQuery, roleProblem } from '#providers/roles.mjs';

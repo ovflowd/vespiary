@@ -8,7 +8,7 @@ import { conflict } from '#core/errors.mjs';
 
 import { errorKind, exitKind, metFullDisk } from '../failure-kind.mjs';
 import { describeFailure } from '../failure.mjs';
-import { JailError } from '../git-jail.mjs';
+import { JailError } from '../git-jail/index.mjs';
 import { git, gitEnvironmentFrom } from '../git.mjs';
 
 /** @import { JobStatus, TrackedJob } from '../types.d.ts' */

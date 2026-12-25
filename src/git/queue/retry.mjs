@@ -2,6 +2,7 @@ import { conflict, hasErrorCode, isVespiaryError } from '#core/errors.mjs';
 import { errorKind } from '#executor/failure-kind.mjs';
 import { sortingText } from '#executor/git-said.mjs';
 
+import { canAskAgain } from '../http.mjs';
 import { waitingEntry } from './edit-entry.mjs';
 import {
   awaitsNode,
@@ -10,11 +11,10 @@ import {
   lostText,
   passing,
 } from './failure-cause.mjs';
-import { canAskAgain } from './http.mjs';
-import { digest } from './queue-policy.mjs';
-import { failureText } from './queue-summary.mjs';
+import { digest } from './policy.mjs';
+import { failureText } from './summary.mjs';
 /** @import {Lane,Entry} from './merge.mjs' */
-/** @import {policyFor} from './queue-policy.mjs' */
+/** @import {policyFor} from './policy.mjs' */
 /** @typedef {Awaited<ReturnType<typeof policyFor>>} Policy */
 
 /** @param {Lane} lane - Current queue

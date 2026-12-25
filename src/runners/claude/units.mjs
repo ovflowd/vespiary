@@ -2,19 +2,16 @@ import { METADATA_DENY } from '#core/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 
 import {
-  orchestratorSecretFile,
-  RUNNER_CREDENTIALS_DIR,
-} from './claude/scripts.mjs';
-import {
   ORCHESTRATOR_UNIT,
   RUNNERS_SLICE,
   SLOT_UNIT,
   SLOT_USER_PREFIX,
-} from './constants.mjs';
-import { orchestratorOf, runnerLayout } from './manifest.mjs';
-import { SLOT_DIRS_SHELL } from './slot-shell.mjs';
+} from '../constants.mjs';
+import { orchestratorOf, runnerLayout } from '../manifest.mjs';
+import { SLOT_DIRS_SHELL } from '../slot-shell.mjs';
+import { orchestratorSecretFile, RUNNER_CREDENTIALS_DIR } from './scripts.mjs';
 
-/** @import { InstallOptions, RunnerManifest } from './types.d.ts' */
+/** @import { InstallOptions, RunnerManifest } from '../types.d.ts' */
 
 export const DOCS =
   'https://github.com/ovflowd/vespiary/blob/main/docs/runners.md';

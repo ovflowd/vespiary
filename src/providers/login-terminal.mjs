@@ -8,7 +8,7 @@ import { EXIT_CANNOT_START } from '#core/constants.mjs';
 import { writeJsonAtomic } from '#core/fs.mjs';
 import { ownCommand } from '#core/umask.mjs';
 import { LAUNCHER_PATH } from '#orchestrator/launch.mjs';
-import { createTmux, createTmuxRunner } from '#orchestrator/tmux.mjs';
+import { createTmux, createTmuxRunner } from '#orchestrator/tmux/client.mjs';
 
 import {
   LOGIN_OUTPUT_MAX_CHARS,

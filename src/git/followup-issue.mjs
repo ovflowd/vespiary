@@ -14,7 +14,7 @@ import {
 } from './hosts.mjs';
 import { expectOk, hostRequest } from './http.mjs';
 import { revokeInstallationToken } from './minting.mjs';
-import { digest } from './queue-policy.mjs';
+import { digest } from './queue/policy.mjs';
 import { repoWebUrl } from './remote.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */

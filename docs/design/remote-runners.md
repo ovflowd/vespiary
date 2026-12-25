@@ -200,7 +200,7 @@ an OS upgrade or a separate 24.04 VM first.
 | Piece                     | Where                                                                                                                                                              |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Kinds, options, flags     | `src/runners/kinds.mjs`                                                                                                                                            |
-| Install, units, scripts   | `src/runners/install.mjs`, `units.mjs`, `deploy/systemd/vespiary-runner*@.service`                                                                                 |
+| Install, units, scripts   | `src/runners/claude/install.mjs`, `units.mjs`, `deploy/systemd/vespiary-runner*@.service`                                                                          |
 | Reconciler, driver, probe | `src/runners/reconciler.mjs`, `driver.mjs`, `files.mjs`, `manifest.mjs`                                                                                            |
 | Alerts, doctor, API       | `src/runners/watch.mjs`, `doctor.mjs`, `routes.mjs`                                                                                                                |
 | Approval hold             | `src/runners/hold.mjs`, `src/services/runner-work.mjs`                                                                                                             |

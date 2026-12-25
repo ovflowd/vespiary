@@ -117,7 +117,7 @@ const objectPath = options =>
  * Publish only owned job refs. The private hook checks the actual receive-pack
  * advertisement too, closing the race between ls-remote and a fast-forward.
  *
- * @param {{createOnly?:boolean,start?:unknown,observe?:import('#git/ownership.mjs').Observer,branchRules?:string[],context?:Pick<WorkspaceContext,'run'>,project:PushProject, account?:Transport|null, identity:unknown, id:string, recordedBranch?:string|null, branch:string|null, commit:string, options:GitOptions, env:GitOptions['env']}} input - Saved object and authenticated transport
+ * @param {{createOnly?:boolean,start?:unknown,observe?:import('#git/branches/ownership.mjs').Observer,branchRules?:string[],context?:Pick<WorkspaceContext,'run'>,project:PushProject, account?:Transport|null, identity:unknown, id:string, recordedBranch?:string|null, branch:string|null, commit:string, options:GitOptions, env:GitOptions['env']}} input - Saved object and authenticated transport
  * @returns {Promise<boolean>} Whether this push created the ref
  */
 export const publish = async input => {
@@ -347,7 +347,7 @@ if read -r extra; then exit 1; fi
  * Verify the live default and ancestor immediately before a normal push.
  *
  * @param {GitOptions & {cwd:string}} transport - Private bare repository
- * @param {{createOnly?:boolean,start?:unknown,observe?:import('#git/ownership.mjs').Observer,destination:Omit<Parameters<typeof checkProtection>[0],'exists'>,url:string,commit:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'run'>}} target - Verified destination
+ * @param {{createOnly?:boolean,start?:unknown,observe?:import('#git/branches/ownership.mjs').Observer,destination:Omit<Parameters<typeof checkProtection>[0],'exists'>,url:string,commit:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'run'>}} target - Verified destination
  * @returns {Promise<boolean>} Whether this push created the ref
  */
 const updateRemote = async (transport, target) => {

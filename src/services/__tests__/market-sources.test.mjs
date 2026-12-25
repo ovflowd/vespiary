@@ -3,8 +3,8 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { changeCatalog, readCatalog } from '../catalog.mjs';
-import { bundledSkills, registryPage } from '../market-sources.mjs';
+import { changeCatalog, readCatalog } from '../catalog/index.mjs';
+import { bundledSkills, registryPage } from '../catalog/market-sources.mjs';
 
 it('rechecks the bundled signature and preserves pins when discovery is disabled', async t => {
   const fixture = await createTestServices();

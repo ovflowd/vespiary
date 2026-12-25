@@ -32,7 +32,7 @@ import { takeRoute } from './provider-route.mjs';
 import { OrchestratorRuntime } from './runtime.mjs';
 import { SessionProbe } from './session-probe.mjs';
 import { providerReady, SessionSetup } from './setup.mjs';
-import { TmuxDriver } from './tmux-driver.mjs';
+import { TmuxDriver } from './tmux/driver.mjs';
 import { sessionWindows } from './windows-poll.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */

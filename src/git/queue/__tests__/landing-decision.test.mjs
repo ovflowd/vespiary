@@ -4,7 +4,7 @@ import { it } from 'node:test';
 import { addOwner, createTestServices } from '#test/services.mjs';
 
 import { checkLandingChoice, landingDecision } from '../landing-decision.mjs';
-import { readLane, saveLane } from '../queue-state.mjs';
+import { readLane, saveLane } from '../state.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Entry} from '../merge.mjs' */

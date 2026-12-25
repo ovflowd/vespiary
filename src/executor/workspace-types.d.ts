@@ -82,7 +82,7 @@ export interface RepairInput {
 }
 
 export interface FinalizeInput {
-  observe?: import('#git/ownership.mjs').Observer;
+  observe?: import('#git/branches/ownership.mjs').Observer;
   project?: PushProject;
   account?: Transport | null;
   branchRules?: string[];
@@ -187,7 +187,7 @@ export interface GitFolders {
   gitDir: string;
 }
 
-/** What a Git command sees in the jail (see `git-jail.mjs`). */
+/** What a Git command sees in the jail (see `git-jail/index.mjs`). */
 export interface JailPlace {
   /** Where it starts. */
   cwd: string;

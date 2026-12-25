@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { baseBranch } from '#config/sections/merge-queue.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 
+import { contributors } from '../contributors.mjs';
+import { saveControl } from './adoption.mjs';
 import { landingRange, settleBatches } from './batch.mjs';
-import { contributors } from './contributors.mjs';
 import {
   assertIdle,
   enrollmentOptions,
@@ -16,26 +17,20 @@ import { effortsOf } from './entry-work.mjs';
 import { rejectDuplicate } from './equivalence.mjs';
 import { changeFailed, coversFailed } from './failed-entries.mjs';
 import { assertApprover, ownApproval } from './landing-approval.mjs';
-import { saveControl } from './queue-adoption.mjs';
-import { leaseKey } from './queue-lease.mjs';
-import {
-  policyFor,
-  commitRoot,
-  comparison,
-  projectPage,
-} from './queue-policy.mjs';
-import { unchanged } from './queue-retry.mjs';
-import { readLane, saveLane, reviewed, sourceBranch } from './queue-state.mjs';
-import { summary } from './queue-summary.mjs';
+import { leaseKey } from './lease.mjs';
+import { policyFor, commitRoot, comparison, projectPage } from './policy.mjs';
 import { resolveOutcome } from './reconcile.mjs';
 import { restored } from './repair-origin.mjs';
+import { unchanged } from './retry.mjs';
 import { grantStanding } from './standing-grant.mjs';
+import { readLane, saveLane, reviewed, sourceBranch } from './state.mjs';
+import { summary } from './summary.mjs';
 /** @import {Project, Job} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /**
  * @typedef {{project:string,id:string,head:string,review:string,autopilot?:boolean}} Enrollment
  * @typedef {{id:string,head:string,reviewedAt:number,review:string,priority:number,depends:string[],state:string,base?:string,integration?:string,baseline?:string[],checks?:string[],candidate?:string,observedBase?:string,branch?:string,reason?:string,checkedHead?:string,checkedBase?:string,results?:string[],author?:string,inFlight?:string,requester?:string,people?:string[],approved?:string,approvedBase?:string,approvedHead?:string,actor?:string,decisionRef?:string,retries?:number,fix?:string,sourceBranch?:string,reviewedBase?:string,inspected?:string,settled?:string,rebases?:number,started?:number,transportRetries?:number,credentials?:number,retryAt?:number,attempt?:number,limit?:number,account?:string,alerted?:boolean|string,cause?:string,series?:string,supersededBy?:string,history?:string[],direct?:boolean,stackedOn?:string,repair?:import("./repair.mjs").Repair,range?:{bases:string[],base?:string},unverified?:string,netRange?:boolean,reworked?:boolean,deferred?:string,repairs?:string[],batch?:import("./batch.mjs").Batch,leader?:string,solo?:boolean,unproven?:string,checksWait?:{candidate:string,since:number},gate?:import("./gate-repair.mjs").Gate,comparedAt?:number,overlap?:import('./containment.mjs').Coverage,needsPerson?:boolean,failedAt?:number,leftAt?:number,finishedAt?:number}} Entry
- * @typedef {{project:string,name:string,base:string,key:string,terms:string,paused:boolean,pauseReason?:string,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number},digest?:import('./queue-digest.mjs').Digest}} Lane
+ * @typedef {{project:string,name:string,base:string,key:string,terms:string,paused:boolean,pauseReason?:string,automatic?:boolean,entries:Entry[],grant?:{actor:string,until:number,since:number},digest?:import('./digest.mjs').Digest}} Lane
  */
 export { readLane, saveLane, reviewed };
 

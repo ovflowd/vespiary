@@ -8,7 +8,7 @@ import { reportOldUnit } from './job-end.mjs';
 import { retryUsage } from './job-usage.mjs';
 import { fill, release, tick } from './leasing.mjs';
 import { heartbeat, monitor } from './monitor.mjs';
-import { resumeMemoryJob } from './pool-pressure.mjs';
+import { resumeMemoryJob } from './pool/pressure.mjs';
 import { tryReady } from './readiness.mjs';
 import { createRuntime, hold } from './runtime.mjs';
 import { stopJob } from './stop.mjs';

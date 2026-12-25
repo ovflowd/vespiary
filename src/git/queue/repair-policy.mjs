@@ -2,7 +2,7 @@ import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { conflict } from '#core/errors.mjs';
 import { roleProblem } from '#providers/roles.mjs';
 
-import { digest } from './queue-policy.mjs';
+import { digest } from './policy.mjs';
 
 /** @import {Settings} from '#config/types.d.ts' */
 /** @import {Job,Project} from '#services/types.d.ts' */

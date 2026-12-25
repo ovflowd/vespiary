@@ -4,8 +4,8 @@ import { git } from '#executor/git.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
 import { access, fetchHistory, readBase } from './land.mjs';
 import { answered, askLater } from './landing-pause.mjs';
-import { policyFor } from './queue-policy.mjs';
-import { transient } from './queue-retry.mjs';
+import { policyFor } from './policy.mjs';
+import { transient } from './retry.mjs';
 import { assertParts, candidateOf, includesCommit } from './reviewed-range.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */

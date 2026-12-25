@@ -1,9 +1,9 @@
 import { adminLine, nudgeLine } from './messages.mjs';
-import { typeNudge } from './tmux-input.mjs';
+import { typeNudge } from './tmux/input.mjs';
 import { queueMessage } from './wake-events.mjs';
 
 /** @import { HeadlessDriver } from './headless-driver.mjs' */
-/** @import { TmuxDriver } from './tmux-driver.mjs' */
+/** @import { TmuxDriver } from './tmux/driver.mjs' */
 
 /** Deliver an owner's nudge or queue it behind a headless turn.
  * @param {TmuxDriver} tmux - Interactive driver

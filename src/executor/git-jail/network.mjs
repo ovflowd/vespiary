@@ -11,12 +11,12 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { quoteData } from '#core/text.mjs';
 
-import { ETC_NETWORK } from './git-jail-command.mjs';
-import { fixedFile, takeWrites, within } from './git-jail-fixed.mjs';
-import { expanded, keepCopy, readChecked } from './git-jail-settings.mjs';
+import { ETC_NETWORK } from './command.mjs';
+import { fixedFile, takeWrites, within } from './fixed.mjs';
+import { expanded, keepCopy, readChecked } from './settings.mjs';
 
 /** @import { Stats } from 'node:fs' */
-/** @import { GitConfigPair } from './types.d.ts' */
+/** @import { GitConfigPair } from '../types.d.ts' */
 
 /** Variables with a proxy or the certificates to trust. */
 const NETWORK_ENV = [

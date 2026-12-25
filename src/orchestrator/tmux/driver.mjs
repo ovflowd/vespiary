@@ -1,20 +1,23 @@
 import { commandsOf } from '#security/deployed-hooks.mjs';
 
-import { carryPause, observeAccount } from './account.mjs';
+import { carryPause, observeAccount } from '../account.mjs';
 import {
   ADOPTED,
   EXIT_LINES,
   NO_PANE_HINTS,
   QUICK_EXIT_MS,
-} from './constants.mjs';
-import { detectDecision, finalPaneReply } from './decisions.mjs';
-import { manageDoctor } from './doctor.mjs';
-import { evaluateGuard, renewedGuardState } from './guard.mjs';
-import { launchTarget } from './instances.mjs';
-import * as panes from './pane.mjs';
-import { serverProblem } from './setup.mjs';
-import { endAlerts, StartBackoff } from './start-backoff.mjs';
-import { readForGuard, submitLine } from './tmux-input.mjs';
+} from '../constants.mjs';
+import { detectDecision, finalPaneReply } from '../decisions.mjs';
+import { manageDoctor } from '../doctor.mjs';
+import { evaluateGuard, renewedGuardState } from '../guard.mjs';
+import { launchTarget } from '../instances.mjs';
+import * as panes from '../pane.mjs';
+import { serverProblem } from '../setup.mjs';
+import { endAlerts, StartBackoff } from '../start-backoff.mjs';
+import { TranscriptUsage } from '../transcript-usage.mjs';
+import { deliverQueuedToPane } from '../wake-events.mjs';
+import { beforeDelivery, sendWake } from '../wake.mjs';
+import { readForGuard, submitLine } from './input.mjs';
 import {
   buildInteractiveInvocation,
   hookRefresh,
@@ -24,14 +27,11 @@ import {
   paneStart,
   saveStart,
   startTmuxSession,
-} from './tmux-launch.mjs';
-import { settleUncertain } from './tmux-receipt.mjs';
-import { TranscriptUsage } from './transcript-usage.mjs';
-import { deliverQueuedToPane } from './wake-events.mjs';
-import { beforeDelivery, sendWake } from './wake.mjs';
+} from './launch.mjs';
+import { settleUncertain } from './receipt.mjs';
 
-/** @import { OrchestratorRuntime } from './runtime.mjs' */
-/** @import { SessionSetup } from './setup.mjs' */
+/** @import { OrchestratorRuntime } from '../runtime.mjs' */
+/** @import { SessionSetup } from '../setup.mjs' */
 /**
  * @import {
  *   GuardAction,
@@ -44,7 +44,7 @@ import { beforeDelivery, sendWake } from './wake.mjs';
  *   Session,
  *   Tmux,
  *   Wake,
- * } from './types.d.ts'
+ * } from '../types.d.ts'
  */
 
 /**

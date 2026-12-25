@@ -11,7 +11,7 @@ import { status } from '../lib/status.mjs';
 import { HistoryView } from './approvals/history.mjs';
 import { focusPageTitle, PendingView } from './approvals/pending.mjs';
 import { SingleView } from './approvals/single.mjs';
-import { MergeQueue } from './merge-queue.mjs';
+import { MergeQueue } from './queue/merge-panel.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

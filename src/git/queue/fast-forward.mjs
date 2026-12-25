@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { conflict } from '#core/errors.mjs';
 import { git, gitTry } from '#executor/git.mjs';
 
+import { swap } from '../swap.mjs';
 import { forPerson } from './failure-cause.mjs';
 import { assertParts } from './reviewed-range.mjs';
-import { swap } from './swap.mjs';
 /** @import {GitOptions} from '#executor/types.d.ts' */
 /** @import {Candidate} from './reviewed-range.mjs' */
-/** @typedef {{source:string,base:string,branch:string,head:string,expected:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:string[],parts?:Candidate[],verify:boolean,publicKey?:string|null,transport?:import("./types.d.ts").Transport|null}} Target */
+/** @typedef {{source:string,base:string,branch:string,head:string,expected:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:string[],parts?:Candidate[],verify:boolean,publicKey?:string|null,transport?:import("../types.d.ts").Transport|null}} Target */
 
 /**
  * Rejects unsigned commits and incomplete revision listings.

@@ -4,7 +4,7 @@ import { expect, mocked, spyOn, userEvent, waitFor } from 'storybook/test';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { useKeepFocus } from '../../lib/list-focus.mjs';
-import { MergeList } from '../../pages/merge-queue.mjs';
+import { MergeList } from '../../pages/queue/merge-panel.mjs';
 import { ActionButton } from '../buttons.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { entry, lane, openQueue } from './merge-fixtures.mjs';

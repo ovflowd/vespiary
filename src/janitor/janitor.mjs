@@ -15,7 +15,7 @@
 import { HOUR_MS } from '#core/constants.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 import { runGit } from '#executor/git.mjs';
-import { expireArchives } from '#git/branch-archive.mjs';
+import { expireArchives } from '#git/branches/archive.mjs';
 
 import {
   COMMAND_TIMEOUT_MS,

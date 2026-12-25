@@ -7,7 +7,7 @@ import { it } from 'node:test';
 import { createPaths } from '#core/paths.mjs';
 
 import { JAIL_RETRY_MS } from '../constants.mjs';
-import { dropJail, JailError, useJail } from '../git-jail.mjs';
+import { dropJail, JailError, useJail } from '../git-jail/index.mjs';
 import { canFinish, jailBroke, sandboxProblemOf } from '../jail-health.mjs';
 
 /** @import { ExecutorRuntime } from '../types.d.ts' */

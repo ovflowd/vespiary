@@ -2,9 +2,9 @@ import { join } from 'node:path';
 
 import { readTail } from '#core/fs.mjs';
 
+import { renderArgsEnv } from '../claude/units.mjs';
 import { INACTIVE_UNIT, STARTUP_GRACE_MS } from '../constants.mjs';
 import { kindOptions } from '../kinds.mjs';
-import { renderArgsEnv } from '../units.mjs';
 import { ALIVE, CODEX_UNIT, MCP_TOKEN_ENV } from './constants.mjs';
 import { codexKind } from './kind.mjs';
 import { loginFields, settleLogin, SIGNED_OUT } from './login-state.mjs';

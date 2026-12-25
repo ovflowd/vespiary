@@ -5,7 +5,7 @@ import { lstatOrNull, pathExists } from '#core/fs.mjs';
 import { dropGone, dropNew, isOwnList } from '#executor/checkout-list.mjs';
 import { isUnfinished } from '#executor/checkouts.mjs';
 import { HARDENED_GIT } from '#executor/constants.mjs';
-import { hasJail } from '#executor/git-jail.mjs';
+import { hasJail } from '#executor/git-jail/index.mjs';
 import { assertLockedDown } from '#executor/repo-guard.mjs';
 
 import {

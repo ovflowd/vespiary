@@ -44,7 +44,7 @@ import { waitUntil as waitFor } from '#test/wait.mjs';
 
 import { ACCOUNT_DIR, LAUNCH_FILE, SETUP_TIMEOUT_MS } from '../constants.mjs';
 import { groupPaths, groupRuns, jobGroups, killGroup } from '../job-group.mjs';
-import { observeJobs } from '../pool-observe.mjs';
+import { observeJobs } from '../pool/observe.mjs';
 import { agentRequestSchema } from '../schemas.mjs';
 import { stateFile } from '../state.mjs';
 import { claudeLogin } from './fixtures/logins.mjs';

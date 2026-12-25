@@ -1,7 +1,7 @@
 import { poolReading } from '#cluster/pool-reading.mjs';
 import { getSamples } from '#cluster/queue.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';
-import { liveCapacity } from '#executor/pool.mjs';
+import { liveCapacity } from '#executor/pool/index.mjs';
 
 import { LOOP_ALERT_EVERY_MS } from './constants.mjs';
 import { createEventLoopMonitor, loopDelays } from './event-loop.mjs';

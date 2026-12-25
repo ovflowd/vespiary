@@ -3,9 +3,9 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { adoptQueues } from '../queue-adoption.mjs';
-import { digest, laneFor, policyFor } from '../queue-policy.mjs';
-import { readLane } from '../queue-state.mjs';
+import { adoptQueues } from '../adoption.mjs';
+import { digest, laneFor, policyFor } from '../policy.mjs';
+import { readLane } from '../state.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */

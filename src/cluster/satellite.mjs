@@ -16,7 +16,7 @@ import {
   WARN_EVERY_FAILURES,
 } from './constants.mjs';
 import { createNodeOps } from './node-ops.mjs';
-import { tunnelTimings } from './tunnel-settings.mjs';
+import { tunnelTimings } from './tunnel/settings.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { JobCapacity } from '#executor/types.d.ts' */

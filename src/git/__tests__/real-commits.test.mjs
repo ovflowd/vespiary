@@ -17,9 +17,9 @@ import {
 } from '#test/executor.mjs';
 import { addOwner } from '#test/services.mjs';
 
-import { discover } from '../enrollment.mjs';
-import { control } from '../merge.mjs';
-import { processProject } from '../processor.mjs';
+import { discover } from '../queue/enrollment.mjs';
+import { control } from '../queue/merge.mjs';
+import { processProject } from '../queue/processor.mjs';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
 const AGENT = join(ROOT, '__tests__/fixtures/real-commits-agent.mjs');
@@ -30,9 +30,9 @@ const SAFE =
 
 /** They add to an environment they are given, or only use it. */
 const GIVEN = [
-  'executor/git-jail-remote.mjs',
-  'executor/git-jail-settings.mjs',
-  'executor/git-jail-user.mjs',
+  'executor/git-jail/remote.mjs',
+  'executor/git-jail/settings.mjs',
+  'executor/git-jail/user.mjs',
   'executor/review-home.mjs',
   'sources/diff.mjs',
 ];

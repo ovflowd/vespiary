@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
-import { assertCandidate } from '#git/reviewed-range.mjs';
+import { assertCandidate } from '#git/queue/reviewed-range.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 
 import { resolveHunks, rewrite } from '../conflict-hunks.mjs';

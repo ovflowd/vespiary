@@ -1,9 +1,9 @@
-import { ActionButton } from '../components/buttons.mjs';
-import { Card } from '../components/ui.mjs';
-import { api } from '../lib/api.mjs';
-import { html } from '../lib/html.mjs';
-import { isAdmin } from '../lib/rights.mjs';
-import { href, jobPath } from '../lib/router.mjs';
+import { ActionButton } from '../../components/buttons.mjs';
+import { Card } from '../../components/ui.mjs';
+import { api } from '../../lib/api.mjs';
+import { html } from '../../lib/html.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
+import { href, jobPath } from '../../lib/router.mjs';
 
 /** @typedef {{projectId:string,project:string,open:number,jobId:string|null}} CleanUp */
 

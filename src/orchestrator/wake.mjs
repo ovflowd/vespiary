@@ -9,7 +9,7 @@ import {
 } from './messages.mjs';
 
 /** @import { GuardAction, GuardResult, GuardSettings, GuardState, PaneObservation, PendingWork } from './types.d.ts' */
-/** @import { TmuxDriver } from './tmux-driver.mjs' */
+/** @import { TmuxDriver } from './tmux/driver.mjs' */
 
 const RESPONSE_MS = 5 * 60_000;
 

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { pathExists } from '#core/fs.mjs';
-import { dropJail } from '#executor/git-jail.mjs';
+import { dropJail } from '#executor/git-jail/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 import { useTestJail } from '#test/git-jail.mjs';

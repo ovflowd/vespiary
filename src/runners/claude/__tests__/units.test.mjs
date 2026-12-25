@@ -17,14 +17,14 @@ import { promisify } from 'node:util';
 
 import { readText } from '#test/repo.mjs';
 
-import { renderRunnerCredential, renderRunnerRun } from '../claude/scripts.mjs';
-import { createSystemdDriver, parseShow } from '../driver.mjs';
+import { createSystemdDriver, parseShow } from '../../driver.mjs';
+import { manifestSchema, readManifest, runnerLayout } from '../../manifest.mjs';
 import {
   installManifest,
   installOptions,
   planRunnerInstall,
 } from '../install.mjs';
-import { manifestSchema, readManifest, runnerLayout } from '../manifest.mjs';
+import { renderRunnerCredential, renderRunnerRun } from '../scripts.mjs';
 import {
   renderOrchestratorUnit,
   renderPolkitRule,

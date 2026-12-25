@@ -4,25 +4,25 @@ import { mem } from 'systeminformation';
 
 import { DEFAULT_JOB_MEMORY } from '#services/queue/memory.mjs';
 
-import { fileCache } from './job-memory.mjs';
-import { hostMemory, waitingForMemory } from './limits.mjs';
-import { assessMemory, explainsPsi, growthRoom } from './memory-policy.mjs';
-import { memoryCounter, memoryPressure } from './pool-cgroup.mjs';
+import { fileCache } from '../job-memory.mjs';
+import { hostMemory, waitingForMemory } from '../limits.mjs';
+import { assessMemory, explainsPsi, growthRoom } from '../memory-policy.mjs';
+import { memoryCounter, memoryPressure } from './cgroup.mjs';
 import {
   poolSlots,
   jobCeiling,
   poolHeadroom,
   resolveMemory,
-} from './pool-model.mjs';
-import { observeJobs, publicJob } from './pool-observe.mjs';
-import { relievePressure } from './pool-pressure.mjs';
-import { POOL_REASON } from './pool-reasons.mjs';
+} from './model.mjs';
+import { observeJobs, publicJob } from './observe.mjs';
+import { relievePressure } from './pressure.mjs';
+import { POOL_REASON } from './reasons.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
-/** @import { HostMemory } from './limits.mjs' */
-/** @import { SampleContext } from './pool-observe.mjs' */
-/** @import { PoolReason } from './pool-reasons.mjs' */
-/** @import { ExecutorRuntime } from './types.d.ts' */
+/** @import { HostMemory } from '../limits.mjs' */
+/** @import { SampleContext } from './observe.mjs' */
+/** @import { PoolReason } from './reasons.mjs' */
+/** @import { ExecutorRuntime } from '../types.d.ts' */
 
 /**
  * Read the host independently of the job pool, including pressure and CPU load.

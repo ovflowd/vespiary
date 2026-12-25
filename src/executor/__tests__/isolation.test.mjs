@@ -32,7 +32,7 @@ import { reviewedAccount } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { JAIL_RETRY_MS, STOP_FILE } from '../constants.mjs';
-import { dropJail, useJail } from '../git-jail.mjs';
+import { dropJail, useJail } from '../git-jail/index.mjs';
 import { stateFile } from '../state.mjs';
 import { claudeLogin } from './fixtures/logins.mjs';
 

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { memoryCounter, memoryPressure } from './pool-cgroup.mjs';
+import { memoryCounter, memoryPressure } from './pool/cgroup.mjs';
 
 const ROOT = '/sys/fs/cgroup';
 

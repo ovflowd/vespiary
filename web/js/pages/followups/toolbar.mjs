@@ -1,13 +1,13 @@
-import { ActionButton } from '../components/buttons.mjs';
-import { SelectField, TextField } from '../components/fields.mjs';
-import { FilterChips } from '../components/filter-chips.mjs';
-import { FilterBar } from '../components/list-controls.mjs';
-import { sentenceCase } from '../lib/format.mjs';
-import { html } from '../lib/html.mjs';
-import { FindingActions } from './followup-actions.mjs';
-import { classLabel, statuses, statusLabel } from './followup-filters.mjs';
+import { ActionButton } from '../../components/buttons.mjs';
+import { SelectField, TextField } from '../../components/fields.mjs';
+import { FilterChips } from '../../components/filter-chips.mjs';
+import { FilterBar } from '../../components/list-controls.mjs';
+import { sentenceCase } from '../../lib/format.mjs';
+import { html } from '../../lib/html.mjs';
+import { FindingActions } from './actions.mjs';
+import { classLabel, statuses, statusLabel } from './filters.mjs';
 
-/** @import { defaults } from './followup-filters.mjs' */
+/** @import { defaults } from './filters.mjs' */
 
 /** @param {{scope:{checked:boolean,partial:boolean,toggle:(()=>void)|null},selected:any[],everything?:()=>Promise<void>,clear:()=>void,finish:()=>void}} props - The page's checkbox, what is selected and what it can do */
 export const SelectionToolbar = ({

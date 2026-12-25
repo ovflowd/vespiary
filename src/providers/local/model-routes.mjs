@@ -7,10 +7,10 @@ import {
 } from '#api/auth/guard.mjs';
 import { authOf, audit, validate } from '#api/helpers.mjs';
 import { nodeByRef } from '#cluster/node-ref.mjs';
-import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
+import { getTunnelHub } from '#cluster/tunnel/hub.mjs';
 import { conflict, unavailable } from '#core/errors.mjs';
 import { requireTerms, recordTerms } from '#integrations/terms.mjs';
-import { namespace } from '#services/catalog.mjs';
+import { namespace } from '#services/catalog/index.mjs';
 
 import { searchCatalogue } from './catalogue.mjs';
 import { CATALOGUE_TAGS } from './constants.mjs';

@@ -6,7 +6,7 @@ import { runCommand } from '#core/process.mjs';
 
 import { COMMAND_PROBE_TIMEOUT_MS } from './constants.mjs';
 import { unitName } from './launcher.mjs';
-import { jobGroup, memoryCounter } from './pool-cgroup.mjs';
+import { jobGroup, memoryCounter } from './pool/cgroup.mjs';
 
 /** @import {TrackedJob} from './types.d.ts' */
 

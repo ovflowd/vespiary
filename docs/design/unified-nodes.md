@@ -76,7 +76,7 @@ What the first build of the tunnel does, and where it differs from the plan abov
 - JSON text frames, no binary: `hello`/`welcome`, then `request`/`response` from the node (only the
   satellite API routes, run through the primary's own API with `inject`, so auth, validation and
   rate limits are the ones HTTPS has) and `call`/`response` from the primary (`health`, `status`,
-  `logs`). Schemas in `src/cluster/tunnel-protocol.mjs`.
+  `logs`). Schemas in `src/cluster/tunnel/protocol.mjs`.
 - The HTTPS routes stay with no end date: the satellite uses them while the tunnel is down, and
   for its first join, since the primary accepts a tunnel only from a joined node.
 - `health` is ws ping/pong plus a `health` call; liveness still comes from the heartbeat call,

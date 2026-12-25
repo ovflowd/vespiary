@@ -3,15 +3,15 @@ import { git, gitTry } from '#executor/git.mjs';
 import { isContained } from '#executor/landing-rule.mjs';
 
 import { coverage } from './containment.mjs';
+import { live, prune, retire, supersede, withdraw } from './hygiene.mjs';
 import { access, fetchHistory } from './land.mjs';
 import { noteAnswer, noteOutage, resting } from './landing-pause.mjs';
-import { live, prune, retire, supersede, withdraw } from './queue-hygiene.mjs';
-import { retireFailed, tidy } from './queue-retention.mjs';
-import { sourceBranch } from './queue-state.mjs';
-import { failureText, group } from './queue-summary.mjs';
 import { contiguous, replaced } from './range-approval.mjs';
 import { origins } from './repair-origin.mjs';
+import { retireFailed, tidy } from './retention.mjs';
 import { includesCommit } from './reviewed-range.mjs';
+import { sourceBranch } from './state.mjs';
+import { failureText, group } from './summary.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project, Job} from '#services/types.d.ts' */
 /** @import {Entry,Lane} from './merge.mjs' */

@@ -1,7 +1,7 @@
-import { memoryBytes } from './limits.mjs';
-import { growthReserve } from './memory-policy.mjs';
+import { memoryBytes } from '../limits.mjs';
+import { growthReserve } from '../memory-policy.mjs';
 
-/** @import { ExecutorRuntime } from './types.d.ts' */
+/** @import { ExecutorRuntime } from '../types.d.ts' */
 
 /**
  * Resolve an absolute size or host percentage to bytes.

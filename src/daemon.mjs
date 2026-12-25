@@ -18,7 +18,7 @@ import { createPaths, ensureHomeDirs } from '#core/paths.mjs';
 import { every } from '#core/schedule.mjs';
 import { createSecrets, loadMasterKey } from '#core/secrets.mjs';
 import { VERSION } from '#core/version.mjs';
-import { useJailFor } from '#executor/git-jail.mjs';
+import { useJailFor } from '#executor/git-jail/index.mjs';
 import { checkBootstrapTerms } from '#integrations/terms.mjs';
 import { createServices } from '#services/index.mjs';
 import { namespace as usageLeases } from '#services/usage-lease.mjs';

@@ -18,23 +18,23 @@ import { startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { TUNNEL_OPS_FEATURE, TUNNEL_PATH } from '../constants.mjs';
-import { createClusterModule } from '../index.mjs';
-import { jobFileSource } from '../job-files.mjs';
-import { getQueue } from '../queue.mjs';
-import { createRemoteQueueClient } from '../remote-queue.mjs';
-import { primaryTakesOps } from '../satellite.mjs';
-import { createTunnelClient, tunnelUrl } from '../tunnel-client.mjs';
-import { getTunnelHub } from '../tunnel-hub.mjs';
+import { TUNNEL_OPS_FEATURE, TUNNEL_PATH } from '../../constants.mjs';
+import { createClusterModule } from '../../index.mjs';
+import { jobFileSource } from '../../job-files.mjs';
+import { getQueue } from '../../queue.mjs';
+import { createRemoteQueueClient } from '../../remote-queue.mjs';
+import { primaryTakesOps } from '../../satellite.mjs';
+import { createTunnelClient, tunnelUrl } from '../client.mjs';
+import { getTunnelHub } from '../hub.mjs';
 import {
   nodeFrame,
   OP_PARAMS,
   parseFrame,
   primaryFrame,
-} from '../tunnel-protocol.mjs';
+} from '../protocol.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
-/** @import { TunnelHub } from '../types.d.ts' */
+/** @import { TunnelHub } from '../../types.d.ts' */
 
 const silent = createLogger({ level: 'silent' });
 

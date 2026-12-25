@@ -2,7 +2,6 @@ import { constants } from 'node:fs';
 import { access, readdir, readFile, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { runAgentInstall } from '#cli/installers.mjs';
 import { which } from '#cli/system.mjs';
 import { getRemoteQueue } from '#cluster/queue.mjs';
 import { unavailable } from '#core/errors.mjs';
@@ -10,6 +9,7 @@ import { pathExists, writeFileAtomic } from '#core/fs.mjs';
 import { currentUserName, runCommand } from '#core/process.mjs';
 import { every } from '#core/schedule.mjs';
 import { VERSION } from '#core/version.mjs';
+import { runAgentInstall } from '#providers/installers.mjs';
 
 import {
   FETCH_TIMEOUT_MS,
@@ -18,7 +18,7 @@ import {
   SYNC_MS,
   TICK_MS,
 } from './constants.mjs';
-import { rolloutTick } from './rollout.mjs';
+import { rolloutTick } from './rollout/index.mjs';
 import { registerUpdatesRoutes } from './routes.mjs';
 import { UpdatesRunner } from './runner.mjs';
 import { forgetNode } from './state.mjs';

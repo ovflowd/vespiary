@@ -10,14 +10,14 @@ import {
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { INSTALL_TIMEOUT_MS } from '#cli/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { runCommand } from '#core/process.mjs';
 
-import { INSTALL_TIMEOUT_MS } from './constants.mjs';
 import { downloadHttps } from './installers.mjs';
 
 /** @import { CommandResult } from '#core/types.d.ts' */
-/** @import { RuntimeHost, RuntimeStep } from './runtime-types.d.ts' */
+/** @import { RuntimeHost, RuntimeStep } from '#cli/runtime-types.d.ts' */
 
 /**
  * @typedef {object} ToolRelease

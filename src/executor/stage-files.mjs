@@ -1,6 +1,6 @@
 import { conflict } from '#core/errors.mjs';
 
-import { pathForHand } from './git-jail-fixed.mjs';
+import { pathForHand } from './git-jail/fixed.mjs';
 
 /** @import {GitOptions, WorkspaceContext} from './types.d.ts' */
 /** @typedef {{path:string,before:string,now:string,change:string}} Difference */

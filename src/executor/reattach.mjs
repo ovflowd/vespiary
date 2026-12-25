@@ -15,7 +15,7 @@ import {
   readPidFile,
   readStatus,
 } from './job-files.mjs';
-import { releaseMemoryPause } from './pool-pressure.mjs';
+import { releaseMemoryPause } from './pool/pressure.mjs';
 import { isProcessAlive, nodeStartedAt } from './proc.mjs';
 import { watchResources } from './resource-events.mjs';
 import { bestEffort, track } from './runtime.mjs';

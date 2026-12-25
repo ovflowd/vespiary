@@ -1,10 +1,10 @@
 import { leaderOf } from './batch.mjs';
-import { group } from './queue-summary.mjs';
+import { group } from './summary.mjs';
 import { lostJob, nodeOf } from './unjudged.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Entry,Lane} from './merge.mjs' */
-/** @import {Policy} from './queue-retry.mjs' */
+/** @import {Policy} from './retry.mjs' */
 /** `node` is the name of its node, `outcome` what a finished fix left, and `step`
  * what it needs from a person.
  * @typedef {{state:string,startedAt:number|null,error:string|null,failureKind?:import('#services/types.d.ts').FailureKind,node?:string,parkReason?:string,outcome?:string,step?:string}} Worker */

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { can } from '#access/index.mjs';
 import { conflict, forbidden, isVespiaryError } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
-import { checkLandingChoice } from '#git/landing-decision.mjs';
+import { checkLandingChoice } from '#git/queue/landing-decision.mjs';
 import { decisionAnswer, isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 

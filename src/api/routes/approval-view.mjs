@@ -1,5 +1,5 @@
 import { isVespiaryError } from '#core/errors.mjs';
-import { landingWork } from '#git/landing-decision.mjs';
+import { landingWork } from '#git/queue/landing-decision.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 

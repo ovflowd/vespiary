@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import { readTextFile } from '#core/fs.mjs';
 import { isOpencodeV1 } from '#providers/opencode/models.mjs';
-import { readCatalog } from '#services/catalog.mjs';
+import { readCatalog } from '#services/catalog/index.mjs';
 
 import { ACCOUNT_DIR } from './constants.mjs';
 import { removeTree } from './remove-tree.mjs';
@@ -152,7 +152,7 @@ export async function openToolGate(runtime, item) {
 
 /** @param {import('#services/types.d.ts').Services} services - Daemon
  * @param {string} id - Job
- * @param {{server:import('#services/hub-index.mjs').Server}[]} servers - Available servers
+ * @param {{server:import('#services/catalog/hub-index.mjs').Server}[]} servers - Available servers
  * @param {Awaited<ReturnType<typeof deliverSkills>>} delivery - Skill availability */
 async function recordSnapshot(services, id, servers, { available, warnings }) {
   const snapshot = {
@@ -232,7 +232,7 @@ function copilot(run, entries) {
   }
 }
 
-/** @param {{root:string,servers:{server:import('#services/hub-index.mjs').Server}[]}} input - Isolated job files */
+/** @param {{root:string,servers:{server:import('#services/catalog/hub-index.mjs').Server}[]}} input - Isolated job files */
 async function materialize({ servers, root }) {
   /** @type {Record<string,{command:string,args:string[]}>} */
   const entries = {};
@@ -253,7 +253,7 @@ async function materialize({ servers, root }) {
 }
 
 /** Publish only complete skill directories, keeping partial writes out of the agent home.
- * @param {{skill:import('#services/hub-index.mjs').Skill}[]} skills - Applicable pins
+ * @param {{skill:import('#services/catalog/hub-index.mjs').Skill}[]} skills - Applicable pins
  * @param {string} root - Private staging area
  * @param {string} home - Agent home */
 async function deliverSkills(skills, root, home) {

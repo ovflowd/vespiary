@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 
 import { actorOf, audit, validate } from '#api/helpers.mjs';
-import { parseAgentList } from '#cli/installers.mjs';
 import { getRemoteQueue } from '#cluster/queue.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
+import { parseAgentList } from '#providers/installers.mjs';
 
 import { agentOf, busyJobs } from './apply.mjs';
 import { SYSTEM_NODE_TARGET, SYSTEM_PACKAGES_TARGET } from './constants.mjs';
-import { guardRollout } from './rollout.mjs';
+import { guardRollout } from './rollout/index.mjs';
 import { applyBody, nodeParams } from './schemas.mjs';
 import {
   addRequest,

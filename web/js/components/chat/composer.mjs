@@ -10,7 +10,6 @@ import { html } from '../../lib/html.mjs';
 import { IconButton } from '../buttons.mjs';
 import { MarkdownField } from '../markdown-field.mjs';
 import { usePrefixedId } from '../ui.mjs';
-import { useAttachments, useKept } from './attachments.mjs';
 import {
   CommandList,
   commandNotice,
@@ -22,6 +21,7 @@ import {
   ReferenceSuggestions,
   useReferencePicker,
 } from './reference-suggestions.mjs';
+import { useAttachments, useKept } from './use-attachments.mjs';
 
 /** @import { Signal } from '@preact/signals' */
 /** @import { ChatCommand, ChatFile, Markup } from '../../types.d.ts' */

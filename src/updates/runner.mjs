@@ -7,7 +7,7 @@ import { scanAdvisories } from './advisories/scan.mjs';
 import { runPendingRequest } from './apply.mjs';
 import { inspectNode } from './inspect.mjs';
 import { releaseFeed } from './releases.mjs';
-import { channel, runRelease } from './rollout-node.mjs';
+import { channel, runRelease } from './rollout/node.mjs';
 import {
   dropRequest,
   getLatestCache,
@@ -31,7 +31,7 @@ import { inspectSystemUpdates } from './system-updates.mjs';
  */
 export class UpdatesRunner {
   #deps;
-  /** @type {import('./rollout-node.mjs').ReleaseReport|undefined} */
+  /** @type {import('./rollout/node.mjs').ReleaseReport|undefined} */
   #progress;
 
   /** @type {Promise<NodeReport> | null} */

@@ -142,7 +142,7 @@ export const ACCOUNT_PROVIDERS = PROVIDERS.filter(
 
 /**
  * Agent CLIs `vespiary install agents` can install (AGENT_NAMES in
- * src/cli/installers.mjs; a test checks).
+ * src/providers/installers.mjs; a test checks).
  */
 export const INSTALLABLE_AGENTS = [
   'claude',

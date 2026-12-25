@@ -4,8 +4,8 @@ import { conflict } from '#core/errors.mjs';
 
 import { canonical } from './canonical.mjs';
 
-/** @import {Catalog, Receipt} from './catalog.mjs' */
-/** @import {Services} from './types.d.ts' */
+/** @import {Catalog, Receipt} from './index.mjs' */
+/** @import {Services} from '../types.d.ts' */
 
 /** @param {Services} services - Legacy installation audit
  * @param {Catalog} catalog - Atomic installation state */

@@ -6,15 +6,15 @@ import { join } from 'node:path';
 import { buffer } from 'node:stream/consumers';
 import { describe, it } from 'node:test';
 
+import { generateSshKey, keyTools } from '#git/keys.mjs';
 import {
   LENDING,
   planCandidate,
   recordCandidate,
   REFUSED,
-} from '#git/candidate-plan.mjs';
-import { generateSshKey, keyTools } from '#git/keys.mjs';
-import { trainKey } from '#git/queue-lease.mjs';
-import { readLane } from '#git/queue-state.mjs';
+} from '#git/queue/candidate-plan.mjs';
+import { trainKey } from '#git/queue/lease.mjs';
+import { readLane } from '#git/queue/state.mjs';
 import { signForJob } from '#git/signing.mjs';
 import { ensureSigningKey } from '#security/signer-setup.mjs';
 import { serveSigner } from '#security/signer.mjs';

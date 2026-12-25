@@ -3,7 +3,7 @@ import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { location as route } from '../../lib/router.mjs';
-import { MergeList } from '../../pages/merge-queue.mjs';
+import { MergeList } from '../../pages/queue/merge-panel.mjs';
 import { MergeTable, RetiredTable } from '../../pages/queue/merge-table.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { expectAttached } from './attached-pager.mjs';

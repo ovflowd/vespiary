@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { summary } from '../../../../src/git/queue-summary.mjs';
+import { summary } from '../../../../src/git/queue/summary.mjs';
 import {
   approval,
   company,

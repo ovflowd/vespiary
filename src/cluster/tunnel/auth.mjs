@@ -6,14 +6,14 @@ import {
   unauthenticated,
 } from '#core/errors.mjs';
 
-import { boundNode } from './binding.mjs';
+import { boundNode } from '../binding.mjs';
 
 /** @import { IncomingMessage } from 'node:http' */
 /** @import { Duplex } from 'node:stream' */
 /** @import { FailureThrottle } from '#api/auth/types.d.ts' */
 /** @import { Auth } from '#api/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { NodeTunnel, TunnelPeer } from './types.d.ts' */
+/** @import { NodeTunnel, TunnelPeer } from '../types.d.ts' */
 
 const BEARER = /^Bearer\s+(\S+)\s*$/i;
 

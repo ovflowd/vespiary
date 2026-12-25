@@ -110,7 +110,7 @@ export interface JobPage {
   offset: number;
 }
 
-export type * from './queue/model-types.d.ts';
+export type * from './queue/types.d.ts';
 
 export interface Project {
   revision: number;

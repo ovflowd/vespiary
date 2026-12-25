@@ -2,16 +2,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { it } from 'node:test';
 
-import { control, readLane } from '#git/merge.mjs';
-import { tick } from '#git/processor.mjs';
-import { digest } from '#git/queue-policy.mjs';
-import { createTestServices } from '#test/services.mjs';
-import { reviewedAccount } from '#test/terms.mjs';
-
-import { runAgain } from '../queue/rerun.mjs';
-import { consolidate } from '../review/consolidation.mjs';
-import { includeReport } from '../review/prompts.mjs';
-import { structuredVerdict, outcomes } from '../review/reports.mjs';
+import { control, readLane } from '#git/queue/merge.mjs';
+import { digest } from '#git/queue/policy.mjs';
+import { tick } from '#git/queue/processor.mjs';
 import {
   approved,
   by,
@@ -22,7 +15,14 @@ import {
   note,
   awaitRetry,
   setup,
-} from './review-fixtures.mjs';
+} from '#test/review.mjs';
+import { createTestServices } from '#test/services.mjs';
+import { reviewedAccount } from '#test/terms.mjs';
+
+import { runAgain } from '../queue/rerun.mjs';
+import { consolidate } from '../review/consolidation.mjs';
+import { includeReport } from '../review/prompts.mjs';
+import { structuredVerdict, outcomes } from '../review/reports.mjs';
 
 it('requires a single final decision matching checkout and findings', () => {
   for (const text of [

@@ -21,19 +21,19 @@ import { describe, it } from 'node:test';
 import { runCommand } from '#core/process.mjs';
 import { git } from '#test/executor.mjs';
 
-import { assertFixed, fixedFile } from '../git-jail-fixed.mjs';
-import { copyChecked, expanded, fileSettings } from '../git-jail-settings.mjs';
-import { runGit } from '../git.mjs';
-import { pinnedEnv } from '../workspace-context.mjs';
 import {
   jailHome,
   jailJob,
   knowsOptional,
   runInside,
   SECRET,
-} from './fixtures/jail-home.mjs';
+} from '../../__tests__/fixtures/jail-home.mjs';
+import { runGit } from '../../git.mjs';
+import { pinnedEnv } from '../../workspace-context.mjs';
+import { assertFixed, fixedFile } from '../fixed.mjs';
+import { copyChecked, expanded, fileSettings } from '../settings.mjs';
 
-/** @import { FinalizeInput, Workspace } from '../types.d.ts' */
+/** @import { FinalizeInput, Workspace } from '../../types.d.ts' */
 
 /** @typedef {NonNullable<Awaited<ReturnType<typeof jailHome>>>} Home */
 
@@ -171,7 +171,7 @@ describe('the ignore and attributes files of the user', () => {
         await chmod(place, 0o775);
       }
       const [home, start] = write(dir);
-      const { href } = new URL('../git-jail-fixed.mjs', import.meta.url);
+      const { href } = new URL('../fixed.mjs', import.meta.url);
       const script = `import { takeWrites } from '${href}';
 await takeWrites(...process.argv.slice(1, 3));
 await takeWrites(process.argv[1], process.argv[2] + '-is-not-there');`;

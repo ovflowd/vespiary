@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { bulkScope, defaults, filterFindings } from '../followup-filters.mjs';
+import { bulkScope, defaults, filterFindings } from '../filters.mjs';
 
 const item = {
   id: 'a',

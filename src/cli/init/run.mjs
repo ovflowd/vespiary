@@ -7,14 +7,14 @@ import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { ensureNodeId } from '#core/node-id.mjs';
 import { createPaths, ensureHomeDirs } from '#core/paths.mjs';
 import { loadMasterKey } from '#core/secrets.mjs';
-
-import { createClient } from '../client.mjs';
-import { DAEMON_START_WAIT_MS } from '../constants.mjs';
 import {
   planAgentInstall,
   runAgentInstall,
   userNpmPrefix,
-} from '../installers.mjs';
+} from '#providers/installers.mjs';
+
+import { createClient } from '../client.mjs';
+import { DAEMON_START_WAIT_MS } from '../constants.mjs';
 import { installService } from '../service.mjs';
 import {
   initConfigFile,

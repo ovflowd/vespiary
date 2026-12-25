@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { cluster, landed, SATELLITE } from './lending-lab.mjs';
+import { cluster, landed, SATELLITE } from '../../__tests__/lending-lab.mjs';
 import { submitAll } from './queue-lab.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */

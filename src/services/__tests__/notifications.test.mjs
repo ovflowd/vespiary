@@ -3,6 +3,14 @@ import { createHash } from 'node:crypto';
 import { it } from 'node:test';
 
 import { quiet } from '#messaging/notification-delivery.mjs';
+import {
+  awaitRetry,
+  finding,
+  finish,
+  head,
+  report as reviewReport,
+  setup,
+} from '#test/review.mjs';
 import { createTestServices, createProject } from '#test/services.mjs';
 import { syncBody } from '#updates/schemas.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
@@ -13,14 +21,6 @@ import {
   notificationChange,
   notifications,
 } from '../notifications.mjs';
-import {
-  awaitRetry,
-  finding,
-  finish,
-  head,
-  report as reviewReport,
-  setup,
-} from './review-fixtures.mjs';
 
 const all = { projectIds: null, owner: 'alice', admin: true };
 const page = { cursor: 0, limit: 100 };

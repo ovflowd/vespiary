@@ -191,7 +191,7 @@ function registerReconcile(io, merge) {
     });
   });
 }
-/** @typedef {{landingDenied?:string,batchWith?:string[],work?:import('#git/entry-work.mjs').Work,tries?:import('#git/entry-work.mjs').Tries}} Progress */
+/** @typedef {{landingDenied?:string,batchWith?:string[],work?:import('#git/queue/entry-work.mjs').Work,tries?:import('#git/queue/entry-work.mjs').Tries}} Progress */
 /** @param {NonNullable<Progress['work']>} work - Job of the queue
  * @returns {string} What it is, how far it got and which job it is */
 function job({ job: id, text, since, note }) {

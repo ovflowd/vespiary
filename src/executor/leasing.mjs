@@ -6,9 +6,9 @@ import { accountReasons } from '#services/queue/fallbacks.mjs';
 
 import { ownJobCapacity } from './capacity.mjs';
 import { launch } from './launch.mjs';
-import { poolSlots } from './pool-model.mjs';
-import { POOL_REASON } from './pool-reasons.mjs';
-import { JOB_LIMIT, setPoolReason, updatePool } from './pool.mjs';
+import { JOB_LIMIT, setPoolReason, updatePool } from './pool/index.mjs';
+import { poolSlots } from './pool/model.mjs';
+import { POOL_REASON } from './pool/reasons.mjs';
 import { tryReady } from './readiness.mjs';
 import { hold, track } from './runtime.mjs';
 

@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 
 import { hasErrorCode } from '#core/errors.mjs';
 
-import { resolveApproval } from './queue-alerts.mjs';
-import { saveLane } from './queue-state.mjs';
+import { resolveApproval } from './alerts.mjs';
+import { saveLane } from './state.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Lane,Entry} from './merge.mjs' */
 

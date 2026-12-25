@@ -1,4 +1,4 @@
-import { sentenceCase } from '../lib/format.mjs';
+import { sentenceCase } from '../../lib/format.mjs';
 
 /** What each class of defect is called. The reviewers' contract names them.
  * @type {Record<string,string>} */

@@ -1,7 +1,7 @@
 import { invalid } from '#core/errors.mjs';
 
 import { createRemoteQueueClient } from './remote-queue.mjs';
-import { createTunnelClient } from './tunnel-client.mjs';
+import { createTunnelClient } from './tunnel/client.mjs';
 
 /**
  * @import {

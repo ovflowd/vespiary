@@ -215,9 +215,9 @@ export interface JobGroups {
 export interface ExecutorOptions {
   jobGroups?: JobGroups;
   protectsWrappers?: typeof import('./controls.mjs').protectsWrappers;
-  getSlice?: typeof import('./pool-cgroup.mjs').poolGroup;
-  sampleCapacityHost?: typeof import('./pool.mjs').sampleCapacityHost;
-  sampleSlice?: typeof import('./pool.mjs').sampleSlice;
+  getSlice?: typeof import('./pool/cgroup.mjs').poolGroup;
+  sampleCapacityHost?: typeof import('./pool/index.mjs').sampleCapacityHost;
+  sampleSlice?: typeof import('./pool/index.mjs').sampleSlice;
   sampleJobActivity?: typeof import('./job-activity.mjs').jobActivity;
   /** How often to look for work (also on queue events). */
   pollMs?: number;
@@ -288,9 +288,9 @@ export interface ExecutorRuntime {
   git: GitGrants;
   usage: ReturnType<typeof getUsage>;
   baseEnv: NodeJS.ProcessEnv;
-  getSlice: typeof import('./pool-cgroup.mjs').poolGroup;
-  sampleCapacityHost: typeof import('./pool.mjs').sampleCapacityHost;
-  sampleSlice: typeof import('./pool.mjs').sampleSlice;
+  getSlice: typeof import('./pool/cgroup.mjs').poolGroup;
+  sampleCapacityHost: typeof import('./pool/index.mjs').sampleCapacityHost;
+  sampleSlice: typeof import('./pool/index.mjs').sampleSlice;
   sampleJobActivity: typeof import('./job-activity.mjs').jobActivity;
   jobGroups: JobGroups;
   protectsWrappers: typeof import('./controls.mjs').protectsWrappers;

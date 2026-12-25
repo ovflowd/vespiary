@@ -1,8 +1,7 @@
 import { parse } from 'node:path';
 
+import { gitEnvironmentFrom, gitTry } from '#executor/git.mjs';
 import { compareVersions, extractVersion } from '#updates/versions.mjs';
-
-import { gitEnvironmentFrom, gitTry } from './git.mjs';
 
 /** The oldest supported Git, the first whose `merge-tree` takes `-X`. */
 export const MIN_GIT_VERSION = '2.43';

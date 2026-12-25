@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
 import { startTestDaemon } from '#test/daemon.mjs';
+import { call, connect, ok } from '#test/mcp-client.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { SESSION_SWEEP_MS } from '../constants.mjs';
 import { createMcpModule } from '../index.mjs';
 import { createSessions } from '../sessions.mjs';
-import { call, connect, ok } from './fixtures/client.mjs';
 
 /** @import { Client } from '@modelcontextprotocol/sdk/client/index.js' */
 /** @import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js' */

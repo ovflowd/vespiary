@@ -2,7 +2,7 @@ import { expect, spyOn, userEvent, fireEvent, waitFor } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
-import { Editor } from '../../pages/memory-dialogs.mjs';
+import { Editor } from '../../pages/memory/dialogs.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */

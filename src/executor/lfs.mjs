@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 
 import { GIT_TIMEOUTS } from './constants.mjs';
-import { userSettings } from './git-jail-user.mjs';
+import { userSettings } from './git-jail/user.mjs';
 import { fetchLfs } from './origin-fetch.mjs';
 
 /** @import { WorkspaceContext } from './types.d.ts' */

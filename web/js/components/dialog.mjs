@@ -15,12 +15,12 @@ import {
 } from '../lib/draft-scope.mjs';
 import { newSubmitState, useSubmit } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
+import { useModalFocus } from '../lib/use-modal-focus.mjs';
 import { IconButton } from './buttons.mjs';
-import { useModalFocus } from './dialog-focus.mjs';
 import { FormActions, FormLock } from './fields.mjs';
 import { usePrefixedId } from './ui.mjs';
 
-export { openDialogs } from './dialog-focus.mjs';
+export { openDialogs } from '../lib/use-modal-focus.mjs';
 
 /** @import { Signal } from '@preact/signals' */
 /** @import { ConfirmOptions, ConfirmRequest, Markup, Submission } from '../types.d.ts' */

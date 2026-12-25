@@ -6,10 +6,10 @@ import { nodeHealth } from '#cluster/health.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
 
-import { KV_NAMESPACE } from './constants.mjs';
-import { channel } from './rollout-node.mjs';
-import { getReport } from './state.mjs';
-import { compareVersions } from './versions.mjs';
+import { KV_NAMESPACE } from '../constants.mjs';
+import { getReport } from '../state.mjs';
+import { compareVersions } from '../versions.mjs';
+import { channel } from './node.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {NodeInfo} from '#services/types.d.ts' */

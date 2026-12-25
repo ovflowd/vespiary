@@ -10,7 +10,7 @@ import { createPaths, ensureHomeDirs } from '#core/paths.mjs';
 import { mockScratchParents } from '#test/scratch-parents.mjs';
 
 import { chmodNoFollow } from '../../files.mjs';
-import { useJail } from '../../git-jail.mjs';
+import { useJail } from '../../git-jail/index.mjs';
 import { gitEnv } from '../../git.mjs';
 import { createWorkspaceManager } from '../../workspace.mjs';
 

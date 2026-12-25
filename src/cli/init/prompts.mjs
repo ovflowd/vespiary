@@ -9,13 +9,13 @@ import {
 } from '#config/constants.mjs';
 import { isRoot } from '#core/owners.mjs';
 import { resolveHome } from '#core/paths.mjs';
+import { AGENTS, AGENT_NAMES, parseAgentList } from '#providers/installers.mjs';
 
 import {
   DEFAULT_LISTEN,
   PLATFORM_SECRETS,
   POSTGRES_URL,
 } from '../constants.mjs';
-import { AGENTS, AGENT_NAMES, parseAgentList } from '../installers.mjs';
 import { ROOT_INIT } from '../root.mjs';
 import { which } from '../system.mjs';
 import { parseListen, parseProjectArg } from './arguments.mjs';

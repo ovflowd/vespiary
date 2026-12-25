@@ -11,7 +11,7 @@ import { accountReasons } from '../queue/fallbacks.mjs';
 import { runAgain } from '../queue/rerun.mjs';
 
 /** @import { Project } from '../types.d.ts' */
-/** @import { JobFailure } from '../queue/model-types.d.ts' */
+/** @import { JobFailure } from '../queue/types.d.ts' */
 
 const by = { by: 'tester' };
 

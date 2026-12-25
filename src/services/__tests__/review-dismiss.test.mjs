@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { currentApproval } from '#git/queue-state.mjs';
+import { currentApproval } from '#git/queue/state.mjs';
+import { approved, by, changes, finish, setup } from '#test/review.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
-
-import { approved, by, changes, finish, setup } from './review-fixtures.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
 

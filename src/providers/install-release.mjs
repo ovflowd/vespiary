@@ -1,5 +1,8 @@
 import { which } from '#cli/system.mjs';
-import { installRelease, releaseDownload } from '#cli/tool-installers.mjs';
+import {
+  installRelease,
+  releaseDownload,
+} from '#providers/tool-installers.mjs';
 
 const tool = process.argv[2];
 if (tool === 'gh' || tool === 'glab') {

@@ -1,7 +1,7 @@
 import { forbidden, unavailable } from '#core/errors.mjs';
 
 import { nodeByRef } from '../node-ref.mjs';
-import { getTunnelHub } from '../tunnel-hub.mjs';
+import { getTunnelHub } from '../tunnel/hub.mjs';
 import { nodeFileShare } from './node.mjs';
 import { FILE_OP_PARAMS } from './protocol.mjs';
 import { asleep, enqueueDrop } from './queue.mjs';

@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { createTestServices } from '#test/services.mjs';
-import { DRIVERS } from '#test/stores.mjs';
-
-import { fromJson } from '../utils.mjs';
 import {
   approved,
   by,
@@ -14,7 +10,11 @@ import {
   head,
   report,
   setup,
-} from './review-fixtures.mjs';
+} from '#test/review.mjs';
+import { createTestServices } from '#test/services.mjs';
+import { DRIVERS } from '#test/stores.mjs';
+
+import { fromJson } from '../utils.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @import {Site} from '../review/loop-upkeep.mjs' */

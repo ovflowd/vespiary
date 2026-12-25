@@ -76,8 +76,8 @@ it(
     // Exercise both ancestry walks, including their refusals below TMPDIR.
     run(
       '--test',
-      'src/executor/__tests__/git-jail-stays.test.mjs',
-      'src/runners/__tests__/install.test.mjs'
+      'src/executor/git-jail/__tests__/stays.test.mjs',
+      'src/runners/claude/__tests__/install.test.mjs'
     );
   }
 );

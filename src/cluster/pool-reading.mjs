@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { POOL_REASON } from '#executor/pool-reasons.mjs';
+import { POOL_REASON } from '#executor/pool/reasons.mjs';
 
 import { STALE_AFTER_MS } from './constants.mjs';
 

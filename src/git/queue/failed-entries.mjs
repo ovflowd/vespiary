@@ -1,7 +1,7 @@
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 
 import { edit, sortEntries } from './edit-entry.mjs';
-import { reviewed, saveLane } from './queue-state.mjs';
+import { reviewed, saveLane } from './state.mjs';
 
 /** @import {z} from 'zod' */
 /** @import {ModuleContext} from '#src/types.d.ts' */

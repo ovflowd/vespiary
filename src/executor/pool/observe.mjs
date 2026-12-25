@@ -1,17 +1,17 @@
 import { DEFAULT_JOB_MEMORY } from '#services/queue/memory.mjs';
 
-import { readJobMemory } from './job-memory.mjs';
+import { readJobMemory } from '../job-memory.mjs';
 import {
   grantedLimit,
   growthReserve,
   heldByLimit,
   stalledByLimit,
-} from './memory-policy.mjs';
-import { anonymousMemory, jobGroup, memoryCounter } from './pool-cgroup.mjs';
-import { growing, rampingUp } from './pool-model.mjs';
-import { readCgroupStats, verifiedProcess } from './proc.mjs';
+} from '../memory-policy.mjs';
+import { readCgroupStats, verifiedProcess } from '../proc.mjs';
+import { anonymousMemory, jobGroup, memoryCounter } from './cgroup.mjs';
+import { growing, rampingUp } from './model.mjs';
 
-/** @import { ExecutorRuntime, TrackedJob } from './types.d.ts' */
+/** @import { ExecutorRuntime, TrackedJob } from '../types.d.ts' */
 
 /** @typedef {{ceiling:number,now:number,threshold:number}} SampleContext */
 

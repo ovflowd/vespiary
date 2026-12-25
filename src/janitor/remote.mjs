@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { nodeByRef } from '#cluster/node-ref.mjs';
-import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
+import { getTunnelHub } from '#cluster/tunnel/hub.mjs';
 import { conflict, unavailable } from '#core/errors.mjs';
 
 import { JANITOR_CALL_TIMEOUT_MS } from './constants.mjs';

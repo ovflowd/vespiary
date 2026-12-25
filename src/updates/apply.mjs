@@ -1,4 +1,3 @@
-import { AGENTS, parseAgentList, planAgentInstall } from '#cli/installers.mjs';
 import { getQueue, getRemoteQueue } from '#cluster/queue.mjs';
 import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 import { minimalEnv } from '#core/process.mjs';
@@ -6,6 +5,11 @@ import { shellJoin } from '#core/shell.mjs';
 import { cutStart } from '#core/text.mjs';
 import { stripHomeWrites } from '#executor/home-writes.mjs';
 import { orchestratorSpecs } from '#orchestrator/instances.mjs';
+import {
+  AGENTS,
+  parseAgentList,
+  planAgentInstall,
+} from '#providers/installers.mjs';
 
 import {
   MAX_ERROR_CHARS,

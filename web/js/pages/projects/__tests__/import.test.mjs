@@ -3,8 +3,8 @@ import { describe, it } from 'node:test';
 
 import { KNOWN_HOSTS as SERVER_HOSTS } from '#git/constants.mjs';
 
-import { IntegrationIcon } from '../../components/integration-icon.mjs';
-import { activeIndex, moveActive } from '../../components/search-picker.mjs';
+import { IntegrationIcon } from '../../../components/integration-icon.mjs';
+import { activeIndex, moveActive } from '../../../components/search-picker.mjs';
 import {
   ALL,
   entriesOf,
@@ -17,13 +17,8 @@ import {
   REMOTES,
   REPO_LIMIT,
   searchEntries,
-} from '../projects/import-sources.mjs';
-import {
-  gitHostOf,
-  KNOWN_HOSTS,
-  kindLabel,
-  sourceIcon,
-} from '../projects/sources.mjs';
+} from '../import-sources.mjs';
+import { gitHostOf, KNOWN_HOSTS, kindLabel, sourceIcon } from '../sources.mjs';
 
 // The router reads the location when it loads.
 globalThis.window = /** @type {any} */ ({
@@ -31,11 +26,10 @@ globalThis.window = /** @type {any} */ ({
   addEventListener() {},
   history: { replaceState() {} },
 });
-const { ResultOption } = await import('../projects/import-search.mjs');
-const { Listings, largeAccounts } =
-  await import('../projects/use-listings.mjs');
+const { ResultOption } = await import('../import-search.mjs');
+const { Listings, largeAccounts } = await import('../use-listings.mjs');
 
-/** @import { Listing } from '../projects/import-sources.mjs' */
+/** @import { Listing } from '../import-sources.mjs' */
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 18);

@@ -3,12 +3,11 @@ import { access, mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { INSTALL_TIMEOUT_MS } from '#cli/constants.mjs';
+import { versionOf, which } from '#cli/system.mjs';
 import { invalid } from '#core/errors.mjs';
 import { isRoot, othersOnTheWay } from '#core/owners.mjs';
 import { npmEnv, runCommand } from '#core/process.mjs';
-
-import { INSTALL_TIMEOUT_MS } from './constants.mjs';
-import { versionOf, which } from './system.mjs';
 
 /** @import { CommandResult } from '#core/types.d.ts' */
 /**
@@ -18,7 +17,7 @@ import { versionOf, which } from './system.mjs';
  *   InstallMethod,
  *   InstallResult,
  *   InstallStep,
- * } from './types.d.ts'
+ * } from '#cli/types.d.ts'
  */
 
 const EXACT_VERSION = /^\d+\.\d+\.\d+[\w.-]*$/;

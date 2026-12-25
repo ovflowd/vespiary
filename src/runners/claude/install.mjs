@@ -5,7 +5,6 @@ import { invalid, unavailable } from '#core/errors.mjs';
 import { readTextFile, writeFileAtomic } from '#core/fs.mjs';
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 
-import { renderRunnerCredential, renderRunnerRun } from './claude/scripts.mjs';
 import {
   DEFAULT_DAEMON_PORT,
   DEFAULT_FIRST_UID,
@@ -19,9 +18,10 @@ import {
   SLOT_USER_PREFIX,
   SUBID_COUNT,
   SUBID_START,
-} from './constants.mjs';
-import { orchestratorOf, runnerLayout } from './manifest.mjs';
-import { requireOwnDir } from './own-dir.mjs';
+} from '../constants.mjs';
+import { orchestratorOf, runnerLayout } from '../manifest.mjs';
+import { requireOwnDir } from '../own-dir.mjs';
+import { renderRunnerCredential, renderRunnerRun } from './scripts.mjs';
 import {
   DOCKERD_USER_UNIT,
   renderDockerdUserUnit,
@@ -36,7 +36,7 @@ import {
   SLOTS_GROUP,
 } from './units.mjs';
 
-/** @import { InstallOptions, InstallStep, RunnerManifest } from './types.d.ts' */
+/** @import { InstallOptions, InstallStep, RunnerManifest } from '../types.d.ts' */
 
 const SYSTEMD_DIR = '/etc/systemd/system';
 const MANIFEST = '/etc/vespiary/runners.json';

@@ -7,7 +7,7 @@ import { providerId } from '#config/fields.mjs';
 import { invalid, unavailable } from '#core/errors.mjs';
 import { uncommittedNotice } from '#executor/unpushed.mjs';
 import { reviewPaths } from '#executor/worktree.mjs';
-import { digest } from '#git/queue-policy.mjs';
+import { digest } from '#git/queue/policy.mjs';
 import { JOB_PROMPT_MAX, RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { parseVerdict } from '#services/review/verdict.mjs';
 import {
@@ -20,8 +20,6 @@ import { parseTriage } from '#src/review/triage.mjs';
 import { backfill } from '#store/migrations/060_review_convergence_mode.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 import { chains } from '#test/review-chains.mjs';
-import { createTestServices } from '#test/services.mjs';
-
 import {
   approved as approvalReport,
   block,
@@ -36,7 +34,8 @@ import {
   paths,
   report,
   setup,
-} from './review-fixtures.mjs';
+} from '#test/review.mjs';
+import { createTestServices } from '#test/services.mjs';
 
 /** @import {Finding} from '#src/review/contract.mjs' */
 /** @import {ApprovalDecision} from '#services/types.d.ts' */

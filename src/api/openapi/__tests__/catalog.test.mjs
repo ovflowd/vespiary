@@ -3,6 +3,8 @@ import { after, before, describe, it } from 'node:test';
 
 import { z } from 'zod';
 
+import { buildApi } from '#test/in-process-api.mjs';
+
 import { TAG_GROUPS, TAGS } from '../constants.mjs';
 import {
   buildOpenApiDocument,
@@ -11,7 +13,6 @@ import {
   whoMayCall,
 } from '../document.mjs';
 import { OPERATIONS } from '../operations/index.mjs';
-import { buildApi } from './fixtures/api.mjs';
 
 /** @import { RouteEntry } from '#api/types.d.ts' */
 

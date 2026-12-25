@@ -24,7 +24,7 @@ import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 import { isNotFound } from '#core/fs.mjs';
 
-import { changeable, pathForHand } from './git-jail-fixed.mjs';
+import { changeable, pathForHand } from './git-jail/fixed.mjs';
 
 /** How often a folder that fills up again is emptied before it stays. */
 const MAX_PASSES = 5;

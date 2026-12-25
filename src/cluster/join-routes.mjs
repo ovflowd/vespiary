@@ -10,7 +10,7 @@ import { PRIMARY_FEATURES } from './constants.mjs';
 import { clusterView } from './health.mjs';
 import { datePool } from './pool-reading.mjs';
 import { joinBody, nodeBody } from './schemas.mjs';
-import { getTunnelHub } from './tunnel-hub.mjs';
+import { getTunnelHub } from './tunnel/hub.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { Auth, RouteSpec } from '#api/types.d.ts' */

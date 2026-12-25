@@ -196,7 +196,7 @@ export const inputBox = (lines, provider) => {
  * history that contains a second Codex marker.
  * @param {string[]} lines - Physical terminal rows
  * @param {InputBox} box - Bounds reported by the text parser
- * @param {import('./tmux-types.d.ts').CursorCapture} [capture] - Cursor from tmux
+ * @param {import('./tmux/types.d.ts').CursorCapture} [capture] - Cursor from tmux
  */
 export const bareCodexStart = (lines, box, capture) => {
   if (capture?.cursorColumn !== 2) {
@@ -219,7 +219,7 @@ export const bareCodexStart = (lines, box, capture) => {
  * @param {string[]} lines - Terminal rows
  * @param {InputBox} box - Bounds reported by the text parser
  * @param {{rows:string[], firstRow?:number}} verified - Transcript above the verified composer
- * @param {import('./tmux-types.d.ts').CursorCapture} capture - Current pane position
+ * @param {import('./tmux/types.d.ts').CursorCapture} capture - Current pane position
  */
 export const frameCodexInput = (lines, box, verified, capture) => {
   const { rows: transcript, firstRow } = verified;

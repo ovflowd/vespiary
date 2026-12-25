@@ -5,7 +5,7 @@ import { createTunnelSessions } from '#services/tunnel-sessions.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
-import { sessionReason } from '../tunnel-history.mjs';
+import { sessionReason } from '../history.mjs';
 
 it('categorizes closes without peer text', () => {
   for (const [cause, label] of Object.entries({

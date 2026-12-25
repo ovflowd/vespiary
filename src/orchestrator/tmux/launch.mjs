@@ -6,14 +6,14 @@ import { isNotFound, writeJsonAtomic } from '#core/fs.mjs';
 import { cutStart } from '#core/text.mjs';
 import { writeInvocationFiles } from '#providers/invocation-files.mjs';
 
-import { emptyPrompt } from './pane.mjs';
-import { resumePromptFor } from './resume.mjs';
-import { startCursor, transcriptDir } from './transcripts.mjs';
+import { emptyPrompt } from '../pane.mjs';
+import { resumePromptFor } from '../resume.mjs';
+import { startCursor, transcriptDir } from '../transcripts.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Invocation, ProviderAdapter } from '#providers/types.d.ts' */
-/** @import { OrchestratorRuntime } from './runtime.mjs' */
-/** @import { Prepared, ResumeOptions, Tmux, TranscriptCursor } from './types.d.ts' */
+/** @import { OrchestratorRuntime } from '../runtime.mjs' */
+/** @import { Prepared, ResumeOptions, Tmux, TranscriptCursor } from '../types.d.ts' */
 
 /**
  * How a provider's last session on this node was started.
@@ -236,8 +236,8 @@ export const wipeLeftoverEnvFiles = async (runDir, before) => {
 };
 
 /** A hook refresh must not destroy an adopted Codex draft.
- * @param {import('./tmux-driver.mjs').TmuxDriver} driver - Persistent terminal
- * @param {import('./types.d.ts').Session} session - Running session
+ * @param {import('./driver.mjs').TmuxDriver} driver - Persistent terminal
+ * @param {import('../types.d.ts').Session} session - Running session
  */
 export const hookRefresh = async (driver, session) => {
   const security = await driver.runtime.services.settings.get('security');

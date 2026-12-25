@@ -1,7 +1,7 @@
-import { TUNNEL_CALL_KEYS, TUNNEL_LATENCY_SAMPLES } from './constants.mjs';
-import { OTHER_KEY, countCall, rank } from './tunnel-stats.mjs';
+import { TUNNEL_CALL_KEYS, TUNNEL_LATENCY_SAMPLES } from '../constants.mjs';
+import { OTHER_KEY, countCall, rank } from './stats.mjs';
 
-/** @import { LinkStats } from './types.d.ts' */
+/** @import { LinkStats } from '../types.d.ts' */
 
 const DAY = 1440;
 const WEEK = DAY * 7;

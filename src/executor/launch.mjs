@@ -13,7 +13,7 @@ import { recordWrapper, waitForEnd } from './job-end.mjs';
 import { newTrackedJob, readPid } from './job-files.mjs';
 import { askToLaunch } from './launcher-health.mjs';
 import { launchWrapper, systemdAvailable } from './launcher.mjs';
-import { POOL_SLICE, startIsolatedLimits } from './pool-cgroup.mjs';
+import { POOL_SLICE, startIsolatedLimits } from './pool/cgroup.mjs';
 import { prepare } from './prepare.mjs';
 import { assertServer } from './provider-server.mjs';
 import { watchResources } from './resource-events.mjs';

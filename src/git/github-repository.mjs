@@ -3,6 +3,7 @@ import { targetOf } from '#src/githosts/adapters.mjs';
 import { permissionDenied } from '#src/githosts/inspection.mjs';
 import { requestPermission } from '#src/githosts/requests.mjs';
 
+import { observe } from './branches/ownership.mjs';
 import { checkLimit, checkResponse } from './ci/client.mjs';
 import { APP_TOOLS_PERMISSIONS } from './constants.mjs';
 import { httpsToken, httpsUsername } from './credentials.mjs';
@@ -10,7 +11,6 @@ import { refusal } from './github-rate-limit.mjs';
 import { resolveProject } from './grant.mjs';
 import { apiBase, installationRepository } from './hosts.mjs';
 import { hostRequest, expectOk } from './http.mjs';
-import { observe } from './ownership.mjs';
 import { effectivePolicy } from './policy.mjs';
 
 /** @typedef {import('#src/types.d.ts').ModuleContext & {host:import('./types.d.ts').HostDeps}} Context */

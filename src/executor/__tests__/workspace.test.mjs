@@ -22,7 +22,7 @@ import { createTestServices } from '#test/services.mjs';
 import { integrateBase } from '../base-freshness.mjs';
 import { PermanentJobError } from '../errors.mjs';
 import { finalizeWorkspace } from '../finalize.mjs';
-import { dropJail } from '../git-jail.mjs';
+import { dropJail } from '../git-jail/index.mjs';
 import { gitConfigEnv, gitEnv } from '../git.mjs';
 import { clearScratch } from '../job-files.mjs';
 import { publish, repositoryIdentity } from '../publish.mjs';

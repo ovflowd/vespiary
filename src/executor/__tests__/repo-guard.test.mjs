@@ -28,7 +28,7 @@ import { useTestJail } from '#test/git-jail.mjs';
 import { socketPath } from '#test/socket.mjs';
 
 import { OWN_GIT } from '../constants.mjs';
-import { dropJail } from '../git-jail.mjs';
+import { dropJail } from '../git-jail/index.mjs';
 import { gitEnv } from '../git.mjs';
 import {
   assertLockedDown,

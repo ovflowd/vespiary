@@ -5,7 +5,7 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { generateSshKey, keyTools } from '../keys.mjs';
+import { generateSshKey, keyTools } from '../../keys.mjs';
 import { control } from '../merge.mjs';
 import { lab, submitAll } from './queue-lab.mjs';
 

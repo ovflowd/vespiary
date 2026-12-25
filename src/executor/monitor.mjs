@@ -8,7 +8,7 @@ import { finish } from './finish.mjs';
 import { lazyProcesses } from './job-activity.mjs';
 import { readPid, readStatus } from './job-files.mjs';
 import { syncUsage } from './job-usage.mjs';
-import { resumeMemoryJob } from './pool-pressure.mjs';
+import { resumeMemoryJob } from './pool/pressure.mjs';
 import { isProcessAlive } from './proc.mjs';
 import { bestEffort, track } from './runtime.mjs';
 import { alert } from './save-branch.mjs';

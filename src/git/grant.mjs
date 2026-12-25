@@ -12,7 +12,7 @@ import {
 } from './hosts.mjs';
 import { jobChecksFor } from './job-checks.mjs';
 import { revokeInstallationToken, revokeProjectToken } from './minting.mjs';
-import { laneFor } from './queue-policy.mjs';
+import { laneFor } from './queue/policy.mjs';
 import { parseRemote } from './remote.mjs';
 import { checkTransportExpiry } from './transport.mjs';
 

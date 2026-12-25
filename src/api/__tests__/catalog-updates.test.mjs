@@ -12,7 +12,7 @@ import {
   changeCatalog,
   namespace,
   readCatalog,
-} from '#services/catalog.mjs';
+} from '#services/catalog/index.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 import { acknowledge } from '#test/terms.mjs';
 import { mergeActivity } from '#web/pages/integrations/activity.mjs';

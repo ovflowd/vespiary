@@ -15,8 +15,8 @@ import { conflict, invalid } from '#core/errors.mjs';
 import { publicView } from '#services/git.mjs';
 import { gitHostRoutes } from '#src/githosts/routes.mjs';
 
+import { cleanup, cleanupRequest } from './branches/cleanup.mjs';
 import { ciRoutes } from './ci/routes.mjs';
-import { cleanup, cleanupRequest } from './cleanup.mjs';
 import { MAX_SIGN_BYTES } from './constants.mjs';
 import { doctorChecks } from './doctor.mjs';
 import { buildGrant, releaseGrants } from './grant.mjs';

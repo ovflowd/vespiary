@@ -1,8 +1,8 @@
 import { conflict } from '#core/errors.mjs';
 
-import { matchesTurn } from './composer.mjs';
-import { MAX_TYPED_LINE, PASTE_WAITS, REDRAW_MS } from './constants.mjs';
-import { unconfirmedLogin } from './login-screen.mjs';
+import { matchesTurn } from '../composer.mjs';
+import { MAX_TYPED_LINE, PASTE_WAITS, REDRAW_MS } from '../constants.mjs';
+import { unconfirmedLogin } from '../login-screen.mjs';
 import {
   blocksTyping,
   classifyPane,
@@ -11,18 +11,18 @@ import {
   pasteChip,
   promptInput,
   typedLine,
-} from './pane.mjs';
-import { confirmation, followTurn } from './tmux-receipt.mjs';
-import { retireInput } from './wake.mjs';
+} from '../pane.mjs';
+import { retireInput } from '../wake.mjs';
+import { confirmation, followTurn } from './receipt.mjs';
 
-/** @import { GuardState, PaneObservation, PaneView, Wake } from './types.d.ts' */
-/** @import { TmuxDriver } from './tmux-driver.mjs' */
+/** @import { GuardState, PaneObservation, PaneView, Wake } from '../types.d.ts' */
+/** @import { TmuxDriver } from './driver.mjs' */
 /** @import { PaneHints } from '#providers/types.d.ts' */
 
 /**
  * @param {TmuxDriver} driver - Interactive session
  * @param {string} line - Manual nudge
- * @param {import('./types.d.ts').PendingWork['requests']} requests - Delivered queue
+ * @param {import('../types.d.ts').PendingWork['requests']} requests - Delivered queue
  * @param {() => Promise<void>} onReply - Record a successful nudge
  */
 export const typeNudge = async (driver, line, requests, onReply) => {

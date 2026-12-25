@@ -10,12 +10,12 @@ import {
   expireArchives,
   pushTips,
   recoverable,
-} from '#git/branch-archive.mjs';
-import { batchSize } from '#git/branch-plan.mjs';
-import { cleanup, sweepBranches } from '#git/cleanup.mjs';
-import { finishedWork, saveFinished } from '#git/finished-work.mjs';
+} from '#git/branches/archive.mjs';
+import { cleanup, sweepBranches } from '#git/branches/cleanup.mjs';
+import { batchSize } from '#git/branches/plan.mjs';
 import { cleanupDestination } from '#git/github-repository.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
+import { finishedWork, saveFinished } from '#git/queue/finished-work.mjs';
 import { activeSeries } from '#services/review/state.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
@@ -701,7 +701,7 @@ it('still knows what landed after the queue dropped its history', async () => {
 
   const receipt = JSON.stringify([f.project.id, f.project.source, work.name]);
   await t.services.kv.set('git-created', receipt, { commit: head });
-  /** @type {import('../merge.mjs').Entry} */
+  /** @type {import('../../queue/merge.mjs').Entry} */
   const entry = {
     id: work.id,
     head,

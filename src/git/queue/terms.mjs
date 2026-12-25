@@ -1,8 +1,8 @@
 import { VespiaryError, isVespiaryError } from '#core/errors.mjs';
 
 import { needsReconciliation, resetEntry } from './edit-entry.mjs';
-import { laneFor } from './queue-policy.mjs';
-import { group } from './queue-summary.mjs';
+import { laneFor } from './policy.mjs';
+import { group } from './summary.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Lane,Entry} from './merge.mjs' */

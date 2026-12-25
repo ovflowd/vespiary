@@ -1,4 +1,4 @@
-import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
+import { getTunnelHub } from '#cluster/tunnel/hub.mjs';
 import { SECOND_MS } from '#core/constants.mjs';
 import { every, stopTimers } from '#core/schedule.mjs';
 

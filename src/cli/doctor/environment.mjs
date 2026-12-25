@@ -4,7 +4,7 @@ import { access, stat, statfs } from 'node:fs/promises';
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { isNotFound } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
-import { oldGitProblem } from '#executor/git-version.mjs';
+import { oldGitProblem } from '#git/version.mjs';
 import { deployedProblems, RECOVERY } from '#security/deployed-hooks.mjs';
 
 import { GIB, LOW_DISK_GIB, MIN_NODE_VERSION } from '../constants.mjs';

@@ -5,8 +5,8 @@ import { addOwner, createTestServices } from '#test/services.mjs';
 
 import { checkLandingChoice } from '../landing-decision.mjs';
 import { control, lanes, readLane, saveLane } from '../merge.mjs';
+import { digest, laneFor } from '../policy.mjs';
 import { processProject, tick } from '../processor.mjs';
-import { digest, laneFor } from '../queue-policy.mjs';
 import { entriesOf, lab, settle, subjects, submitAll } from './queue-lab.mjs';
 
 /** @import {Lab} from './queue-lab.mjs' */

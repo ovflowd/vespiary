@@ -10,14 +10,14 @@ import { lstatOrNull } from '#core/fs.mjs';
 import { shellJoin, shellQuote } from '#core/shell.mjs';
 import { hasUnseen, quoteData } from '#core/text.mjs';
 
-import { chmodIfAllowed } from './files.mjs';
+import { chmodIfAllowed } from '../files.mjs';
 
 /** What Git obeys in a Git folder. Only the daemon and the owner change it. */
 export const SETTINGS = ['config', 'hooks', 'info'];
 
 /** @import { Stats } from 'node:fs' */
 /** @import { Paths } from '#core/types.d.ts' */
-/** @import { JailPlace } from './types.d.ts' */
+/** @import { JailPlace } from '../types.d.ts' */
 
 /**
  * @param {string} dir - A folder

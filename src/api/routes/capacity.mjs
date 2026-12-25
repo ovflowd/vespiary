@@ -2,7 +2,7 @@ import { STALE_AFTER_MS } from '#cluster/constants.mjs';
 import { clusterView } from '#cluster/health.mjs';
 import { recentPool } from '#cluster/pool-reading.mjs';
 import { jobTotal } from '#executor/capacity.mjs';
-import { liveCapacity } from '#executor/pool.mjs';
+import { liveCapacity } from '#executor/pool/index.mjs';
 
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { readScope } from '../auth/scope.mjs';

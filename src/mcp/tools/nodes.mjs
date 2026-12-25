@@ -1,13 +1,13 @@
 import { z } from 'zod';
 
 import { clusterView } from '#cluster/health.mjs';
-import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
+import { getTunnelHub } from '#cluster/tunnel/hub.mjs';
 import { forbidden, invalid, notFound } from '#core/errors.mjs';
 import { matchNode, nodeLabel } from '#core/node-name.mjs';
 import { ago } from '#core/time.mjs';
 import { jobCapacityText } from '#executor/capacity.mjs';
 import { capabilityChangeSchema } from '#services/nodes.mjs';
-import { assertMayUndrain } from '#updates/rollout.mjs';
+import { assertMayUndrain } from '#updates/rollout/index.mjs';
 import { getRequest } from '#updates/state.mjs';
 
 import { confirmThen, confirmInput } from './confirm.mjs';

@@ -1,7 +1,7 @@
 import { unavailable } from '#core/errors.mjs';
 
-import { TUNNEL_CALL_TIMEOUT_MS, TUNNEL_MAX_IN_FLIGHT } from './constants.mjs';
-import { OP_RESULTS, responseError } from './tunnel-protocol.mjs';
+import { TUNNEL_CALL_TIMEOUT_MS, TUNNEL_MAX_IN_FLIGHT } from '../constants.mjs';
+import { OP_RESULTS, responseError } from './protocol.mjs';
 
 /**
  * @import {
@@ -9,7 +9,7 @@ import { OP_RESULTS, responseError } from './tunnel-protocol.mjs';
  *   CallOutcome,
  *   PendingCall,
  *   TunnelOp,
- * } from './types.d.ts'
+ * } from '../types.d.ts'
  */
 
 /** @typedef {(nodeId: string, frame: unknown) => number} SendToNode */

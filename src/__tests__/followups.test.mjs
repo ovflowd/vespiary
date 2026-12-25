@@ -6,13 +6,8 @@ import { fingerprint } from '#src/review/contract.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 import { createProject } from '#test/services.mjs';
 
-import { call, connect } from '../mcp/__tests__/fixtures/client.mjs';
-import {
-  finding,
-  finish,
-  head,
-  report,
-} from '../services/__tests__/review-fixtures.mjs';
+import { call, connect } from './fixtures/mcp-client.mjs';
+import { finding, finish, head, report } from './fixtures/review.mjs';
 
 /** @import {TestDaemon,TestServices} from '#test/types.d.ts' */
 /** @import {Finding} from '#src/review/contract.mjs' */

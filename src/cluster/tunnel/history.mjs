@@ -1,11 +1,11 @@
 import { isLoopbackAddress } from '#core/net.mjs';
 
-import { rememberChange } from './tunnel-hub-state.mjs';
-import { recordTunnel } from './tunnel-log.mjs';
-import { closeReason } from './tunnel-stats.mjs';
+import { rememberChange } from './hub-state.mjs';
+import { recordTunnel } from './log.mjs';
+import { closeReason } from './stats.mjs';
 
-/** @import { HubState } from './tunnel-hub-state.mjs' */
-/** @import { NodeTunnel,TunnelHub } from './types.d.ts' */
+/** @import { HubState } from './hub-state.mjs' */
+/** @import { NodeTunnel,TunnelHub } from '../types.d.ts' */
 
 /** Translate only local signals and protocol codes, never peer text.
  * @param {string|null} closing - Local cause

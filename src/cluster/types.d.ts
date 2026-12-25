@@ -16,14 +16,14 @@ import type {
 } from '#services/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
-import type { TUNNEL_OPS } from './tunnel-protocol.mjs';
+import type { TUNNEL_OPS } from './tunnel/protocol.mjs';
 import type {
   ClientTimings,
   ClientTunnelView,
   HubTunnelView,
   LinkStats,
   TunnelInfo,
-} from './tunnel-types.d.ts';
+} from './tunnel/types.d.ts';
 
 export type ChangeListener = (isLeader: boolean) => void;
 
@@ -410,7 +410,7 @@ export type {
   ClientTimings,
   HubTunnelView,
   ClientTunnelView,
-} from './tunnel-types.d.ts';
+} from './tunnel/types.d.ts';
 
 export interface TunnelHub {
   path: string;
@@ -428,9 +428,9 @@ export interface TunnelHub {
     listening: boolean;
     trackedSince: number | null;
     traffic: ReturnType<
-      ReturnType<typeof import('./tunnel-traffic.mjs').createTraffic>['view']
+      ReturnType<typeof import('./tunnel/traffic.mjs').createTraffic>['view']
     >;
-    events: import('./tunnel-hub-state.mjs').HubState['events'];
+    events: import('./tunnel/hub-state.mjs').HubState['events'];
   }>;
   lastReconnect(nodeId: string): number | null;
   /**

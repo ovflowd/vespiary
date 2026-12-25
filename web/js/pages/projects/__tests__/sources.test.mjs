@@ -4,8 +4,8 @@ import { describe, it } from 'node:test';
 import { describeChanges } from '#sources/summary.mjs';
 import { approvalHeading } from '#sources/write-back.mjs';
 
-import { writeLines } from '../../components/change-list.mjs';
-import { parseMarkdown } from '../../components/markdown/parse.mjs';
+import { writeLines } from '../../../components/change-list.mjs';
+import { parseMarkdown } from '../../../components/markdown/parse.mjs';
 import {
   childPath,
   fileProjectBody,
@@ -18,7 +18,7 @@ import {
   projectNameFrom,
   remoteBody,
   repoOf,
-} from '../projects/sources.mjs';
+} from '../sources.mjs';
 
 describe('project sources helpers', () => {
   it("finds a repository's host, path and web page from any remote", () => {

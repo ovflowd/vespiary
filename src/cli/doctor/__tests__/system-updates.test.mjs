@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { SYSTEM_UPDATE_FILES } from '#updates/constants.mjs';
 import { HELPER_PROTOCOL } from '#updates/system-helper.mjs';
 
-import { systemUpdatesCheck } from '../doctor/system-updates.mjs';
+import { systemUpdatesCheck } from '../system-updates.mjs';
 
 const HOME = '/var/lib/vespiary';
 
@@ -14,7 +14,7 @@ const HOME = '/var/lib/vespiary';
  *
  * @param {Record<string, string>} files - Path to contents
  * @param {string[]} [present] - Other paths that exist
- * @returns {import('../doctor/system-updates.mjs').SystemUpdatesCheckOptions}
+ * @returns {import('../system-updates.mjs').SystemUpdatesCheckOptions}
  * The check's options
  */
 const host = (files, present = ['/usr/bin/apt-get']) => ({

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { conflict, isVespiaryError } from '#core/errors.mjs';
-import { digest } from '#git/queue-policy.mjs';
+import { digest } from '#git/queue/policy.mjs';
 
 import { reviewGrants } from '../decisions.mjs';
 import { toJob } from '../job-model.mjs';

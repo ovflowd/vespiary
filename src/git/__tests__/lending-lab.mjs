@@ -12,10 +12,10 @@ import {
 import { serveSigner } from '#security/signer.mjs';
 import { socketDirectory } from '#test/temp.mjs';
 
-import { LENDING } from '../candidate-plan.mjs';
-import { processProject } from '../processor.mjs';
+import { lab, submitAll } from '../queue/__tests__/queue-lab.mjs';
+import { LENDING } from '../queue/candidate-plan.mjs';
+import { processProject } from '../queue/processor.mjs';
 import { signForJob } from '../signing.mjs';
-import { lab, submitAll } from './queue-lab.mjs';
 
 /** @import {Job} from '#services/types.d.ts' */
 /** @import {TestServices} from '#test/types.d.ts' */
@@ -163,7 +163,7 @@ export async function leased(t, test, policy = {}, two = false) {
   const { id: jobId, leaseToken } = /** @type {NonNullable<typeof job>} */ (
     job
   );
-  /** @type {import('../candidate-plan.mjs').Lending} */
+  /** @type {import('../queue/candidate-plan.mjs').Lending} */
   const lending = await t.services.kv.get(LENDING, jobId);
   const profile = 'Author <author@example.org> 1700000000 +0000';
   /** The planned commit, as the executor would make it.

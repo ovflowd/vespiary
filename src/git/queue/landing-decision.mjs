@@ -3,14 +3,14 @@ import { decisionDetail } from '#services/decisions.mjs';
 
 import { batchBinding, landingRange, leaderOf } from './batch.mjs';
 import { landingRight } from './landing-approval.mjs';
-import { comparison, digest, policyFor, projectPage } from './queue-policy.mjs';
-import { readLane, saveLane } from './queue-state.mjs';
+import { comparison, digest, policyFor, projectPage } from './policy.mjs';
 import {
   approver,
   ciReady,
   waitedLong,
   waitsForChecks,
 } from './standing-grant.mjs';
+import { readLane, saveLane } from './state.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Approval} from '#services/types.d.ts' */

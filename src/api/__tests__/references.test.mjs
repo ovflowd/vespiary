@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
+import { buildApi } from '#test/in-process-api.mjs';
 import { issueProvider } from '#test/issue-provider.mjs';
-
-import { buildApi } from './fixtures/api.mjs';
 
 it('enqueues issue links and denies reference metadata outside the dashboard session scope', async () => {
   await using api = await buildApi({

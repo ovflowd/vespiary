@@ -12,14 +12,14 @@ import {
 import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 
-import { dropJail, JailError, useJail } from '#executor/git-jail.mjs';
+import { dropJail, JailError, useJail } from '#executor/git-jail/index.mjs';
 import { git } from '#executor/git.mjs';
 import { sandboxProblem, useTestJail } from '#test/git-jail.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import { onTarget, SIGHTINGS } from '../branch-plan.mjs';
+import { onTarget, SIGHTINGS } from '../branches/plan.mjs';
 import { inspectLanded } from '../landed-work.mjs';
-import { digest } from '../queue-policy.mjs';
+import { digest } from '../queue/policy.mjs';
 
 /** @param {import('#test/types.d.ts').TestServices} t - Scratch home */
 async function clone(t) {

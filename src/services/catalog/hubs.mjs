@@ -1,9 +1,9 @@
 import { hasErrorCode, invalid } from '#core/errors.mjs';
 
-import { packIndex, unpackIndex } from './hub-bundle.mjs';
+import { packIndex, unpackIndex } from './bundle.mjs';
 import { inspectIndex, refresh, validateHub } from './hub-index.mjs';
 
-/** @import {Catalog, HubPublication} from './catalog.mjs' */
+/** @import {Catalog, HubPublication} from './index.mjs' */
 /** @import {Action, Hub} from './hub-index.mjs' */
 
 /** @param {Pick<Hub,'url'|'ref'>} a - Existing location

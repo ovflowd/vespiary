@@ -1,7 +1,7 @@
 import { conflict } from '#core/errors.mjs';
-import { assertIdle, enrollmentOptions } from '#git/edit-entry.mjs';
-import { digest } from '#git/queue-policy.mjs';
-import { landingHead, readLane } from '#git/queue-state.mjs';
+import { assertIdle, enrollmentOptions } from '#git/queue/edit-entry.mjs';
+import { digest } from '#git/queue/policy.mjs';
+import { landingHead, readLane } from '#git/queue/state.mjs';
 import { sweepSites } from '#src/review/convergence.mjs';
 
 import { record } from '../audit.mjs';

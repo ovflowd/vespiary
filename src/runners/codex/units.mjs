@@ -1,5 +1,5 @@
+import { DOCS, hardening, METADATA_DENY } from '../claude/units.mjs';
 import { RUNNERS_SLICE } from '../constants.mjs';
-import { DOCS, hardening, METADATA_DENY } from '../units.mjs';
 import {
   CODEX_LOGIN_UNIT,
   CODEX_PAIR_UNIT,

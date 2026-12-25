@@ -15,12 +15,12 @@ import {
   KV_NAMESPACE,
   SYSTEM_UPDATE_FILES,
   SYSTEM_UPDATE_UNIT,
-} from './constants.mjs';
-import { RELEASE } from './package-release.mjs';
-import { HELPER_PROTOCOL } from './system-helper.mjs';
-import { requestPath } from './system-updates.mjs';
+} from '../constants.mjs';
+import { RELEASE } from '../package-release.mjs';
+import { HELPER_PROTOCOL } from '../system-helper.mjs';
+import { requestPath } from '../system-updates.mjs';
 
-/** @import {rolloutReport} from './schemas.mjs' */
+/** @import {rolloutReport} from '../schemas.mjs' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 const command = z.strictObject({
   id: z.uuid(),
@@ -58,7 +58,7 @@ const health = async ctx => {
   const doctor = await runCommand(
     process.execPath,
     [
-      join(import.meta.dirname, '../../bin/vespiary.mjs'),
+      join(import.meta.dirname, '../../../bin/vespiary.mjs'),
       'doctor',
       '--json',
       '--home',

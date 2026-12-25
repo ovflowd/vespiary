@@ -1,10 +1,10 @@
 import { invalid } from '#core/errors.mjs';
 
+import { DOCS, METADATA_DENY } from '../claude/units.mjs';
 import { RUNNERS_SLICE } from '../constants.mjs';
 import { CREDENTIAL_FUNCTIONS } from '../credential-shell.mjs';
 import { runnerLayout } from '../manifest.mjs';
 import { SLOT_DIRS_SHELL } from '../slot-shell.mjs';
-import { DOCS, METADATA_DENY } from '../units.mjs';
 import { CI_UNIT, CI_USER_PREFIX } from './constants.mjs';
 
 /** @import { RunnerManifest } from '../types.d.ts' */

@@ -14,13 +14,17 @@ import { it } from 'node:test';
 import { createSourceGit } from '#sources/git.mjs';
 import { git } from '#test/executor.mjs';
 
-import { clean, jailHome, jailJob } from './fixtures/jail-home.mjs';
+import {
+  clean,
+  jailHome,
+  jailJob,
+} from '../../__tests__/fixtures/jail-home.mjs';
 
 /** @import { TestContext } from 'node:test' */
-/** @import { FinalizeInput, Workspace } from '../types.d.ts' */
+/** @import { FinalizeInput, Workspace } from '../../types.d.ts' */
 
 const PATH = process.env.PATH ?? '/usr/bin:/bin';
-const SOURCES = new URL('../../', import.meta.url).pathname;
+const SOURCES = new URL('../../../', import.meta.url).pathname;
 
 /**
  * Puts a program in front of git that records what it is started with. The jail
@@ -210,9 +214,9 @@ it('starts git nowhere else in the source', async () => {
   }
   // The jail asks git for settings, logins and addresses, away from any job.
   assert.deepEqual(found.toSorted(), [
-    'executor/git-jail-remote.mjs',
-    'executor/git-jail-settings.mjs',
-    'executor/git-jail-user.mjs',
+    'executor/git-jail/remote.mjs',
+    'executor/git-jail/settings.mjs',
+    'executor/git-jail/user.mjs',
     'executor/git.mjs',
   ]);
 });

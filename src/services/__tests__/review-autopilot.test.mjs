@@ -6,9 +6,6 @@ import { createSecrets } from '#core/secrets.mjs';
 import { refreshPulls } from '#git/delivery.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
-import { createTestServices, TEST_KEY } from '#test/services.mjs';
-
-import { createServices } from '../index.mjs';
 import {
   awaitRetry,
   setup,
@@ -20,7 +17,10 @@ import {
   defect,
   note,
   changes,
-} from './review-fixtures.mjs';
+} from '#test/review.mjs';
+import { createTestServices, TEST_KEY } from '#test/services.mjs';
+
+import { createServices } from '../index.mjs';
 /** @import {TestServices} from '#test/types.d.ts' */
 it('continues the exact branch through a restart, fixes only blockers and approves the new SHA', async () => {
   await using t = await createTestServices();

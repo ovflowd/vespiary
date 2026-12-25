@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { POOL_REASON } from '#executor/pool-reasons.mjs';
+import { POOL_REASON } from '#executor/pool/reasons.mjs';
 
 import { STALE_AFTER_MS } from '../constants.mjs';
 import { datePool, recentPool } from '../pool-reading.mjs';

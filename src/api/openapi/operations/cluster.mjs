@@ -11,7 +11,7 @@ import {
   tunnelQuery,
 } from '#cluster/schemas.mjs';
 import { releaseParams } from '#updates/releases.mjs';
-import { rolloutBody } from '#updates/rollout-plan.mjs';
+import { rolloutBody } from '#updates/rollout/plan.mjs';
 import {
   applyBody,
   checkBody,

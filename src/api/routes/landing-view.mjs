@@ -1,7 +1,7 @@
-import { landingRight, NEEDS_OWNER } from '#git/landing-approval.mjs';
+import { landingRight, NEEDS_OWNER } from '#git/queue/landing-approval.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Entry,Lane} from '#git/merge.mjs' */
+/** @import {Entry,Lane} from '#git/queue/merge.mjs' */
 /** @import {Auth} from '../types.d.ts' */
 /** @typedef {{landingDenied?:string}} Viewed */
 

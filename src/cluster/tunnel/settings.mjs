@@ -5,10 +5,10 @@ import {
   TUNNEL_RETRY_MAX_MS,
   TUNNEL_RETRY_MIN_MS,
   TUNNEL_SILENCE_MS,
-} from './constants.mjs';
+} from '../constants.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { ClientTimings, HubTimings } from './types.d.ts' */
+/** @import { ClientTimings, HubTimings } from '../types.d.ts' */
 
 /** The timings with no `cluster.tunnel` settings to read. */
 const DEFAULTS = Object.freeze({

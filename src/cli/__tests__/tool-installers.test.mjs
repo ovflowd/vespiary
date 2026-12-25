@@ -12,15 +12,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { runtimeStepCommand } from '../runtime-installers.mjs';
 import {
   installRelease,
   listedSha256,
   parseToolList,
   planToolInstall,
-} from '../tool-installers.mjs';
+} from '#providers/tool-installers.mjs';
 
-/** @import { ToolHost } from '../tool-installers.mjs' */
+import { runtimeStepCommand } from '../runtime-installers.mjs';
+
+/** @import { ToolHost } from '#providers/tool-installers.mjs' */
 
 /** The latest releases, as the vendors' APIs describe them. */
 const LATEST = /** @type {Record<string, string>} */ ({

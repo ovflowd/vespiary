@@ -2,11 +2,11 @@ import type { Readable, Writable } from 'node:stream';
 import type { styleText } from 'node:util';
 
 import type { SeedReport, SeedServices } from '#config/types.d.ts';
+import type { AGENTS } from '#providers/installers.mjs';
 import type { LocalRuntimeStatus } from '#providers/types.d.ts';
 import type { NodeCapability, Services } from '#services/types.d.ts';
 
 import type { SERVICE_KINDS } from './constants.mjs';
-import type { AGENTS } from './installers.mjs';
 
 /** Everything the CLI touches outside its own process, so tests can run commands in-process. */
 export interface Io {
@@ -463,4 +463,4 @@ export interface CommandNode {
   options: string[];
 }
 
-export type * from './gpu-types.d.ts';
+export type * from './gpu/types.d.ts';

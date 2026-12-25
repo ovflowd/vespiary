@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { lostJob } from '#git/unjudged.mjs';
+import { lostJob } from '#git/queue/unjudged.mjs';
 import { overrideSchema } from '#services/merge-policy.mjs';
 
 import { swarmSchema } from '../sections/agents.mjs';

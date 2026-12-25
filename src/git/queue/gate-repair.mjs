@@ -16,17 +16,17 @@ import {
   stopRepairs,
   unfinished,
 } from './gate-workers.mjs';
-import { supersede } from './queue-hygiene.mjs';
-import { digest } from './queue-policy.mjs';
-import { reviewed, sourceBranch } from './queue-state.mjs';
-import { failureText } from './queue-summary.mjs';
+import { supersede } from './hygiene.mjs';
+import { digest } from './policy.mjs';
 import { inherit } from './repair-origin.mjs';
+import { reviewed, sourceBranch } from './state.mjs';
+import { failureText } from './summary.mjs';
 import { lostJob, nodeOf } from './unjudged.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Job,Project} from '#services/types.d.ts' */
 /** @import {Entry,Lane} from './merge.mjs' */
-/** @import {Policy} from './queue-retry.mjs' */
+/** @import {Policy} from './retry.mjs' */
 /** `of` marks an entry that is itself a repair and names the approved work
  * behind it. `chain` starts there and lists every entry that failed since.
  * @typedef {{attempts:number,of?:string,chain?:string[],limit?:number,stage?:'repairing'|'reviewing',job?:string,review?:string,reviews?:number,base?:string,candidate?:string,failure?:string,reason?:string,check?:string}} Gate */

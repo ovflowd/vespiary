@@ -3,14 +3,14 @@ import { dirname, join } from 'node:path';
 
 import { createLogger } from '#core/logger.mjs';
 import { createPaths } from '#core/paths.mjs';
-import { dropJail } from '#executor/git-jail.mjs';
+import { dropJail } from '#executor/git-jail/index.mjs';
 import { gitEnv } from '#executor/git.mjs';
 import { createWorkspaceManager } from '#executor/workspace.mjs';
 import { useTestJail } from '#test/git-jail.mjs';
 
 /** @import {GitConfigPair} from '#executor/types.d.ts' */
 /** @import {Job} from '#services/types.d.ts' */
-/** @import {Lab} from './queue-lab.mjs' */
+/** @import {Lab} from '../queue/__tests__/queue-lab.mjs' */
 
 /** The home of a daemon's user, with Git settings of its own.
  * @param {string} home - Where

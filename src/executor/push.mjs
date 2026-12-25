@@ -74,7 +74,7 @@ const unadvertised = error => {
 };
 
 /**
- * @param {{observe?:import('#git/ownership.mjs').Observer,url:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'run'>}} target - Verified destination
+ * @param {{observe?:import('#git/branches/ownership.mjs').Observer,url:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'run'>}} target - Verified destination
  * @param {GitOptions} pushOptions - Private transport
  * @param {string[]} args - Hardened Git options
  */
@@ -233,7 +233,7 @@ const creationProtected = ({ body, headers }, type, branch) => {
   });
 };
 
-/** @typedef {{url:string,branch:string,exists:boolean,observe?:import('#git/ownership.mjs').Observer,protection?:import('#git/types.d.ts').PushProject['protection'],account?:import('#git/types.d.ts').Transport|null}} ProtectionTarget */
+/** @typedef {{url:string,branch:string,exists:boolean,observe?:import('#git/branches/ownership.mjs').Observer,protection?:import('#git/types.d.ts').PushProject['protection'],account?:import('#git/types.d.ts').Transport|null}} ProtectionTarget */
 
 /** @param {ProtectionTarget} target - Verified push destination */
 const protectionEndpoint = ({ url, branch, exists, protection, account }) => {

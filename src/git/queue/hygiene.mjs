@@ -1,11 +1,11 @@
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 
 import { needsReconciliation, waitingEntry } from './edit-entry.mjs';
-import { reviewed, sourceBranch } from './queue-state.mjs';
-import { group } from './queue-summary.mjs';
 import { replaced } from './range-approval.mjs';
 import { assertOrigins } from './repair-origin.mjs';
 import { includesCommit } from './reviewed-range.mjs';
+import { reviewed, sourceBranch } from './state.mjs';
+import { group } from './summary.mjs';
 /** @import {Entry,Lane} from './merge.mjs' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Job,Project} from '#services/types.d.ts' */

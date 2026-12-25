@@ -20,7 +20,7 @@ const { END_TRIES, JAIL_RETRY_MS } = await import('../constants.mjs');
 const { errorKind } = await import('../failure-kind.mjs');
 const { finish } = await import('../finish.mjs');
 const { jailBroke } = await import('../jail-health.mjs');
-const { dropJail, JailError, useJail } = await import('../git-jail.mjs');
+const { dropJail, JailError, useJail } = await import('../git-jail/index.mjs');
 const { createRuntime } = await import('../runtime.mjs');
 const { exitedJob, queueEdit } = await import('./fixtures/exited-job.mjs');
 

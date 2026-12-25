@@ -1,9 +1,9 @@
 import { isVespiaryError } from '#core/errors.mjs';
 
+import { stamp } from './digest.mjs';
 import { saveFinished } from './finished-work.mjs';
-import { stamp } from './queue-digest.mjs';
-import { live, retire } from './queue-hygiene.mjs';
-import { group } from './queue-summary.mjs';
+import { live, retire } from './hygiene.mjs';
+import { group } from './summary.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */

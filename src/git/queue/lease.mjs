@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { conflict } from '#core/errors.mjs';
 
-import { digest } from './queue-policy.mjs';
+import { digest } from './policy.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @param {string} source - Project remote
  * @param {string} base - Protected branch */

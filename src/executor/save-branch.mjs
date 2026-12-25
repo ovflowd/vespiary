@@ -2,9 +2,9 @@ import { join } from 'node:path';
 
 import { isVespiaryError } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
+import { watchPush } from '#git/branches/ownership.mjs';
 import { deliver, SHORT_CHECKS_ONLY } from '#git/delivery.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
-import { watchPush } from '#git/ownership.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 

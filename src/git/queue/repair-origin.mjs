@@ -1,7 +1,7 @@
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 
-import { reviewed } from './queue-state.mjs';
 import { assertApprovals } from './range-approval.mjs';
+import { reviewed } from './state.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Job,Project} from '#services/types.d.ts' */

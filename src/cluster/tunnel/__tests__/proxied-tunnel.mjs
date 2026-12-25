@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { createLogger } from '#core/logger.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { createTunnelClient } from '../../tunnel-client.mjs';
+import { createTunnelClient } from '../client.mjs';
 
 const [primaryUrl, token] = process.argv.slice(2);
 const tunnel = createTunnelClient({ primaryUrl, token });

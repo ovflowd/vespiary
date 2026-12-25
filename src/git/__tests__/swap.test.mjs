@@ -6,9 +6,9 @@ import { gitConfigEnv } from '#executor/git.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import { reconcile, UnknownSwap } from '../land.mjs';
+import { repository } from '../queue/__tests__/merge-repo.mjs';
+import { reconcile, UnknownSwap } from '../queue/land.mjs';
 import { swap } from '../swap.mjs';
-import { repository } from './merge-repo.mjs';
 
 const protection = {
   'GET https://api.github.com/repos/org/repo/branches/main/protection': {

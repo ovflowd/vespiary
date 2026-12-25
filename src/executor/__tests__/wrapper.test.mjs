@@ -13,7 +13,7 @@ import { describe, it } from 'node:test';
 
 import { pathExists, readJson, writeJsonAtomic } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
-import { fingerprint } from '#git/repair-policy.mjs';
+import { fingerprint } from '#git/queue/repair-policy.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import {
   createExecutorHarness,

@@ -5,7 +5,7 @@ import { it } from 'node:test';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import { transient } from '../queue-retry.mjs';
+import { transient } from '../queue/retry.mjs';
 import { requiredCheckReader } from '../required-reader.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */

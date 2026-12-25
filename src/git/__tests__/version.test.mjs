@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { installedGitProblem, oldGitProblem } from '../git-version.mjs';
+import { installedGitProblem, oldGitProblem } from '../version.mjs';
 
 const queue = 'The merge queue cannot land work with it.';
 const push =

@@ -2,8 +2,8 @@ import { isVespiaryError } from '#core/errors.mjs';
 import { every, stopTimers } from '#core/schedule.mjs';
 import { pushJob } from '#executor/push-job.mjs';
 
+import { sweepBranches } from './branches/cleanup.mjs';
 import { startObserver } from './ci/observer.mjs';
-import { sweepBranches } from './cleanup.mjs';
 import { sweepCliLogins } from './cli-login.mjs';
 import { CLI_REFRESH_MS, refreshCliAccounts } from './cli-tokens.mjs';
 import { MIGRATED_KEY } from './constants.mjs';
@@ -12,7 +12,7 @@ import { createDeviceFlows } from './device.mjs';
 import { inspectPlaces } from './followup-places.mjs';
 import { hostDeps } from './host-deps.mjs';
 import { inspectLanded } from './landed-work.mjs';
-import { tick } from './processor.mjs';
+import { tick } from './queue/processor.mjs';
 import { registerGitRoutes } from './routes.mjs';
 
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */

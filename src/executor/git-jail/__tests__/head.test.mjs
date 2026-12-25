@@ -15,11 +15,11 @@ import { it } from 'node:test';
 
 import { git } from '#test/executor.mjs';
 
-import { useJail } from '../git-jail.mjs';
-import { jailJob } from './fixtures/jail-home.mjs';
-import { gitSigns, leftWork } from './fixtures/left-work.mjs';
+import { jailJob } from '../../__tests__/fixtures/jail-home.mjs';
+import { gitSigns, leftWork } from '../../__tests__/fixtures/left-work.mjs';
+import { useJail } from '../index.mjs';
 
-/** @import { Work } from './fixtures/left-work.mjs' */
+/** @import { Work } from '../../__tests__/fixtures/left-work.mjs' */
 
 const MAIN = 'ref: refs/heads/main\n';
 

@@ -2,7 +2,7 @@ import { hash } from 'node:crypto';
 
 import { scrubText } from '#core/scrub.mjs';
 import { cutText } from '#core/text.mjs';
-import { digest } from '#git/queue-policy.mjs';
+import { digest } from '#git/queue/policy.mjs';
 
 import { toJob } from '../job-model.mjs';
 import { assignments, forUpdate, fromJson, sqlList } from '../utils.mjs';

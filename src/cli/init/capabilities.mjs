@@ -1,11 +1,10 @@
 import { NODE_CAPABILITIES, PROVIDER_IDS } from '#config/constants.mjs';
+import { AGENT_NAMES } from '#providers/installers.mjs';
 import {
   initialCapabilities,
   runsProviderJobs,
   supportedCapabilities,
 } from '#services/nodes.mjs';
-
-import { AGENT_NAMES } from '../installers.mjs';
 
 /** @import { AgentName, CommandContext, InitInput } from '../types.d.ts' */
 /** @import { NodeCapability } from '#services/types.d.ts' */

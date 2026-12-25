@@ -11,7 +11,7 @@ import { conflict } from '#core/errors.mjs';
 import { lstatOrNull } from '#core/fs.mjs';
 
 import { HARDENED_GIT, OWN_GIT } from './constants.mjs';
-import { pathForHand } from './git-jail-fixed.mjs';
+import { pathForHand } from './git-jail/fixed.mjs';
 
 /** @import { GitOptions, WorkspaceContext } from './types.d.ts' */
 /** @typedef {Map<string, { id: string, link: string }>} Refs */

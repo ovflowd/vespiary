@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 
 /** @import {Services} from '#services/types.d.ts' */
-/** @import {Server} from '#services/hub-index.mjs' */
+/** @import {Server} from '#services/catalog/hub-index.mjs' */
 
 const call = z.strictObject({
   server: z.string(),

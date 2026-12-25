@@ -9,9 +9,9 @@ import {
 } from '#core/errors.mjs';
 import { checkProtection } from '#executor/push.mjs';
 
+import { HostHttpError } from '../../http.mjs';
 import { forPerson, needsPerson } from '../failure-cause.mjs';
-import { HostHttpError } from '../http.mjs';
-import { transient } from '../queue-retry.mjs';
+import { transient } from '../retry.mjs';
 
 /** @param {number} status - Answer of the host */
 const answered = status =>

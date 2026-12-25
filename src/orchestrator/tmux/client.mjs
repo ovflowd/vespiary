@@ -13,9 +13,9 @@ import {
   TMUX_SOCKET,
   TMUX_TIMEOUT_MS,
   TMUX_WIDTH,
-} from './constants.mjs';
+} from '../constants.mjs';
 
-/** @import { PaneState, Tmux, TmuxProbe, TmuxRunner } from './types.d.ts' */
+/** @import { PaneState, Tmux, TmuxProbe, TmuxRunner } from '../types.d.ts' */
 
 /**
  * The real runner. tmux forks its server from the first client, and the
@@ -204,7 +204,7 @@ const capturePane = (run, pane, { lines = PANE_LINES, ansi = false } = {}) =>
  * so soft wraps and history do not shift its row in the capture.
  * @param {TmuxRunner} run - Terminal runner
  * @param {string} pane - Pane target
- * @returns {Promise<import('./tmux-types.d.ts').CursorCapture>} Capture and cursor
+ * @returns {Promise<import('./types.d.ts').CursorCapture>} Capture and cursor
  */
 const captureWithCursor = async (run, pane) => {
   const result = await run([

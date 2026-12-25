@@ -9,7 +9,7 @@ import { cutText } from '#core/text.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
 
 import { DEFAULT_BRANCH_PREFIX, COMMIT_SUBJECT_MAX } from './constants.mjs';
-import { reviewContext } from './review-context.mjs';
+import { reviewContext } from './review/context.mjs';
 
 /** @import { Job, RequestDeps } from './types.d.ts' */
 /** @typedef {{deps: RequestDeps,job: Job,question:string}} Context */

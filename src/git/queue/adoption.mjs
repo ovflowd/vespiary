@@ -2,15 +2,15 @@ import { conflict, hasErrorCode } from '#core/errors.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
 import { sortEntries } from './edit-entry.mjs';
-import { digest, laneFor } from './queue-policy.mjs';
+import { digest, laneFor } from './policy.mjs';
 import {
   dismissWorkers,
   requestsOf,
   saveLane,
   withdrawRequests,
-} from './queue-state.mjs';
-import { group } from './queue-summary.mjs';
-import { pushed, restart, underTerms } from './queue-terms.mjs';
+} from './state.mjs';
+import { group } from './summary.mjs';
+import { pushed, restart, underTerms } from './terms.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */

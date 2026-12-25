@@ -19,10 +19,10 @@ import { useResource, useDebounced } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, location, setQuery } from '../lib/router.mjs';
-import { CleanUps } from './followup-clean-up.mjs';
-import { defaults, filterFindings } from './followup-filters.mjs';
-import { FindingGroup, occurrences } from './followup-row.mjs';
-import { FindingFilters, SelectionToolbar } from './followup-toolbar.mjs';
+import { CleanUps } from './followups/cleanup.mjs';
+import { defaults, filterFindings } from './followups/filters.mjs';
+import { FindingGroup, occurrences } from './followups/finding-row.mjs';
+import { FindingFilters, SelectionToolbar } from './followups/toolbar.mjs';
 
 const columns = [
   { label: 'Severity', class: 'finding-badge' },

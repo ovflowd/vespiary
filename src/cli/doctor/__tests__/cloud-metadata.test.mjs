@@ -6,9 +6,9 @@ import { after, before, describe, it } from 'node:test';
 
 import { METADATA_DENY, UNIT_METADATA_DENY } from '#core/constants.mjs';
 
-import { cloudMetadataCheck } from '../doctor/cloud-metadata.mjs';
-import { installService } from '../service.mjs';
-import { cli, fakeBin, tempDir } from './fixtures/cli.mjs';
+import { cli, fakeBin, tempDir } from '../../__tests__/fixtures/cli.mjs';
+import { installService } from '../../service.mjs';
+import { cloudMetadataCheck } from '../cloud-metadata.mjs';
 
 describe('cloud metadata on this machine', () => {
   /** @type {Awaited<ReturnType<typeof tempDir>>} */

@@ -3,10 +3,10 @@ import { after, before, describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { startTestDaemon } from '#test/daemon.mjs';
+import { call, connect } from '#test/mcp-client.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { createMcpModule } from '../index.mjs';
-import { call, connect } from './fixtures/client.mjs';
 
 /** @import { Client } from '@modelcontextprotocol/sdk/client/index.js' */
 /** @import { TestDaemon } from '#test/types.d.ts' */

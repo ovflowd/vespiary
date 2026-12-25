@@ -8,7 +8,7 @@ import { serveAgentRequest } from '#executor/isolation.mjs';
 import { socketPath } from '#test/socket.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
-import { agentPortCheck } from '../doctor/agent-port.mjs';
+import { agentPortCheck } from '../agent-port.mjs';
 
 /** @import { BootstrapConfig } from '#config/types.d.ts' */
 

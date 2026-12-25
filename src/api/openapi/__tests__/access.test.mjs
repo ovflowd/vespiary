@@ -75,7 +75,7 @@ mock.module('#api/auth/oauth/forms.mjs', {
 
 const { jsonSchemaOf, pathParamsOf } = await import('../document.mjs');
 const { OPERATIONS } = await import('../operations/index.mjs');
-const { buildApi } = await import('./fixtures/api.mjs');
+const { buildApi } = await import('#test/in-process-api.mjs');
 
 /**
  * @typedef {object} Probe
@@ -98,7 +98,7 @@ const REFUSED_BODY = [0];
  */
 const DETECTS = new Set(['listProviders', 'getProvider', 'listProviderModels']);
 
-/** @type {Awaited<ReturnType<typeof import('./fixtures/api.mjs').buildApi>>} */
+/** @type {Awaited<ReturnType<typeof import('#test/in-process-api.mjs').buildApi>>} */
 let api;
 
 /** @type {Map<Role, string>} */

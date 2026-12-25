@@ -6,7 +6,7 @@ import { it } from 'node:test';
 
 import { mockScratchParents } from '#test/scratch-parents.mjs';
 
-import { fixedFolder } from '../git-jail-fixed.mjs';
+import { fixedFolder } from '../fixed.mjs';
 
 mockScratchParents();
 

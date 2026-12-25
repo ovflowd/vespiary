@@ -10,9 +10,9 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { FAKE_CODEX } from '#test/codex-driver.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { installManifest, installOptions } from '../../claude/install.mjs';
 import { MAX_SLOTS } from '../../constants.mjs';
 import { githubInstallOptions, githubManifest } from '../../github/install.mjs';
-import { installManifest, installOptions } from '../../install.mjs';
 import { kindOptions, runnerKind } from '../../kinds.mjs';
 import { START_MARKER } from '../constants.mjs';
 import {

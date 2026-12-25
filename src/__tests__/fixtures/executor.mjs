@@ -17,7 +17,7 @@ import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
 import { shellQuote } from '#core/shell.mjs';
 import { createExecutor } from '#executor/executor.mjs';
-import { dropJail } from '#executor/git-jail.mjs';
+import { dropJail } from '#executor/git-jail/index.mjs';
 import { mockHookHost } from '#test/hook-host.mjs';
 
 import { reviewSandboxProblem } from './bubblewrap.mjs';

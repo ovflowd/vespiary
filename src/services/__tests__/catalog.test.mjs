@@ -6,6 +6,7 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
+import { packIndex } from '../catalog/bundle.mjs';
 import {
   catalogBody,
   canonical,
@@ -18,8 +19,7 @@ import {
   serverSchema,
   skillSchema,
   suspicious,
-} from '../catalog.mjs';
-import { packIndex } from '../hub-bundle.mjs';
+} from '../catalog/index.mjs';
 
 const metadata = {
   name: 'manual',

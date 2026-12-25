@@ -1,11 +1,11 @@
-import { raisedLimit, throttledLimit } from './memory-policy.mjs';
-import { controlJob, jobGroup, memoryCounter } from './pool-cgroup.mjs';
-import { POOL_REASON } from './pool-reasons.mjs';
-import { saveState } from './state.mjs';
+import { raisedLimit, throttledLimit } from '../memory-policy.mjs';
+import { saveState } from '../state.mjs';
+import { controlJob, jobGroup, memoryCounter } from './cgroup.mjs';
+import { POOL_REASON } from './reasons.mjs';
 
-/** @import { ExecutorRuntime, TrackedJob } from './types.d.ts' */
-/** @import { PoolJob } from './pool-observe.mjs' */
-/** @import { PoolSnapshot } from './pool.mjs' */
+/** @import { ExecutorRuntime, TrackedJob } from '../types.d.ts' */
+/** @import { PoolJob } from './observe.mjs' */
+/** @import { PoolSnapshot } from './index.mjs' */
 
 const ESCALATE_AFTER = 15_000;
 const RECOVER_AFTER = 20_000;

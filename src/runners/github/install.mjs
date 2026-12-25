@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { invalid } from '#core/errors.mjs';
 
+import { renderDockerdUserUnit, renderSlice } from '../claude/units.mjs';
 import {
   DEFAULT_DAEMON_PORT,
   DEFAULT_RUNNERS_ROOT,
@@ -12,7 +13,6 @@ import {
   SUBID_COUNT,
 } from '../constants.mjs';
 import { runnerLayout } from '../manifest.mjs';
-import { renderDockerdUserUnit, renderSlice } from '../units.mjs';
 import {
   CI_DOCKER_GROUP,
   CI_DOCKERD_USER_UNIT,

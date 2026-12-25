@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { cli } from '#cli/__tests__/fixtures/cli.mjs';
-import { connect, ok } from '#mcp/__tests__/fixtures/client.mjs';
 import { createMcpModule } from '#mcp/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { connect, ok } from '#test/mcp-client.mjs';
 import { createProject } from '#test/services.mjs';
 
 it('requires approval for job proposals through REST, CLI and MCP', async t => {

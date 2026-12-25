@@ -5,11 +5,11 @@ import { describe, it } from 'node:test';
 
 import { git } from '#test/executor.mjs';
 
-import { fileSettings } from '../git-jail-settings.mjs';
-import { useJail } from '../git-jail.mjs';
-import { runGit } from '../git.mjs';
-import { pinnedEnv } from '../workspace-context.mjs';
-import { jailHome } from './fixtures/jail-home.mjs';
+import { jailHome } from '../../__tests__/fixtures/jail-home.mjs';
+import { runGit } from '../../git.mjs';
+import { pinnedEnv } from '../../workspace-context.mjs';
+import { useJail } from '../index.mjs';
+import { fileSettings } from '../settings.mjs';
 
 /** @import { TestContext } from 'node:test' */
 

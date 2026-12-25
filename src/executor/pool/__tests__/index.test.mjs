@@ -8,21 +8,21 @@ import { writeJsonAtomic } from '#core/fs.mjs';
 import { createExecutorHarness } from '#test/executor.mjs';
 import { createProject } from '#test/services.mjs';
 
-import { STOP_FILE } from '../constants.mjs';
-import { newTrackedJob } from '../job-files.mjs';
-import { waitingForMemory } from '../limits.mjs';
-import { heartbeat, monitor } from '../monitor.mjs';
+import { STOP_FILE } from '../../constants.mjs';
+import { newTrackedJob } from '../../job-files.mjs';
+import { waitingForMemory } from '../../limits.mjs';
+import { heartbeat, monitor } from '../../monitor.mjs';
+import { createRuntime } from '../../runtime.mjs';
+import { freshState } from '../../state.mjs';
+import { setPoolReason, sliceHint, updatePool } from '../index.mjs';
 import {
   growing,
   poolSlots,
   jobCeiling,
   poolHeadroom,
   resolveMemory,
-} from '../pool-model.mjs';
-import { pressureOrder, relievePressure } from '../pool-pressure.mjs';
-import { setPoolReason, sliceHint, updatePool } from '../pool.mjs';
-import { createRuntime } from '../runtime.mjs';
-import { freshState } from '../state.mjs';
+} from '../model.mjs';
+import { pressureOrder, relievePressure } from '../pressure.mjs';
 
 const gib = 2 ** 30;
 const host = { total: 16 * gib, available: 12 * gib };
@@ -286,7 +286,7 @@ it('holds admission while throttling, freezes once and thaws after recovery', as
       paused: false,
     });
   }
-  const snapshot = /** @type {import('../pool.mjs').PoolSnapshot} */ ({
+  const snapshot = /** @type {import('../index.mjs').PoolSnapshot} */ ({
     jobs,
     at: harness.clock.now(),
     left: gib,

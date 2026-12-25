@@ -14,7 +14,7 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { createClusterModule } from '../../index.mjs';
 import { createRemoteQueueClient } from '../../remote-queue.mjs';
-import { getTunnelHub } from '../../tunnel-hub.mjs';
+import { getTunnelHub } from '../../tunnel/hub.mjs';
 import { FILE_LIMITS } from '../constants.mjs';
 import { supportsAnchoredWalk } from '../directory.mjs';
 import { createNodeFiles, fetchAccess } from '../primary.mjs';

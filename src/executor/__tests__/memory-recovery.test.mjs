@@ -7,13 +7,13 @@ import { createExecutorHarness } from '#test/executor.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { newTrackedJob } from '../job-files.mjs';
-import { jobLimit } from '../pool-observe.mjs';
-import { releaseMemoryPause, relievePressure } from '../pool-pressure.mjs';
-import { weighMemory } from '../pool.mjs';
+import { weighMemory } from '../pool/index.mjs';
+import { jobLimit } from '../pool/observe.mjs';
+import { releaseMemoryPause, relievePressure } from '../pool/pressure.mjs';
 import { createRuntime } from '../runtime.mjs';
 import { freshState, loadState } from '../state.mjs';
 
-/** @import { PoolSnapshot } from '../pool.mjs' */
+/** @import { PoolSnapshot } from '../pool/index.mjs' */
 /** @import { ExecJob } from '../types.d.ts' */
 
 const gib = 2 ** 30;

@@ -31,7 +31,7 @@ import {
 import { useTestJail } from '#test/git-jail.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { dropJail } from '../git-jail.mjs';
+import { dropJail } from '../git-jail/index.mjs';
 import { git as runGit, gitConfigEnv, gitEnvironmentFrom } from '../git.mjs';
 import { hostBranches } from '../host-branches.mjs';
 import { publish, repositoryIdentity } from '../publish.mjs';

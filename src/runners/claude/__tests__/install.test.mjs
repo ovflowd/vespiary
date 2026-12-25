@@ -17,11 +17,11 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { mockScratchParents } from '#test/scratch-parents.mjs';
 
-import { planCodexInstall } from '../codex/install.mjs';
-import { planGithubInstall } from '../github/install.mjs';
+import { planCodexInstall } from '../../codex/install.mjs';
+import { planGithubInstall } from '../../github/install.mjs';
 import { planRunnerInstall, runRunnerInstall } from '../install.mjs';
 
-/** @import { InstallStep } from '../types.d.ts' */
+/** @import { InstallStep } from '../../types.d.ts' */
 
 mockScratchParents();
 

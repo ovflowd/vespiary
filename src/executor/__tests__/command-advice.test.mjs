@@ -71,9 +71,11 @@ describe('advice for places that jobs write', () => {
   });
 
   it('tells nobody to delete or move a path where jobs write', async () => {
-    const sources = await readdir(new URL('..', import.meta.url));
+    const sources = await readdir(new URL('..', import.meta.url), {
+      recursive: true,
+    });
     const files = sources
-      .filter(name => name.endsWith('.mjs'))
+      .filter(name => name.endsWith('.mjs') && !name.includes('__tests__'))
       .map(name => `src/executor/${name}`);
     for (const file of [...files, 'src/start-checks.mjs']) {
       const text = await readText(file);

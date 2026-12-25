@@ -11,16 +11,16 @@ import { VERSION } from '#core/version.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import { createUpdatesModule } from '../index.mjs';
-import { activatePackage } from '../package-release.mjs';
+import { createUpdatesModule } from '../../index.mjs';
+import { activatePackage } from '../../package-release.mjs';
+import { parseRequest, HELPER_PROTOCOL } from '../../system-helper.mjs';
 import {
   control,
   exchange,
   guardRollout,
   rolloutTick,
   withinWindow,
-} from '../rollout.mjs';
-import { parseRequest, HELPER_PROTOCOL } from '../system-helper.mjs';
+} from '../index.mjs';
 
 const first = 'n_aaaaaaaaaa';
 const second = 'n_bbbbbbbbbb';
@@ -57,7 +57,7 @@ const fixture = async (members = false) => {
     });
     await exchange(ctx, id, worker);
   }
-  /** @param {import('../rollout-plan.mjs').Control['action']} action - Input */
+  /** @param {import('../plan.mjs').Control['action']} action - Input */
   const act = action => control(ctx, { action }, 'owner');
   /** Runs one primary interval with a healthy local daemon. */
   const tick = () =>

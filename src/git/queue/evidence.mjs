@@ -4,11 +4,11 @@ import { VespiaryError, conflict, isVespiaryError } from '#core/errors.mjs';
 import { cutText } from '#core/text.mjs';
 
 import { forPerson, passing } from './failure-cause.mjs';
-import { rawReport, unconfirmed } from './queue-summary.mjs';
+import { rawReport, unconfirmed } from './summary.mjs';
 import { assertJudged, withoutReport } from './unjudged.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Entry} from './merge.mjs' */
-/** @import {policyFor} from './queue-policy.mjs' */
+/** @import {policyFor} from './policy.mjs' */
 /** Failures of the tested commit, unlike those of the base below it. The gate
  * is `job` if the checks reported no result, and `baseline` if the target
  * fails them too.

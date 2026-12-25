@@ -9,7 +9,7 @@ import { createSourceRepo, git } from '#test/executor.mjs';
 import { sandboxProblem } from '#test/git-jail.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
-import { dropJail, useJail } from '../git-jail.mjs';
+import { dropJail, useJail } from '../git-jail/index.mjs';
 import { gitEnv } from '../git.mjs';
 import { publish, repositoryIdentity } from '../publish.mjs';
 import { createWorkspaceManager } from '../workspace.mjs';

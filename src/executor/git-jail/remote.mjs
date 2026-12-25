@@ -22,13 +22,13 @@ import {
   GIT_DIR,
 } from '#git/constants.mjs';
 
-import { COMMAND_PROBE_TIMEOUT_MS } from './constants.mjs';
-import { outsideHomes } from './git-jail-fixed.mjs';
-import { networkNeeds } from './git-jail-network.mjs';
-import { outside, userSettings } from './git-jail-user.mjs';
+import { COMMAND_PROBE_TIMEOUT_MS } from '../constants.mjs';
+import { outsideHomes } from './fixed.mjs';
+import { networkNeeds } from './network.mjs';
+import { outside, userSettings } from './user.mjs';
 
 /** @import { Paths } from '#core/types.d.ts' */
-/** @import { GitConfigPair, JailRemote } from './types.d.ts' */
+/** @import { GitConfigPair, JailRemote } from '../types.d.ts' */
 
 /** Answers Git from the variables of the same command. */
 const HELPER = `!f() { test "$1" = get && printf 'username=%s\\npassword=%s\\n' "$${ASKPASS_USER_ENV}" "$${ASKPASS_PASSWORD_ENV}"; }; f`;
@@ -143,7 +143,7 @@ const folderRemote = async (url, { homes, command, env, given }) => {
     ? url
     : decodeURIComponent(url.slice('file://'.length));
   const user = await userSettings(env, 'network');
-  /** @type {Partial<import('./types.d.ts').JailPlace>} */
+  /** @type {Partial<import('../types.d.ts').JailPlace>} */
   const place = {};
   for (const folder of [path, `${path}.git`]) {
     const found = await pathExists(folder);

@@ -15,12 +15,12 @@ import { describe, it } from 'node:test';
 import { prepareTransport } from '#git/transport.mjs';
 import { git } from '#test/executor.mjs';
 
-import { sshTarget } from '../git-jail-remote.mjs';
-import { runGit } from '../git.mjs';
-import { serveGit } from './fixtures/git-login-host.mjs';
-import { jailHome, SECRET } from './fixtures/jail-home.mjs';
+import { serveGit } from '../../__tests__/fixtures/git-login-host.mjs';
+import { jailHome, SECRET } from '../../__tests__/fixtures/jail-home.mjs';
+import { runGit } from '../../git.mjs';
+import { sshTarget } from '../remote.mjs';
 
-/** @import { Workspace } from '../types.d.ts' */
+/** @import { Workspace } from '../../types.d.ts' */
 
 /**
  * Pushes from a repository of its own that borrows the clone's objects, as the

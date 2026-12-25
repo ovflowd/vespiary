@@ -5,17 +5,17 @@ import { HISTORY_STATES } from '#services/constants.mjs';
 import { protectedRefMatcher } from '#services/job-branch.mjs';
 import { activeSeries } from '#services/review/state.mjs';
 
-import { fetchTips, jobName, targetTip } from './branch-archive.mjs';
-import { finishedWork, landingOf } from './finished-work.mjs';
-import { digest } from './queue-policy.mjs';
-import { group } from './queue-summary.mjs';
-import { includesCommit } from './reviewed-range.mjs';
+import { finishedWork, landingOf } from '../queue/finished-work.mjs';
+import { digest } from '../queue/policy.mjs';
+import { includesCommit } from '../queue/reviewed-range.mjs';
+import { group } from '../queue/summary.mjs';
+import { fetchTips, jobName, targetTip } from './archive.mjs';
 import { branchName, jobBranch, targetStep } from './work-target.mjs';
 
 /** @import {Project, Services} from '#services/types.d.ts' */
 /** @import {GitOptions} from '#executor/types.d.ts' */
-/** @import {Landing} from './finished-work.mjs' */
-/** @import {Lane} from './merge.mjs' */
+/** @import {Landing} from '../queue/finished-work.mjs' */
+/** @import {Lane} from '../queue/merge.mjs' */
 /** @typedef {{name:string,protected:boolean,commit:{sha:string}}} Branch */
 /** @typedef {import('#config/types.d.ts').Settings['gitPolicy']} Policy */
 export const batchSize = 20;

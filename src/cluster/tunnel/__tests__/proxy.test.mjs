@@ -14,18 +14,16 @@ import { promisify } from 'node:util';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
-import { createClusterModule } from '../index.mjs';
+import { createClusterModule } from '../../index.mjs';
 
 /** @import { AddressInfo, Server, Socket } from 'node:net' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 const SATELLITE = fileURLToPath(
-  new URL('../../__tests__/fixtures/proxied-satellite.mjs', import.meta.url)
+  new URL('../../../__tests__/fixtures/proxied-satellite.mjs', import.meta.url)
 );
 
-const TUNNEL = fileURLToPath(
-  new URL('./fixtures/proxied-tunnel.mjs', import.meta.url)
-);
+const TUNNEL = fileURLToPath(new URL('./proxied-tunnel.mjs', import.meta.url));
 
 /** A name that only the proxy knows. */
 const PRIMARY = 'primary.example.invalid';

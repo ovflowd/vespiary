@@ -290,7 +290,7 @@ jobs:
       # The tests of the sandbox skip where it does not work.
       - name: Check the versions and the sandbox
         run: |
-          min="$(sed -n "s/^export const MIN_GIT_VERSION = '\(.*\)';/\1/p" src/executor/git-version.mjs)"
+          min="$(sed -n "s/^export const MIN_GIT_VERSION = '\(.*\)';/\1/p" src/git/version.mjs)"
           git --version | grep -F "git version $min."
           bwrap --unshare-user --unshare-pid --unshare-net --ro-bind / / --proc /proc true
       - name: Test

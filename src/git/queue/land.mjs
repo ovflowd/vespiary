@@ -9,21 +9,21 @@ import {
 } from '#services/constants.mjs';
 import { assertJobBranch } from '#services/job-branch.mjs';
 
+import { buildGrant, releaseGrants } from '../grant.mjs';
+import { hostDeps } from '../host-deps.mjs';
+import { prepareTransport } from '../transport.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
 import { fastForward } from './fast-forward.mjs';
-import { buildGrant, releaseGrants } from './grant.mjs';
-import { hostDeps } from './host-deps.mjs';
 import { ApprovalEnded, assertStands, takeBack } from './landing-approval.mjs';
-import { assertLease, leaseKey } from './queue-lease.mjs';
-import { policyFor } from './queue-policy.mjs';
-import { readLane, reviewed } from './queue-state.mjs';
-import { SettingsChanged, settingsChanged } from './queue-terms.mjs';
+import { assertLease, leaseKey } from './lease.mjs';
+import { policyFor } from './policy.mjs';
 import { assertApprovals } from './range-approval.mjs';
 import { assertOrigins, origins } from './repair-origin.mjs';
 import { assertPolicy } from './repair.mjs';
 import { candidateOf, landingMethod } from './reviewed-range.mjs';
 import { approver, holdGranted } from './standing-grant.mjs';
-import { prepareTransport } from './transport.mjs';
+import { readLane, reviewed } from './state.mjs';
+import { SettingsChanged, settingsChanged } from './terms.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {Entry,Lane} from './merge.mjs' */
@@ -316,7 +316,7 @@ export async function readBase(source, base, options) {
 /** Only a verified move after an explicit refusal permits a retry.
  * @param {()=>Promise<string>} current - Read back the base
  * @param {{head:string,expected:string}} target - Verified pair
- * @param {Awaited<ReturnType<typeof import('./swap.mjs').swap>>} result - Update diagnostics */
+ * @param {Awaited<ReturnType<typeof import('../swap.mjs').swap>>} result - Update diagnostics */
 export async function reconcile(current, { head, expected }, result) {
   const observed = await current().catch(() => undefined);
   if (

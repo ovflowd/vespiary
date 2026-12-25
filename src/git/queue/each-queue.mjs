@@ -1,4 +1,4 @@
-import { policyFor } from './queue-policy.mjs';
+import { policyFor } from './policy.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */

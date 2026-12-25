@@ -4,12 +4,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
+import { setup } from '#test/review.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { createAlertsModule } from '../alert-watch.mjs';
-import { setup } from './review-fixtures.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { ModuleContext } from '#src/types.d.ts' */

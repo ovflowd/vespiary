@@ -4,9 +4,9 @@ import { it } from 'node:test';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import { digest, laneFor, policyFor } from '../queue-policy.mjs';
-import { readLane } from '../queue-state.mjs';
+import { digest, laneFor, policyFor } from '../policy.mjs';
 import { approver } from '../standing-grant.mjs';
+import { readLane } from '../state.mjs';
 
 const { regenerate } = landPolicy.parse({});
 const own = [{ paths: ['out.txt'], command: ['make'] }];

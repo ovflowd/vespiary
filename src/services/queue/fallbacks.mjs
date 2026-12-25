@@ -1,4 +1,4 @@
-import { checkWorker } from '#git/repair-policy.mjs';
+import { checkWorker } from '#git/queue/repair-policy.mjs';
 import { jobRoleQuery, roleProblem } from '#providers/roles.mjs';
 
 import { inRotation } from '../account-selection.mjs';

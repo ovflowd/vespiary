@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { by, finding, head, next, report } from '#test/review.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
-
-import { by, finding, head, next, report } from './review-fixtures.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
 

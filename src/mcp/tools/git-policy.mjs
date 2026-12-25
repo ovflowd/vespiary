@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { cleanup, cleanupBody } from '#git/cleanup.mjs';
+import { cleanup, cleanupBody } from '#git/branches/cleanup.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
 

@@ -2,8 +2,6 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { buildGrant } from '#git/grant.mjs';
-import { createTestServices } from '#test/services.mjs';
-
 import {
   awaitRetry,
   setup,
@@ -15,7 +13,8 @@ import {
   defect,
   note,
   changes,
-} from './review-fixtures.mjs';
+} from '#test/review.mjs';
+import { createTestServices } from '#test/services.mjs';
 it('retries refused and malformed approvals without enrolling them', async () => {
   await using t = await createTestServices();
   const work = await setup(t);

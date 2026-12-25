@@ -29,8 +29,8 @@ import {
 } from '../lib/memory-filters.mjs';
 import { location, href } from '../lib/router.mjs';
 import { refreshStatus } from '../lib/status.mjs';
-import { confirmChange, Editor, ProjectPicker } from './memory-dialogs.mjs';
-import { Retrieval } from './memory-retrieval.mjs';
+import { confirmChange, Editor, ProjectPicker } from './memory/dialogs.mjs';
+import { Retrieval } from './memory/retrieval.mjs';
 
 /** @import {Filters} from '../lib/memory-filters.mjs' */
 /** @import {Project} from '../components/project-link.mjs' */

@@ -7,8 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 import { createClusterModule } from '#cluster/index.mjs';
 import { createRemoteQueueClient } from '#cluster/remote-queue.mjs';
-import { createTunnelClient } from '#cluster/tunnel-client.mjs';
-import { getTunnelHub } from '#cluster/tunnel-hub.mjs';
+import { createTunnelClient } from '#cluster/tunnel/client.mjs';
+import { getTunnelHub } from '#cluster/tunnel/hub.mjs';
 import { findByIdOrName } from '#core/ids.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { drawQr } from '#core/qr.mjs';
@@ -20,7 +20,7 @@ import { acknowledge } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
-import { laneFor } from '../queue-policy.mjs';
+import { laneFor } from '../queue/policy.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 

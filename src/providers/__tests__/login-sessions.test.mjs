@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { hasErrorCode } from '#core/errors.mjs';
 import { pathExists } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
-import { createTmux } from '#orchestrator/tmux.mjs';
+import { createTmux } from '#orchestrator/tmux/client.mjs';
 import { shortDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
 

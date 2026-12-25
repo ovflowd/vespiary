@@ -8,12 +8,12 @@ import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 
 import { socketFetch } from '#core/socket-fetch.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { ok } from '#test/mcp-client.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { ROLE_HEADER } from '../constants.mjs';
 import { createMcpModule } from '../index.mjs';
 import { serveStdio } from '../stdio.mjs';
-import { ok } from './fixtures/client.mjs';
 
 /** @import { Transport } from '@modelcontextprotocol/sdk/shared/transport.js' */
 /** @import { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js' */

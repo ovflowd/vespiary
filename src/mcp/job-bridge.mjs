@@ -11,7 +11,7 @@ import {
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
 
-import { serverSchema } from '#services/catalog.mjs';
+import { serverSchema } from '#services/catalog/index.mjs';
 
 import { authorize } from './tool-decision.mjs';
 

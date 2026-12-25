@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { startTestDaemon } from '#test/daemon.mjs';
+import { call, connect, ok } from '#test/mcp-client.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { createMcpModule } from '../index.mjs';
-import { call, connect, ok } from './fixtures/client.mjs';
 
 it('holds worker spawns for approval and rejects permission expansion', async t => {
   const d = await startTestDaemon({ modules: [createMcpModule()] });

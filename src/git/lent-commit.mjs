@@ -3,7 +3,7 @@ import { commitMessage } from '#executor/finalize.mjs';
 import { asBytes, storedIdent } from './commit-payload.mjs';
 
 /** @import { Job, Project, Services } from '#services/types.d.ts' */
-/** @import { Expected } from './candidate-plan.mjs' */
+/** @import { Expected } from './queue/candidate-plan.mjs' */
 /** @import { CommitPayload, Ident } from './commit-payload.mjs' */
 /** @import { GitProfileRecord } from './types.d.ts' */
 

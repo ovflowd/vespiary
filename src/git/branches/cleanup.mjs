@@ -7,23 +7,23 @@ import {
   protectedRefMatcher,
 } from '#services/job-branch.mjs';
 
+import { Limited } from '../ci/client.mjs';
+import { cleanupDestination, githubRepository } from '../github-repository.mjs';
+import { resolveProject } from '../grant.mjs';
+import { effectivePolicy } from '../policy.mjs';
+import { forgetFinished } from '../queue/finished-work.mjs';
+import { digest } from '../queue/policy.mjs';
+import { prepareTransport } from '../transport.mjs';
 import {
   archive,
   jobName,
   preserve,
   pushTips,
   recoverable,
-} from './branch-archive.mjs';
-import { SIGHTINGS, classify, dependencies } from './branch-plan.mjs';
-import { Limited } from './ci/client.mjs';
-import { forgetFinished } from './finished-work.mjs';
-import { cleanupDestination, githubRepository } from './github-repository.mjs';
-import { resolveProject } from './grant.mjs';
-import { effectivePolicy } from './policy.mjs';
-import { digest } from './queue-policy.mjs';
-import { prepareTransport } from './transport.mjs';
+} from './archive.mjs';
+import { SIGHTINGS, classify, dependencies } from './plan.mjs';
 
-/** @typedef {import('#src/types.d.ts').ModuleContext & {host:import('./types.d.ts').HostDeps}} Context */
+/** @typedef {import('#src/types.d.ts').ModuleContext & {host:import('../types.d.ts').HostDeps}} Context */
 const pauseAfter = 3;
 
 export const cleanupBody = z.strictObject({

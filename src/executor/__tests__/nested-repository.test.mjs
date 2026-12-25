@@ -34,7 +34,7 @@ import { readText } from '#test/repo.mjs';
 import { renumber } from '../conflict-hunks.mjs';
 import { OWN_GIT } from '../constants.mjs';
 import { PermanentJobError } from '../errors.mjs';
-import { dropJail } from '../git-jail.mjs';
+import { dropJail } from '../git-jail/index.mjs';
 import { stageAll, stageConflicts } from '../stage-files.mjs';
 import { REFUSED } from '../workspace-context.mjs';
 import {
@@ -1047,9 +1047,9 @@ const BAD_FORMS =
  * start git in one. */
 const ELSEWHERE = {
   // Own fetch and diff repositories without a checkout, and two commits.
-  'src/git/containment.mjs': ['diff'],
-  'src/git/equivalence.mjs': ['diff'],
-  'src/git/integration.mjs': ['diff', 'diff'],
+  'src/git/queue/containment.mjs': ['diff'],
+  'src/git/queue/equivalence.mjs': ['diff'],
+  'src/git/queue/integration.mjs': ['diff', 'diff'],
   'src/sources/diff.mjs': ['diff', 'diff', 'diff'],
   'src/sources/writes.mjs': ['diff'],
   // The files it pulls never have a `.git`, and agents cannot write there.

@@ -35,7 +35,7 @@ import {
 } from './job-set.mjs';
 import { latestReview, latestRound } from './merge-policy.mjs';
 import { jobNotices as notices } from './notification-query.mjs';
-import { reviewContext } from './review-context.mjs';
+import { reviewContext } from './review/context.mjs';
 import { outsideReview } from './review/state.mjs';
 import {
   bindOperations,

@@ -17,7 +17,7 @@ import { requestKey } from './wake.mjs';
 /** @import { HeadlessDriver } from './headless-driver.mjs' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
 /** @import { SessionSetup } from './setup.mjs' */
-/** @import { TmuxDriver } from './tmux-driver.mjs' */
+/** @import { TmuxDriver } from './tmux/driver.mjs' */
 /** @import { InstructionsRefresh, Tmux } from './types.d.ts' */
 
 /**

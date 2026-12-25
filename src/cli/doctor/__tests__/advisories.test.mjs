@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { advisoriesCheck, advisoriesFromNodes } from '../doctor/advisories.mjs';
+import { advisoriesCheck, advisoriesFromNodes } from '../advisories.mjs';
 
 const ADVISORY = {
   id: 'GHSA-1',

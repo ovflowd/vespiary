@@ -26,7 +26,7 @@ import { pathExists } from '#core/fs.mjs';
 import { git } from '#test/executor.mjs';
 
 import { addCheckout } from '../checkouts.mjs';
-import { useJail } from '../git-jail.mjs';
+import { useJail } from '../git-jail/index.mjs';
 import { createWorkspaceContext } from '../workspace-context.mjs';
 import { clean, jailHome, jailJob } from './fixtures/jail-home.mjs';
 

@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { dropJail, jailProblem, useJail } from '#executor/git-jail.mjs';
+import { dropJail, jailProblem, useJail } from '#executor/git-jail/index.mjs';
 
 import { namespaceProblem } from './bubblewrap.mjs';
 import { mockScratchParents } from './scratch-parents.mjs';

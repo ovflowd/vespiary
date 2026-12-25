@@ -5,7 +5,7 @@ import { swarmSchema } from '#config/sections/agents.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { reviewPolicy } from '#services/review/policy.mjs';
 
-import { laneFor } from '../queue-policy.mjs';
+import { laneFor } from '../policy.mjs';
 
 /** @typedef {Record<string,unknown>} Values */
 /** @typedef {{queue?:Values,swarm?:Values,review?:Values,overrides?:Values}} Setup */

@@ -7,9 +7,9 @@ import { join } from 'node:path';
 
 import { lstatOrNull } from '#core/fs.mjs';
 
-import { SETTINGS } from './git-jail-fixed.mjs';
+import { SETTINGS } from './fixed.mjs';
 
-/** @import { JailPlace } from './types.d.ts' */
+/** @import { JailPlace } from '../types.d.ts' */
 
 /** AppArmor allows user namespaces to the program at exactly this path. */
 export const BWRAP = '/usr/bin/bwrap';

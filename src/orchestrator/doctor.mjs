@@ -5,7 +5,7 @@ import { nudgeText, validDecision, workForTimeouts } from './messages.mjs';
 import { classifyPane, promptInput } from './pane.mjs';
 import { endAlerts } from './start-backoff.mjs';
 
-/** @import { TmuxDriver } from './tmux-driver.mjs' */
+/** @import { TmuxDriver } from './tmux/driver.mjs' */
 /** @import { PendingWork, Session, DoctorState, GuardResult } from './types.d.ts' */
 
 /**

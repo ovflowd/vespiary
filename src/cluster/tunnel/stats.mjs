@@ -2,16 +2,16 @@ import {
   TUNNEL_CALL_KEYS,
   TUNNEL_DISCONNECT_HISTORY,
   TUNNEL_LATENCY_SAMPLES,
-} from './constants.mjs';
+} from '../constants.mjs';
 
-/** @import { CallOutcome, CallCounts, LinkStats, LinkStatsView } from './types.d.ts' */
+/** @import { CallOutcome, CallCounts, LinkStats, LinkStatsView } from '../types.d.ts' */
 
 /** Where calls past `TUNNEL_CALL_KEYS` distinct keys are counted. */
 export const OTHER_KEY = 'other';
 
 /**
  * What each close code means, at either end. The private ones are the hub's
- * own (`CLOSE` in tunnel-hub.mjs); 1006 is a connection that ended without
+ * own (`CLOSE` in tunnel/hub.mjs); 1006 is a connection that ended without
  * a closing handshake.
  */
 const CLOSE_REASONS = Object.freeze({

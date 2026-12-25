@@ -1,5 +1,5 @@
 import { notFound } from '#core/errors.mjs';
-import { digest } from '#git/queue-policy.mjs';
+import { digest } from '#git/queue/policy.mjs';
 import { parseRemote, repoWebUrl } from '#git/remote.mjs';
 
 import { createAuditService } from '../audit.mjs';

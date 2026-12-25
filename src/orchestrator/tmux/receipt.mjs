@@ -1,13 +1,13 @@
-import { transcriptOf } from './composer.mjs';
-import { markTyped } from './guard.mjs';
-import { paneSignature } from './pane.mjs';
-import { endAlerts } from './start-backoff.mjs';
-import { turnWatch } from './turn-watch.mjs';
-import { queuedMessages } from './wake-events.mjs';
+import { transcriptOf } from '../composer.mjs';
+import { markTyped } from '../guard.mjs';
+import { paneSignature } from '../pane.mjs';
+import { endAlerts } from '../start-backoff.mjs';
+import { turnWatch } from '../turn-watch.mjs';
+import { queuedMessages } from '../wake-events.mjs';
 
-/** @import { Reader } from './tmux-input.mjs' */
-/** @import { TurnEvidence } from './turn-watch.mjs' */
-/** @import { Wake } from './types.d.ts' */
+/** @import { Reader } from './input.mjs' */
+/** @import { TurnEvidence } from '../turn-watch.mjs' */
+/** @import { Wake } from '../types.d.ts' */
 
 const RECEIPT_WAIT_MS = 120_000;
 

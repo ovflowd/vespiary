@@ -6,13 +6,13 @@ import { it } from 'node:test';
 
 import { addOwner, createTestServices } from '#test/services.mjs';
 
+import { generateSshKey, keyTools } from '../../keys.mjs';
+import { saveOutcome } from '../audit.mjs';
 import { regressions } from '../evidence.mjs';
 import { fastForward } from '../fast-forward.mjs';
-import { generateSshKey, keyTools } from '../keys.mjs';
+import { prune } from '../hygiene.mjs';
 import { control, controls, nextEntry, readLane, saveLane } from '../merge.mjs';
 import { processProject, tick } from '../processor.mjs';
-import { saveOutcome } from '../queue-audit.mjs';
-import { prune } from '../queue-hygiene.mjs';
 import { approver } from '../standing-grant.mjs';
 import { repository } from './merge-repo.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */

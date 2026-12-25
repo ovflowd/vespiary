@@ -3,9 +3,9 @@ import { HOUR_MS } from '#core/constants.mjs';
 import { forbidden, VespiaryError } from '#core/errors.mjs';
 import { lostApprovers } from '#services/landing-approvers.mjs';
 
+import { contributors, nameContributors, ownPart } from '../contributors.mjs';
 import { landingUnits, leaderOf } from './batch.mjs';
-import { contributors, nameContributors, ownPart } from './contributors.mjs';
-import { group } from './queue-summary.mjs';
+import { group } from './summary.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Entry,Lane} from './merge.mjs' */

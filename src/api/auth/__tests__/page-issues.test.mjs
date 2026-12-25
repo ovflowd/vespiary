@@ -4,7 +4,7 @@ import { it } from 'node:test';
 import { issueProvider } from '#test/issue-provider.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import { issueKey, pageIssues } from '../auth/page-issues.mjs';
+import { issueKey, pageIssues } from '../page-issues.mjs';
 
 it('isolates current and stale issue endpoints in either page order', async () => {
   await using fixture = await createTestServices({

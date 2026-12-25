@@ -3,8 +3,8 @@ import { describe, it } from 'node:test';
 
 import { z } from 'zod';
 
-import { AGENT_NAMES } from '#cli/installers.mjs';
 import { SECTION_SCHEMAS } from '#config/settings.mjs';
+import { AGENT_NAMES } from '#providers/installers.mjs';
 
 import { INSTALLABLE_AGENTS } from '../lib/constants.mjs';
 import { actorLabel, numberInput } from '../lib/format.mjs';

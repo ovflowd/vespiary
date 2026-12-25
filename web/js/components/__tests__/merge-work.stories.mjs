@@ -3,8 +3,8 @@ import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
-import { MergeList } from '../../pages/merge-queue.mjs';
 import { MergeHead } from '../../pages/queue/merge-head.mjs';
+import { MergeList } from '../../pages/queue/merge-panel.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { main } from './card-spacing.mjs';
 import {

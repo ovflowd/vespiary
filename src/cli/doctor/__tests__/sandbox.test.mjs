@@ -7,8 +7,8 @@ import { after, before, describe, it } from 'node:test';
 import { ROOT, readText } from '#test/repo.mjs';
 import { socketPath } from '#test/socket.mjs';
 
-import { sandboxCheck } from '../doctor/sandbox.mjs';
-import { fakeBin, tempDir } from './fixtures/cli.mjs';
+import { fakeBin, tempDir } from '../../__tests__/fixtures/cli.mjs';
+import { sandboxCheck } from '../sandbox.mjs';
 
 /** @import { Server } from 'node:net' */
 

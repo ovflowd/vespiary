@@ -2,16 +2,16 @@ import { nodeHealth } from '#cluster/health.mjs';
 import { conflict } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
 
-import { KV_NAMESPACE } from './constants.mjs';
-import { channel, runRelease } from './rollout-node.mjs';
-import { preview } from './rollout-plan.mjs';
-import { getRequest, withNodeLock } from './state.mjs';
-import { compareVersions } from './versions.mjs';
+import { KV_NAMESPACE } from '../constants.mjs';
+import { getRequest, withNodeLock } from '../state.mjs';
+import { compareVersions } from '../versions.mjs';
+import { channel, runRelease } from './node.mjs';
+import { preview } from './plan.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {NodeInfo} from '#services/types.d.ts' */
-/** @import {ReleaseReport} from './rollout-node.mjs' */
-/** @import {Plan,Step,Control} from './rollout-plan.mjs' */
+/** @import {ReleaseReport} from './node.mjs' */
+/** @import {Plan,Step,Control} from './plan.mjs' */
 const KEY = 'rollout';
 const DRAIN_MS = 15 * 60000;
 const INSTALL_MS = 37 * 60000;

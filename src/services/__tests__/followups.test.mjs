@@ -2,12 +2,9 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
-import { digest } from '#git/queue-policy.mjs';
+import { digest } from '#git/queue/policy.mjs';
 import { fingerprint } from '#services/ci.mjs';
 import { followupOutcomes, refOf } from '#services/review/followup-rules.mjs';
-import { createTestServices } from '#test/services.mjs';
-import { DRIVERS } from '#test/stores.mjs';
-
 import {
   block,
   by,
@@ -18,7 +15,9 @@ import {
   next,
   report,
   setup,
-} from './review-fixtures.mjs';
+} from '#test/review.mjs';
+import { createTestServices } from '#test/services.mjs';
+import { DRIVERS } from '#test/stores.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @import {Finding} from '#src/review/contract.mjs' */

@@ -7,7 +7,7 @@ import { randomToken } from '#core/ids.mjs';
 import { every, stopTimers } from '#core/schedule.mjs';
 
 import { STALE_AFTER_MS } from '../constants.mjs';
-import { getTunnelHub } from '../tunnel-hub.mjs';
+import { getTunnelHub } from '../tunnel/hub.mjs';
 import { DELIVER_EVERY_MS, FILES_QUEUE_NS, QUEUE_MS } from './constants.mjs';
 import { pinDirectory } from './directory.mjs';
 import { requesterAllowed } from './requester.mjs';

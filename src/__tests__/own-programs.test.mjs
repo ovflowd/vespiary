@@ -3,13 +3,13 @@ import { glob, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
-import { planAgentInstall, runAgentInstall } from '#cli/installers.mjs';
 import { launchWrapper } from '#executor/launcher.mjs';
 import { readCliToken } from '#git/cli-login.mjs';
 import { createTranscriber } from '#messaging/voice.mjs';
 import { collectHostStats } from '#metrics/host.mjs';
-import { createTmuxRunner } from '#orchestrator/tmux.mjs';
+import { createTmuxRunner } from '#orchestrator/tmux/client.mjs';
 import { createProvidersModule } from '#providers/index.mjs';
+import { planAgentInstall, runAgentInstall } from '#providers/installers.mjs';
 import { canSupervise, runInstaller } from '#providers/login-install.mjs';
 import { startPipeTerminal } from '#providers/login-terminal.mjs';
 import { runToFile } from '#sources/stream.mjs';
@@ -34,10 +34,10 @@ const STARTS = Object.freeze({
   'cli/commands/orchestrator.mjs': "a person's terminal",
   'cli/settings-edit.mjs': "a person's editor",
   'core/process.mjs': 'own',
-  'executor/git-jail-remote.mjs': 'own',
+  'executor/git-jail/remote.mjs': 'own',
   'executor/group-leader.mjs': 'in a job',
   'executor/launcher.mjs': 'the wrapper of a job',
-  'executor/pool.mjs': 'reads the memory, starts nothing',
+  'executor/pool/index.mjs': 'reads the memory, starts nothing',
   'executor/supervisor.mjs': 'in a job',
   'git/sign-client.mjs': 'in a job',
   'mcp/job-bridge.mjs': 'in a job',

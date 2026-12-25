@@ -402,7 +402,7 @@ export const deliverQueued = async driver => {
 
 /**
  * A manual restart can switch modes before the headless debounce expires.
- * @param {import('./tmux-driver.mjs').TmuxDriver} driver - Active session
+ * @param {import('./tmux/driver.mjs').TmuxDriver} driver - Active session
  * @param {Extract<import('./types.d.ts').GuardAction,{type:'queued'}>} [retry] - Guard-approved recovery
  */
 export const deliverQueuedToPane = async (driver, retry) => {

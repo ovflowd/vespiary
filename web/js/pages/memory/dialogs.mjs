@@ -1,19 +1,23 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 
-import { confirmAction, DialogActions, Modal } from '../components/dialog.mjs';
-import { DraftStatus } from '../components/draft-status.mjs';
-import { SelectField, TextField } from '../components/fields.mjs';
-import { MarkdownField } from '../components/markdown-field.mjs';
-import { Snippet } from '../components/snippet.mjs';
-import { TagInput, mergeTags } from '../components/tag-input.mjs';
-import { api } from '../lib/api.mjs';
-import { useSubmit } from '../lib/hooks.mjs';
-import { html } from '../lib/html.mjs';
-import { scopes } from '../lib/memory-filters.mjs';
-import { draftFields, useDraftForm } from '../lib/use-draft-form.mjs';
+import {
+  confirmAction,
+  DialogActions,
+  Modal,
+} from '../../components/dialog.mjs';
+import { DraftStatus } from '../../components/draft-status.mjs';
+import { SelectField, TextField } from '../../components/fields.mjs';
+import { MarkdownField } from '../../components/markdown-field.mjs';
+import { Snippet } from '../../components/snippet.mjs';
+import { TagInput, mergeTags } from '../../components/tag-input.mjs';
+import { api } from '../../lib/api.mjs';
+import { useSubmit } from '../../lib/hooks.mjs';
+import { html } from '../../lib/html.mjs';
+import { scopes } from '../../lib/memory-filters.mjs';
+import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 
-/** @import {Project} from '../components/project-link.mjs' */
-/** @import {Markup} from '../types.d.ts' */
+/** @import {Project} from '../../components/project-link.mjs' */
+/** @import {Markup} from '../../types.d.ts' */
 
 /**
  * What a suggestion says, for the dialog that asks before it is put to use.
@@ -131,7 +135,7 @@ const invalidMemory = ({ scope, project, title, body }, tagError) =>
   (scope === 'project' && !project);
 
 /** Scope and project are fixed once the record has been created.
- * @param {{item:any,projects:Project[],suggestions:string[],groups?:import('../components/tag-input.mjs').TagGroup[],admin:boolean,personal:boolean,done:(scope:string,project:string)=>void,refresh:()=>Promise<void>,close:()=>void}} props - Destination and permissions
+ * @param {{item:any,projects:Project[],suggestions:string[],groups?:import('../../components/tag-input.mjs').TagGroup[],admin:boolean,personal:boolean,done:(scope:string,project:string)=>void,refresh:()=>Promise<void>,close:()=>void}} props - Destination and permissions
  */
 const useEditor = ({ item, admin, personal, done, refresh }) => {
   const active = useRef(true);

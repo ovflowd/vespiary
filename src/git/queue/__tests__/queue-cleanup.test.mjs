@@ -7,9 +7,9 @@ import { createTestServices } from '#test/services.mjs';
 
 import { finishedWork, forgetFinished } from '../finished-work.mjs';
 import { control, lanes, readLane, saveLane } from '../merge.mjs';
+import { digest } from '../policy.mjs';
 import { processProject } from '../processor.mjs';
-import { digest } from '../queue-policy.mjs';
-import { tidy } from '../queue-retention.mjs';
+import { tidy } from '../retention.mjs';
 import { repository } from './merge-repo.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */

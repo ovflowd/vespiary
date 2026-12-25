@@ -4,7 +4,7 @@
  */
 import { join } from 'node:path';
 
-/** @import { JailPlace } from './types.d.ts' */
+/** @import { JailPlace } from '../types.d.ts' */
 
 /**
  * A job can put a link in the place of the checkout's Git folder, or into it. So

@@ -14,7 +14,7 @@ import { classes, html } from '../lib/html.mjs';
 import { changeOf, commitsOf, isQuoted } from '../lib/landing-change.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
-import { useApprovalDetail, useOpened } from './approval-detail.mjs';
+import { useApprovalDetail, useOpened } from '../lib/use-approval-detail.mjs';
 import { Evidence, ReviewDetails } from './approval-review.mjs';
 import { ActionButton } from './buttons.mjs';
 import { WriteChanges } from './changes-dialog.mjs';
@@ -60,7 +60,7 @@ const END_TONES = /** @type {Record<string, Tone>} */ ({
  * approve or deny it, which those buttons then say
  * @property {boolean} [withdraw] - Whether they may withdraw it, an owner's
  * step; true when left out
- * @property {import('./approval-detail.mjs').OpenOne} [list] - The list it stands in, which opens one at a time
+ * @property {import('../lib/use-approval-detail.mjs').OpenOne} [list] - The list it stands in, which opens one at a time
  * @property {boolean} [startOpen] - Whether it is open at first, as on its own
  * page
  */

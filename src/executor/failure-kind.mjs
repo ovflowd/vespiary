@@ -1,7 +1,7 @@
 import { statfs } from 'node:fs/promises';
 
 import { timedOut } from './failure.mjs';
-import { JailError } from './git-jail.mjs';
+import { JailError } from './git-jail/index.mjs';
 import { gaveNoAnswer } from './git.mjs';
 
 /** @import { FailureKind } from '#services/types.d.ts' */

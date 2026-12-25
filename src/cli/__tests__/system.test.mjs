@@ -9,19 +9,19 @@ import { promisify } from 'node:util';
 
 import { CLI_ENTRY, systemdQuote } from '#core/shell.mjs';
 import { createIntegrationsModule } from '#integrations/index.mjs';
-import { pendingReviews } from '#services/terms.mjs';
-import { startTestDaemon } from '#test/daemon.mjs';
-import { useFixtureUmask } from '#test/host.mjs';
-
-import { commandTree, completionScript } from '../completion.mjs';
-import { buildProgram } from '../index.mjs';
 import {
   AGENTS,
   parseAgentList,
   planAgentInstall,
   runAgentInstall,
   runInstallerScript,
-} from '../installers.mjs';
+} from '#providers/installers.mjs';
+import { pendingReviews } from '#services/terms.mjs';
+import { startTestDaemon } from '#test/daemon.mjs';
+import { useFixtureUmask } from '#test/host.mjs';
+
+import { commandTree, completionScript } from '../completion.mjs';
+import { buildProgram } from '../index.mjs';
 import { processIo } from '../io.mjs';
 import { installService } from '../service.mjs';
 import { which } from '../system.mjs';

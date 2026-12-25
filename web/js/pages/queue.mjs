@@ -25,11 +25,11 @@ import { deniedReason, isAdmin, isProjectLimited } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
 import { toast } from '../lib/toast.mjs';
-import { MergePanel } from './merge-queue.mjs';
 import { JobBulk } from './queue/bulk.mjs';
 import { HISTORY_STATES } from './queue/history.mjs';
 import { JobRow } from './queue/job-row.mjs';
 import { useJobs } from './queue/jobs.mjs';
+import { MergePanel } from './queue/merge-panel.mjs';
 import {
   ACTIVE_FILTER_STATES,
   filterChange,

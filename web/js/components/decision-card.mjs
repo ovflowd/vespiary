@@ -5,8 +5,8 @@ import { useTick } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { FROM_ORCHESTRATOR, isQuoted } from '../lib/landing-change.mjs';
 import { decisionDraft } from '../lib/request-drafts.mjs';
+import { useApprovalDetail, useOpened } from '../lib/use-approval-detail.mjs';
 import { ApprovalRow } from './approval-card.mjs';
-import { useApprovalDetail, useOpened } from './approval-detail.mjs';
 import { ActionButton } from './buttons.mjs';
 import { QuotedText } from './landing-change.mjs';
 import { ClampedMarkdown, Markdown } from './markdown.mjs';
@@ -150,7 +150,7 @@ const Consequences = ({ detail, quoted }) =>
     </ul>
   </div>`;
 
-/** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, denied?:string|null, list?:import('./approval-detail.mjs').OpenOne, startOpen?:boolean}} props - Decision and answer controls
+/** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, denied?:string|null, list?:import('../lib/use-approval-detail.mjs').OpenOne, startOpen?:boolean}} props - Decision and answer controls
  * @returns {Markup} Approval card with consequences and an optional note
  */
 export const DecisionCard = ({

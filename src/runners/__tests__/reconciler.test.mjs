@@ -9,9 +9,9 @@ import { TEST_NODE_ID } from '#test/constants.mjs';
 import { createFakeDriver } from '#test/runner-driver.mjs';
 import { createTestServices } from '#test/services.mjs';
 
+import { installManifest, installOptions } from '../claude/install.mjs';
 import { createRunnerFiles } from '../files.mjs';
 import { createGithubHost } from '../github/host.mjs';
-import { installManifest, installOptions } from '../install.mjs';
 import { orchestratorUnit, runnerLayout, slotUnit } from '../manifest.mjs';
 import { createReconciler, poolState } from '../reconciler.mjs';
 import { watchRunners } from '../watch.mjs';

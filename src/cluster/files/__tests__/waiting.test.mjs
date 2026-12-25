@@ -16,7 +16,7 @@ import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { createClusterModule } from '../../index.mjs';
-import { getTunnelHub } from '../../tunnel-hub.mjs';
+import { getTunnelHub } from '../../tunnel/hub.mjs';
 import { FILE_LIMITS, FILES_QUEUE_NS, QUEUE_MS } from '../constants.mjs';
 import { supportsAnchoredWalk } from '../directory.mjs';
 import { createNodeFiles } from '../primary.mjs';

@@ -41,7 +41,7 @@ import {
   writeInstructions,
 } from '../prompt.mjs';
 import { buildResumePrompt } from '../resume.mjs';
-import { createTmux } from '../tmux.mjs';
+import { createTmux } from '../tmux/client.mjs';
 import { TranscriptUsage } from '../transcript-usage.mjs';
 import {
   readTranscriptUsage,

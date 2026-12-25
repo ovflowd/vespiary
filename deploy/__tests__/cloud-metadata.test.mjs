@@ -21,9 +21,9 @@ import {
   METADATA_DENY,
   UNIT_METADATA_DENY,
 } from '#core/constants.mjs';
+import { planRunnerInstall } from '#runners/claude/install.mjs';
 import { planCodexInstall } from '#runners/codex/install.mjs';
 import { planGithubInstall } from '#runners/github/install.mjs';
-import { planRunnerInstall } from '#runners/install.mjs';
 import { directives, listFiles, readText, readYaml } from '#test/repo.mjs';
 
 /** @import { InstallStep } from '#runners/types.d.ts' */
@@ -185,9 +185,9 @@ describe('the cloud metadata service', async () => {
     assert.deepEqual(rendering, [
       'src/cli/capacity-units.mjs',
       'src/cli/systemd.mjs',
+      'src/runners/claude/units.mjs',
       'src/runners/codex/units.mjs',
       'src/runners/github/units.mjs',
-      'src/runners/units.mjs',
       'src/security/signer-setup.mjs',
       'src/updates/system-install.mjs',
     ]);

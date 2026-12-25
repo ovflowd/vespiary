@@ -1,5 +1,5 @@
 import { signInQrQuery } from '#core/qr.mjs';
-import { cleanupRequest } from '#git/cleanup.mjs';
+import { cleanupRequest } from '#git/branches/cleanup.mjs';
 import { accountBody, deviceBody, profileBody } from '#git/inputs.mjs';
 import {
   accountPatch,

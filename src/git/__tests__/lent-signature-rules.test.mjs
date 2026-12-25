@@ -3,17 +3,17 @@ import { describe, it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
+import { parseCommit, signedCommitId } from '../commit-payload.mjs';
+import { generateSshKey, keyTools } from '../keys.mjs';
+import { submitAll } from '../queue/__tests__/queue-lab.mjs';
 import {
   LENDING,
   recordCandidate,
   refusedLending,
   REFUSED,
-} from '../candidate-plan.mjs';
-import { parseCommit, signedCommitId } from '../commit-payload.mjs';
-import { generateSshKey, keyTools } from '../keys.mjs';
+} from '../queue/candidate-plan.mjs';
 import { signForJob } from '../signing.mjs';
 import { cluster, leased, SATELLITE } from './lending-lab.mjs';
-import { submitAll } from './queue-lab.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
 
@@ -248,7 +248,7 @@ describe('the node that asks for a signature', () => {
 
 /** A reviewed change and a later change of the target to the same line.
  * @param {Awaited<ReturnType<typeof cluster>>['repo']} repo - Queue and repository
- * @returns {Promise<import('../merge.mjs').Entry>} Its entry once the queue is done with it */
+ * @returns {Promise<import('../queue/merge.mjs').Entry>} Its entry once the queue is done with it */
 const conflicted = async repo => {
   const { commit, work, publish, submit, review } = repo;
   const start = await commit('start', { file: 'top\nmid\nend\n' });

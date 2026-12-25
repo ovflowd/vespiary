@@ -9,9 +9,9 @@ import { createFakeHost } from '#test/fake-git-host.mjs';
 import { addOwner, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
+import { requiredCheckReader } from '../../required-reader.mjs';
 import { control, readLane, saveLane } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
-import { requiredCheckReader } from '../required-reader.mjs';
 import { entriesOf, lab, submitAll } from './queue-lab.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */

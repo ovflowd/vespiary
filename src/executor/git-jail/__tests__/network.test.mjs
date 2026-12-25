@@ -20,14 +20,17 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { BWRAP } from '../git-jail-command.mjs';
-import { jobsRunAs } from '../git-jail-fixed.mjs';
-import { networkNeeds } from '../git-jail-network.mjs';
-import { expanded } from '../git-jail-settings.mjs';
-import { useJail } from '../git-jail.mjs';
-import { git, runGit } from '../git.mjs';
-import { pinnedEnv } from '../workspace-context.mjs';
-import { jailHome, knowsOptional } from './fixtures/jail-home.mjs';
+import {
+  jailHome,
+  knowsOptional,
+} from '../../__tests__/fixtures/jail-home.mjs';
+import { git, runGit } from '../../git.mjs';
+import { pinnedEnv } from '../../workspace-context.mjs';
+import { BWRAP } from '../command.mjs';
+import { jobsRunAs } from '../fixed.mjs';
+import { useJail } from '../index.mjs';
+import { networkNeeds } from '../network.mjs';
+import { expanded } from '../settings.mjs';
 
 /** @import { TestContext } from 'node:test' */
 

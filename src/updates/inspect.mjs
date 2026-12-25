@@ -2,9 +2,9 @@ import { dirname, join, sep } from 'node:path';
 
 import { z } from 'zod';
 
-import { AGENTS, planAgentInstall } from '#cli/installers.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { shellJoin } from '#core/shell.mjs';
+import { AGENTS, planAgentInstall } from '#providers/installers.mjs';
 
 import {
   AGENT_TARGETS,

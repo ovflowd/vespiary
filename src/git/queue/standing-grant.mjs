@@ -3,14 +3,14 @@ import { conflict, forbidden } from '#core/errors.mjs';
 import { onOneLine } from '#core/text.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
+import { ownPart } from '../contributors.mjs';
+import { requiredCheckReader } from '../required-reader.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
-import { ownPart } from './contributors.mjs';
 import { holdsRight, NEEDS_OWNER } from './landing-approval.mjs';
-import { policyFor } from './queue-policy.mjs';
-import { transient } from './queue-retry.mjs';
-import { failureText } from './queue-summary.mjs';
+import { policyFor } from './policy.mjs';
 import { replaced } from './range-approval.mjs';
-import { requiredCheckReader } from './required-reader.mjs';
+import { transient } from './retry.mjs';
+import { failureText } from './summary.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */

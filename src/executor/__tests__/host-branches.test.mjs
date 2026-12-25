@@ -11,7 +11,7 @@ import { sandboxProblem } from '#test/git-jail.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
 import { syncClone } from '../clone.mjs';
-import { dropJail } from '../git-jail.mjs';
+import { dropJail } from '../git-jail/index.mjs';
 import { gitEnv, runGit } from '../git.mjs';
 import { hostBranches } from '../host-branches.mjs';
 import { identity } from '../merge-work.mjs';

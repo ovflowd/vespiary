@@ -1,5 +1,5 @@
 import { TMUX_SESSION } from '#orchestrator/constants.mjs';
-import { createTmuxRunner } from '#orchestrator/tmux.mjs';
+import { createTmuxRunner } from '#orchestrator/tmux/client.mjs';
 
 /**
  * The main orchestrator's tmux pane process, when its session runs on this

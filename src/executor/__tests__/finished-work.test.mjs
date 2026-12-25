@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { pathExists } from '#core/fs.mjs';
-import { transient } from '#git/queue-retry.mjs';
+import { transient } from '#git/queue/retry.mjs';
 import { ensureSigningKey } from '#security/signer-setup.mjs';
 import { serveSigner } from '#security/signer.mjs';
 import {

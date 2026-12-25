@@ -16,12 +16,12 @@ import {
   CI_OPS,
 } from '#runners/github/protocol.mjs';
 
-import { TUNNEL_LOG_BYTES } from './constants.mjs';
+import { TUNNEL_LOG_BYTES } from '../constants.mjs';
 import {
   FILE_OP_PARAMS,
   FILE_OP_RESULTS,
   FILE_OPS,
-} from './files/protocol.mjs';
+} from '../files/protocol.mjs';
 
 /**
  * The satellite API calls a node may make over its tunnel: the same routes it

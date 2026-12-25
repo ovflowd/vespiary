@@ -7,10 +7,10 @@ import { it } from 'node:test';
 import { VERSION } from '#core/version.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
-import { KV_NAMESPACE } from '../constants.mjs';
-import { runRelease } from '../rollout-node.mjs';
-import { rolloutReport } from '../schemas.mjs';
-import { requestPath } from '../system-updates.mjs';
+import { KV_NAMESPACE } from '../../constants.mjs';
+import { rolloutReport } from '../../schemas.mjs';
+import { requestPath } from '../../system-updates.mjs';
+import { runRelease } from '../node.mjs';
 
 it('updates a node whose Git is too old for the merge queue', async t => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-release-'));

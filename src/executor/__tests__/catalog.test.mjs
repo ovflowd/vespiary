@@ -5,7 +5,11 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { authorize } from '#mcp/tool-decision.mjs';
-import { changeCatalog, payload, readCatalog } from '#services/catalog.mjs';
+import {
+  changeCatalog,
+  payload,
+  readCatalog,
+} from '#services/catalog/index.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -149,24 +153,25 @@ it('enforces tool overrides and asks the owner once per job or per call', async 
     { project: 'demo', title: 'test', prompt: 'test' },
     { by: 'test' }
   );
-  const server = /** @type {import('#services/hub-index.mjs').Server} */ ({
-    name: 'docs',
-    publisher: 'example',
-    version: '1',
-    description: 'docs',
-    tags: [],
-    transport: 'http',
-    url: 'https://example.org',
-    global: true,
-    projects: {},
-    jobs: {},
-    tools: [
-      { name: 'read', description: 'Read', policy: 'allow' },
-      { name: 'write', description: 'Write', policy: 'once' },
-      { name: 'exec', description: 'Execute', policy: 'deny' },
-      { name: 'send', description: 'Send' },
-    ],
-  });
+  const server =
+    /** @type {import('#services/catalog/hub-index.mjs').Server} */ ({
+      name: 'docs',
+      publisher: 'example',
+      version: '1',
+      description: 'docs',
+      tags: [],
+      transport: 'http',
+      url: 'https://example.org',
+      global: true,
+      projects: {},
+      jobs: {},
+      tools: [
+        { name: 'read', description: 'Read', policy: 'allow' },
+        { name: 'write', description: 'Write', policy: 'once' },
+        { name: 'exec', description: 'Execute', policy: 'deny' },
+        { name: 'send', description: 'Send' },
+      ],
+    });
   const gate = toolGate(services, job.id, [{ server, revision: 'v1' }]);
   /** @param {string} name - Tool */
   const call = name => gate({ server: 'docs', name, arguments: { x: 1 } });

@@ -5,7 +5,7 @@ import { conflict } from '#core/errors.mjs';
 import { named, newReview } from '#executor/landing-rule.mjs';
 
 import { enqueueUnplanned, generatedConflict } from './candidate-plan.mjs';
-import { trainKey } from './queue-lease.mjs';
+import { trainKey } from './lease.mjs';
 import { fingerprint, targets } from './repair-policy.mjs';
 import { landingMethod } from './reviewed-range.mjs';
 

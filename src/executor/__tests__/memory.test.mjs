@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { hostMemory } from '../limits.mjs';
-import { anonymousMemory } from '../pool-cgroup.mjs';
+import { anonymousMemory } from '../pool/cgroup.mjs';
 
 const gib = 2 ** 30;
 

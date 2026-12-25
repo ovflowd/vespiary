@@ -9,8 +9,8 @@ import {
   cancelUpdate,
   assertNotSatellite,
 } from './request-routes.mjs';
-import { rolloutBody } from './rollout-plan.mjs';
-import { assertMayUndrain, control, exchange } from './rollout.mjs';
+import { assertMayUndrain, control, exchange } from './rollout/index.mjs';
+import { rolloutBody } from './rollout/plan.mjs';
 import { checkBody, syncBody } from './schemas.mjs';
 import {
   askCheck,

@@ -4,11 +4,11 @@ import { basename, dirname, join } from 'node:path';
 
 import { minimalEnv, runCommand } from '#core/process.mjs';
 
-import { SYSTEMD_PROBE_TIMEOUT_MS } from './constants.mjs';
-import { systemdAvailable, withUserRuntimeDir } from './launcher.mjs';
-import { readCgroupPath } from './proc.mjs';
+import { SYSTEMD_PROBE_TIMEOUT_MS } from '../constants.mjs';
+import { systemdAvailable, withUserRuntimeDir } from '../launcher.mjs';
+import { readCgroupPath } from '../proc.mjs';
 
-/** @import { ExecutorRuntime, TrackedJob } from './types.d.ts' */
+/** @import { ExecutorRuntime, TrackedJob } from '../types.d.ts' */
 
 export const POOL_SLICE = 'vespiary-agents.slice';
 const ROOT = '/sys/fs/cgroup';

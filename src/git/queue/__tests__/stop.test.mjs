@@ -4,7 +4,7 @@ import { it } from 'node:test';
 import { createLogger } from '#core/logger.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import { createGitModule } from '../index.mjs';
+import { createGitModule } from '../../index.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 

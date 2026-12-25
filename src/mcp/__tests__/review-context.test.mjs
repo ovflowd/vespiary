@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { after, before, it } from 'node:test';
 
 import { startTestDaemon } from '#test/daemon.mjs';
+import { call, connect, ok } from '#test/mcp-client.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { createMcpModule } from '../index.mjs';
-import { call, connect, ok } from './fixtures/client.mjs';
 
 /** @type {import('#test/types.d.ts').TestDaemon} */
 let d;

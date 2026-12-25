@@ -1,8 +1,11 @@
 import { forbidden, invalid, unavailable } from '#core/errors.mjs';
+import {
+  planRunnerInstall,
+  runRunnerInstall,
+} from '#runners/claude/install.mjs';
 import { planCodexInstall } from '#runners/codex/install.mjs';
 import { bindRulesCheck, runnerHostChecks } from '#runners/doctor.mjs';
 import { planGithubInstall } from '#runners/github/install.mjs';
-import { planRunnerInstall, runRunnerInstall } from '#runners/install.mjs';
 import { readManifest } from '#runners/manifest.mjs';
 
 import { choice, examples, intArg } from '../arguments.mjs';

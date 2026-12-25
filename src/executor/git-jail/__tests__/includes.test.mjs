@@ -5,11 +5,11 @@ import { describe, it } from 'node:test';
 
 import { git } from '#test/executor.mjs';
 
-import { runGit } from '../git.mjs';
-import { pinnedEnv } from '../workspace-context.mjs';
-import { jailHome, jailJob } from './fixtures/jail-home.mjs';
+import { jailHome, jailJob } from '../../__tests__/fixtures/jail-home.mjs';
+import { runGit } from '../../git.mjs';
+import { pinnedEnv } from '../../workspace-context.mjs';
 
-/** @import { Workspace } from '../types.d.ts' */
+/** @import { Workspace } from '../../types.d.ts' */
 
 /** @typedef {NonNullable<Awaited<ReturnType<typeof jailHome>>>} Home */
 

@@ -20,7 +20,7 @@ import { useApprovalFacts } from './facts.mjs';
 import { PAGE, usePending } from './use-pending.mjs';
 
 /** @import { Decision } from '../../components/approval-card.mjs' */
-/** @import { OpenOne } from '../../components/approval-detail.mjs' */
+/** @import { OpenOne } from '../../lib/use-approval-detail.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
 
 /**

@@ -5,20 +5,20 @@ import { MAX_SUMMARY_DETAIL } from '#services/constants.mjs';
 import { viewApprovals } from '#services/list-view.mjs';
 import { createTestServices } from '#test/services.mjs';
 
+import { installationBase, relativeRepository } from '../../hosts.mjs';
 import { landingRange } from '../batch.mjs';
 import { waitingEntry } from '../edit-entry.mjs';
-import { installationBase, relativeRepository } from '../hosts.mjs';
 import {
   checkLandingChoice,
   fileDecision,
   landingDecision,
 } from '../landing-decision.mjs';
 import { lanes } from '../merge.mjs';
-import { comparison, projectPage, repositoryPage } from '../queue-policy.mjs';
-import { readLane, saveLane } from '../queue-state.mjs';
+import { comparison, projectPage, repositoryPage } from '../policy.mjs';
+import { readLane, saveLane } from '../state.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {GitAccount} from '../types.d.ts' */
+/** @import {GitAccount} from '../../types.d.ts' */
 /** @import {Entry} from '../merge.mjs' */
 
 const base = 'c'.repeat(40);

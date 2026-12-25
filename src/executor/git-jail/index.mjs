@@ -15,19 +15,19 @@ import { runCommand } from '#core/process.mjs';
 import { keepGroupOut } from '#core/umask.mjs';
 import { GIT_DIR as OWN_FILES } from '#git/constants.mjs';
 
-import { guardList } from './checkout-list.mjs';
-import { GIT_TIMEOUTS, SANDBOX_PROBE_STDERR_MAX } from './constants.mjs';
-import { BWRAP, jailArguments, systemFolders } from './git-jail-command.mjs';
-import { writeFilter } from './git-jail-filter.mjs';
-import { assertFixed, jobsRunAs, within } from './git-jail-fixed.mjs';
-import { guardShared, placeOf, touchesJobs } from './git-jail-places.mjs';
-import { openRemote } from './git-jail-remote.mjs';
-import { fileSettings, splitEnv } from './git-jail-settings.mjs';
-import { separateCommit, signingNeeds, WHERE } from './git-jail-signing.mjs';
-import { settingsEnv, userSettings } from './git-jail-user.mjs';
-import { gitConflict } from './git-said.mjs';
-import { assertMayMove } from './own-branch.mjs';
-import { userId } from './user-id.mjs';
+import { guardList } from '../checkout-list.mjs';
+import { GIT_TIMEOUTS, SANDBOX_PROBE_STDERR_MAX } from '../constants.mjs';
+import { gitConflict } from '../git-said.mjs';
+import { assertMayMove } from '../own-branch.mjs';
+import { userId } from '../user-id.mjs';
+import { BWRAP, jailArguments, systemFolders } from './command.mjs';
+import { writeFilter } from './filter.mjs';
+import { assertFixed, jobsRunAs, within } from './fixed.mjs';
+import { guardShared, placeOf, touchesJobs } from './places.mjs';
+import { openRemote } from './remote.mjs';
+import { fileSettings, splitEnv } from './settings.mjs';
+import { separateCommit, signingNeeds, WHERE } from './signing.mjs';
+import { settingsEnv, userSettings } from './user.mjs';
 
 /** @import { CommandResult, Paths } from '#core/types.d.ts' */
 /**
@@ -37,7 +37,7 @@ import { userId } from './user-id.mjs';
  *   GitOptions,
  *   JailPlace,
  *   JailRemote,
- * } from './types.d.ts'
+ * } from '../types.d.ts'
  */
 
 /**

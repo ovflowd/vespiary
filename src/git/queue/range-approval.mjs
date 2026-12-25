@@ -1,8 +1,8 @@
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 
-import { policyFor } from './queue-policy.mjs';
-import { currentApproval } from './queue-state.mjs';
+import { policyFor } from './policy.mjs';
+import { currentApproval } from './state.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project, Job} from '#services/types.d.ts' */
 /** @import {Entry,Lane} from './merge.mjs' */

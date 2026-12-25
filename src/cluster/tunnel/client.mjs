@@ -14,7 +14,7 @@ import {
   TUNNEL_PATH,
   TUNNEL_PRIMARY_FRAME_MAX,
   WARN_EVERY_FAILURES,
-} from './constants.mjs';
+} from '../constants.mjs';
 import {
   clientState,
   clientView,
@@ -22,25 +22,25 @@ import {
   handshakeStatus,
   silenceOf,
   timingsOf,
-} from './tunnel-client-state.mjs';
+} from './client-state.mjs';
 import {
   errorResponse,
   OP_PARAMS,
   parseFrame,
   primaryFrame,
   responseError,
-} from './tunnel-protocol.mjs';
-import { closeReason, messageSize } from './tunnel-stats.mjs';
+} from './protocol.mjs';
+import { closeReason, messageSize } from './stats.mjs';
 
 /** @import { Socket } from 'node:net' */
-/** @import { ClientState } from './tunnel-client-state.mjs' */
+/** @import { ClientState } from './client-state.mjs' */
 /**
  * @import {
  *   ClientTunnelView,
  *   TunnelClient,
  *   TunnelClientOptions,
  *   TunnelStart,
- * } from './types.d.ts'
+ * } from '../types.d.ts'
  */
 
 /**

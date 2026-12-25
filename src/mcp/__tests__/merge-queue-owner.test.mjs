@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { laneFor } from '#git/queue-policy.mjs';
+import { laneFor } from '#git/queue/policy.mjs';
 import { createDefaultModules } from '#src/modules.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
-
-import { call, connect } from './fixtures/client.mjs';
+import { call, connect } from '#test/mcp-client.mjs';
 
 const head = 'a'.repeat(40);
 const managed = /** @type {const} */ ([

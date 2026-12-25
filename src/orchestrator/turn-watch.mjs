@@ -14,7 +14,7 @@ import {
 } from './composer.mjs';
 
 /** @import { PaneHints } from '#providers/types.d.ts' */
-/** @import { Reader } from './tmux-input.mjs' */
+/** @import { Reader } from './tmux/input.mjs' */
 /** @typedef {ReturnType<typeof turnEvidence>} TurnEvidence */
 
 /** Rows that tell the end of one transcript from another. */

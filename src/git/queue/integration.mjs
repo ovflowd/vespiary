@@ -15,6 +15,7 @@ import { startChecks } from './check-jobs.mjs';
 import { equivalent, cleanIntegration, contains } from './equivalence.mjs';
 import { validateIntegration } from './evidence.mjs';
 import { verifyRange } from './fast-forward.mjs';
+import { heldRepairs } from './hygiene.mjs';
 import {
   access,
   readBase,
@@ -22,22 +23,21 @@ import {
   reviewedTip,
   signer,
 } from './land.mjs';
-import { heldRepairs } from './queue-hygiene.mjs';
-import { trainKey } from './queue-lease.mjs';
-import { policyFor } from './queue-policy.mjs';
-import { requeue } from './queue-retry.mjs';
-import { unconfirmed } from './queue-summary.mjs';
+import { trainKey } from './lease.mjs';
+import { policyFor } from './policy.mjs';
 import { inspectReplay, response } from './repair.mjs';
+import { requeue } from './retry.mjs';
 import {
   assertCandidate,
   assertRange,
   includesCommit,
   landingMethod,
 } from './reviewed-range.mjs';
+import { unconfirmed } from './summary.mjs';
 import { assertJudged } from './unjudged.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {QueueWork} from './land.mjs' */
-/** @import {Policy} from './queue-retry.mjs' */
+/** @import {Policy} from './retry.mjs' */
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project

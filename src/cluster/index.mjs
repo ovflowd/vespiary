@@ -5,7 +5,7 @@ import { isLoopbackHost } from './primary.mjs';
 import { getRemoteQueue } from './queue.mjs';
 import { registerClusterRoutes } from './routes.mjs';
 import { createSatelliteAgent } from './satellite.mjs';
-import { createTunnelHub } from './tunnel-hub.mjs';
+import { createTunnelHub } from './tunnel/hub.mjs';
 
 /** @import { FastifyInstance } from 'fastify' */
 /** @import { IncomingMessage } from 'node:http' */

@@ -15,23 +15,18 @@ import {
 } from '#core/fs.mjs';
 import { commandFailure, runCommand } from '#core/process.mjs';
 
-import { COMMAND_PROBE_TIMEOUT_MS, GIT_AUTH_ENV } from './constants.mjs';
-import { chmodNoFollow } from './files.mjs';
+import { COMMAND_PROBE_TIMEOUT_MS, GIT_AUTH_ENV } from '../constants.mjs';
+import { chmodNoFollow } from '../files.mjs';
 import {
   fixedFile,
   foreignWay,
   refusal,
   takeWrites,
   within,
-} from './git-jail-fixed.mjs';
-import {
-  NEEDED,
-  outside,
-  parseSettings,
-  userSettings,
-} from './git-jail-user.mjs';
+} from './fixed.mjs';
+import { NEEDED, outside, parseSettings, userSettings } from './user.mjs';
 
-/** @import { GitConfigPair, GitFolders } from './types.d.ts' */
+/** @import { GitConfigPair, GitFolders } from '../types.d.ts' */
 
 /** Settings that name a file, and its name in the user's folder for Git. */
 const NAMED_FILES = Object.freeze({

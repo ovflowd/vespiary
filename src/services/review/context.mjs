@@ -1,11 +1,11 @@
 import { forbidden } from '#core/errors.mjs';
 import { cutText } from '#core/text.mjs';
 
-import { toJob } from './job-model.mjs';
-import { markPersonal } from './memory-access.mjs';
-import { fromJson } from './utils.mjs';
+import { toJob } from '../job-model.mjs';
+import { markPersonal } from '../memory-access.mjs';
+import { fromJson } from '../utils.mjs';
 
-/** @import { Job, ServiceDeps, LeasedJob } from './types.d.ts' */
+/** @import { Job, ServiceDeps, LeasedJob } from '../types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
 
 /** Return only completed evidence, never the job or its metadata.

@@ -13,9 +13,11 @@ const QUEUE = 'merge-queue';
 describe('queueJob', () => {
   it('names every job the merge queue titles after an id or a commit', async () => {
     const folder = join(import.meta.dirname, '../../../../src/git');
-    const files = await readdir(folder);
+    const files = await readdir(folder, { recursive: true });
     const titles = [];
-    for (const file of files.filter(name => name.endsWith('.mjs'))) {
+    for (const file of files.filter(
+      name => name.endsWith('.mjs') && !name.includes('__tests__')
+    )) {
       const text = await readFile(join(folder, file), 'utf8');
       for (const match of text.matchAll(
         /title: `([^`$]+)\$\{(ref|e\.id|job\.id|job\.parentId)\}`/g
@@ -42,8 +44,11 @@ describe('queueJob', () => {
 
   it('creates each of them itself, but for the fix someone asks for', async () => {
     const folder = join(import.meta.dirname, '../../../../src/git');
-    const merge = await readFile(join(folder, 'merge.mjs'), 'utf8');
-    const workers = await readFile(join(folder, 'gate-workers.mjs'), 'utf8');
+    const merge = await readFile(join(folder, 'queue/merge.mjs'), 'utf8');
+    const workers = await readFile(
+      join(folder, 'queue/gate-workers.mjs'),
+      'utf8'
+    );
     assert.match(
       merge,
       /title: `Fix integration of \$\{job\.id\}`[^;]+\{ by: actor \}/s

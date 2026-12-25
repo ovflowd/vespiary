@@ -8,7 +8,7 @@ import { startTestDaemon } from '#test/daemon.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
 import { createOrchestratorModule } from '../index.mjs';
-import { wipeLeftoverEnvFiles } from '../tmux-launch.mjs';
+import { wipeLeftoverEnvFiles } from '../tmux/launch.mjs';
 import { createFakeProvider, createFakeTmux } from './fixtures/fakes.mjs';
 
 /** @param {string} run - The daemon's `run` folder */

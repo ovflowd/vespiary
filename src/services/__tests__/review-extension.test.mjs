@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { by, changes, finish, head, next, setup } from '#test/review.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { notifications } from '../notifications.mjs';
 import { consolidate } from '../review/consolidation.mjs';
 import { convergence, persistent } from '../review/rounds.mjs';
-import { by, changes, finish, head, next, setup } from './review-fixtures.mjs';
 
 /** @param {string[]} blockers - Report titles */
 function round(...blockers) {

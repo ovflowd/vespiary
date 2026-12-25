@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
+import { changes, finish, setup } from '#test/review.mjs';
 import { createTestServices } from '#test/services.mjs';
-
-import { changes, finish, setup } from './review-fixtures.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @import {z} from 'zod' */

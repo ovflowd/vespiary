@@ -1,7 +1,7 @@
 import { settleBatches } from './batch.mjs';
 import { resetEntry } from './edit-entry.mjs';
 import { check, integrate } from './integration.mjs';
-import { transient } from './queue-retry.mjs';
+import { transient } from './retry.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */

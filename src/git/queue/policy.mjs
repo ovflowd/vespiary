@@ -5,12 +5,12 @@ import { conflict } from '#core/errors.mjs';
 import { validRepo } from '#services/issues/references.mjs';
 import { FOLDER_QUEUE } from '#web/lib/folder-queue.mjs';
 
-import { installationBase, relativeRepository } from './hosts.mjs';
-import { parseRemote, repoWebUrl } from './remote.mjs';
+import { installationBase, relativeRepository } from '../hosts.mjs';
+import { parseRemote, repoWebUrl } from '../remote.mjs';
 import { standingTerms } from './standing-terms.mjs';
 /** @import {LandingChange} from '#services/decision-types.d.ts' */
 /** @import {Project, Services, SettingsService} from '#services/types.d.ts' */
-/** @import {GitAccount} from './types.d.ts' */
+/** @import {GitAccount} from '../types.d.ts' */
 /** @param {string} s - Source or policy */
 export const digest = s => createHash('sha256').update(s).digest('hex');
 /** Resolve sparse project overrides while preserving automatic enrollment for legacy land policies.

@@ -1,13 +1,13 @@
 import { useRef, useState, useLayoutEffect } from 'preact/hooks';
 
-import { Tooltip } from '../components/tooltip.mjs';
-import { api } from '../lib/api.mjs';
-import { useSubmit } from '../lib/hooks.mjs';
-import { html } from '../lib/html.mjs';
-import { href } from '../lib/router.mjs';
-import { ProjectPicker } from './memory-dialogs.mjs';
+import { Tooltip } from '../../components/tooltip.mjs';
+import { api } from '../../lib/api.mjs';
+import { useSubmit } from '../../lib/hooks.mjs';
+import { html } from '../../lib/html.mjs';
+import { href } from '../../lib/router.mjs';
+import { ProjectPicker } from './dialogs.mjs';
 
-/** @import {Project} from '../components/project-link.mjs' */
+/** @import {Project} from '../../components/project-link.mjs' */
 /** @typedef {{id:string,title:string,scope:'project'|'shared'|'person',projectId?:string,pinned:boolean,score:number,semantic:boolean,matched:string[],tokens:number}} Match */
 /** @typedef {{matches:Match[],excluded:{id:string,title:string,reason:string}[],budget:number,tokens:number}} Result */
 /** @typedef {{projects:Project[],project:string,revision:number,create:(draft:{scope:string,projectId:string,body:string})=>void}} Props */

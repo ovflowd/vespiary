@@ -9,10 +9,10 @@ import { readTextFile } from '#core/fs.mjs';
 import { CLI_ENTRY } from '#core/shell.mjs';
 import { SIGNER_DEFAULTS } from '#security/constants.mjs';
 
-import { within } from './git-jail-fixed.mjs';
-import { networkNeeds } from './git-jail-network.mjs';
+import { within } from './fixed.mjs';
+import { networkNeeds } from './network.mjs';
 
-/** @import { JailPlace, JailRemote } from './types.d.ts' */
+/** @import { JailPlace, JailRemote } from '../types.d.ts' */
 
 /**
  * The folder that a program and the packages it loads are in.

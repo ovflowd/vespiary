@@ -1,4 +1,4 @@
-import type { DISTRO_FAMILIES } from './constants.mjs';
+import type { DISTRO_FAMILIES } from '../constants.mjs';
 
 export type DistroFamily = (typeof DISTRO_FAMILIES)[number];
 

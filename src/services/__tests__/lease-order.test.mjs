@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { landPolicy } from '#config/sections/merge-queue.mjs';
-import { fingerprint } from '#git/repair-policy.mjs';
+import { fingerprint } from '#git/queue/repair-policy.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 

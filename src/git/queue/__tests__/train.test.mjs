@@ -9,16 +9,16 @@ import { addOwner, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { generateSshKey, keyTools } from '../../keys.mjs';
+import { incidents } from '../alerts.mjs';
 import { validateIntegration } from '../evidence.mjs';
 import { fastForward } from '../fast-forward.mjs';
-import { generateSshKey, keyTools } from '../keys.mjs';
+import { leased, leaseKey, trainKey } from '../lease.mjs';
 import { control, readLane, saveLane } from '../merge.mjs';
+import { digest } from '../policy.mjs';
 import { processProject } from '../processor.mjs';
-import { incidents } from '../queue-alerts.mjs';
-import { leased, leaseKey, trainKey } from '../queue-lease.mjs';
-import { digest } from '../queue-policy.mjs';
-import { summary } from '../queue-summary.mjs';
 import { approver } from '../standing-grant.mjs';
+import { summary } from '../summary.mjs';
 import { prepare } from '../train.mjs';
 import { repository } from './merge-repo.mjs';
 

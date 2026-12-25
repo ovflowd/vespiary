@@ -4,12 +4,12 @@ import { invalid, conflict, hasErrorCode } from '#core/errors.mjs';
 import { serverUpdate } from '#web/lib/server-update.mjs';
 
 import { canonical } from './canonical.mjs';
-import { restoreHistory } from './catalog-history.mjs';
-import { mirror, updateHub } from './catalog-hubs.mjs';
+import { restoreHistory } from './history.mjs';
 import { inspectIndex, serverSchema } from './hub-index.mjs';
+import { mirror, updateHub } from './hubs.mjs';
 import { bundledSkills, registryPage } from './market-sources.mjs';
 
-/** @import {Services} from './types.d.ts' */
+/** @import {Services} from '../types.d.ts' */
 export { canonical };
 export {
   catalogBody,

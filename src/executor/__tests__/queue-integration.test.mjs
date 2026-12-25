@@ -5,9 +5,9 @@ import { it } from 'node:test';
 
 import { readJson } from '#core/fs.mjs';
 import { createLogger } from '#core/logger.mjs';
-import { control, readLane } from '#git/merge.mjs';
-import { processProject } from '#git/processor.mjs';
-import { digest } from '#git/queue-policy.mjs';
+import { control, readLane } from '#git/queue/merge.mjs';
+import { digest } from '#git/queue/policy.mjs';
+import { processProject } from '#git/queue/processor.mjs';
 import {
   createExecutorHarness,
   createSourceRepo,

@@ -17,10 +17,10 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { createSlotHost } from '#test/slot-host.mjs';
 
+import { installManifest, installOptions } from '../claude/install.mjs';
+import { renderResetScript } from '../claude/units.mjs';
 import { githubInstallOptions, githubManifest } from '../github/install.mjs';
 import { renderSlotCleanup } from '../github/units.mjs';
-import { installManifest, installOptions } from '../install.mjs';
-import { renderResetScript } from '../units.mjs';
 
 /** @import { SlotHost } from '#test/types.d.ts' */
 

@@ -4,7 +4,7 @@ import { it } from 'node:test';
 import { consoleSize } from '#web/lib/console-size.mjs';
 
 import { promptInput } from '../pane.mjs';
-import { createTmux } from '../tmux.mjs';
+import { createTmux } from '../tmux/client.mjs';
 
 it('fits whole cells and limits both dimensions', () => {
   assert.deepEqual(consoleSize(853 / 8, 600 / 19), { columns: 106, rows: 31 });

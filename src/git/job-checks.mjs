@@ -3,9 +3,9 @@ import {
   FALLBACK_BRANCH_PREFIX,
 } from '#services/constants.mjs';
 
+import { branchName, jobBranch } from './branches/work-target.mjs';
 import { effectivePolicy } from './policy.mjs';
-import { laneFor, policyFor } from './queue-policy.mjs';
-import { branchName, jobBranch } from './work-target.mjs';
+import { laneFor, policyFor } from './queue/policy.mjs';
 
 /** @import {Job, Project, SettingsService} from '#services/types.d.ts' */
 /** @typedef {Pick<Job,'branch'|'baseRef'|'metadata'>} Work */
