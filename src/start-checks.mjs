@@ -3,19 +3,19 @@ import { readFile } from 'node:fs/promises';
 import { conflict } from '#core/errors.mjs';
 import { socketAnswers } from '#core/net.mjs';
 import { currentUserName } from '#core/process.mjs';
-import { truncate } from '#core/text.mjs';
-import { stripHomeWrites } from '#executor/home-writes.mjs';
-import { installedGitProblem } from '#git/version.mjs';
-import { wipeLeftoverEnvFiles } from '#orchestrator/tmux/launch.mjs';
+import { installedGitProblem } from '#executor/git-version.mjs';
+import {
+  foreignAdvice,
+  named,
+  stripHomeWrites,
+} from '#executor/home-writes.mjs';
+import { wipeLeftoverEnvFiles } from '#orchestrator/tmux-launch.mjs';
 import { deployedProblems, RECOVERY } from '#security/deployed-hooks.mjs';
 import { runsAgents } from '#services/nodes.mjs';
 
 /** @import { BootstrapConfig } from '#config/types.d.ts' */
 /** @import { HomeWrites } from '#executor/home-writes.mjs' */
 /** @import { ModuleContext } from './types.d.ts' */
-
-/** How many paths a message names. */
-const NAMED_MAX = 10;
 
 /**
  * The pid in a pidfile.
@@ -73,19 +73,6 @@ const report = async ({ services, log, nodeId }, kind, text) => {
 };
 
 /**
- * @param {string[]} paths - Entries of a home
- * @returns {string} The names of the first ones
- */
-const named = paths =>
-  paths
-    .slice(0, NAMED_MAX)
-    .map(path => truncate(path, 200))
-    .concat(
-      paths.length > NAMED_MAX ? [`${paths.length - NAMED_MAX} more`] : []
-    )
-    .join(', ');
-
-/**
  * What the owner has to do about files that the daemon cannot change. A job
  * can have made and named them, so no sentence is a command with their path.
  *
@@ -101,9 +88,7 @@ export const homeProblems = ({ foreign, failed, toJobs }) => {
     );
   }
   if (foreign.length > 0) {
-    problems.push(
-      `Among the programs and settings of ${user}, these belong to another user, who can change them: ${named(foreign)}. Look at each one with ls -ld. While no job runs, the owner of this server must give each one that is theirs to ${user}, and remove each one that nobody knows, as root.`
-    );
+    problems.push(foreignAdvice(user, foreign));
   }
   if (failed.length > 0) {
     problems.push(

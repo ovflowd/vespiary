@@ -22,7 +22,6 @@ import {
   requestDraft,
 } from '../../lib/request-drafts.mjs';
 import { deniedReason, isAdmin } from '../../lib/rights.mjs';
-import { signIn } from '../../lib/session.mjs';
 
 /** @import { DecisionOption } from '../../components/decision-card.mjs' */
 /** @typedef {{label:string,action:'approve'|'deny'|'cancel'|'review'|'choose',reviewChoice?:string,option?:string,type?:string,count?:number}} Command */
@@ -202,9 +201,6 @@ async function submit(command, rows) {
     return null;
   }
   const submitted = batchDraft(option, ids);
-  if (passkey) {
-    await signIn();
-  }
   if (action === 'approve') {
     return api.post('/approvals/bulk-approve', { ids });
   }

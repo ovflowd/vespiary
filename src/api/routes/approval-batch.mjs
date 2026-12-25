@@ -16,7 +16,7 @@ import { askerOf, principalOf } from '../auth/rights.mjs';
 import { visibleApproval } from '../auth/scope.mjs';
 import { actorOf, audit, authOf, validate } from '../helpers.mjs';
 import { optionAction } from './landing-action.mjs';
-import { consumePasskey } from './merge-queue.mjs';
+import { assertLandingConfirmed } from './merge-queue.mjs';
 
 /** @import { Approval, ApprovalDecision } from '#services/types.d.ts' */
 /** @import { FastifyRequest } from 'fastify' */
@@ -92,20 +92,70 @@ export const approvesMany = (_ctx, request) => {
 };
 
 /**
- * What one answer to many requests accepts, or null for any other. Choosing
- * the option that lands keeps the rule of a landing, in `answerDecision`.
+ * How many of the selected decisions this option would land.
  *
- * @param {RouteContext} _ctx - Services
- * @param {FastifyRequest} request - The request
- * @returns {SensitiveAction | null} The action
+ * @param {RouteContext} ctx - Services
+ * @param {Auth} auth - Caller
+ * @param {{ ids: string[], option: string }} input - The selection
+ * @returns {Promise<number>} The count
  */
-export const landsMany = (_ctx, request) => {
+const countLandings = async (ctx, auth, { ids, option }) => {
+  let count = 0;
+
+  for (const id of new Set(ids)) {
+    try {
+      const pending = await visibleApproval(ctx.services, auth, id);
+      const chosen = isDecision(pending)
+        ? decisionDetail(pending).options.find(item => item.label === option)
+        : undefined;
+      count += chosen?.action?.type === 'land' ? 1 : 0;
+    } catch (error) {
+      // The batch itself reports an id that names nothing.
+      if (!isVespiaryError(error) || error.code !== 'E_NOT_FOUND') {
+        throw error;
+      }
+    }
+  }
+
+  return count;
+};
+
+/**
+ * What one answer to many requests accepts or lands, or null for any other.
+ * Asked for the whole selection, since a refusal of a single request only
+ * skips it.
+ *
+ * @param {RouteContext} ctx - The services
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<SensitiveAction | null>} The action
+ */
+export const landsMany = async (ctx, request) => {
   const input = validate(bulkDecisionBody, request.body, 'body');
 
-  return input.action === 'review' && input.reviewChoice === 'land'
+  if (input.action === 'review' && input.reviewChoice === 'land') {
+    return {
+      line: 'landing',
+      sentence: `Accept the open findings of ${counted(new Set(input.ids).size, 'review')}`,
+    };
+  }
+
+  const auth = authOf(request);
+  // Anybody else is refused request by request, with the reason.
+  if (
+    input.action !== 'choose' ||
+    auth.via !== 'web' ||
+    auth.role !== 'admin'
+  ) {
+    return null;
+  }
+
+  const count = await countLandings(ctx, auth, input);
+
+  return count
     ? {
         line: 'landing',
-        sentence: `Accept the open findings of ${counted(new Set(input.ids).size, 'review')}`,
+        sessionOnly: true,
+        sentence: `Land the tested work of ${counted(count, 'decision')}`,
       }
     : null;
 };
@@ -115,10 +165,6 @@ export const bulkApprove = async (ctx, request) => {
   const auth = authOf(request);
   assertOwner(auth);
   const { ids } = validate(bulkBody, request.body, 'body');
-  // As released: one sign-in of the last five minutes for one bulk approval.
-  if (auth.via === 'web') {
-    await consumePasskey(ctx, auth, 'bulk approval');
-  }
   const { batch, decided, skipped } = await runBatch(ids, (id, key) =>
     ctx.services.approvals.approveSelected(id, key, {
       ...deciderOf(auth),
@@ -162,24 +208,24 @@ async function runBatch(ids, apply) {
 /** @param {RouteContext} ctx - Services
  * @param {Auth} auth - Caller
  * @param {Approval} pending - Visible request
- * @param {z.output<typeof decisionAnswer> & {confirmLanding?:()=>Promise<void>}} input - Answer with optional batch confirmation */
-export async function answerDecision(
-  ctx,
-  auth,
-  pending,
-  { confirmLanding, ...answer }
-) {
+ * @param {z.output<typeof decisionAnswer> & { now?: number }} input - The chosen
+ * option and note, and `now` as of `assertConfirmed` */
+export async function answerDecision(ctx, auth, pending, { now, ...answer }) {
   const actor = auth.personId ? `person:${auth.personId}` : auth.actor;
   const landing = await checkLandingChoice(ctx, pending, answer.option, actor);
-  // A landing keeps its own rule: one per passkey sign-in, with no second step.
+  // Not on `optionAction`: the CLI on the server is refused a landing too.
   if (landing?.lands) {
-    const confirm = confirmLanding ?? (() => consumePasskey(ctx, auth));
-    await confirm();
+    await assertLandingConfirmed(
+      ctx,
+      auth,
+      `Land the tested work of the decision ${pending.ref}`,
+      now
+    );
   }
   // The route asked before. What is vouched for below is checked here, in case
   // the decision only became one that needs it since.
   const action = await optionAction(ctx, pending, answer.option);
-  await assertConfirmed(ctx, auth, action);
+  await assertConfirmed(ctx, auth, action, now);
   const { selfDecision: _selfDecision, ...approval } =
     await ctx.services.approvals.decide(pending.id, {
       ...answer,
@@ -203,14 +249,7 @@ export const bulkDecide = async (ctx, request) => {
       throw forbidden('Only admins can choose options or withdraw approvals');
     }
   }
-  let confirmed = false;
-  /** Revalidate every candidate but consume the sign-in only once. */
-  async function confirmLanding() {
-    if (!confirmed) {
-      await consumePasskey(ctx, auth);
-      confirmed = true;
-    }
-  }
+  const now = ctx.clock.now();
   /** @type {{type:string|undefined}|undefined} */
   let effect;
   return runBatch(input.ids, async (id, batch) => {
@@ -224,7 +263,7 @@ export const bulkDecide = async (ctx, request) => {
       const answer = await answerDecision(ctx, auth, pending, {
         option: input.option,
         note: input.note,
-        confirmLanding,
+        now,
       });
       return answer.ref;
     }

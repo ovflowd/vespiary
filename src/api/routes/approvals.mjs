@@ -1,10 +1,6 @@
 import { z } from 'zod';
 
-import {
-  approvalAction,
-  isConfirmed,
-  STEP_UP_MAX_AGE_MS,
-} from '#access/sensitive.mjs';
+import { approvalAction, isConfirmed } from '#access/sensitive.mjs';
 import { REF_ALPHABET } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 import { createApprovalSchema } from '#services/approval-input.mjs';
@@ -204,7 +200,7 @@ const approves = async (ctx, request) => {
 
 /**
  * What choosing an option of a decision does that is on the list. An option
- * that lands is not: a landing has its own rule, in `answerDecision`.
+ * that lands is not: `answerDecision` asks about a landing.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -240,7 +236,7 @@ const decide = action =>
     const { createdAt } = pending;
     const passkey =
       action === 'approve' &&
-      isConfirmed(auth, ctx.clock.now(), createdAt, STEP_UP_MAX_AGE_MS) &&
+      isConfirmed(auth, ctx.clock.now(), createdAt) &&
       confirm === pending.ref;
 
     const { selfDecision, ...approval } = await ctx.services.approvals.decide(

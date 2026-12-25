@@ -8,6 +8,8 @@ export interface DaemonEnvironment {
   folders?: import('../types.d.ts').Check[];
   path: string | null;
   home: string;
+  /** Null without an agent user, and until the daemon has looked. */
+  foreignEntries?: string[] | null;
   configFile: string;
   masterKeyFile: string | null;
   executor: { agentUser: string | null; agentSocket: string };

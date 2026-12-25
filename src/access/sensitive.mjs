@@ -36,12 +36,6 @@ import { matchesRoles } from './index.mjs';
  */
 export const CONFIRMED_MS = 10 * MINUTE_MS;
 
-/**
- * How old a passkey sign-in may be where 0.3.0 already asked for a fresh one:
- * an owner's approval that vouches with the passkey. The shorter time holds.
- */
-export const STEP_UP_MAX_AGE_MS = 5 * MINUTE_MS;
-
 const NAME_MAX = 80;
 
 /** How much of an agent's command a sentence shows. */
@@ -67,8 +61,8 @@ export const SENSITIVE = Object.freeze({
   /** API tokens and MCP clients. */
   tokens: { page: '/#/security', where: 'Security', token: false },
   /**
-   * Accepting a review's open findings. A landing, a landing grant and settling
-   * one have a rule of their own: one per passkey sign-in (`consumePasskey`).
+   * Accepting a review's open findings, and landing: approving it, granting it
+   * for some hours and settling one (`assertLandingConfirmed`).
    */
   landing: { page: '/#/approvals', where: 'Approvals', token: false },
   /** Approvals only owners may give, many at once, and standing ones. */
@@ -366,15 +360,9 @@ export const isAsked = (auth, lines) => {
  * @param {number} now - The time
  * @param {number} [since] - When what is confirmed came up, if it must be
  * confirmed after that
- * @param {number} [maxAgeMs] - How long ago at most, when less than usual
  * @returns {boolean} True when it does
  */
-export const isConfirmed = (
-  auth,
-  now,
-  since = -Infinity,
-  maxAgeMs = CONFIRMED_MS
-) => {
+export const isConfirmed = (auth, now, since = -Infinity) => {
   const { authenticatedAt } = auth;
 
   return Boolean(
@@ -383,7 +371,7 @@ export const isConfirmed = (
     auth.personId &&
     authenticatedAt !== undefined &&
     authenticatedAt <= now &&
-    now - authenticatedAt <= maxAgeMs &&
+    now - authenticatedAt <= CONFIRMED_MS &&
     authenticatedAt > since
   );
 };
@@ -437,17 +425,24 @@ export const refuseElsewhere = async (services, action) => {
  * @param {Auth} auth - The caller
  * @param {SensitiveAction | null} action - The action, or null for one that
  * is not sensitive
+ * @param {number} [now] - The time to check at, for one answer to many
+ * requests: that it was sent in time counts for all of them
  * @returns {Promise<void>}
  * @throws {VespiaryError} `E_CONFIRM` for a session to confirm, else
  * `E_FORBIDDEN`
  */
-export const assertConfirmed = async ({ services, clock }, auth, action) => {
+export const assertConfirmed = async (
+  { services, clock },
+  auth,
+  action,
+  now = clock.now()
+) => {
   if (!action || (auth.via === 'socket' && !action.sessionOnly)) {
     return;
   }
 
   if (auth.via === 'web') {
-    if (!isConfirmed(auth, clock.now(), action.since)) {
+    if (!isConfirmed(auth, now, action.since)) {
       throw new VespiaryError('E_CONFIRM', action.sentence, {
         details: { line: action.line },
       });

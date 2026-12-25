@@ -230,7 +230,9 @@ them. It does not matter whether it came through a link, from an owner's session
 They are told in their notifications, and an account they are just connecting is not stored. It costs
 nothing if they add the passkey in their own session or with a link they made there, or if it was
 given with the CLI on the server. When a passkey is removed or moved to somebody else, the open links
-its person made for themselves are withdrawn, so its holder cannot come back with one.
+its person made for themselves are withdrawn, so its holder cannot come back with one. If
+it was used in the last ten minutes, the next [sensitive action](#sensitive-actions) in each session
+of its person asks for a passkey again.
 
 **A passkey may do what its person's roles or groups allow.** An owner's passkey is an admin: it can do
 everything, as owners are the only people who manage people from chat. Anyone else's reads what an
@@ -419,7 +421,7 @@ working.
 | **Who may do what:** adding a person or a group, giving somebody a role, a group, more permissions or more projects, and giving a group more permissions                                                                                                                                                                                                                                                                                                            | no                      |
 | **Ways in, and what speaks in one's name:** passkeys, sign-in links, chat identities and codes that link one, Git accounts and their credentials, signing keys                                                                                                                                                                                                                                                                                                      | no                      |
 | **Tokens and MCP clients**                                                                                                                                                                                                                                                                                                                                                                                                                                          | no                      |
-| **Accepting a review's open findings.** Landing itself has [a rule of its own](#job-pushes-and-experimental-land): approving one, granting them for some hours and settling one whose outcome is unknown each take a passkey sign-in of their own                                                                                                                                                                                                                   | no                      |
+| **Accepting a review's open findings.** And [landing](#job-pushes-and-experimental-land): approving one, granting them for some hours and settling one whose outcome is unknown, which not even the CLI on the server may                                                                                                                                                                                                                                           | no                      |
 | **Approvals only owners may give:** new MCP servers, unsigned skills and [an agent's questions about changing Vespiary itself](#the-confirmation-gate). Also adding [checks an agent proposes](merge-queue.md#let-agents-propose-checks), approving many requests at once, and standing approvals. One more review round, a write to an issue and [a job's call of an MCP tool](mcp-servers.md#tool-approvals) are not on the list                                  | no                      |
 | **Commands and protections:** settings that run a program, decide who can sign in, or guard something; folders of this server as projects, a project's setup command and the rules it lands by; secrets; MCP servers and skills; fetching a local model, which brings instructions of its own; runner pools; the server a chat bot talks to, and linking its WhatsApp phone; new machines, and [connecting to a node](#ssh-connections-to-nodes) at another address | yes                     |
 | **Updates** of Vespiary, agent CLIs, system packages and Node.js, and the approval of a system upgrade                                                                                                                                                                                                                                                                                                                                                              | yes                     |
@@ -746,14 +748,15 @@ for. An MCP client that signed in is one asker, however often its token is repla
 orchestrator.
 
 Self-approval is allowed in two cases. An owner who is the only one with a passkey may land work they
-queued or wrote ([merge queue](merge-queue.md#authorize-landing)). It ends as soon as another
-owner has a passkey or an open invite, needs the same fresh passkey sign-in as any landing, and is
+queued or wrote ([merge queue](merge-queue.md#authorize-landing)). **This loosens a default:** up to
+0.3.0-rc.5 nobody could approve such work on an installation with one owner. It ends as soon as another
+owner has a passkey or an open invite, needs the same passkey confirmation as any landing, and is
 marked in the audit log. An owner who loses the role, the passkey or the account still counts for 24
 hours.
 
 The other case is an owner's own dashboard request to upgrade system packages or Node.js. The owner
 must use their passkey again after requesting the upgrade, however recently they used it before,
-then confirm the approval reference in that session within five minutes of using it. The audit log marks the
+then confirm the approval reference in that session within ten minutes of using it. The audit log marks the
 request as self-approved. Requesters cannot deny their own requests. To withdraw a pending upgrade,
 use **Withdraw**.
 
@@ -768,9 +771,11 @@ action it describes, once.
 ### Job pushes and experimental Land
 
 Only an owner with a fresh passkey session can authorize the [merge queue](merge-queue.md).
-The dashboard requests a passkey for each grant or decision. The server requires a session
-created within five minutes and accepts it for one landing decision, or one bulk selection. The
-ten minutes of the other [sensitive actions](#sensitive-actions) do not cover a landing. The
+Fresh means what it does for the other [sensitive actions](#sensitive-actions): one confirmation
+covers every landing, grant and settlement in that browser session for ten minutes. **This loosens
+a default:** 0.3.x asked for one passkey sign-in per landing decision or bulk selection, at most
+five minutes old. Somebody who takes over a session in those ten minutes can now land all that
+waits there. The
 admin socket, bearer tokens, chat and agents cannot approve a landing themselves. That is not yet
 the same as "only a person can": the admin socket, an `admin` token from `vespiary tokens create`
 and an owner's session can each create another sign-in for an owner, and that one can approve. For

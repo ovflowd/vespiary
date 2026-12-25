@@ -4,6 +4,7 @@ import {
   mkdir,
   readFile,
   readlink,
+  rm,
   stat,
   symlink,
   writeFile,
@@ -37,7 +38,8 @@ mock.module('#core/fs.mjs', {
   },
 });
 
-const { stripHomeWrites, takeHomeWrites } = await import('../home-writes.mjs');
+const { foreignNow, stripHomeWrites, takeHomeWrites } =
+  await import('../home-writes.mjs');
 
 const skip = skipUnless(process.platform !== 'win32', 'file modes');
 
@@ -247,6 +249,44 @@ describe("write access to the daemon's home", { skip }, () => {
     assert.equal(link, outside.path);
     const kept = await readFile(join(theirs, 'a'), 'utf8');
     assert.equal(kept, '.claude/theirs/a');
+  });
+
+  it('keeps what its pass found for the doctor, as long as it is there', async () => {
+    await using temp = await tempDirectory('writes-');
+    const home = temp.path;
+    const ctx = contextOf(home);
+    Object.assign(ctx, { log: { error() {}, warn() {} } });
+    const before = await foreignNow(ctx);
+    assert.equal(before, null, 'before the first pass');
+
+    await stripHomeWrites(ctx);
+    const none = await foreignNow(ctx);
+    assert.deepEqual(none, [], 'nothing found');
+
+    const names = ['.config/git/ignore', '.config/git/attributes'];
+    await makeOpen(home, names);
+    const theirs = names.map(name => join(home, name));
+    for (const path of theirs) {
+      planted.add(path);
+    }
+    await stripHomeWrites(ctx);
+    const found = await foreignNow(ctx);
+    assert.deepEqual(found, theirs.toSorted());
+
+    await rm(theirs[0] ?? '');
+    const left = await foreignNow(ctx);
+    assert.deepEqual(left, [theirs[1]], 'one is gone');
+    planted.delete(theirs[1] ?? '');
+    const mine = await foreignNow(ctx);
+    assert.deepEqual(mine, [], 'its user owns the last now');
+  });
+
+  it('keeps nothing without an agent user', async () => {
+    await using temp = await tempDirectory('writes-');
+    const ctx = contextOf(temp.path, { agentUser: null });
+    await stripHomeWrites(ctx);
+    const found = await foreignNow(ctx);
+    assert.equal(found, null);
   });
 
   it('never stops what waits for it', async () => {

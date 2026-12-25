@@ -272,11 +272,11 @@ for (const driver of DRIVERS) {
         const pending = await approval();
         const viewed = await viewLanding(ctx, auth, pending);
         assert.equal(viewed.landingDenied, undefined);
-        const stale = { ...auth, authenticatedAt: t.clock.now() - 300001 };
+        const stale = { ...auth, authenticatedAt: t.clock.now() - 600001 };
         const answer = { option: LAND };
         await assert.rejects(
           answerDecision(/** @type {any} */ (ctx), stale, pending, answer),
-          /Sign in again with an owner passkey/
+          { code: 'E_CONFIRM' }
         );
         await answerDecision(/** @type {any} */ (ctx), auth, pending, answer);
         await landingDecision(ctx, lane, entry);

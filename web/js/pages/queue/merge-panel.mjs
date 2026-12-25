@@ -14,10 +14,10 @@ import { beingFixed, dropReason } from '../lib/merge-reasons.mjs';
 import { useMergeQueue } from '../lib/queue-resource.mjs';
 import { useProjects } from '../lib/resources.mjs';
 import { href, jobPath, location, setQuery } from '../lib/router.mjs';
-import { signIn } from '../lib/session.mjs';
 import { needsReconciliation } from './queue/merge-actions.mjs';
 import {
   confirmFailed,
+  confirmGrant,
   confirmLanding,
   confirmOutcome,
   confirmRemoval,
@@ -195,9 +195,6 @@ async function applyCommand(action, id, extra, options) {
       return false;
     }
   }
-  if (['approve', 'grant', 'reconcile'].includes(action)) {
-    await signIn();
-  }
   await api.post('/merge-queue', { action, id, ...extra, outcome }, options);
   return true;
 }
@@ -209,6 +206,9 @@ async function applyCommand(action, id, extra, options) {
 function confirmCommand(action, lane, items) {
   if (action === 'remove') {
     return confirmRemoval(lane, items);
+  }
+  if (action === 'grant') {
+    return confirmGrant(lane);
   }
   return action === 'approve' ? confirmLanding(lane, items[0]) : true;
 }

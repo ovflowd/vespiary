@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { CONFIRMED_MS } from '#access/sensitive.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
@@ -204,6 +205,58 @@ for (const driver of DRIVERS) {
       const other = await webSessions.create({ credentialId: 'cred-1', ttlMs });
       const apart = await webSessions.verify(other.sessionId, { ttlMs });
       assert.notEqual(apart?.key, before.key);
+    });
+
+    it('a passkey that goes takes the confirmations it may have given along, and no session', async () => {
+      const { people, webSessions } = t.services;
+      const owner = await people.create({ name: 'Owner', roles: ['owner'] });
+      const other = await people.create({ name: 'Other', roles: ['owner'] });
+      const ttlMs = 60_000;
+      const now = t.clock.now();
+      const ids = /** @type {const} */ ([
+        ['cred-1', owner.id],
+        ['cred-2', owner.id],
+        ['cred-3', owner.id],
+        ['unused', owner.id],
+        ['cred-4', other.id],
+      ]);
+
+      for (const [id, personId] of ids) {
+        await webSessions.addCredential({
+          id,
+          userLabel: id,
+          personId,
+          publicKey: Buffer.from('k'),
+        });
+      }
+
+      const mine = await webSessions.create({ credentialId: 'cred-1', ttlMs });
+      const theirs = await webSessions.create({
+        credentialId: 'cred-4',
+        ttlMs,
+      });
+      await webSessions.removeCredential('unused');
+      const still = await webSessions.verify(mine.sessionId, { ttlMs });
+      assert.equal(still?.createdAt, now);
+      await webSessions.touchCredential('cred-2', 1);
+      await webSessions.removeCredential('cred-2');
+      const left = await webSessions.verify(mine.sessionId, { ttlMs });
+      assert.ok(left && now - left.createdAt > CONFIRMED_MS);
+      const apart = await webSessions.verify(theirs.sessionId, { ttlMs });
+      assert.equal(apart?.createdAt, now);
+
+      const confirmed = await webSessions.confirm(mine.sessionId, {
+        personId: owner.id,
+        ttlMs,
+      });
+      assert.ok(confirmed);
+      await webSessions.touchCredential('cred-3', 1);
+      await webSessions.updateCredential('cred-3', { personId: other.id });
+      const moved = await webSessions.verify(confirmed.sessionId, { ttlMs });
+      assert.ok(moved && now - moved.createdAt > CONFIRMED_MS);
+      await webSessions.removeCredential('cred-1');
+      const ended = await webSessions.verify(confirmed.sessionId, { ttlMs });
+      assert.equal(ended, null);
     });
 
     it('a session in constant use still ends at its maximum age', async () => {

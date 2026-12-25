@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { MINUTE_MS } from '#core/constants.mjs';
 import { proposeChannel } from '#messaging/channel-proposal.mjs';
 import { createDefaultModules } from '#src/modules.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
-import { routeModules } from '#test/route-modules.mjs';
+import { ageSessions } from '#test/sessions.mjs';
 
 import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
 
@@ -439,7 +440,7 @@ describe('lockout guards', () => {
   });
 });
 
-it('requires a new owner passkey sign-in for each standing grant', async () => {
+it('covers standing grants with one owner confirmation for ten minutes', async () => {
   const project = await d.services.projects.create({
     name: 'landing',
     sourceKind: 'git',
@@ -458,8 +459,11 @@ it('requires a new owner passkey sign-in for each standing grant', async () => {
   assert.equal(denied.status, 403);
   const grant = await send(owner.headers, 'POST', path, body);
   assert.equal(grant.status, 200, JSON.stringify(grant.body));
-  const replay = await send(owner.headers, 'POST', path, body);
-  assert.equal(replay.status, 403);
+  const again = await send(owner.headers, 'POST', path, body);
+  assert.equal(again.status, 200, JSON.stringify(again.body));
+  await ageSessions(d, 11 * MINUTE_MS);
+  const late = await send(owner.headers, 'POST', path, body);
+  assert.equal(late.body.error.code, 'E_CONFIRM', JSON.stringify(late.body));
   for (const outcome of ['landed', 'landed-descendant']) {
     const decision = {
       id: 'job',
@@ -472,6 +476,7 @@ it('requires a new owner passkey sign-in for each standing grant', async () => {
     const nonOwner = await send(member.headers, 'POST', path, decision);
     assert.equal(nonOwner.status, 403);
   }
+  // Taking a grant away never asks.
   const revoke = await send(owner.headers, 'POST', path, {
     ...body,
     action: 'revoke',
@@ -514,7 +519,7 @@ it('reserves standing approvals for owners and binds each edit to its current au
   );
 });
 
-it('consumes one fresh owner passkey for a batch and audits each approved default', async () => {
+it('approves batches on one confirmation and audits each approved default', async () => {
   const { approvals, audit } = d.services;
   const first = await approvals.create({
     kind: 'shell',
@@ -559,8 +564,11 @@ it('consumes one fresh owner passkey for a batch and audits each approved defaul
     entries.filter(entry => entry.data?.batch === response.body.batch).length,
     2
   );
-  const replay = await send(owner.headers, 'POST', path, { ids: [third.id] });
-  assert.equal(replay.status, 403);
+  const again = await send(owner.headers, 'POST', path, { ids: [third.id] });
+  assert.equal(again.status, 200, JSON.stringify(again.body));
+  await ageSessions(d, 11 * MINUTE_MS);
+  const late = await send(owner.headers, 'POST', path, { ids: [third.id] });
+  assert.equal(late.body.error.code, 'E_CONFIRM', JSON.stringify(late.body));
 });
 
 it('rejects once per ID and checks explicit options, roles and notes per decision', async () => {

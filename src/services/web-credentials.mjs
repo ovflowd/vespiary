@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { CONFIRMED_MS } from '#access/sensitive.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 
 import { guardNewPasskey } from './git-personal.mjs';
@@ -141,6 +142,30 @@ const withdrawOwnLinks = async ({ store }, holder) => {
 };
 
 /**
+ * Ends the confirmations of a person's sessions once a passkey of theirs goes
+ * that may have given one: a session does not say which passkey did. The
+ * sessions themselves go on.
+ *
+ * @param {ServiceDeps} deps - The store and clock
+ * @param {WebAuthnCredential} passkey - The passkey as it was
+ * @returns {Promise<void>}
+ */
+const endConfirmations = async (
+  { store, clock },
+  { personId: holder, lastUsedAt }
+) => {
+  const old = clock.now() - CONFIRMED_MS - 1;
+
+  if (holder && lastUsedAt !== null && lastUsedAt > old) {
+    await store.run(
+      `UPDATE web_sessions SET created_at = ? WHERE created_at > ?
+       AND credential_id IN (SELECT id FROM webauthn_credentials WHERE person_id = ?)`,
+      [old, old, holder]
+    );
+  }
+};
+
+/**
  * Renames a passkey, or gives it to another person, whose roles then decide
  * what it may do. With `keepLast`, the last owner's passkey stays an owner's.
  * Whoever gets one from somebody else loses their stored Git accounts.
@@ -193,6 +218,13 @@ export const updateCredential = (deps, id, patch, options = {}) => {
 
     if (after?.personId && after.personId !== current.personId) {
       await withdrawOwnLinks(deps, current.personId);
+      await endConfirmations(deps, current);
+      // Its sessions act as the new person now, whichever passkey confirmed.
+      const old = deps.clock.now() - CONFIRMED_MS - 1;
+      await deps.store.run(
+        'UPDATE web_sessions SET created_at = ? WHERE created_at > ? AND credential_id = ?',
+        [old, old, id]
+      );
       git = await guardNewPasskey(deps, {
         personId: after.personId,
         by: options.by,
@@ -288,12 +320,12 @@ export const removeAccessOf = async (deps, person, options) => {
 };
 
 /**
- * Removes a passkey, ends its sessions and withdraws the links its person made
- * for themselves. With `keepLast`, the last passkey
+ * Removes a passkey, ends its sessions and the confirmations it may have given,
+ * and withdraws the links its person made for themselves. With `keepLast`, the last passkey
  * stays, and so does the last one an owner holds: that would lock everybody
  * out of the dashboard, or out of managing it.
  *
- * @param {ServiceDeps} deps - The store and transactor
+ * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {string} id - The credential id
  * @param {{ keepLast?: boolean }} [options] - Refuse to remove the last one
  * @returns {Promise<WebAuthnCredential>} The removed credential
@@ -327,6 +359,7 @@ export const removeCredential = async (deps, id, options = {}) => {
           id,
         ]);
         await withdrawOwnLinks(deps, credential.personId);
+        await endConfirmations(deps, credential);
       }
     );
 

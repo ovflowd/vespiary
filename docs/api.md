@@ -129,9 +129,9 @@ A token can't confirm. An `admin` token, or a person's with `owner` in its list,
 and protections, start updates and download backups. For anything else on the list it gets
 `E_FORBIDDEN`, with where to do it on the dashboard. The unix socket is never asked.
 
-A landing is not among them. Only an owner's passkey session approves one, signed in within the last
-five minutes, and each sign-in authorizes one landing decision or one bulk selection. Any other
-caller, or an older session, gets `E_FORBIDDEN`.
+A landing is among them, with a narrower rule: only an owner's passkey session approves one. One
+confirmation covers every landing for ten minutes, and an older session gets `E_CONFIRM`. Any other
+caller, the unix socket included, gets `E_FORBIDDEN`.
 
 ## Conventions
 

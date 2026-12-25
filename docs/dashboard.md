@@ -324,7 +324,7 @@ made by standing rule and the audit log records the owner, rule and request.
 
 On **Approvals → Pending**, select individual requests or use **Select all**
 to include the other pages. Choose **Approve selected** and confirm with one
-passkey sign-in, which counts for this one selection. Requests use their default options.
+passkey confirmation; one of the last ten minutes counts. Requests use their default options.
 The page lists any skipped requests and why they were skipped. Decisions
 without a default need an explicit choice.
 
@@ -817,8 +817,8 @@ nothing does.
 One confirmation covers every such action for ten minutes, in this browser only. Signing in counts
 as one. Using the dashboard doesn't make it last longer. Taking away rights, tokens, sessions or
 connections never asks. The full list is in [Sensitive actions](security.md#sensitive-actions).
-Landing work and approving a selection of requests are apart from it: each takes a passkey
-sign-in of its own ([merge queue](merge-queue.md#authorize-landing)).
+Landing work and approving a selection of requests are covered too: one confirmation is enough for
+all of them in those ten minutes ([merge queue](merge-queue.md#authorize-landing)).
 
 ## Reaching it
 

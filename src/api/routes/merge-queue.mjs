@@ -1,5 +1,7 @@
+import { assertConfirmed, counted, shown } from '#access/sensitive.mjs';
 import { forbidden } from '#core/errors.mjs';
-import { control, controls, lanes } from '#git/queue/merge.mjs';
+import { NEEDS_OWNER } from '#git/landing-approval.mjs';
+import { control, controls, lanes } from '#git/merge.mjs';
 
 import { requireAdmin } from '../auth/guard.mjs';
 import { isPersonToken } from '../auth/rights.mjs';
@@ -67,7 +69,8 @@ export const MERGE_ROUTES = [
     method: 'POST',
     url: '/merge-queue',
     preHandler: requireAdmin(),
-    // A landing keeps its own rule (`consumePasskey`), with no second step.
+    // Asked in the handler (`assertLandingConfirmed`): only some commands
+    // land, and the CLI on the server is refused them too.
     sensitive: { lines: ['landing'] },
     /**
      * Changes the queue.
@@ -78,7 +81,7 @@ export const MERGE_ROUTES = [
       const auth = authOf(request);
       const input = validate(controls, request.body, 'body');
       if (['approve', 'grant', 'reconcile'].includes(input.action)) {
-        await consumePasskey(ctx, auth);
+        await assertLandingConfirmed(ctx, auth, landingSentence(input));
       }
       // A program is named as itself. What it adds still counts as the work
       // of its person (`contributors`), who may not approve landing it.
@@ -111,39 +114,49 @@ async function readRefusals(ctx, queues) {
     return [];
   }
 }
-/** Limit each fresh owner sign-in to one landing authorization, including
- * concurrent decisions on different nodes.
+/**
+ * Throws unless the caller is an owner in a browser session that confirmed
+ * with its passkey in the last ten minutes. Tokens and the CLI socket never
+ * pass.
+ *
  * @param {import('#src/types.d.ts').ModuleContext} ctx - Daemon
  * @param {import('../types.d.ts').Auth} auth - Request identity
- * @param {string} scope - Authorized operation */
-export async function consumePasskey(ctx, auth, scope = 'landing') {
-  const { authenticatedAt, personId } = auth;
+ * @param {string} sentence - What would happen, for the prompt
+ * @param {number} [now] - As of `assertConfirmed`
+ * @returns {Promise<void>}
+ */
+export async function assertLandingConfirmed(ctx, auth, sentence, now) {
+  // No passkey helps somebody who is no owner, or a session of nobody.
   if (
     auth.role !== 'admin' ||
-    auth.via !== 'web' ||
-    !auth.credentialId ||
-    !personId ||
-    !authenticatedAt ||
-    authenticatedAt > ctx.clock.now() ||
-    ctx.clock.now() - authenticatedAt > 300000
+    (auth.via === 'web' && !(auth.personId && auth.credentialId))
   ) {
-    throw forbidden(
-      `Sign in again with an owner passkey to authorize ${scope}`
-    );
+    throw forbidden(NEEDS_OWNER);
   }
-  const { kv } = ctx.services;
-  const ns = scope === 'landing' ? 'merge.passkey' : 'approvals.bulk.passkey';
-  const previous = await kv.get(ns, personId);
-  if (previous >= authenticatedAt) {
-    throw forbidden('Passkey sign-in already used');
-  }
-  const claimed = await kv.compareAndSet(
-    ns,
-    personId,
-    previous,
-    authenticatedAt
+  await assertConfirmed(
+    ctx,
+    auth,
+    { line: 'landing', sessionOnly: true, sentence },
+    now
   );
-  if (!claimed) {
-    throw forbidden(`Sign in again before authorizing ${scope}`);
-  }
 }
+
+/**
+ * What a command of the queue lands or lets land, as a sentence says it.
+ *
+ * @param {import('zod').output<typeof controls>} input - The command
+ * @returns {string} The sentence
+ */
+const landingSentence = ({ action, id, base, hours, outcome }) => {
+  const target = base ? ` on ${shown(base)}` : '';
+
+  if (action === 'grant') {
+    const time = hours ? ` for ${counted(hours, 'hour')}` : '';
+
+    return `Let the merge queue of ${shown(id)} land${target} without asking${time}`;
+  }
+
+  return action === 'approve'
+    ? `Land the tested work of ${shown(id)}${target}`
+    : `Record the landing of ${shown(id)}${target} as ${outcome ?? 'settled'}`;
+};

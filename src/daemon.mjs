@@ -14,6 +14,7 @@ import { localUrl } from '#core/net.mjs';
 import { ensureNodeId } from '#core/node-id.mjs';
 import { NAME_NOT_GIVEN, sameNodeName } from '#core/node-name.mjs';
 import { createPaths, ensureHomeDirs } from '#core/paths.mjs';
+import { endCommands, leadGroups } from '#core/process-group.mjs';
 import { every } from '#core/schedule.mjs';
 import { createSecrets, loadMasterKey } from '#core/secrets.mjs';
 import { VERSION } from '#core/version.mjs';
@@ -548,6 +549,7 @@ export const startDaemon = async (options = {}) => {
   const listenFds = takeListenFds(options.env ?? process.env);
 
   clearListenEnv(process.env);
+  leadGroups();
 
   const node = await loadNode(options);
   const { config, log } = node;
@@ -564,6 +566,10 @@ export const startDaemon = async (options = {}) => {
   const shutdown = new Shutdown(log);
 
   shutdown.defer(() => store.close());
+  // launchd kills the daemon's own group only, 20 s after it asked.
+  if (process.platform === 'darwin') {
+    shutdown.deferLast(endCommands);
+  }
 
   try {
     const daemon = await bootNode(node, {

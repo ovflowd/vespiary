@@ -11,6 +11,7 @@ import {
   PASSTHROUGH_ENV,
   REAL_COMMITS_ENV,
 } from './constants.mjs';
+import { execGroup, isLeadingGroups } from './process-group.mjs';
 import { ownCommand, startError } from './umask.mjs';
 import { redactUserinfo } from './url.mjs';
 
@@ -115,7 +116,8 @@ export const minimalEnv = env => ({
 export const npmEnv = env => ({ ...env, NODE_DISABLE_COMPILE_CACHE: '1' });
 
 /**
- * Runs a command without a shell and collects its output. Never throws.
+ * Runs a command without a shell and collects its output. Never throws. In the
+ * daemon, its time limit and `signal` end all it started (`leadGroups`).
  *
  * @param {string} command - The executable
  * @param {string[]} args - Its arguments
@@ -133,7 +135,8 @@ export const runCommand = (command, args, options = {}) => {
   let inputCode;
   const env = options.env ?? minimalEnv(process.env);
   const [file, argv] = ownCommand(command, args);
-  const child = execFile(
+  const start = isLeadingGroups() ? execGroup : execFile;
+  const child = start(
     file,
     argv,
     {

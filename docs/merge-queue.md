@@ -510,8 +510,8 @@ appears once the target, the settings or a new attempt could change the outcome.
 ## Authorize landing
 
 Inspect the two SHAs, review, integration log and check results. Select **Approve Land**
-and verify with an owner passkey. The decision covers
-only that candidate and base. The CLI, agent tools, chat and bearer tokens cannot grant
+and verify with an owner passkey, unless you confirmed with it in this browser in the last ten
+minutes. The decision covers only that candidate and base. The CLI, agent tools, chat and bearer tokens cannot grant
 approval themselves;
 [Job pushes and experimental Land](security.md#job-pushes-and-experimental-land) says what that does
 not cover yet. If nobody answers the request within 24 hours, the queue asks again.
@@ -811,7 +811,7 @@ only to abandon work that did not land. Removal leaves its dependents blocked.
 
 With `POST /merge-queue`, send action `inspect` with the job ID, base and candidate
 SHA to see the tip, outcome and explanation. Inspection leaves the queue unchanged
-and does not consume the passkey sign-in. To confirm, send action `reconcile`
+and needs no passkey confirmation. To confirm, send action `reconcile`
 with the same fields and the outcome through the API or MCP `merge_queue_manage`.
 
 In the CLI, omit the outcome to inspect first. Supply the fresh owner passkey

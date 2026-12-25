@@ -8,7 +8,6 @@ import {
   vespiaryWorded,
 } from '../../lib/approvals.mjs';
 import { html } from '../../lib/html.mjs';
-import { authState, signIn } from '../../lib/session.mjs';
 import { toast } from '../../lib/toast.mjs';
 
 /** @import { ApprovalFacts, Decision } from '../../components/approval-card.mjs' */
@@ -142,14 +141,6 @@ export const decideApproval = async (approval, decision, facts = {}) => {
       reviewChoice: decision,
     });
   } else if (decision === 'approve') {
-    // An owner's own upgrade needs a sign-in newer than the request.
-    if (
-      approval.kind === 'updates.system' &&
-      approval.requesterPersonId &&
-      approval.requesterPersonId === authState.value?.user?.person?.id
-    ) {
-      await signIn();
-    }
     await api.post(`/approvals/${ref}/approve`, { confirm: approval.ref });
   } else if (decision === 'deny') {
     await api.post(`/approvals/${ref}/deny`, { confirm: approval.ref });

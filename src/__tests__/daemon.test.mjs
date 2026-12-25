@@ -21,7 +21,9 @@ import { promisify } from 'node:util';
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { DAY_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
+import { runCommand } from '#core/process.mjs';
 import { VERSION } from '#core/version.mjs';
+import { processExists } from '#executor/proc.mjs';
 import { namespace as usageLeases } from '#services/usage-lease.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { openStore } from '#store/index.mjs';
@@ -244,6 +246,31 @@ describe('daemon', () => {
           }
         );
       }
+    }
+  );
+
+  it(
+    'ends all that a command of it started at the time limit',
+    { skip: process.platform === 'win32' && 'no process groups on Windows' },
+    async t => {
+      await using daemon = await startTestDaemon({ modules: [] });
+      assert.ok(daemon.url);
+      const script = 'sleep 60 & echo $!; wait';
+      const result = await runCommand('/bin/sh', ['-c', script], {
+        timeoutMs: 500,
+      });
+      assert.equal(result.errorCode, 'ETIMEDOUT');
+      const pid = Number(result.stdout);
+      assert.ok(pid > 0);
+      t.after(() => {
+        if (processExists(pid)) {
+          process.kill(pid, 'SIGKILL');
+        }
+      });
+      await waitUntil(() => !processExists(pid), {
+        what: 'the process of the command to end',
+        timeoutMs: 2000,
+      });
     }
   );
 

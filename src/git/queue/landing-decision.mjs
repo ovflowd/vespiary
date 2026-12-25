@@ -218,7 +218,7 @@ const assertOpen = (ctx, approval) => {
   }
 };
 
-/** Validate the candidate before taking the owner's one-use passkey confirmation.
+/** Validate the candidate before asking for the owner's passkey confirmation.
  * Whoever may not land the work may not close the request either, because the
  * others would no longer see it.
  * @param {ModuleContext} ctx - Daemon

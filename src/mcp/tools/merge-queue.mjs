@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
+import { shown } from '#access/sensitive.mjs';
 import { jobFor } from '#api/auth/guard.mjs';
-import { consumePasskey, ownsQueue } from '#api/routes/merge-queue.mjs';
+import { assertLandingConfirmed, ownsQueue } from '#api/routes/merge-queue.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
 import { controls, control, lanes } from '#git/queue/merge.mjs';
@@ -93,7 +94,11 @@ export const mergeTools = [
         /** Run only the confirmed queue operation. */
         async act() {
           if (command.action === 'reconcile') {
-            await consumePasskey(call.ctx, call.auth);
+            await assertLandingConfirmed(
+              call.ctx,
+              call.auth,
+              `Record the landing of ${shown(command.id)} as ${command.outcome ?? 'settled'}`
+            );
           }
           await control(
             call.ctx,

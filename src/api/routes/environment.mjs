@@ -1,6 +1,7 @@
 import { folderCheck } from '#cluster/files/doctor.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { currentUserName } from '#core/process.mjs';
+import { foreignNow } from '#executor/home-writes.mjs';
 
 import { requireAdmin } from '../auth/guard.mjs';
 import { mountRoutes } from '../helpers.mjs';
@@ -15,7 +16,8 @@ import { mountRoutes } from '../helpers.mjs';
  * sets in `VESPIARY_AGENT_USER`. `vespiary doctor` checks with these instead
  * of its own shell's, which a unit's environment never reaches. Only over the
  * unix socket: only a CLI on this machine has a use for them, and they name
- * paths and users no remote admin needs.
+ * paths and users no remote admin needs. `foreignEntries` are the entries of
+ * another user that the start found and that are still there.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -36,8 +38,11 @@ const getEnvironment = async (ctx, request) => {
       config.files.roots.map(root => folderCheck(root, process.platform, true))
     );
   }
+  const foreignEntries = await foreignNow(ctx);
+
   return {
     ...(folders ? { folders } : {}),
+    foreignEntries,
     nodeId: ctx.nodeId,
     user: currentUserName(),
     platform: process.platform,

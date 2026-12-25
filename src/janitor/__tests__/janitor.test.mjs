@@ -468,11 +468,20 @@ describe('janitor', () => {
     await git(['-C', sub, 'config', 'filter.job.clean', `touch ${pwned}; cat`]);
     await age(dir, now - 2 * DAY);
 
+    // A dry run already says what stays, how large it is and why.
+    const dry = await run({ apply: false });
+    const named = actionFor(dry, dir);
+    assert.equal(named?.what, 'worktree');
+    assert.equal(named?.done, false);
+    assert.ok((named?.bytes ?? 0) > 0, 'its size is in the report');
+    assert.equal(named?.note, 'kept: a submodule may have uncommitted changes');
+
     const report = await run({ apply: true });
     const ran = await exists(pwned);
     assert.equal(ran, false);
     const action = actionFor(report, dir);
     assert.equal(action?.done, false);
+    assert.equal(action?.bytes, named?.bytes);
     assert.equal(
       action?.note,
       'kept: a submodule may have uncommitted changes'

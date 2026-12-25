@@ -60,6 +60,7 @@ const Grants = ({ lane, run }) =>
       labelled
       icon="check"
       label=${`Approve for ${lane.approvalHours} h`}
+      text=${`Approve for ${lane.approvalHours} h`}
       title=${`Approve automatic landing for work reviewed in the next ${lane.approvalHours} h`}
       onClick=${() => run('grant', undefined, { hours: lane.approvalHours })}
     /><${RowAction}

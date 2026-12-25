@@ -24,6 +24,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { lstatOrNull, pathExists } from '#core/fs.mjs';
 import { CLI_ENTRY } from '#core/shell.mjs';
+import { truncate } from '#core/text.mjs';
 
 import { PERMISSION_BITS } from './constants.mjs';
 
@@ -69,6 +70,9 @@ const SHARED_GIT = 0o1020;
 
 /** How long the daemon waits for a home with very many files. */
 const WAIT_MS = 10_000;
+
+/** How many paths a message names. */
+const NAMED_MAX = 10;
 
 /** How many of the changed entries the log names. */
 const LOGGED_MAX = 100;
@@ -384,6 +388,76 @@ const waitLonger = async ({ log }, signal) => {
 };
 
 /**
+ * @param {string[]} paths - Entries of a home
+ * @returns {string} The names of the first ones
+ */
+export const named = paths =>
+  paths
+    .slice(0, NAMED_MAX)
+    .map(path => truncate(path, 200))
+    .concat(
+      paths.length > NAMED_MAX ? [`${paths.length - NAMED_MAX} more`] : []
+    )
+    .join(', ');
+
+/**
+ * What the owner has to do about entries of another user. A job can have made
+ * and named them, so the sentence is no command with their path.
+ *
+ * @param {string} user - The daemon's user
+ * @param {string[]} foreign - The entries
+ * @returns {string} The advice
+ */
+export const foreignAdvice = (user, foreign) =>
+  `Among the programs and settings of ${user}, these belong to another user, who can change them: ${named(foreign)}. Look at each one with ls -ld. While no job runs, the owner of this server must give each one that is theirs to ${user}, and remove each one that nobody knows, as root.`;
+
+/**
+ * What the last pass found, by home: the daemon walks its home at its start,
+ * and `vespiary doctor` reads this instead of walking it again.
+ *
+ * @type {Map<string, string[] | null>}
+ */
+const foundForeign = new Map();
+
+/**
+ * Keeps what a pass found.
+ *
+ * @param {ModuleContext} ctx - The daemon's paths
+ * @param {HomeWrites | null} writes - What was found, null without an agent
+ * user
+ * @returns {void}
+ */
+export const rememberForeign = (ctx, writes) => {
+  foundForeign.set(ctx.paths.home, writes ? [...writes.foreign] : null);
+};
+
+/**
+ * The entries of another user that the last pass found and that are still
+ * there. One that is gone, or that its user now owns, is left out; no other
+ * entry of the home is looked at.
+ *
+ * @param {ModuleContext} ctx - The daemon's paths
+ * @returns {Promise<string[] | null>} The entries, null before a pass or
+ * without an agent user
+ */
+export const foreignNow = async ctx => {
+  const found = foundForeign.get(ctx.paths.home) ?? null;
+  const uid = process.getuid?.();
+  if (!found || uid === undefined) {
+    return null;
+  }
+  const still = [];
+  for (const path of found) {
+    const info = await lstatOrNull(path);
+    if (info && info.uid !== uid) {
+      still.push(path);
+    }
+  }
+
+  return still;
+};
+
+/**
  * Does it, logs what was open, and never throws. Called at each start, after
  * the daemon installed a program and before it starts an orchestrator's CLI. The
  * upper folders come first, and the rest of a home with very many files follows
@@ -399,6 +473,7 @@ export const stripHomeWrites = async (ctx, report) => {
   const strip = async () => {
     try {
       const writes = await takeHomeWrites(ctx);
+      rememberForeign(ctx, writes);
       const count = writes?.changed.length ?? 0;
       if (count > 0) {
         ctx.log.warn(

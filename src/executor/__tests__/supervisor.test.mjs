@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { join } from 'node:path';
 import { it } from 'node:test';
+
+import { pathExists } from '#core/fs.mjs';
+import { tempDirectory } from '#test/temp.mjs';
+import { waitUntil } from '#test/wait.mjs';
 
 import { isProcessAlive, listProcesses, signalGroup } from '../proc.mjs';
 import { createSupervisor } from '../supervisor.mjs';
@@ -112,3 +118,46 @@ it('escalates a late cancellation while a descendant holds stdout open', async t
   const exit = await checkEscalation(t, supervisor, leader, done);
   assert.deepEqual(exit, result);
 });
+
+/**
+ * @param {string} path - A module, from this folder
+ * @returns {string} Its address, as source text
+ */
+const module = path => JSON.stringify(import.meta.resolve(path));
+
+it(
+  'ends a command of the wrapper itself when the job is cancelled',
+  { skip: process.platform === 'win32' && 'no process groups on Windows' },
+  async t => {
+    await using dir = await tempDirectory('vsp-supervisor-');
+    const started = join(dir.path, 'started');
+    const wrapper = spawn(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { runCommand } from ${module('../../core/process.mjs')};
+         import { createSupervisor } from ${module('../supervisor.mjs')};
+         using supervisor = createSupervisor({ cancelGraceMs: 1000, stopFile: '/nonexistent-stop-file' });
+         const { error } = await runCommand('/bin/sh', ['-c', ': > "$0"; exec sleep 20', ${JSON.stringify(started)}]);
+         console.log(JSON.stringify({ error, reason: supervisor.reason }));`,
+      ],
+      { detached: true, stdio: ['ignore', 'pipe', 'inherit'] }
+    );
+    t.after(() => signalGroup(wrapper.pid, 'SIGKILL'));
+    let output = '';
+    wrapper.stdout.on('data', data => {
+      output += data;
+    });
+    const closed = once(wrapper, 'close');
+    await waitUntil(() => pathExists(started), {
+      what: 'the command to start',
+    });
+    signalGroup(wrapper.pid, 'SIGTERM');
+    await closed;
+    assert.deepEqual(JSON.parse(output), {
+      error: 'terminated by SIGTERM',
+      reason: 'cancelled',
+    });
+  }
+);

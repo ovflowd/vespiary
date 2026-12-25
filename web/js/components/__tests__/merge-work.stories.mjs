@@ -163,8 +163,8 @@ const moving = [
 ];
 const all = [...moving, ...fixes, ...stuck];
 
-/** @param {{entries:any[],extra?:object}} props - Queue that answers its switch */
-function Queue({ entries, extra }) {
+/** @param {{entries:any[],extra?:object,approvals?:boolean}} props - Queue that answers its switch */
+function Queue({ entries, extra, approvals }) {
   const [automatic, setAutomatic] = useState(true);
   return html`<${MergeList}
     projects=${[{ id: 'project', name: 'Dashboard', sourceKind: 'git', source: 'https://github.com/example/dashboard' }]}
@@ -172,6 +172,7 @@ function Queue({ entries, extra }) {
       data: [lane(entries, { automatic, ...extra })],
       reload: async () => setAutomatic(value => !value),
     }}
+    approvals=${approvals}
   />`;
 }
 
@@ -196,6 +197,7 @@ export default {
     html`<${Queue}
       entries=${parameters.entries ?? all}
       extra=${parameters.extra}
+      approvals=${parameters.approvals}
     />`,
 };
 
@@ -440,5 +442,51 @@ export const NothingToRetry = {
     await expect(
       canvas.getByRole('button', { name: 'Remove all failed' })
     ).toBeVisible();
+  },
+};
+
+/** Work then lands for hours without a question, so one click is not enough.
+ * @type {StoryObj} */
+export const StandingApproval = {
+  parameters: {
+    entries: [],
+    extra: { approvalMode: 'standing', approvalHours: 8 },
+    approvals: true,
+  },
+  decorators: [story => html`${story()}<${ConfirmHost} />`],
+  play: async ({ canvas, canvasElement }) => {
+    const post = spyOn(api, 'post').mockResolvedValue({ ok: true });
+    const screen = within(canvasElement.ownerDocument.body);
+    /** @param {string} answer - Button of the dialog */
+    const ask = async answer => {
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Approve for 8 h' })
+      );
+      const dialog = await screen.findByRole('dialog', {
+        name: 'Let work land on main for 8 h?',
+      });
+      await expect(
+        within(dialog).getByText(/^Work for Dashboard → main .* without asking/)
+      ).toBeVisible();
+      await expect(post).not.toHaveBeenCalled();
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: answer })
+      );
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    };
+    try {
+      await ask('Cancel');
+      await expect(post).not.toHaveBeenCalled();
+      await ask('Approve for 8 h');
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+      await expect(post.mock.calls[0][1]).toMatchObject({
+        action: 'grant',
+        id: 'project',
+        base: 'main',
+        hours: 8,
+      });
+    } finally {
+      post.mockRestore();
+    }
   },
 };

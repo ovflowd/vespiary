@@ -92,6 +92,11 @@ warns while an installed component has a [security advisory](updates.md#security
 newer version fixes. On Linux it warns when the daemon holds no SQLite lock on its database, and
 fails when a file of it was deleted under the daemon. When the daemon does not answer, doctor checks
 a PostgreSQL store directly but never opens a SQLite one, since the daemon may still be running.
+With an agent user it warns, as the log does at each start, about [programs and settings of the
+daemon's user that belong to another user](security.md#agent-user), who can change them, and names
+their paths and what to do. It does not walk the home again: it shows what the start found and that
+is still there. It also warns while the start is still looking, when it could not, and when the daemon
+is older than the CLI and does not say.
 
 `vespiary backup <file>` writes a checked copy of the SQLite store, made through the daemon's own
 connection, atomically and with mode 0600; `--force` replaces a file that exists. No other program

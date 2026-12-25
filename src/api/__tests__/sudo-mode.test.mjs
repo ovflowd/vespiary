@@ -230,9 +230,12 @@ const asks = (answer, sentence) => {
  */
 const isAsking = answer => answer.body?.error?.code === 'E_CONFIRM';
 
-/** How a landing is refused: by its own rule, never with a second prompt. */
+/**
+ * How a token and the CLI on the server are refused a landing: with where to do
+ * it, never with a prompt.
+ */
 const NO_LANDING =
-  /^(Sign in again with an owner passkey to authorize landing|Only an owner can approve landing, on the dashboard with a passkey\.)$/;
+  /^(Land the tested work|Let the merge queue|Record the landing).*: this needs your passkey\. Do it |^Only an owner can approve landing, on the dashboard with a passkey\.$/;
 
 /**
  * Asserts an answer refuses a landing by the rule of landings. Many at once
@@ -811,16 +814,17 @@ const cases = () => [
     body: { label: 'home-assistant', permissions: ['approve'] },
     sentence: 'Make a token for “home-assistant” that may decide approvals',
   },
-  // Landing keeps its own rule, one per passkey sign-in of the last five
-  // minutes, and is asked about nowhere else.
+  // Landing, which the CLI on the server is refused too.
   {
     route: 'POST /api/v1/merge-queue',
     body: { action: 'grant', id: ids.web, base: 'main', hours: 8 },
+    sentence: `Let the merge queue of ${ids.web} land on main without asking for 8 hours`,
     landing: true,
   },
   {
     route: 'POST /api/v1/merge-queue',
     body: { action: 'approve', id: ids.job, base: 'main' },
+    sentence: `Land the tested work of ${ids.job} on main`,
     landing: true,
   },
   {
@@ -832,6 +836,7 @@ const cases = () => [
       candidate: 'b'.repeat(40),
       outcome: 'landed',
     },
+    sentence: `Record the landing of ${ids.job} on main as landed`,
     landing: true,
   },
   {
@@ -842,6 +847,7 @@ const cases = () => [
       ids: [ids.landing, ids.landingToo, 'a_missing'],
       option: LAND,
     },
+    sentence: 'Land the tested work of 2 decisions',
     landing: true,
   },
   {
@@ -864,6 +870,7 @@ const cases = () => [
     route: 'POST /api/v1/approvals/:ref/choose',
     path: `/approvals/${ids.landing}/choose`,
     body: { option: LAND },
+    sentence: `Land the tested work of the decision ${ids.landing}`,
     landing: true,
   },
   // Commands that every later job has to pass.
@@ -1244,6 +1251,20 @@ const lands = item =>
   item.route === 'POST /api/v1/merge-queue' ||
   [LAND, ADD].includes(/** @type {any} */ (item.body)?.option);
 
+/**
+ * The command that approves landing a tested candidate of `testedCandidate`.
+ *
+ * @param {string} id - The job
+ * @returns {Record<string, string>} The body
+ */
+const approveLanding = id => ({
+  action: 'approve',
+  id,
+  base: 'main',
+  expected: 'c'.repeat(40),
+  candidate: 'b'.repeat(40),
+});
+
 describe('sudo mode: actions on the list', () => {
   it('has a case for every route that names a line', () => {
     const tried = new Set(cases().map(item => item.route));
@@ -1273,11 +1294,7 @@ describe('sudo mode: actions on the list', () => {
       const answer = await send(item, inBrowser(browser), terms);
 
       try {
-        if (item.landing) {
-          refusesLanding(answer, item.route);
-        } else {
-          asks(answer, item.sentence);
-        }
+        asks(answer, item.sentence);
       } catch (error) {
         const { message } = /** @type {Error} */ (error);
 
@@ -1439,6 +1456,145 @@ describe('sudo mode: actions on the list', () => {
     );
   });
 
+  it('covers landings for ten minutes, in this browser only', async () => {
+    const first = await testedCandidate('Land the first');
+    const second = await testedCandidate('Land the second');
+    const third = await testedCandidate('Land the third');
+    const other = createBrowser(d.url);
+    await signIn(other, olive.passkey);
+    await age(11 * MINUTE_MS);
+    const confirmed = await confirm(browser, olive.passkey);
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+    const elsewhere = await inBrowser(other)(
+      'POST',
+      '/merge-queue',
+      approveLanding(first.job)
+    );
+    asks(elsewhere);
+    const byAdmin = await byToken(
+      'POST',
+      '/merge-queue',
+      approveLanding(first.job)
+    );
+    const byOwn = await withToken(
+      ownToken,
+      'POST',
+      '/merge-queue',
+      approveLanding(first.job)
+    );
+    for (const answer of [byAdmin, byOwn]) {
+      refusesLanding(answer, '/merge-queue');
+      assert.equal(answer.status, 403);
+      assert.equal(answer.body.error.code, 'E_FORBIDDEN');
+    }
+
+    await age(9 * MINUTE_MS);
+    const here = inBrowser(browser);
+    const approved = await here(
+      'POST',
+      '/merge-queue',
+      approveLanding(first.job)
+    );
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+    const chosen = await here('POST', `/approvals/${second.decision}/choose`, {
+      option: LAND,
+    });
+    assert.equal(chosen.status, 200, JSON.stringify(chosen.body));
+    const many = await here('POST', '/approvals/bulk-decide', {
+      action: 'choose',
+      ids: [third.decision],
+      option: LAND,
+    });
+    assert.deepEqual(many.body.decided, [third.decision], many.body);
+
+    await age(10 * MINUTE_MS + 1000);
+    const fourth = await testedCandidate('Land the fourth');
+    const late = await here('POST', '/merge-queue', approveLanding(fourth.job));
+    asks(late);
+    const lateMany = await here('POST', '/approvals/bulk-decide', {
+      action: 'choose',
+      ids: [fourth.decision],
+      option: LAND,
+    });
+    asks(lateMany, 'Land the tested work of 1 decision');
+    const open = await d.services.approvals.get(fourth.decision);
+    assert.equal(open.state, 'pending');
+  });
+
+  it('takes the confirmation of a session whose passkey moves to an owner', async t => {
+    const { people, webSessions } = d.services;
+    const ben = await people.create({ name: 'Ben', roles: ['observer'] });
+    const opened = createAuthenticator();
+    const kept = createAuthenticator();
+    for (const [label, key] of Object.entries({ opened, kept })) {
+      const invite = await webSessions.inviteFor({ person: 'Ben' });
+      const made = await register(createBrowser(d.url), key, {
+        label,
+        invite: invite.code,
+      });
+      assert.equal(made.status, 201, JSON.stringify(made.body));
+    }
+    const laptop = createBrowser(d.url);
+    await signIn(laptop, opened);
+    await age(11 * MINUTE_MS);
+    const confirmed = await confirm(laptop, kept);
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+    const passkeys = await webSessions.listCredentials();
+    const moved = passkeys.find(passkey => passkey.userLabel === 'opened');
+    assert.ok(moved);
+    t.after(async () => {
+      await webSessions.removeCredential(moved.id);
+      await people.remove(ben.id);
+    });
+    await webSessions.updateCredential(
+      moved.id,
+      { personId: olive.id },
+      { by: 'cli' }
+    );
+    const { job } = await testedCandidate('Land after the move');
+    const answer = await inBrowser(laptop)(
+      'POST',
+      '/merge-queue',
+      approveLanding(job)
+    );
+    asks(answer);
+  });
+
+  it('lands a whole selection that was confirmed when it was sent', async t => {
+    const { clock, services } = d.daemon.ctx;
+    const refs = [];
+    for (const which of ['one', 'two', 'three']) {
+      const { decision } = await testedCandidate(`Land ${which} of three`);
+      refs.push(decision);
+    }
+    await confirm(browser, olive.passkey);
+    await age(9 * MINUTE_MS);
+    const { decide } = services.approvals;
+    const { now } = clock;
+    let late = 0;
+    t.mock.method(clock, 'now', () => now() + late);
+    t.mock.method(
+      services.approvals,
+      'decide',
+      /** @type {typeof decide} */ (
+        async (...args) => {
+          const decided = await decide(...args);
+          late = 2 * MINUTE_MS;
+
+          return decided;
+        }
+      )
+    );
+    const many = await inBrowser(browser)('POST', '/approvals/bulk-decide', {
+      action: 'choose',
+      ids: refs,
+      option: LAND,
+    });
+    assert.equal(many.status, 200, JSON.stringify(many.body));
+    assert.deepEqual(many.body.skipped, []);
+    assert.deepEqual(many.body.decided, refs);
+  });
+
   it('are never asked of the CLI on the server, which still cannot land', async () => {
     for (const item of cases().filter(one => !lands(one))) {
       const answer = await send(item, bySocket);
@@ -1541,6 +1697,54 @@ describe('sudo mode: what counts as a confirmation', () => {
     assert.equal(moved.status, 403, JSON.stringify(moved.body));
     const still = await inBrowser(browser)('POST', '/tokens', probe);
     asks(still);
+  });
+
+  it('ends with the passkey that gave it, and the session with the one that opened it', async () => {
+    const { webSessions } = d.services;
+    /**
+     * @param {string} label - The new passkey's name
+     * @returns {Promise<SoftAuthenticator>} Another passkey of Olive's
+     */
+    const another = async label => {
+      const passkey = createAuthenticator();
+      const invite = await webSessions.inviteFor({ person: 'Olive' });
+      const added = await register(createBrowser(d.url), passkey, {
+        label,
+        invite: invite.code,
+      });
+      assert.equal(added.status, 201, JSON.stringify(added.body));
+
+      return passkey;
+    };
+    const { job, decision } = await testedCandidate('Land with a lost key');
+    const spare = await another('spare');
+    await age(11 * MINUTE_MS);
+    const confirmed = await confirm(browser, spare);
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+    await webSessions.removeCredential(spare.id);
+    const here = inBrowser(browser);
+    const late = await here('POST', '/merge-queue', approveLanding(job));
+    asks(late);
+    const open = await d.services.approvals.get(decision);
+    assert.equal(open.state, 'pending');
+    await confirm(browser, olive.passkey);
+    const again = await here('POST', '/tokens', probe);
+    assert.equal(again.status, 201, 'the session itself goes on');
+
+    const moved = await another('moved');
+    await confirm(browser, moved);
+    await webSessions.updateCredential(moved.id, { personId: nora.id });
+    const without = await here('POST', '/tokens', probe);
+    asks(without);
+    await webSessions.removeCredential(moved.id);
+
+    const opener = await another('opener');
+    const other = createBrowser(d.url);
+    await signIn(other, opener);
+    await confirm(other, olive.passkey);
+    await webSessions.removeCredential(opener.id);
+    const ended = await inBrowser(other)('POST', '/tokens', probe);
+    assert.equal(ended.status, 401, JSON.stringify(ended.body));
   });
 
   it('counts once: neither it nor a sign-in can be sent again as one', async () => {
@@ -1716,24 +1920,19 @@ describe('sudo mode: what counts as a confirmation', () => {
       });
     const early = await approve();
     asks(early, `Approve the system upgrade ${upgrade.ref}`);
-    // As released: the passkey must have been used in the last five minutes,
-    // after the request.
+    // A confirmation after the request counts for ten minutes, as any does.
     await confirm(browser, olive.passkey);
-    const old = 5 * MINUTE_MS + 1000;
-    await age(old);
     await withStore(d, store =>
       store.run('UPDATE approvals SET created_at = ? WHERE id = ?', [
-        Date.now() - 2 * old,
+        Date.now() - 20 * MINUTE_MS,
         upgrade.id,
       ])
     );
+    await age(10 * MINUTE_MS + 1000);
     const late = await approve();
-    assert.equal(late.status, 403, JSON.stringify(late.body));
-    assert.match(
-      late.body.error.message,
-      /use your passkey after requesting it/
-    );
+    asks(late, `Approve the system upgrade ${upgrade.ref}`);
     await confirm(browser, olive.passkey);
+    await age(9 * MINUTE_MS);
     const approved = await approve();
     assert.equal(approved.status, 200, JSON.stringify(approved.body));
     assert.equal(approved.body.state, 'approved');
@@ -2038,7 +2237,7 @@ describe('sudo mode: what is not on the list', () => {
       `/approvals/${decision}/choose`,
       { option: LAND }
     );
-    refusesLanding(raced, 'the choice');
+    asks(raced, `Land the tested work of the decision ${decision}`);
   });
 
   it('cannot slip a protected change past the check inside the write', async t => {

@@ -171,6 +171,10 @@ export const GCM_NONCE_BYTES = 12;
 
 export const DEFAULT_COMMAND_TIMEOUT_MS = 30_000;
 
+/** How long what a command started has to end before it is killed. */
+export const KILL_GRACE_MS = 2 * SECOND_MS;
+export const KILL_POLL_MS = 20;
+
 /**
  * The exit codes of a program that is not executable, of one that could not
  * start, and of one killed by a signal.

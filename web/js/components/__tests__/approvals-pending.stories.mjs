@@ -275,20 +275,15 @@ export const CancelLoop = {
 };
 
 /**
- * An owner's own upgrade needs a sign-in after the request, so the passkey
- * comes before the approval. Another owner's needs none.
+ * The page sends an approval as it is, an owner's own upgrade too: the server
+ * asks for the passkey when it must, and the API client then prompts.
  *
  * @type {StoryObj<typeof PendingView>}
  */
 export const OwnUpgrade = {
   parameters: { pendingCount: 2, upgrades: true },
   play: async ({ canvas }) => {
-    const post = spyOn(api, 'post').mockImplementation(async path => {
-      if (path === '/auth/login/options') {
-        throw new Error('Passkey cancelled');
-      }
-      return {};
-    });
+    const post = spyOn(api, 'post').mockImplementation(async () => ({}));
     /** @param {string} ref - Request to approve */
     const approve = async ref => {
       const button = await canvas.findByRole('button', {
@@ -307,7 +302,7 @@ export const OwnUpgrade = {
       await approve('A100');
       await approve('A101');
       await expect(post.mock.calls.map(([path]) => path)).toEqual([
-        '/auth/login/options',
+        '/approvals/A100/approve',
         '/approvals/A101/approve',
       ]);
     } finally {
@@ -317,20 +312,18 @@ export const OwnUpgrade = {
 };
 
 /**
- * Approving a selection takes a passkey sign-in of its own, before anything is
- * sent.
+ * A selection is sent with no sign-in of its own: the server asks for the
+ * passkey when the last confirmation is too old.
  *
  * @type {StoryObj<typeof PendingView>}
  */
 export const ApproveSelected = {
   parameters: { pendingCount: 2 },
   play: async ({ canvas }) => {
-    const post = spyOn(api, 'post').mockImplementation(async path => {
-      if (path === '/auth/login/options') {
-        throw new Error('Passkey cancelled');
-      }
-      return {};
-    });
+    const post = spyOn(api, 'post').mockImplementation(async () => ({
+      approved: ['A100', 'A101'],
+      skipped: [],
+    }));
     try {
       const first = await canvas.findByLabelText('Select deploy A100');
       await userEvent.click(first);
@@ -345,7 +338,7 @@ export const ApproveSelected = {
       );
       await waitFor(() => expect(post).toHaveBeenCalled());
       await expect(post.mock.calls.map(([path]) => path)).toEqual([
-        '/auth/login/options',
+        '/approvals/bulk-approve',
       ]);
     } finally {
       post.mockRestore();

@@ -21,7 +21,6 @@ import { html } from '../../lib/html.mjs';
 import { changeOf, commitsOf, isQuoted } from '../../lib/landing-change.mjs';
 import { canSignIn } from '../../lib/login.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
-import { signIn } from '../../lib/session.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { DraftSession } from '../../lib/use-draft-form.mjs';
 import { ReplaceSecret } from '../accounts/account-dialogs.mjs';
@@ -201,9 +200,6 @@ const confirmChoice = async ({ approval, option, note, saved }, open) => {
       item => item.id === action.integration
     );
     return target ? reviewExisting([target]) : true;
-  }
-  if (action?.type === 'land') {
-    await signIn();
   }
   return true;
 };

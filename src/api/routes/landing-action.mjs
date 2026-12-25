@@ -10,8 +10,8 @@ import { commandText } from '#web/lib/policy-draft.mjs';
  * What choosing an option of one decision does that is on the list: adding
  * checks. Those run in every later job, and only an owner's own session may
  * add them, as they came from an agent. An option that lands is not asked
- * about here: a landing has its own rule, one per passkey sign-in
- * (`consumePasskey`).
+ * about here: a landing is asked about in `answerDecision`, since the CLI on the
+ * server is refused it too.
  *
  * @param {Pick<ModuleContext, 'services'>} ctx - The services
  * @param {Approval} decision - The decision

@@ -53,6 +53,17 @@ export function confirmLanding(lane, item) {
 }
 
 /** @param {any} lane - Branch
+ * @returns {Promise<boolean>} Whether the owner lets work land without asking */
+export function confirmGrant(lane) {
+  const time = `${lane.approvalHours} h`;
+  return confirmAction({
+    title: `Let work land on ${lane.base} for ${time}?`,
+    body: `Work for ${lane.name} → ${lane.base} that is reviewed in the next ${time} then lands without asking you.`,
+    confirmLabel: `Approve for ${time}`,
+  });
+}
+
+/** @param {any} lane - Branch
  * @param {string} action - Command for the whole group
  * @param {number} count - Failed entries it changes
  * @returns {Promise<boolean>} Whether the owner confirmed */

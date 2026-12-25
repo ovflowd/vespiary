@@ -505,8 +505,10 @@ next full pass. That includes jobs newer than a restored database backup, or eve
 store reset: copy `jobs/` aside before restoring an older backup if you want to keep those
 results. Satellites, whose store knows none of their jobs, only drop logs after the retention.
 
-A worktree with a submodule checked out stays too, since something in there could be uncommitted.
-When you no longer need it, delete its folder yourself, without running Git in it
+A worktree with a submodule checked out stays too, since something in there could be uncommitted,
+and Vespiary cannot look without running Git in a folder that the job controls. `vespiary janitor
+run` (a dry run) and `janitor report` list each one with its size and the note "kept: a submodule
+may have uncommitted changes". When you no longer need it, delete its folder yourself, without running Git in it
 ([why](security.md#your-own-commands-where-jobs-write)). Vespiary drops a deleted worktree from its
 repository before the project's next job.
 

@@ -219,6 +219,8 @@ describe('API server', () => {
     const local = await expectJson(asked, 200);
     assert.equal(local.platform, process.platform);
     assert.equal(local.home, d.home);
+    // Without an agent user, the daemon looks at no home.
+    assert.equal(local.foreignEntries, null);
     const created = await d.adminFetch('/api/v1/tokens', {
       method: 'POST',
       body: { label: 'remote admin', role: 'admin' },
