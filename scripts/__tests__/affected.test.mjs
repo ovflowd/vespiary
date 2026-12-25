@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import { globSync } from 'node:fs';
 import { it } from 'node:test';
 
-import { affected, command } from '../affected.mjs';
+import { affected, command, selection } from '../affected.mjs';
+
+const affectedTests = globSync(
+  '{src,web,deploy,docs,scripts,.github}/**/*.test.mjs'
+).length;
 
 it('selects only the edited story in both light projects', () => {
   const story = 'web/js/components/__tests__/disclosure.stories.mjs';
@@ -35,6 +40,7 @@ it('follows imports to Node tests and transitive story consumers', () => {
 it('includes the tests that scan the changed tree', () => {
   const story = 'web/js/components/__tests__/disclosure.stories.mjs';
   assert.deepEqual(affected([story])?.test.toSorted(), [
+    '.github/__tests__/workflows.test.mjs',
     'web/js/__tests__/model-select.test.mjs',
     'web/js/__tests__/native-title.test.mjs',
     'web/js/components/__tests__/stories.test.mjs',
@@ -47,7 +53,15 @@ it('includes the tests that scan the changed tree', () => {
 it('runs full suites for shared, missing and unknown inputs', () => {
   for (const path of [
     'package-lock.json',
-    'web/css/app.css',
+    'web/index.html',
+    'web/css/missing.css',
+    'docs/missing.md',
+    'THIRD_PARTY_NOTICES',
+    'Dockerfile',
+    'deploy/compose/compose.yaml',
+    '.github/CODEOWNERS',
+    'src/orchestrator/prompt/10-loop.md',
+    'src/__tests__/fixtures/machine.mjs',
     '.storybook/preview.mjs',
     'scripts/affected.mjs',
     'web/js/lib/session.mjs',
@@ -60,4 +74,69 @@ it('runs full suites for shared, missing and unknown inputs', () => {
     '--run',
     'test:storybook',
   ]);
+});
+
+it('limits each test, as the CI does', () => {
+  const args = command('test', { test: ['a.test.mjs'], 'test:storybook': [] });
+  assert.ok(args.includes('--test-timeout=180000'));
+});
+
+const GUARD = '.github/__tests__/workflows.test.mjs';
+
+for (const [path, readers] of Object.entries({
+  'CHANGELOG.md': [
+    // Served by the daemon.
+    'web/js/__tests__/static.test.mjs',
+  ],
+  'docs/security.md': [
+    'docs/__tests__/docs.test.mjs',
+    'docs/__tests__/structure.test.mjs',
+    'src/executor/__tests__/command-advice.test.mjs',
+  ],
+  'docs/review-prompt.md': ['src/services/__tests__/review-loop.test.mjs'],
+  'docs/api/openapi.json': ['docs/__tests__/api.test.mjs'],
+  'README.md': ['docs/__tests__/release.test.mjs'],
+  'web/css/app.css': [
+    'web/__tests__/css.test.mjs',
+    'web/js/__tests__/static.test.mjs',
+    'web/js/components/__tests__/status-typography.test.mjs',
+  ],
+  '.github/workflows/docker.yml': ['deploy/__tests__/container.test.mjs'],
+  'src/types.d.ts': [],
+})) {
+  it(`runs what reads ${path}, not everything`, () => {
+    const selected = affected([path]);
+    assert.ok(selected);
+    for (const test of [GUARD, ...readers]) {
+      assert.ok(selected.test.includes(test), test);
+    }
+    assert.ok(selected.test.length < affectedTests, `${selected.test.length}`);
+  });
+}
+
+it('runs every story for a style sheet and none for a type file', () => {
+  const stories = globSync('web/js/components/__tests__/*.stories.mjs');
+  const styled = affected(['web/css/app.css']);
+  assert.equal(styled?.['test:storybook'].length, stories.length);
+  assert.deepEqual(affected(['src/types.d.ts'])?.['test:storybook'], []);
+});
+
+it('runs everything when VESPIARY_TEST_FULL is set', () => {
+  process.env.VESPIARY_TEST_FULL = '1';
+  try {
+    assert.equal(selection(), null);
+  } finally {
+    delete process.env.VESPIARY_TEST_FULL;
+  }
+});
+
+it('maps type files of the dashboard to what names them', () => {
+  const selected = affected(['web/js/types.d.ts']);
+  assert.ok(selected);
+  assert.ok(selected.test.length < affectedTests);
+});
+
+it('selects a subset for product folders named config and setup', () => {
+  assert.ok(affected(['src/config/effort.mjs']));
+  assert.ok(affected(['web/js/pages/setup/art.mjs']));
 });

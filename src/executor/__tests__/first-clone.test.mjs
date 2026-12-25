@@ -91,9 +91,9 @@ case " $* " in
     if [ -e "${user}/cut" ]; then
       for dir; do :; done
       touch "${user}/cloned"
-      while [ -e "$dir/.git/HEAD" ]; do :; done
+      while [ -e "$dir/.git/HEAD" ]; do sleep 0.001; done
       touch "$dir/late"
-      while [ -e "$dir" ]; do :; done
+      while [ -e "$dir" ]; do sleep 0.001; done
       mkdir "$dir"
       sleep 600
     fi

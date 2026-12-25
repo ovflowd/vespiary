@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, globSync, readFileSync } from 'node:fs';
-import { dirname, relative, resolve, sep } from 'node:path';
+import { basename, dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { initSync, parse } from 'es-module-lexer';
@@ -8,19 +8,79 @@ import { initSync, parse } from 'es-module-lexer';
 // The full suite can take close to an hour on a small job node.
 export const SUITE_TIMEOUT_MINUTES = 90;
 
+/** Searches the whole tree for installs from the npm registry. */
+const GUARD = '.github/__tests__/workflows.test.mjs';
+
 /** Tests that read every module below a folder, which no import shows.
  * @type {Record<string,string[]>} */
 const SCANS = {
   src: [
+    GUARD,
     'src/core/__tests__/events.test.mjs',
     'web/js/pages/logs/__tests__/rows.test.mjs',
   ],
   web: [
+    GUARD,
     'web/js/__tests__/model-select.test.mjs',
     'web/js/__tests__/native-title.test.mjs',
     'web/js/components/__tests__/stories.test.mjs',
   ],
 };
+
+/**
+ * Files that no import shows. Their readers are the modules that name them,
+ * the importers of those, and the tests of the folder. Other files run all.
+ *
+ * @type {{files:RegExp,names:(path:string)=>RegExp,tests:string[],stories?:true}[]}
+ */
+const ASSETS = [
+  {
+    files:
+      /^(docs\/[\w./-]+\.(md|json|png|svg)|(README|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT|CHANGELOG)\.md)$/,
+    /**
+     * The file, or its folder when a test builds the name.
+     * @param {string} path - Changed file
+     */
+    names: path =>
+      new RegExp(
+        [basename(path), dirname(path).includes('/') ? `${dirname(path)}/` : '']
+          .filter(Boolean)
+          .map(literal)
+          .join('|')
+      ),
+    // These walk the folder of documents, which names no file.
+    tests: ['docs/', 'scripts/__tests__/'],
+  },
+  {
+    files: /^web\/css\/[\w./-]+\.css$/,
+    /** What a reader of any such file says. */
+    names: () => /\.css\b|['"`/]css\b/,
+    tests: ['web/__tests__/'],
+    stories: true,
+  },
+  {
+    files: /^\.github\/[\w./-]+\.(yml|yaml|md)$/,
+    /** What a reader of any such file says. */
+    names: () => /\.github\b|workflows/,
+    tests: ['.github/'],
+  },
+  {
+    files: /^(src|web)\/[\w./-]+\.d\.ts$/,
+    /** @param {string} path - Changed file */
+    names: path => new RegExp(literal(basename(path))),
+    tests: [],
+  },
+];
+
+/** @param {string} text - Text to match as it is */
+const literal = text => text.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** @param {string} path - Repository-relative file */
+const assetOf = path => ASSETS.find(({ files }) => files.test(path));
+
+/** Comments and web addresses name files without reading them. */
+const MENTIONS =
+  /^[ \t]*(\/\/|\/\*\*|\*).*$|\/\*\*.*?\*\/|https?:\/\/[^\s'"`]+/gm;
 
 /** @param {string} path - Changed module */
 const scansOf = path => SCANS[path.split('/')[0] ?? ''] ?? [];
@@ -108,19 +168,61 @@ function connect(modules, parents, changed, paths) {
 }
 
 /**
+ * @param {Set<string>} changed - Changed files, to which importers are added
+ * @param {Map<string,string[]>} parents - Reverse import graph
+ */
+function spread(changed, parents) {
+  for (const file of changed) {
+    for (const parent of parents.get(file) ?? []) {
+      changed.add(parent);
+    }
+  }
+}
+
+/**
+ * @param {string[]} assets - Changed files that no import shows
+ * @param {Set<string>} modules - Every module of the graph
+ * @param {string[]} tests - Every Node test
+ */
+function readers(assets, modules, tests) {
+  const found = [];
+  const sources = [...modules].map(file => [
+    file,
+    readFileSync(file, 'utf8').replaceAll(MENTIONS, ''),
+  ]);
+  for (const path of assets) {
+    const asset = /** @type {NonNullable<ReturnType<typeof assetOf>>} */ (
+      assetOf(path)
+    );
+    const names = asset.names(path);
+    found.push(
+      GUARD,
+      ...tests.filter(file =>
+        asset.tests.some(folder => file.startsWith(folder))
+      ),
+      ...sources
+        .filter(([, source]) => names.test(source))
+        .map(([file]) => file)
+    );
+  }
+  return found;
+}
+
+/**
  * Walk from every runner entry point, then propagate changes back through
  * importers. A visited set in each direction handles circular imports.
  * @param {string[]} paths - Repository-relative changed files
  */
 export function affected(paths) {
-  const notes = paths.includes('CHANGELOG.md');
-  const inputs = paths.filter(path => path !== 'CHANGELOG.md');
+  const assets = paths.filter(assetOf);
+  const inputs = paths.filter(path => !assetOf(path));
   if (
     !paths.length ||
+    assets.some(path => !existsSync(path)) ||
     inputs.some(
       path =>
         !/^(src|web\/js)\/[\w./-]+\.mjs$/.test(path) ||
-        /\/(fixtures|setup|preview|config)([./-]|$)|\.config\.mjs$/.test(
+        /\/fixtures([./-]|$)|\/(setup|preview|config)\.|\.config\.mjs$/.test(
           path
         ) ||
         !existsSync(path)
@@ -142,16 +244,6 @@ export function affected(paths) {
   }
   const modules = new Set([...tests, ...stories, ...shared]);
   const changed = new Set([...inputs, ...inputs.flatMap(scansOf)]);
-  if (notes) {
-    for (const test of tests) {
-      if (
-        test.startsWith('docs/') ||
-        readFileSync(test, 'utf8').includes('CHANGELOG.md')
-      ) {
-        changed.add(test);
-      }
-    }
-  }
   /** @type {Map<string,string[]>} */
   const parents = new Map();
   if (!connect(modules, parents, changed, inputs)) {
@@ -160,22 +252,31 @@ export function affected(paths) {
   if (inputs.some(path => !modules.has(path))) {
     return null;
   }
-  for (const file of changed) {
-    for (const parent of parents.get(file) ?? []) {
-      changed.add(parent);
-    }
-  }
+  spread(changed, parents);
   if (shared.some(file => changed.has(file))) {
     return null;
   }
+  // Stories run in a browser, which reads no file of the checkout but what
+  // they import. Style sheets reach every one of them.
+  const drawn = assets.some(path => assetOf(path)?.stories)
+    ? stories
+    : stories.filter(file => changed.has(file));
+  for (const file of readers(assets, modules, tests)) {
+    changed.add(file);
+  }
+  spread(changed, parents);
   return {
     test: tests.filter(file => changed.has(file)),
-    'test:storybook': stories.filter(file => changed.has(file)),
+    'test:storybook': drawn,
   };
 }
 
 /** Fall back to the original commands on missing history or graph errors. */
 export function selection() {
+  // The merge queue and anyone who wants the whole suite set this.
+  if (process.env.VESPIARY_TEST_FULL) {
+    return null;
+  }
   try {
     return affected(changes());
   } catch {
@@ -187,6 +288,8 @@ export function selection() {
 const NODE_TEST = [
   '--test',
   '--experimental-test-module-mocks',
+  // As on CI: a hung test fails under its own name, not as a cut-off suite.
+  '--test-timeout=180000',
   '--import',
   './src/__tests__/fixtures/machine.mjs',
 ];

@@ -25,9 +25,10 @@ HEAD and `origin/main`. Set `VESPIARY_TEST_BASE` for another base. It follows im
 tests and stories and runs affected stories in light mode at phone and desktop widths. Tests that
 read the whole source tree are listed in `scripts/affected.mjs`, so add a new one there.
 Use `npm run test:changed` or `npm run test:storybook:changed` for either suite alone.
-Shared setup, config, CSS, preview dependencies, package or selector edits, missing history,
-deletions and unknown inputs run both full suites in the gate. Changelog edits include docs
-and release notes tests. An unaffected suite is reported as skipped.
+Documents, style sheets, workflow files and type files run what names them (the `ASSETS`
+table there), and a style sheet every story. Shared setup, preview dependencies, package or
+selector edits, missing history, deletions and unknown inputs run both full suites in the gate.
+An unaffected suite is reported as skipped. A single test is stopped after three minutes. Set `VESPIARY_TEST_FULL=1` to run the whole suite whatever changed.
 
 The gate runs `format:check`, `lint`, `typecheck`, `lint:md`, `docs:api` (compare only),
 `test`, `test:storybook` and `test:upgrade`. It finishes all steps and exits nonzero for
