@@ -77,7 +77,7 @@ describe('dashboard sources (strict CSP)', () => {
         file
       );
       const withoutSpinnerDefinition =
-        file === 'js/components/ui.mjs'
+        file === 'js/components/ui/spinner.mjs'
           ? source.replace(
               '<span class="spinner" aria-hidden="true"></span>',
               ''
@@ -90,7 +90,7 @@ describe('dashboard sources (strict CSP)', () => {
       );
       if (
         file !== 'js/components/skeleton.mjs' &&
-        file !== 'js/components/ui.mjs'
+        file !== 'js/components/ui/data-table.mjs'
       ) {
         assert.doesNotMatch(source, /\bLoading\b/, file);
       }
@@ -209,10 +209,10 @@ describe('dashboard sources (strict CSP)', () => {
     const navigation = files.find(
       entry => entry.file === 'js/components/navigation.mjs'
     );
-    const main = files.find(entry => entry.file === 'js/main.mjs');
-    assert.ok(navigation && main);
+    const routes = files.find(entry => entry.file === 'js/routes.mjs');
+    assert.ok(navigation && routes);
     const patterns = [
-      ...main.text.matchAll(/\[['"](\/[^'"]*)['"],\s*['"]/g),
+      ...routes.text.matchAll(/\[['"](\/[^'"]*)['"],\s*['"]/g),
     ].map(found => found[1]);
     const targets = [
       ...navigation.text.matchAll(/path: ['"](\/[^'"]*)['"]/g),
@@ -225,7 +225,7 @@ describe('dashboard sources (strict CSP)', () => {
         );
         return regex.test(target);
       });
-      assert.ok(ok, `nav entry ${target} has no route in main.mjs`);
+      assert.ok(ok, `nav entry ${target} has no route in routes.mjs`);
     }
   });
 });

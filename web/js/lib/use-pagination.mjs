@@ -1,0 +1,87 @@
+import { useLayoutEffect, useRef } from 'preact/hooks';
+
+import { Pagination } from '../components/pagination/pagination.mjs';
+import { html } from './html.mjs';
+import { onePage, pageQuery, readPage, storageKey } from './pagination.mjs';
+import { location, navigate } from './router.mjs';
+
+/**
+ * @param {number|undefined} total - Matching rows
+ * @param {string} [prefix] - Query key prefix
+ * @param {string} [label] - Accessible name of the pager
+ */
+export const usePagination = (
+  total,
+  prefix = '',
+  label = prefix ? `${prefix} pagination` : 'Pagination'
+) => {
+  const { path, query } = location.value;
+  const { page, size } = readPage(query, prefix);
+  const resized = query.has(`${prefix}rows`);
+  const current =
+    total === undefined
+      ? page
+      : Math.min(page, Math.max(1, Math.ceil(total / size)));
+  const top = useRef(/** @type {HTMLElement|null} */ (null));
+  const previous = useRef([page, size]);
+  /**
+   * @param {number} target - Destination page
+   * @param {number} limit - Rows per page
+   * @param {boolean} [replace] - Correct an invalid page
+   */
+  const change = (target, limit, replace = false) => {
+    if (limit !== size) {
+      try {
+        localStorage.setItem(storageKey(prefix), String(limit));
+      } catch {
+        // The URL still works when storage is disabled.
+      }
+    }
+    navigate(`${path}?${pageQuery(query, target, limit, prefix)}`, { replace });
+  };
+  useLayoutEffect(() => {
+    if (current !== page) {
+      change(current, size, true);
+    }
+    if (previous.current[0] !== page || previous.current[1] !== size) {
+      top.current?.focus({ preventScroll: true });
+      top.current?.scrollIntoView({ block: 'start' });
+      previous.current = [page, size];
+    }
+  }, [page, size, current]);
+  return {
+    offset: (current - 1) * size,
+    size,
+    anchor: html`<div ref=${top} tabindex="-1"></div>`,
+    footer:
+      total !== undefined && !onePage(total, size, resized)
+        ? html`<${Pagination}
+            resized=${resized}
+            page=${current}
+            size=${size}
+            total=${total}
+            change=${change}
+            label=${label}
+          />`
+        : null,
+  };
+};
+
+/**
+ * @template T
+ * @param {T[]} rows - Ordered records
+ * @param {string} [prefix] - Query key prefix
+ * @param {boolean} [loading] - Awaiting data
+ * @param {string} [label] - Accessible name of the pager
+ */
+export const useRecords = (rows, prefix = '', loading = false, label) => {
+  const controls = usePagination(
+    loading ? undefined : rows.length,
+    prefix,
+    label
+  );
+  return {
+    ...controls,
+    items: rows.slice(controls.offset, controls.offset + controls.size),
+  };
+};

@@ -31,7 +31,7 @@ const STARTER =
  * daemon goes through `ownCommand`, the others are not its own.
  */
 const STARTS = Object.freeze({
-  'cli/commands/orchestrator.mjs': "a person's terminal",
+  'cli/commands/orchestrator-session.mjs': "a person's terminal",
   'cli/settings-edit.mjs': "a person's editor",
   'core/process.mjs': 'own',
   'executor/git-jail/remote.mjs': 'own',

@@ -1,0 +1,107 @@
+/** @import { SqlValue, Store } from './types.d.ts' */
+/** @import { SqlCondition } from '#services/types.d.ts' */
+
+/**
+ * Appended to a SELECT whose row the transaction rewrites from what it read,
+ * so a concurrent writer waits instead of being overwritten (SQLite already
+ * runs one transaction at a time).
+ *
+ * @param {Store} store - The store the query runs on
+ * @returns {string} ` FOR UPDATE` on postgres, else nothing
+ */
+export const forUpdate = store =>
+  store.driver === 'postgres' ? ' FOR UPDATE' : '';
+
+/**
+ * A `(?, ?, ...)` placeholder list for an `IN` clause.
+ *
+ * @param {readonly unknown[]} values - The values to bind
+ * @returns {string} One placeholder per value, in parentheses
+ */
+export const sqlList = values => `(${values.map(() => '?').join(', ')})`;
+
+/**
+ * The SET list of an UPDATE, for columns named in code.
+ *
+ * @param {Record<string, SqlValue>} columns - New values by column
+ * @returns {{ set: string, params: SqlValue[] }} The list and its parameters
+ */
+export const assignments = columns => ({
+  set: Object.keys(columns)
+    .map(name => `${name} = ?`)
+    .join(', '),
+  params: Object.values(columns),
+});
+
+/**
+ * A condition keeping rows whose project is one of `projectIds`: none at all
+ * for an empty list, every row when there is no list.
+ *
+ * @param {string} column - The project id column
+ * @param {readonly string[] | null | undefined} projectIds - The projects
+ * @returns {SqlCondition} The condition, or nothing to check
+ */
+export const inProjects = (column, projectIds) => {
+  if (!projectIds) {
+    return null;
+  }
+
+  return projectIds.length > 0
+    ? [`${column} IN ${sqlList(projectIds)}`, ...projectIds]
+    : ['1 = 0'];
+};
+
+/**
+ * A condition keeping rows where one of `columns` contains `text`, ignoring
+ * case; `%`, `_` and `\` in it match themselves. Both sides are lowered by
+ * the database; the sqlite store replaces its ASCII-only LOWER with one that
+ * folds every letter, as postgres does.
+ *
+ * @param {readonly string[]} columns - The columns, or expressions, to look in
+ * @param {string | undefined} text - The search text
+ * @returns {SqlCondition} The condition, or nothing to check for no text
+ */
+export const textSearch = (columns, text) => {
+  const needle = text?.trim();
+
+  if (!needle) {
+    return null;
+  }
+
+  const pattern = `%${needle.replaceAll(/[\\%_]/g, '\\$&')}%`;
+  const clauses = columns.map(
+    column => `LOWER(${column}) LIKE LOWER(?) ESCAPE '\\'`
+  );
+
+  return [`(${clauses.join(' OR ')})`, ...columns.map(() => pattern)];
+};
+
+/**
+ * Joins the conditions that apply into a WHERE clause, so optional filters
+ * need no bookkeeping.
+ *
+ * @param {SqlCondition[]} conditions - `[sql, ...params]` entries; falsy
+ * entries are left out
+ * @returns {{ where: string, params: SqlValue[] }} The clause (empty when no
+ * condition applies) and its parameters, in order
+ */
+export const whereClause = conditions => {
+  /** @type {string[]} */
+  const clauses = [];
+  /** @type {SqlValue[]} */
+  const params = [];
+
+  for (const condition of conditions) {
+    if (condition) {
+      const [sql, ...values] = condition;
+
+      clauses.push(sql);
+      params.push(...values);
+    }
+  }
+
+  return {
+    where: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '',
+    params,
+  };
+};

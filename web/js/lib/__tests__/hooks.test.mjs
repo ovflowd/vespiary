@@ -117,7 +117,7 @@ const loadHooks = async (t, name) => {
       },
     },
   });
-  const { useResource } = await import(`../hooks.mjs?test=${name}`);
+  const { useResource } = await import(`../use-resource.mjs?test=${name}`);
   return { useResource, state, handlers };
 };
 

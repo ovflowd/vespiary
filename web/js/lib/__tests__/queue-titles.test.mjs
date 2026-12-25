@@ -44,13 +44,13 @@ describe('queueJob', () => {
 
   it('creates each of them itself, but for the fix someone asks for', async () => {
     const folder = join(import.meta.dirname, '../../../../src/git');
-    const merge = await readFile(join(folder, 'queue/merge.mjs'), 'utf8');
+    const control = await readFile(join(folder, 'queue/control.mjs'), 'utf8');
     const workers = await readFile(
       join(folder, 'queue/gate-workers.mjs'),
       'utf8'
     );
     assert.match(
-      merge,
+      control,
       /title: `Fix integration of \$\{job\.id\}`[^;]+\{ by: actor \}/s
     );
     assert.match(workers, /export const actor = \{ by: 'merge-queue' \};/);

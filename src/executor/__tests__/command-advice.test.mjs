@@ -77,7 +77,13 @@ describe('advice for places that jobs write', () => {
     const files = sources
       .filter(name => name.endsWith('.mjs') && !name.includes('__tests__'))
       .map(name => `src/executor/${name}`);
-    for (const file of [...files, 'src/start-checks.mjs']) {
+    for (const file of [
+      ...files,
+      'src/core/cgroup-stats.mjs',
+      'src/core/proc.mjs',
+      'src/core/process-tree.mjs',
+      'src/start-checks.mjs',
+    ]) {
       const text = await readText(file);
       const messages = text
         .split('\n')

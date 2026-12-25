@@ -1,24 +1,17 @@
 import { startOfUtcDay } from '#core/clock.mjs';
-import { forbidden } from '#core/errors.mjs';
 import { VERSION } from '#core/version.mjs';
 import { isTrusted } from '#messaging/model.mjs';
-import { deliveryStatus } from '#messaging/notification-delivery.mjs';
 import { webChatOn } from '#messaging/web-chat.mjs';
 import { loopDelays } from '#metrics/event-loop.mjs';
 import { identityOf, orchestratorSpecs } from '#orchestrator/instances.mjs';
 import { USAGE_LIMITED_KV } from '#services/constants.mjs';
 import { isDecision } from '#services/decision-input.mjs';
-import {
-  notificationChange,
-  notificationQuery,
-  notifications,
-} from '#services/notifications.mjs';
 
-import { inboxOwner } from '../auth/event-filter.mjs';
 import { requireRead } from '../auth/guard.mjs';
 import { readScope, requestPosterOf } from '../auth/scope.mjs';
-import { audit, authOf, mountRoutes, validate } from '../helpers.mjs';
+import { authOf, mountRoutes } from '../helpers.mjs';
 import { followupScope } from './followups.mjs';
+import { inbox } from './notifications.mjs';
 
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
@@ -297,71 +290,6 @@ const getStatus = async (ctx, request) => {
     nodes: nodesSummary(nodes),
     ...extras,
   };
-};
-
-/** @param {FastifyRequest} request - Caller and notification change */
-function inboxAction(request) {
-  const change =
-    request.method === 'POST'
-      ? validate(notificationChange, request.body, 'body')
-      : undefined;
-  if (change?.action === 'test' && !authOf(request).personId) {
-    throw forbidden('Sign in with a linked profile to test delivery.');
-  }
-  return change;
-}
-
-/**
- * Resolve visibility before reading personal state.
- * @param {RouteContext} ctx - Daemon
- * @param {FastifyRequest} request - Caller
- * @returns The scoped page
- */
-const inbox = async (ctx, request) => {
-  const auth = authOf(request);
-  const personId = auth.personId;
-  const person = await (personId
-    ? ctx.services.people.get(personId, { idOnly: true })
-    : Promise.resolve(undefined));
-  const projectIds = await readScope(ctx.services, auth);
-  const change = inboxAction(request);
-  const page = await notifications(
-    ctx.services,
-    {
-      person,
-      projectIds,
-      recipientId: auth.personId ?? undefined,
-      personId: requestPosterOf(auth),
-      owner: inboxOwner(auth),
-      admin: auth.role === 'admin',
-      mayReview:
-        auth.via === 'socket' ||
-        (auth.via === 'web' && Boolean(auth.personId && auth.sessionHash)),
-    },
-    ctx.clock.now(),
-    {
-      ...validate(notificationQuery, request.query, 'query'),
-      change: change?.action === 'test' ? undefined : change,
-    }
-  );
-  if (change?.action === 'readSelected') {
-    const ids = [...new Set(change.keys)];
-    await audit(ctx.services, request, {
-      action: change.read ? 'notifications.read' : 'notifications.unread',
-      data: { scope: 'selected', ids, count: ids.length },
-    });
-  }
-  if (!auth.personId) {
-    return page;
-  }
-  const status = await deliveryStatus(
-    ctx.services,
-    auth.personId,
-    change?.action === 'test'
-      ? { channel: change.channel, now: ctx.clock.now() }
-      : undefined
-  );
-  return { ...page, ...status };
 };
 
 /** @type {RouteSpec[]} */

@@ -116,6 +116,8 @@ describe('system package updates', () => {
       });
     };
     daemon = await startTestDaemon({
+      // A random node id can contain a credential keyword that masks the audit target.
+      nodeId: 'n_01j00000000000000000000000',
       modules: [
         createClusterModule(),
         createUpdatesModule({

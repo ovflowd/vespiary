@@ -1,60 +1,31 @@
 import { scrubError, scrubText } from '#core/scrub.mjs';
-import { jobTotal, viewedJobCapacity } from '#executor/capacity.mjs';
-import { runsAgents } from '#services/nodes.mjs';
-
-import {
-  ALIVE_UNIT_STATES,
-  INACTIVE_UNIT,
-  STARTUP_GRACE_MS,
-} from '../constants.mjs';
-import { localCiHost } from './ci-host.mjs';
+import { ALIVE_UNIT_STATES, INACTIVE_UNIT } from '#runners/constants.mjs';
+import { localCiHost } from '#runners/github/ci-host.mjs';
 import {
   JOB_HISTORY,
   KV_JOBS_PREFIX,
   NAME_PREFIX,
   VERSION_WARN_MS,
-} from './constants.mjs';
-import { optionWarnings } from './options.mjs';
-import { backoff, GithubPass, newGithubMemo } from './pass.mjs';
+} from '#runners/github/constants.mjs';
+import { GithubPass, newGithubMemo } from '#runners/github/pass.mjs';
+import { poolStatus } from '#runners/github/pool-status.mjs';
 import {
   forgetRemovedPools,
   satelliteCiHost,
   satellitePools,
-} from './satellite.mjs';
+} from '#runners/github/satellite.mjs';
+import { fillSlots } from '#runners/github/slot-allocation.mjs';
 import {
   applyEvents,
   nodeTag,
   settleExit,
-  startSlot,
   superviseAlive,
-} from './slot.mjs';
+} from '#runners/github/slot.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { NodeInfo } from '#services/types.d.ts' */
-/**
- * @import {
- *   PoolStatus,
- *   ReconcilerDeps,
- *   RunnerManifest,
- *   RunnerPool,
- *   RunnerSlot,
- *   UnitState,
- * } from '../types.d.ts'
- */
-/** @import { GithubMemo } from './pass.mjs' */
-/** @import { CiHost, GithubSlotStatus } from './types.d.ts' */
-
-/** The longest start error kept on a slot: a satellite may have written it. */
-const MAX_ERROR_TEXT = 500;
-
-/** Pool states that count as down for the alert. */
-const BAD = new Set(['down', 'failed', 'degraded', 'blocked']);
-
-/** A pool not meant to run, while runners are still alive and once not. */
-const SETTLING = /** @type {Record<string, [string, string]>} */ ({
-  stopped: ['stopping', 'stopped'],
-  drained: ['draining', 'drained'],
-});
+/** @import { PoolStatus, ReconcilerDeps, RunnerManifest, RunnerPool, RunnerSlot, UnitState } from '#runners/types.d.ts' */
+/** @import { GithubMemo } from '#runners/github/pass.mjs' */
+/** @import { CiHost, GithubSlotStatus } from '#runners/github/types.d.ts' */
 
 /**
  * The prefix of every runner a pool registers: `vsp-<node>-<pool>-`. Only
@@ -66,35 +37,6 @@ const SETTLING = /** @type {Record<string, [string, string]>} */ ({
  */
 const runnerPrefix = (pool, nodeName) =>
   `${NAME_PREFIX}-${nodeTag(nodeName)}-${pool.id.slice(-4).toLowerCase()}-`;
-
-/**
- * How many more GitHub runners the node may start. A node that runs agents
- * shares its capacity between swarm jobs and every runner slot, warm ones
- * included; a node that only runs CI is bounded by the pool's count alone.
- * A satellite's limit is the one it reports, as it reads its own settings.
- *
- * @param {ModuleContext} ctx - The module context
- * @param {RunnerPool} pool - The pool
- * @param {NodeInfo} node - Its node
- * @returns {Promise<number>} How many may start
- */
-const nodeRoom = async (ctx, pool, node) => {
-  if (!runsAgents(node)) {
-    return Number.POSITIVE_INFINITY;
-  }
-
-  const swarm = await ctx.services.settings.get('swarm');
-  const capacity =
-    node.id === ctx.nodeId
-      ? (ctx.config?.cluster?.capacity ?? swarm.maxConcurrentJobs)
-      : (jobTotal(
-          viewedJobCapacity(node, { settings: null, runnerSlots: 0 })
-        ) ?? 0);
-  const held = await ctx.services.nodes.held();
-  const inUse = await ctx.services.runners.slotsInUse(pool.nodeId);
-
-  return capacity - (held.get(pool.nodeId) ?? 0) - inUse;
-};
 
 /**
  * Prepends finished jobs to the pool's history, keeping the newest.
@@ -214,168 +156,6 @@ const removeStale = async (pass, statuses) => {
   for (const runner of pass.memo.list?.runners ?? []) {
     if (!held.has(runner.name) && !runner.busy) {
       await pass.deregister(runner.id);
-    }
-  }
-};
-
-/**
- * The pool's state from its desired state, its slots and its problems.
- *
- * @param {GithubPass} pass - The pass
- * @param {GithubSlotStatus[]} slots - The slots' statuses
- * @returns {string} The state
- */
-const poolState = (pass, slots) => {
-  const { pool } = pass;
-  const alive = slots.some(slot =>
-    ALIVE_UNIT_STATES.has(String(slot.activeState))
-  );
-  const serving = slots.some(slot => ['idle', 'busy'].includes(slot.state));
-  const settling = SETTLING[pool.desired];
-
-  if (settling) {
-    return alive ? settling[0] : settling[1];
-  }
-
-  if (pass.blocked) {
-    return 'blocked';
-  }
-
-  if (serving) {
-    return pass.problems.has('register') ? 'degraded' : 'running';
-  }
-
-  const started = Number(pool.status.startedAt ?? 0);
-
-  return pass.now - started < STARTUP_GRACE_MS ? 'starting' : 'down';
-};
-
-/**
- * The pool's status as stored for the API, the dashboard and the alerts.
- *
- * @param {GithubPass} pass - The pass
- * @param {GithubSlotStatus[]} slots - The slots' statuses
- * @param {{ free: number | null, installed: number }} host - Free disk and
- * installed slots
- * @returns {PoolStatus & Record<string, unknown>} The status
- */
-const poolStatus = (pass, slots, host) => {
-  const { pool, memo } = pass;
-  const state = poolState(pass, slots);
-  const previous = /** @type {Record<string, any>} */ (pool.status);
-  const running = pool.desired === 'running';
-  const scope = memo.scope;
-
-  return {
-    state,
-    busy: slots.filter(item => item.state === 'busy').length,
-    idle: slots.filter(item => item.state === 'idle').length,
-    installed: host.installed,
-    lastError: pass.lastError,
-    downSince: BAD.has(state) ? (previous.downSince ?? pass.now) : null,
-    appliedRestart: pool.restartGeneration,
-    startedAt: running ? (previous.startedAt ?? pass.now) : null,
-    backoffUntil: pass.blockedUntil > pass.now ? pass.blockedUntil : null,
-    scope: pass.options.scope,
-    visibility: scope
-      ? { checkedAt: scope.at, allowed: scope.allowed, reason: scope.reason }
-      : null,
-    runner: {
-      version: memo.release.version,
-      deprecatesAt: memo.release.deprecatesAt,
-    },
-    diskFree: host.free,
-    // Left on GitHub: a stopped pool is removed only once none are.
-    registrations: memo.list ? memo.list.runners.length : null,
-    problems: [...pass.problems].toSorted(),
-    warnings: [
-      ...optionWarnings(pass.options),
-      ...(scope?.warnings ?? []),
-      ...(memo.list?.truncated
-        ? [
-            'the scope has more than 10,000 runners: Vespiary reads only the first 10,000, so it may miss stale registrations of its own',
-          ]
-        : []),
-    ],
-  };
-};
-
-/**
- * Starts one slot. A start that fails (a satellite that timed out or
- * refused, systemd) backs that slot off and is recorded on it, so the pass
- * still records what it saw of every slot: the hook events a satellite has
- * already handed over are not lost.
- *
- * @param {GithubPass} pass - The pass
- * @param {{ slot: RunnerSlot, next: GithubSlotStatus }} target - The slot
- * and its status (changed in place)
- * @param {{ prefix: string, node: string }} names - The name prefix and the
- * node's name
- * @returns {Promise<boolean>} Whether it started
- */
-const tryStart = async (pass, target, names) => {
-  const { next } = target;
-
-  try {
-    const started = await startSlot(pass, target, names);
-
-    next.lastError = null;
-
-    return started;
-  } catch (error) {
-    next.fastExits = (next.fastExits ?? 0) + 1;
-    next.backoffUntil = pass.now + backoff(next.fastExits);
-    next.lastError = scrubError(error, MAX_ERROR_TEXT);
-    next.state = 'backoff';
-    pass.log.warn(
-      { err: next.lastError, slot: target.slot.n },
-      'starting a GitHub runner failed'
-    );
-
-    return false;
-  }
-};
-
-/**
- * Starts fresh runners in waiting slots while the pool may mint: it should
- * run, its node is not draining, GitHub can be asked, the scope passed its
- * check, the disk is above its floor, a verified runner is cached and the
- * node has room.
- *
- * @param {GithubPass} pass - The pass
- * @param {{ slot: RunnerSlot, next: GithubSlotStatus }[]} waiting - The
- * slots that may start
- * @param {{ prefix: string, node: NodeInfo, lowDisk: boolean }} context
- * - The name prefix, the node and the disk check
- * @returns {Promise<void>}
- */
-const fillSlots = async (pass, waiting, context) => {
-  const ready =
-    pass.pool.desired === 'running' &&
-    !context.node.draining &&
-    pass.online &&
-    !pass.blocked &&
-    !context.lowDisk &&
-    pass.memo.release.version !== null;
-
-  if (!ready || waiting.length === 0) {
-    return;
-  }
-
-  let room = await nodeRoom(pass.ctx, pass.pool, context.node);
-
-  for (const target of waiting) {
-    if (room <= 0) {
-      return;
-    }
-
-    const started = await tryStart(pass, target, {
-      prefix: context.prefix,
-      node: context.node.name,
-    });
-
-    if (started) {
-      room -= 1;
     }
   }
 };

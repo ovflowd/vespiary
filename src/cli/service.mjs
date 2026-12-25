@@ -1,299 +1,44 @@
-import { mkdir, readFile, stat } from 'node:fs/promises';
-import { userInfo } from 'node:os';
-import { dirname, join } from 'node:path';
-
 import { invalid } from '#core/errors.mjs';
-import { isNotFound, writeFileAtomic } from '#core/fs.mjs';
-import { createPaths } from '#core/paths.mjs';
-import { commandFailure, runCommand } from '#core/process.mjs';
-import { POOL_SLICE } from '#executor/pool/cgroup.mjs';
 
 import { boundAgentUser } from './agent-bounds.mjs';
-import {
-  MEMORY_SOCKET_UNIT,
-  readInstalledCapacity,
-} from './capacity-units.mjs';
-import { createClient } from './client.mjs';
 import { checkNameservers } from './cloud-nameservers.mjs';
 import {
   AGENT_SOCKET_UNIT,
   AGENT_USER,
-  LINGER_DIR,
   SOCKET_UNIT,
-  SYSTEM_UNIT_DIR,
   UNIT_NAME,
 } from './constants.mjs';
 import { systemAccount } from './service-account.mjs';
+import { staleSocketHints, writeUnits } from './service-units.mjs';
 import { stableNodePath } from './system.mjs';
 import {
-  renderAgentUnits,
   renderSocketUnit,
   renderUnit,
   socketListenStream,
   unitPath,
 } from './systemd.mjs';
-
+export {
+  readIfExists,
+  writeUnit,
+  staleSocketHints,
+  writeUnits,
+} from './service-units.mjs';
+import { lingerHints } from './service-control.mjs';
+export {
+  runSystemctl,
+  socketStartSteps,
+  enableUnit,
+  lingerHints,
+} from './service-control.mjs';
+import { installedAgentUser, installAgentLauncher } from './agent-launcher.mjs';
+export {
+  agentUserExists,
+  installedAgentUser,
+  installAgentLauncher,
+} from './agent-launcher.mjs';
 /**
- * @import {
- *   ServiceOptions,
- *   ServiceResult,
- *   ServiceScope,
- *   SystemctlResult,
- * } from './types.d.ts'
+ * @import { ServiceOptions, ServiceResult, ServiceScope } from './types.d.ts'
  */
-
-/**
- * The text of a file.
- *
- * @param {string} path - The file
- * @returns {Promise<string | null>} Its text, or null when it does not exist
- */
-const readIfExists = async path => {
-  try {
-    const text = await readFile(path, 'utf8');
-
-    return text;
-  } catch (error) {
-    if (isNotFound(error)) {
-      return null;
-    }
-
-    throw error;
-  }
-};
-
-/**
- * Whether the agent user exists on this machine.
- *
- * @param {NodeJS.ProcessEnv} env - The environment getent runs in
- * @returns {Promise<boolean>} True when it exists
- */
-const agentUserExists = async env => {
-  const result = await runCommand('getent', ['passwd', AGENT_USER], { env });
-
-  return result.code === 0;
-};
-
-/**
- * The agent user for a system unit, once it exists and its launcher socket is
- * installed (deploy/systemd/vespiary-agent.socket). A unit naming it before
- * then would lease no jobs.
- *
- * @param {NodeJS.ProcessEnv} env - The environment the checks run in
- * @returns {Promise<string | null>} The agent user, or null
- */
-const installedAgentUser = async env => {
-  const exists = await agentUserExists(env);
-
-  if (!exists) {
-    return null;
-  }
-
-  const socket = await runCommand(
-    'systemctl',
-    ['show', '--property=LoadState', '--value', AGENT_SOCKET_UNIT],
-    { env }
-  );
-  const loaded = socket.code === 0 && socket.stdout.trim() === 'loaded';
-
-  return loaded ? AGENT_USER : null;
-};
-
-/**
- * Writes a unit file when its text changed.
- *
- * @param {string} path - The unit file
- * @param {string} text - Its new text
- * @returns {Promise<'created' | 'updated' | 'unchanged'>} What happened
- */
-const writeUnit = async (path, text) => {
-  const previous = await readIfExists(path);
-
-  if (previous === text) {
-    return 'unchanged';
-  }
-
-  await mkdir(dirname(path), { recursive: true, mode: 0o755 });
-  await writeFileAtomic(path, text, { mode: 0o644 });
-
-  return previous === null ? 'created' : 'updated';
-};
-
-/**
- * Runs `systemctl` steps in order, stopping at the first failure.
- *
- * @param {string[][]} steps - The arguments of each call
- * @param {NodeJS.ProcessEnv} env - The environment systemctl runs in
- * @returns {Promise<SystemctlResult>} The steps run, and the failure if any
- */
-const runSystemctl = async (steps, env) => {
-  /** @type {string[]} */
-  const done = [];
-
-  for (const args of steps) {
-    const result = await runCommand('systemctl', args, { env });
-
-    done.push(`systemctl ${args.join(' ')}`);
-
-    if (result.code !== 0) {
-      return { ok: false, steps: done, detail: commandFailure(result) };
-    }
-  }
-
-  return { ok: true, steps: done };
-};
-
-/**
- * A system install as root also writes and enables the agent launcher, so jobs
- * run as the agent user once it exists. Creating that user is left to the
- * admin: the hint has the command.
- *
- * @param
- * {{ home: string, user: string, userHome: string, env: NodeJS.ProcessEnv, nodePath: string, port: number, settingsSeed?: ServiceOptions['settingsSeed'], print?: boolean }}
- * options - The daemon's home, its account and that account's home, the
- * Node.js binary the units start, the daemon's port; `print` skips the install
- * @returns {Promise<string[]>} Hints for the admin
- */
-const installAgentLauncher = async ({
-  home,
-  user,
-  userHome,
-  env,
-  nodePath,
-  port,
-  settingsSeed,
-  print,
-}) => {
-  if (print) {
-    return [];
-  }
-
-  const client = createClient({
-    kind: 'socket',
-    socket: createPaths(home).socket,
-  });
-  const { current, limits, poolMax, poolJobMax } = await readInstalledCapacity(
-    client,
-    settingsSeed
-  );
-  const hints = current
-    ? []
-    : [
-        'daemon unavailable, installed agent limits from seed settings or defaults',
-      ];
-  const group = user;
-  const units = renderAgentUnits({
-    limits,
-    poolMax,
-    poolJobMax,
-    home,
-    user,
-    group,
-    userHome,
-    nodePath,
-    port,
-  });
-
-  for (const [name, text] of Object.entries(units)) {
-    await writeUnit(join(SYSTEM_UNIT_DIR, name), text);
-  }
-
-  const enabled = await runSystemctl(
-    [
-      ['daemon-reload'],
-      ['enable', '--now', POOL_SLICE, AGENT_SOCKET_UNIT, MEMORY_SOCKET_UNIT],
-    ],
-    env
-  );
-
-  if (!enabled.ok) {
-    return [`could not enable ${AGENT_SOCKET_UNIT} (${enabled.detail})`];
-  }
-
-  const exists = await agentUserExists(env);
-
-  return exists
-    ? hints
-    : [
-        ...hints,
-        `jobs run as the agent user once it exists: useradd --system --no-create-home --home-dir /nonexistent --gid ${group} --shell /usr/sbin/nologin ${AGENT_USER}, then run this again`,
-      ];
-};
-
-/**
- * The steps that start the daemon behind vespiary.socket. A new or changed
- * socket can only bind once the daemon lets go of the address, so the daemon
- * stops first; otherwise the socket stays up and only the daemon restarts.
- *
- * @param {string[]} scopeArgs - `--user` or nothing
- * @param {{ socketChanged: boolean, restart: boolean }} changes - Which
- * units changed
- * @returns {string[][]} The systemctl calls
- */
-const socketStartSteps = (scopeArgs, { socketChanged, restart }) => {
-  if (socketChanged) {
-    return [
-      [...scopeArgs, 'stop', UNIT_NAME],
-      [...scopeArgs, 'restart', SOCKET_UNIT],
-      [...scopeArgs, 'start', UNIT_NAME],
-    ];
-  }
-
-  return [
-    [...scopeArgs, 'start', SOCKET_UNIT],
-    [...scopeArgs, restart ? 'restart' : 'start', UNIT_NAME],
-  ];
-};
-
-/**
- * Enables (and starts or restarts) the daemon unit and its socket.
- *
- * @param
- * {{ scope: ServiceScope, start: boolean, restart: boolean, socketFile: 'created' | 'updated' | 'unchanged' | null, env: NodeJS.ProcessEnv }}
- * options - The scope, whether to start it, whether the service changed,
- * what happened to the socket unit (null: there is none) and the environment
- * @returns {Promise<SystemctlResult>} What systemctl did
- */
-const enableUnit = ({ scope, start, restart, socketFile, env }) => {
-  const scopeArgs = scope === 'user' ? ['--user'] : [];
-  const units = socketFile ? [SOCKET_UNIT, UNIT_NAME] : [UNIT_NAME];
-  const steps = [
-    [...scopeArgs, 'daemon-reload'],
-    [...scopeArgs, 'enable', ...units],
-  ];
-
-  if (start && !socketFile) {
-    steps.push([...scopeArgs, restart ? 'restart' : 'start', UNIT_NAME]);
-  } else if (start) {
-    steps.push(
-      ...socketStartSteps(scopeArgs, {
-        socketChanged: socketFile !== 'unchanged',
-        restart,
-      })
-    );
-  }
-
-  return runSystemctl(steps, env);
-};
-
-/**
- * The hint about lingering: a user service stops at logout without it.
- *
- * @returns {Promise<string[]>} The hint, or none when lingering is on
- */
-const lingerHints = async () => {
-  const name = userInfo().username;
-
-  try {
-    await stat(join(LINGER_DIR, name));
-
-    return [];
-  } catch {
-    return [
-      `user services stop when you log out; to keep Vespiary running, have an admin run: loginctl enable-linger ${name}`,
-    ];
-  }
-};
 
 /**
  * Renders a system unit and collects the hints it needs. Unless printing, it
@@ -385,28 +130,6 @@ const sudoInstallCommand = ({ path, socketPath }) => {
 };
 
 /**
- * A hint about a socket unit left from a `listen` setting systemd could bind:
- * it would keep holding the old address.
- *
- * @param {ServiceScope} scope - User or system unit
- * @param {string} socketPath - Where the socket unit is
- * @returns {Promise<string[]>} The hint, or none when there is no such unit
- */
-const staleSocketHints = async (scope, socketPath) => {
-  const stale = await readIfExists(socketPath);
-
-  if (stale === null) {
-    return [];
-  }
-
-  const systemctl = scope === 'user' ? 'systemctl --user' : 'systemctl';
-
-  return [
-    `listen.host is not an IP address, so systemd cannot hold it; ${socketPath} still holds the old one: ${systemctl} disable --now ${SOCKET_UNIT} && rm ${socketPath}`,
-  ];
-};
-
-/**
  * What `--print` returns: the units, nothing written.
  *
  * @param
@@ -439,38 +162,6 @@ const printedResult = ({
     systemctl: null,
     hints,
   };
-};
-
-/**
- * Writes the socket unit (when there is one) and the daemon unit, then has
- * systemctl enable and start them.
- *
- * @param {ServiceOptions} options - The install options
- * @param
- * {{ path: string, unit: string, socketPath: string, socketUnit: string | null }}
- * units - The units and where they go
- * @returns
- * {Promise<{ file: 'created' | 'updated' | 'unchanged', socketFile: 'created' | 'updated' | 'unchanged' | null, systemctl: SystemctlResult }>}
- * What happened to each file, and what systemctl did
- */
-const writeUnits = async (options, { path, unit, socketPath, socketUnit }) => {
-  /** @type {'created' | 'updated' | 'unchanged' | null} */
-  let socketFile = null;
-
-  if (socketUnit) {
-    socketFile = await writeUnit(socketPath, socketUnit);
-  }
-
-  const file = await writeUnit(path, unit);
-  const systemctl = await enableUnit({
-    scope: options.scope,
-    start: options.start ?? true,
-    restart: file !== 'unchanged',
-    socketFile,
-    env: options.env,
-  });
-
-  return { file, socketFile, systemctl };
 };
 
 /**

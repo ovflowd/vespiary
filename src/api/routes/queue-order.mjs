@@ -1,0 +1,67 @@
+import { z } from 'zod';
+
+import { prioritySchema } from '#services/utils.mjs';
+
+import { actorOf, audit, batchAudit, idParams, validate } from '../helpers.mjs';
+import { expectedVersion } from '../revision.mjs';
+import { assertMayChangeJob, mutationResult } from './queue-again.mjs';
+
+/** @import { FastifyRequest } from 'fastify' */
+/** @import { RouteContext } from '../types.d.ts' */
+
+export const moveBody = z.strictObject({
+  to: z.enum(['up', 'down', 'top', 'bottom']),
+});
+
+export const priorityBody = z.strictObject({ priority: prioritySchema });
+
+/**
+ * Moves a job within its priority band.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The job
+ */
+export const moveJob = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const { to } = validate(moveBody, request.body, 'body');
+
+  await assertMayChangeJob(ctx, request, id);
+
+  const job = await ctx.services.queue.move(id, to, actorOf(request));
+
+  await audit(ctx.services, request, {
+    action: 'job.move',
+    target: id,
+    data: { to },
+  });
+
+  return mutationResult(ctx, request, job);
+};
+
+/**
+ * Changes a job's priority.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<unknown>} The job
+ */
+export const setPriority = async (ctx, request) => {
+  const { id } = validate(idParams, request.params, 'params');
+  const { priority } = validate(priorityBody, request.body, 'body');
+
+  await assertMayChangeJob(ctx, request, id);
+
+  const job = await ctx.services.queue.setPriority(id, priority, {
+    ...actorOf(request),
+    revision: expectedVersion(request),
+  });
+
+  await audit(ctx.services, request, {
+    action: 'job.priority',
+    target: id,
+    data: { priority, batch: batchAudit(request) },
+  });
+
+  return mutationResult(ctx, request, job);
+};

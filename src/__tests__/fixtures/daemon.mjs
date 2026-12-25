@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
@@ -58,6 +59,11 @@ export const startTestDaemon = async (options = {}) => {
   await using resources = new AsyncDisposableStack();
   const home = await tempDaemonHome();
   resources.use(home);
+  if (options.nodeId) {
+    await writeFile(join(home.path, 'node-id'), options.nodeId, {
+      mode: 0o600,
+    });
+  }
   // CLI clients reading the home need the same endpoint.
   if (
     process.platform !== 'win32' &&

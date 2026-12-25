@@ -1,0 +1,83 @@
+import { every } from '#core/schedule.mjs';
+import { namespace as usageLeases } from '#services/usage-lease.mjs';
+
+import { USAGE_RECEIPT_TTL_MS } from './constants.mjs';
+
+/** @import { StoreClock } from '#core/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Store } from '#store/types.d.ts' */
+/** @import { DEFAULT_INTERVALS } from './constants.mjs' */
+/** @import { Shutdown } from './shutdown.mjs' */
+
+/**
+ * Starts the core periodic tasks: lease reclaim, approval expiry, the node
+ * heartbeat, housekeeping, the check of the store's files, clock sync and the
+ * remote event tail.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @param
+ * {{ store: Store, storeClock: StoreClock | null, intervals: typeof DEFAULT_INTERVALS, shutdown: Shutdown, checkFiles: () => Promise<void> }}
+ * core - The store, its clock, the intervals, the teardown and the check of
+ * the store's files
+ * @returns {void}
+ */
+export const startTimers = (ctx, core) => {
+  const { store, storeClock, intervals, shutdown } = core;
+  const { services, log } = ctx;
+
+  /**
+   * Runs a task periodically, logging failures.
+   *
+   * @param {string} name - The task name, for the log
+   * @param {number} ms - The interval
+   * @param {() => Promise<unknown>} task - The task
+   * @returns {void}
+   */
+  const periodic = (name, ms, task) => {
+    shutdown.track(
+      every(ms, task, error =>
+        log.warn({ err: error, task: name }, 'periodic task failed')
+      )
+    );
+  };
+
+  periodic('reclaim-expired', intervals.reclaimMs, async () => {
+    const result = await services.queue.reclaimExpired();
+
+    if (result.requeued.length || result.parked.length) {
+      log.warn(result, 'reclaimed jobs with expired leases');
+    }
+  });
+  periodic('expire-approvals', intervals.expireApprovalsMs, () =>
+    services.approvals.expireDue()
+  );
+  periodic('node-heartbeat', intervals.nodeHeartbeatMs, () =>
+    services.nodes.heartbeat(ctx.nodeId)
+  );
+  periodic('housekeeping', intervals.housekeepingMs, async () => {
+    await services.webSessions.pruneExpired();
+    await services.tokens.revokeOrphans();
+    await services.tokens.prune();
+    await services.kv.prune(
+      usageLeases,
+      ctx.clock.now() - USAGE_RECEIPT_TTL_MS
+    );
+  });
+  periodic('request-maintenance', 60_000, async () => {
+    await services.requests.closeObsolete();
+    await services.requests.checkStale();
+  });
+  periodic('store-files', intervals.storeFilesMs, core.checkFiles);
+
+  if (storeClock) {
+    periodic('clock-sync', intervals.clockSyncMs, () => storeClock.sync());
+  }
+
+  if (store.driver === 'postgres') {
+    const stopTail = services.eventsLog.startRemoteTail({
+      intervalMs: intervals.eventTailMs,
+    });
+
+    shutdown.defer(stopTail);
+  }
+};

@@ -91,6 +91,7 @@ export interface TestDaemon extends AsyncDisposable {
 }
 
 export interface TestDaemonOptions {
+  nodeId?: string;
   hostname?: () => string;
   log?: import('pino').Logger;
   env?: Record<string, string>;

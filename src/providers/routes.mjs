@@ -1,51 +1,30 @@
 import { z } from 'zod';
 
-import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
+import { requireRead } from '#api/auth/guard.mjs';
 import { visibleProject } from '#api/auth/scope.mjs';
-import { authOf, idParams, queryFlag, validate } from '#api/helpers.mjs';
-import { effortLevels } from '#config/effort.mjs';
-import { conflict, invalid } from '#core/errors.mjs';
-import { signInQr, signInQrQuery } from '#core/qr.mjs';
-import { shellJoin, shellQuote } from '#core/shell.mjs';
+import { authOf, idParams, validate } from '#api/helpers.mjs';
 import { jobTotal, ownJobCapacity } from '#executor/capacity.mjs';
 
-import { accountHome } from './accounts.mjs';
-import {
-  configuredCatalogue,
-  discoverModels,
-  modelDefaults,
-  preferredAndSavedModels,
-} from './catalogue.mjs';
 import { DETECT_REFRESH_FLOOR_MS } from './constants.mjs';
-import { localModelName } from './local/models.mjs';
-import { LOCAL_RUNTIMES } from './local/runtimes.mjs';
-import { loginFlowsFor } from './login-cli.mjs';
+import { loginInstructions, registerLoginRoutes } from './login-routes.mjs';
 import { loginNeeded } from './login.mjs';
+import { detectQuery, modelsRoute } from './model-routes.mjs';
 import { providerRoles } from './provider-roles.mjs';
 import { getProvider, listProviders } from './registry.mjs';
+import { registerSessionRoutes } from './session-routes.mjs';
 
-/** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
-/** @import { VespiaryError } from '#core/errors.mjs' */
+export { loginStartBody } from './login-routes.mjs';
+export { detectQuery, providerModelsQuery } from './model-routes.mjs';
+export { loginCodeBody } from './session-routes.mjs';
+
+/** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { JobCapacity } from '#executor/types.d.ts' */
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Account } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { LoginSessions } from './login-sessions.mjs' */
-/**
- * @import {
- *   DetectResult,
- *   Detector,
- *   LoginOwner,
- *   ProviderAdapter,
- *   ProviderStatus,
- * } from './types.d.ts'
- */
 
-export const detectQuery = z.strictObject({ refresh: queryFlag });
-
-export const providerModelsQuery = detectQuery.extend({
-  account: z.string().max(64).optional(),
-});
+/** @import { Detector, ProviderAdapter, ProviderStatus } from './types.d.ts' */
 
 export const providerListQuery = detectQuery.extend({
   project: z.string().min(1).optional(),
@@ -71,14 +50,6 @@ const listOptions = async (ctx, request) => {
   );
   return { refresh, target: { overrides: providerOverrides, nodeAffinity } };
 };
-
-export const loginStartBody = z.strictObject({
-  method: z.string().min(1).max(64).optional(),
-});
-
-export const loginCodeBody = z.strictObject({
-  code: z.string().trim().min(1).max(4096),
-});
 
 /**
  * @typedef {object} NodeInfo
@@ -169,292 +140,6 @@ const describeProvider = (
     node,
     ...providerRoles(adapter, all, detected, target),
   };
-};
-
-/**
- * The models a local runtime on this node has, marking the configured one.
- *
- * @param {ProviderAdapter} adapter - The provider
- * @param {Settings} all - Every settings section
- * @param {DetectResult} detected - What detection found
- * @returns {Record<string, unknown>} The runtime's models and state
- * @throws {VespiaryError} E_INVALID for a provider that is not local
- */
-const localModels = (adapter, all, detected) => {
-  const local = detected.local;
-  const runtime =
-    LOCAL_RUNTIMES[/** @type {keyof typeof LOCAL_RUNTIMES} */ (adapter.id)];
-  if (!local || !runtime) {
-    throw invalid(
-      `${adapter.label} is not a local model runtime: only ollama and mlx list models`
-    );
-  }
-
-  const settings = /** @type {{ model?: string | null }} */ (
-    all.providers[/** @type {keyof Settings['providers']} */ (adapter.id)]
-  );
-  const configured = settings.model ?? null;
-  const name = localModelName(runtime, configured);
-
-  return {
-    provider: adapter.id,
-    url: local.url,
-    supported: local.supported,
-    running: local.running,
-    version: local.version ?? null,
-    model: configured,
-    modelPulled: local.modelPulled,
-    models: local.models.map(model => ({
-      ...model,
-      configured: model.name === name,
-    })),
-  };
-};
-
-/**
- * `GET /providers/:id/models`: a refresh asks the runtime again, for an
- * admin only, like the status routes.
- *
- * @param {ModuleContext} ctx - The module context
- * @param {Detector} detector - The caching detector
- * @param {FastifyRequest} request - The request
- * @returns {Promise<Record<string, unknown>>} The runtime's models
- */
-const modelsRoute = async (ctx, detector, request) => {
-  const { id } = validate(idParams, request.params);
-  const { refresh, account } = validate(providerModelsQuery, request.query);
-  const force = refresh && authOf(request).role === 'admin';
-  const adapter = getProvider(id);
-  const all = await ctx.services.settings.getAll();
-  const settings =
-    all.providers[/** @type {keyof Settings['providers']} */ (id)];
-  const { preferredModels } = settings;
-  const defaults = await modelDefaults(ctx, all, id);
-  if (!(id in LOCAL_RUNTIMES)) {
-    const listing = await discoverModels(ctx, id, force, account);
-    return {
-      provider: id,
-      preferredModels,
-      defaults,
-      efforts: effortLevels(id),
-      models: configuredCatalogue(
-        id,
-        settings,
-        preferredAndSavedModels(all, id),
-        listing
-      ),
-    };
-  }
-  const detected = await detector.detect(adapter.id, all.providers, {
-    force,
-  });
-
-  return {
-    ...localModels(adapter, all, detected),
-    preferredModels,
-    defaults,
-  };
-};
-
-/**
- * The per-account home a `cli_login` account runs with, the command that
- * signs the CLI in there by hand, and the guided sign-ins it can use. A
- * Claude OAuth token account gets only the guided `setup-token`.
- *
- * @param {ModuleContext} ctx - The module context
- * @param {Account} account - The account to sign in
- * @returns {Promise<Record<string, unknown>>} Home, env, shell command, note
- * and guided sign-ins
- */
-const loginInstructions = async (ctx, account) => {
-  const adapter = getProvider(account.provider);
-  const flows = loginFlowsFor(account);
-  if (account.authKind !== 'cli_login' && flows.length === 0) {
-    const credential =
-      account.authKind === 'api_key' ? 'an API key' : 'a token';
-    throw invalid(`account ${account.id} uses ${credential}`);
-  }
-
-  if (!adapter.login) {
-    throw invalid(
-      `${adapter.label} has no CLI login: add an API key account instead`
-    );
-  }
-
-  const providers = await ctx.services.settings.get('providers');
-  const settings = /** @type {{ command?: string }} */ (
-    providers[/** @type {keyof typeof providers} */ (adapter.id)]
-  );
-  const home = accountHome(ctx.paths.home, account.id);
-  const env = adapter.credentialEnvFor('cli_login', null, home);
-  const args =
-    account.authKind === 'cli_login' ? adapter.login.args : ['setup-token'];
-  const prefix = Object.entries(env).map(
-    ([name, value]) => `${name}=${shellQuote(value)}`
-  );
-  /** @param {readonly string[]} flags - Arguments for the selected login method */
-  const command = flags =>
-    [...prefix, shellJoin([settings.command ?? adapter.id, ...flags])].join(
-      ' '
-    );
-
-  return {
-    accountId: account.id,
-    provider: adapter.id,
-    home,
-    env,
-    command: command(args),
-    note: account.authKind === 'cli_login' ? adapter.login.note : null,
-    flows: flows.map(flow => ({
-      method: flow.method,
-      label: flow.label,
-      kind: flow.kind,
-      command: command(flow.args),
-    })),
-    unguided: flows.length === 0 ? (adapter.login.unguided ?? null) : null,
-  };
-};
-
-/**
- * Who calls, as the owner of the sign-ins they start: the same token or web
- * session, not only the same person.
- *
- * @param {FastifyRequest} request - The request
- * @returns {LoginOwner} The owner
- */
-const ownerOf = request => {
-  const auth = authOf(request);
-
-  return {
-    actor: auth.actor,
-    personId: auth.personId,
-    via: auth.via,
-    key: `${auth.via}:${auth.tokenId ?? auth.sessionHash ?? auth.actor}`,
-  };
-};
-
-/**
- * Keeps a sign-in's answer, which may carry its link and code, out of every
- * cache.
- *
- * @param {FastifyReply} reply - The reply
- * @returns {void}
- */
-const noStore = reply => {
-  reply.header('cache-control', 'no-store');
-};
-
-/**
- * Mounts the routes that start and stop an account's guided sign-in, admin
- * only.
- *
- * @param {FastifyInstance} app - The API's Fastify instance
- * @param {ModuleContext} ctx - The module context
- * @param {LoginSessions} logins - The node's sign-ins
- * @returns {void}
- */
-const registerLoginRoutes = (app, ctx, logins) => {
-  app.post(
-    '/accounts/:id/login',
-    { preHandler: requireAdmin() },
-    async (request, reply) => {
-      const { id } = validate(idParams, request.params);
-      const { method } = validate(loginStartBody, request.body);
-      const account = await ctx.services.accounts.get(id);
-      const ready = await ctx.services.accounts.ready(
-        account.provider,
-        account.id
-      );
-      if (!ready) {
-        throw conflict('Review the account terms in the dashboard');
-      }
-      const session = await logins.start(account, {
-        method,
-        owner: ownerOf(request),
-      });
-
-      noStore(reply);
-      reply.status(201);
-
-      return session;
-    }
-  );
-
-  // Any admin may stop an account's sign-in, whoever started it, so one
-  // whose follower is gone does not hold the account until it times out.
-  app.delete(
-    '/accounts/:id/login',
-    { preHandler: requireAdmin() },
-    async (request, reply) => {
-      const { id } = validate(idParams, request.params);
-      const account = await ctx.services.accounts.get(id);
-
-      noStore(reply);
-
-      return logins.cancelAccount(account.id);
-    }
-  );
-};
-
-/**
- * Mounts the routes of a running sign-in, admin only: follow it, draw its
- * link's QR code, paste its code, cancel it. Each answers only the token or
- * web session that started it.
- *
- * @param {FastifyInstance} app - The API's Fastify instance
- * @param {LoginSessions} logins - The node's sign-ins
- * @returns {void}
- */
-const registerSessionRoutes = (app, logins) => {
-  app.get(
-    '/login-sessions/:id',
-    { preHandler: requireAdmin() },
-    async (request, reply) => {
-      const { id } = validate(idParams, request.params);
-
-      noStore(reply);
-
-      return logins.get(id, ownerOf(request));
-    }
-  );
-
-  app.get(
-    '/login-sessions/:id/qr',
-    { preHandler: requireAdmin() },
-    async (request, reply) => {
-      const { id } = validate(idParams, request.params);
-      const { format } = validate(signInQrQuery, request.query);
-
-      noStore(reply);
-
-      return signInQr(logins.link(id, ownerOf(request)), format);
-    }
-  );
-
-  app.post(
-    '/login-sessions/:id/code',
-    { preHandler: requireAdmin() },
-    async (request, reply) => {
-      const { id } = validate(idParams, request.params);
-      const { code } = validate(loginCodeBody, request.body);
-
-      noStore(reply);
-
-      return logins.submitCode(id, ownerOf(request), code);
-    }
-  );
-
-  app.delete(
-    '/login-sessions/:id',
-    { preHandler: requireAdmin() },
-    async (request, reply) => {
-      const { id } = validate(idParams, request.params);
-
-      noStore(reply);
-
-      return logins.cancel(id, ownerOf(request));
-    }
-  );
 };
 
 /**
