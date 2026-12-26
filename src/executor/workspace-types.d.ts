@@ -305,6 +305,10 @@ export interface ProtectionTarget {
   branch: string;
   /** Whether the branch was advertised. */
   exists: boolean;
+  /** Tip pinned by the executor's lease. */
+  expected?: string;
+  /** Keep archive restoration closed to all rules. */
+  restore?: boolean;
   /** Observe requests to the host. */
   observe?: Observer;
   /** Project-specific protection policy. */

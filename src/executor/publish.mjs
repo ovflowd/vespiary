@@ -376,6 +376,7 @@ const updateRemote = async (transport, target) => {
   await checkProtection({
     ...target.destination,
     exists: Boolean(old),
+    expected: old,
     observe: target.observe,
   });
   const since = Date.now();

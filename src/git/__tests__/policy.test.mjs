@@ -82,6 +82,44 @@ it('pins the push activity and invalidates on a later not-found response', async
   assert.equal(saved.creationId, creation.id);
   assert.equal(saved.observedSha, sha);
   assert.ok(saved.observedAt >= started);
+  const active = [{ type: 'required_signatures' }, { type: 'creation' }];
+  const host = createFakeHost({
+    [`GET ${api}/repos/acme/demo/branches/${encodeURIComponent(name)}`]: {
+      body: { ...branch, protected: true },
+    },
+    [`GET ${api}/repos/acme/demo/rules/branches/${encodeURIComponent(name)}`]: {
+      body: active,
+    },
+    [`POST ${api}/graphql`]: {
+      body: {
+        data: {
+          repository: {
+            branchProtectionRules: {
+              nodes: [],
+              pageInfo: { hasNextPage: false },
+            },
+          },
+        },
+      },
+    },
+  });
+  const target = {
+    url: source,
+    branch: name,
+    exists: true,
+    account,
+    protection,
+    observe: observer,
+    expected: sha,
+  };
+  await checkProtection(target, host.fetch);
+  active.push({ type: 'update' });
+  await assert.rejects(checkProtection(target, host.fetch), /update/);
+  active.pop();
+  await assert.rejects(
+    checkProtection({ ...target, expected: 'b'.repeat(40) }, host.fetch),
+    /ownership/
+  );
   await assert.rejects(
     checkProtection(
       {
@@ -99,6 +137,7 @@ it('pins the push activity and invalidates on a later not-found response', async
   await observer(name, sha);
   const later = await t.services.kv.get('git-created', key);
   assert.equal(later.invalidated, true);
+  await assert.rejects(checkProtection(target, host.fetch), /ownership/);
 });
 
 it('preserves defaults, uses ordered matches and never expands job text twice', () => {
@@ -853,6 +892,51 @@ it('requires a live unprotected destination on GitHub and GitLab', async () => {
         await assert.rejects(verify([], 200, false, [rule]), /host protects/);
       }
       await verify([], 200, false, ['main', 'release/**']);
+      const signed = { type: 'required_signatures' };
+      await verify([signed], 200, false, []);
+      await verify(
+        [
+          signed,
+          { type: 'update' },
+          { type: 'deletion' },
+          { type: 'non_fast_forward' },
+          { type: 'required_linear_history' },
+        ],
+        200,
+        false,
+        []
+      );
+      await assert.rejects(
+        verify([signed], 200, false, ['*']),
+        /classic branch protection/
+      );
+      await assert.rejects(verify([signed], 200, false), /cannot verify/);
+      for (const kind of [
+        'creation',
+        'pull_request',
+        'required_status_checks',
+        'future_rule',
+      ]) {
+        await assert.rejects(
+          verify([signed, { type: kind }], 200, false, []),
+          new RegExp(kind)
+        );
+      }
+      await verify(
+        [
+          {
+            type: 'required_status_checks',
+            parameters: { do_not_enforce_on_create: true },
+          },
+        ],
+        200,
+        false,
+        []
+      );
+      await assert.rejects(
+        verify([null], 200, false, []),
+        /unrecognized GitHub rule/
+      );
     } else {
       await verify([{ name: 'main' }, { name: 'release/*' }], 200, false);
       await assert.rejects(

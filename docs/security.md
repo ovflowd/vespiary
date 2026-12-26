@@ -596,6 +596,22 @@ A failed verification triggers an owner alert and fails the job without automati
 rollback. Inspect the remote before taking further action. Concurrent base updates can also
 trigger this alert.
 
+For GitHub job and integration branches, Vespiary checks the
+[active rules](https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch) and classic
+branch protection before creating the branch. A creation restriction blocks creation and an update
+restriction blocks a fast-forward. Deletion and force-push restrictions do not block either operation.
+GitHub decides whether signatures, linear history, names, commit metadata and files comply when it
+receives the push. Use a signing identity GitHub verifies on every executor and give the push account
+no ruleset bypass rights. The job reports the host's reason if GitHub rejects the push.
+
+Classic protection, required reviews, merge queues, deployments, unknown rules and incomplete answers
+still stop publication. Required status checks stop it too unless GitHub explicitly exempts creation
+and the branch is new. For an existing branch GitHub marks protected, Vespiary also requires a
+nonempty set of compatible rules, a matching leased tip and a current creation record verified against
+GitHub.com activity. A satellite without that record cannot advance such a branch. A tip change
+invalidates the creation record. Archive restores still refuse any rule. The merge queue's separate
+authorization and checks for updating the base are unchanged.
+
 **Hosts must enforce server-side branch protection**, including creation of missing bases.
 A server can omit a dangling symbolic branch from the advertisement and then follow it
 during receive, creating a protected branch before the executor can detect it.

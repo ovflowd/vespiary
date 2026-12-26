@@ -8,6 +8,8 @@ import { parseRemote } from '#git/remote.mjs';
 import { assertJobBranch, protectedRefMatcher } from '#services/job-branch.mjs';
 import { guardedFetch } from '#src/githosts/network.mjs';
 
+import { githubPushRule } from './github-push-rule.mjs';
+
 /** @import {FetchLike} from '#git/types.d.ts' */
 /** @import {HostResponse} from '#git/http.mjs' */
 /** @import {GitOptions, ProtectionTarget,VerifiedRef} from './types.d.ts' */
@@ -212,10 +214,11 @@ const noAnswer = branch => error => {
  * A branch GET cannot distinguish an absent branch from hidden access.
  * @param {HostResponse} response - Rules applying to new branches
  * @param {string} type - Provider
- * @param {string} branch - Unqualified ref
- * @returns {boolean} True when a creation rule covers the proposed branch.
+ * @param {ProtectionTarget} target - Advertised destination
+ * @returns {string | null} The first blocking rule, or null.
  */
-const creationProtected = ({ body, headers }, type, branch) => {
+const blockingRule = ({ body, headers }, type, target) => {
+  const { branch } = target;
   if (
     !Array.isArray(body) ||
     body.length >= 100 ||
@@ -225,7 +228,7 @@ const creationProtected = ({ body, headers }, type, branch) => {
     throw unknownProtection(branch);
   }
   if (type === 'github') {
-    return body.length > 0;
+    return githubPushRule(body, target);
   }
   return body.some(rule => {
     const name =
@@ -242,12 +245,14 @@ const creationProtected = ({ body, headers }, type, branch) => {
       .map(part => RegExp.escape(part))
       .join('.*');
     return new RegExp(`^${pattern}$`).test(branch);
-  });
+  })
+    ? 'branch protection pattern'
+    : null;
 };
 
 /**
  * @param {ProtectionTarget} target - Verified push destination
- * @returns {{ type: 'github' | 'gitlab' | 'gitea'; path: string; api: string; token: string | null; } | null}
+ * @returns {{ type: 'github' | 'gitlab' | 'gitea'; path: string; api: string; rules: string; token: string | null; } | null}
  * Null when no supported host protection probe applies.
  */
 const protectionEndpoint = ({ url, branch, exists, protection, account }) => {
@@ -282,14 +287,14 @@ const protectionEndpoint = ({ url, branch, exists, protection, account }) => {
     gitlab: '/protected_branches?per_page=100',
     gitea: '/branch_protections',
   };
-  let suffix = creation[type];
-  if (exists) {
-    suffix = `${gitlab ? '/repository' : ''}/branches/${name}`;
-  }
+  const rules = base + creation[type];
   return {
     type,
     path,
-    api: base + suffix,
+    api: exists
+      ? `${base}${gitlab ? '/repository' : ''}/branches/${name}`
+      : rules,
+    rules,
     token: account.kind === 'https' ? account.password : null,
   };
 };
@@ -384,6 +389,30 @@ const existingProtection = async (target, response) => {
   return protectedBranch;
 };
 
+/** @param {string} branch - Destination
+ * @param {string} rule - Protection that prevents publication
+ * @returns {never} Refuse even for bypass accounts
+ */
+const refuse = (branch, rule) => {
+  throw conflict(
+    `push refused: host protects the destination branch ${branch} (${rule}). Check the repository branch rules before retrying.`
+  );
+};
+
+/** @param {ProtectionTarget} target - Leased job branch
+ * @param {HostResponse} response - GitHub branch lookup
+ */
+const verifyOwner = async (target, response) => {
+  const { branch, expected, observe } = target;
+  if (expected && response.body.commit?.sha === expected) {
+    const owned = await observe?.(branch, expected, undefined, true);
+    if (owned === true) {
+      return;
+    }
+  }
+  refuse(branch, 'cannot verify ownership of the protected branch');
+};
+
 /**
  * Verify the exact remote ref even for accounts allowed to bypass protection.
  * @param {ProtectionTarget} target - Verified push destination
@@ -398,31 +427,50 @@ export const checkProtection = async (
   if (!endpoint) {
     return;
   }
-  const { type, path, token, api } = endpoint;
-  const response = await hostRequest(fetchFn, api, {
-    auth: token
+  const { type, path, token, api, rules } = endpoint;
+  /** @param {string} url - Host API endpoint
+   * @returns {Promise<HostResponse>} Live branch or rules
+   */
+  const read = async url => {
+    const auth = token
       ? authHeader({ hostType: type, method: target.protection?.method }, token)
-      : undefined,
-    verifyEndpoint: true,
-  }).catch(noAnswer(branch));
-  let protectedBranch;
+      : undefined;
+
+    const result = await hostRequest(fetchFn, url, {
+      auth,
+      verifyEndpoint: true,
+    }).catch(noAnswer(branch));
+    return result;
+  };
+  const response = await read(api);
+  let active = response;
   if (exists) {
-    protectedBranch = await existingProtection(target, response);
-  } else {
-    if (response.status !== 200) {
-      throw unknownProtection(branch, response);
+    const protectedBranch = await existingProtection(target, response);
+    if (typeof protectedBranch !== 'boolean') {
+      throw unknownProtection(branch);
     }
-    protectedBranch = creationProtected(response, type, branch);
-    if (type === 'github' && !protectedBranch) {
-      protectedBranch = await classicProtection(target, path, fetchFn, token);
+    if (!protectedBranch) {
+      return;
     }
+    if (type !== 'github' || !target.expected) {
+      refuse(branch, 'protected branch');
+    }
+    active = await read(rules);
   }
-  if (typeof protectedBranch !== 'boolean') {
-    throw unknownProtection(branch);
+  if (active.status !== 200) {
+    throw unknownProtection(branch, active);
   }
-  if (protectedBranch) {
-    throw conflict(
-      `push refused: host protects the destination branch ${branch}. Check the repository branch rules before retrying.`
-    );
+  const rule = blockingRule(active, type, target);
+  if (rule) {
+    refuse(branch, rule);
+  }
+  if (type === 'github') {
+    const classic = await classicProtection(target, path, fetchFn, token);
+    if (classic) {
+      refuse(branch, 'classic branch protection');
+    }
+    if (exists) {
+      await verifyOwner(target, response);
+    }
   }
 };
