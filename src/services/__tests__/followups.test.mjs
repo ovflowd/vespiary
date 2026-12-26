@@ -1,3 +1,5 @@
+/** @import { Project } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
@@ -21,11 +23,15 @@ import { DRIVERS } from '#test/stores.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @import {Finding} from '#src/review/contract.mjs' */
+/** @import { RunResult } from '../../store/types.js' */
 
 const all = { projects: null, private: true };
 const converge = { convergence: 'converge' };
-/** @param {string} symbol - Place
- * @param {Partial<Finding>} [values] - Differences */
+/**
+ * @param {string} symbol - Place
+ * @param {Partial<Finding>} [values] - Differences
+ * @returns {ReturnType<typeof finding>}
+ */
 const minor = (symbol, values) =>
   finding({
     class: 'logic',
@@ -35,14 +41,19 @@ const minor = (symbol, values) =>
     ...values,
   });
 
-/** @param {string} symbol - Place
- * @param {Partial<Finding>} [values] - Differences */
+/**
+ * @param {string} symbol - Place
+ * @param {Partial<Finding>} [values] - Differences
+ * @returns {ReturnType<typeof finding>}
+ */
 const outside = (symbol, values) =>
   minor(symbol, { origin: 'out-of-scope', ...values });
 
 /** @param {TestServices} t - Services
  * @param {Finding[]} findings - Last review
- * @param {{branch?:string,commit?:string,prose?:string}} [options] - Work item */
+ * @param {{branch?:string,commit?:string,prose?:string}} [options] - Work item
+ * @returns {Promise<string>}
+ */
 async function reviewed(
   t,
   findings,
@@ -71,8 +82,12 @@ async function reviewed(
   return root.id;
 }
 
-/** @param {TestServices} t - Services
- * @param {'person'|'agents'|'checks'} [audience] - Part of the list */
+/**
+ * @param {TestServices} t - Services
+ * @param {'person'|'agents'|'checks'} [audience] - Part of the list
+ * @returns
+ * {Promise<Awaited<ReturnType<TestServices['services']['followups']['list']>>['items']>}
+ */
 async function listed(t, audience) {
   const { items } = await t.services.followups.list(all, {
     for: audience,
@@ -92,7 +107,9 @@ async function pass(t, inspect) {
 }
 
 /** @param {TestServices} t - Services
- * @param {string} id - Landed work */
+ * @param {string} id - Landed work
+ * @returns {Promise<string>}
+ */
 const land = (t, id) =>
   t.services.audit.record({
     actor: 'merge-queue',
@@ -105,7 +122,9 @@ const land = (t, id) =>
  * @param {TestServices} t - Services
  * @param {string} person - Whose notes
  * @param {string} branch - Work item
- * @param {Finding[]} findings - Last review */
+ * @param {Finding[]} findings - Last review
+ * @returns {Promise<string>}
+ */
 async function privately(t, person, branch, findings) {
   const { queue, reviews } = t.services;
   const root = await queue.enqueue(
@@ -326,7 +345,10 @@ for (const driver of DRIVERS) {
     const item = minor('both', { severity: 'high' });
     const first = await reviewed(t, [item], { branch: 'first' });
     const second = await reviewed(t, [item], { branch: 'second' });
-    /** @param {string} id - Work item */
+    /**
+     * @param {string} id - Work item
+     * @returns {Promise<RunResult>}
+     */
     const cancel = id =>
       t.store.run("UPDATE jobs SET state='cancelled' WHERE id=?", [id]);
     await cancel(second);
@@ -776,7 +798,10 @@ for (const driver of DRIVERS) {
     );
     const project = await projects.get('demo');
     const { id } = project;
-    /** @param {'passing'|'unknown'} state @param {number[]} starts */
+    /**
+     * @param {'passing'|'unknown'} state @param {number[]} starts
+     * @returns {Promise<string | null | undefined>}
+     */
     const observe = async (state, starts) => {
       await ci.schedule(id);
       const watches = await ci.due();
@@ -991,7 +1016,10 @@ for (const driver of DRIVERS) {
     t.clock.advance(DAY_MS);
     const { projects } = t.services;
     const { id } = await projects.get('demo');
-    /** @param {boolean} enabled - Whether the project reviews its work */
+    /**
+     * @param {boolean} enabled - Whether the project reviews its work
+     * @returns {Promise<Project>}
+     */
     const review = enabled =>
       projects.update(id, {
         providerOverrides: { review: { ...converge, enabled } },

@@ -22,10 +22,11 @@ import { createTestServices, TEST_KEY } from '#test/services.mjs';
 
 import { createServices } from '../index.mjs';
 
-/** @import { Job } from '../types.d.ts' */
+/** @import { Job, Services } from '../types.d.ts' */
 /** @import {TestServices} from '#test/types.d.ts' */
 /** Reopens services against the same store to exercise persisted review state.
  * @param {Awaited<ReturnType<typeof createTestServices>>} t - Test services
+ * @returns {Services}
  */
 const restartServices = t =>
   createServices({
@@ -243,7 +244,9 @@ it('does not start disabled projects or work stopped before completion', async (
 });
 
 /** @param {TestServices} t - Test store
- * @param {Job} work - Requested parent */
+ * @param {Job} work - Requested parent
+ * @returns {Promise<Job>}
+ */
 function manualReview(t, work) {
   return t.services.queue.enqueue(
     {
@@ -257,7 +260,10 @@ function manualReview(t, work) {
   );
 }
 
-/** @param {TestServices} t - Test store */
+/**
+ * @param {TestServices} t - Test store
+ * @returns {Promise<Job>}
+ */
 async function fail(t) {
   const { queue } = t.services;
   const job = await queue.lease({ nodeId: 'node' });
@@ -355,7 +361,9 @@ for (const state of ['review cancelled', 'needs owner', 'paused']) {
 
 /** Arrange a loop whose tracked review is missing or out of date.
  * @param {TestServices} t - Test store
- * @param {string} scenario - How the loop reached its hold */
+ * @param {string} scenario - How the loop reached its hold
+ * @returns {Promise<{ work: Job, target: Job, commit: string }>}
+ */
 async function prepareReplacement(t, scenario) {
   const maxRounds = scenario === 'legacy owner request' ? 1 : 2;
   const work = await setup(t, { maxRounds });

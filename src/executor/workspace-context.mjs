@@ -136,7 +136,11 @@ const promisorOf = async options => {
  */
 const merge = async (args, options, start) => {
   const command = args[commandAt(args)];
-  /** @param {string[]} before - What git runs first */
+  /**
+   * @param {string[]} before - What git runs first
+   * @returns {Promise<string>}
+   * A Git runner with the checkout's fixed arguments and environment.
+   */
   const run = before => git([...HARDENED_GIT, ...before], options);
   try {
     await refuseMovedTwice(run, command, args);

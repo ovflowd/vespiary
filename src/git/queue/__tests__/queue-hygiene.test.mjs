@@ -59,7 +59,10 @@ it('stops the jobs of removed and rebuilt entries', async () => {
   assert.equal(b?.stackedOn, ids.a);
   const outdated = [...(a?.checks ?? []), ...(b?.checks ?? [])];
   assert.equal(outdated.length, 2);
-  /** @param {string[]} list - Jobs */
+  /**
+   * @param {string[]} list - Jobs
+   * @returns {Promise<('queued' | 'leased' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'parked')[]>}
+   */
   const states = async list => {
     const found = await Promise.all(list.map(id => jobs.get(id)));
     return found.map(job => job.state);

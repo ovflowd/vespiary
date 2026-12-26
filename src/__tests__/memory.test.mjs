@@ -80,7 +80,13 @@ it('takes a suggestion from its job to review, history and restore', async t => 
     const status = await response.json();
     return status.memories.pending;
   };
-  /** @param {string} action @param {Record<string,unknown>} [q] */
+  /**
+   * @param {string} action
+   * @param {Record<string,unknown>} [q]
+   * @returns {Promise<{items: {id: string, projectId: string, sourceJobId:
+   * string, revision: string, body: string, status: string}[], versions: {body:
+   * string, version: number}[]}>}
+   */
   const memory = async (action, q = {}) => {
     const args = ['memory', action, JSON.stringify(q), '--json'];
     const result = await cli([...args, '--url', d.url], {

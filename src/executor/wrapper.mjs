@@ -217,7 +217,11 @@ const runAgent = async (run, supervisor, io) => {
     run.spec.timeoutMs
   ).unref();
   const { review, command, args } = run.spec;
-  /** @param {{ command: string, args: string[] }} invocation - Program for the agent's place */
+  /**
+   * @param {{ command: string, args: string[] }} invocation - Program for the agent's place
+   * @returns {Promise<{ command: string; args: string[]; }>}
+   * The command and arguments suitable for the selected sandbox.
+   */
   const box = invocation =>
     sandboxedCommand([run.files.scratch], invocation, run.env, {
       enabled: Boolean(review),
@@ -287,7 +291,10 @@ const runGated = async (run, supervisor, io) => {
 };
 
 /** @param {ChildExit} exit - Provider result
- * @param {Supervisor} supervisor - Child lifecycle */
+ * @param {Supervisor} supervisor - Child lifecycle
+ * @returns {boolean}
+ * True only after a clean normal exit without a configuration error.
+ */
 const canRunHooks = (exit, supervisor) =>
   exit.code === 0 && !exit.configurationError && supervisor.reason === 'exit';
 
@@ -322,6 +329,8 @@ const openLog = ({ files, mask, mode }, collector, stack) => {
 /**
  * Reviews have their own sandbox and temporary home.
  * @param {LaunchSpec} spec - The launch
+ * @returns {number | boolean | { commands: string[][]; root: string; resumeArgs: string[]; env: string[]; } | null}
+ * A truthy result when check or setup execution needs dedicated directories.
  */
 const needsCheckFolders = spec =>
   spec.gate ||

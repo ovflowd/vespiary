@@ -33,8 +33,11 @@ it('keeps failed review attempts on one terminal infrastructure alert', async ()
 it('names an alert in plain words when its text is too long for a title', async () => {
   await using t = await createTestServices();
   const long = 'Something happened that takes a lot of words. '.repeat(4);
-  /** @param {string} kind - Producer
-   * @param {string} text - What it says */
+  /**
+   * @param {string} kind - Producer
+   * @param {string} text - What it says
+   * @returns {Promise<Record<string, unknown>>}
+   */
   const raise = async (kind, text) => {
     const { data } = await t.services.eventsLog.append('alert', {
       subject: { kind: 'node', id: 'one' },

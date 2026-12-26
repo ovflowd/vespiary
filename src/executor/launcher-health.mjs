@@ -52,7 +52,11 @@ export const askToLaunch = async (runtime, request, beforeStart) => {
   let answered = false;
   try {
     const reply = await requestAgent(socket, request, {
-      /** @param {AgentReply} agent - The waiting wrapper */
+      /**
+       * @param {AgentReply} agent - The waiting wrapper
+       * @returns {Promise<string | void>}
+       * The callback result before the child process starts.
+       */
       beforeStart: agent => {
         answered = true;
         return beforeStart(agent);

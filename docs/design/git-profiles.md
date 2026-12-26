@@ -6,12 +6,10 @@ Status: implemented, including [device sign-in with gh or glab](../cli.md#git). 
 
 ## Why
 
-Before this, clone, fetch and push used whatever the daemon's user had (an SSH agent, a credential
-helper), and the commit author and signing key were `executor.gitUser` and `executor.signing`,
-settings kept per node. A satellite joined with only a node token committed as
-`vespiary@localhost`, so signed commits were unverified and GitHub refused the push (GH013). There
-was one signing key per node, no way to use different identities for different repositories, and
-`gh`/`glab` were not signed in inside jobs.
+A node's SSH agent or credential helper can identify the wrong account for a repository.
+A satellite with only a node token may commit as `vespiary@localhost`, which GitHub cannot
+verify. Project profiles let every node use the same author and signing key for a repository,
+even when different projects need different identities.
 
 ## Shape
 
@@ -58,7 +56,7 @@ profiles; that fixes the GH013 case.
 - Owner sign-ins with `gh` and `glab` stay on the node. Both job modes use scratch as
   their home and receive no Git CLI credentials. The daemon handles pull request delivery.
 - A satellite asks for grants only when its primary lists the `git-grants` feature in its join and
-  heartbeat answers; an older primary keeps the satellite on its own executor settings. Any other
+  heartbeat answers. A
   grant failure fails the job rather than commit with the wrong identity.
 
 In the daemon, an HTTPS credential reaches git through a credential helper scoped to the account's
@@ -98,7 +96,8 @@ does a host that shows keys only to signed-in users (401, or a 403 that is no ra
 that have the key, and the logins of ids, are cached for 10 minutes per daemon, and a host's rate
 limit (`x-ratelimit-*`, `retry-after`) stops lookups until it resets. Results are stored, and
 `vespiary doctor` reports them with the identity and expiry checks (`GET /git/doctor`); a profile
-nothing can check is `info` there whatever its last check found. Migration 009 drops the warnings
+nothing can check is `info` there whatever its last check found.
+Migration `010_git_profile_github_user` drops the warnings
 older checks stored, which all said no account could tell whose key it is.
 
 ## Migration

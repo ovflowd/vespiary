@@ -148,7 +148,11 @@ const LOCKS = ['packed-refs.lock', 'HEAD.lock'];
  * @returns {Promise<string>} Where it is, and what the owner has to do
  */
 const whatToRemove = async (gitDir, said) => {
-  /** @param {string} name - What is in the git dir */
+  /**
+   * @param {string} name - What is in the git dir
+   * @returns {string}
+   * A Git-internal path represented for operator-facing output.
+   */
   const at = name => pathForHand(join(gitDir, name)).shown;
   for (const name of LOCKS) {
     const lock = await lstatOrNull(join(gitDir, name));

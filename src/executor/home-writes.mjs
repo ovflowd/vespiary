@@ -249,7 +249,11 @@ const linksOf = async dir => {
  * @returns {Promise<string[]>} The folders and files, the upper ones first
  */
 const programsOf = async (env, { homes, shared, result }) => {
-  /** @param {string} path - A real path */
+  /**
+   * @param {string} path - A real path
+   * @returns {boolean}
+   * True when the path falls under one of the configured home roots.
+   */
   const isInHome = path => homes.some(home => isBelow(path, home));
   const dirs = [env.PATH, env.NODE_PATH, env.PYTHONPATH]
     .flatMap(value => (value ?? '').split(delimiter))

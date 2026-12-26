@@ -1142,7 +1142,10 @@ describe('OAuth for /mcp', () => {
     // went on: the gap a mark written after the take left open.
     const paused = {
       ...store,
-      /** @param {string} value */
+      /**
+       * @param {string} value
+       * @returns {ReturnType<typeof store.takeRefresh>}
+       */
       takeRefresh: async value => {
         const taken = await store.takeRefresh(value);
         replay = presentAgain();

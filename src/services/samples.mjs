@@ -12,6 +12,7 @@ import { clampLimit } from './pagination.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Sample, SamplesService, ServiceDeps } from './types.d.ts' */
+/** @import { BoundOperations } from './types.d.ts' */
 
 const resource = z.number().nonnegative().nullable();
 const measurement = z
@@ -25,7 +26,9 @@ const sampleData = z.looseObject({
   memoryBytes: measurement,
 });
 
-/** @param {unknown} value - Stored measurements */
+/** @param {unknown} value - Stored measurements
+ * @returns {Record<string, unknown>} The data with unusable readings set to
+ * null. */
 const normalized = value => {
   const data = z.record(z.string(), z.unknown()).safeParse(value).data ?? {};
   for (const key of Object.keys(sampleData.shape)) {
@@ -122,7 +125,10 @@ const list = async ({ store }, query) => {
 /** Latest measurement on the current lease, scoped before reading job details.
  * @param {ServiceDeps} deps - Primary
  * @param {readonly string[]|null} projects - Visible projects
- * @param {number} since - Oldest current reading */
+ * @param {number} since - Oldest current reading
+ * @returns {Promise<{ id: any, title: any, provider: any, leaseNode: any,
+ * startedAt: number | null, current: number | null, estimate: number | null,
+ * paused: boolean, held: boolean }[]>} Memory use of each running job. */
 async function runningMemory({ store, clock }, projects, since) {
   const now = clock.now();
   const { where, params } = whereClause([
@@ -173,6 +179,8 @@ const prune = async ({ store }, olderThan) => {
  * CPU, memory and disk samples for the dashboard's charts.
  *
  * @param {ServiceDeps} deps - The store, clock and this node's id
+ * @returns {BoundOperations<{ record: typeof record, list: typeof list, prune:
+ * typeof prune, runningMemory: typeof runningMemory }>} The sample operations.
  */
 export const createSamplesService = deps =>
   bindOperations(deps, { record, list, prune, runningMemory });

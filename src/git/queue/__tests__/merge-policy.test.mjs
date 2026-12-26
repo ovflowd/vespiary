@@ -48,7 +48,9 @@ it('orders eligible work, skips failed dependencies and gates standing approvals
   lane.grant = { actor: 'owner', since: 9, until: 20 };
   const standing = { approvalMode: 'standing', autoLandAfterRepair: true };
   /** @param {number} now - Current time
-   * @param {object} [changes] - Other settings */
+   * @param {object} [changes] - Other settings
+   * @returns {string | undefined}
+   */
   const by = (now, changes) =>
     approver(
       lane,

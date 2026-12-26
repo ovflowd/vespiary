@@ -15,6 +15,8 @@ import {
   settle,
 } from './fixtures/fakes.mjs';
 
+/** @import { Orchestrator } from '../controller.mjs' */
+
 /** @import { createFakeTmux } from "./fixtures/fakes.mjs" */
 /** @typedef {Awaited<ReturnType<typeof createHarness>>} Harness */
 /** @typedef {ReturnType<typeof createFakeTmux>} FakeTmux */
@@ -29,6 +31,13 @@ const LIMITED_PANE = [
 /**
  * Two orchestrators, `main` and `second`, on one fake provider, each in its
  * own fake tmux session, driven by hand.
+ *
+ * @returns {Promise<{h: Awaited<ReturnType<typeof createHarness>>, module:
+ * ReturnType<typeof createOrchestratorModule>, provider: ReturnType<typeof
+ * createFakeProvider>, sessions: Map<string, FakeTmux>, controller: (id:
+ * string) => Orchestrator, tmuxOf: (id: string) => FakeTmux, tickAll: () =>
+ * Promise<void>, holders: () => Promise<string[]>, pendingOf: (id: string) =>
+ * Promise<number>, close: () => Promise<void>}>}
  */
 const createFleetHarness = async () => {
   const h = await createHarness();
@@ -50,24 +59,37 @@ const createFleetHarness = async () => {
   await module.start?.(h.ctx);
   const fleet = module.fleet();
   assert.ok(fleet);
-  /** @param {string} id */
+  /**
+   * @param {string} id
+   * @returns {Orchestrator}
+   */
   const controller = id => {
     const found = fleet.get(id);
     assert.ok(found, `orchestrator ${id} runs`);
     return found;
   };
-  /** @param {string} id */
+  /**
+   * @param {string} id
+   * @returns {FakeTmux}
+   */
   const tmuxOf = id => /** @type {FakeTmux} */ (controller(id).tmux);
   const tickAll = async () => {
     await controller('main').tick();
     await controller('second').tick();
   };
-  /** The holder of each request's claim. */
+  /**
+   * The holder of each request's claim.
+   *
+   * @returns {Promise<string[]>}
+   */
   const holders = async () => {
     const leases = await h.services.leases.list(`${CLAIM_PREFIX}request:`);
     return leases.map(lease => lease.holder).toSorted();
   };
-  /** @param {string} id */
+  /**
+   * @param {string} id
+   * @returns {Promise<number>}
+   */
   const pendingOf = async id => {
     const status = await controller(id).status();
     return status.pending.requests;

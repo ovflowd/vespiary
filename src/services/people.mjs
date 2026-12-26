@@ -46,6 +46,7 @@ import { removeAccessOf } from './web-credentials.mjs';
  *   ServiceDeps,
  * } from './types.d.ts'
  */
+/** @import { BoundOperations } from './types.d.ts' */
 
 const platformId = z.string().trim().min(1).max(200);
 const identityList = z.array(platformId).max(16);
@@ -563,6 +564,12 @@ const authorize = async (deps, idOrName, action, scope = {}) => {
  * identities that prove who they are.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
+ * @returns {BoundOperations<{ get: typeof get, list: typeof list, create:
+ * typeof create, update: typeof update, remove: typeof remove, link: typeof
+ * link, unlink: typeof unlink, findByIdentity: typeof findByIdentity,
+ * learnIdentityName: typeof learnIdentityName, withRoles: typeof withRoles,
+ * authorize: typeof authorize, verifiedDm: typeof verifiedDm } &
+ * ReturnType<typeof linkCodes>>} The bound people operations
  */
 export const createPeopleService = deps =>
   bindOperations(deps, {

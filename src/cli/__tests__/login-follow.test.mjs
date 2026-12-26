@@ -7,7 +7,10 @@ import { invalid } from '#core/errors.mjs';
 import { createOutput } from '../output.mjs';
 import { CliExit } from '../prompts.mjs';
 
-/** What the next code prompt does: answer, or throw as Ctrl-C does. */
+/**
+ * What the next code prompt does: answer, or throw as Ctrl-C does.
+ * @returns {Promise<string>}
+ */
 let prompt = async () => 'good-code#state';
 
 mock.module('../input.mjs', {
@@ -69,19 +72,26 @@ const daemon = onCode => {
     /**
      * @param {string} path - The path
      * @param {any} body - The body
+     * @returns {Promise<any>}
      */
     post: async (path, body) => {
       calls.push(`POST ${path}`);
 
       return path.endsWith('/code') ? onCode(body.code) : waiting;
     },
-    /** @param {string} path - The path */
+    /**
+     * @param {string} path - The path
+     * @returns {Promise<{ state: string; url: null; id: string; method: string; userCode: null; }>}
+     */
     get: async path => {
       calls.push(`GET ${path}`);
 
       return { ...waiting, state: 'done', url: null };
     },
-    /** @param {string} path - The path */
+    /**
+     * @param {string} path - The path
+     * @returns {Promise<{ state: string; id: string; method: string; url: string; userCode: null; }>}
+     */
     delete: async path => {
       calls.push(`DELETE ${path}`);
 
@@ -140,6 +150,8 @@ describe('runGuidedLogin', () => {
       /**
        * @param {string} path - The path
        * @param {any} body - The body
+       * @returns
+       * {Promise<{ id: string; state: string; url: string; method?: undefined; } | { id: string; state: string | undefined; method: string; url: string; }>}
        */
       post: async (path, body) => {
         if (path.endsWith('/code')) {
@@ -195,6 +207,8 @@ describe('runGuidedLogin', () => {
         /**
          * @param {string} path - The path
          * @param {any} query - The query
+         * @returns
+         * {Promise<{ url: string; terminal: string; } | { state: string; url: null; userCode: null; id: string; method: string; terminal?: undefined; }>}
          */
         get: async (path, query) => {
           if (path.endsWith('/qr')) {

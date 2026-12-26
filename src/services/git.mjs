@@ -32,6 +32,7 @@ export { githubUser, hostName, publicView } from './git-records.mjs';
 
 /** @import { GitMapping } from '#git/types.d.ts' */
 /** @import { SecretsService, ServiceDeps } from './types.d.ts' */
+/** @import { BoundOperations } from './types.d.ts' */
 
 /**
  * Lists every project's mapping.
@@ -128,6 +129,18 @@ const removeMapping = async (deps, projectId) => {
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {{ secrets: SecretsService }} services - Where secrets go
+ * @returns {BoundOperations<{ listAccounts: typeof listAccounts, getAccount:
+ * typeof getAccount, defaultAccount: typeof defaultAccount, secretSnapshot:
+ * typeof secretSnapshot, oauthSnapshot: typeof oauthSnapshot, createAccount:
+ * typeof createAccount, updateAccount: typeof updateAccount, refreshCliSecret:
+ * typeof refreshCliSecret, recordAccountCheck: typeof recordAccountCheck,
+ * removeAccount: typeof removeAccount, listProfiles: typeof listProfiles,
+ * getProfile: typeof getProfile, defaultProfile: typeof defaultProfile,
+ * createProfile: typeof createProfile, updateProfile: typeof updateProfile,
+ * recordProfileCheck: typeof recordProfileCheck, removeProfile: typeof
+ * removeProfile, listMappings: typeof listMappings, getMapping: typeof
+ * getMapping, setMapping: typeof setMapping, removeMapping: typeof
+ * removeMapping }>} The account, profile and mapping operations.
  */
 export const createGitService = (deps, { secrets }) =>
   bindOperations(

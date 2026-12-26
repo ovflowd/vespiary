@@ -187,6 +187,8 @@ inside the container.
 
 ## Upgrades
 
+If you run a 0.3.0 release candidate, start with [Move to 0.1.0](../updates.md#move-to-010).
+
 Use the Compose files from the target release and prepare the Docker host with its
 [review isolation profiles](#review-isolation) before recreating services.
 With [nerdctl](#nerdctl), update `VESPIARY_SECCOMP_PROFILE` in the `.env` passed to Compose

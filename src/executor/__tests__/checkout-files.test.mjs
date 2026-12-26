@@ -29,7 +29,9 @@ let meanwhile = async () => {};
 mock.module('oxfmt', {
   namedExports: {
     /** @param {string} _path - File
-     * @param {string} code - One side of the conflict */
+     * @param {string} code - One side of the conflict
+     * @returns {Promise<{ code: string; errors: never[]; }>}
+     */
     format: async (_path, code) => {
       const change = meanwhile;
       meanwhile = async () => {};
@@ -60,7 +62,9 @@ const folders = {
 };
 
 /** A checkout, and next to it a folder that only the daemon may change.
- * @param {TestContext} t - Cleanup */
+ * @param {TestContext} t - Cleanup
+ * @returns {Promise<{ root: string; outside: string; file: string; secret: string; }>}
+ */
 async function places(t) {
   const home = await mkdtemp(join(tmpdir(), 'vsp-checkout-'));
   t.after(() => rm(home, { recursive: true, force: true, maxRetries: 3 }));
@@ -76,7 +80,9 @@ async function places(t) {
 }
 
 /** @param {string} root - Checkout
- * @param {string[]} [seen] - What the resolver was given */
+ * @param {string[]} [seen] - What the resolver was given
+ * @returns {Promise<void>}
+ */
 const resolve = (root, seen = []) =>
   rewrite(root, 'docs/list.md', text => {
     seen.push(text);
@@ -86,7 +92,9 @@ const resolve = (root, seen = []) =>
 /** Keeps replacing a file or its folder with a link, like a job that runs next
  * to the daemon.
  * @param {'file'|'folder'} kind - What to replace
- * @param {{root:string,outside:string}} paths - Checkout and private folder */
+ * @param {{root:string,outside:string}} paths - Checkout and private folder
+ * @returns {Worker}
+ */
 const replaceForever = (kind, { root, outside }) =>
   new Worker(
     `const fs = require('node:fs');
@@ -160,7 +168,10 @@ for (const kind of /** @type {const} */ (['file', 'folder'])) {
       const folder = join(root, 'src');
       const file = join(folder, 'change.mjs');
       await mkdir(folder);
-      /** @param {string} name - Exported name */
+      /**
+       * @param {string} name - Exported name
+       * @returns {Promise<string>}
+       */
       const edit = async name => {
         await writeFile(file, `export const ${name} = 1;\n`);
         git(root, ['add', '.']);

@@ -204,7 +204,12 @@ export const execFileAsync = /** @type {typeof execFilePromise} */ (
       return running;
     }
     const { env = process.env, cwd } = options ?? {};
-    /** Names a program that did not start as Node.js does. */
+    /**
+     * Names a program that did not start as Node.js does.
+     *
+     * @returns {Promise<{ stdout: NonSharedBuffer; stderr: NonSharedBuffer; }>}
+     * The captured output if settlement succeeds.
+     */
     const settle = async () => {
       try {
         const output = await running;

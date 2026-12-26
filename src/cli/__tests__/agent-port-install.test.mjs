@@ -5,7 +5,10 @@ import { it } from 'node:test';
 
 import { renderAgentUnits } from '../systemd.mjs';
 
-/** @param {string | undefined} unit - Contents of the agent service unit */
+/**
+ * @param {string | undefined} unit - Contents of the agent service unit
+ * @returns {RegExpMatchArray | null}
+ */
 const rules = (unit = '') => unit.match(/^SocketBind.*$/gm);
 
 it('the rendered and shipped agent units deny the daemon port at every address', async () => {

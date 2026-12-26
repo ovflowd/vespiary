@@ -14,6 +14,7 @@ import {
 
 /** Weight 0 keeps an account for the runs pinned to it.
  * @param {Account} account - Candidate
+ * @returns {boolean} Whether unpinned runs may be given this account.
  */
 export const inRotation = account => account.weight > 0;
 
@@ -47,7 +48,8 @@ export const resolveAccounts = async (deps, provider, options, all) => {
     return account ? { account } : pinHold;
   }
 
-  /** @param {Account} account - Candidate */
+  /** @param {Account} account - Candidate
+   * @returns {boolean} True for accounts in rotation and for the pinned one. */
   const allowed = account => inRotation(account) || account.id === pinned;
   const reviewed = await terms.preferReviewed(deps, ranked.filter(allowed));
   const account =
@@ -73,6 +75,8 @@ export const resolveAccounts = async (deps, provider, options, all) => {
  * @param {Account[]} accounts - Candidates
  * @param {number} now - Check time
  * @param {PickOptions} options - Cooldown
+ * @returns {Promise<{ free: Account[], holds: Map<string, AccountHold> }>}
+ * Usable accounts, and why each other one is held, by account id.
  */
 export async function checkAccounts(deps, accounts, now, options) {
   /** @type {Map<string,AccountHold>} */
@@ -159,6 +163,8 @@ async function accountHold(deps, account, now, options) {
 
 /** @param {Account[]} ranked - Eligible accounts
  * @param {PickOptions} options - Session and review preferences
+ * @returns {Account} The preferred login, else a subscription when asked for,
+ * else the first ranked.
  */
 export function preferredAccount(ranked, options) {
   return (

@@ -50,6 +50,7 @@ import { createWebSessionsService } from './web-sessions.mjs';
  *   Person,
  *   ServiceDeps,
  *   Services,
+ *   Job,
  * } from './types.d.ts'
  */
 
@@ -78,7 +79,10 @@ export const createServices = options => {
   const { audit, people } = services;
   const requestServices = { paths, projects, settings, approvals, audit };
 
-  /** @param {Person} person - Current thread owner */
+  /**
+   * @param {Person} person - Current thread owner
+   * @returns {ReturnType<typeof inboxOf>} The person's current inbox.
+   */
   const inbox = person => inboxOf(result, person, clock.now(), Infinity);
   /** @type {Services} */
   const result = {
@@ -123,6 +127,9 @@ export const createServices = options => {
  * @param {ServiceDeps} deps - Shared service dependencies
  * @param {CreateServicesOptions} options - Paths and workflow tuning
  * @param {ApprovalsDeps['verifyTerms']} verifyTerms - Verify the terms workflow
+ * @returns {Pick<Services, 'settings' | 'projects' | 'accounts' | 'issues' |
+ * 'audit' | 'people' | 'secrets' | 'git' | 'approvals' | 'queue' | 'followups'
+ * | 'reviews'>} The services that depend on one another.
  */
 const createWorkflowServices = (deps, options, verifyTerms) => {
   const { paths } = options;
@@ -144,11 +151,20 @@ const createWorkflowServices = (deps, options, verifyTerms) => {
   const services = { settings, projects, accounts };
   /** @type {ApprovalsDeps['queue']} */
   const queueActions = {
-    /** @param {Parameters<ApprovalsDeps['queue']['cancel']>} args - Job and actor */
+    /**
+     * @param {Parameters<ApprovalsDeps['queue']['cancel']>} args - Job and actor
+     * @returns {Promise<Job>} The cancelled job.
+     */
     cancel: (...args) => queue.cancel(...args),
-    /** @param {Parameters<ApprovalsDeps['queue']['resume']>} args - Job, actor and options */
+    /**
+     * @param {Parameters<ApprovalsDeps['queue']['resume']>} args - Job, actor and options
+     * @returns {Promise<Job>} The resumed job.
+     */
     resume: (...args) => queue.resume(...args),
-    /** @param {Parameters<ApprovalsDeps['queue']['setModel']>} args - Job, target and actor */
+    /**
+     * @param {Parameters<ApprovalsDeps['queue']['setModel']>} args - Job, target and actor
+     * @returns {Promise<Job>} The job with its new target.
+     */
     setModel: (...args) => queue.setModel(...args),
   };
   const { clock, log, events } = deps;
@@ -190,6 +206,7 @@ const createWorkflowServices = (deps, options, verifyTerms) => {
 
 /** Expose store diagnostics without giving callers the store.
  * @param {Store} store - Database
+ * @returns {Services['health']} The health checks backed by this store.
  */
 const storeHealth = store => ({
   /**

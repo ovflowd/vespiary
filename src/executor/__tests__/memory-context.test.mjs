@@ -1,3 +1,5 @@
+/** @import { Job } from '#services/models.d.ts' */
+
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { it } from 'node:test';
@@ -29,7 +31,10 @@ it('gives a started job every matching note and counts it, pinned or not', async
     sourceKind: 'git',
     source: `file://${source}`,
   });
-  /** @param {string} prompt - Task */
+  /**
+   * @param {string} prompt - Task
+   * @returns {Promise<Job>}
+   */
   const run = async prompt => {
     const job = await s.queue.enqueue(
       { project: 'demo', title: 'Parser', prompt, provider: 'claude' },
@@ -39,7 +44,9 @@ it('gives a started job every matching note and counts it, pinned or not', async
     return job;
   };
   /** @param {string} title - Note
-   * @param {Record<string, unknown>} [more] - Other fields */
+   * @param {Record<string, unknown>} [more] - Other fields
+   * @returns {Promise<string>}
+   */
   const save = async (title, more = {}) => {
     const made = await memoryCommand(s, owner, {
       action: 'create',
@@ -52,7 +59,10 @@ it('gives a started job every matching note and counts it, pinned or not', async
     assert.ok('ids' in made);
     return made.ids[0];
   };
-  /** Titles with how many jobs received each, and whether one did yet. */
+  /**
+   * Titles with how many jobs received each, and whether one did yet.
+   * @returns {Promise<{ [k: string]: (number | boolean)[]; }>}
+   */
   const usage = async () => {
     const list = await memoryCommand(s, owner, { action: 'list' });
     assert.ok('total' in list);

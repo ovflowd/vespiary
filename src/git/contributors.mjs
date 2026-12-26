@@ -14,7 +14,10 @@ const PASSKEY = 'passkey:';
 const isPerson = name => Boolean(name?.startsWith('person:'));
 
 /** Nobody can tell which person used a passkey that is gone.
- * @param {string} name - Recorded caller */
+ * @param {string} name - Recorded caller
+ * @returns {boolean}
+ * True for a signer name that identifies only an unavailable passkey.
+ */
 const isUnknown = name => name.startsWith(PASSKEY);
 
 /** The dashboard records some jobs under the name of the passkey, and their

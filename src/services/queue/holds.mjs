@@ -20,7 +20,7 @@ import { possibleTarget } from './node-target.mjs';
 
 /** @import { QueueFilters } from './listing.mjs' */
 /** @import { NodePolicy as ImportedNodePolicy } from './node-holds.mjs' */
-/** @import { NodeInfo, QueueDeps } from '../types.d.ts' */
+/** @import { NodeInfo, QueueDeps, Account } from '../types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
 
 const USAGE_LIMIT = 'usage limit';
@@ -29,6 +29,8 @@ const USAGE_LIMIT = 'usage limit';
  * @param {QueueDeps} deps - Queue store
  * @param {Row} candidate - Eligible job
  * @param {boolean} paused - Whether all series are paused
+ * @returns {Promise<'review series is paused' | 'review autopilot is paused' |
+ * null>} Why the review must wait, or null.
  */
 export const reviewHold = async (deps, candidate, paused) => {
   const root = await childRoot(deps, candidate);
@@ -42,6 +44,7 @@ export const reviewHold = async (deps, candidate, paused) => {
  * Only blame a node when every matching executor is blocked.
  * @param {NodeInfo[]} nodes - Live executors
  * @param {Row} row - Queued job
+ * @returns {NodeInfo[]} The nodes able to run the job.
  */
 const matching = (nodes, row) => {
   const labels = /** @type {string[]} */ (fromJson(row.labels, []));
@@ -56,6 +59,7 @@ const matching = (nodes, row) => {
 /**
  * @param {NodeInfo[]} nodes - Node heartbeats
  * @param {number} now - Snapshot time
+ * @returns {NodeInfo[]} Executors with a recent heartbeat.
  */
 const liveNodes = (nodes, now) =>
   nodes.filter(
@@ -108,6 +112,8 @@ const waitsForNode = async (deps, row, { nodes, live }, policy) => {
  * @param {QueueDeps} deps - Queue services
  * @param {string} id - Job
  * @param {NodeInfo[]} nodes - Node heartbeats
+ * @returns {Promise<string | null>} The blocking reason, or null if the job is
+ * not stuck.
  */
 export const jobHold = async (deps, id, nodes) => {
   const row = await deps.store.get(
@@ -205,6 +211,8 @@ const waitingFor = async (deps, row, { nodes, live, node }, policy) => {
  * @param {QueueDeps} deps - Scheduling services
  * @param {NodeInfo[]} nodes - Node heartbeats
  * @param {QueueFilters} [query] - Request filters
+ * @returns {Promise<{ total: number, reasons: Record<string, number>, until?:
+ * number, waiting?: Waiting[] }>} How many jobs are held and why.
  */
 export async function holds(deps, nodes, query = {}) {
   const reasons = /** @type {Record<string,number>} */ ({});
@@ -306,6 +314,10 @@ async function holdReason(deps, row, fleet, { paused, ...policy }) {
 /** Distinguish recent errors from account and usage-window resets.
  * @param {QueueDeps} deps - Account picker
  * @param {number} now - Snapshot time
+ * @returns {Promise<{ limited: Set<string>, reasons: Map<any, any>, resets:
+ * Map<any, any>, accounts: Account[], accountHold: ReturnType<typeof
+ * accountHolds>, offerOf: ReturnType<typeof offerReader> }>} The provider and
+ * account limits of this snapshot.
  */
 async function providerLimits(deps, now) {
   const accounts = await deps.accounts.list();
@@ -343,6 +355,7 @@ async function providerLimits(deps, now) {
  * @param {Row} row - Queued job
  * @param {string|undefined} hold - What stops its pin
  * @param {Map<string,string>} reasons - Holds of Automatic jobs by provider
+ * @returns {string | null} The provider-wide hold that applies to the job.
  */
 const sharedHold = (row, hold, reasons) =>
   row.account_id && !hold ? null : (reasons.get(row.provider) ?? null);
@@ -376,6 +389,8 @@ async function providerHold(deps, row, policy) {
 
 /** Share credential and window reads across all jobs in a queue snapshot.
  * @param {QueueDeps} deps - Queue services
+ * @returns {(row: Row, accountFailover: boolean) => Promise<string |
+ * undefined>} A cached lookup of what blocks a pinned job.
  */
 function accountHolds(deps) {
   const cache = new Map();

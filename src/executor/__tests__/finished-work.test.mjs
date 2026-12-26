@@ -1,3 +1,9 @@
+/** @import { Job, FailureKind } from '#services/models.d.ts' */
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
+/** @import { ReplayReport } from '../conflict-hunks.mjs' */
+/** @import { ExecutorHarness } from '#test/types.d.ts' */
+/** @import { SignerServer, SigningKey } from '#security/types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { renameSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -30,7 +36,10 @@ import { exitedJob, queueEdit } from './fixtures/exited-job.mjs';
 const commit = 'a'.repeat(40);
 /** The step that pushes through the daemon, as a pattern. */
 const PUSH_AGAIN = String.raw`use Push again on the job's page \(CLI: vespiary jobs push\)`;
-/** @param {string} next - The step for the cause */
+/**
+ * @param {string} next - The step for the cause
+ * @returns {RegExp}
+ */
 const saved = next =>
   new RegExp(`^The work is saved on node \\S+ but not pushed: .+\\. ${next}$`);
 const signIn = saved(
@@ -42,6 +51,7 @@ const hostAway = saved(`Once the Git host answers, ${PUSH_AGAIN}\\.`);
  * Finish one job whose agent succeeded. The Git login is real, workspaces are
  * stubbed.
  * @param {{expireAt?:'during-run'|'after-refresh',hostDown?:boolean,integration?:boolean,outcome?:Partial<FinalizeResult>}} options - What goes wrong
+ * @returns {Promise<{ done: Job; inputs: FinalizeInput[]; alerts: VespiaryEvent[]; events: VespiaryEvent[]; }>}
  */
 const scenario = async ({ expireAt, hostDown, integration, outcome }) => {
   await using h = await createExecutorHarness();
@@ -92,7 +102,10 @@ const scenario = async ({ expireAt, hostDown, integration, outcome }) => {
       }
       return null;
     },
-    /** @param {FinalizeInput} input - Commit request */
+    /**
+     * @param {FinalizeInput} input - Commit request
+     * @returns {Promise<{ replay?: ReplayReport; subjectBody?: string; issueText?: string; branch?: string; landedTip?: string; securityAlert?: boolean; failureKind?: FailureKind; unanswered?: boolean; kept?: string; retryable?: boolean; commit: string | null; commits: number; diffStat?: string; testsOnlyFix?: boolean; committed: boolean; pushed: boolean; error: string | null; }>}
+     */
     async finalize(input) {
       inputs.push(input);
       return {
@@ -290,6 +303,7 @@ it('gives an unresolved merge back to the agent', async () => {
 /**
  * An approved change that failed its checks, for an agent to repair.
  * @param {string} source - Project repository
+ * @returns {Promise<{ maxAttempts: number; baseRef: string; metadata: { mergeHead: string; repairFrom: string; }; }>}
  */
 const checkRepair = async source => {
   const repairFrom = git(source, ['rev-parse', 'HEAD']);
@@ -311,6 +325,7 @@ const checkRepair = async source => {
  * something while it runs.
  * @param {TestContext} t - Cleanup scope
  * @param {typeof checkRepair} [prepare] - Sets up a job of the merge queue
+ * @returns {Promise<{ h: ExecutorHarness; id: string; source: string; signer: SignerServer; socket: string; key: SigningKey; done: () => ReturnType<typeof waitForState>; recover: () => Promise<Job>; repo: string; start: string; }>}
  */
 const signedRun = async (t, prepare) => {
   const cleanup = new AsyncDisposableStack();
@@ -361,7 +376,10 @@ const signedRun = async (t, prepare) => {
     await rm(pause);
     return waitForState(h.services, id, ['succeeded', 'failed', 'parked']);
   };
-  /** Push what the daemon would push now, five minutes after the last time. */
+  /**
+   * Push what the daemon would push now, five minutes after the last time.
+   * @returns {Promise<Job>}
+   */
   const recover = async () => {
     h.clock.advance(5 * 60_000);
     await h.services.reviews.recoverPushes(h.nodeId, job =>

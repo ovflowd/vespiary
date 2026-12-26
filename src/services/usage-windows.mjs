@@ -25,6 +25,7 @@ import { getValue, setValue } from './kv.mjs';
  *   UsageWindowsRecord,
  * } from './types.d.ts'
  */
+/** @import { BoundOperations } from './types.d.ts' */
 
 const WEEK_MINUTES = 7 * 24 * 60;
 
@@ -102,14 +103,18 @@ const orchestratorWindowsSource = state => {
  */
 export const windowActive = (window, now) => resetTime(window) > now;
 
-/** @param {ObservedWindow} window - Usage observation */
+/** @param {ObservedWindow} window - Usage observation
+ * @returns {number} Reported reset time, else the observation plus the window
+ * length. */
 const resetTime = window =>
   window.resetsAt ??
   window.observedAt +
     (window.windowMinutes ?? USAGE_WINDOW_DEFAULT_MINUTES) * MINUTE_MS;
 
 /** @param {ObservedWindow[]} windows - All observations
- * @param {number} now - Sampling time */
+ * @param {number} now - Sampling time
+ * @returns {ObservedWindow[]} Active, measured windows that are not limited to
+ * one model. */
 const accountWide = (windows, now) =>
   windows.filter(
     window =>
@@ -304,7 +309,9 @@ const usedUntil = (windows, percent, now) =>
   );
 
 /** @param {ObservedWindow[]} windows - All observations
- * @param {number} now - Sampling time */
+ * @param {number} now - Sampling time
+ * @returns {ReturnType<typeof usedUntil>} When use drops below the high
+ * threshold. */
 const highUntil = (windows, now) =>
   usedUntil(windows, USAGE_WINDOW_HIGH_PERCENT, now);
 
@@ -461,6 +468,9 @@ const list = async (deps, { includeUnreportedCodex = false } = {}) => {
  * runs last reported them.
  *
  * @param {ServiceDeps} deps - The store, master key and clock
+ * @returns {BoundOperations<{ record: typeof record, get: typeof get,
+ * ofOrchestrator: typeof ofOrchestrator, list: typeof list }>} The usage window
+ * operations.
  */
 export const createUsageWindowsService = deps =>
   bindOperations(deps, { record, get, ofOrchestrator, list });

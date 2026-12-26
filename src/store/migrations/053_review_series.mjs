@@ -4,6 +4,8 @@ export const id = '053_review_series';
  * A standalone rerun has no checkout parent. Retain its review lineage even
  * on queues created before the dedicated column existed.
  * @param {string} rerunOf - Dialect-specific extraction of the source job ID
+ * @returns {string}
+ * The schema update and backfill for standalone rerun lineage.
  */
 const series = rerunOf => `
 ALTER TABLE jobs ADD COLUMN review_series_id TEXT;

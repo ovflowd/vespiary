@@ -56,6 +56,9 @@ export const internalNotifySchema = notifySchema.extend({
  * Snapshot the audience once. Delivery only matches immutable person IDs.
  * @param {Services} services - People directory
  * @param {OutboundMessage} message - Validated input
+ * @returns
+ * {Promise<{ ids: Set<string>; recipientRoles: Record<string, string[]>; }>}
+ * Recipient IDs and their roles at selection time.
  */
 const snapshotAudience = async (services, message) => {
   const named = new Set(message.recipientIds);

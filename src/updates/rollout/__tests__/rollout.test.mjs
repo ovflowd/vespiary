@@ -22,13 +22,21 @@ import {
   withinWindow,
 } from '../index.mjs';
 
-/** @import { Control } from '../plan.mjs' */
+/** @import { TestServices } from '#test/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Control, Plan } from '../plan.mjs' */
 
 const first = 'n_aaaaaaaaaa';
 const second = 'n_bbbbbbbbbb';
 const worker = { channel: /** @type {const} */ ('docker'), version: '0.0.9' };
 
-/** Two out-of-date nodes register in reverse order. */
+/**
+ * Two out-of-date nodes register in reverse order.
+ *
+ * @returns {Promise<TestServices & {ctx: ModuleContext, act: (action:
+ * Control['action']) => Promise<Plan>, tick: () => Promise<void>, begin: () =>
+ * Promise<void>}>}
+ */
 const fixture = async (members = false) => {
   const test = await createTestServices();
   const ctx = /** @type {any} */ ({
@@ -59,9 +67,16 @@ const fixture = async (members = false) => {
     });
     await exchange(ctx, id, worker);
   }
-  /** @param {Control['action']} action - Input */
+  /**
+   * @param {Control['action']} action - Input
+   * @returns {Promise<Plan>}
+   */
   const act = action => control(ctx, { action }, 'owner');
-  /** Runs one primary interval with a healthy local daemon. */
+  /**
+   * Runs one primary interval with a healthy local daemon.
+   *
+   * @returns {Promise<void>}
+   */
   const tick = () =>
     rolloutTick(ctx, async (_, task) => ({
       ...worker,

@@ -536,6 +536,8 @@ their results ([configuration.md](../configuration.md#janitor)).
 
 ## Upgrades
 
+If you run a 0.3.0 release candidate, start with [Move to 0.1.0](../updates.md#move-to-010).
+
 Back up the database, key and configuration first as in [Backups](#backups). Use `pg_dump` for
 PostgreSQL. For SQLite use `vespiary backup`, since the running daemon owns the database files.
 As root, install the new release's tarball as in [Install](#install), checked against its
@@ -568,13 +570,7 @@ Upgrade the primary or shared-store members of a [cluster](../cluster.md) before
    standalone primary, upgrade it as above and undrain it if you drained it.
 3. Upgrade each satellite, then undrain it on the primary with `vespiary nodes undrain <id>`.
 
-The primary goes first because it checks every call a satellite makes and refuses a field it
-doesn't know. A newer satellite may send one an older primary refuses, such as the per-provider
-limits of local model providers, and then it leases nothing until the primary catches up. The other
-way round works: every field added to the satellites' calls is optional, so a newer primary takes
-all an older satellite sends. The join, the heartbeats and the [tunnel](../cluster.md#the-tunnel)
-check no version. Only `vespiary init --join` warns when the primary's minor version differs from
-the node's.
+Update the primary first so it recognizes the fields in satellite requests.
 
 The satellites drain first because their jobs outlive a short absence of the primary, not a long
 one. A satellite that can't renew a job's lease for 47 seconds stops the job
@@ -584,8 +580,5 @@ costs every job the satellites run. A drain is kept in the primary's store, so i
 primary's restart and the satellite's next join. The primary refuses a drained node's lease
 requests itself, and each satellite keeps the primary's last answer while the primary is away.
 
-Keep the mix to the upgrade itself. Nothing stops an older satellite from running jobs for a newer
-primary, but it lacks whatever came after it. The primary sends a node only the tunnel calls it
-names ([the tunnel](../cluster.md#the-tunnel)), so what needs a newer satellite, such as a GitHub
-Actions pool on it, says the satellite needs an update instead.
+Keep all nodes on the same version after the upgrade.
 Releases are tested with every node on the same version.

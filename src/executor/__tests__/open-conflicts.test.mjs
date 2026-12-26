@@ -13,7 +13,10 @@ import { git as run, gitEnv } from '../git.mjs';
 const log = '# Changelog\n\n- First.\n';
 const kept = 'same\n'.repeat(9);
 const opening = '<<<<<<< a\n||||||| b\n=======\n';
-/** @param {string} name */
+/**
+ * @param {string} name
+ * @returns {string}
+ */
 const entries = name =>
   Array.from({ length: 40_000 }, (_, i) => `- ${name} ${i}.\n`).join('');
 const wrapped = '- An entry that\n  takes two lines.\n';
@@ -94,7 +97,10 @@ for (const [name, { base, target, work, open }] of Object.entries(cases)) {
   it(`finds what is left to resolve in ${name}`, async t => {
     const cwd = await createSourceRepo();
     t.after(() => rm(cwd, { recursive: true, force: true }));
-    /** @param {Files} files - Changes to commit */
+    /**
+     * @param {Files} files - Changes to commit
+     * @returns {Promise<string>}
+     */
     const commit = async files => {
       for (const [path, content] of Object.entries(files)) {
         const file = join(cwd, path);

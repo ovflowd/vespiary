@@ -12,6 +12,7 @@ import { clusterView, createNodeMonitor, nodeHealth } from '../health.mjs';
 /**
  * @param {Awaited<ReturnType<typeof createTestServices>>} t
  * @param {{ leader: boolean }} state
+ * @returns {ModuleContext}
  */
 const contextFor = (t, state) =>
   /** @type {ModuleContext} */ (

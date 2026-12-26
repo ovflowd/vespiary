@@ -63,9 +63,12 @@ export function readRound({ work, data, policy }, job, report) {
   return round;
 }
 
-/** Persist the decision and the sweep scope before dispatching more jobs.
+/**
+ * Persist the decision and the sweep scope before dispatching more jobs.
  * @param {Context} ctx - Locked work
- * @param {Round} round - Valid attempt */
+ * @param {Round} round - Valid attempt
+ * @returns {Promise<boolean>} Whether the loop should ask for a triage
+ */
 export async function recordConvergence(ctx, round) {
   if (!round.findings) {
     return false;
@@ -82,7 +85,13 @@ export async function recordConvergence(ctx, round) {
   );
 }
 
-/** @param {Job} job - Completed reviewer */
+/**
+ * Records which target actually ran the review.
+ *
+ * @param {Job} job - Completed reviewer
+ * @returns {{ provider: string, model: string | null, accountId: string | null
+ * }} The provider, model and account that ran
+ */
 export function reviewerEvidence(job) {
   return {
     provider: job.provider,
@@ -94,8 +103,13 @@ export function reviewerEvidence(job) {
   };
 }
 
-/** @param {Partial<ReturnType<typeof reviewerEvidence>>} original - Executed review target
- * @param {Partial<ReturnType<typeof reviewerEvidence>>} candidate - Other target */
+/**
+ * Tells whether two targets differ in provider, model or account.
+ *
+ * @param {Partial<ReturnType<typeof reviewerEvidence>>} original - Executed review target
+ * @param {Partial<ReturnType<typeof reviewerEvidence>>} candidate - Other target
+ * @returns {boolean} Whether the two are independent
+ */
 export function independentReviewer(original, candidate) {
   return Boolean(
     (original.provider &&
@@ -108,7 +122,13 @@ export function independentReviewer(original, candidate) {
   );
 }
 
-/** @param {Round|undefined} round - Recorded review and triage */
+/**
+ * Requires an independent triage that lets every blocker ship.
+ *
+ * @param {Round|undefined} round - Recorded review and triage
+ * @returns {boolean | undefined} Whether the change may ship, undefined without
+ * triage
+ */
 export function canShipAfterTriage(round) {
   const evidence = round?.triage;
   return (

@@ -1,102 +1,94 @@
 # Vespiary documentation
 
-How to install, run, operate and extend Vespiary, a self-hosted orchestrator for coding agents. New
-to it? Start with [Getting started](getting-started.md); the guides then cover one part each, and
-the reference lists every command, setting and route.
+Vespiary 0.1.0 is the first release. It runs coding agents on your machines and is
+source-available under the [Business Source License 1.1](../LICENSE).
+If you already run a 0.3.0 release candidate, [move to 0.1.0](updates.md#move-to-010) by hand.
 
 ## Getting started
 
-- [Getting started](getting-started.md): install and run one node with an orchestrator, a swarm, a
-  project, the dashboard and built-in chat
-- [Comparison](comparison.md) with other self-hosted agent orchestrators
+- [Getting started](getting-started.md) walks you through your first node, project and job.
+- [Comparison](comparison.md) shows how other self-hosted tools assign and review work.
+- [Dashboard](dashboard.md) covers passkeys and remote access, with a [screenshot gallery](dashboard.md#screenshots).
 
 ## Guides
 
-- [Git host connections](git-hosts.md) for cloud and self-hosted sign-ins, grants, and renewal
-- [Git policy](git.md) for delivery, cleanup and hooks
-- [Orchestrator doctor](orchestrator-doctor.md) for stale status and automatic recovery
-- [Observe GitHub CI](ci-observe.md) for branch results and reviewed fix jobs
-- [Job capacity](capacity.md) for memory admission, pressure handling and settings
-- [Review autopilot](review-autopilot.md) for automatic reviews, fixes and owner decisions
-- [Review loops](review-convergence.md) for the release policy, structured findings and follow-ups
-- [Default review prompt](review-prompt.md) for read-only review jobs
-- [Job relations](job-relations.md) for sub-jobs, follow-ups and dependencies
-- [Merge queue](merge-queue.md) status and protected branch safeguards
-- [Dashboard](dashboard.md): the pages, the first sign-in with a passkey, and reaching it remotely
-- [Memories](memories.md) for shared, project and personal job context
-- [Providers](providers.md): the agent CLIs that can be the orchestrator or the swarm, and their
-  [accounts](providers.md#accounts)
-- [Perplexity](providers-perplexity.md): API key setup and supported sign-in methods
-- [Issues and chat references](issues.md): link jobs, look up issues and mention people.
-- [Dashboard Markdown](markdown.md): formatting messages, memories, and job results.
-- [Chat](messaging.md): [dashboard chat](dashboard.md#chat), [Telegram](messaging.md#telegram),
-  [Discord](messaging.md#discord), [Slack](messaging.md#slack) and [WhatsApp](messaging.md#whatsapp) channels, people, and what
-  Vespiary sends and accepts
-- [Cluster](cluster.md): several machines, as [members](cluster.md#members) with failover or
-  [satellites](cluster.md#satellites) that connect over a tunnel
-- [Remote runners](runners.md): work that starts outside Vespiary, such as Claude Code and Codex
-  sessions or GitHub Actions jobs, run on your nodes with one isolated user per session
-- [Updates](updates.md): agent CLI, system and Vespiary versions per node, what Vespiary updates
-  itself and the commands for the rest
-- [Human decisions](decisions.md): owner approvals, options and review extensions
-- [Architecture](architecture.md): how it works: the daemon, the store,
-  [the queue](architecture.md#the-queue), [jobs](architecture.md#jobs) and
-  [failover](architecture.md#leadership-and-failover)
+### Connect accounts and tools
+
+- [Providers](providers.md) covers agent CLIs, local models and [accounts](providers.md#accounts).
+- [Perplexity](providers-perplexity.md) explains sign-in and API keys.
+- [Git hosts](git-hosts.md) covers cloud and self-hosted connections, grants and renewal.
+- [Chat](messaging.md) connects people through the dashboard, Telegram, Discord, Slack and WhatsApp.
+- [Job MCP servers](mcp-servers.md) explains how to give jobs access to external tools.
+- [Skills](skills.md) covers reusable instructions for jobs.
+
+### Work with agents
+
+- [Issues and chat references](issues.md) links jobs, issues and people.
+- [Dashboard Markdown](markdown.md) shows how to format messages, memories and results.
+- [Memories](memories.md) explains what jobs remember and who can see it.
+- [Job relations](job-relations.md) covers sub-jobs, follow-ups and dependencies.
+- [Human decisions](decisions.md) explains owner approvals, options and review extensions.
+
+### Review and land changes
+
+- [Git policy](git.md) covers delivery, cleanup and hooks.
+- [Review autopilot](review-autopilot.md) schedules reviews and fixes.
+- [Review loops](review-convergence.md) explains which findings block a release and how to follow up.
+- [Strict review prompt](review-prompt.md) shows how to report findings and a verdict.
+- [Merge queue](merge-queue.md) covers checks, repairs and protected branches.
+- [Observe GitHub CI](ci-observe.md) tracks branch results and starts reviewed fixes.
+
+### Operate nodes
+
+- [Cluster](cluster.md) covers [members](cluster.md#members) for failover and
+  [satellites](cluster.md#satellites) for extra capacity.
+- [Job capacity](capacity.md) explains when a node accepts work and how it handles memory pressure.
+- [Remote runners](runners.md) explains how to host Claude Code, Codex and GitHub Actions sessions.
+- [Orchestrator doctor](orchestrator-doctor.md) covers stale status and automatic recovery.
+- [Updates](updates.md) explains how to check and update Vespiary, agent CLIs and system tools.
 
 ## Reference
 
-- [CLI](cli.md): every command, run locally or against a [remote daemon](cli.md#local-and-remote)
-- [Configuration](configuration.md): the [bootstrap config](configuration.md#bootstrap-config) a
-  node starts from, and the [settings](configuration.md#settings) you change while it runs
-- [REST API](api.md): [authentication](api.md#authentication), conventions, every
-  [route](api.md#routes), and the [API reference](api.md#the-reference) generated from the code
-- [Job MCP servers](mcp-servers.md)
-- [Skills](skills.md)
-- [MCP](mcp.md): the server the agents and your own MCP clients use:
-  [connecting a client](mcp.md#connecting-a-client), [roles](mcp.md#roles), [OAuth](mcp.md#oauth)
-  and [tools](mcp.md#tools)
+- [CLI](cli.md) lists commands for a local or [remote daemon](cli.md#local-and-remote).
+- [Configuration](configuration.md) separates [bootstrap config](configuration.md#bootstrap-config) from
+  live [settings](configuration.md#settings).
+- [REST API](api.md) covers [authentication](api.md#authentication), [routes](api.md#routes) and
+  the [generated reference](api.md#the-reference).
+- [MCP](mcp.md) covers [client setup](mcp.md#connecting-a-client), [roles](mcp.md#roles),
+  [OAuth](mcp.md#oauth) and [tools](mcp.md#tools).
 
 ## Deployment
 
-- [macOS](deployment/macos.md) file satellites
-- [Windows](deployment/windows.md) file satellites
-- [Bare metal and VMs](deployment/bare-metal.md): a Linux machine with systemd, the agents under
-  their own user
-- [Docker](deployment/docker.md): Compose or `docker run`, also on Docker Desktop, Rancher Desktop
-  or OrbStack
-- [Kubernetes](deployment/kubernetes.md): the Helm chart, from one pod to several members
-- [Coder](deployment/coder.md): workspace templates for a Docker host or an Azure VM
+- [Bare metal and VMs](deployment/bare-metal.md) explains how to run jobs under a separate Linux user.
+- [Docker](deployment/docker.md) covers Compose and standalone containers.
+- [Kubernetes](deployment/kubernetes.md) uses the Helm chart for one or more members.
+- [Coder](deployment/coder.md) offers Docker and Azure VM templates.
+- [macOS](deployment/macos.md) runs a file satellite at login with launchd.
+- [Windows](deployment/windows.md) runs a file satellite with Task Scheduler.
 
 ## Security
 
-- [Access](access.md) for feature grants and notification recipients
-- [Security](security.md): what Vespiary protects and where that stops. Read
-  [Running it safely](security.md#running-it-safely) before you give it credentials.
-- [Reporting a vulnerability](../SECURITY.md): how to report one privately, and what happens next
+- [Security](security.md) explains [how to run safely](security.md#running-it-safely) before adding credentials.
+- [Access](access.md) covers feature grants and who gets notifications.
+- [Reporting a vulnerability](../SECURITY.md) explains how to reach the maintainers privately.
 
 ## Contributing
 
-- [Licenses and credits](legal.md): service terms, attributions and release checks
+- [Contributing](../CONTRIBUTING.md) covers setup, style, tests and releases.
+- [Licenses and credits](legal.md) lists service terms, attributions and release checks.
+- [Writing the docs](contributing/documentation.md) explains page layout, generated references and checks.
+- [Architecture](architecture.md) follows [jobs](architecture.md#jobs) through the daemon, store and
+  [queue](architecture.md#the-queue).
+- [Dashboard form drafts](web-forms.md) explains how forms keep unsaved edits.
 
-- [Contributing](../CONTRIBUTING.md): the development setup, code style, tests and releases
-- [Writing the docs](contributing/documentation.md): how these pages are organized, the page
-  template, what is generated from the code, and the checks
-- [Dashboard form drafts](web-forms.md)
-- [Job tools and skills](design/mcp-skills.md)
-- [Memory design](design/memories.md) and local retrieval
-- [Several orchestrators](design/multi-orchestrator.md): design of how orchestrators share requests
-  and finished jobs through leases in the store ([built](architecture.md#several-orchestrators))
-- [Unified nodes](design/unified-nodes.md): design of one kind of node with optional agents,
-  runners and file sharing, joined through an outbound tunnel ([built](cluster.md#capabilities),
-  apart from the steps its status lists)
-- [Remote runners](design/remote-runners.md): design of why runners run in the vendor's
-  orchestrator mode, one user per session, and why their work needs approval
-  ([built](runners.md))
-- [Git accounts and profiles](design/git-profiles.md): design of per-project accounts, commit
-  identities and signing keys, short-lived tokens for jobs and satellites ([built](cli.md#git))
-- [GitHub Actions runners](design/github-actions-runners.md): design of one-job self-hosted CI
-  runners as a second runner kind ([built](runners.md) as an experimental kind)
-- [Project sources and integrations](design/project-sources.md): design of importing repositories
-  from connected Git hosts, SFTP, SCP and Samba projects synced through git snapshots with approved
-  write-back, and one Integrations page over accounts, Git, file remotes, CI and chat
-  ([built](cli.md#integrations))
+### Explore design decisions
+
+- [Job tools and skills](design/mcp-skills.md) explains how jobs get approved tools.
+- [Memory design](design/memories.md) covers local retrieval.
+- [Several orchestrators](design/multi-orchestrator.md) explains how leases [divide the work](architecture.md#several-orchestrators).
+- [Unified nodes](design/unified-nodes.md) describes the tunnel and [node capabilities](cluster.md#capabilities).
+- [Runner isolation](design/remote-runners.md) explains the separate users and approvals for [remote runners](runners.md).
+- [Git accounts and profiles](design/git-profiles.md) covers per-project [identities and signing](cli.md#git).
+- [GitHub Actions runners](design/github-actions-runners.md) describes experimental single-job CI runners.
+- [Project sources and integrations](design/project-sources.md) covers repository imports, file snapshots, approved write-back and
+  the [Integrations page](cli.md#integrations).

@@ -9,6 +9,7 @@ import { startTestDaemon } from '#test/daemon.mjs';
 
 import { cli } from './cli.mjs';
 
+/** @import { CliResult } from './cli.mjs' */
 /** @import { Platform, PlatformOptions } from '#messaging/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -45,6 +46,7 @@ function rejectedTelegram(options) {
  * Runs a command against the test daemon and expects exit code 0.
  * @param {string[]} args
  * @param {{ stdin?: string, env?: Record<string, string> }} [options]
+ * @returns {Promise<CliResult>}
  */
 async function ok(args, options = {}) {
   const result = await cli(args, {
@@ -60,6 +62,7 @@ async function ok(args, options = {}) {
  * Runs a command with `--json` and returns the parsed output.
  * @param {string[]} args
  * @param {{ stdin?: string, env?: Record<string, string> }} [options]
+ * @returns {Promise<any>}
  */
 async function json(args, options) {
   const result = await ok([...args, '--json'], options);
@@ -69,6 +72,7 @@ async function json(args, options) {
 /**
  * `vespiary config get <path> --json` → the value.
  * @param {string} path
+ * @returns {Promise<any>}
  */
 async function setting(path) {
   const entry = await json(['config', 'get', path]);
@@ -79,6 +83,7 @@ async function setting(path) {
  * Runs a command that must fail and returns its stderr.
  * @param {string[]} args
  * @param {{ stdin?: string }} [options]
+ * @returns {Promise<string>}
  */
 async function fails(args, options = {}) {
   const result = await cli(args, { env, stdin: options.stdin, cwd: d.home });

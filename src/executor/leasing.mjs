@@ -88,6 +88,8 @@ const startLeased = (runtime, job) => {
  * A satellite cannot see the primary's policy. Send exclusions for all
  * providers, without credentials or raw detector diagnostics.
  * @param {ExecutorRuntime} runtime - The executor
+ * @returns {Promise<Record<string, string>>}
+ * Exclusion reasons keyed by provider ID.
  */
 export const nodeAvailability = async runtime => {
   const { services } = runtime.ctx;

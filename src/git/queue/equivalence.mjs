@@ -1,3 +1,5 @@
+/** @import { Entry as EntryType } from './types.d.ts' */
+
 import { conflict } from '#core/errors.mjs';
 import { git, gitTry } from '#executor/git.mjs';
 import { isContained } from '#executor/landing-rule.mjs';
@@ -37,7 +39,10 @@ export function equivalent(e, tip, base) {
 
 /** @param {Job} job - Completed integration
  * @param {string} tip - Current target
- * @param {string} source - Pinned remote */
+ * @param {string} source - Pinned remote
+ * @returns {boolean}
+ * True only when the successful job confirms both the expected source and target.
+ */
 export function cleanIntegration(job, tip, source) {
   const m = job.metadata;
   return (
@@ -61,6 +66,8 @@ export const completeReport = 'INTEGRATED\nEQUIVALENCE: COMPLETE';
  * @param {GitOptions} options - Private repo
  * @param {{source:string,tip:string}} target - Protected branch
  * @param {Entry} entry - Reviewed revision
+ * @returns {Promise<boolean | undefined>}
+ * Undefined when available evidence is insufficient to establish equivalence.
  */
 export async function contains(options, { source, tip }, entry) {
   const { head, reviewedBase } = entry;
@@ -109,7 +116,10 @@ export async function contains(options, { source, tip }, entry) {
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {Lane} lane - Persisted replacement links
- * @param {Entry[]} entries - Live work */
+ * @param {Entry[]} entries - Live work
+ * @returns {Promise<Map<EntryType, string[]>>}
+ * The unresolved boundaries that still need proof.
+ */
 async function boundaries(ctx, p, lane, entries) {
   /** @type {Map<Entry,string[]>} */
   const unproven = new Map();
@@ -180,7 +190,10 @@ const advertised = output =>
 /** Overlapping paths could cancel a change from an earlier review.
  * @param {GitOptions} options - Local history
  * @param {string} head - Newest commit
- * @param {string[]} ranges - Newest boundary first */
+ * @param {string[]} ranges - Newest boundary first
+ * @returns {Promise<string | undefined>}
+ * The combined boundary, or undefined when combining would be unsafe.
+ */
 async function combine(options, head, ranges) {
   let end = head;
   const paths = new Set();
@@ -206,7 +219,9 @@ async function combine(options, head, ranges) {
 
 /** The next entry is about to use workers, so it always comes first. The rest
  * take turns, because a busy target moves before a long queue is through.
- * @param {Entry[]} entries - Work not compared with this tip */
+ * @param {Entry[]} entries - Work not compared with this tip
+ * @returns {EntryType[]} A bounded work list with the next dispatch first.
+ */
 function batch(entries) {
   const next = entries.find(e => e.state !== 'failed');
   const turns = entries
@@ -261,7 +276,11 @@ async function inspect(ctx, p, lane, entries) {
     }
     const pending = entries.filter(e => e.inspected !== tip);
     const compared = new Set(batch(pending));
-    /** @param {Entry} e - Work that may retire for another reason */
+    /**
+     * @param {Entry} e - Work that may retire for another reason
+     * @returns {boolean}
+     * True only for an inspection made at the current protected tip.
+     */
     const settled = e => e.inspected === tip;
     if (!pending.length) {
       return { refs, settled };
@@ -349,7 +368,10 @@ export async function sweep(ctx, p, lane, policy) {
   if (entries.length) {
     const seen = await inspect(ctx, p, lane, entries);
     /** Work that may be on the target must not leave as deleted or failed.
-     * @param {Entry} e - Live work */
+     * @param {Entry} e - Live work
+     * @returns {boolean | undefined}
+     * The prior outcome when it can safely settle the entry, or undefined.
+     */
     const settled = e => seen?.settled(e);
     for (const e of entries.filter(live)) {
       // An expired approval must not wait for its turn.

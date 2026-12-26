@@ -19,6 +19,8 @@ import { deleteRequest, getRequest } from '../state.mjs';
 import { debianHost, fakeSystem } from './fake-system.mjs';
 import { callUpdatesApi } from './updates-api.mjs';
 
+/** @import { NodeInfo } from '#services/models.d.ts' */
+/** @import { NodeReport } from '../types.d.ts' */
 /** @import { FakeSystem } from './fake-system.mjs' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -50,7 +52,11 @@ for (const ref of ['install', 'removed']) {
       ],
     });
     t.after(() => daemon.stop());
-    /** @param {string} path @param {object} body */
+    /**
+     * @param {string} path
+     * @param {object} body
+     * @returns {Promise<Response>}
+     */
     const post = (path, body) =>
       daemon.adminFetch(`/api/v1/${path}`, { method: 'POST', body });
     const target = 'agent:claude';
@@ -97,6 +103,7 @@ for (const ref of ['install', 'removed']) {
  * Makes a stale Claude CLI report from a satellite.
  * @param {string} nodeId - Reported node ID
  * @param {string | null} source - Package source
+ * @returns {NodeReport}
  */
 const cliUpdateReport = (nodeId, source) => ({
   nodeId,
@@ -133,6 +140,7 @@ describe('updates module', () => {
    * @param {string} path - API path
    * @param {unknown} [body] - Request payload
    * @param {string} [method] - HTTP method
+   * @returns {ReturnType<typeof callUpdatesApi>}
    */
   const call = (path, body, method) =>
     callUpdatesApi(daemon, path, body, method);
@@ -584,7 +592,10 @@ describe('updates module', () => {
         ...daemon.services,
         nodes: {
           ...nodes,
-          /** @param {string} id */
+          /**
+           * @param {string} id
+           * @returns {Promise<NodeInfo>}
+           */
           get: async id => {
             await deleteRequest(daemon.services, id);
             const node = await nodes.get(id);

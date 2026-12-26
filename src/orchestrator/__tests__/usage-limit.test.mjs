@@ -12,6 +12,9 @@ import { failNextTurns } from './delivery-helpers.mjs';
 import { createFakeProvider, createHarness } from './fixtures/fakes.mjs';
 import { paneFixture } from './fixtures/pane-fixture.mjs';
 
+/** @import { Orchestrator } from '../controller.mjs' */
+/** @import { Account } from '#services/models.d.ts' */
+/** @import { HumanRequest } from '#services/request-types.d.ts' */
 /** @import { PaneHints } from '#providers/types.d.ts' */
 /** @import { TestContext } from 'node:test' */
 
@@ -24,6 +27,7 @@ const CODEX_NOTICE = "■ You've hit your usage limit. Try again in 5 minutes.";
 /**
  * A Codex pane whose newest prompt was refused.
  * @param {string[]} prompts
+ * @returns {string}
  */
 const refusedPane = (...prompts) =>
   [
@@ -33,7 +37,11 @@ const refusedPane = (...prompts) =>
     '  100% context left',
   ].join('\n');
 
-/** A Claude pane whose newest prompt was refused, with an open dialog. */
+/**
+ * A Claude pane whose newest prompt was refused, with an open dialog.
+ *
+ * @returns {string}
+ */
 const limitPane = (/** @type {string} */ dialog) =>
   `> go on\n  ⎿  You've hit your session limit · resets 3pm (UTC)\n\n${dialog}\n\nEnter to confirm · Esc to cancel\n`;
 
@@ -45,7 +53,10 @@ let h;
 
 afterEach(() => h.close());
 
-/** @param {string} label */
+/**
+ * @param {string} label
+ * @returns {Promise<Account>}
+ */
 const account = label =>
   reviewedAccount(h.services, {
     provider: 'claude',
@@ -54,7 +65,10 @@ const account = label =>
     secret: 'sk-test',
   });
 
-/** @param {string} id */
+/**
+ * @param {string} id
+ * @returns {Promise<number | null>}
+ */
 const cooldownOf = async id => {
   const { cooldownUntil } = await h.services.accounts.get(id);
   return cooldownUntil;
@@ -68,17 +82,25 @@ const paused = async () => {
   return status.usageLimited;
 };
 
-/** Whether an alert still says the orchestrator is paused. */
+/**
+ * Whether an alert still says the orchestrator is paused.
+ *
+ * @returns {Promise<boolean>}
+ */
 const limitAlert = () =>
   h.services.eventsLog.hasFreshAlert({ kind: 'orchestrator.usage_limited' });
 
-/** @param {string} [text] */
+/**
+ * @param {string} [text]
+ * @returns {Promise<HumanRequest>}
+ */
 const postRequest = (text = 'What is the status?') =>
   h.services.requests.post({ text, source: 'mcp', fromLabel: 'worker' });
 
 /**
  * Starts a session in tmux on one account.
  * @param {PaneHints} hints
+ * @returns {Promise<Account>}
  */
 const openPane = async hints => {
   const provider = createFakeProvider();
@@ -100,12 +122,17 @@ const pass = async () => {
   });
 };
 
-/** How many headless turns ran. */
+/**
+ * How many headless turns ran.
+ *
+ * @returns {number}
+ */
 const turns = () => h.provider.turns.length;
 
 /**
  * Runs headless turns that fail with each error in order, then succeed.
  * @param {string[]} errors
+ * @returns {Promise<Account>}
  */
 const openHeadless = async errors => {
   const provider = createFakeProvider({ interactive: false });
@@ -124,6 +151,8 @@ const openHeadless = async errors => {
 /**
  * Stops the orchestrator and starts a new one, as a daemon restart does.
  * @param {TestContext} t
+ * @returns {Promise<{next: Orchestrator, provider: ReturnType<typeof
+ * createFakeProvider>}>}
  */
 const restartDaemon = async t => {
   await h.orchestrator.stop();

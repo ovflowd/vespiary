@@ -21,11 +21,14 @@ import { reviewPolicy } from './review/policy.mjs';
 /** @import { enqueueSchema } from './queue/enqueue.mjs' */
 /** @import {Row} from '#store/types.d.ts' */
 /** @import { Job, JobResult, ServiceDeps } from './types.d.ts' */
-/** A fix branch may have a different job ID from the root of its series, and a
+/**
+ * A fix branch may have a different job ID from the root of its series, and a
  * different name from the branch of the first round. A round that failed or was
  * cancelled left nothing to land, so the one before it still counts.
  * @param {ServiceDeps} deps - Job store
- * @param {Job} job - Any round */
+ * @param {Job} job - Any round
+ * @returns {Promise<Job>} The newest round that counts
+ */
 export async function latestRound({ store }, job) {
   const root = job.branch?.replace(/-r\d+$/, '');
   if (!root) {
@@ -56,10 +59,13 @@ export async function latestRound({ store }, job) {
   return row ? toJob(row) : job;
 }
 
-/** For legacy rows without attempt numbers, prefer active reviews, then
+/**
+ * For legacy rows without attempt numbers, prefer active reviews, then
  * completion order.
  * @param {ServiceDeps} deps - Job store
- * @param {string} id - Reviewed job */
+ * @param {string} id - Reviewed job
+ * @returns {Promise<Job | null>} The newest review, or null
+ */
 export async function latestReview({ store }, id) {
   const row = await store.get(
     `SELECT * FROM jobs WHERE parent_id = ? AND kind = 'review' AND created_by <> 'review-triage'
@@ -142,8 +148,11 @@ export async function enrollReview(deps, row, result, now) {
   return Boolean(approved);
 }
 
-/** Detect values saved before CI became a reserved override.
- * @param {unknown} ci - Stored override */
+/**
+ * Detect values saved before CI became a reserved override.
+ * @param {unknown} ci - Stored override
+ * @returns {boolean} Whether it is a legacy value
+ */
 const isLegacyCi = ci => ci !== undefined && !ciSettings.safeParse(ci).success;
 
 /** An older node refuses a policy with a key it does not know, so `null` takes
@@ -162,9 +171,12 @@ function withoutUnset(overrides) {
   return kept;
 }
 
-/** Keep an omitted legacy CI override on replacement, and clear CI on an explicit null.
+/**
+ * Keep an omitted legacy CI override on replacement, and clear CI on an explicit null.
  * @param {Record<string, unknown> | undefined} replacement - Validated replacement
- * @param {unknown} [previousCi] - Original stored value */
+ * @param {unknown} [previousCi] - Original stored value
+ * @returns {string | undefined} The JSON to store
+ */
 export function serializeOverrides(replacement, previousCi) {
   if (replacement === undefined) {
     return undefined;
@@ -177,8 +189,13 @@ export function serializeOverrides(replacement, previousCi) {
   return toJson(ci === null ? overrides : next);
 }
 
-/** @param {unknown} raw - Sparse project overrides
- * @param {boolean} includeLegacyCi - Keep the original value for an owner export or update */
+/**
+ * Parses the sparse overrides saved on a project.
+ *
+ * @param {unknown} raw - Sparse project overrides
+ * @param {boolean} includeLegacyCi - Keep the original value for an owner export or update
+ * @returns {any} The parsed overrides
+ */
 export function storedOverrides(raw, includeLegacyCi = false) {
   const parsed = fromJson(raw, null);
   if (!isPlainObject(parsed)) {
@@ -215,15 +232,22 @@ const projectSettings = z.looseObject({
   mergeQueue: landPolicy.optional(),
 });
 
-/** Validate without materializing defaults over inherited settings.
+/**
+ * Validate without materializing defaults over inherited settings.
  * @param {Row} row - Stored project
+ * @returns {boolean} Whether they validate
  */
 export const validSettings = row => {
   const values = storedOverrides(row.provider_overrides);
   return overrideSchema.safeParse(values).success;
 };
 
-/** @param {ServiceDeps} deps - The store */
+/**
+ * Names the projects whose stored settings no longer validate.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @returns {Promise<string[]>} The project names
+ */
 export const invalidSettings = async ({ store }) => {
   const rows = await store.all(
     'SELECT name, provider_overrides FROM projects ORDER BY name'

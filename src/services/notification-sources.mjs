@@ -23,7 +23,9 @@ const OPENING_EMOJI =
 
 /** The row's icon already tells the kind, which chat messages do with an emoji.
  * One inside the title is part of what it says.
- * @param {string} title - Job title or first line of a message */
+ * @param {string} title - Job title or first line of a message
+ * @returns {string} The original title if normalization would leave it empty.
+ */
 const plainTitle = title =>
   title.trim().replace(OPENING_EMOJI, '$1').replaceAll(/\s+/g, ' ') || title;
 

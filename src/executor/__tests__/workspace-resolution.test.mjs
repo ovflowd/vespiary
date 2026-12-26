@@ -248,7 +248,10 @@ for (const [kind, newline] of [
       kind === 'large'
         ? 'common text for a generated file\n'.repeat(530000)
         : '';
-    /** @param {string} line */
+    /**
+     * @param {string} line
+     * @returns {string}
+     */
     const content = line => `a${newline}${line}${newline}${tail}`;
     await writeFile(join(source, 'README.md'), content('b'));
     git(source, ['commit', '-am', 'original']);

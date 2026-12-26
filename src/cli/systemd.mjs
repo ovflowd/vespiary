@@ -384,6 +384,7 @@ export const installedUnit = async (scope, env) => {
 /** Recover the data directory from the installed unit.
  * @param {ServiceScope} scope - Unit scope
  * @param {NodeJS.ProcessEnv} env - Installer environment
+ * @returns {Promise<string | undefined>} The directory if the unit declares one.
  */
 export const installedHome = async (scope, env) => {
   if (env.VESPIARY_HOME || env.VESPIARY_CONFIG) {

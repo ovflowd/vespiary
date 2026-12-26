@@ -14,7 +14,9 @@ const report = z.string().max(RESULT_TEXT_MAX).trim().min(1);
  * severity, refusal and commit evidence using the manual review parser.
  * @param {unknown} raw - Whole provider response
  * @param {unknown} expected - Parent commit
- * @param {unknown} actual - Executor checkout */
+ * @param {unknown} actual - Executor checkout
+ * @returns {ReturnType<typeof parseVerdict>} The verdict, which is invalid
+ * unless every check agrees. */
 export function structuredVerdict(raw, expected, actual) {
   const lines = report.safeParse(raw).data?.split(/\r?\n/) ?? [];
   const match = finalLine.exec(lines.pop() ?? '');
@@ -40,7 +42,9 @@ export function structuredVerdict(raw, expected, actual) {
  * @param {string} raw - Whole provider response
  * @param {unknown} expected - Parent commit
  * @param {unknown} actual - Executor checkout
- * @param {unknown} paths - Executor diff */
+ * @param {unknown} paths - Executor diff
+ * @returns {ReturnType<typeof parseVerdict> & { reviewFailure?: string }}
+ * Verdict derived from which findings block. */
 export function findingsVerdict(raw, expected, actual, paths) {
   const { findings, reason } = validateFindings(raw, expected, paths, actual);
   if (!findings) {
@@ -63,7 +67,9 @@ const outcome = z
 /** Require exactly one named test or evidence line for each expected id.
  * @param {unknown} text - Full answer
  * @param {string[]} ids - Assigned blocker ids
- * @param {boolean} [ruling] - Independent resolution */
+ * @param {boolean} [ruling] - Independent resolution
+ * @returns {{ id: string, status: string, detail: string }[] | undefined} One
+ * outcome per id, or undefined when the report is incomplete. */
 export function outcomes(text, ids, ruling = false) {
   const lines = report.safeParse(text).data?.split(/\r?\n/) ?? [];
   const allowed = ruling ? ['dismissed', 'upheld'] : ['fixed', 'disputed'];

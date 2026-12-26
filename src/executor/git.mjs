@@ -1,3 +1,5 @@
+/** @import { JailedCommand } from './git-jail/index.mjs' */
+
 import { REAL_COMMITS_ENV } from '#core/constants.mjs';
 import { VespiaryError } from '#core/errors.mjs';
 import {
@@ -141,6 +143,8 @@ const pushFailure = (diagnostic, own) => {
  * @param {string} stdout - Porcelain records
  * @param {string} stderr - Diagnostics
  * @param {string} [password] - Transport credential
+ * @returns {string}
+ * A bounded, single-line explanation suitable for logs and job results.
  */
 const refusal = (stdout, stderr, password) => {
   const status = /^!\t[^\n\t]+\t(.+)$/m.exec(
@@ -183,7 +187,10 @@ export class MergeConflictError extends VespiaryError {
 
 /** A grep with no matches exits 1. Inspection errors must still propagate.
  * @param {number|null} code - Git exit status
- * @param {GitOptions} options - Command options */
+ * @param {GitOptions} options - Command options
+ * @returns {boolean | undefined}
+ * True for status 1 only when the caller permits no matches.
+ */
 const succeeded = (code, options) =>
   code === 0 || (options.allowNoMatch && code === 1);
 
@@ -209,6 +216,8 @@ export const gaveNoAnswer = error =>
  *
  * @param {string[]} args - git's arguments
  * @param {GitOptions} options - Working directory, environment and timeout
+ * @returns {Promise<JailedCommand | null>}
+ * The prepared command environment and its jail resources.
  */
 const enter = async (args, options) => {
   try {
@@ -420,6 +429,8 @@ export const recoveryName = (id, commit) =>
  * @param {string} id - Job
  * @param {string} commit - Saved object
  * @param {boolean} [remove] - Release only this exact object
+ * @returns {Promise<string | null>}
+ * The outcome of creating or removing the recovery ref.
  */
 export const recoveryRef = (options, id, commit, remove = false) => {
   // A checkout's own folder can name another repository: the job writes in it.

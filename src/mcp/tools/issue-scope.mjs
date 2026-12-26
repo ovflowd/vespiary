@@ -7,12 +7,17 @@ import {
 } from '#orchestrator/instances.mjs';
 import { readableProjects } from '#services/read-scope.mjs';
 
+/** @import { HumanRequest } from '../../services/request-types.d.ts' */
+/** @import { Person } from '../../services/models.d.ts' */
 /** @import {ToolCall} from '../types.d.ts' */
 
 /**
  * Resolve an open request to its verified sender and assigned orchestrator.
  * @param {ToolCall} call - Authenticated caller
  * @param {string|undefined} id - Request to correlate
+ * @returns
+ * {Promise<{ request: HumanRequest; person: Person; } | null>}
+ * The verified request and sender, or null when no sender applies.
  */
 export const issueSender = async (call, id) => {
   if (call.auth.role !== 'orchestrator' && !id) {
@@ -66,6 +71,7 @@ async function assertAssigned({ services, auth, ctx }, id) {
  * request cannot expand what that session is allowed to see.
  * @param {ToolCall} call - Authenticated caller
  * @param {Awaited<ReturnType<typeof issueSender>>} sender - Verified request
+ * @returns {Promise<string[] | null>} Visible project IDs, or null for unrestricted access.
  */
 export const issueScope = async ({ auth, services }, sender) => {
   if (auth.role !== 'orchestrator') {
@@ -93,6 +99,7 @@ export const issueScope = async ({ auth, services }, sender) => {
  * Intersect project restrictions where null represents every project.
  * @param {string[]|null} first - First scope
  * @param {string[]|null} second - Second scope
+ * @returns {string[] | null} IDs visible in both scopes, or null when both are unrestricted.
  */
 const intersect = (first, second) => {
   if (first === null) {

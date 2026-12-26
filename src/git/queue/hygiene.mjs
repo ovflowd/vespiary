@@ -13,7 +13,11 @@ import { group } from './summary.mjs';
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Job, Project } from '#services/types.d.ts' */
 
-/** @param {Entry} e - Stored work */
+/**
+ * @param {Entry} e - Stored work
+ * @returns {boolean}
+ * True for an entry that can still participate in dependency resolution.
+ */
 export const live = e =>
   group(e) !== 'Retired' && !needsReconciliation(e) && !e.inFlight;
 
@@ -41,7 +45,10 @@ const lineage = async (ctx, work) => {
 };
 
 /** @param {ModuleContext} ctx - Leader
- * @param {Job} work - Published job */
+ * @param {Job} work - Published job
+ * @returns {Promise<string | undefined>}
+ * The oldest available ancestor in the discovered chain.
+ */
 async function root(ctx, work) {
   const line = await lineage(ctx, work);
 
@@ -207,7 +214,10 @@ export async function prune(ctx, p, lane) {
 }
 
 /** Remove resolvable dependencies until only cycles and their dependents remain.
- * @param {Lane} lane - Proposed queue after all redirects */
+ * @param {Lane} lane - Proposed queue after all redirects
+ * @returns {Entry[]}
+ * Entries that cannot proceed after resolvable dependency edges are removed.
+ */
 function cycleBlocked(lane) {
   const active = lane.entries.filter(live);
   const pending = new Map(active.map(e => [e.id, 0]));

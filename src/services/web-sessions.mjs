@@ -44,6 +44,7 @@ import {
  *   WebSessionsService,
  * } from './types.d.ts'
  */
+/** @import { BoundOperations } from './types.d.ts' */
 
 const SELECT_SESSIONS =
   'SELECT s.*, c.user_label, c.person_id, p.name AS person_name, p.roles AS person_roles, ' +
@@ -255,6 +256,20 @@ const pruneExpired = async ({ store, clock }) => {
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {{ people: PeopleService }} services - The people passkeys and
  * invites belong to
+ * @returns {BoundOperations<{ create: typeof create, verify: typeof verify,
+ * lookup: typeof lookup, revoke: typeof revoke, revokeByHash: typeof
+ * revokeByHash, revokeAll: typeof revokeAll, list: typeof list, pruneExpired:
+ * typeof pruneExpired, setupState: typeof setupState, wizardState: typeof
+ * wizardState, updateWizard: typeof updateWizard, createSetupCode: typeof
+ * createSetupCode, verifySetupCode: typeof verifySetupCode, completeSetup:
+ * typeof completeSetup, createInvite: typeof createInvite, inviteFor: typeof
+ * inviteFor, checkInvite: typeof checkInvite, consumeInvite: typeof
+ * consumeInvite, listInvites: typeof listInvites, revokeInvite: typeof
+ * revokeInvite, listCredentials: typeof listCredentials, getCredential: typeof
+ * getCredential, addCredential: typeof addCredential, addFirstPasskey: typeof
+ * addFirstPasskey, addPasskeyFor: typeof addPasskeyFor, updateCredential:
+ * typeof updateCredential, touchCredential: typeof touchCredential,
+ * removeCredential: typeof removeCredential }>} The bound session operations
  */
 export const createWebSessionsService = (deps, { people }) =>
   bindOperations(

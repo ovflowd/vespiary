@@ -35,6 +35,7 @@ import { providerReady, SessionSetup } from './setup.mjs';
 import { TmuxDriver } from './tmux/driver.mjs';
 import { sessionWindows } from './windows-poll.mjs';
 
+/** @import { ProviderRoute } from './failover-types.d.ts' */
 /** @import { ConsoleSize } from '#web/lib/console-size.mjs' */
 /** @import { Settings } from '#config/types.d.ts' */
 /**
@@ -86,7 +87,11 @@ export class Orchestrator {
       identity,
       settingsOf: runtime.activeSettings.bind(runtime),
     });
-    /** @param {GuardAction[]} actions - What the guard asks for */
+    /**
+     * @param {GuardAction[]} actions - What the guard asks for
+     * @returns {Promise<boolean>}
+     * Whether the current pause still applies after the queued guard actions.
+     */
     const stands = actions => pauseStands(this, actions);
     this.id = identity.id;
     this.coordinator = coordinator;
@@ -137,6 +142,7 @@ export class Orchestrator {
    * A guard restart retains its session. Manual restarts and recovery after
    * exit clear it first, so the saved mode takes effect.
    * @param {string} reason - Why the session starts
+   * @returns {Promise<void>}
    */
   async launch(reason) {
     const previous = await this.probe.check();
@@ -384,6 +390,9 @@ export class Orchestrator {
   /**
    * Where a start by hand runs, refusing it when nothing can. Clears a manual
    * stop and looks for the CLIs again.
+   *
+   * @returns {Promise<ProviderRoute>}
+   * The provider and account route selected for the launch.
    */
   async #startRoute() {
     this.#ensureActive();

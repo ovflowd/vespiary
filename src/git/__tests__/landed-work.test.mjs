@@ -24,7 +24,10 @@ import { digest } from '../queue/policy.mjs';
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { TestServices } from '#test/types.d.ts' */
 
-/** @param {TestServices} t - Scratch home */
+/**
+ * @param {TestServices} t - Scratch home
+ * @returns {Promise<{ cwd: string; run: (...args: string[]) => Promise<string>; commit: (parent: string, files: Record<string, string>) => Promise<string>; fetched: (tip: string, branch?: string) => Promise<void>; look: (...heads: string[]) => Promise<boolean[]>; waiting: ({ baseRef, branch }: { baseRef: string; branch: string; }, metadata: { commit: string; baseCommit: string; }) => Promise<string>; pass: (id: string) => Promise<string | null | undefined>; }>}
+ */
 async function clone(t) {
   const env = {
     PATH: process.env.PATH ?? '',
@@ -42,7 +45,10 @@ async function clone(t) {
   });
   const cwd = t.paths.repo(project.name);
   await mkdir(cwd, { recursive: true });
-  /** @param {string[]} args - Command in the clone */
+  /**
+   * @param {string[]} args - Command in the clone
+   * @returns {Promise<string>}
+   */
   const run = async (...args) => {
     const out = await git(args, { cwd, env });
     return out.trim();
@@ -78,7 +84,10 @@ async function clone(t) {
     await writeFile(file, lines.join(''), { mode: 0o600 });
   }
   const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
-  /** @param {string[]} heads - Commits to look for */
+  /**
+   * @param {string[]} heads - Commits to look for
+   * @returns {Promise<boolean[]>}
+   */
   async function look(...heads) {
     const sites = heads.map(head => ({
       id: head,
@@ -91,7 +100,9 @@ async function clone(t) {
   }
   /** Finished work whose review loop waits for the owner.
    * @param {{baseRef:string,branch:string}} refs - Start and branch of its job
-   * @param {{commit:string,baseCommit:string}} metadata - What it changed */
+   * @param {{commit:string,baseCommit:string}} metadata - What it changed
+   * @returns {Promise<string>}
+   */
   async function waiting({ baseRef, branch }, metadata) {
     const { id } = await t.services.queue.enqueue(
       { project: project.id, title: 'work', prompt: 'x', baseRef, branch },
@@ -231,7 +242,10 @@ it('sees only the objects of the clone there', async test => {
   const base = await commit('', { a: '1\n' });
   const tip = await commit(base, { a: '2\n' });
   await fetched(tip);
-  /** @param {string} message - Of a commit with the change of the target */
+  /**
+   * @param {string} message - Of a commit with the change of the target
+   * @returns {Promise<string>}
+   */
   const same = message =>
     run('commit-tree', `${tip}^{tree}`, '-p', base, '-m', message);
   const inClone = await same('here');

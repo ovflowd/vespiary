@@ -243,7 +243,10 @@ class DiscordPlatform extends PlatformBase {
     try {
       const user = await client.users.fetch(to);
       const target = await user.createDM();
-      /** Submits the content to the resolved DM channel. */
+      /**
+       * Submits the content to the resolved DM channel.
+       * @returns {ReturnType<typeof target.send>} The sent message
+       */
       const send = () =>
         target.send({ content: text, allowedMentions: { parse: [] } });
       const sent = await (dispatch

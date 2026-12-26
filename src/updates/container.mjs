@@ -11,10 +11,14 @@ import { stageRelease, awaitHealth } from './package-release.mjs';
 import { requestPath } from './system-updates.mjs';
 import { compareVersions } from './versions.mjs';
 
+/** @import { ChildProcess } from 'node:child_process' */
+
 /**
  * Prefer a newly pulled image to an older volume installation.
  * @param {string} home - Data volume
  * @param {string} pointer - Last verified package
+ * @returns {Promise<string>}
+ * The package tree to launch, falling back to the image.
  */
 const installed = async (home, pointer) => {
   const image = '/opt/vespiary';
@@ -57,7 +61,10 @@ export const supervise = async () => {
   let active = await installed(home, pointer);
   let switching = false;
   let stopping = false;
-  /** @param {string} root - Installation */
+  /**
+   * @param {string} root - Installation
+   * @returns {ChildProcess} The child process serving the active release.
+   */
   const start = root => {
     const daemon = fork(join(root, 'bin/vespiary.mjs'), process.argv.slice(2), {
       env: { ...process.env, VESPIARY_SUPERVISED: '1' },
@@ -118,6 +125,8 @@ export const supervise = async () => {
 /**
  * Falls back to the last known good tree, including the baked-in image.
  * @param {{active:string,request:string,pointer:string,home:string,restart:(root:string)=>Promise<void>}} state - Supervisor
+ * @returns {Promise<string>}
+ * The package tree left active after the release switch.
  */
 const switchRelease = async ({ active, request, pointer, home, restart }) => {
   const text = await readFile(request, 'utf8');

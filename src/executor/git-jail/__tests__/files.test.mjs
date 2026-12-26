@@ -1,3 +1,6 @@
+/** @import { FinalizeResult } from '#executor/types.d.ts' */
+/** @import { Project } from '#services/models.d.ts' */
+
 import assert from 'node:assert/strict';
 import {
   chmod,
@@ -43,6 +46,7 @@ import { copyChecked, expanded, fileSettings } from '../settings.mjs';
  * @param {Home} h - Workspaces
  * @param {Workspace} workspace - The checkout
  * @param {string} id - The job
+ * @returns {Promise<FinalizeResult>}
  */
 const finish = (h, workspace, id) =>
   h.manager.finalize(
@@ -68,6 +72,7 @@ const committed = root =>
  * A project that is a folder of the owner.
  *
  * @param {Home} h - Workspaces
+ * @returns {Project}
  */
 const folderProject = h =>
   /** @type {typeof h.project} */ ({
@@ -396,7 +401,9 @@ await takeWrites(process.argv[1], process.argv[2] + '-is-not-there');`;
     await writeFile(join(h.home, 'attributes'), '*.txt -text\n');
     /** @param {string} id - Job
      * @param {string[]} lines - The user's settings for `[core]`
-     * @param {string} [inside] - An ignore file in the checkout */
+     * @param {string} [inside] - An ignore file in the checkout
+     * @returns {Promise<string>}
+     */
     const left = async (id, lines, inside) => {
       await writeFile(
         join(h.home, '.gitconfig'),

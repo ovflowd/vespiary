@@ -12,6 +12,7 @@ const mask = new KeyMask([KEY, ODD_KEY]);
 /**
  * @param {string} text - Characters to escape
  * @param {(code: string) => string} write - Writes one from its hexadecimal code
+ * @returns {string}
  */
 const escapeAll = (text, write) =>
   [...text]

@@ -7,6 +7,7 @@ import { createProject } from '#test/services.mjs';
 
 import { createMcpModule } from '../index.mjs';
 
+/** @import { Job } from '../../services/models.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 /** @type {TestDaemon} */
@@ -19,7 +20,10 @@ before(async () => {
 });
 after(() => d.stop());
 
-/** @param {Record<string,unknown>} extra */
+/**
+ * @param {Record<string,unknown>} extra
+ * @returns {Promise<Job>}
+ */
 const enqueue = extra =>
   d.services.queue.enqueue(
     {
@@ -35,6 +39,7 @@ const enqueue = extra =>
 
 /** @param {Record<string,unknown>} extra
  * @param {string} report
+ * @returns {Promise<Job>}
  */
 const finish = async (extra, report) => {
   const job = await enqueue(extra);
@@ -51,7 +56,10 @@ const finish = async (extra, report) => {
   });
 };
 
-/** @param {string} jobId */
+/**
+ * @param {string} jobId
+ * @returns {ReturnType<typeof connect>}
+ */
 const worker = async jobId => {
   const token = await d.services.tokens.create({
     label: 'worker',

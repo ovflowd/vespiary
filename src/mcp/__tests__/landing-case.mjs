@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { landingDecision } from '#git/queue/landing-decision.mjs';
 import { readLane, saveLane } from '#git/queue/state.mjs';
 
+/** @import { Job, Project } from '../../services/models.d.ts' */
 /** @import { Entry } from '#git/queue/merge.mjs' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 
@@ -10,6 +11,7 @@ import { readLane, saveLane } from '#git/queue/state.mjs';
  * Stores a tested merge candidate with its first human decision pending.
  * @param {ModuleContext} ctx - The test instance
  * @param {string} name - Name of the new project
+ * @returns {Promise<{ entry: Entry; job: Job; project: Project; sha: string; decisionRef: string; }>}
  */
 export const landingCase = async (ctx, name) => {
   const { services } = ctx;

@@ -140,7 +140,11 @@ const createStatementCache = db => {
       return statement;
     },
 
-    /** Drops every cached statement. */
+    /**
+     * Drops every cached statement.
+     *
+     * @returns {void}
+     */
     clear: () => statements.clear(),
   };
 };

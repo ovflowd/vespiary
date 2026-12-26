@@ -22,7 +22,10 @@ import {
 /** @import { Approval, ApprovalDecision, ApprovalsDeps } from './types.d.ts' */
 
 /** @param {Approval} approval - Pending approval
- * @param {ApprovalDecision} decision - Authenticated human response */
+ * @param {ApprovalDecision} decision - Authenticated human response
+ * @returns {{ clarify: boolean, note: string | undefined, option: string } |
+ * null} The validated answer, or null for plain approvals.
+ */
 export const choiceOf = (approval, decision) => {
   if (!isDecision(approval)) {
     if (decision.option !== undefined || decision.note !== undefined) {

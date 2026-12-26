@@ -61,6 +61,8 @@ export async function discover(ctx) {
  * @param {ModuleContext} ctx - Leader
  * @param {string} key - Completion time and review id
  * @param {Pick<Enrollment,'id'|'project'> & Partial<Enrollment>} item - Incomplete request
+ * @returns {Promise<{ head: string; review: string; project: string; id: string; autopilot?: boolean | undefined; }>}
+ * The recovered enrollment pinned to the approving review and its actual head.
  */
 async function recoverEnrollment(ctx, key, item) {
   const review = await ctx.services.jobs.latestReview(item.id);

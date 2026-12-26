@@ -53,12 +53,16 @@ import { outsideReview } from './review/state.mjs';
  *   JobsService,
  *   ProjectsService,
  *   ServiceDeps,
+ *   BoundOperations,
  * } from './types.d.ts'
  */
 
 /** Read branch dependencies without loading prompts, results or per-job trees.
  * @param {ServiceDeps} deps - Primary
- * @param {string} project - Project id */
+ * @param {string} project - Project id
+ * @returns {Promise<{ jobs: (Job & { series: string })[], sources: string[] }>}
+ * All jobs of the project and those still referenced by open work.
+ */
 async function branchHistory({ store }, project) {
   const rows = await store.all(
     `SELECT j.id,j.project_id,j.branch,j.base_ref,j.kind,j.parent_id,j.state,
@@ -80,7 +84,9 @@ async function branchHistory({ store }, project) {
 
 /** Batch the display fields for queue polls, tolerating deleted jobs.
  * @param {ServiceDeps} deps - Job store
- * @param {string[]} ids - Work, its reviews and the queue's own jobs */
+ * @param {string[]} ids - Work, its reviews and the queue's own jobs
+ * @returns {Promise<Map<any, any>>} Display fields by job id.
+ */
 async function mergeLabels({ store }, ids) {
   const labels = new Map();
   for (let i = 0; i < ids.length; i += DELETE_CHUNK) {
@@ -379,6 +385,18 @@ const removeOne = async (deps, id, actor) => {
  * @param {ServiceDeps & { paths: Paths }} deps - The store, transactor,
  * clock and the home's paths
  * @param {{ projects: ProjectsService }} services - The projects service
+ * @returns {BoundOperations<{ get: typeof get, tree: typeof tree, setStack:
+ * typeof setStack, mergeLabels: typeof mergeLabels, projectsOf: typeof
+ * projectsOf, branchHistory: typeof branchHistory, reviewContext: typeof
+ * reviewContext, latestReview: typeof latestReview, latestRound: typeof
+ * latestRound, list: typeof list, notices: typeof notices, count: typeof count,
+ * page: typeof page, counts: typeof counts, files: typeof files, readOutput:
+ * typeof readOutput, readFile: typeof readFile, readResult: typeof readResult,
+ * reportPreview: typeof reportPreview, progress: typeof progress, unacked:
+ * typeof unacked, ack: typeof ack, preview: typeof preview, remove: typeof
+ * remove, removeOne: typeof removeOne, recordPush: typeof recordPush,
+ * recordPullState: typeof recordPullState, hasPull: typeof hasPull }>} The job
+ * operations bound to these dependencies.
  */
 export const createJobsService = (deps, { projects }) =>
   bindOperations(

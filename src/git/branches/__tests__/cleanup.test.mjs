@@ -1,3 +1,10 @@
+/** @import { FakeCall } from '#test/fake-git-host.mjs' */
+/** @import { Project } from '#services/models.d.ts' */
+/** @import { GitAccountRecord } from '../../types.d.ts' */
+/** @import { Context } from '#git/branches/cleanup.mjs' */
+/** @import { Branch } from '../types.d.ts' */
+/** @import { FakeRoute, FakeAnswer } from '#test/fake-git-host.mjs' */
+
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -26,7 +33,10 @@ import { DRIVERS } from '#test/stores.mjs';
 const source = 'https://github.com/acme/demo.git';
 const root = 'GET https://api.github.com/repos/acme/demo';
 const graphql = 'POST https://api.github.com/graphql';
-/** @param {string[]} patterns - Classic protections */
+/**
+ * @param {string[]} patterns - Classic protections
+ * @returns {{ body: { data: { repository: { branchProtectionRules: { nodes: { pattern: string; }[]; pageInfo: { hasNextPage: boolean; }; }; }; }; }; }}
+ */
 function classic(patterns) {
   return {
     body: {
@@ -43,7 +53,9 @@ function classic(patterns) {
 }
 
 /** Build a real squash and keep GitHub policy responses under test control.
- * @param {TestServices} t - Temporary primary */
+ * @param {TestServices} t - Temporary primary
+ * @returns {Promise<{ project: Project; account: GitAccountRecord; ctx: Context; sha: string; scan: (request?: { confirm?: string; restore?: string; }) => Promise<{ restored: { name: string; sha: string; expires: number; }; remove?: undefined; keep?: undefined; confirm?: undefined; groups?: undefined; backups?: undefined; paused?: undefined; deleted?: undefined; } | { remove: (Branch & { reason: string; })[]; keep: { name: string; reason: string; }[]; confirm: string; groups: { remove: { reason: string; count: number | undefined; names: string[] | undefined; }[]; keep: { reason: string; count: number | undefined; names: string[] | undefined; }[]; }; backups: { name: string; sha: string; expires: number; }[]; paused: boolean; restored?: undefined; deleted?: undefined; } | { deleted: (Branch & { reason: string; })[]; keep: { name: string; reason: string; }[]; groups: { remove: { reason: string; count: number | undefined; names: string[] | undefined; }[]; keep: { reason: string; count: number | undefined; names: string[] | undefined; }[]; }; backups: { name: string; sha: string; expires: number; }[]; restored?: undefined; remove?: undefined; confirm?: undefined; paused?: undefined; }>; settle: () => Promise<void>; add: (state?: string, status?: string | null, round?: string) => Promise<{ id: string; name: string; branch: { name: string; protected: boolean; commit: { sha: string; }; }; }>; publish: (target?: string, name?: string) => Promise<void>; commit: (parent: string, files: Record<string, string | null>) => Promise<string>; work: (head: string, metadata?: Record<string, unknown>) => Promise<{ id: string; name: string; branch: { name: string; protected: boolean; commit: { sha: string; }; }; }>; branches: { name: string; protected: boolean; commit: { sha: string; }; }[]; pulls: { head: { ref: string; }; base: { ref: string; }; }[]; options: { cwd: string; env: { PATH: string; HOME: string; GIT_CONFIG_NOSYSTEM: string; GIT_AUTHOR_NAME: string; GIT_AUTHOR_EMAIL: string; GIT_COMMITTER_NAME: string; GIT_COMMITTER_EMAIL: string; }; }; info: { full_name: string; default_branch: string; delete_branch_on_merge: boolean; }; host: { fetch: (url: string, init?: any) => Promise<Response>; calls: FakeCall[]; }; routes: Record<string, FakeRoute | FakeAnswer>; base: string; }>}
+ */
 async function setup(t) {
   const project = await t.services.projects.create({
     name: 'demo',
@@ -71,7 +83,10 @@ async function setup(t) {
   };
   const remote = join(cwd, 'remote.git');
   const options = { cwd: remote, env };
-  /** @param {string[]} args - Git command */
+  /**
+   * @param {string[]} args - Git command
+   * @returns {Promise<string>}
+   */
   const run = (...args) => git(args, { cwd, env });
   await run('init', '--bare', '--template=', remote);
   await run('init', '--template=', '-b', 'main');
@@ -113,7 +128,9 @@ async function setup(t) {
   );
   /** @param {string} [state] - Completion
    * @param {string|null} [status] - Review status
-   * @param {string} [round] - End of the branch name */
+   * @param {string} [round] - End of the branch name
+   * @returns {Promise<{ id: string; name: string; branch: { name: string; protected: boolean; commit: { sha: string; }; }; }>}
+   */
   async function add(state = 'cancelled', status = null, round = '') {
     const { id } = await t.services.queue.enqueue(
       { project: project.id, title: 'job', prompt: 'work' },
@@ -140,7 +157,10 @@ async function setup(t) {
     branches.push(branch);
     return { id, name, branch };
   }
-  /** @param {{confirm?:string,restore?:string}} [request] - Cleanup operation */
+  /**
+   * @param {{confirm?:string,restore?:string}} [request] - Cleanup operation
+   * @returns {Promise<{ restored: { name: string; sha: string; expires: number; }; remove?: undefined; keep?: undefined; confirm?: undefined; groups?: undefined; backups?: undefined; paused?: undefined; deleted?: undefined; } | { remove: (Branch & { reason: string; })[]; keep: { name: string; reason: string; }[]; confirm: string; groups: { remove: { reason: string; count: number | undefined; names: string[] | undefined; }[]; keep: { reason: string; count: number | undefined; names: string[] | undefined; }[]; }; backups: { name: string; sha: string; expires: number; }[]; paused: boolean; restored?: undefined; deleted?: undefined; } | { deleted: (Branch & { reason: string; })[]; keep: { name: string; reason: string; }[]; groups: { remove: { reason: string; count: number | undefined; names: string[] | undefined; }[]; keep: { reason: string; count: number | undefined; names: string[] | undefined; }[]; }; backups: { name: string; sha: string; expires: number; }[]; restored?: undefined; remove?: undefined; confirm?: undefined; paused?: undefined; }>}
+   */
   const scan = (request = {}) =>
     cleanup(ctx, { project: project.id, ...request }, 'owner', remote);
   /** @param {string} parent - Commit to build on
@@ -162,7 +182,9 @@ async function setup(t) {
   }
   /** Publish work of its own on a new job branch.
    * @param {string} head - Commit
-   * @param {Record<string,unknown>} [metadata] - More about the job */
+   * @param {Record<string,unknown>} [metadata] - More about the job
+   * @returns {Promise<{ id: string; name: string; branch: { name: string; protected: boolean; commit: { sha: string; }; }; }>}
+   */
   async function work(head, metadata = {}) {
     const job = await add('succeeded');
     job.branch.commit.sha = head;
@@ -626,7 +648,10 @@ it('trusts the queue only while the commit that landed is on its target', async 
   const tip = await f.commit(three, { a: '4\n', b: '4\n', c: '4\n' });
   const entry = { reviewedAt: 0, reviewedBase: base, depends: [] };
   const gate = { of: origin.id, chain: [origin.id], attempts: 1 };
-  /** @param {string} state - Progress of the repair */
+  /**
+   * @param {string} state - Progress of the repair
+   * @returns {Promise<void>}
+   */
   const queue = state =>
     t.services.kv.set('merge.queue', 'main', {
       project: f.project.id,
@@ -808,7 +833,9 @@ it('deletes no backport whose commits landed for another job', async () => {
   const entry = { reviewedAt: 0, reviewedBase: base, depends: [], head };
   /** @param {string} target - Queue
    * @param {{id:string}} job - Work it landed
-   * @param {string} candidate - The commit that landed */
+   * @param {string} candidate - The commit that landed
+   * @returns {Promise<void>}
+   */
   const land = (target, job, candidate) =>
     t.services.kv.set('merge.queue', target, {
       project: f.project.id,

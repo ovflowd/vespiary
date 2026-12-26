@@ -46,7 +46,9 @@ import { assertJudged } from './unjudged.mjs';
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {QueueWork} work - Work pinned to a predecessor or the remote
- * @param {Job} source - Reviewed job */
+ * @param {Job} source - Reviewed job
+ * @returns {Promise<void>}
+ */
 export async function integrate(ctx, p, work, source) {
   const { entry: e, lane, cleanup } = work;
   const policy = await policyFor(ctx, p);
@@ -151,7 +153,10 @@ async function passes(assertion) {
 
 /** @param {GitOptions} options - Private repo
  * @param {Entry} e - Reviewed work
- * @param {string} base - Target tip */
+ * @param {string} base - Target tip
+ * @returns {Promise<boolean>}
+ * True only when the reviewed base is proven to be covered.
+ */
 async function coversRange(options, { head, reviewedBase, reworked }, base) {
   // The history of a fix can hold a rejected commit.
   if (!reviewedBase || reworked) {
@@ -212,7 +217,11 @@ async function enqueueIntegration(ctx, work, policy, input) {
   e.integration = integration.id;
   e.state = 'rebasing';
 
-  /** No agent reads the prompt: the executor applies the range with Git. */
+  /**
+   * No agent reads the prompt: the executor applies the range with Git.
+   * @returns {Promise<Job>}
+   * The queued job pinned to the source and target of the integration.
+   */
   function enqueueCandidate() {
     return ctx.services.queue.enqueue(
       {
@@ -263,7 +272,9 @@ const buildHere = async (ctx, work, { policy, source, job }) => {
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {Job} source - Reviewed job
- * @param {QueueWork} work - Active integration */
+ * @param {QueueWork} work - Active integration
+ * @returns {Promise<void>}
+ */
 export async function check(ctx, p, source, work) {
   const { entry: e } = work;
   const { jobs } = ctx.services;

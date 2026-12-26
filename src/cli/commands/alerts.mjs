@@ -93,7 +93,10 @@ export const registerAlertCommands = (io, program) => {
     });
     const { user } = await client.get('/auth/state');
     const { admin, actions } = user.rights;
-    /** @param {string} right - What an action takes */
+    /**
+     * @param {string} right - What an action takes
+     * @returns {boolean} Whether the caller can take the action.
+     */
     const may = right => admin || actions.includes(right);
     ctx.out.result(page, ({ events, next }) => {
       // The dashboard expands this group. A table needs a row, and so an id to

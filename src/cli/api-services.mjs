@@ -74,6 +74,7 @@ const settingsOver = client => ({
   /**
    * Writes a batch of merge patches.
    * @param {Record<string, unknown>} patches - Patches by section
+   * @returns {ReturnType<Client['patch']>} Stored settings entries.
    */
   updateMany: patches => client.patch('/settings', patches),
 });
@@ -132,6 +133,7 @@ export const createApiServices = (client, reviewed = new Map()) => ({
      * @param {string} path - API path
      * @param {unknown} body - Input
      * @param {any} options - Request options
+     * @returns {ReturnType<Client['patch']>} Daemon response to the patch with any reviewed terms attached.
      */
     patch: async (path, body, options) => {
       const entries = settingsConnections(
@@ -185,6 +187,7 @@ export const createApiServices = (client, reviewed = new Map()) => ({
        * @param {string} path - API path
        * @param {unknown} body - Input
        * @param {any} options - Request options
+       * @returns {ReturnType<Client['post']>} Daemon response for the new account.
        */
       post: async (path, body, options) => {
         const kind = /** @type {any} */ (body).provider;

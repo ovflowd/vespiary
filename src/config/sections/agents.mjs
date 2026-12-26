@@ -217,9 +217,20 @@ export const swarmSchema = z
   .prefault({});
 
 /**
+ * @overload
+ * @param {Record<string, unknown>} value - Stored project overrides
+ * @returns {Record<string, unknown>} Overrides with legacy review fields normalized.
+ */
+/**
+ * @overload
+ * @param {unknown} value - Stored or exported project overrides
+ * @returns {unknown} The value to validate against the current schema.
+ */
+/**
  * Older projects used null to inherit and a flat provider for the reviewer.
  * Swarm settings still use that flat shape.
  * @param {any} value - Stored or exported project overrides
+ * @returns {unknown} A settings value ready for schema validation.
  */
 export function storedProjectReview(value) {
   if (value?.review === null) {

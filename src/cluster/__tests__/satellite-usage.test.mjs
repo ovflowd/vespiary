@@ -1,3 +1,8 @@
+/** @import { ExecutorHarness, TestDaemon } from '#test/types.d.ts' */
+/** @import { ExecutorRuntime, TrackedJob } from '#executor/types.d.ts' */
+/** @import { RemoteLeasedJob, RemoteQueueClient } from '../types.d.ts' */
+/** @import { UsageTotals } from '#services/usage-models.d.ts' */
+
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -25,7 +30,10 @@ import { createRemoteQueueClient } from '../remote-queue.mjs';
 
 /** @import { TestContext } from 'node:test' */
 
-/** @param {number} inputTokens - Total so far */
+/**
+ * @param {number} inputTokens - Total so far
+ * @returns {{ model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; reasoningTokens: number; costUsd: null; }[]}
+ */
 const usage = inputTokens => [
   {
     model: 'claude-sonnet-4-6',
@@ -42,6 +50,7 @@ const usage = inputTokens => [
  * Set up a real satellite client and lease a job from its primary.
  * @param {TestContext} t - Test cleanup
  * @param {number} [leaseTtlMs] - Short lease for an explicit expiry
+ * @returns {Promise<{ h: ExecutorHarness; runtime: ExecutorRuntime; job: RemoteLeasedJob; primary: TestDaemon; totals: () => Promise<UsageTotals>; client: RemoteQueueClient; }>}
  */
 const satelliteFixture = async (t, leaseTtlMs) => {
   const primary = await startTestDaemon({
@@ -107,6 +116,7 @@ const satelliteFixture = async (t, leaseTtlMs) => {
  * @param {TestContext} t - Test cleanup
  * @param {number} live - Tokens reported before the wrapper exits
  * @param {'cancelled' | 'succeeded' | 'queued' | 'refresh'} [outcome] - How it ends
+ * @returns {Promise<{ h: ExecutorHarness; runtime: ExecutorRuntime; item: TrackedJob; primary: TestDaemon; totals: () => Promise<UsageTotals>; client: RemoteQueueClient; }>}
  */
 const attemptFixture = async (t, live, outcome = 'cancelled') => {
   const { h, runtime, job, primary, totals, client } =

@@ -1,3 +1,6 @@
+/** @import { Project } from '#services/models.d.ts' */
+/** @import { Workspace } from '#executor/types.d.ts' */
+
 import assert from 'node:assert/strict';
 import fs, {
   chmod,
@@ -50,6 +53,7 @@ const NAMES = /** @type {const} */ ([
  * @param {TestContext} t - Cleanup
  * @param {Home} h - Workspaces
  * @param {string} name - What it is for
+ * @returns {string}
  */
 const beside = (t, h, name) => {
   const folder = `${h.root}-${name}`;
@@ -60,6 +64,7 @@ const beside = (t, h, name) => {
 /**
  * @param {Home} h - Workspaces
  * @param {string} source - The owner's folder
+ * @returns {Project}
  */
 const projectAt = (h, source) =>
   /** @type {typeof h.project} */ ({
@@ -75,6 +80,7 @@ const projectAt = (h, source) =>
  *
  * @param {TestContext} t - Cleanup
  * @param {Home} h - Workspaces
+ * @returns {Promise<{ folder: string; file: string; project: Project; options: { cwd: string; env: Record<string, string>; }; }>}
  */
 const linkedWorktree = async (t, h) => {
   const folder = beside(t, h, 'linked');
@@ -99,6 +105,7 @@ const linkedWorktree = async (t, h) => {
  *
  * @param {TestContext} t - Cleanup
  * @param {Home} h - Workspaces
+ * @returns {Promise<string>}
  */
 const otherRepository = async (t, h) => {
   const folder = beside(t, h, 'other');
@@ -117,6 +124,7 @@ const otherRepository = async (t, h) => {
  * @param {Home} h - Workspaces
  * @param {typeof h.project} project - A folder of the owner
  * @param {string} id - Job
+ * @returns {Promise<{ workspace: Workspace; commit: string; }>}
  */
 const work = async (h, project, id) => {
   const workspace = await h.manager.prepare(jailJob(id), project);

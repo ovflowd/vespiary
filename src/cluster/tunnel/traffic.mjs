@@ -1,3 +1,5 @@
+/** @import { CallOutcome } from './types.d.ts' */
+
 import { TUNNEL_LATENCY_SAMPLES } from '../constants.mjs';
 import { boundedKey, countCall, rank } from './stats.mjs';
 
@@ -130,6 +132,8 @@ const sum = (minutes, now, length, step) => {
 
 /** Count across all links so reconnects and per-node eviction never reset a window.
  * @param {{now(): number}} clock - Hub clock
+ * @returns {{ frame: (direction: 'in' | 'out', size: number) => void; count: (kind: 'calls' | 'requests', key: string, outcome: CallOutcome, metrics?: { ms: number; bytesIn: number; bytesOut: number; }) => void; view: () => { startedAt: number; hour: ReturnType<typeof sum>; day: ReturnType<typeof sum>; week: ReturnType<typeof sum>; }; }}
+ * Frame accounting and snapshots for the hour, day, and week windows.
  */
 export const createTraffic = clock => {
   const startedAt = clock.now();

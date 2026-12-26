@@ -11,6 +11,7 @@ import {
 
 /** @import {Finding} from '#src/review/contract.mjs' */
 /** @import {TestServices} from '#test/types.d.ts' */
+/** @import { Job } from '../types.d.ts' */
 
 /** @param {TestServices} t - Replay store
  * @param {number} index - Zero-based round
@@ -56,7 +57,8 @@ async function replayRound(t, index, count, { kind, detail }) {
   await reviews.tick();
 }
 
-/** @param {Finding} item - Triaged finding */
+/** @param {Finding} item - Triaged finding
+ * @returns {Pick<Finding, 'id' | 'severity' | 'reachable'> & { ship: boolean, justification: string }} */
 const shipAnswer = item => ({
   id: item.id,
   severity: 'low',
@@ -67,7 +69,9 @@ const shipAnswer = item => ({
 
 /** @param {TestServices} t - Review store
  * @param {Record<string, unknown>} [options] - Project review options
- * @param {boolean} [fallback] - Configure an independent target */
+ * @param {boolean} [fallback] - Configure an independent target
+ * @returns {Promise<{ root: Job, original:
+ * Job, item: Finding }>} */
 async function startTriage(t, options = {}, fallback = true) {
   const root = await setup(t, {
     convergence: 'converge',
@@ -90,7 +94,9 @@ async function startTriage(t, options = {}, fallback = true) {
 }
 
 /** @param {TestServices} db - Review store
- * @param {boolean} fallback - Configure an independent target */
+ * @param {boolean} fallback - Configure an independent target
+ * @returns {Promise<{ root: Job, original:
+ * Job }>} */
 async function startTieBreak(db, fallback) {
   const root = await setup(db);
   const { reviews, settings } = db.services;

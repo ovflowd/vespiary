@@ -12,6 +12,9 @@ import { createOrchestrator } from '../../controller.mjs';
 
 mockHookHost();
 
+/** @import { TestServices } from '#test/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Orchestrator } from '../../controller.mjs' */
 /**
  * @import {
  *   BuildOptions,
@@ -31,6 +34,20 @@ export const DIALOG_PANE =
 /**
  * A tmux stand-in: one session, a pane whose text the test sets, and a log of
  * what was typed.
+ *
+ * @returns {Tmux & { typed: (string | string[] | { paste: string;
+ * })[];
+ * sessions: { cwd: string;
+ * argv: string[];
+ * }[];
+ * captures: string[];
+ * state: { alive: boolean;
+ * dead: boolean;
+ * exitStatus: number | null;
+ * pane: string;
+ * kills: number;
+ * };
+ * }}
  */
 export function createFakeTmux() {
   /** @type {(string | string[] | { paste: string })[]} */
@@ -159,6 +176,9 @@ export function createFakeTmux() {
  * @param {{ headlessScript?: string, interactive?: boolean, headless?: boolean, sessionUsage?: boolean,
  *   detected?: DetectResult, interactiveEnv?: Record<string, string>,
  *   readUsageWindows?: ProviderAdapter['readUsageWindows'] }} [options]
+ * @returns {ProviderAdapter & { builds: BuildOptions[];
+ * turns: BuildOptions[];
+ * }}
  */
 export function createFakeProvider(options = {}) {
   /** @type {BuildOptions[]} */
@@ -307,6 +327,11 @@ export async function settle(rounds = 20) {
  * @param
  * {{ alternatives?: Record<string,ProviderAdapter>, provider?: ReturnType<typeof createFakeProvider>, leader?: boolean, spawn?: Spawner }}
  * [options]
+ * @returns {Promise<TestServices & {ctx: Omit<ModuleContext, 'config'> &
+ * {config: any}, tmux: ReturnType<typeof createFakeTmux>, provider:
+ * ReturnType<typeof createFakeProvider>, leader: {value: boolean},
+ * orchestrator: Orchestrator, countOf: (type: string) => number, close: () =>
+ * Promise<void>}>}
  */
 export async function createHarness(options = {}) {
   const t = await createTestServices();
@@ -357,7 +382,10 @@ export async function createHarness(options = {}) {
     provider,
     leader,
     orchestrator,
-    /** @param {string} type */
+    /**
+     * @param {string} type
+     * @returns {number}
+     */
     countOf: type => t.recorded.filter(event => event.type === type).length,
     async close() {
       await orchestrator.stop();

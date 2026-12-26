@@ -27,7 +27,10 @@ const USERS = new Map([
 const CHANNEL = 'C0123456789';
 const BOT_USER = 'U0BOT';
 
-/** @param {{ checked?: Promise<void>, startError?: any, openError?: any }} [options] */
+/**
+ * @param {{ checked?: Promise<void>, startError?: any, openError?: any }} [options]
+ * @returns {{ lib: { App: new (...args: never[]) => object; SocketModeReceiver: new (...args: never[]) => object; }; calls: any[]; app: () => any; }}
+ */
 function fakeBolt(options = {}) {
   /** @type {any[]} */
   const calls = [];
@@ -88,7 +91,10 @@ function fakeBolt(options = {}) {
             team: 'home',
           }),
         },
-        /** @param {string} method @param {any} args */
+        /**
+         * @param {string} method @param {any} args
+         * @returns {Promise<{ channel: any; ts: string; }>}
+         */
         apiCall: async (method, args) => {
           calls.push([method, args]);
           return {
@@ -97,7 +103,22 @@ function fakeBolt(options = {}) {
           };
         },
         conversations: {
-          /** @param {any} args */
+          /**
+           * @param {any} args
+           * @returns
+           * {Promise<{ channels: { id: string;
+           *   name: string;
+           *   num_members: number;
+           *   }[];
+           *   response_metadata?: undefined;
+           *   } | { channels: { id: string;
+           *   name: string;
+           *   num_members: number;
+           *   }[];
+           *   response_metadata: { next_cursor: string;
+           *   };
+           *   }>}
+           */
           list: async args =>
             args.cursor
               ? { channels: [{ id: 'C2', name: 'alpha', num_members: 2 }] }
@@ -106,7 +127,11 @@ function fakeBolt(options = {}) {
                   response_metadata: { next_cursor: 'n' },
                 },
           /** Two pages: the second member page comes after the cursor. */
-          /** @param {{ cursor?: string }} args */
+          /**
+           * @param {{ cursor?: string }} args
+           * @returns
+           * {Promise<{ members: string[]; response_metadata?: undefined; } | { members: string[]; response_metadata: { next_cursor: string; }; }>}
+           */
           members: async args =>
             args.cursor === 'm2'
               ? { members: ['U3'] }
@@ -116,7 +141,23 @@ function fakeBolt(options = {}) {
                 },
         },
         users: {
-          /** @param {{ user: string }} args */
+          /**
+           * @param {{ user: string }} args
+           * @returns
+           * {Promise<{ user: { is_bot: boolean;
+           *   is_admin: boolean;
+           *   profile: { display_name: string;
+           *   };
+           *   real_name?: undefined;
+           *   } | { is_bot: boolean;
+           *   real_name: string;
+           *   is_admin?: undefined;
+           *   profile?: undefined;
+           *   } | { is_bot: true;
+           *   name: string;
+           *   };
+           *   }>}
+           */
           info: async ({ user }) => ({
             user: USERS.get(user) ?? { is_bot: true, name: 'other-bot' },
           }),
@@ -153,6 +194,7 @@ function fakeBolt(options = {}) {
  * Gets the message callback registered with the fake Slack app.
  *
  * @param {ReturnType<typeof fakeBolt>} fake - The fake Bolt implementation
+ * @returns {any}
  */
 const messageHandler = fake => {
   const handler = fake.app().handlers.message;
@@ -164,6 +206,7 @@ const messageHandler = fake => {
 /**
  * @param {any} [lib] the real Bolt when left out
  * @param {ReturnType<typeof memoryKv>} [kv]
+ * @returns {ReturnType<typeof createPlatform>}
  */
 const createSlack = (lib, kv = memoryKv()) =>
   createPlatform(
@@ -177,6 +220,8 @@ const createSlack = (lib, kv = memoryKv()) =>
  * @param {Parameters<typeof fakeBolt>[0]} [options]
  * @param {ReturnType<typeof memoryKv>} [kv] the channel's store, shared to
  * simulate a restart
+ * @returns
+ * {Promise<{ fake: ReturnType<typeof fakeBolt>; platform: ReturnType<typeof createPlatform>; seen: ReturnType<typeof record>; kv: ReturnType<typeof memoryKv> }>}
  */
 async function setup(options, kv = memoryKv()) {
   const fake = fakeBolt(options);
@@ -190,6 +235,7 @@ async function setup(options, kv = memoryKv()) {
  * Counts what is downloaded, and answers with a short text.
  *
  * @param {TestContext} t
+ * @returns {{ url: string; authorization: string | null; }[]}
  */
 function mockDownloads(t) {
   /** @type {{ url: string, authorization: string | null }[]} */
@@ -213,6 +259,7 @@ function mockDownloads(t) {
  *
  * @param {Awaited<ReturnType<typeof setup>>} slack
  * @param {Record<string, unknown>} file
+ * @returns {Promise<any>}
  */
 async function shareFile({ fake, seen }, file) {
   await fake.app().handlers.message({

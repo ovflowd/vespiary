@@ -46,14 +46,21 @@ export const retireInput = guard => {
   }
 };
 
-/** @param {DoctorState} doctor - May predate explicit membership */
+/**
+ * @param {DoctorState} doctor - May predate explicit membership
+ * @returns {string[]}
+ * Keys for work already waiting when the doctor episode began.
+ */
 export const doctorParticipants = doctor =>
   doctor.episodeKeys ??
   Object.keys(doctor.waiting).filter(
     key => doctor.waiting[key] <= doctor.since
   );
 
-/** @param {PendingWork} pending - Work in a snapshot or batch */
+/**
+ * @param {PendingWork} pending - Work in a snapshot or batch
+ * @returns {string[]} Delivery keys for requests, jobs and terminal decisions.
+ */
 export const workKeys = pending => [
   ...pending.requests.map(requestKey),
   ...pending.jobs.map(item => `job:${item.id}`),
@@ -76,7 +83,11 @@ export const planBatch = (state, pending, now, { cooldown, excluded }) => {
   const waitingForResponse =
     state.nudgesInRow >= NUDGES_BEFORE_RESTART &&
     now - state.lastNudgeAt < RESPONSE_MS;
-  /** @param {string} key - Item key */
+  /**
+   * @param {string} key - Item key
+   * @returns {boolean}
+   * Whether the work is eligible after exclusions and cooldown.
+   */
   const due = key =>
     !excluded?.has(key) &&
     (state.deliveredAt[key] === undefined ||
@@ -472,7 +483,11 @@ export const wakeAction = (
   });
 };
 
-/** @param {PaneObservation} observation - Current pane */
+/**
+ * @param {PaneObservation} observation - Current pane
+ * @returns {boolean | undefined}
+ * Whether the unreadable frame can be treated as a redraw.
+ */
 export const isRedraw = observation =>
   observation.unreadable &&
   !observation.busy &&
@@ -485,6 +500,8 @@ export const isRedraw = observation =>
  * @param {GuardState} state - Guard snapshot
  * @param {PaneObservation} observation - Live pane
  * @param {PendingWork} pending - Work below the job cap
+ * @returns {string | boolean | undefined}
+ * The displaced message key or a truthy pending-work indicator.
  */
 const discardedInput = (state, observation, pending) =>
   state.submission?.empty &&
@@ -498,6 +515,8 @@ const discardedInput = (state, observation, pending) =>
  * @param {PaneObservation} observation - Live pane
  * @param {PendingWork} pending - Work below the job cap
  * @param {number} now - Capture time
+ * @returns {GuardAction[] | null}
+ * Guard actions for the submission, or null if there is no pass to run.
  */
 export const submissionPass = (state, observation, pending, now) => {
   const quiet = !observation.busy && !observation.dialog && !observation.prompt;

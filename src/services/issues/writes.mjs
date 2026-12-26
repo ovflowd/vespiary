@@ -17,6 +17,7 @@ import { issuePolicy } from './references.mjs';
 /**
  * Read the opt-in policy on a project.
  * @param {Project} project - Saved project
+ * @returns {ReturnType<typeof issuePolicy.parse>} The project's issue policy
  */
 export const policyOf = project =>
   issuePolicy.parse(project.providerOverrides.issues ?? {});
@@ -24,6 +25,7 @@ export const policyOf = project =>
 /**
  * Reject writes before requesting human approval.
  * @param {Project} project - Issue project
+ * @returns {ReturnType<typeof policyOf>} The project's issue policy
  */
 export const assertIssueWrites = project => {
   const policy = policyOf(project);
@@ -37,6 +39,7 @@ export const assertIssueWrites = project => {
  * Avoid repointing a saved association if an operator changes account or remote.
  * @param {IssueRepository} repo - Current source
  * @param {IssueSummary} item - Stored association
+ * @returns {boolean} Whether the association still holds
  */
 export const appliesTo = (repo, item) =>
   repo.connectionId === item.connectionId &&
@@ -55,6 +58,8 @@ export const appliesTo = (repo, item) =>
  * @param {Project} project - Issue project
  * @param {{key:string, saved?:IssueSummary, change:{body:string,approved?:boolean,preview?:boolean}|IssuePatch}} input - Target and mutation
  * @param {Writer} writer - Audit principal
+ * @returns {Promise<{ status: string, target: string, body?: string }>} What
+ * was written, or the draft
  */
 export const write = async (
   { provider, audit },

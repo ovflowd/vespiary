@@ -50,6 +50,7 @@ import { createWorkspaceContext } from '../workspace-context.mjs';
  * config.
  * @param {string} cwd
  * @param {string[]} args
+ * @returns {string}
  */
 const git = (cwd, args) =>
   execFileSync('git', args, {
@@ -62,6 +63,7 @@ const git = (cwd, args) =>
 /**
  * @param {TestContext} t
  * @param {{ isolated?: boolean }} [options]
+ * @returns {Promise<{ source: string; home: string; context: WorkspaceContext; commonDir: string; }>}
  */
 const setup = async (t, { isolated = false } = {}) => {
   const source = await createSourceRepo();

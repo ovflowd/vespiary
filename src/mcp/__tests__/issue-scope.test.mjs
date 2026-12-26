@@ -10,6 +10,7 @@ import { createTestServices } from '#test/services.mjs';
 import { issueTools } from '../tools/issues.mjs';
 import { queueTools } from '../tools/queue.mjs';
 
+/** @import { ToolResult } from '../types.d.ts' */
 /** @import {JobLinks} from '#services/issues/types.d.ts' */
 /** @import {ToolCall} from '../types.d.ts' */
 
@@ -97,6 +98,7 @@ it('requires verified attribution for issue actions and an owner decision for fo
    * Run the same validation used by the registered MCP tool.
    * @param {string} name - Tool name
    * @param {Record<string, unknown>} args - JSON arguments
+   * @returns {Promise<ToolResult>}
    */
   const run = async (name, args) => {
     const tool = [...issueTools, ...queueTools].find(

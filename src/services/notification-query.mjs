@@ -9,6 +9,7 @@ const AGAIN = "relation IN ('rerunOf', 'retryOf')";
  * to, and how often it failed. Other jobs do not pay for the lookups. A review
  * series is no substitute: every sub-job shares the one of its parent.
  * @param {ServiceDeps['store']} store - Job store
+ * @returns {string} SQL for the `series` and `failures` columns.
  */
 const failureColumns = ({ driver }) => {
   const failed =
@@ -59,6 +60,10 @@ const NOT_MOVED_ON = `NOT EXISTS (
  * Completed work is ordered by finish time even for a long-running job.
  * @param {ServiceDeps} deps - Job store
  * @param {{projectIds:string[]|null,finished?:boolean,before?:string}} options - Scope and page
+ * @returns {Promise<{ id: string, projectId: string, title: string, state:
+ * string, origin: any, error: string, gateFailureSummary: any, series: string,
+ * failures: number, attempts: number, retries: number, held: boolean, at:
+ * number }[]>} One notice per job of the page.
  */
 export const jobNotices = async (
   { store },

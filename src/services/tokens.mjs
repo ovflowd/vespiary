@@ -32,6 +32,7 @@ import { lockPeople } from './people-checks.mjs';
  *   ServiceDeps,
  *   TokenRole,
  *   TokensService,
+ *   BoundOperations,
  * } from './types.d.ts'
  */
 
@@ -429,6 +430,10 @@ const prune = ({ store, tx, clock }) =>
  * stored; the token is shown once at creation.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
+ * @returns {BoundOperations<{ create: typeof create, verify: typeof verify,
+ * list: typeof list, get: typeof get, revoke: typeof revoke, revokeScope:
+ * typeof revokeScope, revokeOrphans: typeof revokeOrphans, prune: typeof prune
+ * }>} The token operations bound to these dependencies.
  */
 export const createTokensService = deps =>
   bindOperations(deps, {

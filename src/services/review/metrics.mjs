@@ -16,12 +16,15 @@ export const needsAction = [
 
 /** Whether the loop can be dismissed without interrupting an active round.
  * @param {string|null} status - Stored review status
- * @param {boolean} paused - Whether all reviews are held */
+ * @param {boolean} paused - Whether all reviews are held
+ * @returns {boolean} True when it waits for a person, or is pending while
+ * paused. */
 export const canDismiss = (status, paused) =>
   needsAction.includes(status ?? '') || (status === 'pending' && paused);
 
 /** @param {ServiceDeps} deps - Services
- * @param {readonly string[]|null} projects - Visible projects */
+ * @param {readonly string[]|null} projects - Visible projects
+ * @returns {Promise<number>} Series that need someone to act. */
 export async function waitingCount({ store }, projects) {
   const { where, params } = whereClause([
     [`review_status IN ${sqlList(needsAction)}`, ...needsAction],
@@ -34,7 +37,9 @@ export async function waitingCount({ store }, projects) {
   return Number(row?.n);
 }
 
-/** @param {Partial<Series>} data - Stored work item */
+/** @param {Partial<Series>} data - Stored work item
+ * @returns {{ counts: number[], trend: 'flat' | 'converging' | 'diverging' }}
+ * Blockers per reviewed round and their direction. */
 export function seriesMetrics(data) {
   const counts = (data.history ?? [])
     .filter(item => item.reviewedSha)
@@ -43,7 +48,10 @@ export function seriesMetrics(data) {
 }
 
 /** @param {Deps} deps - Services
- * @param {readonly string[]|null} projects - Visible projects */
+ * @param {readonly string[]|null} projects - Visible projects
+ * @returns {Promise<{ paused: boolean, items: any[], stuck: number, converging:
+ * number, roundsToApproval: number[], blockersPerRound: number[], approvalRate:
+ * number | null }>} Every series with totals across them. */
 export async function reviewMetrics(deps, projects) {
   const { review } = await deps.settings.get('swarm');
   const { paused } = review;
@@ -95,7 +103,9 @@ export async function reviewMetrics(deps, projects) {
   };
 }
 
-/** @param {Partial<Series>} data - Stored work item */
+/** @param {Partial<Series>} data - Stored work item
+ * @returns {ReturnType<typeof seriesMetrics> & Pick<Series, 'policy' | 'round'
+ * | 'limit'>} Round position together with the blocker trend. */
 export function seriesSummary(data) {
   const { policy, round, limit } = data;
   return { policy, round, limit, ...seriesMetrics(data) };

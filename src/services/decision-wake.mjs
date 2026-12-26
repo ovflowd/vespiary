@@ -4,11 +4,16 @@ import { toApproval } from './approval-read.mjs';
 import { DECISION_KIND } from './constants.mjs';
 import { decisionDetail } from './decisions.mjs';
 
-/** @import {ServiceDeps} from './types.d.ts' */
+/** @import { ServiceDeps, Approval } from './types.d.ts' */
 
 /** Read durable answers for the requesting orchestrator, including after failover.
  * @param {Pick<ServiceDeps, 'store'>} deps - Approval store
- * @param {string} actor - Orchestrator identity */
+ * @param {string} actor - Orchestrator identity
+ * @returns {Promise<{ ref: string, summary: string, state: Approval['state'],
+ * choice: string | undefined, note: string | undefined, workRef: string |
+ * undefined, decision: boolean }[]>} Up to 20 answers not yet delivered, oldest
+ * first.
+ */
 export const decisionAnswers = async ({ store }, actor) => {
   const rows = await store.all(
     `SELECT * FROM approvals WHERE kind = ? AND COALESCE(decision_recipient, requested_by) = ? AND state <> 'pending'

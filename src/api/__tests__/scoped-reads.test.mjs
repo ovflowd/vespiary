@@ -1101,8 +1101,10 @@ it('filters linked issue associations in job detail, job list and queue', async 
     assert.equal(response.status, 200);
     const shown =
       response.body.jobs?.find(
-        /** @param {typeof job} candidate */ candidate =>
-          candidate.id === job.id
+        /**
+         * @param {typeof job} candidate
+         * @returns {boolean}
+         */ candidate => candidate.id === job.id
       ) ?? response.body;
     assert.deepEqual(shown.links.issues, []);
     assert.doesNotMatch(response.text, /private-connection|stale forge title/);

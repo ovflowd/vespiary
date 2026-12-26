@@ -40,7 +40,10 @@ export function noteOutage(ctx, lane, error) {
   outages.set(lane.key, { count, until: now + pauseAfter(count) });
 }
 
-/** @param {Lane} lane - Queue whose target was read completely */
+/**
+ * @param {Lane} lane - Queue whose target was read completely
+ * @returns {boolean} True if the lane had an outage marker to remove.
+ */
 export const noteAnswer = lane => outages.delete(lane.key);
 
 /** Wait before asking again whether an interrupted push arrived.

@@ -11,7 +11,13 @@ import { parseOpencodeLine } from '#providers/opencode/parser.mjs';
 
 import { runHeadlessTurn } from '../headless.mjs';
 
-/** @param {string} line */
+/** @import { TurnResult } from '../types.d.ts' */
+/** @import { ProviderEvent } from '#providers/types.d.ts' */
+
+/**
+ * @param {string} line
+ * @returns {ProviderEvent | null}
+ */
 const parseLine = line => {
   try {
     return JSON.parse(line);
@@ -24,6 +30,7 @@ const parseLine = line => {
  * @param {string} script
  * @param {{ timeoutMs?: number, signal?: AbortSignal, prompt?: string }}
  * [options]
+ * @returns {Promise<TurnResult>}
  */
 function turn(script, options = {}) {
   return runHeadlessTurn({
@@ -44,6 +51,7 @@ function turn(script, options = {}) {
 /**
  * @param {string} script - What the CLI does
  * @param {Record<string, string>} env - Its keys
+ * @returns {Promise<TurnResult>}
  */
 const runWith = (script, env) =>
   runHeadlessTurn({
@@ -59,7 +67,10 @@ const runWith = (script, env) =>
     timeoutMs: 20_000,
   });
 
-/** @param {string} name - Which login */
+/**
+ * @param {string} name - Which login
+ * @returns {string}
+ */
 const login = name => `{"accessToken":"${name}-access-token-0123456789"}`;
 
 describe('headless turns', () => {

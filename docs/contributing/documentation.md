@@ -9,14 +9,11 @@ or a setting.
 [The index](../README.md) is the table of contents on GitHub and the sidebar of the
 [site](#the-site). A new page needs a line there, in its section:
 
-| Section         | What goes there                                                                      |
-| --------------- | ------------------------------------------------------------------------------------ |
-| Getting started | One path from nothing to a working node                                              |
-| Guides          | One part of Vespiary each: what it does, why, and how to use it                      |
-| Reference       | Complete lists kept in step with the code by tests: CLI, configuration, API, MCP     |
-| Deployment      | One way to install and run Vespiary each                                             |
-| Security        | What Vespiary protects and where that stops, and how to report a vulnerability       |
-| Contributing    | This page, [CONTRIBUTING.md](../../CONTRIBUTING.md), and the designs behind features |
+Use the six sidebar sections in order. **Getting started** covers the first node.
+Under **Guides**, use third-level headings to group pages by task. The sidebar lists
+their links in the same order. Put command and setting lists in **Reference**, installation
+options in **Deployment**, and access and reporting in **Security**. Keep contributor guides
+and design decisions under **Contributing**.
 
 A guide explains and links to the reference for the details: a flag, a setting or a route is
 described once, in its reference page. A design in `docs/design/` is written before the code and
@@ -91,11 +88,11 @@ brackets, such as `<id>`, or in an environment variable, such as `$VESPIARY_TOKE
 
 ## Checks
 
-| Command                 | What it checks                                                                                                                                                              |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `node --run lint:md`    | The Markdown structure of every Markdown file Git tracks, with markdownlint and the rules in `.markdownlint.yaml`; the pre-commit hook checks the staged ones               |
-| `node --run test`       | Links and anchors in the docs, the deploy READMEs, `.github` and the top-level Markdown files, the template, the index, the examples, and the generated files being current |
-| `node --run docs:build` | That the site builds, and that no link on it leads nowhere                                                                                                                  |
+| Command                 | What it checks                                                                                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `node --run lint:md`    | The Markdown structure of every Markdown file Git tracks, with markdownlint and the rules in `.markdownlint.yaml`; the pre-commit hook checks the staged ones |
+| `node --run test`       | Links and anchors in the docs, deployment guides, `.github` and root guides, page structure, examples and generated files                                     |
+| `node --run docs:build` | That the site builds, and that no link on it leads nowhere                                                                                                    |
 
 CI runs all three on every pull request, offline: links to other sites are not followed, since CI
 jobs may reach only the hosts they need.

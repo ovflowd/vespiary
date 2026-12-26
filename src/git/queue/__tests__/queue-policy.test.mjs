@@ -1,3 +1,5 @@
+/** @import { Job } from '#services/models.d.ts' */
+
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
@@ -129,7 +131,10 @@ for (const driver of DRIVERS) {
       land: { speculativeGroupSize: 1 },
     };
     assert.deepEqual(project.providerOverrides, expected);
-    /** @param {string} branch - Requested job branch */
+    /**
+     * @param {string} branch - Requested job branch
+     * @returns {Promise<Job>}
+     */
     const enqueue = branch =>
       queue.enqueue(
         { project: p.id, title: 'work', prompt: 'work', branch },

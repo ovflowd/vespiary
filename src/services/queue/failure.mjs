@@ -80,6 +80,8 @@ const failureOutcome = (
 /**
  * Classify why a job went back to the queue.
  * @param {{usageLimited?: JobFailure['usageLimited'],modelRejected:boolean,connectionLosses:number,memoryRetry?:boolean}} reason - Failure flags
+ * @returns {'memory' | 'connection' | 'usage_limit' | 'model_rejected' |
+ * 'retry'} The most specific cause.
  */
 const requeueReason = reason => {
   if (reason.usageLimited) {
@@ -169,6 +171,7 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
  * @param {boolean} baseRetry - Rechecking retained work
  * @param {JobFailure['usageLimited']} usageLimited - Provider cooldown
  * @param {{availableAt:number,now:number,connectionLosses:number}} retry - Next lease, current time and free retries after a lost connection
+ * @returns {Row} The metadata to store with the requeued job.
  */
 function retryMetadata(
   row,
@@ -209,6 +212,7 @@ function retryMetadata(
  * @param {QueueDeps} deps - Queue services
  * @param {Row} row - Queued snapshot
  * @param {string} message - Routing problem
+ * @returns {Promise<number>} Rows parked; zero when the job changed meanwhile.
  */
 export const parkTarget = async (deps, row, message) => {
   const { store, tx, clock } = deps;
@@ -234,6 +238,7 @@ export const parkTarget = async (deps, row, message) => {
 /**
  * @param {Failure} failure - Runner outcome
  * @param {JobFailure['usageLimited']} usageLimited - Active quota wait
+ * @returns {boolean} Whether the model itself must not be tried again.
  */
 const rejectedModel = (failure, usageLimited) =>
   !usageLimited &&
@@ -244,6 +249,7 @@ const rejectedModel = (failure, usageLimited) =>
  * Memory recovery and provider cooldown retries do not spend a normal attempt.
  * @param {Failure} failure - Failed execution
  * @param {JobFailure['usageLimited']} usageLimited - Remaining cooldown retry
+ * @returns {boolean} Whether this failure counts against the attempts.
  */
 const spendsAttempt = (failure, usageLimited) =>
   !usageLimited && !failure.memoryRetry;
@@ -269,6 +275,9 @@ const freeLosses = (row, { connectionLost, retryable }) => {
  * Bound automatic base refreshes even on a continuously moving branch.
  * @param {Row} row - Current job
  * @param {Failure} failure - Runner outcome
+ * @returns {{ attempts: number, baseRetry: boolean, connectionLosses: number,
+ * usageLimited: { availableAt: number } | undefined, retryable: boolean }} The
+ * counters and verdict for this failure.
  */
 function retryBudget(row, failure) {
   const metadata = schedulingMetadata(row);

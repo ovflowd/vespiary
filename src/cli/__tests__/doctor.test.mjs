@@ -28,6 +28,7 @@ import { webauthnCheck } from '../doctor/webauthn.mjs';
 import { parseSse } from '../sse.mjs';
 import { cli, fakeBin, tempDir } from './fixtures/cli.mjs';
 
+/** @import { Check } from '../types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 const listen = { host: '127.0.0.1', port: 7700 };
@@ -35,6 +36,7 @@ const listen = { host: '127.0.0.1', port: 7700 };
  * @param {string | null} rpId
  * @param {string[]} origins
  * @param {string | null} [publicUrl]
+ * @returns {{ dashboard: { rpId: string | null; origins: string[]; }; instance: { publicUrl: string | null; }; }}
  */
 const settings = (rpId, origins, publicUrl = null) => ({
   dashboard: { rpId, origins },
@@ -610,6 +612,7 @@ describe('doctor runtime checks', () => {
    *
    * @param {any} jobCapacity - Its `jobCapacity`
    * @param {any} [swarm] - The swarm settings
+   * @returns {Check | undefined}
    */
   const capacity = (jobCapacity, swarm = { maxConcurrentJobs: 3 }) =>
     runtimeChecks(
@@ -874,7 +877,29 @@ describe('doctor runtime checks', () => {
     );
     const missing = join(temp.path, 'missing');
     const off = { enabled: false };
-    /** @param {Record<string, any>} providers */
+    /**
+     * @param {Record<string, any>} providers
+     * @returns
+     * {{ providers: { opencode: { enabled: boolean;
+     *   };
+     *   grok: { enabled: boolean;
+     *   };
+     *   perplexity: { enabled: boolean;
+     *   };
+     *   ollama: { enabled: boolean;
+     *   };
+     *   mlx: { enabled: boolean;
+     *   };
+     *   };
+     *   orchestrator: { enabled: boolean;
+     *   provider: string;
+     *   };
+     *   swarm: { provider: string;
+     *   review: { enabled: boolean;
+     *   };
+     *   };
+     *   }}
+     */
     const withProviders = providers => ({
       providers: {
         opencode: off,
@@ -891,6 +916,7 @@ describe('doctor runtime checks', () => {
     /**
      * @param {Record<string, any>} providers
      * @param {{ mode: string, capacity: number }} node
+     * @returns {Promise<{ [k: string]: Check; }>}
      */
     const byId = async (providers, node) => {
       const checks = await agentChecks(withProviders(providers), env, {

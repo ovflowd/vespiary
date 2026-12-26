@@ -18,7 +18,10 @@ import { schedulingMetadata } from './metadata.mjs';
 
 const NO_PIN = 'no node has a usable account for this pin';
 
-/** @param {string} provider - Provider that needs a model */
+/**
+ * @param {string} provider - Provider that needs a model
+ * @returns {string} The hold text shown for the job.
+ */
 const noModel = provider =>
   `no online node has a model for ${getProvider(provider).label}`;
 
@@ -54,11 +57,17 @@ export const recordOffer = async (deps, request) => {
 /**
  * Share node offers across all jobs in a queue snapshot.
  * @param {QueueDeps} deps - Queue store
+ * @returns {(nodeId: string) => Promise<LeaseOffer | undefined>} A cached
+ * reader of node offers.
  */
 export const offerReader = deps => {
   /** @type {Map<string, LeaseOffer | undefined>} */
   const cache = new Map();
-  /** @param {string} nodeId - Node */
+  /**
+   * @param {string} nodeId - Node
+   * @returns {Promise<LeaseOffer | undefined>} The node's last offer, if it
+   * sent one.
+   */
   return async nodeId => {
     if (!cache.has(nodeId)) {
       const offer = await getValue(deps, LEASE_OFFERS, nodeId);
@@ -72,6 +81,7 @@ export const offerReader = deps => {
  * @param {Row} row - Queued job
  * @param {LeaseOffer} offer - What the node cannot run
  * @param {NodePolicy} policy - This installation's accounts, and the only node
+ * @returns {string | null} Why the node cannot run the job, or null.
  */
 const unavailableReason = (
   row,

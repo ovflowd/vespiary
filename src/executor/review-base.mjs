@@ -14,7 +14,10 @@ import { reviewPaths } from './worktree.mjs';
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {GitOptions} options - Detached review
  * @param {string} start - Recorded start of the review
- * @param {string} merged - Newest target commit in the branch */
+ * @param {string} merged - Newest target commit in the branch
+ * @returns {Promise<string>}
+ * The commit to use as the comparison boundary for the reviewed work.
+ */
 const ownChanges = async (context, options, start, merged) => {
   const taken = await context.probe(
     ['rev-list', '--count', `${start}..${merged}`],
@@ -59,10 +62,16 @@ const ownChanges = async (context, options, start, merged) => {
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Detached review
  * @param {Job} job - Pinned review
- * @param {{target:string,auth?:Record<string,string>}} remote - Current target and transport environment */
+ * @param {{target:string,auth?:Record<string,string>}} remote - Current target and transport environment
+ * @returns {Promise<Workspace>}
+ * The same pinned checkout, with mergeability evidence when available.
+ */
 export async function prepareReview(context, workspace, job, { target, auth }) {
   const options = worktreeOptions(context, workspace);
-  /** @param {string[]} args - Git command */
+  /**
+   * @param {string[]} args - Git command
+   * @returns {Promise<string>} Git output from the scratch review export.
+   */
   const run = args => context.run(args, options);
   const ancestor = await run(['merge-base', target, 'HEAD']);
   const merged = ancestor.trim();

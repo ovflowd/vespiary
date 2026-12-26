@@ -157,7 +157,10 @@ const targetOf = async ({ services }, site, fallback) => {
  * @param {ModuleContext} ctx - Daemon
  * @param {Site} site - Loop
  * @param {string} base - Target branch
- * @param {Sightings} seen - Host evidence */
+ * @param {Sightings} seen - Host evidence
+ * @returns {Promise<boolean>}
+ * True only when the matching sighting is fresh enough for this review.
+ */
 const seenAfterReview = async (ctx, site, base, seen) => {
   const match = site.branches
     .map(name => seen[branchName(name)])
@@ -182,7 +185,10 @@ export async function inspectLanded(ctx, sites) {
   /** Record verified sightings before spending the comparison budget.
    * @param {Site[]} group - Sites for one project
    * @param {Project['defaultBranch']} defaultBranch - Fallback target
-   * @param {Sightings | null} seen - Branch cleanup evidence */
+   * @param {Sightings | null} seen - Branch cleanup evidence
+   * @returns {Promise<(Site & { base: string; })[]>}
+   * Targets that still require a landing comparison.
+   */
   const remaining = async (group, defaultBranch, seen) => {
     /** @type {(Site & {base:string})[]} */
     const targets = [];

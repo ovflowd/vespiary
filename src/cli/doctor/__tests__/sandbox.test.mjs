@@ -20,6 +20,7 @@ const claude = { swarm: { provider: 'claude' } };
  * A bootstrap config with only what the check reads.
  * @param {string | null} agentUser
  * @param {string} [agentSocket]
+ * @returns {any}
  */
 const config = (agentUser, agentSocket = '/nonexistent/launch.sock') =>
   /** @type {any} */ ({ executor: { agentUser, agentSocket } });

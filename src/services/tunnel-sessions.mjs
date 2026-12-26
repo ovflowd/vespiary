@@ -57,6 +57,10 @@ const activity = (from, rows, now) => {
 /** Normalize database timestamps and include elapsed time for open sessions.
  * @param {Row} row - Stored connection
  * @param {number} now - Snapshot time
+ * @returns {{ id: any, nodeId: any, nodeName: any, connectedAt: number,
+ * disconnectedAt: number | null, durationMs: number, reason: any,
+ * firstConnection: boolean, closeCode: any, remoteKind: any, version: any,
+ * minMs: any, maxMs: any }} The stored session for display.
  */
 const session = (row, now) => ({
   id: row.id,
@@ -138,6 +142,13 @@ const readPage = async (
 
 /** Keep each listener's history separate on a shared store.
  * @param {Pick<ServiceDeps,'store'|'nodeId'|'clock'>} deps - Listener identity and storage
+ * @returns {{ recover: () => Promise<void>, open: (link: { id: string, nodeId:
+ * string, since: number, remote: string, version: string }) =>
+ * Promise<boolean>, close: (end: { id: string, at: number, reason: string,
+ * code: number, min: number | null, max: number | null }) => Promise<void>,
+ * oldest: () => Promise<number | null>, page: (query: Parameters<typeof
+ * readPage>[1]) => ReturnType<typeof readPage>, prune: (before: number) =>
+ * Promise<number> }} Session history operations for this listener.
  */
 export const createTunnelSessions = ({ store, nodeId: hub, clock }) => ({
   /** Recover links abandoned by an unclean exit. */

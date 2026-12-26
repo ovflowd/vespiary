@@ -211,6 +211,8 @@ planned restart, drain the node with `vespiary nodes drain <id>` and wait for it
 
 ## Upgrades
 
+If you run a 0.3.0 release candidate, start with [Move to 0.1.0](../updates.md#move-to-010).
+
 For a shared PostgreSQL store, drain the cluster and pause any automation that would restart
 members before upgrading. Record each StatefulSet's replica count and scale it to zero. For the
 default release name and namespace:

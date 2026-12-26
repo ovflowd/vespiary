@@ -91,7 +91,10 @@ export function approver(lane, entry, now, policy) {
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote
- * @param {string} base - Protected branch */
+ * @param {string} base - Protected branch
+ * @returns {Promise<(sha: string, named?: boolean) => Promise<boolean>>}
+ * The check reader scoped to the selected project and base.
+ */
 const checkReader = (ctx, project, base) =>
   (ctx.requiredChecks ?? requiredCheckReader)(ctx, project, base);
 
@@ -221,7 +224,10 @@ export async function holdGranted(ctx, project, { lane, entry }, policy) {
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote
  * @param {Lane} lane - Protected branch
- * @param {Entry} entry - Tested candidate */
+ * @param {Entry} entry - Tested candidate
+ * @returns {Promise<boolean>}
+ * True only when the current candidate has the required positive checks.
+ */
 export async function ciReady(ctx, project, lane, entry) {
   const ready = await checkReader(ctx, project, lane.base);
   const policy = await policyFor(ctx, project);

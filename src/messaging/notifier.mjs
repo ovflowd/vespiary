@@ -7,6 +7,7 @@ import { identityOn } from './model.mjs';
 import { currentAudience } from './notification-audience.mjs';
 import { retryAt, takeBudget } from './notification-budget.mjs';
 
+/** @import { DmOutcome } from './direct-message.mjs' */
 /** @import { Person } from '#services/types.d.ts' */
 /**
  * @import {
@@ -52,6 +53,7 @@ const privateRoutes = (person, runtimes) => {
  * @param {OutboundMessage} message - Pending delivery
  * @param {Person} person - Current recipient
  * @param {ChannelRuntime[]} runtimes - Available channels
+ * @returns {ChannelRuntime[]} The runtimes eligible to deliver to the recipient.
  */
 const allowedRoutes = (message, person, runtimes) => {
   const progress = ['progress', 'brief'].includes(message.kind);
@@ -71,13 +73,17 @@ const allowedRoutes = (message, person, runtimes) => {
  * @param {ChannelRuntime} runtime - The destination channel
  * @param {Person} person - The prepared recipient
  * @param {OutboundMessage} message - The prepared message
+ * @returns {Promise<DmOutcome>} The delivery or refusal outcome.
  */
 const sendOutboxDm = (deps, runtime, person, message) => {
   const dispatch = guardDispatch(deps, {
     person,
     runtime,
     projectIds: message.projectId ? [message.projectId] : null,
-    /** Resolve the current recipient for the same project. */
+    /**
+     * Resolve the current recipient for the same project.
+     * @returns {Promise<Person | undefined>} The live recipient when project access still permits delivery.
+     */
     async authorize() {
       const fresh = await currentAudience(deps, message, person.id);
       const allowed = fresh?.people[0];

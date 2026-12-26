@@ -73,7 +73,10 @@ esac`,
 
   return hints;
 };
-/** @param {string} name - A file of the test's /etc */
+/**
+ * @param {string} name - A file of the test's /etc
+ * @returns {Promise<string>}
+ */
 const read = name => readFile(join(etc, name), 'utf8');
 
 describe('what the agent user starts outside its unit', () => {

@@ -17,7 +17,7 @@ import * as terms from './account-terms.mjs';
 import { announceUsable, onUsable, registerTester } from './account-usable.mjs';
 import { create, markUsed, remove, update } from './account-writes.mjs';
 
-/** @import { Account, AccountsDeps, PickOptions, SecretsService, ServiceDeps } from './types.d.ts' */
+/** @import { Account, AccountsDeps, PickOptions, SecretsService, ServiceDeps, BoundOperations } from './types.d.ts' */
 
 /**
  * The account a run uses, marked as used: the pinned one, else the preferred
@@ -49,6 +49,15 @@ const pick = async (deps, provider, options = {}) => {
  *
  * @param {ServiceDeps & Pick<AccountsDeps,"paths">} deps - The store, paths, transactor and clock
  * @param {{ secrets: SecretsService }} services - The secrets service
+ * @returns {BoundOperations<{ list: typeof list, get: typeof get, create:
+ * typeof create, update: typeof update, remove: typeof remove, credential:
+ * typeof credential, markUsed: typeof markUsed, setError: typeof setError,
+ * setCooldown: typeof setCooldown, exhausted: typeof exhausted, candidates:
+ * typeof candidates, shares: typeof shares, resolve: typeof resolve, pick:
+ * typeof pick, ready: typeof accountReady, announceUsable: typeof
+ * announceUsable, onUsable: typeof onUsable, registerTester: typeof
+ * registerTester, test: typeof test }>} The account operations bound to these
+ * dependencies.
  */
 export const createAccountsService = (deps, { secrets }) =>
   bindOperations(

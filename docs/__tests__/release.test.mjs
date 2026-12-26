@@ -141,7 +141,10 @@ async function writeReleaseBin(bin) {
   }
 }
 
-/** @param {string} bin */
+/**
+ * @param {string} bin
+ * @returns {{ env: { PATH: string }, encoding: 'utf8', timeout: number }}
+ */
 function releaseOptions(bin) {
   // A noexec mount can make the shell skip a stub and search later PATH entries.
   assert.ok(!bin.includes(':'), 'release bin must be a single PATH entry');

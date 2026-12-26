@@ -37,7 +37,10 @@ const unblocked = (lane, e) =>
   );
 
 /** Repaired work and work returned by an earlier batch run on their own.
- * @param {Entry} e - Queue entry */
+ * @param {Entry} e - Queue entry
+ * @returns {boolean}
+ * True only for an independent entry eligible for a shared candidate.
+ */
 const shareable = e =>
   !e.solo && !e.repair && !e.gate && !e.stackedOn && !e.leader;
 
@@ -56,7 +59,10 @@ export const candidateFor = (lane, accept = () => true) =>
 
 /** @param {Lane} lane - Current queue
  * @param {Entry} e - Prepared entry at the front
- * @param {{batchSize:number,batchWaitSeconds:number}} policy - Batch limits */
+ * @param {{batchSize:number,batchWaitSeconds:number}} policy - Batch limits
+ * @returns {boolean}
+ * True when policy permits collecting at least one companion entry.
+ */
 export const opensBatch = (lane, e, { batchSize, batchWaitSeconds }) =>
   batchSize > 1 &&
   shareable(e) &&
@@ -70,7 +76,9 @@ export const leaderOf = (lane, e) =>
 
 /** The entries one push lands, in order. Work outside a batch lands alone.
  * @param {Lane} lane - Current queue
- * @param {Entry} e - Leader */
+ * @param {Entry} e - Leader
+ * @returns {Entry[]} Entries ordered as their commits appear in the candidate.
+ */
 export function landingUnits(lane, e) {
   if (!e.batch) {
     return [e];
@@ -216,7 +224,10 @@ export function releaseAll(lane, e) {
 
 /** @param {Entry|undefined} item - Listed member
  * @param {Entry} e - Leader
- * @param {Entry|undefined} previous - Member below it */
+ * @param {Entry|undefined} previous - Member below it
+ * @returns {boolean}
+ * True when the entry follows the expected predecessor and base.
+ */
 const linked = (item, e, previous) => {
   if (!item || !active.has(item.state)) {
     return false;

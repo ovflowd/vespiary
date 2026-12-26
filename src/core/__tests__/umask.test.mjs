@@ -14,7 +14,10 @@ const limits = {
   timeout: 60_000,
 };
 
-/** @param {string} path */
+/**
+ * @param {string} path
+ * @returns {Promise<string>}
+ */
 const modeOf = async path => {
   const { mode } = await stat(path);
 
@@ -70,7 +73,11 @@ describe('programs that a daemon with an agent user starts', limits, () => {
     await temp[Symbol.asyncDispose]();
   });
 
-  /** One look at everything a caller can see of each program. */
+  /**
+   * One look at everything a caller can see of each program.
+   *
+   * @returns {Promise<Record<string, unknown>>}
+   */
   const outcomes = async () => {
     /** @type {Record<string, unknown>} */
     const seen = {};

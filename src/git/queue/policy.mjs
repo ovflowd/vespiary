@@ -1,3 +1,5 @@
+/** @import { RepoRef } from '../types.d.ts' */
+
 import { hash } from 'node:crypto';
 
 import { landPolicy } from '#config/sections/merge-queue.mjs';
@@ -13,11 +15,17 @@ import { standingTerms } from './standing-terms.mjs';
 /** @import { LandingChange } from '#services/decision-types.d.ts' */
 /** @import { Project, Services } from '#services/types.d.ts' */
 /** @import { GitAccount } from '../types.d.ts' */
-/** @param {string} s - Source or policy */
+/**
+ * @param {string} s - Source or policy
+ * @returns {string} The lowercase hexadecimal SHA-256 digest.
+ */
 export const digest = s => hash('sha256', s, 'hex');
 /** Resolve sparse project overrides while preserving automatic enrollment for legacy land policies.
  * @param {QueueSettingsContext} ctx - Queue settings
- * @param {Project} p - Git project */
+ * @param {Project} p - Git project
+ * @returns {Promise<{ bases: string[]; enabled: boolean; baseBranches: string[]; queueReviewedWork: boolean; approvalMode: 'per-entry' | 'standing'; approvalHours: number; requireSignature: boolean; checks: string[][]; allowBaselineFailures: boolean; mergeMethod: 'squash' | 'rebase' | 'keep'; preparationConcurrency: number; batchSize: number; batchWaitSeconds: number; speculativeGroupSize: number; waitForRequiredCI: boolean; pauseOnRedBase: boolean; requeueOnMovedBase: boolean; maxRetries: number; conflicts: boolean; repairModels: string[]; maxRepairAttempts: number; requireLightweightReview: boolean; gateRepairAttempts: number; autoLandAfterRepair: boolean; regenerate: { paths: string[]; command: string[]; }[]; staleDays: number; failedRetentionHours: number; historyDays: number; queueFixOnFailure: boolean; jobChecks?: string[][] | undefined; }>}
+ * Effective policy with the selected base branches resolved.
+ */
 export async function policyFor(ctx, p) {
   const defaults = await ctx.services.settings.get('mergeQueue');
   const legacy = p.providerOverrides.land;
@@ -40,7 +48,10 @@ export async function policyFor(ctx, p) {
  * what counts for a standing grant alone and must stay the same.
  * @param {QueueSettingsContext} ctx - Queue settings
  * @param {Project} p - Git project
- * @param {string} [target] - Requested branch */
+ * @param {string} [target] - Requested branch
+ * @returns {Promise<{ policy: { bases: string[]; enabled: boolean; baseBranches: string[]; queueReviewedWork: boolean; approvalMode: 'per-entry' | 'standing'; approvalHours: number; requireSignature: boolean; checks: string[][]; allowBaselineFailures: boolean; mergeMethod: 'squash' | 'rebase' | 'keep'; preparationConcurrency: number; batchSize: number; batchWaitSeconds: number; speculativeGroupSize: number; waitForRequiredCI: boolean; pauseOnRedBase: boolean; requeueOnMovedBase: boolean; maxRetries: number; conflicts: boolean; repairModels: string[]; maxRepairAttempts: number; requireLightweightReview: boolean; gateRepairAttempts: number; autoLandAfterRepair: boolean; regenerate: { paths: string[]; command: string[]; }[]; staleDays: number; failedRetentionHours: number; historyDays: number; queueFixOnFailure: boolean; jobChecks?: string[][] | undefined; }; key: string; terms: string; formerKey: string; base: string; }>}
+ * Current and legacy keys plus the terms used to compare decisions.
+ */
 export async function laneFor(ctx, p, target) {
   const policy = await policyFor(ctx, p);
   const base = target ?? policy.bases[0];
@@ -86,7 +97,9 @@ export async function laneFor(ctx, p, target) {
   return { policy, key, terms, formerKey, base };
 }
 /** A page of the host is a convenience, so a source that cannot be read has none.
- * @param {string} source - Repository URL */
+ * @param {string} source - Repository URL
+ * @returns {RepoRef | null} Null when no supported remote can be resolved.
+ */
 const remoteOf = source => {
   try {
     return parseRemote(source);
@@ -95,7 +108,11 @@ const remoteOf = source => {
   }
 };
 
-/** @param {string} source - Repository URL */
+/**
+ * @param {string} source - Repository URL
+ * @returns {string | null}
+ * The host's commit-page URL prefix, or null when unavailable.
+ */
 export function commitRoot(source) {
   const repo = remoteOf(source);
   if (!repo || !/^[-.a-z0-9]+$/.test(repo.host)) {
@@ -140,7 +157,10 @@ const sshNames = new Map([
   ['altssh.bitbucket.org', 'bitbucket.org'],
 ]);
 
-/** @param {string} host - Host, maybe with a port */
+/**
+ * @param {string} host - Host, maybe with a port
+ * @returns {string} The host name without a trailing numeric port.
+ */
 const withoutPort = host => host.replace(/:\d+$/, '');
 
 /** @param {{kind:WebKind,host:string}} site - Kind and name of the host

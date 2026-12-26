@@ -49,6 +49,7 @@ const startModels = (ctx, detector, fetcher) => {
      * Forgets the runtime's detection.
      *
      * @param {string} runtime - The runtime whose models changed
+     * @returns {void}
      */
     onChange: runtime => detector.invalidate(runtime),
   });
@@ -63,12 +64,20 @@ const startModels = (ctx, detector, fetcher) => {
  *
  * @param {ModuleContext} ctx - This node
  * @param {NodeJS.ProcessEnv} [env] - CLI search path
+ * @returns {{home: string, node: string, env: NodeJS.ProcessEnv | undefined,
+ * providers: () => Promise<Settings['providers']>}}
+ * Login settings with a fresh provider-settings reader.
  */
 const loginSettings = (ctx, env) => ({
   home: ctx.paths.home,
   node: ctx.config.cluster.nodeName,
   env,
-  /** Reads command overrides again for each sign-in and test. */
+  /**
+   * Reads command overrides again for each sign-in and test.
+   *
+   * @returns {Promise<Settings['providers']>}
+   * Current provider settings including command overrides.
+   */
   providers: () => ctx.services.settings.get('providers'),
 });
 
@@ -123,6 +132,7 @@ export const createProvidersModule = (options = {}) => {
        * Forgets the provider's detection, so its new login shows at once.
        *
        * @param {string} provider - The provider signed in
+       * @returns {void}
        */
       onFinished: provider => detector.invalidate(provider),
       onSignedIn: ctx.services.accounts.announceUsable,

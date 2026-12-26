@@ -192,7 +192,9 @@ it('leaves jobs whose bases name each other the checks of the queue', async () =
   const jobs = {
     hasPull: async () => false,
     /** Ends a search that goes round, so it fails here instead of hanging.
-     * @param {string} id - One of the two */
+     * @param {string} id - One of the two
+     * @returns {Promise<{ branch: null; baseRef: string; metadata: {}; }>}
+     */
     get: async id => ({
       branch: null,
       baseRef: ++reads > 9 ? 'main' : `vespiary/${id === one ? two : one}`,

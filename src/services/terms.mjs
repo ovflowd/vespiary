@@ -7,7 +7,8 @@ import { TERMS, settingsConnections } from '#web/lib/terms.mjs';
 
 /** @import { ServiceDeps, Services } from './types.d.ts' */
 
-/** @param {string} kind - Provider id */
+/** @param {string} kind - Provider id
+ * @returns {boolean} Whether the provider's models run on this computer. */
 export const localRuntime = kind => LOCAL_PROVIDER_IDS.some(id => id === kind);
 
 const namespace = 'integration.challenges';
@@ -17,7 +18,8 @@ const lifetime = 10 * 60_000;
 /** @typedef {{kind:string,version:string,session:string}} Binding */
 /** @typedef {{challengeId:string,via:string,person:string,personId:string|null,termsAccepted:true,kind:string,version:string}} Receipt */
 
-/** @param {ServiceDeps['store']} store - Installation database */
+/** @param {ServiceDeps['store']} store - Installation database
+ * @returns {Promise<Map<string, string>>} Accepted version by receipt key. */
 export const receiptVersions = async store => {
   const rows = await store.all(
     'SELECT key, value FROM kv WHERE namespace = ?',
@@ -32,6 +34,8 @@ export const receiptVersions = async store => {
  * still need their own receipts.
  * @param {Map<string,string>} versions - Installation receipts
  * @param {string} kind - Provider
+ * @returns {string | undefined} The current version if accepted anywhere, else
+ * the last one found.
  */
 export const installVersion = (versions, kind) => {
   let previous;
@@ -49,13 +53,15 @@ export const installVersion = (versions, kind) => {
 /** Only installable agents can leave software behind after disconnection.
  * @param {Map<string,string>} versions - Saved receipts
  * @param {string} kind - Integration kind
+ * @returns {string | undefined} Version reviewed for the software itself.
  */
 export const standaloneReviewVersion = (versions, kind) =>
   INSTALLABLE_AGENTS.includes(kind)
     ? installVersion(versions, kind)
     : versions.get(`${kind}:install`);
 
-/** @param {string} kind - Provider awaiting an owner review */
+/** @param {string} kind - Provider awaiting an owner review
+ * @returns {string} Message telling the person a new review is waiting. */
 export const changedTermsMessage = kind => {
   const policy = TERMS[kind];
   return `${policy.name} terms changed. Version ${policy.version} is pending. The dashboard will notify an owner on next use.`;
@@ -109,6 +115,7 @@ export const deferReviews = async (store, versions, installs = []) => {
  * @param {string} kind - Provider
  * @param {string} ref - Connection or standalone installation
  * @param {boolean} [recordUse] - False when advertising satellite availability
+ * @returns {Promise<boolean>} False while the current version is unaccepted.
  */
 export const readyForUse = async (kv, kind, ref, recordUse = true) => {
   const policy = TERMS[kind];
@@ -136,11 +143,14 @@ export const readyForUse = async (kv, kind, ref, recordUse = true) => {
 /** Keep receipts beyond the lifetime of a challenge or audit entry.
  * @param {Pick<ServiceDeps,'clock'|'tx'|'store'>} deps - Transaction and store
  * @param {Services['kv']} kv - Shared storage
+ * @returns {Pick<ReturnType<typeof createTermsService>, 'record' | 'attempts' |
+ * 'defer' | 'versions'>} The receipt half of the terms service.
  */
 const receiptsStore = ({ clock, tx, store }, kv) => ({
   /** Publish only after the receipt is durable, including settings and CLI reviews.
    * @param {Receipt} receipt - Verified acceptance
    * @param {string} ref - Connection id
+   * @returns {Promise<void>} Settles once the receipt is committed.
    */
   record(receipt, ref) {
     return tx.run(async () => {
@@ -162,7 +172,8 @@ const receiptsStore = ({ clock, tx, store }, kv) => ({
       tx.append('integration.terms', null, { kind });
     });
   },
-  /** Only first-use requests for the current version belong in the inbox. */
+  /** Only first-use requests for the current version belong in the inbox.
+   * @returns {Promise<Set<string>>} Receipt keys still waiting for the owner. */
   async attempts() {
     const rows = await store.all(
       'SELECT key,value FROM kv WHERE namespace = ?',
@@ -185,7 +196,8 @@ const receiptsStore = ({ clock, tx, store }, kv) => ({
     const versions = await receiptVersions(store);
     await deferReviews(store, versions);
   },
-  /** Read the versions together so a bell poll costs one query for all receipts. */
+  /** Read the versions together so a bell poll costs one query for all receipts.
+   * @returns {Promise<Map<string, string>>} Accepted version by receipt key. */
   async versions() {
     return receiptVersions(store);
   },
@@ -194,10 +206,18 @@ const receiptsStore = ({ clock, tx, store }, kv) => ({
 /** Share challenges across daemon replicas and commit each review with its audit.
  * @param {ServiceDeps} deps - Store dependencies
  * @param {Pick<Services,'kv'|'audit'>} services - Shared storage
+ * @returns {{ issue(binding: Binding): Promise<{ challengeId: string, kind:
+ * string, termsVersion: string, expiresAt: number }>, consume(session: string,
+ * receipts: Receipt[]): Promise<void>, record(receipt: Receipt, ref: string):
+ * Promise<void>, attempts(): Promise<Set<string>>, defer(): Promise<void>,
+ * versions(): Promise<Map<string, string>> }} Challenges and receipts together.
  */
 export const createTermsService = ({ clock, tx, store }, { kv, audit }) => ({
   ...receiptsStore({ clock, tx, store }, kv),
-  /** @param {Binding} binding - Policy and authenticated session */
+  /** @param {Binding} binding - Policy and authenticated session
+   * @returns {Promise<{ challengeId: string, kind: string, termsVersion:
+   * string, expiresAt: number }>} The challenge to send back with the
+   * acceptance. */
   async issue(binding) {
     const now = clock.now();
     const challengeId = randomToken();
@@ -213,6 +233,8 @@ export const createTermsService = ({ clock, tx, store }, { kv, audit }) => ({
   },
   /** @param {string} session - Authenticated session
    * @param {Receipt[]} receipts - One per reviewed kind in the submission
+   * @returns {Promise<void>} Settles once every receipt and its audit entry are
+   * saved.
    */
   consume(session, receipts) {
     return tx.run(async () => {
@@ -256,6 +278,9 @@ export const createTermsService = ({ clock, tx, store }, { kv, audit }) => ({
 /** @param {Services} services - Store
  * @param {{kind:string,ref:string}} item - Integration
  * @param {boolean} admin - Whether the caller can open People
+ * @returns {Promise<{ person: string, personId?: string, at: number, version:
+ * string, kind: string } | null>} Who accepted the current version and when, if
+ * anyone.
  */
 export const currentReceipt = async (services, item, admin) => {
   const receipt = await services.kv.get(
@@ -277,6 +302,8 @@ export const currentReceipt = async (services, item, admin) => {
  * Project only the review targets, without loading test results or resolving
  * project dependencies on every bell poll. A CI pool also has a runner card.
  * @param {Services} services - Current connections
+ * @returns {Promise<{ group: string, kind: string, ref: string, name: string
+ * }[]>} Every connection that can need a review.
  */
 const reviewTargets = async services => {
   const [accounts, git, remotes, pools, settings] = await Promise.all([
@@ -329,6 +356,8 @@ const reviewTargets = async services => {
  * @param {string} id - Integration's public review id
  * @param {string} person - Authenticated owner id
  * @param {number} since - Decision creation time
+ * @returns {Promise<boolean>} True when this person accepted since the decision
+ * was made.
  */
 export const verifyDecisionTerms = async (services, id, person, since) => {
   const targets = await reviewTargets(services);
@@ -340,7 +369,9 @@ export const verifyDecisionTerms = async (services, id, person, since) => {
   return Boolean(receipt?.personId === person && Number(receipt.at) >= since);
 };
 
-/** @param {Services} services - Current connections and shared receipts */
+/** @param {Services} services - Current connections and shared receipts
+ * @returns {Promise<{ id: string, kind: string, name: string, version: string
+ * }[]>} Attempted connections and software still unaccepted. */
 export const pendingReviews = async services => {
   const attempts = await services.terms.attempts();
   if (!attempts.size) {

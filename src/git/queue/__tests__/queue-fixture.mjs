@@ -1,3 +1,5 @@
+/** @import { Project, Job } from '#services/types.d.ts' */
+
 import assert from 'node:assert/strict';
 
 import { digest } from '../policy.mjs';
@@ -10,6 +12,7 @@ import { digest } from '../policy.mjs';
  * @param {Services} services - Fixture services
  * @param {string} source - Repository URL
  * @param {Parameters<Services['projects']['create']>[0]['providerOverrides']} providerOverrides - Scenario settings
+ * @returns {Promise<Project>}
  */
 export const createQueueProject = (services, source, providerOverrides) =>
   services.projects.create({
@@ -27,11 +30,14 @@ export const createQueueProject = (services, source, providerOverrides) =>
  * @param {Services['queue']} queue - Fixture queue
  * @param {string} source - Repository URL
  * @param {{markRunning?:boolean}} [options] - Record the checkout before completion
+ * @returns {(resultSummary: string, metadata: QueueEvidence) => Promise<Job>}
  */
 export const completeQueuedJob =
   (queue, source, { markRunning = false } = {}) =>
   /** @param {string} resultSummary - Worker reply
-   * @param {QueueEvidence} metadata - Git evidence */
+   * @param {QueueEvidence} metadata - Git evidence
+   * @returns {Promise<Job>}
+   */
   async (resultSummary, metadata) => {
     const job = await queue.lease({ nodeId: 'node' });
     assert.ok(job);

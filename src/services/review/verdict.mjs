@@ -37,8 +37,11 @@ const unfinishedReport =
 const explicitDecline =
   /\b(?:i|we) (?:(?:have to|must) )?(?:declin(?:e|ed)|refus(?:e|ed)) (?:this|the) (?:request|review|triage)\b|\b(?:i|we) (?:have no|lack) access to (?:the |this )?(?:checkout|repo(?:sitory)?)\b/i;
 
-/** Test the prose for refusals to inspect the source or finish the assignment.
- * @param {string} text - Review or triage report prose */
+/**
+ * Test the prose for refusals to inspect the source or finish the assignment.
+ * @param {string} text - Review or triage report prose
+ * @returns {boolean} Whether the report is incomplete
+ */
 export function incompleteInspection(text) {
   const prose = text
     .split(/\r?\n/)
@@ -57,8 +60,11 @@ export function incompleteInspection(text) {
   );
 }
 
-/** Ignore Markdown decorations for matching, preserving original finding text.
- * @param {string} line - Raw report line */
+/**
+ * Ignore Markdown decorations for matching, preserving original finding text.
+ * @param {string} line - Raw report line
+ * @returns {string} The undecorated line
+ */
 const plain = line =>
   line
     .replaceAll(/[*_`]/g, '')
@@ -67,9 +73,12 @@ const plain = line =>
     .replace(/^\d+[.)]\s+/, '')
     .trim();
 
-/** A comparison base and historical references are not checkout evidence.
+/**
+ * A comparison base and historical references are not checkout evidence.
  * @param {string} line - Undecorated report line
- * @param {string} head - Pinned commit */
+ * @param {string} head - Pinned commit
+ * @returns {boolean} Whether no other commit is named
+ */
 function matchesHead(line, head) {
   const standalone =
     /^(?:\(|\[)?([a-f\d]{40}(?:[a-f\d]{24})?)(?:\)|\])?$/i.exec(line);
@@ -95,7 +104,12 @@ function matchesHead(line, head) {
   return true;
 }
 
-/** @param {string} line - Markdown table row */
+/**
+ * Splits a row at unescaped pipes into plain cells.
+ *
+ * @param {string} line - Markdown table row
+ * @returns {string[]} The cells
+ */
 const cells = line =>
   line
     .trim()
@@ -104,9 +118,13 @@ const cells = line =>
     .split(/(?<!\\)\|/)
     .map(plain);
 
-/** Require a header and matching separator before interpreting pipes as columns.
+/**
+ * Require a header and matching separator before interpreting pipes as columns.
  * @param {string} line - Possible header
- * @param {string} [separator] - Following line */
+ * @param {string} [separator] - Following line
+ * @returns {{ header: string[], column: number } | undefined} The header and
+ * the severity column, or undefined
+ */
 function tableHeader(line, separator = '') {
   if (!line.includes('|') || !separator.includes('|')) {
     return;
@@ -127,10 +145,16 @@ function tableHeader(line, separator = '') {
 
 /** @typedef {{text:string,level?:string,required:boolean}} Finding */
 
-/** @param {string[]} lines - Review body
+/**
+ * Reads the table's rows, rejecting it if one is incomplete or names another commit.
+ *
+ * @param {string[]} lines - Review body
  * @param {number} start - Header position
  * @param {NonNullable<ReturnType<typeof tableHeader>>} table - Column names
- * @param {string} head - Pinned commit */
+ * @param {string} head - Pinned commit
+ * @returns {{ text: string, level: string, required: boolean }[] | undefined}
+ * The rows, or undefined
+ */
 function tableRows(lines, start, { header, column }, head) {
   const commit = header.findIndex(cell =>
     /^(?:reviewed )?(?:commit|sha|head)$/i.test(cell)
@@ -151,7 +175,12 @@ function tableRows(lines, start, { header, column }, head) {
   return rows;
 }
 
-/** @param {string} line - Section or count */
+/**
+ * Recognises a line that only names a severity section.
+ *
+ * @param {string} line - Section or count
+ * @returns {'blocker' | 'minor' | undefined} The section, or undefined
+ */
 function sectionLabel(line) {
   if (/^(?:release )?blockers?:?$/i.test(line)) {
     return 'blocker';
@@ -162,9 +191,13 @@ function sectionLabel(line) {
 }
 
 /**
+ * Tells what a line does to the finding being read.
+ *
  * @param {string} raw - Original line
  * @param {boolean} steps - Inside numbered reproduction steps
  * @param {number[]} counts - Blocker totals claimed in this report
+ * @returns {'metadata' | 'title' | 'body' | 'invalid' | 'section'} The kind of
+ * line
  */
 function boundary(raw, steps, counts) {
   const line = plain(raw);
@@ -197,10 +230,14 @@ function boundary(raw, steps, counts) {
   return 'body';
 }
 
-/** Collect complete paragraphs before interpreting their severity. Numbered
+/**
+ * Collect complete paragraphs before interpreting their severity. Numbered
  * reproduction steps are part of the current paragraph.
  * @param {string[]} lines - Report body
- * @param {string} head - Verified checkout */
+ * @param {string} head - Verified checkout
+ * @returns {{ findings: Finding[], counts: number[] } | undefined} The findings
+ * and claimed counts, or undefined
+ */
 function records(lines, head) {
   /** @type {Finding[]} */
   const result = [];
@@ -264,8 +301,13 @@ function records(lines, head) {
   return { findings: result, counts };
 }
 
-/** @param {string} line - Undecorated line
- * @param {Set<string>} levels - All severity claims in this record */
+/**
+ * Collects the severity a line declares and tells whether it starts the finding's text.
+ *
+ * @param {string} line - Undecorated line
+ * @param {Set<string>} levels - All severity claims in this record
+ * @returns {boolean} Whether text comes before the severity marker
+ */
 function readField(line, levels) {
   if (
     /^\[?(?:critical|high|medium|low|major|trivial|unknown|P\d+)(?:\]|:)/i.test(
@@ -298,9 +340,13 @@ function readField(line, levels) {
   return /\w/.test(line.slice(0, marker.index));
 }
 
-/** Reject conflicting labels and malformed fields even alongside valid notes.
+/**
+ * Reject conflicting labels and malformed fields even alongside valid notes.
  * @param {Finding} record - One complete finding
- * @param {boolean} bare - Legacy BLOCKER heading */
+ * @param {boolean} bare - Legacy BLOCKER heading
+ * @returns {'blocker' | 'invalid' | 'minor' | undefined} The severity, or
+ * undefined for none
+ */
 function classify({ text, level, required }, bare) {
   /** @type {Set<string>} */
   const levels = new Set();
@@ -338,7 +384,11 @@ function classify({ text, level, required }, bare) {
     : 'invalid';
 }
 
-/** Invalid reviews never approve a head. */
+/**
+ * Invalid reviews never approve a head.
+ * @returns {{ verdict: string, reviewedSha: null, blockers: string[], minors:
+ * string[] }} A failed verdict
+ */
 const failed = () => ({
   verdict: 'review failed',
   reviewedSha: null,
@@ -346,10 +396,14 @@ const failed = () => ({
   minors: [],
 });
 
-/** Accept legacy reports without a printed SHA only with a pinned checkout.
+/**
+ * Accept legacy reports without a printed SHA only with a pinned checkout.
  * @param {unknown} text - Full provider response
  * @param {unknown} expected - Parent commit
- * @param {unknown} actual - Executor checkout */
+ * @param {unknown} actual - Executor checkout
+ * @returns {{ verdict: string, reviewedSha: string | null, blockers: string[],
+ * minors: string[] }} The verdict
+ */
 export function parseVerdict(text, expected, actual) {
   const value = report.safeParse(text).data;
   const reviewedSha = sha.safeParse(expected).data;
@@ -373,10 +427,16 @@ export function parseVerdict(text, expected, actual) {
   return interpret(header, body, reviewedSha, bare);
 }
 
-/** @param {string} header - Verdict line
+/**
+ * Turns the findings into the verdict for the reviewed commit.
+ *
+ * @param {string} header - Verdict line
  * @param {string[]} body - Finding lines
  * @param {string} reviewedSha - Verified commit
- * @param {boolean} bare - Legacy BLOCKER heading */
+ * @param {boolean} bare - Legacy BLOCKER heading
+ * @returns {{ verdict: string, reviewedSha: string | null, blockers: string[],
+ * minors: string[] }} The verdict
+ */
 function interpret(header, body, reviewedSha, bare) {
   const parsed = records(body, reviewedSha);
   if (!parsed) {

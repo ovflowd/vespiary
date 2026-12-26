@@ -8,7 +8,15 @@ import { MIGRATIONS } from '#store/migrations/index.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { createTestStore, DRIVERS } from '#test/stores.mjs';
 
-/** @import { ApprovalsService, Services } from '#services/types.d.ts' */
+/**
+ * @import {
+ * Approval,
+ * ApprovalsService,
+ * Job,
+ * Project,
+ * Services,
+ * } from '#services/types.d.ts'
+ */
 /** @import { Migration, Store } from '#store/types.d.ts' */
 /** @import { TestServices } from '#test/types.d.ts' */
 
@@ -314,6 +322,7 @@ const actor = { by: 'token:orchestrator' };
  * @param {Services} services - Approval service
  * @param {string} workItem - Job to review
  * @param {'cancel_review' | 'extend_review_cap'} type - Review action
+ * @returns {Promise<Approval>}
  */
 const fileReviewAction = ({ approvals }, workItem, type) =>
   approvals.createDecision(
@@ -337,6 +346,7 @@ const fileReviewAction = ({ approvals }, workItem, type) =>
  * Answers a review decision as an owner.
  * @param {ApprovalsService} approvals - Approval service
  * @param {string} ref - The decision to answer
+ * @returns {Promise<Approval & { selfDecision: boolean; }>}
  */
 const choose = (approvals, ref) =>
   approvals.decide(ref, {
@@ -377,6 +387,12 @@ const restoreLegacyReviewSchema = async (store, beforeSeries) => {
  * Creates two legacy reviews whose shared source is later deleted.
  * @param {TestServices} t - Fixture
  * @param {boolean} intermediate - Whether the reviews follow a fix or rerun a review
+ * @returns {Promise<{ project: Project;
+ * root: Job;
+ * removed: Job;
+ * first: Job;
+ * second: Job;
+ * }>}
  */
 const seedReviewSeries = async (t, intermediate) => {
   const { queue } = t.services;

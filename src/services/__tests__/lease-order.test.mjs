@@ -1,3 +1,5 @@
+/** @import { Job } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
@@ -7,6 +9,7 @@ import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
 import { MEMORY_PASS_MS } from '../constants.mjs';
+/** @import { TestServices } from '../../__tests__/fixtures/types.js' */
 
 const gib = 2 ** 30;
 const memory = { free: 2 * gib, ceiling: 4 * gib, auto: true };
@@ -15,7 +18,17 @@ const roomy = { ...memory, free: 4 * gib };
 const check = { checks: [['npm', 'test']] };
 
 for (const driver of DRIVERS) {
-  /** Services with a project and shorthands to queue and lease. */
+  /**
+   * Services with a project and shorthands to queue and lease.
+   * @returns {Promise<{ t:
+   * TestServices, enqueue: (title:
+   * string, extra?: object, by?: string) => Promise<Job>, enqueueBig: (title:
+   * string, extra?: object, options?: { by?: string, size?: number }) =>
+   * Promise<void>, repairInput: () => Promise<{ mode: string, provider: string,
+   * metadata: { hunkOnly: boolean, repairPolicy: string, target: string } }>,
+   * next: (offer?:
+   * object) => Promise<string | undefined> }>}
+   */
   const setup = async () => {
     const t = await createTestServices({ driver });
     const project = await createProject(t.services);
@@ -24,6 +37,7 @@ for (const driver of DRIVERS) {
      * @param {string} title - Job
      * @param {object} [extra] - Priority and metadata
      * @param {string} [by] - Who queues it
+     * @returns {Promise<Job>}
      */
     const enqueue = (title, extra = {}, by = 'merge-queue') =>
       queue.enqueue(
@@ -46,7 +60,11 @@ for (const driver of DRIVERS) {
         job.id,
       ]);
     };
-    /** Allows conflict repairs, and returns what the queue sends with one. */
+    /**
+     * Allows conflict repairs, and returns what the queue sends with one.
+     * @returns {Promise<{ mode: string, provider: string, metadata: { hunkOnly:
+     * boolean, repairPolicy: string, target: string } }>}
+     */
     const repairInput = async () => {
       const { settings } = t.services;
       await settings.update(
@@ -66,7 +84,10 @@ for (const driver of DRIVERS) {
         },
       };
     };
-    /** @param {object} [offer] - What the node sends */
+    /**
+     * @param {object} [offer] - What the node sends
+     * @returns {Promise<string | undefined>}
+     */
     const next = async offer => {
       const job = await queue.lease({ nodeId: 'n1', ...offer });
       return job?.title;

@@ -28,7 +28,10 @@ it('names removed work without looking up its review', async () => {
     services: {
       ci: { results: async () => new Map([['weba', { state: 'passing' }]]) },
       jobs: {
-        /** @param {string[]} ids - Jobs and reviews */
+        /**
+         * @param {string[]} ids - Jobs and reviews
+         * @returns {Promise<Map<string, {title?: string, parentId?: string, verdict?: string}>>}
+         */
         mergeLabels: async ids => {
           asked = ids;
           return new Map([

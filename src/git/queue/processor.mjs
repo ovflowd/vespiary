@@ -107,7 +107,9 @@ async function land(ctx, p, work, policy) {
 }
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {QueueWork} work - Current entry and resources held until persistence */
+ * @param {QueueWork} work - Current entry and resources held until persistence
+ * @returns {Promise<void>}
+ */
 const advance = async (ctx, p, work) => {
   const { lane, entry: e } = work;
   const { jobs } = ctx.services;
@@ -159,7 +161,9 @@ const advance = async (ctx, p, work) => {
 };
 /** @param {ModuleContext} ctx - Daemon
  * @param {Project} p - One project
- * @param {string} [base] - Branch */
+ * @param {string} [base] - Branch
+ * @returns {Promise<void>}
+ */
 export async function processProject(ctx, p, base) {
   const policy = await policyFor(ctx, p);
   const target = base ?? policy.bases[0];
@@ -381,7 +385,9 @@ function assertReady(entry) {
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
  * @param {QueueWork} work - Active entry
- * @param {Pick<RepairRequest,'source'|'policy'>} inputs - Current requirements */
+ * @param {Pick<RepairRequest,'source'|'policy'>} inputs - Current requirements
+ * @returns {Promise<void>}
+ */
 async function decide(ctx, p, work, { source, policy }) {
   const { entry: e, lane } = work;
   const checking = e.state === 'checking';

@@ -9,7 +9,7 @@ import { inspectIndex, serverSchema } from './hub-index.mjs';
 import { mirror, updateHub } from './hubs.mjs';
 import { bundledSkills, registryPage } from './market-sources.mjs';
 
-/** @import {Services} from '../types.d.ts' */
+/** @import { Services, Approval } from '../types.d.ts' */
 export { canonical };
 export {
   catalogBody,
@@ -28,7 +28,11 @@ export {
 
 export const namespace = 'agent-catalog';
 
-/** @param {unknown} value - Untrusted display text */
+/**
+ * @param {unknown} value - Untrusted display text
+ * @returns {boolean} Whether the text looks like a prompt injection or an
+ * exfiltration attempt.
+ */
 export const suspicious = value =>
   /ignore.{0,50}(previous|instructions|rules)|exfiltrat|send.{0,50}(secret|token|key)|curl .{0,80}\$/i.test(
     JSON.stringify(value)
@@ -38,7 +42,11 @@ export const suspicious = value =>
  * @returns {Promise<Catalog|undefined>} Saved declarations */
 const rawCatalog = services => services.kv.get(namespace, 'catalog');
 
-/** @param {Services} services - Shared store */
+/**
+ * @param {Services} services - Shared store
+ * @returns {Promise<Catalog | undefined>} The stored catalog with approval
+ * states resolved.
+ */
 export async function readCatalog(services) {
   const catalog = await rawCatalog(services);
   if (!catalog) {
@@ -60,7 +68,10 @@ export async function readCatalog(services) {
 }
 
 /** @param {Services} services - Approval queue
- * @param {Catalog['skills'][string]} entry - Installed skill */
+ * @param {Catalog['skills'][string]} entry - Installed skill
+ * @returns {Promise<boolean>} Whether the skill is verified or its exact pin
+ * was approved.
+ */
 async function approvedSkill(services, entry) {
   if (entry.skill.status === 'verified') {
     return true;
@@ -77,7 +88,10 @@ async function approvedSkill(services, entry) {
 
 /** Missing or expired decisions cannot authorize delivery.
  * @param {Services} services - Approval queue
- * @param {string} [id] - Request for this pin */
+ * @param {string} [id] - Request for this pin
+ * @returns {Promise<Approval | undefined>} The request, only while it is
+ * approved.
+ */
 async function approvedRequest(services, id) {
   if (!id) {
     return;
@@ -94,7 +108,10 @@ async function approvedRequest(services, id) {
 
 /** @param {Services} services - Shared store
  * @param {Action} input - Owner action
- * @param {(state:Catalog)=>void} [review] - Capture the version actually compared on write */
+ * @param {(state:Catalog)=>void} [review] - Capture the version actually compared on write
+ * @returns {Promise<{ bundle: string } | undefined>} The exported bundle, for
+ * an export action.
+ */
 export async function changeCatalog(services, input, review) {
   const previous = await rawCatalog(services);
   /** @type {Catalog} */
@@ -164,7 +181,10 @@ async function persist(services, previous, next) {
 }
 
 /** @param {Services} services - Owner approval queue
- * @param {Server} server - Full declaration */
+ * @param {Server} server - Full declaration
+ * @returns {Promise<{ server: Server, revision: string, approvalId: string,
+ * approved: boolean }>} The pending entry awaiting the owner.
+ */
 async function requestApproval(services, server) {
   const revision = hash('sha256', JSON.stringify(server));
   const warning = suspicious(server)
@@ -243,7 +263,10 @@ async function install(services, next, input) {
 /** Keep an active approval when an install request only changes scope.
  * @param {Services} services - Approval queue
  * @param {Catalog['skills'][string]|undefined} prior - Installed skill
- * @param {Extract<Action,{action:'install'}>} input - Reviewed pin */
+ * @param {Extract<Action,{action:'install'}>} input - Reviewed pin
+ * @returns {Promise<boolean>} True when only the scope of the approved pin was
+ * changed.
+ */
 async function scopeApprovedSkill(services, prior, input) {
   const changesScope =
     input.global !== undefined || input.projects !== undefined;
@@ -280,7 +303,9 @@ function checkRevision(prior, input, changes = []) {
 
 /** @param {Catalog['servers'][string]|undefined} prior - Installed revision
  * @param {Server} published - Rechecked server
- * @param {Extract<Action,{action:'install'}>} input - Owner review */
+ * @param {Extract<Action,{action:'install'}>} input - Owner review
+ * @returns {Server} The declaration to store, with the reviewed scope.
+ */
 function reviewedServer(prior, published, input) {
   if (!prior) {
     checkRevision(prior, input);
@@ -312,7 +337,10 @@ function remove(next, input) {
 
 /** Check the installed skill even if its hub is gone.
  * @param {Catalog} next - Catalog update
- * @param {Extract<Action,{action:'scope'|'remove'}>} input - Exact pin */
+ * @param {Extract<Action,{action:'scope'|'remove'}>} input - Exact pin
+ * @returns {Catalog['skills'][string]} The installed pin that matches the
+ * input.
+ */
 function reviewedSkill(next, input) {
   const pin = next.skills[input.name];
   if (!pin || pin.hub !== input.hub || pin.skill.checksum !== input.checksum) {
@@ -323,7 +351,10 @@ function reviewedSkill(next, input) {
 
 /** Keep unedited overrides when switching versions or editing a pin.
  * @param {Pick<Server,'projects'|'global'>|undefined} previous - Existing pin
- * @param {Extract<Action,{checksum:string}>} input - Scope patch */
+ * @param {Extract<Action,{checksum:string}>} input - Scope patch
+ * @returns {{ projects: Record<string, boolean>, global: boolean }} The
+ * previous scope with the patch applied.
+ */
 function mergeScope(previous, input) {
   return {
     projects: { ...previous?.projects, ...input.projects },
@@ -334,7 +365,10 @@ function mergeScope(previous, input) {
 /** Bind each unsigned exception to the exact reviewed publication.
  * @param {Services} services - Approval queue
  * @param {Hub} source - Owner trust settings
- * @param {Skill} row - Rechecked pin */
+ * @param {Skill} row - Rechecked pin
+ * @returns {Promise<string | undefined>} The approval request id; nothing for a
+ * verified skill.
+ */
 async function skillApproval(services, source, row) {
   if (row.status === 'verified') {
     return;
@@ -363,7 +397,10 @@ async function skillApproval(services, source, row) {
 }
 
 /** @param {Catalog} next - Catalog
- * @param {string} hub - Source */
+ * @param {string} hub - Source
+ * @returns {HubPublication | undefined} The bundled or synced publication of
+ * the hub.
+ */
 function publication(next, hub) {
   return hub === 'vespiary' && next.sources?.vespiary !== false
     ? bundledSkills()

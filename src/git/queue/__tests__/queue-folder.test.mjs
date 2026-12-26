@@ -1,3 +1,5 @@
+/** @import { Project, Job } from '#services/models.d.ts' */
+
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
@@ -33,7 +35,9 @@ const leader = (t, agentUser) =>
 
 /** A folder project with everything set that would give a clone a queue, work of
  * a job, and a queue record that nothing should have made.
- * @param {TestServices} t - Scratch services */
+ * @param {TestServices} t - Scratch services
+ * @returns {Promise<{ p: Project; job: Job; key: string; stored: { project: string; name: string; base: string; key: string; terms: string; paused: boolean; entries: { id: string; state: string; inFlight: string; head: string; candidate: string; base: string; review: string; reviewedAt: number; priority: number; depends: never[]; }[]; }; }>}
+ */
 async function folder(t) {
   const p = await t.services.projects.create({
     name: 'demo',
@@ -74,7 +78,10 @@ async function folder(t) {
   return { p, job, key, stored };
 }
 
-/** @param {TestServices} t - Scratch services */
+/**
+ * @param {TestServices} t - Scratch services
+ * @returns {Promise<number>}
+ */
 const jobCount = async t => {
   const row = await t.store.get('SELECT COUNT(*) AS total FROM jobs');
   return Number(row?.total);

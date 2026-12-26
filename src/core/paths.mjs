@@ -12,6 +12,7 @@ const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 /**
  * Identifies an installation even if only part of init completed.
  * @param {string} file - A possible state file
+ * @returns {boolean} Whether the expected state path identifies a regular file.
  */
 const stateFile = file =>
   statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
@@ -19,6 +20,8 @@ const stateFile = file =>
 /**
  * @param {NodeJS.ProcessEnv} env - CLI environment
  * @param {NodeJS.Platform} platform - Target system
+ * @returns {string}
+ * The home directory selected for the supplied environment and platform.
  */
 const userHome = (env, platform) =>
   env.HOME || (platform === 'win32' && env.USERPROFILE) || homedir();
@@ -28,6 +31,8 @@ const userHome = (env, platform) =>
  * @param {NodeJS.ProcessEnv} env - CLI environment
  * @param {NodeJS.Platform} [platform] - Target system
  * @param {(file:string)=>boolean} [isFile] - State file probe
+ * @returns {{ home: string; reason: string; target: string; legacy: boolean; }}
+ * The chosen daemon home and the standard target available for migration.
  */
 export const homeSelection = (
   env,
@@ -58,7 +63,11 @@ export const homeSelection = (
       legacy: false,
     };
   }
-  /** @param {string} dir - Candidate home */
+  /**
+   * @param {string} dir - Candidate home
+   * @returns {boolean}
+   * Whether the directory contains any recognized state file.
+   */
   const installed = dir =>
     ['config.yaml', 'vespiary.db', 'master.key'].some(name =>
       isFile(path.join(dir, name))

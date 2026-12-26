@@ -5,6 +5,7 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
 
+/** @import { SentItem } from '../platforms/memory.mjs' */
 /** @import { Harness } from './fixtures/harness.mjs' */
 
 /** @type {Harness | null} */
@@ -26,7 +27,10 @@ const configure = async (harness, channels) => {
 
 const CHANNEL = { id: 'wa', platform: 'whatsapp', group: GROUP, dm: true };
 
-/** @param {Harness} harness */
+/**
+ * @param {Harness} harness
+ * @returns {SentItem[]}
+ */
 const answers = harness =>
   harness
     .sent()
@@ -36,6 +40,7 @@ const answers = harness =>
  * Answers a question whose channel is gone by then, then brings it back.
  *
  * @param {Record<string, unknown>[]} meanwhile - The channels at the answer
+ * @returns {Promise<number>}
  */
 const answerWithout = async meanwhile => {
   const harness = await createHarness();

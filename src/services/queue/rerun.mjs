@@ -173,7 +173,8 @@ export const rerun = async (deps, id, actor, options = {}) => {
 
 const revision = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
 
-/** @param {Job} source - Successful job whose base may have moved */
+/** @param {Job} source - Successful job whose base may have moved
+ * @returns {boolean} True unless the base is pinned to a commit or tag. */
 const movingBase = source =>
   !revision.test(source.baseRef ?? '') &&
   !source.baseRef?.startsWith('refs/tags/');
@@ -185,6 +186,8 @@ const movingBase = source =>
  * @param {string} id - Source job
  * @param {ReleaseOptions & {actor:Actor,sameCommit?:boolean,keepAccount?:boolean}} options - Caller permissions and base choice
  * @param {(input:z.input<typeof enqueueSchema>)=>Promise<{job:Job,approvalRef:string|null}>} submit - Surface-specific approval checks
+ * @returns {Promise<{ job: Job, approvalRef: string | null, mode: string }>}
+ * The released or newly queued job; `mode` says which.
  */
 export const runAgain = async (services, id, { actor, ...options }, submit) => {
   const source = await services.jobs.get(id);
@@ -223,6 +226,8 @@ export const runAgain = async (services, id, { actor, ...options }, submit) => {
 
 /** @param {Job} job - Original job
  * @param {ReleaseOptions & {keepAccount?:boolean}} options - Override
+ * @returns {{ accountId: string | null, accountFailover?: boolean }} Account
+ * choice for the new job.
  */
 function repeatAccount(job, options) {
   if (options.accountId !== undefined) {

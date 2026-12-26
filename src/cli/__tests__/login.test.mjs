@@ -12,6 +12,7 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { cli } from './fixtures/cli.mjs';
 
+/** @import { CliResult } from './fixtures/cli.mjs' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 const FAKE_LOGIN = fileURLToPath(import.meta.resolve('#test/fake-login.mjs'));
@@ -45,6 +46,7 @@ after(async () => {
  *
  * @param {string[]} args - The arguments
  * @param {{ stdin?: string }} [options] - What to put on stdin
+ * @returns {Promise<CliResult>}
  */
 const run = (args, options = {}) =>
   cli(args, { env: { VESPIARY_SOCKET: d.socket }, stdin: options.stdin });

@@ -17,7 +17,7 @@ import { SECRET_MAX_BYTES } from './constants.mjs';
 import { forgetAccountWindows } from './usage-windows.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { SecretMeta, SecretsService, ServiceDeps } from './types.d.ts' */
+/** @import { SecretMeta, SecretsService, ServiceDeps, BoundOperations } from './types.d.ts' */
 
 /** @typedef {{ table: string, id: string }} SecretUser - A record's row */
 
@@ -505,6 +505,12 @@ const opens = async deps => {
  * nothing that serves HTTP or MCP may return their result.
  *
  * @param {ServiceDeps} deps - The store, master key and clock
+ * @returns {BoundOperations<{ create: typeof create, toRef: typeof toRef,
+ * assertUnowned: typeof assertUnowned, list: typeof list, get: typeof get,
+ * update: typeof update, remove: typeof remove, replace: typeof replace,
+ * release: typeof release, reveal: typeof reveal, resolve: typeof resolve,
+ * opens: typeof opens, scrubWithKnownSecrets: typeof scrubWithKnownSecrets }>}
+ * The secret operations bound to these dependencies.
  */
 export const createSecretsService = deps =>
   bindOperations(deps, {

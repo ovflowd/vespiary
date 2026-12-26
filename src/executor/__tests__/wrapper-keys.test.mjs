@@ -1,3 +1,5 @@
+/** @import { JobPaths } from '#core/types.d.ts' */
+
 import assert from 'node:assert/strict';
 import {
   mkdir,
@@ -22,23 +24,35 @@ import { runExecWrapper } from '../wrapper.mjs';
 const KEY = 'sk-ant-api03-Zq7vK2mWx9LpRt4YbN8cHd5FgJ1sAeUo3TiQw6E';
 const TOKEN = 'vsp_job_a1b2c3d4_Qm8Zx2Lw7Rt5Yk9Np3Vc6Hb1';
 
-/** @param {unknown[]} events - Records of an agent */
+/**
+ * @param {unknown[]} events - Records of an agent
+ * @returns {string}
+ */
 const lines = events =>
   events.map(event => `${JSON.stringify(event)}\n`).join('');
 
-/** @param {string} text - An answer of Claude Code */
+/**
+ * @param {string} text - An answer of Claude Code
+ * @returns {{ type: string; message: { id: string; content: { type: string; text: string; }[]; }; }}
+ */
 const claudeText = text => ({
   type: 'assistant',
   message: { id: text.slice(0, 9), content: [{ type: 'text', text }] },
 });
 
-/** @param {string} content - What a tool of Claude Code printed */
+/**
+ * @param {string} content - What a tool of Claude Code printed
+ * @returns {{ type: string; message: { content: { type: string; content: string; }[]; }; }}
+ */
 const claudeTool = content => ({
   type: 'user',
   message: { content: [{ type: 'tool_result', content }] },
 });
 
-/** @param {string} text - An answer of Grok, which prints it in pieces */
+/**
+ * @param {string} text - An answer of Grok, which prints it in pieces
+ * @returns {{ type: string; data: string; }[]}
+ */
 const grokText = text => [...text].map(data => ({ type: 'text', data }));
 
 /**
@@ -49,6 +63,7 @@ const grokText = text => [...text].map(data => ({ type: 'text', data }));
  * `stdout` and `stderr` are what the agent prints
  * @param {{ provider?: string, stdout?: string | Buffer, stderr?: string | Buffer,
  * env?: Record<string, string>, spec?: object }} [options] - The rest
+ * @returns {Promise<{ code: number; files: JobPaths; output: NonSharedBuffer; errors: NonSharedBuffer; status: any; }>}
  */
 const runJob = async (home, script, options = {}) => {
   const { provider = 'claude', stdout = '', stderr = '' } = options;
@@ -86,7 +101,10 @@ const runJob = async (home, script, options = {}) => {
   return { code, files, output, errors, status };
 };
 
-/** @param {string} name - Which login */
+/**
+ * @param {string} name - Which login
+ * @returns {string}
+ */
 const tokens = name =>
   JSON.stringify({
     claudeAiOauth: {

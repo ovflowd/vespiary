@@ -116,7 +116,10 @@ const reasons = new Map([
   ['timeout', 'timeout'],
   ['spawn error', 'spawn-error'],
 ]);
-/** @param {string} outcome - Gate scenario */
+/**
+ * @param {string} outcome - Gate scenario
+ * @returns {1 | 3 | 2}
+ */
 function count(outcome) {
   if (outcome === 'exhaust') {
     return 3;
@@ -177,7 +180,10 @@ for (const [list, enabled] of /** @type {const} */ ([
     const executor = h.executor();
     cleanupExecutors(t, h, executor);
     const ran = join(h.paths.home, 'ran');
-    /** @param {string} name - Setting that the command stands for */
+    /**
+     * @param {string} name - Setting that the command stands for
+     * @returns {string[]}
+     */
     const command = name => ['/bin/sh', '-c', `echo ${name} >> "$0"`, ran];
     await h.services.projects.create({
       name: 'demo',

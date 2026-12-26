@@ -18,7 +18,12 @@ const ALIKE = 0.4;
 /** Two short notes can share a few words by chance. */
 const MIN_SHARED = 5;
 
-/** @param {string} text - Title and body */
+/**
+ * Splits a note into the distinct words worth comparing.
+ *
+ * @param {string} text - Title and body
+ * @returns {Set<string>} The distinct words
+ */
 const wordsOf = text =>
   new Set(
     text
@@ -27,8 +32,13 @@ const wordsOf = text =>
       ?.filter(word => word.length > 2)
   );
 
-/** @param {Set<string>} a - Words of one note
- * @param {Set<string>} b - Words of another */
+/**
+ * Scores how many words two notes share, from 0 to 1.
+ *
+ * @param {Set<string>} a - Words of one note
+ * @param {Set<string>} b - Words of another
+ * @returns {number} The similarity
+ */
 const likeness = (a, b) => {
   const shared = a.intersection(b).size;
   return shared < MIN_SHARED ? 0 : (2 * shared) / (a.size + b.size);
@@ -52,14 +62,21 @@ export const combine = (into, from) => {
   };
 };
 
-/** @param {Row} row - Stored memory */
+/**
+ * Keys a note by scope, project and person.
+ *
+ * @param {Row} row - Stored memory
+ * @returns {string} The key of the place
+ */
 const placeOf = row =>
   JSON.stringify([row.scope, row.project_id, row.person_id]);
 
-/** Which of two notes was there first. An accepted one stands before any
+/**
+ * Which of two notes was there first. An accepted one stands before any
  * suggestion, so a merge never replaces it with text nobody read.
  * @param {Row} a - Stored memory
  * @param {Row} b - Stored memory
+ * @returns {number} Negative when `a` comes first
  */
 const precedes = (a, b) =>
   a.status === b.status
@@ -90,10 +107,12 @@ const openNotes = async (deps, p) => {
   });
 };
 
-/** Whether one note may take in another: both current and in the same place.
+/**
+ * Whether one note may take in another: both current and in the same place.
  * A suggestion only one person may read cannot go into one that others review.
  * @param {Row} into - Stored memory
  * @param {Row} from - Stored memory
+ * @returns {boolean} Whether they can merge
  */
 export const mergeable = (into, from) =>
   into.id !== from.id &&

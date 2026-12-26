@@ -7,6 +7,7 @@ import { fromJson } from '#store/columns.mjs';
 /**
  * Only queue operations may supply scheduling history.
  * @param {Row} input - Client metadata
+ * @returns {Record<string, any>} The cleaned copy
  */
 export const initialMetadata = input => {
   const metadata = { ...input };
@@ -44,6 +45,7 @@ export const initialMetadata = input => {
  * alongside malformed ones. Only a target can be permanently rejected.
  * @param {unknown} value - Stored history
  * @param {boolean} targets - Allow the rejection sentinel
+ * @returns {Record<string, any>} The valid entries
  */
 const history = (value, targets) =>
   value && typeof value === 'object' && !Array.isArray(value)
@@ -103,15 +105,26 @@ export const jobLabels = ({ labels, gpu }, projectLabels) => {
   return [...required];
 };
 
-/** @param {Row} row - Job
- * @param {Row} metadata - Persisted routing restrictions */
+/**
+ * Tells whether a job must stay on its provider.
+ *
+ * @param {Row} row - Job
+ * @param {Row} metadata - Persisted routing restrictions
+ * @returns {boolean} Whether the provider is pinned
+ */
 export const providerPinned = (row, metadata) =>
   Boolean(row.account_id) || metadata.providerLocked === true;
 
-/** @param {Row} row - Job
+/**
+ * Checks an account or provider edit and drops the pin that a switch leaves behind.
+ *
+ * @param {Row} row - Job
  * @param {Row} metadata - Persisted routing restrictions
  * @param {{provider?:string,accountId?:string|null, accountFailover?:boolean}} patch - Explicit edits
- * @param {{mayChangeAccount?:boolean}} actor - Caller permissions */
+ * @param {{mayChangeAccount?:boolean}} actor - Caller permissions
+ * @returns {{ provider?: string, accountId?: string | null, accountFailover?:
+ * boolean }} The edit to apply
+ */
 export const accountEdit = (row, metadata, patch, actor) => {
   const switching =
     patch.provider !== undefined && patch.provider !== row.provider;
@@ -135,10 +148,12 @@ export const accountEdit = (row, metadata, patch, actor) => {
     : { accountId: null };
 };
 
-/** A provider cooldown belongs to the old target.
+/**
+ * A provider cooldown belongs to the old target.
  * @param {Row} row - Current schedule
  * @param {Row} metadata - Mutable routing history
  * @param {string} provider - Requested provider
+ * @returns {Row[string]} When the job may run
  */
 export function resetProviderWait(row, metadata, provider) {
   let available = row.available_at;

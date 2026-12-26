@@ -530,6 +530,8 @@ class TelegramPlatform extends PlatformBase {
      * Bounds the HTTP request while allowing a submitted message to finish.
      * @param {string} body - Text to submit
      * @param {Record<string, unknown>} options - Telegram message options
+     * @returns {Promise<Message.TextMessage>} The result
+     * of the send
      */
     const send = (body, options) =>
       dispatch(() => {

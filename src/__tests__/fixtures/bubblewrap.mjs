@@ -8,7 +8,12 @@ import {
   restrictWrites,
 } from '#executor/sandbox-probe.mjs';
 
-/** @import { TestContext } from 'node:test' */
+/**
+ * Names why Bubblewrap cannot run here, so that its tests can be skipped.
+ *
+ * @import { TestContext } from 'node:test'
+ * @returns {string | null}
+ */
 
 // On a read-only procfs, bwrap's mapping helper can outlive its parent
 // holding the output pipes open until the command times out. For all other

@@ -23,14 +23,22 @@ export const launchLimits = z.strictObject({
   detached: z.boolean(),
 });
 
-/** @param {JobLimits} limits - Requested settings */
+/**
+ * @param {JobLimits} limits - Requested settings
+ * @returns {{ memoryMax: number | null; tasksMax: number; cpuQuota: string | null; }}
+ * Bytes for the configured memory limit, plus task and CPU limits.
+ */
 export const configured = limits => ({
   memoryMax: limits.memoryMax ? memoryBytes(limits.memoryMax) : null,
   tasksMax: limits.tasksMax,
   cpuQuota: limits.cpuQuota,
 });
 
-/** @param {string} output - System manager properties */
+/**
+ * @param {string} output - System manager properties
+ * @returns {{ memoryMax: number | null; tasksMax: number | null; cpuQuota: string | null; }}
+ * Effective systemd limits, with absent limits reported as null.
+ */
 export const installedLimits = output => {
   const values = Object.fromEntries(
     output
@@ -38,7 +46,10 @@ export const installedLimits = output => {
       .split('\n')
       .map(line => line.split('='))
   );
-  /** @param {string} key - Unit property */
+  /**
+   * @param {string} key - Unit property
+   * @returns {number | null} Null for an unavailable or invalid counter.
+   */
   const number = key => {
     const n = Number(values[key]);
     return Number.isSafeInteger(n) && n >= 0 ? n : null;
@@ -70,6 +81,8 @@ const PROBE_UNIT = 'vespiary-agent@probe.service';
 
 /** Query a template instance without starting it.
  * @param {string} [unit] - Instance name
+ * @returns {Promise<{ memoryMax: number | null; tasksMax: number | null; cpuQuota: string | null; } | null>}
+ * Null when the unit cannot be queried.
  */
 export const installed = async (unit = PROBE_UNIT) => {
   const result = await runCommand(
@@ -113,6 +126,7 @@ export const protectsWrappers = async (unit = PROBE_UNIT) => {
 
 /** @param {JobLimits} limits - Settings
  * @param {string} controllers - User manager delegation
+ * @returns {string[]} Only the unit properties backed by delegated controllers.
  */
 export const delegated = (limits, controllers) => {
   const available = new Set(controllers.trim().split(/\s+/));
@@ -127,6 +141,8 @@ export const delegated = (limits, controllers) => {
 /** Probe properties separately on disposable units. Never retry a job start.
  * @param {Record<string,string>} env - User manager environment
  * @param {JobLimits} limits - Settings
+ * @returns {Promise<string[]>}
+ * The properties accepted by the local systemd manager.
  */
 export const supportedProperties = async (env, limits) => {
   const options = { env, timeoutMs: SYSTEMD_PROBE_TIMEOUT_MS };

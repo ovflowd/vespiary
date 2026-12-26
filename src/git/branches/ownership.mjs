@@ -18,6 +18,7 @@ import { parseRemote } from '../remote.mjs';
  * @param {string} branch - Job branch
  * @param {string} sha - Pushed commit
  * @param {number} [since] - Local start of the creating push
+ * @returns {Promise<number | false | null>} False when the activity refers to a different push.
  */
 const creationId = async (get, branch, sha, since) => {
   const ref = `refs/heads/${branch}`;
@@ -54,6 +55,8 @@ const creationId = async (get, branch, sha, since) => {
  * @param {Repository} project - Repository
  * @param {string} branch - Short name
  * @param {{sha:string|null,maxMinutes:number,get?:Reader}} observation - Live tip or absence, maximum gap and optional activity check
+ * @returns {Promise<any>}
+ * The updated observation with its verification flag, or undefined without a saved record.
  */
 export const observe = async (
   { kv, reviews },
@@ -142,7 +145,11 @@ export const watchPush = (
       transport.host === repo.host &&
       pushProject.protection?.api === GITHUB_API
     ) {
-      /** @param {string} suffix - Repository endpoint */
+      /**
+       * @param {string} suffix - Repository endpoint
+       * @returns {Promise<any>}
+       * The host payload, or null on a non-success response.
+       */
       const get = async suffix => {
         const response = await hostRequest(
           fetch,

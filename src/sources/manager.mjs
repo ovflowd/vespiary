@@ -11,14 +11,16 @@ import { testRemote, transportOf } from './transports.mjs';
 /** @import { Project } from '#services/types.d.ts' */
 /**
  * @import {
- *   FileRemote,
- *   HostKey,
- *   ProjectRemote,
- *   RemoteCredentials,
- *   RemoteEntry,
- *   SnapshotState,
- *   SourcesDeps,
- *   WriteTarget,
+ * FileRemote,
+ * HostKey,
+ * ProjectRemote,
+ * RemoteCredentials,
+ * RemoteEntry,
+ * SnapshotState,
+ * SourceGit,
+ * SourceTools,
+ * SourcesDeps,
+ * WriteTarget,
  * } from './types.d.ts'
  */
 
@@ -105,6 +107,22 @@ export const writeTarget = remote => ({
  * @param {SourcesDeps} deps - Daemon services
  * @param {Project} project - File project
  * @param {ProjectRemote} target - Project folder and credentials
+ * @returns {{ home: string;
+ * project: string;
+ * repoDir: string;
+ * remote: FileRemote;
+ * credentials: RemoteCredentials;
+ * tools: SourceTools;
+ * git: SourceGit;
+ * sync: { maxAgeMin?: number;
+ * maxBytes?: number;
+ * maxFiles?: number;
+ * timeoutSec?: number;
+ * exclude?: string[];
+ * };
+ * clock: { now(): number;
+ * };
+ * }} Inputs for a source operation scoped to this project and checkout.
  */
 export const sourceOperation = (deps, project, { remote, credentials }) => ({
   home: deps.paths.home,

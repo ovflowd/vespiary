@@ -30,6 +30,15 @@ import {
 import { mountRoutes } from '../mount-routes.mjs';
 import { idParams, validate } from '../validation.mjs';
 
+/** @import { HumanRequest } from '#services/request-types.d.ts' */
+/**
+ * @typedef {{
+ * requests: HumanRequest[],
+ * total: number,
+ * groups: { waiting: number, human: number, agent: number, answered: number, closed: number }
+ * }} RequestPage
+ */
+
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
@@ -65,6 +74,8 @@ export const replyBody = z.strictObject({
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
+ * @returns {Promise<RequestPage>}
+ * The page with totals for the request inbox filters.
  */
 const listRequests = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
@@ -230,6 +241,8 @@ const reopenRequest = async (ctx, request) => {
  * Close only threads whose jobs have already ended.
  * @param {RouteContext} ctx - Services
  * @param {FastifyRequest} request - Caller
+ * @returns {Promise<{ closed: number }>}
+ * The number of threads closed by this request.
  */
 const closeObsolete = async (ctx, request) => {
   validate(cleanupBody, request.body, 'body');

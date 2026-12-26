@@ -16,6 +16,7 @@ assert.equal(realpathSync(socketRoot), realpathSync(tmpdir()));
  * Use the same private fixture directory with a shorter Unix socket path.
  * @param {string} dir - Fixture below TMPDIR
  * @param {string[]} parts - Path within the directory
+ * @returns {string}
  */
 export const socketPath = (dir, ...parts) =>
   join(socketRoot, relative(tmpdir(), dir), ...parts);

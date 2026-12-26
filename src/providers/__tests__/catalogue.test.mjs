@@ -64,7 +64,10 @@ for (const provider of /** @type {const} */ (['claude', 'codex'])) {
 
 it('tells the level a model runs at when nothing sets one, where known', () => {
   const claude = catalogue('claude', [], []);
-  /** @param {string} name */
+  /**
+   * @param {string} name
+   * @returns {string | undefined}
+   */
   const level = name => claude.find(row => row.name === name)?.defaultEffort;
   assert.equal(level('claude-opus-5-5'), 'medium');
   assert.equal(level('opus'), undefined);
@@ -81,7 +84,10 @@ it('tells the level a model runs at when nothing sets one, where known', () => {
       { id: 'silent' },
     ]
   );
-  /** @param {string} name */
+  /**
+   * @param {string} name
+   * @returns {string | undefined}
+   */
   const reported = name => codex.find(row => row.name === name)?.defaultEffort;
   assert.equal(reported('agreed'), 'high');
   assert.equal(reported('split'), undefined);
@@ -93,6 +99,7 @@ it('drops the CLI’s level where the settings give one to every run', () => {
   /**
    * @param {string[]} extraArgs
    * @param {Record<string, string>} [env]
+   * @returns {string | undefined}
    */
   const level = (extraArgs, env = {}) =>
     configuredCatalogue('claude', { extraArgs, env }, [], listing).find(
@@ -150,7 +157,10 @@ it('caches the CLI report until refresh', async () => {
 
 it('tells a picker when a provider’s settings set the level by themselves', async () => {
   const ctx = { services: { usage: { defaultRuns: async () => [] } } };
-  /** @param {Record<string,string>} env - Provider environment */
+  /**
+   * @param {Record<string,string>} env - Provider environment
+   * @returns {Promise<boolean>}
+   */
   const told = async env => {
     const all = {
       providers: { claude: { extraArgs: [], env } },

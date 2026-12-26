@@ -24,7 +24,12 @@ export const ruleInput = z.strictObject({
   expiresAt: z.number().int().positive().max(253402300799999),
 });
 
-/** @param {Row} row - Stored authorization */
+/**
+ * @param {Row} row - Stored authorization
+ * @returns {{ id: string, ownerId: string, kind: string, projectIds: string[],
+ * maxRounds: number, expiresAt: number, revokedAt: number | null }} The row as
+ * a rule.
+ */
 const ruleOf = row => ({
   id: String(row.id),
   ownerId: String(row.owner_id),
@@ -35,7 +40,11 @@ const ruleOf = row => ({
   revokedAt: row.revoked_at === null ? null : Number(row.revoked_at),
 });
 
-/** @param {ServiceDeps} deps - Rule store */
+/**
+ * @param {ServiceDeps} deps - Rule store
+ * @returns {Promise<{ rules: ReturnType<typeof ruleOf>[] }>} All rules, newest
+ * first.
+ */
 export async function listRules({ store }) {
   const rows = await store.all(
     'SELECT * FROM standing_approvals ORDER BY id DESC'
@@ -46,7 +55,10 @@ export async function listRules({ store }) {
 /** @param {ServiceDeps} deps - Rule store
  * @param {{id:string,via:string}} owner - Owner authorizing the rule
  * @param {z.input<typeof ruleInput>} input - Rule scope and lifetime
- * @param {string} [id] - Existing rule to replace */
+ * @param {string} [id] - Existing rule to replace
+ * @returns {Promise<z.infer<typeof ruleInput> & { id: string, ownerId: string,
+ * revokedAt: null }>} The stored rule.
+ */
 export function saveRule(deps, owner, input, id) {
   const { store, clock, tx } = deps;
   const data = parseInput(ruleInput, input, 'standing approval');
@@ -114,7 +126,9 @@ async function writeRule({ store }, rule, edit) {
 
 /** @param {ServiceDeps} deps - Rule store
  * @param {string} id - Rule to revoke
- * @param {{actor:string,actorPersonId?:string,via:string}} who - Authorized owner */
+ * @param {{actor:string,actorPersonId?:string,via:string}} who - Authorized owner
+ * @returns {Promise<{ ok: boolean }>} Confirms the revocation.
+ */
 export const revokeRule = (deps, id, who) =>
   deps.tx.run(async () => {
     const result = await deps.store.run(
@@ -135,7 +149,10 @@ export const revokeRule = (deps, id, who) =>
 /** @param {ServiceDeps} deps - Locked review series and rule store
  * @param {string} reason - Daemon escalation reason
  * @param {string} projectId - Exact project
- * @param {number} rounds - Completed attempts */
+ * @param {number} rounds - Completed attempts
+ * @returns {Promise<ReturnType<typeof ruleOf> | undefined>} The rule that
+ * covers this escalation, if any.
+ */
 export async function matchingRule(deps, reason, projectId, rounds) {
   const kind = Object.entries(standingReasons).find(
     ([, text]) => text === reason

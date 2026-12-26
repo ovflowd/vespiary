@@ -4,6 +4,7 @@ import { decode } from './memory-content.mjs';
 /** @import {ServiceDeps,SettingsService} from './types.d.ts' */
 /** @typedef {{actor:string,batch?:{id:string,requested:number},via:string,admin:boolean,projects:string[]|null,person?:string|null,job?:string,sourceJobId?:string,tokenId?:string,proposal?:'agent'|'orchestrator'}} Principal */
 /** @import { Input, Memory } from './memory-content.mjs' */
+/** @import { Row } from '#store/types.d.ts' */
 /** @typedef {ServiceDeps & {settings:SettingsService}} Deps */
 
 /** Only the daemon can mark a token as assigned to a running worker.
@@ -19,6 +20,7 @@ export const grant = async ({ store }, tokenId) => {
 /** A user-created token may have the same scope string as a worker.
  * @param {ServiceDeps} deps - Store
  * @param {string|undefined} tokenId - Verified id
+ * @returns {Promise<boolean>} Whether the token is live and has memory access.
  */
 export const assigned = async ({ store }, tokenId) => {
   if (!tokenId) {
@@ -34,6 +36,8 @@ export const assigned = async ({ store }, tokenId) => {
 /** Resolve a worker from its issued job token.
  * @param {Deps} deps - Services
  * @param {Principal} caller - Verified identity
+ * @returns {Promise<Principal>} The caller narrowed to its job's project, or
+ * unchanged without a job.
  */
 export const resolve = async (deps, caller) => {
   const { store } = deps;
@@ -59,6 +63,8 @@ export const resolve = async (deps, caller) => {
 
 /** Limit rows to the projects this caller reads.
  * @param {Pick<Principal,'projects'>} p - Resolved caller
+ * @returns {{ clause: string, params: string[] }} SQL clause on `project_id`
+ * with its parameters.
  */
 const inScope = ({ projects }) => ({
   clause: projects
@@ -70,6 +76,8 @@ const inScope = ({ projects }) => ({
 /** Limit a query to the scopes this caller reads. A note with a reviewer may
  * repeat that person's private notes, so nobody else sees it before they accept.
  * @param {Pick<Principal,'person'|'projects'>} p - Resolved caller
+ * @returns {{ clause: string, params: (string | null)[] }} SQL clause over
+ * `memories` with its parameters.
  */
 const readable = p => {
   const projects = inScope(p);
@@ -82,6 +90,7 @@ const readable = p => {
 /** Count the suggestions this caller can accept or discard.
  * @param {ServiceDeps} deps - Store
  * @param {Pick<Principal,'person'|'projects'|'admin'>} p - Verified caller
+ * @returns {Promise<number>} Pending notes the caller can decide on.
  */
 export const awaitingReview = async ({ store }, p) => {
   const { clause, params } = readable(p);
@@ -96,6 +105,8 @@ export const awaitingReview = async ({ store }, p) => {
  * @param {Deps} deps - Services
  * @param {Principal} p - Resolved caller
  * @param {Input} q - Filters
+ * @returns {Promise<Row[]>} Raw memory rows, newest
+ * first.
  */
 export const visibleRows = async (deps, p, q) => {
   const { store, clock } = deps;
@@ -146,6 +157,8 @@ export const visibleRows = async (deps, p, q) => {
  * @param {Deps} deps - Services
  * @param {Principal} p - Resolved caller
  * @param {Input} q - Filters
+ * @returns {Promise<ReturnType<typeof decode>[]>} Decoded notes matching the
+ * search and tags.
  */
 export const read = async (deps, p, q) => {
   const rows = await visibleRows(deps, p, q);

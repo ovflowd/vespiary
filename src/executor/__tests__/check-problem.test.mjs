@@ -9,7 +9,9 @@ import { checkProblem } from '../check-problem.mjs';
 const place = { cwd: '/', root: '/' };
 
 /** @param {number|null} code - Exit code
- * @param {string} [errorCode] - Why it did not start */
+ * @param {string} [errorCode] - Why it did not start
+ * @returns {{ code: number | null; signal: null; spawnError: string | null; }}
+ */
 const exit = (code, errorCode) => ({
   code,
   signal: null,
@@ -157,7 +159,10 @@ it('looks for packages where the check needs them', async t => {
   await mkdir(join(web, 'node_modules'), { recursive: true });
   await writeFile(join(web, 'package.json'), '{}');
   const missing = "Cannot find module 'zod'";
-  /** @param {string} output - Diagnostics */
+  /**
+   * @param {string} output - Diagnostics
+   * @returns {Promise<string | undefined>}
+   */
   const problem = output =>
     checkProblem(['npm', '--prefix', 'web', 'test'], exit(1), ['', output], {
       cwd: root,

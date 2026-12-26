@@ -18,7 +18,9 @@ const theirs = '- Target entry that goes on\n  in a second line, too\n';
 /** Approved work and a target that both add to the end of the same files.
  * @param {Lab} repo - Checkout
  * @param {Record<string,string>} code - Another file of the work
- * @param {Record<string,string>} later - The same file on the target */
+ * @param {Record<string,string>} later - The same file on the target
+ * @returns {Promise<string>}
+ */
 async function bothSides(repo, code = {}, later = {}) {
   const { commit, work, publish, submit, review } = repo;
   const start = await commit('start', {
@@ -89,7 +91,10 @@ it('names the files and the way on if only an agent could resolve a conflict', a
     { 'code.mjs': 'work\n' },
     { 'code.mjs': 'target\n' }
   );
-  /** Whether the queue says that another try changes nothing. */
+  /**
+   * Whether the queue says that another try changes nothing.
+   * @returns {Promise<boolean | undefined>}
+   */
   const settled = async () => {
     await processProject(ctx, p);
     const [lane] = await lanes(ctx);

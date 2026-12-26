@@ -3,7 +3,11 @@ import { z } from 'zod';
 import { UNSAFE_KEYS } from './constants.mjs';
 import { isPlainObject } from './plain-object.mjs';
 
-/** @param {z.core.$ZodType} [schema] - Schema of the merged value */
+/**
+ * @param {z.core.$ZodType} [schema] - Schema of the merged value
+ * @returns {z.core.$ZodType | undefined}
+ * The underlying settings schema, if one was supplied.
+ */
 function unwrapSettingsSchema(schema) {
   if (
     schema instanceof z.ZodDefault ||

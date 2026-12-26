@@ -12,8 +12,13 @@ const REPORTERS = 20;
  * @returns {string[]} Work items that reported it, the newest last */
 export const reportersOf = row => String(row.works).split(',');
 
-/** @param {string[]} known - Earlier reporters
- * @param {string} id - Newest one */
+/**
+ * Moves the reporter to the end of the list and keeps the newest ones.
+ *
+ * @param {string[]} known - Earlier reporters
+ * @param {string} id - Newest one
+ * @returns {string} The newest reporters, comma separated
+ */
 export const withReporter = (known, id) =>
   [...known.filter(item => item !== id), id].slice(-REPORTERS).join(',');
 
@@ -32,10 +37,15 @@ export function settledWork(ids, works) {
   );
 }
 
-/** Read the merge queues once: a landing that an earlier release found on the
+/**
+ * Read the merge queues once: a landing that an earlier release found on the
  * target by itself has no audit record, and only the queue knows what was taken
  * out. `leftAt` can be the time of the update, so it does not tell when.
- * @param {ServiceDeps} deps - Services */
+ * @param {ServiceDeps} deps - Services
+ * @returns {Promise<{ landed: Map<string, number>, live: Set<string>, removed:
+ * Set<string>, projects: Set<string> }>} Which jobs the queues landed, hold or
+ * removed, and their projects
+ */
 async function queued({ store }) {
   const rows = await store.all(
     "SELECT value FROM kv WHERE namespace='merge.queue'"

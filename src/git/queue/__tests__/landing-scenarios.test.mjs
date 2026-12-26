@@ -1,3 +1,9 @@
+/** @import { Project, Job } from '#services/models.d.ts' */
+/** @import { QueueService, AuditService } from '#services/types.d.ts' */
+/** @import { QueueEvidence } from './types.d.ts' */
+/** @import { Lane } from '../types.d.ts' */
+/** @import { TxOptions } from '#store/types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -16,7 +22,9 @@ import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
 
 /** Start the reviewed job and run both sides of its baseline check.
  * @param {TestServices} t - Scenario services
- * @param {string} scenario - Remote or worker outcome */
+ * @param {string} scenario - Remote or worker outcome
+ * @returns {Promise<{ t: TestServices; scenario: string; ctx: ModuleContext; p: Project; source: string; run: (...args: string[]) => Promise<string>; head: string; base: string; moved: string; queue: QueueService; input: { project: string; title: string; prompt: string; }; id: string; finish: (resultSummary: string, metadata: QueueEvidence) => Promise<Job>; lane: Lane; pending: Lane; }>}
+ */
 const prepareReview = async (t, scenario) => {
   const ctx = /** @type {ModuleContext} */ (
     /** @type {unknown} */ ({
@@ -107,7 +115,9 @@ const prepareReview = async (t, scenario) => {
 };
 
 /** Exercise approval restrictions and queue a dependent behind the candidate.
- * @param {Awaited<ReturnType<typeof prepareReview>>} review - Reviewed candidate */
+ * @param {Awaited<ReturnType<typeof prepareReview>>} review - Reviewed candidate
+ * @returns {Promise<Job>}
+ */
 const approveAndDepend = async ({
   ctx,
   pending,
@@ -213,7 +223,9 @@ echo ${next} >refs/heads/main
 };
 /** Install the simulated failures and run competing processors.
  * @param {Awaited<ReturnType<typeof prepareReview>>} review - Approved candidate
- * @param {Awaited<ReturnType<typeof approveAndDepend>>} dependent - Next job */
+ * @param {Awaited<ReturnType<typeof approveAndDepend>>} dependent - Next job
+ * @returns {Promise<{ review: { t: TestServices; scenario: string; ctx: ModuleContext; p: Project; source: string; run: (...args: string[]) => Promise<string>; head: string; base: string; moved: string; queue: QueueService; input: { project: string; title: string; prompt: string; }; id: string; finish: (resultSummary: string, metadata: QueueEvidence) => Promise<Job>; lane: Lane; pending: Lane; }; dependent: Job; audit: AuditService; kv: { set: (namespace: string, key: string, value: unknown, options?: { encrypt?: boolean; }) => Promise<void>; compareAndSet: (namespace: string, key: string, expected: unknown, value: unknown) => Promise<boolean>; get: (namespace: string, key: string, options?: { lock?: boolean; } | undefined) => Promise<any>; delete: (namespace: string, key: string) => Promise<boolean>; keys: (namespace: string) => Promise<string[]>; prune: (namespace: string, before: number) => Promise<number>; clear: (namespace: string) => Promise<number>; transaction: <T>(fn: () => Promise<T>, options?: TxOptions) => Promise<T>; }; record: (entry: { actor: string; actorPersonId?: string | null; via: string; action: string; target?: string | null; data?: unknown; }) => Promise<string>; set: (namespace: string, key: string, value: unknown, options?: { encrypt?: boolean; }) => Promise<void>; unreadable: boolean; cleanupState: string; final: Lane; }>}
+ */
 const attemptLanding = async (review, dependent) => {
   const { t, scenario, ctx, p } = review;
   const { audit, kv } = t.services;

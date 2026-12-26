@@ -11,11 +11,21 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { streamPane } from '../pane-stream.mjs';
 
+/** @import { TestServices } from '#test/types.d.ts' */
+/** @import { Person } from '#services/types.d.ts' */
 /** @import { TestContext } from 'node:test' */
 /** @import {FastifyRequest, FastifyReply} from 'fastify' */
 /** @import {RouteContext} from '#api/types.d.ts' */
 
-/** Simulate Node accepting the last write before it signals backpressure. */
+/**
+ * Simulate Node accepting the last write before it signals backpressure.
+ *
+ * @returns {{request: FastifyRequest, reply: FastifyReply, raw: EventEmitter &
+ * {destroyed: boolean}, response: EventEmitter & {writableLength: number,
+ * writableNeedDrain: boolean, destroyed: boolean, writableEnded: boolean,
+ * writeHead: () => void, write: (frame: string) => boolean, end: () => void,
+ * destroy: () => void}, writes: string[]}}
+ */
 const client = (tokenId = 'admin') => {
   const raw = Object.assign(new EventEmitter(), { destroyed: false });
   /** @type {string[]} */
@@ -26,7 +36,10 @@ const client = (tokenId = 'admin') => {
     destroyed: false,
     writableEnded: false,
     writeHead() {},
-    /** @param {string} frame - Wire output */
+    /**
+     * @param {string} frame - Wire output
+     * @returns {boolean}
+     */
     write(frame) {
       writes.push(frame);
       return !this.writableNeedDrain;
@@ -104,7 +117,11 @@ it('shares a capture, limits admission and revokes before an in-flight frame res
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const pending = Promise.withResolvers();
   let captures = 0;
-  /** Hold a changed frame until access ends. */
+  /**
+   * Hold a changed frame until access ends.
+   *
+   * @returns {Promise<{ text: string; mode: string; }>}
+   */
   const capture = async () => {
     captures++;
     let text = 'before';
@@ -113,7 +130,10 @@ it('shares a capture, limits admission and revokes before an in-flight frame res
     }
     return { text, mode: 'tmux' };
   };
-  /** @param {ReturnType<typeof client>} c - One connection */
+  /**
+   * @param {ReturnType<typeof client>} c - One connection
+   * @returns {Promise<void>}
+   */
   const join = c =>
     streamPane(c.request, c.reply, ctx, { id: 'main', capture });
   const first = client(id);
@@ -149,6 +169,8 @@ it('shares a capture, limits admission and revokes before an in-flight frame res
  * Opens the stream of an owner signed in with the passkey `cred`.
  *
  * @param {TestContext} t
+ * @returns {Promise<{fixture: TestServices, ctx: RouteContext, person: Person,
+ * response: ReturnType<typeof client>["response"]}>}
  */
 const openAsOwner = async t => {
   const fixture = await createTestServices();
@@ -214,7 +236,10 @@ it('debounces viewer changes and restores only after the last disconnect', async
   t.mock.timers.enable({ apis: ['setTimeout'] });
   /** @type {(number|undefined)[]} */
   const widths = [];
-  /** @param {number} columns - Requested width */
+  /**
+   * @param {number} columns - Requested width
+   * @returns {Promise<ReturnType<typeof client>>}
+   */
   const join = async columns => {
     const c = client(id);
     await streamPane(c.request, c.reply, ctx, {

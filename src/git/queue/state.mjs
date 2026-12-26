@@ -220,14 +220,20 @@ export async function saveTerms(ctx, lane) {
 }
 /** The branch holding the reviewed head. A recovery push can leave the branch
  * the executor recorded behind.
- * @param {Job} job - Reviewed work */
+ * @param {Job} job - Reviewed work
+ * @returns {string | undefined}
+ * Undefined when neither the job nor the recovery metadata names a branch.
+ */
 export const sourceBranch = job =>
   job.branch ?? job.metadata.mergeBranch ?? undefined;
 
 /** Require a published head on the current round before accepting it for landing.
  * @param {Project} p - Target
  * @param {Job} job - Source job
- * @param {(job: Job) => Promise<Job>} latestRound - Look up the current round */
+ * @param {(job: Job) => Promise<Job>} latestRound - Look up the current round
+ * @returns {Promise<Record<string, any>>}
+ * The validated result metadata for the published head.
+ */
 export async function landingHead(p, job, latestRound) {
   const m = job.metadata;
   if (
@@ -252,7 +258,9 @@ export async function landingHead(p, job, latestRound) {
 /** @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Project
  * @param {Job} job - Latest work
- * @param {Enrollment} [expected] - Approval that triggered automatic enrollment */
+ * @param {Enrollment} [expected] - Approval that triggered automatic enrollment
+ * @returns {Promise<Job>} The approval matched to the expected published head.
+ */
 export async function reviewed(ctx, p, job, expected) {
   await landingHead(p, job, ctx.services.jobs.latestRound);
   return currentApproval(ctx, p, job, expected);
@@ -262,7 +270,10 @@ export async function reviewed(ctx, p, job, expected) {
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Project
  * @param {Job} job - Reviewed work
- * @param {Enrollment} [expected] - Approval that triggered automatic enrollment */
+ * @param {Enrollment} [expected] - Approval that triggered automatic enrollment
+ * @returns {Promise<Job>}
+ * The matching review with its verdict and pinned commit.
+ */
 export async function currentApproval(ctx, p, job, expected) {
   const m = job.metadata;
   const review = await ctx.services.jobs.latestReview(job.id);
@@ -329,7 +340,10 @@ async function ownerDecision(ctx, job, review, enrolling) {
 }
 
 /** @param {Job} review - Latest attempt
- * @param {Job['metadata']} m - Work evidence */
+ * @param {Job['metadata']} m - Work evidence
+ * @returns {boolean}
+ * True only when the successful review accepts this published commit.
+ */
 function approves(review, m) {
   const pin = review.metadata.reviewCommit;
   const legacy =

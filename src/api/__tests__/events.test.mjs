@@ -14,6 +14,8 @@ import { transcriptRows } from '#web/lib/transcript.mjs';
 import { testSession } from '../auth/__tests__/session-case.mjs';
 import { EVENT_SCOPE_RECHECK_MS, FOLLOW_POLL_MS } from '../constants.mjs';
 
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
+
 /** @import { TestContext } from 'node:test' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -245,7 +247,10 @@ describe('SSE events', () => {
         });
         ids.push(event.id);
       }
-      /** @param {string} view - Alerts filter */
+      /**
+       * @param {string} view - Alerts filter
+       * @returns {Promise<VespiaryEvent[]>}
+       */
       const list = async view => {
         const response = await d.adminFetch(
           `/api/v1/events/recent?alerts=${view}&limit=100`

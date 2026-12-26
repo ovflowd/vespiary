@@ -55,7 +55,10 @@ export const loginInstructions = async (ctx, account) => {
   const prefix = Object.entries(env).map(
     ([name, value]) => `${name}=${shellQuote(value)}`
   );
-  /** @param {readonly string[]} flags - Arguments for the selected login method */
+  /**
+   * @param {readonly string[]} flags - Arguments for the selected login method
+   * @returns {string} The command line with the login flags shell-quoted.
+   */
   const command = flags =>
     [...prefix, shellJoin([settings.command ?? adapter.id, ...flags])].join(
       ' '

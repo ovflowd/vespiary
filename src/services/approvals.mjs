@@ -51,6 +51,7 @@ import { listRules, revokeRule, saveRule } from './standing-approvals.mjs';
  *   SettingsService,
  * } from './types.d.ts'
  */
+/** @import { BoundOperations } from './types.d.ts' */
 
 /**
  * Records a decision on a pending approval, inside the caller's transaction.
@@ -199,7 +200,8 @@ const decide = async (deps, ref, decision) => {
  * @param {ApprovalsDeps} deps - Approval transaction
  * @param {string} id - Selected approval id
  * @param {string} batch - Batch identifier
- * @param {Omit<ApprovalDecision, 'approve' | 'passkeyConfirmed'>} actor - Batch owner */
+ * @param {Omit<ApprovalDecision, 'approve' | 'passkeyConfirmed'>} actor - Batch owner
+ * @returns {Promise<string>} Reference of the approved request. */
 const approveSelected = (deps, id, batch, actor) =>
   deps.tx.run(async () => {
     if (!can(actor, 'instance.owner')) {
@@ -297,6 +299,17 @@ export const cancel = async (deps, idOrRef, actor) => {
  * @param {{ settings: SettingsService, projects: ApprovalsDeps['projects'], kv: ApprovalsDeps['kv'], queue: ApprovalsDeps['queue'], verifyTerms: ApprovalsDeps['verifyTerms'] }} services - Settings and queue
  * @param {{ pollMs?: number }} [options] - How often `waitFor` re-reads the
  * row
+ * @returns {BoundOperations<{ get: typeof get, askedBy: typeof askedBy, create:
+ * typeof create, createDecision: typeof createDecision, reviewAllowance: typeof
+ * reviewAllowance, staleDecisions: typeof staleDecisions, decisionAnswers:
+ * typeof decisionAnswers, recordDecisionWake: typeof recordDecisionWake, list:
+ * typeof list, pending: typeof pending, decide: typeof decide, approveSelected:
+ * typeof approveSelected, listRules: typeof listRules, saveRule: typeof
+ * saveRule, revokeRule: typeof revokeRule, cancel: typeof cancel, expireDue:
+ * typeof expireDue, waitFor: typeof waitFor, addMessage: typeof addMessage,
+ * findByMessage: typeof findByMessage, countPending: typeof countPending,
+ * projectOf: typeof projectOf }>} The approval operations with their services
+ * bound.
  */
 export const createApprovalsService = (
   deps,

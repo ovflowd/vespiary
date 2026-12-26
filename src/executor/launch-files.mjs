@@ -133,7 +133,11 @@ export const setupSpec = async (runtime, { job, project, workspace }) => {
   };
 };
 
-/** @param {GitConfigPair} pair - Protected repository setting */
+/**
+ * @param {GitConfigPair} pair - Protected repository setting
+ * @returns {boolean}
+ * True for the case-insensitive Git hook-path configuration key.
+ */
 const isHooksPath = ([key]) => key.toLowerCase() === 'core.hookspath';
 
 /**

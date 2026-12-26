@@ -45,10 +45,16 @@ const list = (items, render) => {
   return lines.join('\n');
 };
 
-/** @param {string} id - A node identifier */
+/**
+ * @param {string} id - A node identifier
+ * @returns {boolean} Whether the identifier can be included as a known node.
+ */
 const validNode = id => /^n_[a-z0-9]{1,62}$/u.test(id);
 
-/** @param {string} reason - Start reasons may contain actor or guard text. */
+/**
+ * @param {string} reason - Start reasons may contain actor or guard text.
+ * @returns {string} A reason safe to expose in the resume prompt.
+ */
 const startReason = reason => {
   if (
     [
@@ -239,6 +245,8 @@ export const buildResumePrompt = async ({
 /**
  * @param {OrchestratorRuntime} runtime - Active session
  * @param {Pick<ResumeOptions,'reason'|'continued'|'pending'>} options - Why and what to resume
+ * @returns {Promise<string>}
+ * Resume context scoped to the current node and time.
  */
 export const resumePromptFor = ({ services, clock, nodeId }, options) =>
   buildResumePrompt({ services, now: clock.now(), nodeId, ...options });

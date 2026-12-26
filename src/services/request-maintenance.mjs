@@ -23,9 +23,11 @@ export const alertBlocker = async ({ tx }, id) => {
   );
 };
 
-/** Close requests for jobs whose worker has gone, including legacy rows.
+/**
+ * Close requests for jobs whose worker has gone, including legacy rows.
  * @param {ServiceDeps} deps - Store
  * @param {string} [jobId] - Job currently transitioning
+ * @returns {Promise<number>} How many requests it closed
  */
 export const closeObsolete = (deps, jobId) =>
   deps.tx.run(async () => {

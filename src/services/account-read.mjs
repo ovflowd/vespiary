@@ -15,7 +15,7 @@ import * as terms from './account-terms.mjs';
 import { rankByHeadroom } from './usage-windows.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { Account, AccountsDeps, PickOptions, ServiceDeps } from './types.d.ts' */
+/** @import { Account, AccountsDeps, PickOptions, ServiceDeps, AccountHold } from './types.d.ts' */
 
 /**
  * Reads an `accounts` row.
@@ -151,6 +151,8 @@ export const bestAccount = async (deps, provider, options) => {
  * @param {string} provider - Provider
  * @param {string|null} pinned - Job pin
  * @param {boolean} [recordUse] - False during availability checks
+ * @returns {Promise<boolean>} Whether an account of the provider can take a
+ * run.
  */
 export const ready = (deps, provider, pinned, recordUse = true) =>
   terms.accountReady(deps, provider, { pinned, recordUse }, bestAccount);
@@ -158,6 +160,8 @@ export const ready = (deps, provider, pinned, recordUse = true) =>
 /** @param {AccountsDeps} deps - Local logins
  * @param {string} provider - Provider
  * @param {PickOptions} [options] - Selection
+ * @returns {Promise<{ account?: Account } & Partial<AccountHold>>} The account
+ * to run on, or why none can.
  */
 export async function resolve(deps, provider, options = {}) {
   const all = await list(deps, { provider });
@@ -167,6 +171,8 @@ export async function resolve(deps, provider, options = {}) {
 /** List accounts with their part of the next Automatic runs.
  * @param {AccountsDeps} deps - Local logins
  * @param {{provider?:string}} [query] - Filter
+ * @returns {Promise<(Account & { share: number })[]>} The accounts, each with
+ * its percentage of the Automatic weight.
  */
 export async function shares(deps, query) {
   const all = await list(deps, query);
@@ -176,6 +182,8 @@ export async function shares(deps, query) {
 /** @param {AccountsDeps} deps - Local logins
  * @param {string} provider - Provider
  * @param {PickOptions} options - Selection
+ * @returns {Promise<Account | undefined>} The login for the run; undefined when
+ * the provider has no usable one.
  */
 export async function choose(deps, provider, options) {
   if (!options.availableOnly && !options.accountFailover) {

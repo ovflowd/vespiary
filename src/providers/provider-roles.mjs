@@ -11,6 +11,12 @@ import { adapterRoleProblem } from './roles.mjs';
  * @param {Settings} all - Routing settings
  * @param {DetectResult} detected - Local detection
  * @param {JobTarget} [target] - Project and affinity for job pickers
+ * @returns {{roles: Record<'orchestrator' | 'swarm' | 'research' | 'review',
+ * string | null>, pickerRoles: Record<'orchestrator' | 'swarm' | 'research' |
+ * 'review', string | null>, remoteRoles: Record<'orchestrator' | 'swarm' |
+ * 'research' | 'review', string | null>, remotePickerRoles:
+ * Record<'orchestrator' | 'swarm' | 'research' | 'review', string | null>}}
+ * Role restrictions for local and remote selection, including picker rules.
  */
 export const providerRoles = (adapter, all, detected, target) => {
   const { providers, orchestrator } = all;
@@ -24,13 +30,26 @@ export const providerRoles = (adapter, all, detected, target) => {
   const choices = target ? [base, ...nodes] : [base];
 
   /** @param {DetectResult|null} detection - Known executor, if any
-   * @param {boolean} [choosing] - Allow a different model */
+   * @param {boolean} [choosing] - Allow a different model
+   * @returns {{ orchestrator: string | null;
+   * swarm: string | null;
+   * research: string | null;
+   * review: string | null;
+   * }} The reason for disabling each role, or null when allowed.
+   */
   const roles = (detection, choosing = false) => {
-    /** @param {ProvidersRoleQuery} query - Role and defaults */
+    /**
+     * @param {ProvidersRoleQuery} query - Role and defaults
+     * @returns {string | null}
+     * A provider-specific restriction, or null when the role is allowed.
+     */
     const check = query =>
       adapterRoleProblem(adapter, query, detection, choosing);
     /** @param {'swarm'|'review'} role - Job role
-     * @param {'rw'|'ro'} jobMode - Job permissions */
+     * @param {'rw'|'ro'} jobMode - Job permissions
+     * @returns {string | null}
+     * The role restriction for the requested job mode, if any.
+     */
     const job = (role, jobMode) => {
       for (const { model } of choices) {
         const problem = check({ role, model, jobMode, providers });

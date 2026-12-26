@@ -14,6 +14,18 @@ import { mountRoutes } from '../mount-routes.mjs';
 import { followupScope } from './followups.mjs';
 import { inbox } from './notifications.mjs';
 
+/** @import { UsageLimited } from '#orchestrator/types.d.ts' */
+/** @import { ObservedWindow } from '#providers/types.d.ts' */
+
+/**
+ * @typedef {Record<string, unknown> & {
+ * at: number | null,
+ * nodeId: string | null,
+ * usageLimited: UsageLimited | null,
+ * usageWindows: ObservedWindow[]
+ * }} OrchestratorSummary
+ */
+
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
@@ -143,10 +155,13 @@ const storeAndChat = async (ctx, auth, projectIds) => {
   };
 };
 
-/** @param {RouteContext['services']} services - Core services
+/**
+ * @param {RouteContext['services']} services - Core services
  * @param {string|undefined} personId - Restricted poster
  * @param {boolean} admin - Whether the caller can answer human requests
  * @param {string|undefined} viewerId - The caller, who owes no reply to themselves
+ * @returns {Promise<{ open: number, waiting: number, waitingForHuman: number, stale: number, behind: number }>}
+ * Request counts scoped to the poster, with human actions counted for admins.
  */
 const requestStatus = async (services, personId, admin, viewerId) => {
   const stale = await services.requests.countStale(personId);
@@ -165,6 +180,8 @@ const requestStatus = async (services, personId, admin, viewerId) => {
 /**
  * @param {RouteContext['services']} services - Core services
  * @param {boolean} limited - Caller has project-limited visibility
+ * @returns {Promise<OrchestratorSummary>}
+ * An unknown state before the first report, with usage data when available.
  */
 const orchestratorSummary = async (services, limited) => {
   const orchestrator = await services.eventsLog.orchestratorState();
@@ -195,9 +212,13 @@ const orchestratorSummary = async (services, limited) => {
   };
 };
 
-/** @param {RouteContext} ctx - Daemon
+/**
+ * @param {RouteContext} ctx - Daemon
  * @param {string[] | null} projectIds - Visible projects
- * @param {boolean} admin - Whether daemon diagnostics are visible */
+ * @param {boolean} admin - Whether daemon diagnostics are visible
+ * @returns {Promise<{ staleDecisions: number, unfiledDecisions: string[] }>}
+ * Unfiled decisions are listed by orchestrator id for admins.
+ */
 const decisionStatus = async (ctx, projectIds, admin) => {
   const { services, paths } = ctx;
   const staleDecisions = await services.approvals.staleDecisions({

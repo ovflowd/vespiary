@@ -1,3 +1,5 @@
+/** @import { CommandResult } from '#core/types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -36,6 +38,7 @@ const include = async (h, condition) => {
  *
  * @param {Home} h - Workspaces
  * @param {Workspace} work - The checkout
+ * @returns {Promise<boolean>}
  */
 const takes = async (h, work) => {
   await writeFile(join(work.root, 'login.private'), 'made-up\n');
@@ -207,6 +210,7 @@ const useFilter = async (h, filter) => {
  *
  * @param {Home} h - Workspaces
  * @param {Workspace} work - The checkout
+ * @returns {Promise<CommandResult>}
  */
 const stage = async (h, work) => {
   await writeFile(join(work.root, 'new.loud'), 'new\n');

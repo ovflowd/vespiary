@@ -1,3 +1,5 @@
+/** @import { Finding as FindingType } from '../review/contract.mjs' */
+
 import { conflict } from '#core/errors.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 import { scrubText } from '#core/scrub.mjs';
@@ -26,7 +28,9 @@ const locks = createKeyedLocks();
 /** @param {ModuleContext} ctx - Daemon
  * @param {Followup} item - Persisted finding
  * @param {Parameters<ModuleContext['services']['followups']['get']>[0]} scope - Visibility
- * @param {boolean} confirmedMissing - Owner verified no issue exists */
+ * @param {boolean} confirmedMissing - Owner verified no issue exists
+ * @returns {Promise<string>} The host URL for the matched or newly opened issue.
+ */
 async function publishIssue(ctx, item, scope, confirmedMissing) {
   const { services } = ctx;
   const project = await services.projects.get(item.projectId, { idOnly: true });
@@ -91,7 +95,10 @@ async function publishIssue(ctx, item, scope, confirmedMissing) {
 
 /** A timed-out POST can still succeed. Reconcile before any explicit retry.
  * @param {Destination} dest - Verified destination
- * @param {boolean} confirmedMissing - Owner verified no issue exists */
+ * @param {boolean} confirmedMissing - Owner verified no issue exists
+ * @returns {Promise<any>}
+ * The matching issue, or undefined when absence has been confirmed.
+ */
 async function findIssue(
   { github, url, fetch, token, marker },
   confirmedMissing
@@ -127,7 +134,11 @@ async function findIssue(
 }
 
 // Inspect transport codes before hostRequest redacts authenticated failures.
-/** @param {unknown} error - Fetch failure */
+/**
+ * @param {unknown} error - Fetch failure
+ * @returns {boolean}
+ * True for failures that occurred before the request could reach the host.
+ */
 function beforeDelivery(error) {
   if (!(error instanceof Error)) {
     return false;
@@ -148,7 +159,9 @@ function beforeDelivery(error) {
 
 /** @param {Followup} item - Finding
  * @param {Destination} dest - Verified destination
- * @param {ModuleContext['services']['followups']} followups - Export intents */
+ * @param {ModuleContext['services']['followups']} followups - Export intents
+ * @returns {Promise<any>} The accepted host response body.
+ */
 async function sendIssue(
   item,
   { github, url, fetch, token, marker },
@@ -195,7 +208,10 @@ async function sendIssue(
 /** @param {ModuleContext} ctx - Daemon
  * @param {Parameters<ModuleContext['services']['followups']['get']>[0]} scope - Authorized visibility
  * @param {string} id - Follow-up
- * @param {string|{actor:string,confirmedMissing?:boolean}} owner - Authorized actor and optional recovery decision */
+ * @param {string|{actor:string,confirmedMissing?:boolean}} owner - Authorized actor and optional recovery decision
+ * @returns {Promise<{ id: string; fingerprint: string; projectId: string; project: string; workId: string; reviewId: string; finding: FindingType; rule: string; createdAt: number; seenAt: number; reports: number; tries: number; question: string | null; evidence: string | null; needsPerson: string | null; dismissedAt: number | null; fileUrl: string | null; workTitle: any; dismissedBy: any; dismissalReason: any; jobId: any; sourceDigest: string; issueUrl: string | null; privateContext: boolean; }>}
+ * The follow-up with its recorded issue URL.
+ */
 export const exportIssue = (ctx, scope, id, owner) =>
   locks.run(id, async () => {
     const { actor, confirmedMissing = false } =
@@ -210,7 +226,10 @@ export const exportIssue = (ctx, scope, id, owner) =>
 
 /** @param {Followup} item - Finding
  * @param {RepoRef} repo - Source
- * @param {GitAccount} account - Connected account */
+ * @param {GitAccount} account - Connected account
+ * @returns {boolean}
+ * True only when the account and public context permit external issue delivery.
+ */
 export function publicIssueTarget(item, repo, account) {
   return (
     repo.host === account.host &&

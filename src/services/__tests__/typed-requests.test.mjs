@@ -6,6 +6,7 @@ import { afterEach, beforeEach, it } from 'node:test';
 import { createProject, createTestServices } from '#test/services.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
+/** @import { HumanRequest } from '../request-types.js' */
 
 /** @type {TestServices} */
 let t;
@@ -28,8 +29,10 @@ beforeEach(async () => {
 });
 afterEach(() => t.cleanup());
 
-/** @param {string} text
+/**
+ * @param {string} text
  * @param {Record<string,unknown>} [extra]
+ * @returns {Promise<HumanRequest>}
  */
 const post = (text, extra = {}) =>
   t.services.requests.post({
@@ -82,7 +85,10 @@ it('answers only known facts, audits each rule and suppresses wakes', async () =
   assert.deepEqual(pending, [unknown.id]);
 });
 
-/** The questions and updates due on the next orchestrator wake. */
+/**
+ * The questions and updates due on the next orchestrator wake.
+ * @returns {Promise<string[]>}
+ */
 const pendingIds = async () => {
   const pending = await t.services.requests.unanswered(0);
   return pending.map(r => r.id);
@@ -134,7 +140,10 @@ it('keeps a late personal message with the orchestrator and tells only other peo
   const { people, requests } = t.services;
   const owner = await people.create({ name: 'Robin', roles: ['owner'] });
   const other = await people.create({ name: 'Olga', roles: ['owner'] });
-  /** @param {string} text - What the owner wrote */
+  /**
+   * @param {string} text - What the owner wrote
+   * @returns {Promise<HumanRequest>}
+   */
   const write = text =>
     requests.post({
       text,
@@ -162,7 +171,10 @@ it('keeps a late personal message with the orchestrator and tells only other peo
   const pending = await pendingIds();
   assert.deepEqual(pending, [message.id], 'delivered once it recovers');
 
-  /** @param {string} viewerId - Whose inbox */
+  /**
+   * @param {string} viewerId - Whose inbox
+   * @returns {Promise<string[]>}
+   */
   const seen = async viewerId => {
     const rows = await requests.notices({ viewerId });
     return rows.map(row => row.id);
@@ -185,7 +197,10 @@ it('keeps a late personal message with the orchestrator and tells only other peo
 it('gives back messages an earlier version took from the orchestrator', async () => {
   const { people, requests } = t.services;
   const owner = await people.create({ name: 'Robin', roles: ['owner'] });
-  /** @param {'chat'|'mcp'} source - Where it came from */
+  /**
+   * @param {'chat'|'mcp'} source - Where it came from
+   * @returns {Promise<string>}
+   */
   const lost = async source => {
     const request = await requests.post({
       text: 'Any news?',

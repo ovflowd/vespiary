@@ -17,7 +17,10 @@ import { inspectCandidate } from './inspect-landing.mjs';
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Target project
  * @param {Lane} old - Snapshot before verification
- * @param {QueueControl} decision - Owner decision */
+ * @param {QueueControl} decision - Owner decision
+ * @returns {Promise<{ tip: string; outcome: string; explanation: string; } | undefined>}
+ * The recorded inspection for the candidate shared by the batch.
+ */
 export async function resolveOutcome(ctx, p, old, { input, actor }) {
   const lane = structuredClone(old);
   const named = lane.entries.find(e => e.id === input.id);

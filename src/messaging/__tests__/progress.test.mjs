@@ -8,6 +8,10 @@ import { briefDue, buildBrief, localTime, sendDueBrief } from '../brief.mjs';
 import { BRIEF_NAMESPACE } from '../constants.mjs';
 import { PHONES, createHarness } from './fixtures/harness.mjs';
 
+/** @import { HumanRequest } from '../../services/request-types.d.ts' */
+/** @import { SentDmItem } from '../platforms/memory.mjs' */
+/** @import { UsageWindowsRecord } from '../../services/models.d.ts' */
+/** @import { VespiaryEvent } from '../../core/types.d.ts' */
 /** @import { Harness } from './fixtures/harness.mjs' */
 
 /** @type {Harness | null} */
@@ -18,7 +22,10 @@ afterEach(async () => {
   h = null;
 });
 
-/** @param {Harness} harness */
+/**
+ * @param {Harness} harness
+ * @returns {SentDmItem[]}
+ */
 const privateNotices = harness =>
   harness.sent().filter(item => item.type === 'dm');
 
@@ -26,6 +33,7 @@ const privateNotices = harness =>
  * @param {Harness} harness
  * @param {string} type
  * @param {Record<string, unknown>} data
+ * @returns {Promise<VespiaryEvent>}
  */
 const emit = (harness, type, data) =>
   harness.services.eventsLog.append(type, { data });
@@ -33,6 +41,7 @@ const emit = (harness, type, data) =>
 /**
  * @param {number} hour
  * @param {number} [minute]
+ * @returns {number}
  */
 const utc = (hour, minute = 0) => Date.UTC(2026, 11, 12, hour, minute);
 
@@ -263,7 +272,10 @@ describe('progress reporter', () => {
     it(`refreshes ${estimated ? 'estimated' : 'reported'} usage resets without repeating chat warnings`, async () => {
       const harness = await createHarness();
       h = harness;
-      /** @param {number} usedPercent - Observed account usage */
+      /**
+       * @param {number} usedPercent - Observed account usage
+       * @returns {Promise<UsageWindowsRecord>}
+       */
       const record = usedPercent =>
         harness.services.usageWindows.record({
           provider: 'codex',
@@ -396,7 +408,9 @@ describe('progress reporter', () => {
     const bob = people.find(person => person.name === 'Bob');
     assert.ok(alice && bob);
     /** @param {string} personId - The writer
-     * @param {string} title - What it is called */
+     * @param {string} title - What it is called
+     * @returns {Promise<HumanRequest>}
+     */
     const write = (personId, title) =>
       requests.post({
         title,

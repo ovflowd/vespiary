@@ -1,3 +1,8 @@
+/** @import { TokenRole, NodeInfo } from '#services/models.d.ts' */
+/** @import { PrimaryInfo } from '../../types.d.ts' */
+/** @import { ToolResult } from '#mcp/types.d.ts' */
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -75,6 +80,7 @@ const closeCode = async ws => {
  *
  * @param {string} method
  * @param {string} path
+ * @returns {{ type: 'request'; id: number; method: 'POST' | 'GET'; path: string; body?: unknown; } | { type: 'hello'; session: string; version: string; ops?: ('status' | 'files.ls' | 'files.stat' | 'health' | 'logs' | 'files.roots' | 'files.read' | 'files.write' | 'files.commit' | 'janitor.report' | 'janitor.run' | 'ci.observe' | 'ci.start' | 'ci.stop' | 'ci.release' | 'models.list' | 'models.pull' | 'models.remove')[] | undefined; } | { type: 'response'; id: number; ok: true; result: unknown; } | { type: 'response'; id: number; ok: false; error: { code: string; message: string; details?: unknown; }; retryHttps?: boolean | undefined; } | null}
  */
 const request = (method, path) =>
   parseFrame(
@@ -174,12 +180,16 @@ describe('node tunnel', () => {
     await primary.stop();
   });
 
-  /** @param {string} label - Token label */
+  /**
+   * @param {string} label - Token label
+   * @returns {Promise<{ id: string; token: string; role: TokenRole; label: string; expiresAt: number | null; }>}
+   */
   const nodeToken = label => createNodeToken(primary, label);
 
   /**
    * @param {string} token
    * @param {string} nodeId
+   * @returns {Promise<{ node: NodeInfo; primary: PrimaryInfo; }>}
    */
   const joinAs = (token, nodeId) =>
     createRemoteQueueClient({ primaryUrl: primary.url, token }).join({
@@ -268,7 +278,10 @@ describe('node tunnel', () => {
     assert.equal(previous.next, 0);
     const long = `${'é'.repeat(MAX_OUTPUT_CHARS)}\n`;
     await writeFile(files.output, `first\n${long}`);
-    /** @param {Record<string, unknown>} args - Which part of the output */
+    /**
+     * @param {Record<string, unknown>} args - Which part of the output
+     * @returns {Promise<ToolResult> | undefined}
+     */
     const jobOutput = args =>
       jobTools
         .find(tool => tool.name === 'job_output')
@@ -328,7 +341,10 @@ describe('node tunnel', () => {
 
     await assert.rejects(
       hub.call(nodeId, 'logs', { jobId: 'j_neverran', kind: 'log' }),
-      /** @param {any} error */ error => error.code === 'E_NOT_FOUND'
+      /**
+       * @param {any} error
+       * @returns {boolean}
+       */ error => error.code === 'E_NOT_FOUND'
     );
   });
   it('reads and follows all three logs over a pre-follow tunnel', async t => {
@@ -516,7 +532,10 @@ describe('node tunnel', () => {
       { what: 'the server to record the second tunnel closing' }
     );
 
-    /** Reads transitions after the primary has processed the socket close. */
+    /**
+     * Reads transitions after the primary has processed the socket close.
+     * @returns {Promise<VespiaryEvent[]>}
+     */
     const loggedChanges = () =>
       primary.services.eventsLog.list({
         types: ['node.tunnel'],
@@ -639,7 +658,10 @@ describe('node tunnel', () => {
     });
     await assert.rejects(
       hub.call('n_resume', 'status'),
-      /** @param {any} error */ error => error.code === 'E_UNAVAILABLE',
+      /**
+       * @param {any} error
+       * @returns {boolean}
+       */ error => error.code === 'E_UNAVAILABLE',
       "a node's answer must match the op"
     );
     await malformed.stop();

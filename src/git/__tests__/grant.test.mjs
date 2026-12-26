@@ -683,7 +683,10 @@ async function refusedPush(method, answer) {
     services: t.services,
     host: {
       now: Date.now,
-      /** @param {string} url - Endpoint */
+      /**
+       * @param {string} url - Endpoint
+       * @returns {Promise<Response>}
+       */
       fetch: async url =>
         url.endsWith('/installation') ? Response.json({ id: 7 }) : answer(),
     },

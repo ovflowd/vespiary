@@ -30,7 +30,11 @@ import { createHookEntry, hookEntry } from '../hook-entry.mjs';
 
 const execFileAsync = promisify(execFile);
 
-/** @param {string} tool @param {Record<string, unknown>} input */
+/**
+ * @param {string} tool
+ * @param {Record<string, unknown>} input
+ * @returns {string}
+ */
 const hookInput = (tool, input) =>
   JSON.stringify({
     hook_event_name: 'PreToolUse',
@@ -40,7 +44,10 @@ const hookInput = (tool, input) =>
     cwd: '/w',
   });
 
-/** @param {string} stdout */
+/**
+ * @param {string} stdout
+ * @returns {ReturnType<typeof JSON.parse> | null}
+ */
 const decisionOf = stdout =>
   stdout ? JSON.parse(stdout).hookSpecificOutput : null;
 
@@ -50,6 +57,13 @@ const decisionOf = stdout =>
  * @param
  * {(body: any, url: URL, headers: IncomingHttpHeaders) => { status?: number, body: unknown, delayMs?: number }}
  * handler
+ * @returns {Promise<{ url: string;
+ * calls: { body: any;
+ * url: URL;
+ * headers: IncomingHttpHeaders;
+ * }[];
+ * close: () => Promise<void>;
+ * }>}
  */
 async function startFakeApi(handler) {
   /** @type {{ body: any, url: URL, headers: IncomingHttpHeaders }[]} */
@@ -275,7 +289,11 @@ describe('gate hook', () => {
     const approvalCalls = () =>
       api.calls.filter(entry => entry.url.pathname === '/api/v1/approvals');
 
-    /** @param {string} command @param {Record<string, string>} [env] */
+    /**
+     * @param {string} command
+     * @param {Record<string, string>} [env]
+     * @returns {Promise<{ stdout: string; exitCode: number; }>}
+     */
     const run = (
       command,
       env = { VESPIARY_URL: api.url, VESPIARY_TOKEN: 'vsp_good' }

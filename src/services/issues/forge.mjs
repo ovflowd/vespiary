@@ -109,7 +109,8 @@ const forgeRequest =
         prior,
         writable,
         response,
-        /** @param {unknown} body - Decoded remote record */
+        /** @param {unknown} body - Decoded remote record
+         * @returns {Promise<unknown>} The body without known secrets. */
         scrub: body =>
           deps.services.secrets.scrubWithKnownSecrets(body, credential.token),
       });
@@ -129,6 +130,7 @@ const forgeRequest =
 /**
  * Cache successfully revalidated bodies under connection and revision.
  * @param {{cache:Map<string,{etag:string,data:any}>,key:string,prior?:{etag:string,data:any},writable:boolean,response:HostResponse,scrub:(body:unknown)=>Promise<unknown>}} options - Host response
+ * @returns {Promise<any>} The scrubbed body, from the cache after a 304.
  */
 const rememberResponse = async ({
   cache,

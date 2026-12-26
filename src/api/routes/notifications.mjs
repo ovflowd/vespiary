@@ -15,7 +15,13 @@ import { validate } from '../validation.mjs';
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { RouteContext } from '../types.d.ts' */
 
-/** @param {FastifyRequest} request - Caller and notification change */
+/** @import { z } from 'zod' */
+
+/**
+ * @param {FastifyRequest} request - Caller and notification change
+ * @returns {z.output<typeof notificationChange> | undefined}
+ * A validated change on POST requests.
+ */
 function inboxAction(request) {
   const change =
     request.method === 'POST'
@@ -31,6 +37,8 @@ function inboxAction(request) {
  * Resolve visibility before reading personal state.
  * @param {RouteContext} ctx - Daemon
  * @param {FastifyRequest} request - Caller
+ * @returns {Promise<Awaited<ReturnType<typeof notifications>> & Partial<Awaited<ReturnType<typeof deliveryStatus>>>>}
+ * Delivery preferences are included only for a linked profile.
  */
 export const inbox = async (ctx, request) => {
   const auth = authOf(request);

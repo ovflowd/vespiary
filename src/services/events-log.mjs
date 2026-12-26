@@ -36,6 +36,7 @@ import { clampLimit } from './pagination.mjs';
  *   Subject,
  * } from './types.d.ts'
  */
+/** @import { BoundOperations } from './types.d.ts' */
 
 /**
  * Mask what an event says, but not who did it.
@@ -420,6 +421,13 @@ const startRemoteTail = (deps, options = {}) => {
  * and the alerts kept in it.
  *
  * @param {ServiceDeps} deps - The store, transactor, bus, node id and logger
+ * @returns {BoundOperations<{ append: typeof append, list: typeof list, recent:
+ * typeof recent, latest: typeof latest, orchestratorState: typeof
+ * orchestratorState, maxId: typeof maxId, prune: typeof prune, trim: typeof
+ * trim, startRemoteTail: typeof startRemoteTail, sweepAlerts: typeof
+ * sweepAlerts, endAlerts: typeof endAlerts, hasFreshAlert: typeof
+ * hasFreshAlert, dismissAlerts: typeof dismissAlerts }>} The bound event log
+ * operations
  */
 export const createEventsLogService = deps =>
   bindOperations(

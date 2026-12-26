@@ -4,7 +4,7 @@ import { SERIALIZABLE } from './constants.mjs';
 import { escapeLike } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { Lease, LeasesService, ServiceDeps } from './types.d.ts' */
+/** @import { Lease, LeasesService, ServiceDeps, BoundOperations } from './types.d.ts' */
 
 /**
  * Maps a `leases` row.
@@ -194,6 +194,10 @@ const forget = async ({ store }, name) => {
  * run SERIALIZABLE on postgres with retries.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
+ * @returns {BoundOperations<{ get: typeof getLease, acquire: typeof acquire,
+ * release: typeof release, list: typeof listLeases, forget: typeof forget }> &
+ * { renew: (name: string, holder: string, epoch: number, ttlMs: number) =>
+ * Promise<boolean> }} The lease operations bound to these dependencies.
  */
 export const createLeasesService = deps => ({
   ...bindOperations(deps, {

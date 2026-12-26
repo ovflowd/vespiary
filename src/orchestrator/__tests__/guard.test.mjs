@@ -12,7 +12,14 @@ import {
 import { HEARTBEAT_TEXT } from '../messages.mjs';
 
 /** @import { SetupScreen, UsageLimit } from '#providers/types.d.ts' */
-/** @import { GuardAction, GuardState, PendingWork } from '../types.d.ts' */
+/**
+ * @import {
+ * GuardAction,
+ * GuardResult,
+ * GuardState,
+ * PendingWork,
+ * } from '../types.d.ts'
+ */
 
 const MIN = 60_000;
 const START = Date.UTC(2026, 0, 1);
@@ -38,6 +45,23 @@ const REQUEST = {
 /**
  * A guard driven by a manual clock, one snapshot per `observe`.
  * @param {Partial<typeof SETTINGS>} [overrides]
+ * @returns {{ readonly now: number;
+ * readonly state: GuardState;
+ * advance(ms: number): void;
+ * update(change: (state: GuardState) => GuardState): void;
+ * observe({ ready, busy, dialog, signature, alive, pending, limited, activity,
+ * screen, accountReady, }?: { ready?: boolean;
+ * busy?: boolean;
+ * dialog?: boolean;
+ * signature?: string;
+ * alive?: boolean;
+ * pending?: PendingWork;
+ * limited?: UsageLimit | null;
+ * activity?: boolean;
+ * screen?: SetupScreen | null;
+ * accountReady?: boolean;
+ * }): GuardResult;
+ * }}
  */
 function harness(overrides = {}) {
   let now = START;
@@ -62,6 +86,7 @@ function harness(overrides = {}) {
      * @param
      * {{ ready?:boolean, busy?: boolean, dialog?: boolean, signature?: string, alive?: boolean, pending?: PendingWork, limited?: UsageLimit | null, activity?: boolean, screen?: SetupScreen | null, accountReady?: boolean }}
      * [observation]
+     * @returns {GuardResult}
      */
     observe({
       ready = false,
@@ -102,6 +127,7 @@ function harness(overrides = {}) {
 /**
  * @param {GuardAction[]} actions
  * @param {GuardAction['type']} type
+ * @returns {GuardAction[]}
  */
 const ofType = (actions, type) =>
   actions.filter(action => action.type === type);
@@ -109,6 +135,7 @@ const ofType = (actions, type) =>
 /**
  * @param {GuardAction[]} actions
  * @param {string} kind
+ * @returns {GuardAction[]}
  */
 const alertsOf = (actions, kind) =>
   actions.filter(action => action.type === 'alert' && action.kind === kind);

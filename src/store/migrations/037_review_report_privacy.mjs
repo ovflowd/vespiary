@@ -5,6 +5,8 @@ export const id = '037_review_report_privacy';
  * source job may have been pruned. An empty owner marks unknown provenance and
  * carries the same restrictions as a known personal disclosure.
  * @param {string} rerunOf - Dialect-specific expression for the source of a rerun
+ * @returns {string}
+ * The dialect-specific SQL that records legacy report provenance.
  */
 const backfill = rerunOf => `
 WITH RECURSIVE links (source, id) AS MATERIALIZED (

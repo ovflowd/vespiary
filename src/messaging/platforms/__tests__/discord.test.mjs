@@ -45,6 +45,8 @@ const HIDDEN = {
  * @param {{ id: string, bot?: boolean }} user
  * @param {string} displayName
  * @param {boolean} [admin]
+ * @returns
+ * {{ id: string; displayName: string; user: { id: string; bot?: boolean; }; permissions: { has: (flag: bigint) => boolean; }; }}
  */
 const member = (user, displayName, admin = false) => ({
   id: user.id,
@@ -56,7 +58,24 @@ const member = (user, displayName, admin = false) => ({
   },
 });
 
-/** @param {{ loginError?: Error, dmError?: any, membersError?: any, crowd?: number }} [options] */
+/**
+ * @param {{ loginError?: Error, dmError?: any, membersError?: any, crowd?: number }} [options]
+ * @returns
+ * {{ lib: { Client: new (...args: never[]) => EventEmitter;
+ *   GatewayIntentBits: typeof GatewayIntentBits;
+ *   Partials: typeof Partials;
+ *   Events: typeof Events;
+ *   MessageFlags: typeof MessageFlags;
+ *   ChannelType: typeof ChannelType;
+ *   PermissionFlagsBits: typeof PermissionFlagsBits;
+ *   };
+ *   sent: any[];
+ *   memberQueries: { limit: number;
+ *   after?: string;
+ *   }[];
+ *   client: () => any;
+ *   }}
+ */
 function fakeDiscord(options = {}) {
   /** @type {any[]} */
   const sent = [];
@@ -68,13 +87,19 @@ function fakeDiscord(options = {}) {
     id: CHANNEL,
     isSendable: () => true,
     isDMBased: () => false,
-    /** @param {any} payload */
+    /**
+     * @param {any} payload
+     * @returns {Promise<{ id: string; }>}
+     */
     send: async payload => {
       sent.push({ to: CHANNEL, payload });
       return { id: `S${sent.length}` };
     },
     messages: {
-      /** @param {string} id */
+      /**
+       * @param {string} id
+       * @returns {Promise<{ id: string; react: (emoji: string) => Promise<void>; }>}
+       */
       fetch: async id => ({
         id,
         /** @param {string} emoji */
@@ -83,14 +108,21 @@ function fakeDiscord(options = {}) {
         },
       }),
     },
-    /** @param {{ id: string }} candidate */
+    /**
+     * @param {{ id: string }} candidate
+     * @returns {{ has: (flag: bigint) => boolean; }}
+     */
     permissionsFor: candidate => ({
       has: (/** @type {bigint} */ flag) =>
         flag === PermissionFlagsBits.ViewChannel && candidate.id !== HIDDEN.id,
     }),
     guild: {
       members: {
-        /** @param {{ limit: number, after?: string }} query */
+        /**
+         * @param {{ limit: number, after?: string }} query
+         * @returns
+         * {Promise<Collection<string, { id: string; displayName: string; user: { id: string; bot?: boolean; }; permissions: { has: (flag: bigint) => boolean; }; }>>}
+         */
         list: async query => {
           if (options.membersError) {
             throw options.membersError;
@@ -136,7 +168,10 @@ function fakeDiscord(options = {}) {
         fetch: async (/** @type {string} */ id) => ({
           id,
           createDM: async () => ({
-            /** @param {any} payload */
+            /**
+             * @param {any} payload
+             * @returns {Promise<{ id: string; }>}
+             */
             send: async payload => {
               if (options.dmError) {
                 throw options.dmError;
@@ -176,7 +211,10 @@ function fakeDiscord(options = {}) {
       };
       instance = this;
     }
-    /** @param {string} token */
+    /**
+     * @param {string} token
+     * @returns {Promise<string>}
+     */
     async login(token) {
       this.token = token;
       if (options.loginError) {
@@ -206,7 +244,11 @@ function fakeDiscord(options = {}) {
   };
 }
 
-/** @param {Parameters<typeof fakeDiscord>[0]} [options] */
+/**
+ * @param {Parameters<typeof fakeDiscord>[0]} [options]
+ * @returns
+ * {Promise<{ fake: ReturnType<typeof fakeDiscord>; platform: ReturnType<typeof createPlatform>; seen: ReturnType<typeof record> }>}
+ */
 async function setup(options) {
   const fake = fakeDiscord(options);
   const platform = createPlatform(
@@ -220,7 +262,26 @@ async function setup(options) {
   return { fake, platform, seen };
 }
 
-/** @param {Partial<Record<string, any>>} extra */
+/**
+ * @param {Partial<Record<string, any>>} extra
+ * @returns
+ * {{ id: string;
+ *   channelId: string;
+ *   guildId: string;
+ *   author: { id: string;
+ *   bot: boolean;
+ *   username: string;
+ *   globalName: string;
+ *   };
+ *   content: string;
+ *   createdTimestamp: number;
+ *   mentions: { users: Map<any, any>;
+ *   };
+ *   attachments: Map<any, any>;
+ *   flags: { has: () => boolean;
+ *   };
+ *   }}
+ */
 const message = extra => ({
   id: 'M1',
   channelId: CHANNEL,

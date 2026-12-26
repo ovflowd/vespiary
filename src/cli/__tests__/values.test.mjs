@@ -162,7 +162,10 @@ describe('coerceValue', () => {
       env: { type: 'object', additionalProperties: { type: 'string' } },
     },
   };
-  /** @param {string} key */
+  /**
+   * @param {string} key
+   * @returns {ReturnType<typeof schemaAt>}
+   */
   const node = key => schemaAt(schema, [key]);
 
   it('follows the schema type at the path', () => {

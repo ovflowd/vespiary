@@ -44,6 +44,8 @@ export const assertMayChangeJob = async (ctx, request, id) => {
  * @param {RouteContext} ctx - Services
  * @param {FastifyRequest} request - Caller
  * @param {Job} job - Updated job
+ * @returns {Promise<Job>}
+ * The updated job with its parent reference scoped to the caller.
  */
 export const mutationResult = async (ctx, request, job) => {
   const [visible] = await withVisibleParents(ctx.services, authOf(request), [
@@ -52,7 +54,10 @@ export const mutationResult = async (ctx, request, job) => {
   return visible;
 };
 
-/** @param {FastifyRequest} request - Queue request */
+/**
+ * @param {FastifyRequest} request - Queue request
+ * @returns {boolean} Whether the caller may override the provider account.
+ */
 export function mayChangeAccount(request) {
   const auth = authOf(request);
   return auth.via !== 'web' || auth.role === 'admin';
@@ -74,9 +79,12 @@ export const againBody = z.strictObject({
   sameCommit: z.boolean().optional(),
 });
 
-/** Run a job again within the caller's project scope.
+/**
+ * Run a job again within the caller's project scope.
  * @param {RouteContext} ctx - Services
  * @param {FastifyRequest} request - Caller
+ * @returns {Promise<{ mode: string, job: Job }>}
+ * The mode is `resumed`, `retried` or `new`.
  */
 export const againJob = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');

@@ -37,7 +37,10 @@ export async function rewrite(root, path, edit) {
 /** Keep the parent pinned while reading and replacing a conflict file.
  * @param {AsyncDisposableStack} stack - How long the file can be reached
  * @param {string} root - Job checkout
- * @param {string} path - Index path */
+ * @param {string} path - Index path
+ * @returns {Promise<{ bytes: Buffer; mode: number; file: string; }>}
+ * The pinned file and its current contents for editing.
+ */
 const conflictFile = async (stack, root, path) => {
   try {
     const folder = await pinFolder(stack, root, dirname(path));
@@ -113,7 +116,10 @@ const loadFormatter = async () => {
 let formatting;
 
 /** @param {Hunk} h - Two conflicting edits
- * @param {string} base - What both sides changed, empty for two additions */
+ * @param {string} base - What both sides changed, empty for two additions
+ * @returns {Promise<string | undefined>}
+ * A resolution whose sides can be combined safely, or undefined for a manual decision.
+ */
 const deterministic = async (h, base) => {
   const { path, main, incoming } = h;
   const both = base ? undefined : combined(h);
@@ -145,7 +151,10 @@ const deterministic = async (h, base) => {
 
 /** Keep the conflict's line endings, so the next line is never swallowed.
  * @param {string|undefined} resolution - Replacement
- * @param {string} block - Conflict being replaced */
+ * @param {string} block - Conflict being replaced
+ * @returns {string}
+ * Replacement text with the original boundary newline preserved.
+ */
 const terminated = (resolution, block) => {
   if (!resolution) {
     return '';
@@ -155,13 +164,19 @@ const terminated = (resolution, block) => {
   return !block.endsWith('\n') || text.endsWith(eol) ? text : text + eol;
 };
 
-/** @param {string} text - One side of a conflict */
+/**
+ * @param {string} text - One side of a conflict
+ * @returns {Set<string>} Distinct nonblank lines for comparison.
+ */
 const lineSet = text =>
   new Set(text.split(CONFLICT_NEWLINE).filter(s => s.trim()));
 
 /** Whether the reviewed side alone loses what the target changed.
  * @param {Hunk} h - Two conflicting edits
- * @param {string} base - What both sides changed */
+ * @param {string} base - What both sides changed
+ * @returns {boolean}
+ * True if taking the reviewed side would drop a target addition or restore a target deletion.
+ */
 const dropsMain = ({ main, incoming }, base) => {
   // Git already took lines both sides added, which can leave no target text.
   if (!main.trim() && !base.trim()) {
@@ -179,7 +194,10 @@ const dropsMain = ({ main, incoming }, base) => {
   return !added.isSubsetOf(reviewed) || !removed.isDisjointFrom(reviewed);
 };
 
-/** @param {string} text - Side of a conflict */
+/**
+ * @param {string} text - Side of a conflict
+ * @returns {string[]} Nonblank lines with surrounding whitespace removed.
+ */
 const trimmed = text =>
   text
     .split('\n')
@@ -190,7 +208,9 @@ const trimmed = text =>
  * unlanded parent nobody approved. The reviewed side shows them as context.
  * @param {string} resolution - Proposed replacement
  * @param {Hunk} h - Two conflicting edits
- * @param {string} base - What both sides changed */
+ * @param {string} base - What both sides changed
+ * @returns {boolean} True when a line absent from both approved sides reappears.
+ */
 const restoresBase = (resolution, { main, incoming }, base) => {
   const target = new Set(trimmed(main));
   const before = Map.groupBy(trimmed(base), s => s);
@@ -230,7 +250,10 @@ const checkAnswer = (resolution, h, base) => {
  * @param {string} text - Git diff3 style
  * @param {string} path - Repository path
  * @param {Hunk[]} hunks - Evidence
- * @param {string[]} answers - Ordered replacements */
+ * @param {string[]} answers - Ordered replacements
+ * @returns {Promise<string>}
+ * The full file text, retaining original text outside the hunks.
+ */
 export async function resolveHunks(text, path, hunks, answers) {
   let cursor = 0;
   let out = '';
@@ -286,7 +309,10 @@ export function mergedMode(stages) {
 /** Whether the rules above merge a file without help.
  * @param {Run} run - Git in the repository
  * @param {string} path - File in conflict
- * @param {{tree:string,entries:string[]}} merge - Git's result and the file's index entries */
+ * @param {{tree:string,entries:string[]}} merge - Git's result and the file's index entries
+ * @returns {Promise<boolean>}
+ * False when a hunk remains unresolved or the file cannot be inspected.
+ */
 const mergesAlone = async (run, path, { tree, entries }) => {
   try {
     mergedMode(entries.join('\n'));

@@ -21,7 +21,9 @@ export const manualReviewStatuses = [
 
 /** Recover the cutoff for a loop ended by a daemon that did not write it.
  * @param {ServiceDeps} deps - Services
- * @param {string} id - Series root */
+ * @param {string} id - Series root
+ * @returns {Promise<number | null>} Time from which a manual review counts,
+ * null while the loop runs. */
 export function manualCutoff({ store, tx }, id) {
   return tx.run(async () => {
     const root = await store.get(
@@ -60,13 +62,18 @@ export function manualCutoff({ store, tx }, id) {
 
 /** Work with accepted findings still needs an approved review.
  * @param {string} status - Transition
- * @param {Partial<Series>} [data] - Current rounds */
+ * @param {Partial<Series>} [data] - Current rounds
+ * @returns {boolean} Whether the latest verdict approves the work. */
 const canLand = (status, data) =>
   status === 'approved' && data?.history?.at(-1)?.verdict === 'APPROVED';
 
 /** @param {string} status - Transition
  * @param {Partial<Series>} [data] - Current rounds
- * @param {boolean} [settled] - Whether nobody has to do anything */
+ * @param {boolean} [settled] - Whether nobody has to do anything
+ * @returns {{ level: string, sha: string | undefined, cta: string | undefined,
+ * details: { message: string | undefined, rounds: { head: string, reviewId:
+ * string, verdict: string, blockers: number, minors: number }[] | undefined }
+ * }} Fields the notification shows for this state. */
 function reviewDetails(status, data, settled) {
   const decision = status.startsWith('needs owner');
   let cta;
@@ -144,7 +151,11 @@ export async function transition(
 
 /** @param {Job} root - Work item
  * @param {string} status - New state
- * @param {Partial<Series>} [data] - Recorded decision */
+ * @param {Partial<Series>} [data] - Recorded decision
+ * @returns {{ jobId: string, projectId: string, status: string, round?: number,
+ * workId?: string, reviewId?: string, approvalId?: string, policy?: 'strict' |
+ * 'converge', triageId?: string, reason?: string, triagedBy?: string, verdict?:
+ * string, blockerCount?: number }} Event payload of the change. */
 function transitionData(root, status, data) {
   const round = data?.history?.at(-1);
   return {
@@ -180,7 +191,9 @@ export const outsideReview = [
 /** @param {Context} ctx - Locked series
  * @param {string} status - New state
  * @param {string} [message] - Owner notification
- * @param {boolean} [settled] - Whether nobody has to do anything */
+ * @param {boolean} [settled] - Whether nobody has to do anything
+ * @returns {ReturnType<typeof transition>} Settles once the new state is
+ * stored. */
 export async function save(
   { deps, root, data, policy },
   status,
@@ -205,7 +218,9 @@ export async function save(
  * @param {ServiceDeps} deps - Job and audit storage
  * @param {Job} root - Series root
  * @param {Job} work - Work to land
- * @param {Job} review - Candidate review */
+ * @param {Job} review - Candidate review
+ * @returns {Promise<boolean>} Whether the review is a newer manual one of
+ * exactly this commit. */
 export async function freshAfterLoop(deps, root, work, review) {
   const pilot = root.autopilot;
   if (

@@ -20,6 +20,7 @@ for (const role of /** @type {const} */ (['orchestrator', 'socket', 'admin'])) {
          * Use the same caller for the request, inbox and approval page decision.
          * @param {string} path - API route
          * @param {object} [body] - POST body
+         * @returns {Promise<Response>}
          */
         const send = (path, body) => {
           const method = body ? 'POST' : 'GET';

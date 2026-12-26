@@ -27,6 +27,8 @@ export const rolloutBody = z.strictObject({
  * @param {string} kind - Update channel
  * @param {string} version - Target
  * @param {boolean} change - Install needed
+ * @returns {string[]}
+ * Channel-specific actions for bringing a node to the requested version.
  */
 const steps = (kind, version, change) => {
   const checks = [
@@ -157,6 +159,8 @@ export const preview = async (ctx, input, actor) => {
  * @param {ModuleContext} ctx - Primary
  * @param {Control} input - Selection
  * @param {boolean} automatic - Follow the running primary
+ * @returns {Promise<string>}
+ * The validated release version selected for the rollout.
  */
 const target = async (ctx, input, automatic) => {
   const report = await getReport(ctx.services, ctx.nodeId);

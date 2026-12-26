@@ -113,7 +113,10 @@ async function collect(ctx, p, { lane, entry: e, cleanup, batch }, policy) {
   const now = ctx.clock.now();
   const granted = approver(lane, e, now, policy);
   /** Work that needs its own decision must not hold back work that does not.
-   * @param {Entry} item - Waiting work */
+   * @param {Entry} item - Waiting work
+   * @returns {boolean}
+   * False for skipped, deferred, or separately authorized work.
+   */
   const fits = item =>
     !batch.skipped?.includes(item.id) &&
     (item.retryAt ?? 0) <= now &&

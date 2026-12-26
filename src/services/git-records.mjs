@@ -187,6 +187,9 @@ const readCheck = raw => {
 
 /** Maps the check and connection fields shared by accounts and profiles.
  * @param {Row} row - Stored Git account or profile
+ * @returns {{ createdAt: number, updatedAt: number, connectionRevision?:
+ * number, connection?: any, lastCheck: GitCheck | null }} Check result,
+ * connection metadata and timestamps.
  */
 const storedCheckState = row => ({
   lastCheck: readCheck(row.last_check),

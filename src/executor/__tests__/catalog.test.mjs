@@ -174,7 +174,10 @@ it('enforces tool overrides and asks the owner once per job or per call', async 
     ],
   });
   const gate = toolGate(services, job.id, [{ server, revision: 'v1' }]);
-  /** @param {string} name - Tool */
+  /**
+   * @param {string} name - Tool
+   * @returns {Promise<boolean>}
+   */
   const call = name => gate({ server: 'docs', name, arguments: { x: 1 } });
   for (const name of ['read', 'exec', 'unknown']) {
     const allowed = await call(name);

@@ -1,3 +1,7 @@
+/** @import { Paths } from '#core/types.d.ts' */
+/** @import { ChildProcessByStdio } from 'child_process' */
+/** @import { Readable } from 'stream' */
+
 import assert from 'node:assert/strict';
 import { fork, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -29,7 +33,10 @@ import { backend } from './fixtures/git-backend.mjs';
 
 /** @import {AddressInfo, Server} from 'node:net' */
 /** @import { TestContext } from 'node:test' */
-/** @import { Workspace } from '../types.d.ts' */
+/**
+ * @import { Workspace } from '../types.d.ts'
+ * @returns {string}
+ */
 
 const fixture = (/** @type {string} */ name) =>
   join(import.meta.dirname, 'fixtures', name);
@@ -54,6 +61,7 @@ const listen = async (t, server) => {
  * @param {TestContext} t - Cleanup scope
  * @param {{ settings?: string, attributes?: string }} [plants] - What the job
  * adds to the settings and the attributes of a clone
+ * @returns {Promise<{ source: string; user: string; paths: Paths; ran: string; planted: string; seen(): Promise<string[]>; got(): Promise<string>; letJobTry(): Promise<void>; prepare(jobs: { source?: string; name?: string; id?: string; branch?: string; auth?: Record<string, string>; }[]): { child: ChildProcessByStdio<null, Readable, null>; done: Promise<{ workspace?: Workspace; error?: string; }[]>; }; }>}
  */
 const setup = async (t, { settings, attributes = '* filter=job\n' } = {}) => {
   const root = await mkdtemp(join(tmpdir(), 'vespiary-first-'));
@@ -123,12 +131,18 @@ exit $code
     paths,
     ran,
     planted,
-    /** The modes of the clone's folder while Git made or changed it. */
+    /**
+     * The modes of the clone's folder while Git made or changed it.
+     * @returns {Promise<string[]>}
+     */
     async seen() {
       const list = await readFile(join(user, 'seen'), 'utf8');
       return list.trim().split('\n');
     },
-    /** Where the job got in. */
+    /**
+     * Where the job got in.
+     * @returns {Promise<string>}
+     */
     async got() {
       const list = await readFileOrNull(log);
       return list ?? '';
@@ -146,6 +160,7 @@ exit $code
      * Prepares a job of each project at once, as the daemon does.
      *
      * @param {{ source?: string, name?: string, id?: string, branch?: string, auth?: Record<string, string> }[]} jobs - What differs
+     * @returns {{ child: ChildProcessByStdio<null, Readable, null>; done: Promise<{ workspace?: Workspace; error?: string; }[]>; }}
      */
     prepare(jobs) {
       const input = jobs.map(({ source: url, name, id, branch, auth }) => ({

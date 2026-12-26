@@ -15,7 +15,10 @@ const actions = new Set([
   'doctor',
 ]);
 
-/** @param {Item} row - Current notice */
+/**
+ * @param {Item} row - Current notice
+ * @returns {boolean} Whether the notice asks for a reaction.
+ */
 const actionable = row =>
   ['critical', 'error'].includes(row.severity) ||
   actions.has(row.kind) ||
@@ -27,6 +30,7 @@ const actionable = row =>
  * uncover a backlog. Keep the underlying job and chat history intact.
  * @param {Item[]} rows - Scoped, newest first
  * @param {number} now - Snapshot time
+ * @returns {Item[]} The rows without old or surplus activity.
  */
 export const retained = (rows, now) => {
   let activity = 0;
@@ -42,6 +46,7 @@ export const retained = (rows, now) => {
  * @param {Item} row - Current notice
  * @param {number | undefined} saved - Personal override
  * @param {number} now - Snapshot time
+ * @returns {number | undefined} The effective override; -1 means read.
  */
 export const readState = (row, saved, now) => {
   if (saved !== undefined && (saved <= 0 || saved > now)) {
@@ -97,6 +102,7 @@ const caption = (rows, now) => {
  * @param {Map<string,number|undefined>} state - Read and snooze decisions
  * @param {number} now - Snapshot time
  * @param {boolean} groupAdvisories - Collapse security advisories for display
+ * @returns {Map<string, Item[]>} Each group under the key of its newest notice.
  */
 export const groupNotices = (rows, state, now, groupAdvisories = true) => {
   /** @type {Map<string,Item[]>} */
@@ -133,7 +139,10 @@ export const groupNotices = (rows, state, now, groupAdvisories = true) => {
   return new Map([...groups.values()].map(group => [group[0].key, group]));
 };
 
-/** @param {Item} row - Current notice */
+/**
+ * @param {Item} row - Current notice
+ * @returns {number} A rank, higher for more urgent notices.
+ */
 const priority = row =>
   (row.severity === 'critical' ? 3 : 0) +
   (row.severity === 'error' ? 2 : 0) +
@@ -144,6 +153,8 @@ const priority = row =>
  * from people who are only told about critical ones.
  * @param {Item[]} group - Notices of one piece of work, newest first
  * @param {Map<string,number|undefined>} state - Read decisions
+ * @returns {string} The most urgent severity among the group's unread and
+ * newest notices.
  */
 const worst = (group, state) =>
   group
@@ -154,6 +165,10 @@ const worst = (group, state) =>
  * Rebuild after a personal change so hidden rows cannot stay in a group.
  * @param {Item[]} rows - Current sources
  * @param {{state:Map<string,number|undefined>,muted:Set<string>,now:number,groupAdvisories?:boolean}} options - Personal decisions and display grouping
+ * @returns {(Omit<Item, 'sourceNode' | 'failure'> & { actionable: boolean,
+ * read: boolean, occurrences: number, summary: string | undefined, history:
+ * Pick<Item, 'key' | 'title' | 'detail' | 'path' | 'at'>[] | undefined })[]}
+ * One row per group, most urgent first.
  */
 export const feedOf = (rows, { state, muted, now, groupAdvisories }) => {
   const groups = groupNotices(rows, state, now, groupAdvisories);

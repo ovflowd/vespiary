@@ -73,7 +73,10 @@ export const controls = z.strictObject({
 });
 
 /** @param {ModuleContext} ctx - Daemon
- * @param {z.infer<typeof controls> & {enrollment?:Enrollment}} input - Command */
+ * @param {z.infer<typeof controls> & {enrollment?:Enrollment}} input - Command
+ * @returns {Promise<Job | null>}
+ * The job whose published work can be used for the queue operation.
+ */
 const resolveWork = async (ctx, { action, id, enrollment }) => {
   const { jobs } = ctx.services;
   let job = null;
@@ -134,7 +137,10 @@ async function fix(ctx, lane, job, actor) {
 /** @param {ModuleContext} ctx - Daemon
  * @param {z.infer<typeof controls> & {enrollment?:Enrollment,batch?:{id:string,requested:number}}} input - Validated command
  * @param {string} actor - Caller
- * @param {boolean} owner - Owner session or local socket */
+ * @param {boolean} owner - Owner session or local socket
+ * @returns {Promise<void | { tip: string; outcome: string; explanation: string; }>}
+ * The outcome of reconciliation or the requested change to failed work.
+ */
 export async function control(ctx, input, actor, owner) {
   const { action } = input;
   const { projects, audit } = ctx.services;

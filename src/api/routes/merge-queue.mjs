@@ -12,9 +12,24 @@ import { landingView } from './landing-view.mjs';
 /** @import { Viewed } from './landing-view.mjs' */
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
-/** Whether a caller acts as an owner of the queue, over HTTP and MCP alike: a
- * passkey session or the server's own socket does, a token never.
- * @param {Pick<Auth,'via'>} auth - Request identity */
+/** @import { Result } from '#git/ci/types.d.ts' */
+
+/** @typedef {Awaited<ReturnType<typeof lanes>>[number]} QueueLane */
+/**
+ * @typedef {QueueLane['entries'][number] & Partial<Viewed> & {
+ * ci: Result | undefined,
+ * title?: string,
+ * parentId?: string | null,
+ * verdict?: string
+ * }} QueueEntryView
+ */
+/** @typedef {Omit<QueueLane, 'entries'> & { entries: QueueEntryView[] }} QueueView */
+
+/**
+ * Use the same definition of queue ownership over HTTP and MCP.
+ * @param {Pick<Auth,'via'>} auth - Request identity
+ * @returns {boolean} True for a passkey session or the local socket.
+ */
 export const ownsQueue = auth => auth.via !== 'token';
 /** @type {RouteSpec[]} */
 export const MERGE_ROUTES = [
@@ -26,6 +41,8 @@ export const MERGE_ROUTES = [
      * Lists queues.
      * @param {RouteContext} ctx - Daemon
      * @param {FastifyRequest} request - Who looks at them
+     * @returns {Promise<QueueView[]>}
+     * Entries include check status and available owner decisions.
      */
     async handler(ctx, request) {
       const queues = await lanes(ctx);
@@ -77,6 +94,8 @@ export const MERGE_ROUTES = [
      * Changes the queue.
      * @param {RouteContext} ctx - Daemon
      * @param {FastifyRequest} request - Queue command
+     * @returns {Promise<NonNullable<Awaited<ReturnType<typeof control>>> | { ok: boolean }>}
+     * Inspection details when available, otherwise an acknowledgement.
      */
     handler: async (ctx, request) => {
       const auth = authOf(request);

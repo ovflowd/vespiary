@@ -8,12 +8,18 @@ import { scrubActor } from '../logs/redaction.mjs';
 /**
  * Paginate job discussion in reverse chronological order.
  * @param {ServiceDeps} deps - Job store
+ * @returns {{ list: (job: Job, before?: string) => Promise<{ id: any, author:
+ * any, text: any, createdAt: number }[]>, add: (job: Job, author: string, text:
+ * string) => Promise<{ id: string, author: string, text: string, createdAt:
+ * number }> }} Job discussion operations.
  */
 export const createJobComments = ({ store, tx, clock }) => ({
   /**
    * Read recent comments for an already authorized job.
    * @param {Job} job - Job to read
    * @param {string} [before] - Pagination cursor
+   * @returns {Promise<{ id: any, author: any, text: any, createdAt: number
+   * }[]>} Up to 50 comments, newest first.
    */
   async list(job, before) {
     const rows = before
@@ -39,6 +45,8 @@ export const createJobComments = ({ store, tx, clock }) => ({
    * @param {Job} job - Authorized job
    * @param {string} author - Verified actor
    * @param {string} text - Message body
+   * @returns {Promise<{ id: string, author: string, text: string, createdAt:
+   * number }>} The comment as stored.
    */
   async add(job, author, text) {
     const createdAt = clock.now();

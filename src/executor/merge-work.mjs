@@ -103,7 +103,10 @@ export async function loadMerge(context, workspace, commits, auth) {
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Job worktree
  * @param {string} ours - Job snapshot
- * @param {string} base - Updated target */
+ * @param {string} base - Updated target
+ * @returns {Promise<{ tree: string; entries: string[]; }>}
+ * The result tree and any unresolved index entries.
+ */
 export async function mergeTree(context, options, ours, base) {
   try {
     const tree = await context.run(
@@ -119,7 +122,11 @@ export async function mergeTree(context, options, ours, base) {
   }
 }
 
-/** @param {string|null} [gitDir] - Private Git directory */
+/**
+ * @param {string|null} [gitDir] - Private Git directory
+ * @returns {Promise<Set<string>>}
+ * Paths excluded from broad staging, empty when there is no protection list.
+ */
 const protectedPaths = async gitDir => {
   if (!gitDir) {
     return new Set(/** @type {string[]} */ ([]));
@@ -135,7 +142,10 @@ const protectedPaths = async gitDir => {
 /** Only an explicit addition may promote previously ignored work.
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Checkout
- * @param {string|null} gitDir - Private Git directory */
+ * @param {string|null} gitDir - Private Git directory
+ * @returns {Promise<string | void>}
+ * The staging command outcome for the selected set of files.
+ */
 export async function addWork(context, options, gitDir) {
   const paths = await protectedPaths(gitDir);
   if (context.isolated) {
@@ -216,13 +226,19 @@ export async function protectIgnored(context, options, tree, gitDir) {
   }
 }
 
-/** @param {string} base - Incoming commit */
+/**
+ * @param {string} base - Incoming commit
+ * @returns {string} A confirmation filename scoped to the target base.
+ */
 export const confirmationFile = base => `merge-resolved-${base}`;
 
 /** Return only marker fragments, even for blobs larger than the command output limit.
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Checkout
- * @param {{tree?:string,path:string,pattern:string,textOnly?:boolean}} search - Marker search */
+ * @param {{tree?:string,path:string,pattern:string,textOnly?:boolean}} search - Marker search
+ * @returns {Promise<string>}
+ * Matching output from the selected tree or staged index.
+ */
 const markers = (context, options, { tree, path, pattern, textOnly }) => {
   return context.run(
     [
@@ -243,7 +259,10 @@ const markers = (context, options, { tree, path, pattern, textOnly }) => {
   );
 };
 
-/** @param {string} base - Incoming commit */
+/**
+ * @param {string} base - Incoming commit
+ * @returns {string} A pattern anchored to the expected closing marker.
+ */
 const closing = base => `^>+ ${base}(:|\r?$)`;
 
 /** Stage text resolutions and explicitly confirmed marker-free conflicts.

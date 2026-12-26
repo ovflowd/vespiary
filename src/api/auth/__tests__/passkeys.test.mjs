@@ -30,7 +30,11 @@ async function startFresh() {
 
 const stopDaemon = () => d.stop();
 
-/** @param {Response} response */
+/**
+ * @param {Response} response
+ * @returns {Promise<{ status: number, body: any }>}
+ * The payload depends on the endpoint and may be empty.
+ */
 async function json(response) {
   const text = await response.text();
   return { status: response.status, body: text ? JSON.parse(text) : null };
@@ -63,6 +67,8 @@ async function registerOwner() {
  * @param {SoftAuthenticator} authenticator
  * @param {Record<string, unknown>} body
  * @param {{ origin?: string }} [options]
+ * @returns {ReturnType<TestBrowser['json']>}
+ * The ceremony setup error or the verification response.
  */
 async function register(browser, authenticator, body, options = {}) {
   const begun = await browser.json('/api/v1/auth/register/options', { body });
@@ -81,6 +87,8 @@ async function register(browser, authenticator, body, options = {}) {
 /**
  * @param {TestBrowser} browser
  * @param {SoftAuthenticator} authenticator
+ * @returns {ReturnType<TestBrowser['json']>}
+ * The verification response after ceremony setup succeeds.
  */
 async function login(browser, authenticator) {
   const begun = await browser.json('/api/v1/auth/login/options', { body: {} });
@@ -97,7 +105,10 @@ describe('first-run setup', () => {
 
   it('resumes owner setup, closes it until restart and keeps registration closed', async () => {
     await registerOwner();
-    /** @param {Record<string,unknown>} body - Wizard transition */
+    /**
+     * @param {Record<string,unknown>} body - Wizard transition
+     * @returns {ReturnType<TestBrowser['json']>}
+     */
     const change = body => ownerBrowser.json('/api/v1/auth/wizard', { body });
     const progress = {
       action: 'progress',

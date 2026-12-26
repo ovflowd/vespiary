@@ -1,3 +1,8 @@
+/** @import { LandingChange } from '#services/decision-types.d.ts' */
+/** @import { GitAccountRecord } from '../../types.d.ts' */
+/** @import { Lane, Entry as EntryType } from '../types.d.ts' */
+/** @import { Digest } from '../digest.mjs' */
+
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
@@ -31,6 +36,7 @@ const GITHUB = `https://github.com/acme/web/compare/${base}...${head}`;
  *
  * @param {'github'|'gitlab'|'gitea'|'generic'} hostType
  * @param {string} baseUrl - Where people open the host
+ * @returns {{ host: string; hostType: 'github' | 'gitlab' | 'gitea' | 'generic'; apiUrl: null; connection: any; }}
  */
 const account = (hostType, baseUrl) => ({
   host: new URL(baseUrl).host,
@@ -42,6 +48,7 @@ const account = (hostType, baseUrl) => ({
 /**
  * @param {string} source - Repository URL
  * @param {Pick<GitAccount,'host'|'hostType'|'apiUrl'|'connection'>[]} [accounts]
+ * @returns {LandingChange | null}
  */
 const changeAt = (source, accounts) =>
   comparison(repositoryPage(source, accounts), { base, head });
@@ -206,7 +213,10 @@ it('lands and lists work beside accounts and projects without a readable address
     t,
     'https://git.example.test/acme/web'
   );
-  /** @param {string} host @param {'github'|'gitlab'|'gitea'|'generic'} hostType */
+  /**
+   * @param {string} host @param {'github'|'gitlab'|'gitea'|'generic'} hostType
+   * @returns {Promise<GitAccountRecord>}
+   */
   const connect = (host, hostType) =>
     t.services.git.createAccount({
       label: `${hostType} ${host}`,
@@ -344,7 +354,10 @@ it('prefers the account of the project where two hosts share a name', async () =
     sourceKind: 'git',
     source: 'git@example.test:acme/web.git',
   });
-  /** @param {'gitlab'|'gitea'} hostType @param {string} apiUrl */
+  /**
+   * @param {'gitlab'|'gitea'} hostType @param {string} apiUrl
+   * @returns {Promise<GitAccountRecord>}
+   */
   const connect = (hostType, apiUrl) =>
     git.createAccount({
       label: hostType,
@@ -372,6 +385,7 @@ it('prefers the account of the project where two hosts share a name', async () =
  * @param {string} source - Repository URL
  * @param {string[]} candidates - One entry each, on the one before it
  * @param {string} name - Project
+ * @returns {Promise<{ ctx: ModuleContext; before: Lane; lane: { entries: EntryType[]; project: string; name: string; base: string; key: string; terms: string; paused: boolean; pauseReason?: string; automatic?: boolean; grant?: { actor: string; until: number; since: number; }; digest?: Digest; }; entries: EntryType[]; }>}
  */
 const queueOf = async (t, source, candidates = [head], name = 'web') => {
   const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
@@ -420,7 +434,10 @@ const queueOf = async (t, source, candidates = [head], name = 'web') => {
   return { ctx, before, lane: { ...before, entries }, entries };
 };
 
-/** @param {Approval} approval */
+/**
+ * @param {Approval} approval
+ * @returns {any}
+ */
 const landingOf = approval => /** @type {any} */ (approval.detail).landing;
 
 it('attaches the comparison of the entry to its decision and to the queue', async () => {

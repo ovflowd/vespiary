@@ -211,7 +211,11 @@ const mainId = () => MAIN_ORCHESTRATOR;
 const idOfParams = request =>
   validate(orchestratorIdParams, request.params, 'params').id;
 
-/** @param {FastifyRequest} request - Stream handshake */
+/**
+ * @param {FastifyRequest} request - Stream handshake
+ * @returns {{ columns: number; rows: number; } | undefined}
+ * A complete viewer size, or undefined to retain the current size.
+ */
 const viewerSize = request => {
   const { columns, rows } = validate(paneStreamQuery, request.query, 'query');
   return columns && rows ? { columns, rows } : undefined;
@@ -269,10 +273,24 @@ const registerControls = (app, ctx, fleet, mount) => {
       runningOf(fleet, id);
       await streamPane(request, reply, ctx, {
         size,
-        /** @param {ConsoleSize} [requested] - Viewer dimensions */
+        /**
+         * @param {ConsoleSize} [requested] - Viewer dimensions
+         * @returns {Promise<boolean>}
+         * Whether an attached client is controlling the resized console.
+         */
         resize: requested => runningOf(fleet, id).resizeConsole(requested),
         id,
-        /** Capture the current session even after a restart. */
+        /**
+         * Capture the current session even after a restart.
+         *
+         * @returns {Promise<{ text: string;
+         * columns?: number;
+         * height?: number;
+         * mode: 'tmux' | 'headless';
+         * }>}
+         * The latest styled pane with its session mode and available
+         * dimensions.
+         */
         capture: () => runningOf(fleet, id).pane({ ansi: true, lines: 2000 }),
       });
     }

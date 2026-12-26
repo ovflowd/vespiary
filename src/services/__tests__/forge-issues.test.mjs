@@ -155,7 +155,10 @@ it('finds Gitea labels past the first page', async () => {
   ];
   /** @type {unknown[]} */
   const sent = [];
-  /** @param {string[]} labels - Names to set */
+  /**
+   * @param {string[]} labels - Names to set
+   * @returns {Promise<void>}
+   */
   const update = labels =>
     forgeUpdate(
       async (path, options) => {

@@ -1,9 +1,14 @@
+/** @typedef {{ method?: string, body?: unknown, headers?: Record<string, string> }} BrowserInit */
+/** @typedef {(path: string, init?: BrowserInit) => Promise<Response>} BrowserFetch */
+/** @typedef {(path: string, init?: BrowserInit) => Promise<{ status: number, body: any }>} BrowserJson */
+
 /**
  * A tiny cookie-keeping client that behaves like the dashboard in a browser:
  * requests go to `http://localhost:<port>` (WebAuthn refuses IP addresses) and
  * carry the page's Origin, as fetch() does for every non-GET request.
  * @param {string} daemonUrl  http://127.0.0.1:<port>
  * @param {{ origin?: string }} [options]
+ * @returns {{ base: string, origin: string, jar: Map<string, string>, setCookies: string[], fetch: BrowserFetch, json: BrowserJson }}
  */
 export function createBrowser(daemonUrl, options = {}) {
   const base = daemonUrl.replace('127.0.0.1', 'localhost');
@@ -23,6 +28,7 @@ export function createBrowser(daemonUrl, options = {}) {
      * @param
      * {{ method?: string, body?: unknown, headers?: Record<string, string> }}
      * [init]
+     * @returns {Promise<Response>}
      */
     async fetch(path, init = {}) {
       const method = init.method ?? (init.body === undefined ? 'GET' : 'POST');

@@ -1,3 +1,5 @@
+/** @import { Job as JobType } from '#services/models.d.ts' */
+
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
@@ -41,6 +43,7 @@ const LEASE_TTL_MS = 60_000;
  * @param {Awaited<ReturnType<typeof createExecutorHarness>>} h
  * @param {Record<string, string>} agentEnv
  * @param {{ maxAttempts?: number, setupCommand?: string, provider?: 'claude' | 'codex' }} [options]
+ * @returns {Promise<JobType>}
  */
 async function enqueueJob(h, agentEnv, options = {}) {
   const source = await createSourceRepo();
@@ -68,6 +71,7 @@ async function enqueueJob(h, agentEnv, options = {}) {
  * @param {Awaited<ReturnType<typeof createExecutorHarness>>} h
  * @param {string} jobId
  * @param {number} [notPid]  wait for an attempt other than this wrapper
+ * @returns {Promise<PidInfo & { agentPid: number; }>}
  */
 async function agentOf(h, jobId, notPid) {
   /** @type {PidInfo | null} */

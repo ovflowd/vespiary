@@ -28,7 +28,12 @@ const askedNode = (root, work) => {
   return metadata.keptOnNode === true ? null : nodeAffinity;
 };
 
-/** @param {Record<string,unknown>} metadata - Of a job */
+/**
+ * Tells whether someone asked for this node and the job may still leave it.
+ *
+ * @param {Record<string,unknown>} metadata - Of a job
+ * @returns {boolean} Whether the pin still binds
+ */
 const isChosen = ({ nodeChosen, keptOnNode }) =>
   nodeChosen === true && keptOnNode !== true;
 
@@ -63,8 +68,11 @@ const workOf = async ({ store }, row) => {
   return { root: toJob(root ?? work), work: toJob(work) };
 };
 
-/** A base that moved leaves edits in the worktree that no commit has.
- * @param {Row} row - Queued job */
+/**
+ * A base that moved leaves edits in the worktree that no commit has.
+ * @param {Row} row - Queued job
+ * @returns {boolean} Whether there are edits
+ */
 const hasEdits = row => Number(schedulingMetadata(row).baseRequeues) > 0;
 
 /**
@@ -86,7 +94,13 @@ export const boundToNode = async (deps, row) => {
   );
 };
 
-/** @param {Row} row - Job whose node changed */
+/**
+ * Builds the change notice for a job that moved.
+ *
+ * @param {Row} row - Job whose node changed
+ * @returns {{ jobIds: string[], projectIds: string[], to: 'node' | string }}
+ * The change notice
+ */
 const changed = row => ({
   jobIds: [row.id],
   projectIds: [row.project_id],

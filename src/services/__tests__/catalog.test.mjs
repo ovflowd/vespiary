@@ -188,7 +188,10 @@ it('checks signed publications, rotation, revocation and offline installs', asyn
     .publicKey.export({ type: 'spki', format: 'pem' })
     .toString();
   const hub = { name: 'mirror', url: 'offline', keys: [old, pem] };
-  /** @param {string} data - Published bytes */
+  /**
+   * @param {string} data - Published bytes
+   * @returns {string}
+   */
   const signature = data =>
     sign(null, Buffer.from(data), pair.privateKey).toString('base64');
   const entries = [

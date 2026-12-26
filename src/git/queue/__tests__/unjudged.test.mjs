@@ -1,3 +1,8 @@
+/** @import { Project, QueueService, JobsService } from '#services/types.d.ts' */
+/** @import { ModuleContext } from '../../../types.d.ts' */
+/** @import { Entry } from '../types.d.ts' */
+/** @import { QueueHooks } from './types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
@@ -26,7 +31,9 @@ const policy = {
 };
 
 /** @param {TestServices} t - Scratch home
- * @param {object} [extra] - Queue settings */
+ * @param {object} [extra] - Queue settings
+ * @returns {Promise<{ t: TestServices; p: Project; ctx: ModuleContext; run: (...args: string[]) => Promise<string>; work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; submit: (baseCommit: string, parentId?: string) => Promise<{ id: string; head: string; }>; review: ({ id, head }: { id: string; head: string; }, verdict?: string) => Promise<void>; publish: (name: string) => Promise<string>; drain: (id: string, replies?: { answers?: string[][]; verdict?: string; authorize?: () => Promise<void>; }) => Promise<{ entry: Entry; reviews: number; }>; serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; hooks: QueueHooks; queue: QueueService; source: string; root: string; history: () => Promise<string>; jobs: JobsService; }>}
+ */
 async function named(t, extra) {
   await t.services.nodes.register({
     id: 'node',

@@ -16,7 +16,11 @@ const ALICE = { id: 4242, is_bot: false, first_name: 'Alice' };
 const CHAT = { id: ALICE.id, type: 'private', first_name: 'Alice' };
 const BOT = { id: 999, is_bot: true, first_name: 'V', username: 'v_bot' };
 
-/** A Bot API server on loopback: it hands out updates and keeps what is sent. */
+/**
+ * A Bot API server on loopback: it hands out updates and keeps what is sent.
+ * @returns
+ * {Promise<{ sent: any[]; url: string; push: (fields: Record<string, unknown>) => number; say: (fields: Record<string, unknown>) => void; close: () => Promise<void>; }>}
+ */
 async function startBotApi() {
   /** @type {any[]} */
   const sent = [];
@@ -54,9 +58,15 @@ async function startBotApi() {
   return {
     sent,
     url: `http://127.0.0.1:${port}`,
-    /** @param {Record<string, unknown>} fields */
+    /**
+     * @param {Record<string, unknown>} fields
+     * @returns {number}
+     */
     push: fields => updates.push({ update_id: updates.length + 1, ...fields }),
-    /** @param {Record<string, unknown>} fields */
+    /**
+     * @this {{ push: (fields: Record<string, unknown>) => number }}
+     * @param {Record<string, unknown>} fields
+     */
     say(fields) {
       this.push({
         message: {

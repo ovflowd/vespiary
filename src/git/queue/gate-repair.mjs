@@ -36,7 +36,10 @@ const MAX_REVIEWS = 2;
 
 /** Conflict repairs have their own attempts and evidence.
  * @param {Entry} e - Entry whose checks failed
- * @param {Policy} policy - Repair budget */
+ * @param {Policy} policy - Repair budget
+ * @returns {boolean}
+ * True when candidate and base are available and the repair budget remains.
+ */
 export const repairable = (e, policy) =>
   !e.repair &&
   !e.stackedOn &&
@@ -108,7 +111,10 @@ async function dispatch({ ctx, p, lane, policy }, e, gate) {
 /** @param {ModuleContext} ctx - Leader
  * @param {Entry} e - Failed entry
  * @param {Gate} gate - Commits and failure
- * @param {Policy} policy - Commands */
+ * @param {Policy} policy - Commands
+ * @returns {Promise<string>}
+ * Instructions pinned to the failing candidate and its checks.
+ */
 async function instructions(ctx, e, gate, policy) {
   const log = await ctx.services.jobs
     .readOutput(String(gate.check), { tail: 80, maxBytes: 8000 })
@@ -169,7 +175,9 @@ export async function advanceRepairs(ctx, p, lane, policy) {
 }
 
 /** @param {Queue} queue - Leased queue
- * @param {Entry} e - Entry under repair */
+ * @param {Entry} e - Entry under repair
+ * @returns {Promise<void>}
+ */
 async function advance(queue, e) {
   const { ctx, p } = queue;
   const { gate } = e;
@@ -199,7 +207,9 @@ async function advance(queue, e) {
  * @param {Queue} queue - Leased queue
  * @param {Entry} e - Entry under repair
  * @param {Gate} gate - Attempt state
- * @param {Job} job - Reviewed repair */
+ * @param {Job} job - Reviewed repair
+ * @returns {Promise<void>}
+ */
 async function conclude(queue, e, gate, job) {
   const { ctx, p } = queue;
   // Someone may have asked for another review of the same commit.

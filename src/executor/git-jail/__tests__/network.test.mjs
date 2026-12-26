@@ -1,3 +1,8 @@
+/** @import { Paths } from '#core/types.d.ts' */
+/** @import { Logger } from 'pino' */
+/** @import { Project, Job } from '#services/models.d.ts' */
+/** @import { WorkspaceManager, Workspace } from '../../workspace-types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { Dir } from 'node:fs';
@@ -81,6 +86,7 @@ const LIST = `for file in $(find "$1" "$1-beside" -name repos -prune -o -name wo
  * starting Git.
  *
  * @param {TestContext} t - Cleanup
+ * @returns {Promise<{ h: { home: string; root: string; paths: Paths; deps: { paths: Paths; env: Record<string, string>; log: Logger; isolated: boolean; }; project: Project; manager: WorkspaceManager; prepare: (id: string, fields?: Partial<Job>, auth?: Record<string, string>) => Promise<Workspace>; }; beside: string; honest: string; view: (settings: string, env?: Record<string, string>, script?: string) => Promise<{ stdout: string; stderr: string; given: string[]; names: [] | RegExpMatchArray; texts: string; }>; work: Workspace; } | null>}
  */
 const jailWithView = async t => {
   const h = await jailHome(t);
@@ -98,6 +104,7 @@ const jailWithView = async t => {
    * @param {string} settings - The user's Git settings for `[http]`
    * @param {Record<string, string>} [env] - More of the daemon's environment
    * @param {string} [script] - What to run there, with the home as `$1`
+   * @returns {Promise<{ stdout: string; stderr: string; given: string[]; names: [] | RegExpMatchArray; texts: string; }>}
    */
   const view = async (settings, env = {}, script = LIST) => {
     const program = join(h.home, 'look');
@@ -646,6 +653,7 @@ it('reads and refuses only so many files of a folder', async t => {
    * @param {string} name - A folder to make
    * @param {[end: string, count: number, target: string][]} links - What is
    * in there besides a certificate, which comes last of those with such a name
+   * @returns {Promise<string>}
    */
   const fill = async (name, links) => {
     const folder = join(dir, name);

@@ -1,3 +1,5 @@
+/** @import { Stats } from 'fs' */
+
 import assert from 'node:assert/strict';
 import {
   chmod,
@@ -25,7 +27,10 @@ const planted = new Set();
 mock.module('#core/fs.mjs', {
   namedExports: {
     ...fs,
-    /** @param {string} path */
+    /**
+     * @param {string} path
+     * @returns {Promise<Stats | null>}
+     */
     lstatOrNull: async path => {
       const info = await fs.lstatOrNull(path);
       if (info && planted.has(path)) {
@@ -44,6 +49,7 @@ const skip = skipUnless(process.platform !== 'win32', 'file modes');
 /**
  * @param {string} home
  * @param {{ env?: NodeJS.ProcessEnv, projects?: string[], agentUser?: string | null }} [options]
+ * @returns {ModuleContext}
  */
 const contextOf = (
   home,
@@ -97,7 +103,10 @@ const modesOf = async (home, paths) => {
   return modes;
 };
 
-/** @param {string[]} paths @param {string} mode */
+/**
+ * @param {string[]} paths @param {string} mode
+ * @returns {{ [k: string]: string; }}
+ */
 const all = (paths, mode) =>
   Object.fromEntries(paths.map(path => [path, mode]));
 

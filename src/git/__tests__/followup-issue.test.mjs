@@ -10,12 +10,16 @@ import { digest } from '../queue/policy.mjs';
 mock.module('#src/githosts/network.mjs', {
   namedExports: {
     ...network,
-    /** Stands in for the guarded client. */
+    /**
+     * Stands in for the guarded client.
+     * @returns {(url: string, init: RequestInit) => Promise<Response>}
+     */
     guardedFetch:
       () =>
       /**
        * @param {string} url - Endpoint
        * @param {RequestInit} init - Request
+       * @returns {Promise<Response>}
        */
       (url, init) =>
         globalThis.fetch(url, init),

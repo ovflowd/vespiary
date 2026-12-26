@@ -26,7 +26,10 @@ import { short } from './progress-lines.mjs';
 
 /** @typedef {{ kind: 'approved' | 'rejected' | 'expired' | 'info', text: string }} Notice */
 
-/** @param {string} text - Text without a backtick */
+/**
+ * @param {string} text - Text without a backtick
+ * @returns {string} A Markdown code span.
+ */
 const codeSpan = text => `\`${text}\``;
 
 /**
@@ -181,7 +184,9 @@ const announcement = (approval, options) => {
  * is on the Approvals page.
  * @param {Approval} approval - Decision
  * @param {string|null} publicUrl - Dashboard URL
- * @param {boolean} overdue - Escalating reminder */
+ * @param {boolean} overdue - Escalating reminder
+ * @returns {string} Public-safe text with a dashboard link when available.
+ */
 const decisionNotice = (approval, publicUrl, overdue) => {
   const title = overdue ? 'Decision overdue' : 'Decision requested';
   const path = `/approvals/${encodeURIComponent(approval.ref)}`;

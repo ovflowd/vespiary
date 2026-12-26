@@ -17,12 +17,18 @@ export const ciSettings = z.strictObject({
 
 /** Read observation defaults for projects with legacy overrides.
  * @param {unknown} value - Stored CI override
+ * @returns {z.infer<typeof ciSettings>} The stored override, or the defaults
+ * when it is invalid.
  */
 const readCiSettings = value =>
   ciSettings.safeParse(value).data ?? ciSettings.parse({});
 
 /** @typedef {Pick<Project,'source'|'defaultBranch'|'providerOverrides'> & {sourceKind:string}} Source */
-/** @param {Source} p - Saved project */
+/**
+ * @param {Source} p - Saved project
+ * @returns {z.infer<typeof ciSettings> | undefined} CI settings for a GitHub
+ * project; nothing for other sources.
+ */
 export function settingsFor(p) {
   try {
     if (
@@ -38,6 +44,8 @@ export function settingsFor(p) {
 
 /** Separate histories after a change of repository, branch or workflow selection.
  * @param {Source} p - Project
+ * @returns {string} A key that changes whenever the observed history no longer
+ * applies.
  */
 export const fingerprint = p =>
   JSON.stringify([p.source, p.defaultBranch, settingsFor(p)?.workflows]);
@@ -157,7 +165,10 @@ async function resultsFor({ store }, commits) {
 }
 
 /** @param {ServiceDeps} deps - Store
- * @param {Job[]} jobs - Visible page */
+ * @param {Job[]} jobs - Visible page
+ * @returns {Promise<(Job & { ci: Result | undefined })[]>} The jobs with the CI
+ * result of their pushed commit.
+ */
 async function decorate(deps, jobs) {
   const commits = jobs.flatMap(j =>
     j.metadata.pushed === true && typeof j.metadata.commit === 'string'
@@ -177,7 +188,11 @@ async function decorate(deps, jobs) {
 /** Published jobs can predate the observer or the account's read grant.
  * @param {Services} services - Daemon
  * @param {Job} job - Visible job
- * @param {boolean} admin - Owner controls */
+ * @param {boolean} admin - Owner controls
+ * @returns {Promise<Awaited<ReturnType<Services['ci']['decorate']>>[number] & {
+ * ciRefresh?: boolean }>} The job, flagged when an admin can still fetch its
+ * result.
+ */
 export async function jobWithCi(services, job, admin) {
   const [shown] = await services.ci.decorate([job]);
   if (!admin || shown.ci || job.metadata.pushed !== true) {
@@ -208,7 +223,11 @@ export function stale(snapshot, problem) {
 /** Current default branch observations of a scope, without those a changed
  * project or a failed read made worthless.
  * @param {Pick<ServiceDeps,'store'>} deps - Database
- * @param {readonly string[]|null} ids - Projects */
+ * @param {readonly string[]|null} ids - Projects
+ * @returns {Promise<{ id: any, name: any, settings: z.infer<typeof ciSettings>,
+ * snapshot: Snapshot }[]>} Observed projects whose snapshot still matches their
+ * configuration.
+ */
 async function observed({ store }, ids) {
   const [where, ...params] = inProjects('p.id', ids) || ['1 = 1'];
   const rows = await store.all(
@@ -237,7 +256,11 @@ async function observed({ store }, ids) {
 /** Scope before loading any incident details.
  * @param {ServiceDeps} deps - Database
  * @param {string[]|null} ids - Readable projects
- * @param {boolean} notify - Apply notification setting */
+ * @param {boolean} notify - Apply notification setting
+ * @returns {Promise<(NonNullable<Snapshot['red']> & { project: any, name: any,
+ * branch: string | undefined })[]>} The open incidents of failing default
+ * branches.
+ */
 async function red(deps, ids, notify) {
   const mains = await observed(deps, ids);
   return mains.flatMap(({ id, name, settings, snapshot: s }) =>
@@ -271,12 +294,25 @@ export async function passing(deps, ids) {
   );
 }
 
-/** @param {ServiceDeps} deps - Store */
+/**
+ * @param {ServiceDeps} deps - Store
+ * @returns {{ schedule: (id: string, sha?: string) => Promise<void>, landed:
+ * (id: string, branch: string) => Promise<void>, decorate: (jobs: Job[]) =>
+ * ReturnType<typeof decorate>, save: (watch: Watch, next: Snapshot, due: number
+ * | null, result?: Result) => ReturnType<typeof save>, due: () =>
+ * Promise<Watch[]>, mains: (id?: string) => Promise<Map<string, Snapshot>>,
+ * red: (ids: string[] | null, notify?: boolean) => ReturnType<typeof red>,
+ * results: (commits: string[]) => ReturnType<typeof resultsFor> }} The CI
+ * operations over this store.
+ */
 export function createCiService(deps) {
   const { store, clock } = deps;
   return {
     /** @param {string} id - Project
-     * @param {string} [sha] - Published job commit */
+     * @param {string} [sha] - Published job commit
+     * @returns {Promise<void>} Settles once the commit is queued for
+     * observation.
+     */
     schedule: (id, sha) => schedule(deps, id, sha),
     /** Invalidate a confirmed landing before the next observer tick.
      * @param {string} id - Project
@@ -300,12 +336,18 @@ export function createCiService(deps) {
         );
       }
     },
-    /** @param {Job[]} jobs - Page */
+    /**
+     * @param {Job[]} jobs - Page
+     * @returns {ReturnType<typeof decorate>} The page with CI results attached.
+     */
     decorate: jobs => decorate(deps, jobs),
     /** @param {Watch} watch - Original work
      * @param {Snapshot} next - Observed state
      * @param {number|null} due - Next deadline
-     * @param {Result} [result] - Fresh result */
+     * @param {Result} [result] - Fresh result
+     * @returns {ReturnType<typeof save>} Settles once the observation is
+     * stored.
+     */
     save: (watch, next, due, result) =>
       save(deps, watch, next, { due, result }),
     /** @returns {Promise<Watch[]>} Due work */
@@ -332,15 +374,26 @@ export function createCiService(deps) {
       return new Map(rows.map(r => [r.project_id, JSON.parse(r.snapshot)]));
     },
     /** @param {string[]|null} ids - Read scope
-     * @param {boolean} [notify] - Limit to subscribed projects */
+     * @param {boolean} [notify] - Limit to subscribed projects
+     * @returns {ReturnType<typeof red>} The incidents in scope.
+     */
     red: (ids, notify = false) => red(deps, ids, notify),
-    /** @param {string[]} commits - Visible merge heads */
+    /**
+     * @param {string[]} commits - Visible merge heads
+     * @returns {ReturnType<typeof resultsFor>} CI results by commit.
+     */
     results: commits => resultsFor(deps, commits),
   };
 }
 
 /** @param {Project} project - Visible project
- * @param {Map<string,Snapshot>} mains - Branch state */
+ * @param {Map<string,Snapshot>} mains - Branch state
+ * @returns {Project | (Project & { ci: { settings: z.infer<typeof ciSettings>,
+ * current: Snapshot['current'], last: Snapshot['last'], history:
+ * Snapshot['history'], problem: Snapshot['problem'], branch:
+ * Snapshot['branch'], observedAt: Snapshot['observedAt'] } })} The project,
+ * with its CI state when it is observed.
+ */
 export function withCi(project, mains) {
   const settings = settingsFor(project);
   if (!settings) {

@@ -77,7 +77,10 @@ const recoveries = new Map([
 const conditions = new Set([...recoveries.values(), ...screenStates.keys()]);
 
 /** Keep legacy diagnostics out of human-facing labels.
- * @param {unknown} value - Producer message */
+ * @param {unknown} value - Producer message
+ * @returns {string} The message without ids and job prefix, with hashes
+ * shortened.
+ */
 const readable = value =>
   String(value ?? '')
     .replaceAll(/\b[a-z]+_[a-z0-9]{20,}\b/gi, '')
@@ -91,14 +94,19 @@ const levels = new Map([
 ]);
 
 /** @param {unknown} level - Log level
- * @param {boolean} recovered - Recovery event */
+ * @param {boolean} recovered - Recovery event
+ * @returns {string} The display level; unknown log levels count as warnings.
+ */
 function severityOf(level, recovered) {
   return recovered ? 'success' : (levels.get(String(level)) ?? 'warning');
 }
 
 /** @param {string} kind - Alert family
  * @param {string|undefined} subject - Target
- * @param {unknown} severity - Display level */
+ * @param {unknown} severity - Display level
+ * @returns {'Wake' | 'Open job' | 'Open log' | null} The button to offer, or
+ * null when nothing needs doing.
+ */
 function actionOf(kind, subject, severity) {
   if (kind === 'orchestrator.stale') {
     return 'Wake';
@@ -110,12 +118,18 @@ function actionOf(kind, subject, severity) {
 }
 
 /** News that asks nothing of anyone. Approved work still has to land.
- * @param {Record<string,unknown>} data - Alert fields, or those of an old one */
+ * @param {Record<string,unknown>} data - Alert fields, or those of an old one
+ * @returns {boolean} True for informational or success news without a landing
+ * to do.
+ */
 export const isNotice = ({ severity, level, cta }) =>
   ['info', 'success'].includes(String(severity ?? level)) && cta !== 'Land';
 
 /** @param {string} kind - Producer
- * @param {string} message - Legacy description */
+ * @param {string} message - Legacy description
+ * @returns {string | undefined} The fixed title of the kind, else one derived
+ * from the message.
+ */
 function titleOf(kind, message) {
   const title = titles.get(kind);
   if (title || !message) {
@@ -128,7 +142,11 @@ function titleOf(kind, message) {
 
 /** Normalize before persistence so bus and history consumers see the same fields.
  * @param {Subject|null} subject - Event reference
- * @param {Record<string,unknown>} data - Producer fields */
+ * @param {Record<string,unknown>} data - Producer fields
+ * @returns {{ kind: string, severity: {}, alertTitle: {} | undefined, cta: {} |
+ * null, count: number, details: {}, dedupeKey: string, resolves?: {} }} The
+ * alert fields in their canonical shape.
+ */
 export function structuredAlert(subject, data) {
   const kind = String(data.kind ?? 'general');
   const recovered = data.resolves ?? recoveries.get(kind);
@@ -156,7 +174,10 @@ export function structuredAlert(subject, data) {
 }
 
 /** Count occurrences by the same identity across delivery channels.
- * @param {VespiaryEvent[]} events - Newest first */
+ * @param {VespiaryEvent[]} events - Newest first
+ * @returns {(VespiaryEvent & { data: { count: number } })[]} The newest event
+ * of each identity with its number of occurrences.
+ */
 export function countedAlerts(events) {
   const groups = Map.groupBy(events, e => e.data.dedupeKey ?? e.id);
   return Array.from(groups.values(), rows => ({

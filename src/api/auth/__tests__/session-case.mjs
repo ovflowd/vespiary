@@ -7,6 +7,7 @@ import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
  * Creates a test passkey session for an existing person.
  * @param {Services} services - The test instance's services
  * @param {TestSessionOptions} options - Credential and session input
+ * @returns {Promise<{ personId: string, credentialId: string, sessionId: string, cookie: string }>}
  */
 export const testSession = async (
   services,

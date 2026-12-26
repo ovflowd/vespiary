@@ -30,10 +30,8 @@ URL for capacity.
 Run every node on the same version of Vespiary, except while you upgrade. Drain the cluster and
 stop every member sharing PostgreSQL before starting any upgraded member. Upgrade the primary or
 members first, then the satellites
-([Upgrades](deployment/bare-metal.md#several-nodes)). A newer primary takes everything an older
-satellite sends, but an older primary refuses fields a newer satellite adds, such as the
-per-provider limits of local model providers, and the satellite leases nothing until the primary
-catches up. `init --join` warns when the primary's minor version differs from the node's.
+([Upgrades](deployment/bare-metal.md#several-nodes)). `init --join` warns when the primary's
+minor version differs from the node's.
 
 ## How leadership works
 
@@ -321,21 +319,18 @@ keeps it open. Nothing listens on the satellite. The tunnel carries:
 - **The primary's calls to the node:** its health and status (`vespiary nodes live <node-id>`,
   `GET /api/v1/nodes/:id/live`), the job files it keeps, the folders it shares
   ([File sharing](#file-sharing)), its janitor: the last pass and a new one
-  ([housekeeping](#housekeeping)), and its GitHub Actions slots: what they do, a runner start
+  ([housekeeping](#housekeeping)), local models (list, pull and remove), and its GitHub
+  Actions slots: what they do, a runner start
   with its single-use registration, a stop and the runner version to fetch
   ([runners.md](runners.md#on-satellites)). Every call is safe to send twice (reads, file chunks
   written at their own offset, a drop, janitor pass, observation or start the node remembers, a
   stop of a stopped unit), so a call in flight when the tunnel drops is sent again when it comes
   back, for up to its timeout.
 
-A node says in its tunnel's hello which calls it answers beyond the first tunnel's (health, status,
-job files, file sharing), and the primary never sends it one it did not name: a node closes its
-tunnel on a call it does not know. For a node that names none, the Nodes
-page and the API say it is too old for, say, housekeeping from the primary (`409`), and everything
-else keeps working. A node names them only to a primary that says it takes them, since an older
-primary closes a tunnel on a hello with a field it does not know; it asks before each hello, so a
-tunnel that comes back after the primary was upgraded names them at once. The primary drops a name
-it does not know instead of refusing the hello.
+During the tunnel handshake the satellite advertises extra calls it supports, such as
+housekeeping. The primary ignores unknown names and only sends advertised extensions.
+If the satellite lacks an extension, the API returns `409` for that operation. A call the
+satellite does not recognize closes the tunnel.
 
 By default the primary pings every tunnel every 15 seconds and drops one that misses a pong, and
 the satellite reconnects after 45 seconds without a ping, backing off from 2 to 60 seconds
@@ -384,7 +379,7 @@ range and close cause. A version change after a node
 restart marks an update. After an abrupt primary exit, the next startup supplies the end time.
 Tracking starts at the oldest retained connection. The janitor keeps ended sessions for
 `janitor.eventRetentionDays` (30 days by default) and caps history at 5,000 sessions per node,
-preserving open connections. History begins with the upgrade. Only new enrollments get a
+preserving open connections. Only new enrollments get a
 first-connection label because earlier connections may have expired from the event log.
 
 Both ends keep the following counters in memory from their daemon's start: never a payload, a
@@ -447,11 +442,10 @@ each way, the calls in flight and the time a new tunnel has to say hello.
 A reverse proxy in front of the primary must pass WebSocket upgrades on `/api/v1/cluster/tunnel`
 and keep idle connections open for more than 30 seconds. With Caddy and Traefik that works as is;
 with nginx, add `proxy_http_version 1.1` and the `Upgrade` and `Connection` headers to that
-location. An older primary without the tunnel answers the upgrade with 404, and the satellite keeps
-using HTTPS.
+location.
 
 `cluster.transport: https` (or `VESPIARY_NODE_TRANSPORT=https`) turns the tunnel off on a satellite.
-It then only polls, as before, and the primary can't call it.
+It then only polls, and the primary can't call it.
 [security.md](security.md#node-tunnels) explains what a tunnel can and can't do.
 
 Each member of a PostgreSQL cluster holds the tunnels of the satellites connected to it. A call to

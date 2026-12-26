@@ -1,3 +1,5 @@
+/** @import { Job } from '#services/models.d.ts' */
+
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -27,6 +29,7 @@ import { stateFile } from '../state.mjs';
  * @param {Awaited<ReturnType<typeof createExecutorHarness>>} h
  * @param {Record<string, string>} agentEnv
  * @param {number} [maxAttempts]
+ * @returns {Promise<Job>}
  */
 async function startLongJob(h, agentEnv, maxAttempts = 3) {
   const source = await createSourceRepo();
@@ -52,6 +55,7 @@ async function startLongJob(h, agentEnv, maxAttempts = 3) {
 /**
  * @param {Awaited<ReturnType<typeof createExecutorHarness>>} h
  * @param {string} jobId
+ * @returns {Promise<PidInfo>}
  */
 async function pidInfo(h, jobId) {
   const file = h.paths.job(jobId).pidfile;

@@ -26,8 +26,12 @@ export const objectBody = z.record(z.string(), z.unknown());
 // while they run, needs `?force=true`; the CLI and the dashboard ask first.
 export const writeQuery = z.object({ force: queryFlag });
 
-/** @param {FastifyRequest} request - Batch request
- * @param {string[]} sections - Sections in the request body */
+/**
+ * @param {FastifyRequest} request - Batch request
+ * @param {string[]} sections - Sections in the request body
+ * @returns {Record<string, number>}
+ * Expected revisions by section, empty when If-Match is absent.
+ */
 const expectedVersions = (request, sections) => {
   const header = request.headers['if-match'];
   if (header === undefined) {

@@ -222,7 +222,10 @@ it('tells the reviewer which checks ran, and a fix which ones to run', async () 
       },
     },
   });
-  /** @param {string} gateChecks - The list that the job ran */
+  /**
+   * @param {string} gateChecks - The list that the job ran
+   * @returns {Promise<string>}
+   */
   const reviewOf = async gateChecks => {
     const branch = `vespiary/${gateChecks}`;
     await queue.enqueue(

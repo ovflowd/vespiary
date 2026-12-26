@@ -22,6 +22,8 @@ import {
   notifications,
 } from '../notifications.mjs';
 
+/** @import { RunResult } from '#store/types.d.ts' */
+
 const all = { projectIds: null, owner: 'alice', admin: true };
 const page = { cursor: 0, limit: 100 };
 
@@ -555,7 +557,10 @@ it('lists a decision only for people who may choose an option', async () => {
     requestedBy: 'orchestrator',
     timeoutSec: 60,
   });
-  /** @param {typeof owner} person - The reader */
+  /**
+   * @param {typeof owner} person - The reader
+   * @returns {Promise<(string | undefined)[]>}
+   */
   const refsFor = async person => {
     const inbox = await notifications(
       s,
@@ -690,7 +695,10 @@ it('keeps an unread critical failure critical when a milder notice follows', () 
     { ...base, key: 'parked', severity: 'warning', at: 2 },
     { ...base, key: 'failed', severity: 'critical', at: 1 },
   ];
-  /** @param {[string,number][]} read - Read decisions */
+  /**
+   * @param {[string,number][]} read - Read decisions
+   * @returns {string[][]}
+   */
   const severity = read =>
     feedOf(rows, { state: new Map(read), muted: new Set(), now: 3 }).map(
       row => [row.key, row.severity]
@@ -724,7 +732,11 @@ it('keeps failed sub-jobs of one parent apart, and groups only the reruns of eac
   await store.run("UPDATE jobs SET state='failed' WHERE id=?", [copy.id]);
   const now = clock.now();
   const change = /** @type {const} */ ({ action: 'dismiss' });
-  /** @param {string} [key] - Row to dismiss first */
+  /**
+   * @param {string} [key] - Row to dismiss first
+   * @returns {Promise<Map<string, Awaited<ReturnType<typeof
+   * notifications>>['items'][number]>>}
+   */
   const failures = async key => {
     const feed = await notifications(s, all, now, {
       ...page,
@@ -885,6 +897,7 @@ it('shows a dismissed request once it is reopened or handed to a person', async 
   /**
    * @param {'agent'|'human'} waitingOn - Who owes the reply
    * @param {number|null} staleAt - Since when it is late
+   * @returns {Promise<RunResult>}
    */
   const wait = (waitingOn, staleAt) =>
     t.store.run('UPDATE requests SET waiting_on=?, stale_at=? WHERE id=?', [

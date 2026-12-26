@@ -13,11 +13,14 @@ import { defineTool } from './definition.mjs';
 import { jobId } from './input-schemas.mjs';
 import { result } from './result.mjs';
 
+/** @import { Job } from '../../services/models.d.ts' */
+/** @import { ToolResult } from '../types.d.ts' */
 /** @import { ToolCall } from '../types.d.ts' */
 
 /**
  * Loads the agent's job so queue operations can be restricted to its project.
  * @param {ToolCall} call - Agent caller
+ * @returns {Promise<Job>} The job that supplies the caller’s project scope.
  */
 const agentJob = async call => {
   const own = jobFor(call.auth, undefined);
@@ -74,7 +77,9 @@ export const mergeTools = [
     annotations: { readOnlyHint: true, openWorldHint: false },
     input: z.strictObject({}),
     /** @param {Record<string, never>} args - No filters
-     * @param {ToolCall} call - Authenticated caller */
+     * @param {ToolCall} call - Authenticated caller
+     * @returns {Promise<ToolResult>} The queue view visible to the caller.
+     */
     async run(args, call) {
       let queues = await lanes(call.ctx);
       if (call.auth.role === 'agent') {
@@ -94,7 +99,9 @@ export const mergeTools = [
     annotations: { destructiveHint: true, openWorldHint: false },
     input: mergeQueueManageInput,
     /** @param {z.output<typeof mergeQueueManageInput>} args - Requested operation
-     * @param {ToolCall} call - Authenticated caller */
+     * @param {ToolCall} call - Authenticated caller
+     * @returns {Promise<ToolResult>} The requested queue operation result or required confirmation.
+     */
     async run(args, call) {
       // Before anyone is asked to confirm what would be refused.
       if (!ownsQueue(call.auth)) {
@@ -111,7 +118,10 @@ export const mergeTools = [
         args: command,
         waitSec: wait_sec,
         ref: approval_ref,
-        /** Run only the confirmed queue operation. */
+        /**
+         * Run only the confirmed queue operation.
+         * @returns {Promise<ToolResult>} The queue outcome after approval.
+         */
         async act() {
           if (command.action === 'reconcile') {
             await consumePasskey(call.ctx, call.auth);
@@ -141,10 +151,14 @@ export const mergeTools = [
     /** Read or update the policy.
      * @param {z.output<typeof mergeQueueSettingsInput>} args - Requested scope and fields
      * @param {ToolCall} call - Authenticated administrator
+     * @returns {Promise<ToolResult>} The effective settings or the required confirmation.
      */
     async run(args, call) {
       const { project, patch, approval_ref, wait_sec } = args;
-      /** Apply only after a human confirms the exact patch. */
+      /**
+       * Apply only after a human confirms the exact patch.
+       * @returns {Promise<ToolResult>} The settings after the approved patch.
+       */
       const act = async () => {
         const { settings, projects } = call.services;
         let value;
@@ -197,6 +211,7 @@ export const mergeTools = [
      * Edits reviewed work without granting permission to land.
      * @param {z.output<typeof mergeQueueAddInput>} args - Queue command
      * @param {ToolCall} call - Authenticated caller
+     * @returns {Promise<ToolResult>} The queue entry result or the required confirmation.
      */
     async run(args, call) {
       if (call.auth.role === 'agent') {
@@ -207,7 +222,10 @@ export const mergeTools = [
         }
       }
       const { wait_sec, approval_ref, ...command } = args;
-      /** Apply the confirmed command in the caller's project. */
+      /**
+       * Apply the confirmed command in the caller's project.
+       * @returns {Promise<ToolResult>} The queue entry after applying the approved command.
+       */
       const act = async () => {
         await control(call.ctx, command, call.actor.by, false);
         return result('Merge queue updated');

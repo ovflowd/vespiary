@@ -21,6 +21,7 @@ import {
   addAccount,
 } from './helpers.mjs';
 
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { InteractiveSeed } from '#providers/types.d.ts' */
 
 /** @import { Harness } from './helpers.mjs' */
@@ -407,7 +408,10 @@ describe('orchestrator controller (tmux mode)', () => {
       await h.orchestrator.tick();
     }
 
-    /** @param {string} kind */
+    /**
+     * @param {string} kind
+     * @returns {VespiaryEvent[]}
+     */
     const alerts = kind =>
       h.recorded.filter(
         event => event.type === 'alert' && event.data.kind === kind

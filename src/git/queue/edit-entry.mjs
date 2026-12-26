@@ -1,8 +1,15 @@
+/** @import { Entry as EntryType } from './types.d.ts' */
+/** @import { Gate } from './gate-repair.mjs' */
+
 import { conflict } from '#core/errors.mjs';
 /** @import {z} from 'zod' */
 /** @import {Entry} from './merge.mjs' */
 /** @import { controls } from './control.mjs' */
-/** @param {Entry} entry - Stored landing outcome */
+/**
+ * @param {Entry} entry - Stored landing outcome
+ * @returns {boolean}
+ * True when the entry's outcome must be checked before it can be changed.
+ */
 export function needsReconciliation(entry) {
   return ['unknown: verify', 'needs verification'].includes(entry.state);
 }
@@ -18,7 +25,10 @@ export function assertIdle(entries) {
  * @param {Entry[]} entries - Current queue
  * @param {string} id - Reviewed work
  * @param {string} review - Latest verdict
- * @param {string[]} [requested] - Explicit dependencies */
+ * @param {string[]} [requested] - Explicit dependencies
+ * @returns {{ previous: EntryType | undefined; depends: string[]; }}
+ * The replaceable prior entry and the dependencies to carry forward.
+ */
 export function enrollmentOptions(entries, id, review, requested) {
   const previous = entries.find(e => e.id === id);
   if (previous && needsReconciliation(previous)) {
@@ -116,7 +126,10 @@ function reorder(entries, index, input) {
 
 /** An owner's retry grants a new repair budget. Repaired work stays marked, so
  * the policy for landing it still applies.
- * @param {Entry} entry - Failed attempt */
+ * @param {Entry} entry - Failed attempt
+ * @returns {{ gate: { of: string; chain: string[] | undefined; attempts: number; }; id: string; series: string | undefined; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; solo: boolean | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; } | { gate: undefined; solo: undefined; id: string; series: string | undefined; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; }}
+ * A waiting entry retaining the repair lineage while resetting its budget.
+ */
 function retryEntry(entry) {
   const { gate } = entry;
   const next = waitingEntry(entry);
@@ -126,7 +139,10 @@ function retryEntry(entry) {
 }
 
 /** Start over without charging or forgiving any retry.
- * @param {Entry} entry - Work whose predecessor changed */
+ * @param {Entry} entry - Work whose predecessor changed
+ * @returns {{ rebases: number | undefined; retries: number | undefined; credentials: number | undefined; transportRetries: number | undefined; id: string; series: string | undefined; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; solo: boolean | undefined; gate: Gate | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; }}
+ * A fresh waiting entry with the existing attempt counters retained.
+ */
 export function resetEntry(entry) {
   const { rebases, retries, credentials, transportRetries } = entry;
   return {
@@ -139,7 +155,10 @@ export function resetEntry(entry) {
 }
 
 /** Drop prior checks and decisions while retaining dependency edges.
- * @param {Entry} entry - Previous attempt */
+ * @param {Entry} entry - Previous attempt
+ * @returns {{ id: string; series: string | undefined; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; solo: boolean | undefined; gate: Gate | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; }}
+ * A waiting entry retaining review provenance and dependency metadata.
+ */
 export function waitingEntry(entry) {
   return {
     id: entry.id,
@@ -167,7 +186,11 @@ export function waitingEntry(entry) {
   };
 }
 
-/** @param {Entry} e - Waiting work */
+/**
+ * @param {Entry} e - Waiting work
+ * @returns {boolean}
+ * True when a prior attempt is recorded and the rebase allowance remains.
+ */
 const retried = e => Boolean(e.attempt) && (e.rebases ?? 0) < 2;
 
 /** Preserve a retried entry's place ahead of new work, unless the target

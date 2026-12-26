@@ -336,14 +336,24 @@ describe('runner reconciler', () => {
   });
 });
 
-/** @param {string} state */
+/**
+ * @param {string} state
+ * @returns {{ activeState: string;
+ * subState: string;
+ * mainPid: number;
+ * result: string;
+ * }}
+ */
 const unit = state => ({
   activeState: state,
   subState: '',
   mainPid: 0,
   result: 'success',
 });
-/** @param {string} desired */
+/**
+ * @param {string} desired
+ * @returns {RunnerPool}
+ */
 const pool = desired => /** @type {any} */ ({ desired });
 
 describe('poolState', () => {

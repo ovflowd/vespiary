@@ -394,7 +394,10 @@ it('keeps one pull request and one notice for all rounds of a job', async () => 
   /** @type {string | null} */
   let merged = null;
   let opened = 0;
-  /** The pull request as the host has it now. */
+  /**
+   * The pull request as the host has it now.
+   * @returns {{ number: number; state: string; head: { sha: string; ref: string; }; base: { ref: string; }; merged_at: string | null; }}
+   */
   const pull = () => ({
     number: 12,
     state: merged ? 'closed' : 'open',
@@ -797,6 +800,7 @@ it('requires a live unprotected destination on GitHub and GitLab', async () => {
      * @param {number} status - HTTP status
      * @param {string[]|null} patterns - Classic rules or denied access
      * @param {boolean} exists - Remote branch exists
+     * @returns {Promise<void>}
      */
     const verify = (body, status = 200, exists = true, patterns = null) => {
       const rules =

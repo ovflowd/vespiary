@@ -93,6 +93,8 @@ export const ADMIN_ROUTES = [
      * Attribute setup to the owner even when they use another passkey.
      * @param {AuthContext} ctx - Instance services
      * @param {FastifyRequest} request - Owner transition
+     * @returns {ReturnType<AuthContext['services']['webSessions']['updateWizard']>}
+     * Wizard progress with completion recorded separately.
      */
     handler: (ctx, request) => {
       const auth = authOf(request);

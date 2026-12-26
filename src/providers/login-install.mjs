@@ -9,6 +9,9 @@ import { minimalEnv, npmEnv, runCommand } from '#core/process.mjs';
 import { ownCommand } from '#core/umask.mjs';
 import { AGENTS, planAgentInstall } from '#providers/install-plan.mjs';
 
+/** @import { Writable } from 'node:stream' */
+/** @import { InstallStep } from '#cli/types.d.ts' */
+
 /** @typedef {keyof typeof AGENTS|'gh'|'glab'} Tool */
 
 const python = '/usr/bin/python3';
@@ -20,7 +23,12 @@ const supervisor = [
 /** @type {Promise<boolean> | undefined} */
 let support;
 
-/** Check procfs and subreaper support without launching an installer. */
+/**
+ * Check procfs and subreaper support without launching an installer.
+ *
+ * @returns {Promise<boolean>}
+ * Whether this host can supervise an installer process tree.
+ */
 const probeSupervisor = async () => {
   if (process.platform !== 'linux') {
     return false;
@@ -32,12 +40,19 @@ const probeSupervisor = async () => {
   return result.code === 0;
 };
 
-/** Probe once for the dashboard. Each launch repeats the kernel checks. */
+/**
+ * Probe once for the dashboard. Each launch repeats the kernel checks.
+ *
+ * @returns {Promise<boolean>}
+ * The cached result of the supervisor support probe.
+ */
 export const canSupervise = () => (support ??= probeSupervisor());
 
 /**
  * @param {string[]} dirs - Directories the daemon must own
  * @param {string[]} targets - Paths that must not exist
+ * @returns {Promise<boolean>}
+ * Whether all candidate installation paths passed validation.
  */
 const safePaths = async (dirs, targets) => {
   try {
@@ -69,6 +84,8 @@ const safePaths = async (dirs, targets) => {
  * executable is absent from PATH.
  * @param {Tool} id - Tool
  * @param {NodeJS.ProcessEnv} env - Daemon environment
+ * @returns {Promise<InstallStep | {command: string, args: string[]} | null>}
+ * An installer command and arguments, or null when installation is unsafe.
  */
 export const localPlan = async (id, env) => {
   const home = env.HOME;
@@ -130,6 +147,8 @@ export const localPlan = async (id, env) => {
  * @param {NodeJS.ProcessEnv} env - Daemon environment
  * @param {AbortSignal} signal - Client cancellation
  * @param {number} [timeoutMs] - Runtime bound
+ * @returns {Promise<string>}
+ * The normalized installer outcome, including cancellation or timeout.
  */
 export const runInstaller = async (
   plan,
@@ -171,7 +190,12 @@ export const runInstaller = async (
     }
     resolve(code === 0 && report ? 'success' : 'failed');
   });
-  /** Signal cancellation without killing the subreaper itself. */
+  /**
+   * Signal cancellation without killing the subreaper itself.
+   *
+   * @returns {Writable}
+   * The input stream after requesting a supervised cancellation.
+   */
   const cancel = () => child.stdin.end();
   const deadline = AbortSignal.timeout(timeoutMs);
   const stop = AbortSignal.any([signal, deadline]);

@@ -11,7 +11,10 @@ export const unfinished = new Set(['queued', 'leased', 'running']);
 
 /** A new run of the checks starts a new series of attempts.
  * @param {Gate} gate - Attempt state
- * @param {string} [part] - Worker within the attempt */
+ * @param {string} [part] - Worker within the attempt
+ * @returns {{ step: string; failure: string | undefined; }}
+ * The step identifier and failure that scope this repair attempt.
+ */
 export const attemptOf = ({ check, attempts, failure }, part = '') => ({
   step: `${check}:${attempts}${part}`,
   failure,

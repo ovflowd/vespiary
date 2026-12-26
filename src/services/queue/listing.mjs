@@ -95,6 +95,8 @@ export const page = async (deps, query = {}) => {
  * @param {Row|undefined} row - First row of this page
  * @param {boolean} continuation - Whether the page skips earlier jobs
  * @param {{where: string, params: SqlValue[]}} selection - Filters and waiting state
+ * @returns {Promise<{ total: number, waiting: number }>} Counts over the whole
+ * selection, not just this page.
  */
 const pageCounts = async (deps, row, continuation, { where, params }) => {
   let counts = row;

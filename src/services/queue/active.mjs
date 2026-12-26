@@ -27,6 +27,7 @@ import { assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
 /** @import { PushFields } from '#web/lib/push-outcome.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { FailureKind, Job, JobFailure, JobResult, QueueDeps } from '../types.d.ts' */
+/** @import { RunResult } from '#store/types.d.ts' */
 
 /**
  * Keep the diagnosis and the once-per-job retry even across daemon restarts.
@@ -34,6 +35,8 @@ import { assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
  * @param {Row} row - Held job
  * @param {FailureKind} kind - What ended the attempt
  * @param {number} [retry] - Next memory estimate, when retry remains
+ * @returns {Promise<RunResult>} The outcome of the
+ * update
  */
 const storeFailureKind = ({ store }, row, kind, retry) =>
   store.run(
@@ -135,6 +138,7 @@ export const markRunning = async (deps, id, token, info = {}) => {
  * @param {string} id - Job id
  * @param {string} token - Lease token
  * @param {JobResult} result - Executor evidence
+ * @returns {Promise<unknown>} The files the review changed
  */
 async function recoverReviewFiles({ store, paths }, id, token, result) {
   const { reviewFiles, baseCommit } = result.metadata ?? {};

@@ -42,9 +42,15 @@ export const reviewPolicy = z.strictObject({
 });
 
 /** @import {Project,SettingsService} from '../types.d.ts' */
-/** Resolve sparse overrides against the live swarm settings.
+/** @import { Settings } from '#config/types.d.ts' */
+/**
+ * Resolve sparse overrides against the live swarm settings.
  * @param {SettingsService} settings - Instance settings
- * @param {Project} project - Job's project */
+ * @param {Project} project - Job's project
+ * @returns {Promise<ReturnType<typeof reviewPolicy.parse> &
+ * Settings['swarm']['review']>} The review
+ * settings in force
+ */
 export async function policyFor(settings, project) {
   const { review } = await settings.get('swarm');
   const options = reviewPolicy.parse(project.providerOverrides.review ?? {});
@@ -56,7 +62,12 @@ export async function policyFor(settings, project) {
   };
 }
 
-/** @param {{autoQueue:boolean}} policy - Project review policy
- * @param {string|undefined} owner - Explicit land decision */
+/**
+ * Enrolls when the project queues by itself or someone decided to land.
+ *
+ * @param {{autoQueue:boolean}} policy - Project review policy
+ * @param {string|undefined} owner - Explicit land decision
+ * @returns {boolean} Whether to enroll
+ */
 export const enrollOnApproval = (policy, owner) =>
   policy.autoQueue || Boolean(owner);

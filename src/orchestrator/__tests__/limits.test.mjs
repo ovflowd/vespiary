@@ -7,6 +7,8 @@ import { createCodexAdapter } from '#providers/codex/index.mjs';
 
 import { classifyPane } from '../pane-input.mjs';
 
+/** @import { PaneView } from '../types.d.ts' */
+
 const NOW = Date.UTC(2026, 11, 17, 10, 0);
 const CLAUDE = createClaudeAdapter().paneHints;
 const CODEX = createCodexAdapter().paneHints;
@@ -14,6 +16,7 @@ const CODEX = createCodexAdapter().paneHints;
 /**
  * A pane snapshot from the fixtures.
  * @param {string} name
+ * @returns {Promise<string>}
  */
 const pane = name =>
   readFile(new URL(`fixtures/panes/${name}.txt`, import.meta.url), 'utf8');
@@ -21,6 +24,7 @@ const pane = name =>
 /**
  * A fixture pane as Claude Code's hints read it.
  * @param {string} name
+ * @returns {Promise<PaneView>}
  */
 const classify = async name => {
   const text = await pane(name);

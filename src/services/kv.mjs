@@ -1,7 +1,7 @@
 import { bindOperations } from '#core/operations.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
-/** @import { KvEntry, KvService, ServiceDeps } from './types.d.ts' */
+/** @import { KvEntry, KvService, ServiceDeps, BoundOperations } from './types.d.ts' */
 
 const SEALED = 'sealed:';
 
@@ -187,6 +187,13 @@ const clear = async ({ store }, namespace) => {
  * seals the value with the master key (bound to namespace and key).
  *
  * @param {ServiceDeps} deps - The store, the master key and the clock
+ * @returns {{ transaction: ServiceDeps['tx']['run'], set: (namespace: string,
+ * key: string, value: unknown, options?: { encrypt?: boolean }) =>
+ * Promise<void>, compareAndSet: (namespace: string, key: string, expected:
+ * unknown, value: unknown) => Promise<boolean> } & BoundOperations<{ get:
+ * typeof getValue, delete: typeof deleteKey, keys: typeof keys, prune: typeof
+ * prune, clear: typeof clear }>} The store operations bound to these
+ * dependencies.
  */
 export const createKvService = deps => ({
   /** Group related writes in one store transaction. */

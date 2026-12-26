@@ -7,6 +7,7 @@ import { decisionInput } from '#services/decision-input.mjs';
 import { defineTool } from './definition.mjs';
 import { result } from './result.mjs';
 
+/** @import { ToolResult } from '../types.d.ts' */
 /** @import { ToolCall } from '../types.d.ts' */
 
 export const decisionTools = [
@@ -19,7 +20,9 @@ export const decisionTools = [
     input: decisionInput,
     annotations: { destructiveHint: false, openWorldHint: true },
     /** @param {z.output<typeof decisionInput>} args - Decision proposal
-     * @param {ToolCall} call - Authenticated orchestrator */
+     * @param {ToolCall} call - Authenticated orchestrator
+     * @returns {Promise<ToolResult>} The filed decision and its approval reference.
+     */
     async run(args, call) {
       if (args.work_ref?.startsWith('r_')) {
         await assertRequestClaim(
@@ -48,7 +51,9 @@ export const decisionTools = [
     input: z.strictObject({ work_ref: z.string().min(1).max(100) }),
     annotations: { readOnlyHint: true, openWorldHint: false },
     /** @param {{ work_ref: string }} args - Work item
-     * @param {ToolCall} call - Authenticated orchestrator */
+     * @param {ToolCall} call - Authenticated orchestrator
+     * @returns {Promise<ToolResult>} The cancellation outcome for the work item.
+     */
     async run(args, call) {
       const allowance = await call.services.approvals.reviewAllowance(
         args.work_ref

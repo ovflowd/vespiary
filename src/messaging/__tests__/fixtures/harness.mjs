@@ -6,6 +6,12 @@ import { TERMS } from '#web/lib/terms.mjs';
 import { createHub } from '../../hub.mjs';
 import { createPlatform as createMemoryPlatform } from '../../platforms/memory.mjs';
 
+/** @import { Hub } from '../../hub.mjs' */
+/** @import { ManualClock, TestServices } from '../../../__tests__/fixtures/types.d.ts' */
+/** @import { Paths, VespiaryEvent } from '../../../core/types.d.ts' */
+/** @import { SentItem } from '../../platforms/memory.mjs' */
+/** @import { Services } from '../../../services/types.d.ts' */
+/** @import { Store } from '../../../store/types.d.ts' */
 /** @import { MemoryPlatform } from '../../platforms/memory.mjs' */
 /** @import { PlatformOptions } from '../../types.d.ts' */
 /** @import { Transcriber } from '../../voice.mjs' */
@@ -27,12 +33,37 @@ const HOUR = 3_600_000;
  * (observer), all on WhatsApp.
  * @param {{ channels?: any[], messaging?: Record<string, unknown>, people?: boolean,
  *   transcriber?: Transcriber }} [options]
+ * @returns
+ * {Promise<{ hub: Hub;
+ *   instances: Map<string, MemoryPlatform>;
+ *   platform: (id?: string) => MemoryPlatform;
+ *   setLeader(value: boolean): void;
+ *   sent: (id?: string) => SentItem[];
+ *   receive(message: Parameters<MemoryPlatform["memory"]["receive"]>[0], id?: string): Promise<void>;
+ *   react(reaction: Parameters<MemoryPlatform["memory"]["reactTo"]>[0], id?: string): Promise<void>;
+ *   settle(): Promise<void>;
+ *   stop(): Promise<void>;
+ *   services: Services;
+ *   store: Store;
+ *   storePath: string | null;
+ *   clock: ManualClock;
+ *   events: TestServices['events'];
+ *   recorded: VespiaryEvent[];
+ *   paths: Paths;
+ *   nodeId: string;
+ *   eventsOf(type: string): VespiaryEvent[];
+ *   cleanup(): Promise<void>;
+ *   [Symbol.asyncDispose](): PromiseLike<void>;
+ *   }>}
  */
 export async function createHarness(options = {}) {
   const t = await createTestServices({ approvals: { pollMs: 20 } });
   /** @type {Map<string, MemoryPlatform>} */
   const instances = new Map();
-  /** @param {PlatformOptions} platformOptions */
+  /**
+   * @param {PlatformOptions} platformOptions
+   * @returns {MemoryPlatform}
+   */
   const factory = platformOptions => {
     const platform = createMemoryPlatform(platformOptions);
     instances.set(platformOptions.channel.id, platform);
@@ -124,7 +155,10 @@ export async function createHarness(options = {}) {
     await runtime?.forwards;
   };
 
-  /** @param {string} [id] */
+  /**
+   * @param {string} [id]
+   * @returns {MemoryPlatform}
+   */
   const platform = (id = 'wa') => {
     const found = instances.get(id);
     if (!found) {
@@ -142,7 +176,10 @@ export async function createHarness(options = {}) {
     setLeader(value) {
       leader = value;
     },
-    /** @param {string} [id] */
+    /**
+     * @param {string} [id]
+     * @returns {SentItem[]}
+     */
     sent: (id = 'wa') => platform(id).memory.sent,
     /**
      * Delivers an inbound message and waits until the router has handled it.

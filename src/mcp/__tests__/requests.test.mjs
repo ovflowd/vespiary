@@ -362,6 +362,7 @@ describe('MCP server', () => {
    *
    * @param {{ project: string, request_id?: string }} args - Where, and for
    * which request
+   * @returns {Promise<{ text: string; data: any; isError: boolean; }>}
    */
   const enqueue = args =>
     call(clients.orchestrator, 'queue_enqueue', {

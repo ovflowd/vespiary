@@ -10,7 +10,9 @@ const QUIET_MS = 60000;
 const LONGEST_MS = 900000;
 
 /** @param {Entry} e - Work the queue retired
- * @param {string} base - Target branch */
+ * @param {string} base - Target branch
+ * @returns {string} A short explanation suitable for the queue history.
+ */
 function cause(e, base) {
   if (e.state === 'landed-equivalent') {
     return `already on ${base}`;

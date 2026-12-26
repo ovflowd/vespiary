@@ -5,12 +5,16 @@ import { conflict } from '#core/errors.mjs';
 import { digest } from './policy.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @param {string} source - Project remote
- * @param {string} base - Protected branch */
+ * @param {string} base - Protected branch
+ * @returns {string} A lease key scoped to one source repository and base branch.
+ */
 export const leaseKey = (source, base) => `base:${digest(source)}:${base}`;
 /** Each entry has at most one integration worker.
  * @param {string} source - Project remote
  * @param {string} base - Protected branch
- * @param {string} id - Queue entry */
+ * @param {string} id - Queue entry
+ * @returns {string} A worker lease key scoped to this entry within its lane.
+ */
 export const trainKey = (source, base, id) => `${leaseKey(source, base)}:${id}`;
 /** @param {ModuleContext} ctx - Leader
  * @param {string} key - Base lease key

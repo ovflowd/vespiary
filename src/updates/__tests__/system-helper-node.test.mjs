@@ -54,13 +54,22 @@ try {
   // The helper tests require an executable gpgv.
 }
 
-/** @param {string} version @returns {string} The release folder's name */
+/**
+ * @param {string} version
+ * @returns {string}
+ */
 const folder = version => `node-v${version}-linux-${ARCH}`;
 
-/** @param {string} version @returns {string} The tarball's name */
+/**
+ * @param {string} version
+ * @returns {string}
+ */
 const tarballOf = version => `${folder(version)}.tar.xz`;
 
-/** @param {string} text @returns {string} Its hex SHA-256 */
+/**
+ * @param {string} text
+ * @returns {string}
+ */
 const sha = text => createHash('sha256').update(text).digest('hex');
 
 /**
@@ -183,7 +192,10 @@ const helperDeps = (net, where) => {
   };
 };
 
-/** @param {string} path @returns {Promise<boolean>} Whether it exists */
+/**
+ * @param {string} path
+ * @returns {Promise<boolean>}
+ */
 const exists = async path => {
   try {
     await access(path, constants.F_OK);
@@ -252,7 +264,10 @@ describe('Node.js updates through the root helper', () => {
   /** @returns {{ node: string, keyring: string }} The config's Node.js part */
   const config = () => ({ node: join(bin, 'node'), keyring });
 
-  /** @param {Partial<{ owner: number }>} [over] */
+  /**
+   * @param {Partial<{ owner: number }>} [over]
+   * @returns {HelperDeps & { ran: string[][]; }}
+   */
   const deps = (over = {}) =>
     helperDeps(net, {
       top: root,

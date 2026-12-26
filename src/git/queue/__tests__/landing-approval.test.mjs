@@ -1,3 +1,9 @@
+/** @import { WebAuthnCredential, QueueService, JobsService } from '#services/types.d.ts' */
+/** @import { Entry as EntryType } from '../types.d.ts' */
+/** @import { Project, Job } from '#services/models.d.ts' */
+/** @import { QueueHooks } from './types.d.ts' */
+/** @import { RunResult } from '#store/types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
@@ -43,7 +49,9 @@ const person = async (
 };
 
 /** @param {TestServices} t - Services
- * @param {string} personId - Whose passkey */
+ * @param {string} personId - Whose passkey
+ * @returns {Promise<WebAuthnCredential>}
+ */
 const addPasskey = (t, personId) =>
   t.services.webSessions.addCredential({
     id: `key-${personId}`,
@@ -470,7 +478,9 @@ const policy = { approvalMode: 'per-entry', checks: [] };
 /** Queue one job that this person wrote, up to its landing decision.
  * @param {TestServices} t - Services
  * @param {string} actor - Author
- * @param {object} [settings] - Queue settings */
+ * @param {object} [settings] - Queue settings
+ * @returns {Promise<{ base: string; entry: () => Promise<EntryType>; settle: () => Promise<void>; approve: () => Promise<void>; tip: () => Promise<string>; t: TestServices; p: Project; ctx: ModuleContext; run: (...args: string[]) => Promise<string>; work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; submit: (baseCommit: string, parentId?: string) => Promise<{ id: string; head: string; }>; review: ({ id, head }: { id: string; head: string; }, verdict?: string) => Promise<void>; publish: (name: string) => Promise<string>; drain: (id: string, replies?: { answers?: string[][]; verdict?: string; authorize?: () => Promise<void>; }) => Promise<{ entry: EntryType; reviews: number; }>; serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; hooks: QueueHooks; queue: QueueService; source: string; root: string; history: () => Promise<string>; jobs: JobsService; }>}
+ */
 const ownWork = async (t, actor, settings = policy) => {
   const repo = await lab(t, settings);
   const { ctx, p } = repo;
@@ -610,7 +620,9 @@ it("never lets a standing grant cover its owner's own work, alone or not", async
 
 /** Work fails, Ada selects Queue fix, and the queue takes the reviewed fix.
  * @param {TestServices} t - Services
- * @param {{mode:string,ada:string,by:{by:string,personId?:string},requester?:string,round?:string}} options - Approval mode, who made the work and queued it, and who fixed it before it failed */
+ * @param {{mode:string,ada:string,by:{by:string,personId?:string},requester?:string,round?:string}} options - Approval mode, who made the work and queued it, and who fixed it before it failed
+ * @returns {Promise<{ base: string; entry: () => Promise<EntryType>; settle: () => Promise<void>; t: TestServices; p: Project; ctx: ModuleContext; run: (...args: string[]) => Promise<string>; work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; submit: (baseCommit: string, parentId?: string) => Promise<{ id: string; head: string; }>; review: ({ id, head }: { id: string; head: string; }, verdict?: string) => Promise<void>; publish: (name: string) => Promise<string>; drain: (id: string, replies?: { answers?: string[][]; verdict?: string; authorize?: () => Promise<void>; }) => Promise<{ entry: EntryType; reviews: number; }>; serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; hooks: QueueHooks; queue: QueueService; source: string; root: string; history: () => Promise<string>; jobs: JobsService; }>}
+ */
 const queueFix = async (t, { mode, ada, by, requester, round }) => {
   const repo = await lab(t, { approvalMode: mode, checks: [] });
   const { ctx, p, queue } = repo;
@@ -621,7 +633,9 @@ const queueFix = async (t, { mode, ada, by, requester, round }) => {
   await repo.commit('mine', { mine: 'mine\n' });
   const base = await repo.run('rev-parse', 'main');
   /** @param {string} id - Work
-   * @param {{by:string,personId?:string}} actor - Who asked for it */
+   * @param {{by:string,personId?:string}} actor - Who asked for it
+   * @returns {Promise<RunResult>}
+   */
   const made = (id, { by: name, personId }) =>
     t.store.run(
       'UPDATE jobs SET created_by = ?, requester_id = ? WHERE id = ?',

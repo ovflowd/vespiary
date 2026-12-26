@@ -26,6 +26,8 @@ const CLAUDE_CHOICES = [
  * a complete match so an extra line still blocks replacement.
  * @param {string[]} rows - Trimmed pane lines
  * @param {string} intro - Provider introduction
+ * @returns {string[]}
+ * Rows after the complete introduction, or the original rows.
  */
 const withoutIntro = (rows, intro) => {
   let remaining = intro;
@@ -41,7 +43,10 @@ const withoutIntro = (rows, intro) => {
   return rows;
 };
 
-/** @param {string[]} rows - All nonblank rows */
+/**
+ * @param {string[]} rows - All nonblank rows
+ * @returns {boolean} Whether only the expected Codex login choices are visible.
+ */
 const codexLogin = rows => {
   let lines = rows;
   if (lines[0] === ">_ Welcome to Codex, OpenAI's command-line coding agent") {
@@ -72,7 +77,10 @@ const codexLogin = rows => {
   );
 };
 
-/** @param {string[]} rows - All nonblank rows */
+/**
+ * @param {string[]} rows - All nonblank rows
+ * @returns {boolean} Whether the pane shows the official Claude browser flow.
+ */
 const claudeLogin = rows => {
   let lines = rows;
   if (
@@ -111,6 +119,7 @@ const claudeLogin = rows => {
  * @param {PaneView} view - What the pane shows
  * @param {string} text - Captured pane
  * @param {PaneHints} hints - Provider markers
+ * @returns {boolean} Whether replacement could overwrite unconfirmed input.
  */
 export const unconfirmedLogin = ({ pendingTurn }, view, text, hints) => {
   if (view.screen !== 'login' || view.ready) {

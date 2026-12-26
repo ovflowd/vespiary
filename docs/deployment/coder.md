@@ -159,9 +159,8 @@ socket and the data stay theirs, with `vespiary.service`'s `PATH` (the agent CLI
 `/home/vespiary/.local/bin`) and agent user. The template also sets `executor.agentUser` in
 `config.yaml`, so a CLI started any other way knows the agent user too, and `vespiary doctor` checks
 with what the running daemon reports either way ([cli.md](../cli.md#commands)). Coder starts a
-workspace on the template version it was built with, so a workspace built before this gets the new
-shell function and `config.yaml` entry only once it is updated to this template version (Update in
-the dashboard, or `coder update <workspace>`). Sign `--cli-login` accounts in with
+workspace on the template version it was built with. To apply template changes, choose
+**Update** in the dashboard or run `coder update <workspace>`. Sign `--cli-login` accounts in with
 `vespiary accounts login <id>` (or the dashboard's Sign in): the daemon runs the provider's login as
 `vespiary` and shows you the link and code
 ([providers.md](../providers.md#signing-in-on-a-headless-server)). By hand, with the agent CLIs on
@@ -247,6 +246,8 @@ cache would help little: it starts empty on every start, since the VM is new eac
 page cache already keeps what the VM reads again.
 
 ## Upgrades
+
+If you run a 0.3.0 release candidate, start with [Move to 0.1.0](../updates.md#move-to-010).
 
 A workspace installs Vespiary when it starts. On Azure, that is the release `vespiary_version`
 names, and `latest` installs the newest one, so a node that restarts for any reason can upgrade

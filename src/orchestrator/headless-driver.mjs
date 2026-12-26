@@ -491,12 +491,20 @@ export class HeadlessDriver {
     }
   }
 
-  /** Whether a turn failed again after a first retry. */
+  /**
+   * Whether a turn failed again after a first retry.
+   *
+   * @returns {boolean} Whether at least two consecutive headless turns failed.
+   */
   get keepsFailing() {
     return this.#failures > 1;
   }
 
-  /** Whether another turn has taken the session since the last stop. */
+  /**
+   * Whether another turn has taken the session since the last stop.
+   *
+   * @returns {boolean} Whether the driver currently owns an active turn.
+   */
   get running() {
     return Boolean(this.#turn);
   }

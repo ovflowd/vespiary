@@ -7,11 +7,15 @@ import { createTestServices } from '#test/services.mjs';
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @import {z} from 'zod' */
 /** @import {ruleInput} from '../standing-approvals.mjs' */
+/** @import { Person } from '../types.d.ts' */
 
 /** @param {TestServices} t - Test store
  * @param {string} projectId - Exact rule scope
  * @param {z.input<typeof ruleInput>['kind']} kind - Approved escalation
- * @param {number} maxRounds - Total attempt allowance */
+ * @param {number} maxRounds - Total attempt allowance
+ * @returns {Promise<{ owner: Person, rule:
+ * Awaited<ReturnType<TestServices['services']['approvals']['saveRule']>> }>}
+ */
 async function authorize(t, projectId, kind, maxRounds) {
   const owner = await t.services.people.create({
     name: 'Owner',

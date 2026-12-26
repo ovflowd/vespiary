@@ -61,7 +61,7 @@ from the history after, or join with `--token -` and paste the token at the prom
 an owner, or is removed from People, every token they made is revoked at once, and so is every
 token made with one of those. The audit log has a `token.revoke` entry for each. Making the person
 an owner again does not bring them back. Every node also looks for such tokens when it starts and
-once an hour, in case an older cluster member changed the person. These stay until an owner revokes
+once an hour. These stay until an owner revokes
 them:
 
 - Tokens made with the CLI on the server, which belong to no person.
@@ -229,18 +229,12 @@ taking the role from the only owner who has one, since nobody could manage the d
 Only the dashboard checks that last part: chat, an admin MCP client and the CLI's socket may still
 leave no owner with a passkey, and the CLI can always make a new invite.
 
-Passkeys registered before passkeys belonged to people, and invites still open then, went to the
-first person with the owner role, or to an owner named after the first passkey when there was
-none: check that they belong to whom they should (`vespiary auth passkeys`, `vespiary auth move`).
-If older and newer members are run against the same store, an older member stores passkeys and
-invites without a person. Its invites don't work until the next start of a member gives them to the
-owner. Its passkeys stay without a person, since one may be the passkey of someone an owner invited
-on an upgraded member: they sign in and read only, can't connect an MCP client, and the People page
-doesn't list them, until an owner moves each to its person (`vespiary auth move`). A member still
-on an older version also treats every passkey session as an admin: the session cookie and the
-store are shared, so a session of someone who is not an owner is an admin on that member. Stop
-every shared-store member before starting an upgraded one. See
-[Several nodes](deployment/bare-metal.md#several-nodes).
+When migrating a store that predates personal passkeys, Vespiary assigns existing passkeys
+and open invites to the first owner. If needed it creates an owner named after the first
+passkey. A passkey left without a person after migration has read-only access and cannot
+connect an MCP client. Check passkey ownership with `vespiary auth passkeys`. Use `vespiary auth move` to assign a
+passkey to the right person. If you ran a release candidate, follow the
+[move to 0.1.0](updates.md#move-to-010) before reopening access.
 
 Wrong setup codes are limited to 20 per client address, and to 200 in total, which stops guesses
 spread over many addresses. Both count the last 15 minutes. Someone with many addresses, or a
@@ -1701,7 +1695,8 @@ user's files in `/var/tmp` and the other shared directories. systemd opens no ou
 of theirs either: the Codex pairing and sign-in output is in one of root's, in files the daemon can
 read and empty.
 
-Units and scripts installed before this still trust the daemon's files: `vespiary runners doctor`
+On a runner host moving from a release candidate, check for units and scripts that still trust the daemon's files.
+`vespiary runners doctor`
 names them, and rerunning `sudo vespiary install runners` (with `--kind github` and `--kind codex`
 for those kinds) replaces them.
 
@@ -1749,7 +1744,7 @@ Who sees what:
 - **Agents** never get a long-lived token or a private key. A GitHub App account mints the
   daemon's token for the job's one repository, with Contents and Metadata only, valid for an hour
   and revoked when the job ends; the agent never sees it. Jobs use scratch as their home and receive no gh or
-  glab login, even with a legacy `tools` mapping. The daemon opens pull requests through the
+  glab login, even with a `tools` mapping. The daemon opens pull requests through the
   configured account. Use the agent user for filesystem isolation from the daemon.
 
 - **Device sign-ins** (`git accounts login`, `git accounts add --cli-login`, the dashboard's device

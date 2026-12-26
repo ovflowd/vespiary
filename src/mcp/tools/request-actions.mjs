@@ -10,9 +10,15 @@ import { defineTool } from './definition.mjs';
 import { requestId } from './input-schemas.mjs';
 import { result } from './result.mjs';
 
+/** @import { ToolResult } from '../types.d.ts' */
 /** @import { ToolCall } from '../types.d.ts' */
 
-/** @param {ToolCall} call - Authenticated caller */
+/**
+ * @param {ToolCall} call - Authenticated caller
+ * @returns
+ * {{ agentOnly: boolean; by: string; principal?: string; }}
+ * The actor, any audit principal, and whether the caller has agent-only access.
+ */
 export const requestActor = call => ({
   ...call.actor,
   agentOnly: call.auth.role !== 'admin',
@@ -22,6 +28,7 @@ export const requestActor = call => ({
  * Record and audit a regular reply after the caller has checked its claim.
  * @param {ToolCall} call - Authenticated caller
  * @param {z.output<typeof replyInput>} args - Validated reply and close option
+ * @returns {Promise<ToolResult>} The tool response for the recorded reply.
  */
 export const replyToRequest = async (call, args) => {
   const reply = await call.services.requests.reply(args.id, args.text, {
@@ -58,6 +65,7 @@ export const requestReply = defineTool({
   /** Answer the request.
    * @param {z.output<typeof replyInput>} args - Validated input
    * @param {ToolCall} call - Authenticated caller
+   * @returns {Promise<ToolResult>} The reply outcome, including a close result when requested.
    */
   async run(args, call) {
     await assertRequestClaim(call.services, call.ctx.clock, call.auth, args.id);
@@ -77,6 +85,7 @@ export const requestEscalate = defineTool({
   /** Hand the request to an owner.
    * @param {{ id: string; reason: string }} args - Validated input
    * @param {ToolCall} call - Authenticated caller
+   * @returns {Promise<ToolResult>} The outcome of handing off the request.
    */
   async run(args, call) {
     await assertRequestClaim(call.services, call.ctx.clock, call.auth, args.id);
@@ -86,7 +95,9 @@ export const requestEscalate = defineTool({
 
 /** @param {ToolCall} call - Authenticated caller
  * @param {string} id - Open thread
- * @param {string} text - Reason for the owner */
+ * @param {string} text - Reason for the owner
+ * @returns {Promise<ToolResult>} The decision outcome for the open thread.
+ */
 const fileRequestDecision = async (call, id, text) => {
   const request = await call.services.requests.get(id);
   const approval = await call.services.approvals.createDecision(

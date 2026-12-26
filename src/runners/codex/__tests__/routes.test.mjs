@@ -36,6 +36,8 @@ describe('codex runner routes', () => {
   /**
    * @param {string} path
    * @param {{ method?: string, body?: unknown }} [init]
+   * @returns {Promise<{status: number, headers: Headers, body:
+   * ReturnType<typeof JSON.parse> | null}>}
    */
   const call = async (path, init = {}) => {
     const response = await d.adminFetch(`${API}${path}`, init);

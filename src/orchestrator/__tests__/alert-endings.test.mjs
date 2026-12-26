@@ -167,7 +167,11 @@ describe('how the alerts of an orchestrator end', () => {
     assert.deepEqual(over, ['Session state is known again']);
   });
 
-  /** Sends an approval whose delivery nobody can confirm. */
+  /**
+   * Sends an approval whose delivery nobody can confirm.
+   *
+   * @returns {Promise<string>}
+   */
   const loseApproval = async () => {
     const claude = fixture('claude-idle-status-line');
     await h.orchestrator.tick();

@@ -127,7 +127,10 @@ export function warnSerialQueue() {
 }
 
 /** Preserve sparse overrides and reject unrelated invalid fields at validation.
- * @param {any} value - Stored policy */
+ * @param {any} value - Stored policy
+ * @returns {unknown}
+ * The stored value with any recognized legacy policy shape normalized.
+ */
 export function storedPolicy(value) {
   const size = value?.speculativeGroupSize;
   if (Number.isInteger(size) && size > 1) {

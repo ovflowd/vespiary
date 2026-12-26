@@ -11,6 +11,8 @@ const asks =
 
 /** Recognize questions about installing lockfile dependencies from public npm.
  * @param {string} text - Request text
+ * @returns {boolean}
+ * Whether the text is eligible for the registry-policy shortcut.
  */
 export const asksRegistryPolicy = text =>
   text.length <= 1000 &&
@@ -25,6 +27,8 @@ export const asksRegistryPolicy = text =>
 /**
  * @param {string} text - Full request
  * @param {string} [title] - Optional subject, sometimes generated from the text
+ * @returns {string}
+ * The request text, prefixed with its title if needed to identify the subject.
  */
 const subjectOf = (text, title) =>
   title && !text.startsWith(title.replace(/\.\.\.$/, ''))

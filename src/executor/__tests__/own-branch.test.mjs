@@ -17,7 +17,10 @@ import { refusedBranch, retainedBranch } from '../own-branch.mjs';
 
 /** @import { TestContext } from 'node:test' */
 
-/** What `git worktree list` says where there are none. */
+/**
+ * What `git worktree list` says where there are none.
+ * @returns {Promise<{ code: number; stdout: string; stderr: string; }>}
+ */
 const noCheckouts = async () => ({ code: 0, stdout: '', stderr: '' });
 
 /** A command, or what Git or a shell would take for one. */

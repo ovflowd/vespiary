@@ -12,6 +12,7 @@ import {
 import { DRIVERS } from '#test/stores.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
+/** @import { Job } from '../models.js' */
 
 const admin = /** @type {const} */ ({
   actor: 'cli',
@@ -23,6 +24,7 @@ const admin = /** @type {const} */ ({
  * @param {TestServices} t - Services
  * @param {Parameters<typeof memoryCommand>[1]} caller - Author
  * @param {Record<string,unknown>} [note] - Fields that matter to the test
+ * @returns {Promise<string>}
  */
 const create = async (t, caller, note = {}) => {
   const saved = await memoryCommand(t.services, caller, {
@@ -36,10 +38,13 @@ const create = async (t, caller, note = {}) => {
   return saved.ids[0];
 };
 
-/** Read one note as its owner sees it.
+/**
+ * Read one note as its owner sees it.
  * @param {TestServices} t - Services
  * @param {string} id - Memory
  * @param {Parameters<typeof memoryCommand>[1]} [caller] - Reader
+ * @returns {Promise<Extract<Awaited<ReturnType<typeof memoryCommand>>, { total:
+ * unknown }>['items'][number]>}
  */
 const show = async (t, id, caller = admin) => {
   const found = await memoryCommand(t.services, caller, { action: 'list', id });
@@ -47,10 +52,13 @@ const show = async (t, id, caller = admin) => {
   return found.items[0];
 };
 
-/** Read earlier texts, newest first.
+/**
+ * Read earlier texts, newest first.
  * @param {TestServices} t - Services
  * @param {string} id - Memory
  * @param {Parameters<typeof memoryCommand>[1]} [caller] - Reader
+ * @returns {Promise<Extract<Awaited<ReturnType<typeof memoryCommand>>, {
+ * versions: unknown }>['versions']>}
  */
 const versionsOf = async (t, id, caller = admin) => {
   const found = await memoryCommand(t.services, caller, {
@@ -61,10 +69,14 @@ const versionsOf = async (t, id, caller = admin) => {
   return found.versions;
 };
 
-/** Start a job with the token its agent gets.
+/**
+ * Start a job with the token its agent gets.
  * @param {TestServices} t - Services
  * @param {string} project - Project id
  * @param {string} [personId] - Requester
+ * @returns {Promise<{ job: Job, worker: { readonly role:
+ * 'agent', readonly via: 'token', readonly actor: 'job', readonly scope:
+ * string, readonly tokenId: string } }>}
  */
 const startWorker = async (t, project, personId) => {
   const job = await t.services.queue.enqueue(

@@ -52,9 +52,13 @@ work=$(mktemp -d) &&
   NODE_DISABLE_COMPILE_CACHE=1 npm install --global "./$tarball"
 ```
 
-[`scripts/install.sh`](../scripts/install.sh) does the same for the latest release
-(`--version 0.1.0` for another) and then runs `vespiary init`, which is step 3 here:
-`curl -fsSL https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.sh | sh`.
+The [installer](../scripts/install.sh) checks the tarball checksum, installs Vespiary and runs
+`vespiary init` (step 3). Omit `--version` to install the latest release.
+
+```sh
+curl -fsSLo install.sh https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.sh &&
+  sh install.sh --version 0.1.0
+```
 
 For a package update, run `sh install.sh --no-init`. To reapply setup as well, run
 `vespiary init --home /var/lib/vespiary` with your service’s data directory, as the user the service

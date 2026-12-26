@@ -40,7 +40,11 @@ export class StartBackoff {
     return this.runtime.clock.now() < this.#nextAt;
   }
 
-  /** Whether it failed to start again after a first retry. */
+  /**
+   * Whether it failed to start again after a first retry.
+   *
+   * @returns {boolean} Whether at least two consecutive launches failed.
+   */
   get keepsFailing() {
     return this.#failures > 1;
   }

@@ -58,6 +58,8 @@ export const folderCheck = async (root, platform, daemon = false) => {
  * @param {string} path - Folder tested by the CLI
  * @param {boolean} mac - macOS privacy rules apply
  * @param {string} hint - Permission guidance
+ * @returns {string}
+ * A shell-specific hint for paths subject to macOS privacy controls.
  */
 const shellDetail = (path, mac, hint) =>
   mac && /\/(Desktop|Documents|Downloads|Volumes)(\/|$)/i.test(path)

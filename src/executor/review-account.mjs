@@ -1,3 +1,5 @@
+/** @import { FileHandle } from 'fs/promises' */
+
 import { lstat, mkdtemp, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -21,6 +23,8 @@ import { levelLogins } from './login-copies.mjs';
  * files.
  *
  * @param {string} target - The directory
+ * @returns {Promise<{ handle: FileHandle; uid: number; path: string; }>}
+ * The open handle, owner ID, and path usable while that handle is held.
  */
 export const openTarget = async target => {
   const opened = await openNoFollow(target, 'directory');

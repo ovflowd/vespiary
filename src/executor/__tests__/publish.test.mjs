@@ -27,6 +27,7 @@ const repo = async t => {
 /**
  * Returns publication input and its remote.
  * @param {TestContext} t - Cleanup scope
+ * @returns {Promise<{ remote: string; input: { id: string; branch: string; project: { sourceKind: 'git'; source: string; defaultBranch: string; }; options: { cwd: string; env: Record<string, string>; }; env: Record<string, string>; identity: string; commit: string; }; }>}
  */
 const fixture = async t => {
   const remote = await repo(t);

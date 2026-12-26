@@ -50,7 +50,10 @@ const orchestratorSummary = orchestrator => {
   return `${orchestrator.state ?? 'unknown'}${since}`;
 };
 
-/** @param {{total:number,reasons:Record<string,number>,until?:number}|undefined} held - Queue holds on newer daemons */
+/**
+ * @param {{total:number,reasons:Record<string,number>,until?:number}|undefined} held - Queue holds on newer daemons
+ * @returns {string[][]} Rows suitable for the held-jobs table.
+ */
 function heldSummary(held) {
   if (!held?.total) {
     return [];

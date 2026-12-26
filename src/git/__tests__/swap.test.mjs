@@ -21,7 +21,10 @@ const protection = {
 };
 const head = 'a'.repeat(40);
 const expected = 'b'.repeat(40);
-/** @param {string} host - Fake API origin */
+/**
+ * @param {string} host - Fake API origin
+ * @returns {{ source: string; base: string; expected: string; head: string; transport: { kind: 'https'; host: string; username: string; password: string; expiresAt: null; }; }}
+ */
 const target = host => ({
   source: `https://${host}/org/repo.git`,
   base: 'main',

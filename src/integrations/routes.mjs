@@ -32,7 +32,7 @@ import {
 
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
-/** @import { IntegrationsRouteContext } from './types.d.ts' */
+/** @import { Integration, IntegrationsRouteContext } from './types.d.ts' */
 
 export const integrationIdParams = z.strictObject({
   id: z.string().min(1).max(120),
@@ -157,6 +157,8 @@ const ROUTES = [
     /** Renew a receipt for a verified integration.
      * @param {IntegrationsRouteContext} ctx - Services
      * @param {FastifyRequest} request - Owner request
+     * @returns {ReturnType<typeof requireTerms>}
+     * The renewed acceptance record for the integration.
      */
     handler: async (ctx, request) => {
       termsOwner(request);
@@ -216,6 +218,9 @@ export const registerIntegrationRoutes = (app, ctx) => {
 /** @param {IntegrationsRouteContext} ctx - Services
  * @param {{kind:string,ref:string}} item - Visible integration
  * @param {boolean} admin - Whether to include the person id
+ * @returns {Promise<{kind: string, ref: string, acceptance:
+ * Awaited<ReturnType<typeof currentReceipt>>}>}
+ * The integration annotated with the acceptance visible to this caller.
  */
 const withReceipt = async (ctx, item, admin) => {
   const acceptance = await currentReceipt(ctx.services, item, admin);
@@ -225,6 +230,8 @@ const withReceipt = async (ctx, item, admin) => {
 /** Claude and Codex pools only appear in the Runners section.
  * @param {IntegrationsRouteContext} ctx - Services
  * @param {string} id - Integration or runner pool
+ * @returns {Promise<Integration | { kind: string; ref: string; }>}
+ * The terms kind and stable reference for the requested resource.
  */
 const termsTarget = async (ctx, id) => {
   if (id.startsWith('install:')) {

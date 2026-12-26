@@ -43,6 +43,9 @@ const platforms = /** @type {const} */ (['web', 'telegram', 'discord']);
  * @param {HubDeps['services']} services - Current data
  * @param {string} personId - Signed-in person
  * @param {{channel:typeof platforms[number], now:number}} [test] - Single private test
+ * @returns
+ * {Promise<{ connected: string[]; unconfirmedChats: string[]; offline: string[]; }>}
+ * Platform labels grouped by connection and verification status.
  */
 export const deliveryStatus = async (services, personId, test) => {
   const person = await services.people.get(personId, { idOnly: true });
@@ -96,7 +99,9 @@ export const deliveryStatus = async (services, personId, test) => {
 };
 
 /** @param {HubDeps['services']} services - Current data
- * @param {string} personId - Signed-in person */
+ * @param {string} personId - Signed-in person
+ * @returns {Promise<string[]>} Platform labels with an address awaiting confirmation.
+ */
 export const unconfirmedChats = async (services, personId) => {
   const status = await deliveryStatus(services, personId);
   return status.unconfirmedChats;
@@ -106,6 +111,7 @@ export const unconfirmedChats = async (services, personId) => {
  * @param {HubDeps} deps - Messaging
  * @param {Person} person - Current recipient
  * @param {typeof platforms[number]} channel - Preferred platform
+ * @returns {Promise<ChannelRuntime | null>} The eligible connected runtime, if one exists.
  */
 const privateRuntime = async ({ services, hub }, person, channel) => {
   const runtime = hub
@@ -199,7 +205,10 @@ const digestDispatch = (deps, prepared, allowedNow) =>
     ...prepared,
     digest: true,
     allowedNow,
-    /** Recheck this digest's rights and quiet hours. */
+    /**
+     * Recheck this digest's rights and quiet hours.
+     * @returns {Promise<Person | undefined>} The live recipient when the digest may still be sent.
+     */
     authorize() {
       return revalidate(deps, prepared);
     },

@@ -7,7 +7,11 @@ const silent = '079_approvals_in_dm';
 
 /** @import { MigrationContext, Queryable } from '../types.d.ts' */
 
-/** @param {{enabled?:boolean,dm?:boolean}} channel - Chat platform */
+/**
+ * @param {{enabled?:boolean,dm?:boolean}} channel - Chat platform
+ * @returns {boolean}
+ * Whether the legacy channel configuration could deliver a DM.
+ */
 const reaches = channel => channel.enabled !== false && channel.dm !== false;
 
 /**
@@ -15,6 +19,8 @@ const reaches = channel => channel.enabled !== false && channel.dm !== false;
  * stored, and only that release raised the version without logging it.
  * @param {Queryable} db - Migration transaction
  * @param {number} version - The stored version
+ * @returns {Promise<boolean>}
+ * Whether the settings history contains a gap across the legacy default.
  */
 const changedBefore = async (db, version) => {
   const rows = await db.all(

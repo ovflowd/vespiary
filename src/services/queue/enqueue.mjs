@@ -25,6 +25,7 @@ import { endRank, jobSubject, reload } from './rows.mjs';
 /** @import { Row } from '#store/types.d.ts' */
 /** @import {JobLinks} from '../issues/types.d.ts' */
 /** @import { Actor, Job, JobState, Project, QueueDeps } from '../types.d.ts' */
+/** @import { Settings } from '#config/types.d.ts' */
 
 export const rerunLinks = Symbol('rerunLinks');
 
@@ -163,6 +164,8 @@ const recordIssueRequest = async (deps, id, actor) => {
  * @param {EnqueueInput} input - Original job input
  * @param {z.output<typeof enqueueSchema>} data - Validated job
  * @param {{actor:Actor,project:Project}} context - Link authority and default project
+ * @returns {Promise<string | null>} The links as JSON, or null when there are
+ * none.
  */
 const enqueueIssueLinks = async (deps, input, data, { actor, project }) => {
   const saved = input[rerunLinks];
@@ -207,6 +210,8 @@ const enqueueIssueLinks = async (deps, input, data, { actor, project }) => {
  * @param {QueueDeps} deps - Queue services
  * @param {Actor} actor - Queue principal
  * @param {number} count - Requested associations
+ * @returns {Promise<readonly string[] | null>} Project ids the links may point
+ * to, or null without a limit.
  */
 const linkScope = async (deps, actor, count) => {
   if (actor.referenceScope === undefined && actor.personId && count) {
@@ -218,7 +223,11 @@ const linkScope = async (deps, actor, count) => {
 
 /**
  * @param {QueueDeps} deps - Services
- * @param {z.output<typeof enqueueSchema>} data - Validated input */
+ * @param {z.output<typeof enqueueSchema>} data - Validated input
+ * @returns {Promise<{ project: Project, swarm: Settings['swarm'], provider:
+ * string, target: Awaited<ReturnType<typeof resolveTarget>>, mode: 'ro' | 'rw'
+ * }>} The project and the effective routing of the job.
+ */
 async function prepare(deps, data) {
   await pinReview(deps.store, data);
   const project = await deps.projects.get(data.project);

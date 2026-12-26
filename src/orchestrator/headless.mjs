@@ -289,6 +289,7 @@ const signedOut = ({ error, said, stderr }, provider, inputCode) =>
  * @param {{command: string, args: string[], env: Record<string, string>, isolated?: boolean}} invocation - Provider command
  * @param {string} cwd - Provider working directory
  * @param {() => void} [onSubmit] - Records provider dispatch
+ * @returns {ChildProcess} The started child process used to track the turn.
  */
 const spawnTurn = (spawner, invocation, cwd, onSubmit) => {
   const { command, args, isolated } = invocation;

@@ -54,6 +54,9 @@ printf 'ok\n'
 /**
  * Render the socket and its narrowly scoped system cgroup controller.
  * @param {string} user - The daemon user allowed to connect
+ * @returns
+ * {{ "vespiary-memory.socket": string; "vespiary-memory@.service": string; }}
+ * Unit contents keyed by systemd filename.
  */
 export const renderCapacityUnits = user => ({
   [MEMORY_SOCKET_UNIT]: [
@@ -103,6 +106,9 @@ export const renderCapacityUnits = user => ({
  * Read the live settings as root at install time, falling back to bootstrap seed.
  * @param {Client} client - Local daemon client
  * @param {ServiceOptions['settingsSeed']} seed - Bootstrap settings
+ * @returns
+ * {Promise<{ current: { value: unknown } | null; limits: ReturnType<typeof executorSchema.parse>['limits']; poolMax: string; poolJobMax: string }>}
+ * The live executor entry, if available, and effective limits for the executor and memory pool.
  */
 export const readInstalledCapacity = async (client, seed) => {
   const current = await client

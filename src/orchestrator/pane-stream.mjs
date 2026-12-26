@@ -69,6 +69,7 @@ const watchAdmin = async (ctx, auth, stream) => {
 /**
  * @param {Frame | undefined} last - Previous capture
  * @param {Frame} frame - Current capture
+ * @returns {boolean} Whether any client-visible field needs a new frame.
  */
 const differs = (last, frame) =>
   last?.text !== frame.text ||
@@ -80,6 +81,8 @@ const differs = (last, frame) =>
 /**
  * @param {Feed} feed - Readers of a shared window
  * @param {Resize|undefined} resize - Guarded resize operation
+ * @returns {Promise<boolean | undefined>}
+ * The attachment state after resize, if it could be negotiated.
  */
 const negotiate = async (feed, resize) => {
   const viewer = [...feed.readers].findLast(

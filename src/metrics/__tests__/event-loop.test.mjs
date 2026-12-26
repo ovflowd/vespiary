@@ -20,7 +20,13 @@ import {
 import { checkEventLoop } from '../sampling.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { CpuPriority } from '../types.d.ts' */
+/**
+ * @import {
+ * CpuPriority,
+ * EventLoopDelay,
+ * EventLoopMonitor,
+ * } from '../types.d.ts'
+ */
 
 const NORMAL = { nice: 0, policy: null, weight: 100 };
 const SAMPLES = LOOP_SETTLE_MS / SAMPLE_MS;
@@ -29,6 +35,9 @@ const SAMPLES = LOOP_SETTLE_MS / SAMPLE_MS;
  * A monitor on a clock the test moves, already checking.
  *
  * @param {CpuPriority} [rank] - The CPU priority
+ * @returns {{monitor: EventLoopMonitor, sample: (late: number, wait?: number)
+ * => Promise<EventLoopDelay | null>, run: (count: number, stall?: number) =>
+ * Promise<EventLoopDelay | null>}}
  */
 const manual = (rank = NORMAL) => {
   let time = 0;
@@ -64,6 +73,7 @@ const manual = (rank = NORMAL) => {
      *
      * @param {number} count - How many samples
      * @param {number} [stall] - How long it waits for a CPU in each, in ms
+     * @returns {Promise<EventLoopDelay | null>}
      */
     run: async (count, stall = 0) => {
       let last = null;
@@ -84,7 +94,10 @@ const manual = (rank = NORMAL) => {
   };
 };
 
-/** @param {Awaited<ReturnType<typeof createTestServices>>} t - The services */
+/**
+ * @param {Awaited<ReturnType<typeof createTestServices>>} t - The services
+ * @returns {ModuleContext}
+ */
 const contextOf = t =>
   /** @type {ModuleContext} */ (
     /** @type {unknown} */ ({
@@ -95,7 +108,10 @@ const contextOf = t =>
     })
   );
 
-/** @param {number} policy - The policy of proc(5) */
+/**
+ * @param {number} policy - The policy of proc(5)
+ * @returns {string}
+ */
 const statWith = policy => {
   const fields = Array.from({ length: 50 }, (_, i) => String(i + 3));
   fields[41 - 3] = String(policy);
@@ -146,7 +162,11 @@ describe('event loop delay', () => {
   it('notices one long stall a minute, but not a few', async () => {
     const { run } = manual();
     const perMinute = 60_000 / SAMPLE_MS;
-    /** Runs a minute that starts with a stall. */
+    /**
+     * Runs a minute that starts with a stall.
+     *
+     * @returns {Promise<(string | null | undefined)[]>}
+     */
     const minute = async () => {
       const stalled = await run(1, 1800);
       const rest = await run(perMinute - 1);

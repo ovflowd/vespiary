@@ -19,6 +19,7 @@ export const hookFiles = { lstatSync };
  * and directories traversed before a "..". Symlink modes are ignored by Unix.
  * @param {string} path - Absolute path
  * @param {number} uid - Daemon uid
+ * @returns {string} The resolved path after all components pass trust checks.
  */
 const trusted = (path, uid) => {
   if (!isAbsolute(path)) {
@@ -54,6 +55,7 @@ const trusted = (path, uid) => {
  * Only follow the fixed system release switch when it names this package.
  * @param {string} system - Fixed system link
  * @param {string} loaded - Running interpreter or package entry
+ * @returns {string} The verified spelling of the active CLI entry.
  */
 const releasePath = (system, loaded) => {
   try {
@@ -130,6 +132,9 @@ const installLink = (path, target, uid) => {
  * even after the physical files this process loaded have disappeared.
  * @param {string} systemBin - Fixed system install prefix
  * @param {string} cli - Loaded package entry
+ * @returns {(home: string, mode?: 'install' | 'inspect' | 'preflight', uid?:
+ * number) => [string, string]}
+ * A resolver that checks the current release and the daemon home on each call.
  */
 export const createHookEntry = (systemBin, cli) => {
   /** @type {[string,string] | undefined} */
@@ -138,6 +143,8 @@ export const createHookEntry = (systemBin, cli) => {
    * @param {string} home - Daemon state directory
    * @param {'install'|'inspect'|'preflight'} [mode] - Refresh links at launch only
    * @param {number} [uid] - Daemon uid for doctor
+   * @returns {[string, string]}
+   * The Node executable and CLI entry to use for the requested operation.
    */
   return (home, mode = 'install', uid = process.getuid?.()) => {
     if (uid === undefined) {

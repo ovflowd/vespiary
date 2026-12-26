@@ -12,8 +12,12 @@ const recoveryWindowMs = 180000;
 const loginRetryMs = 300000;
 
 /** @import {Job} from '../types.d.ts' */
+/** @import { RunResult } from '#store/types.d.ts' */
 
-/** @param {Context} ctx - Current work */
+/**
+ * @param {Context} ctx - Current work
+ * @returns {boolean} Whether an unpushed result must be published first.
+ */
 export function needsPublication({ work, project, policy }) {
   return (
     policy.convergence === 'converge' &&
@@ -31,7 +35,10 @@ const lastAttempt = ({ data, work }) =>
 
 /** @param {Deps} deps - Services
  * @param {string} id - Work item
- * @param {string} node - Node with the saved object */
+ * @param {string} node - Node with the saved object
+ * @returns {Promise<string | void>} The work to push, or nothing when there is
+ * none to claim.
+ */
 async function claim(deps, id, node) {
   const row = await lockJob(deps, id);
   if (!['pending', 'fixing'].includes(row.review_status)) {
@@ -84,7 +91,9 @@ async function claim(deps, id, node) {
 /** Store a retry without another audit entry or alert.
  * @param {Deps} deps - Services
  * @param {string} id - Locked series
- * @param {Series} data - Publication state */
+ * @param {Series} data - Publication state
+ * @returns {Promise<RunResult>} The write result.
+ */
 const saveQuietly = (deps, id, data) =>
   deps.store.run('UPDATE jobs SET review_data=? WHERE id=?', [
     toJson(data),
@@ -143,7 +152,10 @@ export async function recoverPushes(deps, node, push) {
 
 /** @param {Deps} deps - Services
  * @param {Job} root - Locked work item
- * @param {Series} data - Stored state */
+ * @param {Series} data - Stored state
+ * @returns {Promise<Context>} The series context with its pinned convergence
+ * mode.
+ */
 async function publicationContext(deps, root, data) {
   let work = root;
   if (data.workId !== root.id) {
@@ -170,7 +182,10 @@ async function nodeState({ store }, id) {
 /** Bound the time spent waiting for the node with the saved object. One slow
  * push can hold up the others of a node that is there. A satellite never
  * pushes by itself, so waiting for one is no use.
- * @param {Context} ctx - Locked work item */
+ * @param {Context} ctx - Locked work item
+ * @returns {Promise<void>} Settles after marking the series stuck if the wait
+ * expired.
+ */
 export async function waitForPublication(ctx) {
   const { work, deps } = ctx;
   const previous = lastAttempt(ctx);
@@ -188,7 +203,10 @@ export async function waitForPublication(ctx) {
   }
 }
 
-/** @param {Job} work - Work holding the saved object */
+/**
+ * @param {Job} work - Work holding the saved object
+ * @returns {string} Instructions to recover the unpublished commit.
+ */
 const savedCommit = work =>
   `Recovery requires the saved commit ${work.metadata.commit} on node ${work.leaseNode ?? 'unknown'}.`;
 
@@ -196,7 +214,9 @@ const savedCommit = work =>
  * unreachable for a full recovery window.
  * @param {Context} ctx - Locked series
  * @param {Job} child - Locked continuation
- * @param {Job} source - Work holding its input */
+ * @param {Job} source - Work holding its input
+ * @returns {Promise<boolean>} Whether the continuation was retired.
+ */
 export async function expireLocalContinuation(ctx, child, source) {
   const { deps, policy } = ctx;
   const node = child.nodeAffinity;

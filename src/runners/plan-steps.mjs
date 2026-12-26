@@ -44,6 +44,7 @@ export const file = (path, content, mode = 0o644) => ({
 /** Each slot owns a separate block within its provider's allocation.
  * @param {number} base - First subordinate ID
  * @param {number} n - One-based slot number
+ * @returns {string} The inclusive subordinate-ID interval for the slot.
  */
 export const subordinateRange = (base, n) => {
   const first = base + (n - 1) * SUBID_COUNT;
@@ -66,6 +67,8 @@ export const denyScheduling = slots =>
 /** Seed the template used when resetting a slot.
  * @param {string} why - Provider-specific description
  * @param {string} path - Template directory
+ * @returns {InstallStep}
+ * The install step that copies the default skeleton into the slot.
  */
 export const copySkeleton = (why, path) =>
   run(why, ['cp', '-rT', '/etc/skel', path]);

@@ -8,6 +8,7 @@ import { storedChat, storeNewerChat } from '#test/newer-chat.mjs';
 
 import { cli, tempDir } from './fixtures/cli.mjs';
 
+/** @import { CliResult } from './fixtures/cli.mjs' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 /**
@@ -55,7 +56,10 @@ describe('chat settings of a newer version', () => {
     await d.stop();
   });
 
-  /** @param {string[]} args - The command */
+  /**
+   * @param {string[]} args - The command
+   * @returns {Promise<CliResult>}
+   */
   const run = args =>
     cli(args, { env: { VESPIARY_SOCKET: d.socket }, cwd: d.home });
 

@@ -16,6 +16,8 @@ const STARVED_AFTER = 60_000;
  * CPU time spent for a pause.
  * @param {PoolJob[]} jobs - Eligible job samples
  * @param {boolean} pause - Select by progress
+ * @returns {{ id: string; projectId: string; title: string; provider: string; model: string | null; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null | undefined; accountId: string | null; leaseNode: string | null; startedAt: number | null; peak: number; ramping: boolean; progress: number | null; priority: number; paused: boolean; growth: number; held: boolean; stalled: boolean; softLimit: number | null; unreclaimable: number | null; current: number | null; estimate: number; ceiling: number; }[]}
+ * A new array, leaving the scheduler's original order intact.
  */
 export const pressureOrder = (jobs, pause) =>
   jobs.toSorted(
@@ -31,6 +33,8 @@ export const pressureOrder = (jobs, pause) =>
  * Thaw a job before clearing its persisted pause state.
  * @param {ExecutorRuntime} runtime - Local executor
  * @param {TrackedJob} item - Frozen attempt
+ * @returns {Promise<boolean>}
+ * True only when the pause state can be cleared after thawing.
  */
 export const resumeMemoryJob = async (runtime, item) => {
   const since = item.state.memoryPausedAt;
@@ -54,6 +58,7 @@ export const resumeMemoryJob = async (runtime, item) => {
 /**
  * Detect a freezer request that reached the kernel before its caller timed out.
  * @param {TrackedJob} item - Attempt whose freeze was unconfirmed
+ * @returns {Promise<boolean>} False when the request state cannot be read.
  */
 const freezePending = async item => {
   if (!item.pid) {
@@ -116,6 +121,8 @@ export const releaseMemoryPause = async (runtime, item) => {
  * @param {ExecutorRuntime} runtime - Local executor
  * @param {TrackedJob} item - Attempt to limit
  * @param {number} high - New soft limit
+ * @returns {Promise<boolean>}
+ * True when the unit accepts the requested memory threshold.
  */
 const setSoftLimit = (runtime, item, high) =>
   controlJob(runtime, item, ['set-property', `MemoryHigh=${high}`]);
@@ -170,6 +177,8 @@ const raiseLimit = async (runtime, item, snapshot, job) => {
  * Jobs this daemon can throttle or freeze right now.
  * @param {ExecutorRuntime} runtime - Local executor
  * @param {PoolSnapshot} snapshot - Current measurements
+ * @returns {{ id: string; projectId: string; title: string; provider: string; model: string | null; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null | undefined; accountId: string | null; leaseNode: string | null; startedAt: number | null; peak: number; ramping: boolean; progress: number | null; priority: number; paused: boolean; growth: number; held: boolean; stalled: boolean; softLimit: number | null; unreclaimable: number | null; current: number | null; estimate: number; ceiling: number; }[]}
+ * Jobs with a currently controllable local launcher.
  */
 const eligibleJobs = (runtime, snapshot) =>
   snapshot.jobs.filter(job => {

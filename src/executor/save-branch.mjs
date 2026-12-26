@@ -145,6 +145,8 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
  * @param {TrackedJob} item - The job
  * @param {string|null} gitError - Scrubbed diagnostic
  * @param {boolean|undefined} security - Whether verification failed
+ * @returns {Promise<string | undefined>}
+ * The branch-delivery failure recorded in the result metadata.
  */
 const reportBranchError = async (runtime, item, gitError, security) => {
   if (security && gitError) {

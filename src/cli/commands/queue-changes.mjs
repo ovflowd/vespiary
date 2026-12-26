@@ -279,13 +279,21 @@ export const registerQueueChanges = (io, queue) => {
   bind(io, clientOptions(clear, { yes: true }), clearQueue);
 };
 
-/** @param {Command} command - Job command */
+/**
+ * @param {Command} command - Job command
+ * @returns {Command} The command with account selection flags attached.
+ */
 export const accountOptions = command =>
   command
     .option('--account <id|auto>', 'provider account or automatic selection')
     .option('--account-failover', 'allow another account of the provider');
 
-/** @param {Record<string,any>} opts - Command flags */
+/**
+ * @param {Record<string,any>} opts - Command flags
+ * @returns
+ * {{ accountId?: string | null; accountFailover?: true }}
+ * Account overrides, with null selecting automatic assignment.
+ */
 export const accountBody = opts => ({
   ...(opts.account && {
     accountId: opts.account === 'auto' ? null : opts.account,

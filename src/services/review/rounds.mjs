@@ -10,12 +10,20 @@ import {
 /** @import {Context,Series} from './autopilot.mjs' */
 /** @import {Policy,Round} from './prompts.mjs' */
 
-/** @param {Series} data - Persisted grants */
+/**
+ * Gives the round limit a person set, which automatic grants do not count as.
+ *
+ * @param {Series} data - Persisted grants
+ * @returns {number | undefined} The limit, or undefined
+ */
 const ownerLimit = data => (data.automatic ? undefined : data.roundLimit);
 
-/** Owner grants can exceed the ceiling for unattended work.
+/**
+ * Owner grants can exceed the ceiling for unattended work.
  * @param {Series} data - Persisted grants
- * @param {Policy} policy - Current settings */
+ * @param {Policy} policy - Current settings
+ * @returns {number} The number of rounds allowed
+ */
 export function limitFor(data, policy) {
   return (
     ownerLimit(data) ??
@@ -23,9 +31,12 @@ export function limitFor(data, policy) {
   );
 }
 
-/** Count each cause at most once per review.
+/**
+ * Count each cause at most once per review.
  * @param {Round[]} prior - Completed reviews
- * @param {Round} latest - Current review */
+ * @param {Round} latest - Current review
+ * @returns {boolean} Whether a cause came up a third time
+ */
 function repeated(prior, latest) {
   const counts = new Map();
   for (const round of prior) {
@@ -38,7 +49,12 @@ function repeated(prior, latest) {
   return latest.blockers.some(text => counts.get(identity(text).cause) >= 2);
 }
 
-/** @param {Round[]} rounds - Valid verdicts in order */
+/**
+ * Looks for a reason to stop fixing and ask the owner.
+ *
+ * @param {Round[]} rounds - Valid verdicts in order
+ * @returns {string | undefined} Why the loop is not converging, or undefined
+ */
 export function convergence(rounds) {
   const latest = rounds.at(-1);
   const previous = rounds.at(-2);
@@ -65,8 +81,11 @@ export function convergence(rounds) {
   }
 }
 
-/** Stop for a root cause review even inside an existing grant.
- * @param {Round[]} rounds - Valid verdicts */
+/**
+ * Stop for a root cause review even inside an existing grant.
+ * @param {Round[]} rounds - Valid verdicts
+ * @returns {boolean} Whether a blocker persisted
+ */
 export function persistent(rounds) {
   const latest = rounds.at(-1);
   if (!latest) {
@@ -84,8 +103,12 @@ export function persistent(rounds) {
   return false;
 }
 
-/** Return the reason to ask the owner, or persist the grant with the next fix.
- * @param {Context} ctx - Locked series */
+/**
+ * Return the reason to ask the owner, or persist the grant with the next fix.
+ * @param {Context} ctx - Locked series
+ * @returns {Promise<string | undefined>} The reason, or undefined after queuing
+ * a fix
+ */
 export async function roundDecision({ data, policy, deps, root }) {
   const rounds = data.history.filter(r => r.reviewedSha);
   const count = rounds.length;
@@ -134,8 +157,14 @@ export async function roundDecision({ data, policy, deps, root }) {
   });
 }
 
-/** @param {Series} data - Current work
- * @param {boolean} another - Whether more rounds are available */
+/**
+ * Summarises the rounds for the owner's decision.
+ *
+ * @param {Series} data - Current work
+ * @param {boolean} another - Whether more rounds are available
+ * @returns {{ type: string, trend: number[], rootCauses: string[],
+ * recommendation: string }} The details of the decision request
+ */
 export function decisionDetails(data, another) {
   const rounds = data.history.filter(r => r.reviewedSha);
   const trend = rounds.map(r => r.blockers.length);

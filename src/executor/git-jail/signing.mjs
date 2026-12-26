@@ -135,7 +135,11 @@ export const separateCommit = async (at, argv) => {
       GIT_WORK_TREE: '/tmp/checkout',
       GIT_OBJECT_DIRECTORY: join(common, 'objects'),
     },
-    /** @param {string} id - The new commit */
+    /**
+     * @param {string} id - The new commit
+     * @returns {string[]}
+     * Shell arguments for finishing a controlled Git operation.
+     */
     finish: id => ['/bin/sh', '-c', FINISH, 'sh', ref, id, head, root],
   };
 };

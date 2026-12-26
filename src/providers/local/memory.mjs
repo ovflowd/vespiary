@@ -22,6 +22,8 @@ const local = z.object({
  * cloud models under local aliases, so a loopback URL alone isn't enough.
  * @param {SettingsService} settings - Provider configuration
  * @param {string} model - Marketplace model name
+ * @returns {Promise<((endpoint: string, data: object) => Promise<unknown>) |
+ * null>} A local inference caller, or null when locality cannot be confirmed.
  */
 export const memoryModel = async (settings, model) => {
   const { ollama } = await settings.get('providers');
@@ -43,6 +45,7 @@ export const memoryModel = async (settings, model) => {
   /** Never forward private input on redirects.
    * @param {string} endpoint - Ollama operation
    * @param {object} data - Operation arguments
+   * @returns {Promise<unknown>} The inference server's decoded response.
    */
   const call = async (endpoint, data) => {
     const response = await fetcher(`${url}/api/${endpoint}`, {

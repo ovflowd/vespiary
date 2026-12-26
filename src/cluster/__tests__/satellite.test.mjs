@@ -1,3 +1,5 @@
+/** @import { Daemon } from '../../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
@@ -52,7 +54,10 @@ describe('satellite cluster API', () => {
     await primary.stop();
   });
 
-  /** @param {string} label - Token label */
+  /**
+   * @param {string} label - Token label
+   * @returns {Promise<string>}
+   */
   const nodeToken = async label => {
     const created = await createNodeToken(primary, label);
     return created.token;
@@ -491,7 +496,10 @@ describe('satellite cluster API', () => {
       { project: 'demo', title: 'twice', prompt: 'p' },
       { by: 'test' }
     );
-    /** @param {string} requestId */
+    /**
+     * @param {string} requestId
+     * @returns {Promise<any>}
+     */
     const lease = async requestId => {
       const response = await primary.httpFetch('/api/v1/cluster/lease', {
         method: 'POST',
@@ -625,7 +633,10 @@ describe('satellite cluster API', () => {
       instances: 1,
       options: { scope: 'repo:acme/api' },
     });
-    /** @param {string} activeState */
+    /**
+     * @param {string} activeState
+     * @returns {Promise<void>}
+     */
     const runner = activeState =>
       primary.services.runners.recordStatus(pool.id, { state: 'running' }, [
         { n: 1, status: { state: 'idle', activeState } },
@@ -1002,7 +1013,10 @@ for (const outcome of ['complete', 'fail']) {
       VESPIARY_LISTEN_PORT: '0',
       VESPIARY_SOCKET: home.socket,
     };
-    /** Start a new instance against the same primary store. */
+    /**
+     * Start a new instance against the same primary store.
+     * @returns {Promise<Daemon>}
+     */
     const boot = () =>
       startDaemon({
         env,

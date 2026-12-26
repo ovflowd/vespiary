@@ -1,7 +1,8 @@
 import { invalid } from '#core/errors.mjs';
 
 /** A single regular ustar member keeps signatures and embedded files together.
- * @param {string} index - Original UTF-8 index */
+ * @param {string} index - Original UTF-8 index
+ * @returns {string} Base64 tar holding only `index.json`. */
 export function packIndex(index) {
   const data = Buffer.from(index);
   const tar = Buffer.alloc(1536 + Math.ceil(data.length / 512) * 512);
@@ -19,7 +20,8 @@ export function packIndex(index) {
 }
 
 /** Accept only the exported layout. Never extract archive paths.
- * @param {string} bundle - Bounded base64 tar */
+ * @param {string} bundle - Bounded base64 tar
+ * @returns {string} The verified index text. */
 export function unpackIndex(bundle) {
   const tar = Buffer.from(bundle, 'base64');
   const length = Number.parseInt(tar.toString('ascii', 124, 135), 8);

@@ -45,6 +45,8 @@ const baseSandbox = [
 /** Mount only the toolchain, worktree and read-only Git data.
  * @param {LaunchSpec} spec - Daemon-selected paths
  * @param {string|undefined} path - Executable search path
+ * @returns {Promise<{ sandbox: string[]; root: string; env: { GIT_NO_REPLACE_OBJECTS: '1'; GIT_GRAFT_FILE: '/dev/null/none'; PATH: string; HOME: string; TMPDIR: string; CI: string; GIT_CONFIG_NOSYSTEM: string; GIT_TERMINAL_PROMPT: string; }; } | null>}
+ * Null when the hook context cannot be sandboxed.
  */
 const hookSandbox = async (spec, path) => {
   const { root, commonDir } = spec.hookWorkspace ?? {

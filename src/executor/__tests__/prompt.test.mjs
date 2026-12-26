@@ -193,7 +193,10 @@ describe('promptText', () => {
   it('says where only Vespiary can open the repository', () => {
     const files = /** @type {Project} */ ({ name: 'site', sourceKind: 'sftp' });
     const closed = /Git commands fail in this folder/;
-    /** @param {Partial<PromptInput>} input */
+    /**
+     * @param {Partial<PromptInput>} input
+     * @returns {string}
+     */
     const text = input =>
       promptText(paths, {
         job: job({}),

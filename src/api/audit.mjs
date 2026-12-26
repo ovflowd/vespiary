@@ -30,9 +30,13 @@ export const audit = async (services, request, entry) => {
 const batchHeader = z
   .string()
   .regex(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/[1-9]\d{0,7}$/);
-/** Client correlation only. Each successful audit target identifies the actual
+/**
+ * Client correlation only. Each successful audit target identifies the actual
  * record changed, even when a batch stops partway through.
- * @param {FastifyRequest} request - Individual authorized command */
+ * @param {FastifyRequest} request - Individual authorized command
+ * @returns {{ id: string, requested: number } | undefined}
+ * The batch id and total number of requested items, when supplied.
+ */
 export function batchAudit(request) {
   const parsed = batchHeader.safeParse(request.headers?.['x-vespiary-batch']);
   if (!parsed.success) {

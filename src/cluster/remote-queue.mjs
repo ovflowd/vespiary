@@ -238,11 +238,19 @@ const leaseRequests = (baseUrl, call, seen, memorySupported) => {
    */
   const queueFeatures = result =>
     result?.features ?? seen.features ?? undefined;
-  /** Earlier primaries reject additional lease fields. */
+  /**
+   * Earlier primaries reject additional lease fields.
+   * @returns {1 | undefined}
+   * Undefined when the peer has not advertised rollout support.
+   */
   const protocol = () =>
     seen.features?.includes(ROLLOUT_FEATURE) ? LEASE_PROTOCOL : undefined;
 
-  /** @param {LeaseRequest} request - Satellite readiness before the first join */
+  /**
+   * @param {LeaseRequest} request - Satellite readiness before the first join
+   * @returns {Promise<{ providerLimits: Record<string, number> | undefined; pendingTerms?: undefined; } | { pendingTerms: string[]; providerLimits: Record<string, number> | undefined; }>}
+   * The availability fields this peer can receive.
+   */
   const availability = async request => {
     if (request.accounts && seen.features === null) {
       await call('GET', '/cluster/info', undefined, result => result?.features);
@@ -338,7 +346,10 @@ export const createRemoteQueueClient = options => {
   /** @type {{ features: string[] | null }} */
   const seen = { features: null };
   const call = noteFeatures(primary, seen);
-  /** @param {string} feature - A `PRIMARY_FEATURES` name */
+  /**
+   * @param {string} feature - A `PRIMARY_FEATURES` name
+   * @returns {boolean} False until the feature is advertised.
+   */
   const serves = feature => seen.features?.includes(feature) ?? false;
 
   return {
@@ -384,7 +395,10 @@ export const createRemoteQueueClient = options => {
     supports: feature =>
       seen.features === null ? null : seen.features.includes(feature),
 
-    /** Exercises the authenticated lease path without user jobs. */
+    /**
+     * Exercises the authenticated lease path without user jobs.
+     * @returns {Promise<{ smoke: boolean }>} The primary's smoke acknowledgment.
+     */
     smokeLease: () =>
       primary.request('POST', '/cluster/lease', {
         protocol: LEASE_PROTOCOL,

@@ -18,6 +18,8 @@ const receipt = z.looseObject({
 /** Older standalone installs consumed an owner challenge but stored the
  * receipt only in audit. Init also needs to read it before migrations run.
  * @param {Queryable} db - Target database
+ * @returns {Promise<Map<string, z.infer<typeof receipt> & {at: number}>>}
+ * The newest acceptance details keyed by installer scope.
  */
 export const historicalReviews = async db => {
   const existing = await db.all(

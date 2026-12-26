@@ -1,7 +1,9 @@
 export const id = '041_review_cutoff';
 
 /** Recover the loop transition time when the job has since been annotated.
- * @param {string} status - Dialect-specific audit data field */
+ * @param {string} status - Dialect-specific audit data field
+ * @returns {string} The schema update and backfill for the review cutoff.
+ */
 const schema = status => `
 ALTER TABLE jobs ADD COLUMN review_cutoff_at BIGINT;
 

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+/** @import { ChatWaitCause } from '../chat-wait.d.ts' */
+/** @import { VespiaryEvent } from '../../core/types.d.ts' */
 import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
@@ -26,13 +28,19 @@ it('says after a minute why the orchestrator has not answered', async () => {
     fromLabel: 'Robin via Vespiary (web) DM',
   });
   const sentAt = request.createdAt;
-  /** The cause the chat shows now. */
+  /**
+   * The cause the chat shows now.
+   * @returns {Promise<ChatWaitCause | null | undefined>}
+   */
   const cause = async () => {
     const wait = await chatWait(deps, person);
 
     return wait?.cause;
   };
-  /** @param {string} state - What the orchestrator last recorded */
+  /**
+   * @param {string} state - What the orchestrator last recorded
+   * @returns {Promise<VespiaryEvent>}
+   */
   const enter = state =>
     services.eventsLog.append('orchestrator.state', {
       data: { orchestratorId: 'main', state, error: 'names a project' },

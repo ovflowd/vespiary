@@ -23,13 +23,14 @@ import {
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
 /**
  * @import {
- *   GuardAction,
- *   GuardState,
- *   PaneObservation,
- *   PendingWork,
- *   Prepared,
- *   SavedSession,
- *   TurnResult,
+ * GuardAction,
+ * GuardResult,
+ * GuardState,
+ * PaneObservation,
+ * PendingWork,
+ * Prepared,
+ * SavedSession,
+ * TurnResult,
  * } from './types.d.ts'
  */
 
@@ -73,6 +74,8 @@ export const queuedMessages = async runtime => {
  * A queued owner line belongs to exactly one wait and one orchestrator.
  * @param {OrchestratorRuntime} runtime - Session owner
  * @param {string} key - Request revision captured with the line
+ * @returns {Promise<boolean>}
+ * Whether this exact waiting revision is still assigned here.
  */
 export const currentOwnerRequest = async (runtime, key) => {
   const [, id] = key.split(':');
@@ -92,6 +95,8 @@ export const currentOwnerRequest = async (runtime, key) => {
 /**
  * @param {OrchestratorRuntime} runtime - Session owner
  * @param {WakeMessage & {key:string}} message - Durable entry
+ * @returns {Promise<boolean>}
+ * Whether the queued wake still refers to open work or a valid retry.
  */
 const currentMessage = async (runtime, { request, key }) => {
   if (!request) {
@@ -116,6 +121,8 @@ const currentMessage = async (runtime, { request, key }) => {
 
 /**
  * @param {OrchestratorRuntime} runtime - Session owner
+ * @returns {Promise<(WakeMessage & { key: string; })[]>}
+ * The queued messages still eligible for delivery.
  */
 const pendingMessages = async runtime => {
   const messages = await queuedMessages(runtime);
@@ -177,6 +184,7 @@ export const flushEvents = async driver => {
 /**
  * @param {OrchestratorRuntime} runtime - Active session
  * @param {string} providerId - Provider that owns the session
+ * @returns {string} The saved-session key scoped to one node and provider.
  */
 export const headlessSessionKey = (runtime, providerId) =>
   `session:${runtime.nodeId}:${providerId}`;
@@ -338,6 +346,8 @@ export const startWake = (driver, action, planned) => {
  * Rebuild a queued no-text wake against the revisions actually delivered.
  * @param {WakeMessage} message - Stored message
  * @param {PendingWork} pending - Current queue
+ * @returns {string}
+ * Updated text for a manual nudge, or the original queued text.
  */
 const queuedLine = (message, pending) =>
   message.reason === 'manual' && message.by
@@ -398,7 +408,12 @@ export const deliverQueued = async driver => {
     requests,
     onSuccess,
     onFailure,
-    /** Preparation can outlive a request in the batch. */
+    /**
+     * Preparation can outlive a request in the batch.
+     *
+     * @returns {Promise<boolean>}
+     * Whether the prepared batch can still be submitted.
+     */
     async valid() {
       for (const message of messages) {
         const current = await currentMessage(runtime, message);
@@ -415,6 +430,8 @@ export const deliverQueued = async driver => {
  * A manual restart can switch modes before the headless debounce expires.
  * @param {TmuxDriver} driver - Active session
  * @param {Extract<GuardAction,{type:'queued'}>} [retry] - Guard-approved recovery
+ * @returns {Promise<boolean>}
+ * Whether the queue yielded a delivery outcome beyond deferral.
  */
 export const deliverQueuedToPane = async (driver, retry) => {
   const { runtime } = driver;
@@ -445,7 +462,12 @@ export const deliverQueuedToPane = async (driver, retry) => {
       : withRequestWake(requests, message.line);
   const delivery = await driver.typeLine(text, {
     kind: 'queued',
-    /** Recheck the wait before typing and each Enter. */
+    /**
+     * Recheck the wait before typing and each Enter.
+     *
+     * @returns {Promise<boolean>}
+     * Whether the wake still addresses current work.
+     */
     valid: () => currentMessage(runtime, message),
     requests,
     messageKey: message.key,
@@ -462,6 +484,8 @@ export const deliverQueuedToPane = async (driver, retry) => {
  * Leave delivery receipts provisional until the turn succeeds.
  * @param {OrchestratorRuntime} runtime - Active session
  * @param {PaneObservation} observation - Last turn
+ * @returns {Promise<GuardResult>}
+ * The updated guard state and actions for this headless observation.
  */
 export const evaluateHeadless = async (runtime, observation) => {
   const settings = await runtime.orchestratorSettings();

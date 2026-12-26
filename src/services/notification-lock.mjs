@@ -7,6 +7,9 @@ import { forUpdate, sqlList } from '#store/sql.mjs';
  * submission starts. Identity changes also lock the person before changing
  * proofs.
  * @param {ServiceDeps} deps - Delivery store
+ * @returns {<T>(personId: string, projectIds: string[] | null, start: () =>
+ * Promise<T>, digest?: boolean) => Promise<T | undefined>} Runs a submission
+ * while its recipient's rows are locked.
  */
 export const createNotificationLock =
   ({ store }) =>

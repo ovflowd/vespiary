@@ -31,7 +31,12 @@ export const decisionAction = z.discriminatedUnion('type', [
   }),
 ]);
 
-/** @param {z.output<typeof decisionAction> | undefined} action - Decision action */
+/**
+ * Tells whether a choice acts on a review loop.
+ *
+ * @param {z.output<typeof decisionAction> | undefined} action - Decision action
+ * @returns {action is Extract<z.output<typeof decisionAction>, { type: 'cancel_review' | 'extend_review_cap' }>} Whether it does
+ */
 export const isReviewAction = action =>
   action?.type === 'cancel_review' || action?.type === 'extend_review_cap';
 
@@ -61,8 +66,18 @@ export const decisionAnswer = z.strictObject({
 
 export const STALE_DECISION_MS = 60 * 60_000;
 
-/** @param {{kind:string}} approval - Approval category */
+/**
+ * Tells decisions with options apart from other approvals.
+ *
+ * @param {{kind:string}} approval - Approval category
+ * @returns {boolean} Whether it is one
+ */
 export const isDecision = approval => approval.kind === DECISION_KIND;
 
-/** @param {{roles:readonly string[]}} actor - Trusted roles */
+/**
+ * Tells whether the actor's roles allow answering decisions.
+ *
+ * @param {{roles:readonly string[]}} actor - Trusted roles
+ * @returns {boolean} Whether they may
+ */
 export const mayChoose = actor => can(actor, 'decision.answer');

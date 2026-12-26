@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+/** @import { ScopedKv } from '../../types.d.ts' */
 import { describe, it } from 'node:test';
 
 import { SUBMISSION_TIMEOUT_MS } from '../../constants.mjs';
@@ -19,7 +20,10 @@ const ALICE = {
   last_name: 'Example',
 };
 
-/** @param {{ checked?: Promise<void>, initError?: any, pollError?: any, sendError?: any[] }} [options] */
+/**
+ * @param {{ checked?: Promise<void>, initError?: any, pollError?: any, sendError?: any[] }} [options]
+ * @returns {{ lib: { Bot: new (...args: never[]) => object; }; calls: any[]; bot: () => any; }}
+ */
 function fakeGrammy(options = {}) {
   /** @type {any[]} */
   const calls = [];
@@ -37,7 +41,10 @@ function fakeGrammy(options = {}) {
       this.finish = null;
       this.botInfo = /** @type {any} */ (null);
       this.api = {
-        /** @param {any[]} args */
+        /**
+         * @param {any[]} args
+         * @returns {Promise<{ message_id: number; }>}
+         */
         sendMessage: async (...args) => {
           calls.push(['sendMessage', ...args]);
           const next = options.sendError?.shift();
@@ -46,12 +53,18 @@ function fakeGrammy(options = {}) {
           }
           return { message_id: 100 + calls.length };
         },
-        /** @param {any[]} args */
+        /**
+         * @param {any[]} args
+         * @returns {Promise<boolean>}
+         */
         setMessageReaction: async (...args) => {
           calls.push(['setMessageReaction', ...args]);
           return true;
         },
-        /** @param {string} id */
+        /**
+         * @param {string} id
+         * @returns {Promise<{ file_id: string; file_path: string; }>}
+         */
         getFile: async id => {
           if (id === 'BIG') {
             throw Object.assign(new Error('Bad Request: file is too big'), {
@@ -61,7 +74,10 @@ function fakeGrammy(options = {}) {
           return { file_id: id, file_path: `voice/${id}.oga` };
         },
         getChatAdministrators: async () => [{ user: ALICE }, { user: BOT }],
-        /** @param {string} id */
+        /**
+         * @param {string} id
+         * @returns {Promise<{ id: number; type: string; first_name: string; last_name: string; username: string; }>}
+         */
         getChat: async id => ({
           id: Number(id),
           type: 'private',
@@ -87,7 +103,10 @@ function fakeGrammy(options = {}) {
       }
       this.botInfo = BOT;
     }
-    /** @param {any} opts */
+    /**
+     * @param {any} opts
+     * @returns {Promise<void>}
+     */
     start(opts) {
       calls.push(['start', opts]);
       if (options.pollError) {
@@ -117,6 +136,8 @@ function fakeGrammy(options = {}) {
 /**
  * @param {Parameters<typeof fakeGrammy>[0]} [options]
  * @param {Record<string, string>} [channelOptions]
+ * @returns
+ * {{ fake: ReturnType<typeof fakeGrammy>; platform: ReturnType<typeof createPlatform>; seen: ReturnType<typeof record>; kv: ScopedKv }}
  */
 function create(options, channelOptions = {}) {
   const fake = fakeGrammy(options);
@@ -129,7 +150,10 @@ function create(options, channelOptions = {}) {
   return { fake, platform, seen, kv: opts.kv };
 }
 
-/** @param {Parameters<typeof create>} args */
+/**
+ * @param {Parameters<typeof create>} args
+ * @returns {Promise<ReturnType<typeof create>>}
+ */
 async function setup(...args) {
   const created = create(...args);
   await created.platform.start();

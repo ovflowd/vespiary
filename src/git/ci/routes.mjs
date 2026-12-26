@@ -53,7 +53,9 @@ const refresh = async (ctx, request) => {
 
 /** @param {Result} result - Observed failure
  * @param {string} log - Scrubbed excerpt
- * @param {string} diff - Scrubbed changes */
+ * @param {string} diff - Scrubbed changes
+ * @returns {string} Repair instructions with the available CI evidence attached.
+ */
 export function fixPrompt(result, log, diff) {
   const failures = result.runs
     .filter(r => r.state === 'failing')
@@ -75,7 +77,10 @@ export function fixPrompt(result, log, diff) {
 /** @param {GitRouteContext} ctx - Daemon
  * @param {Project} p - Authorized project
  * @param {Snapshot} snapshot - Default branch
- * @param {Result} result - Failing head */
+ * @param {Result} result - Failing head
+ * @returns {Promise<string | null>}
+ * Null when there is no failure eligible for automated repair.
+ */
 async function evidence(ctx, p, snapshot, result) {
   const host = await github(ctx, p);
   const tip = await host.head(p.defaultBranch);
@@ -170,7 +175,10 @@ export const ciRoutes = [
  * @param {CiHost} host - Read-only adapter
  * @param {Project} p - Saved project
  * @param {Snapshot} snapshot - Branch history
- * @param {string} sha - Failing head */
+ * @param {string} sha - Failing head
+ * @returns {Promise<string | undefined>}
+ * The last defensible green commit for the selected checks.
+ */
 async function lastGreen(host, p, snapshot, sha) {
   if (snapshot.green && snapshot.green !== sha) {
     return snapshot.green;
@@ -191,7 +199,10 @@ async function lastGreen(host, p, snapshot, sha) {
 
 /** @param {GitRouteContext['services']} services - Store
  * @param {Project} p - Current project
- * @param {string} sha - Commit chosen by the caller */
+ * @param {string} sha - Commit chosen by the caller
+ * @returns {Promise<{ snapshot: Snapshot; current: Result; }>}
+ * The current failure together with the observation it was checked against.
+ */
 async function currentFailure(services, p, sha) {
   const mains = await services.ci.mains(p.id);
   const snapshot = mains.get(p.id);

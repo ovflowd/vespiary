@@ -27,6 +27,7 @@ const admin = /** @type {const} */ ({
  * job starts, an owner previews a retrieval and a job ends.
  *
  * @param {Services} services - The services
+ * @returns {Promise<{ text: string, context: string }>}
  */
 const useMemories = async services => {
   const project = await createProject(services);

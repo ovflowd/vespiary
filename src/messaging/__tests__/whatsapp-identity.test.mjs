@@ -18,6 +18,11 @@ import { useKvAuthState } from '../platforms/whatsapp-auth.mjs';
 import { createScopedKv } from '../scoped-kv.mjs';
 import { GROUP, PHONES } from './fixtures/harness.mjs';
 
+/** @import { ChannelStats } from '../types.d.ts' */
+/** @import { ManualClock, TestServices } from '../../__tests__/fixtures/types.d.ts' */
+/** @import { Paths, VespiaryEvent } from '../../core/types.d.ts' */
+/** @import { Services } from '../../services/types.d.ts' */
+/** @import { Store } from '../../store/types.d.ts' */
 /** @import { AddressInfo } from 'node:net' */
 /** @import { TestContext } from 'node:test' */
 /** @typedef {ReturnType<typeof baileys.makeWASocket>} Socket */
@@ -31,7 +36,10 @@ const CAROL_LID = '98765432105678@lid';
 /** A stranger's. */
 const LID = '66600000000001@lid';
 
-/** @param {string} phone */
+/**
+ * @param {string} phone
+ * @returns {string}
+ */
 const jid = phone => `${phone}@s.whatsapp.net`;
 
 const IN_GROUP = { from: GROUP, participant: LID, addressing_mode: 'lid' };
@@ -41,6 +49,7 @@ const IN_GROUP = { from: GROUP, participant: LID, addressing_mode: 'lid' };
  * encrypts yet.
  *
  * @param {Buffer} data
+ * @returns {Promise<baileys.BinaryNode[]>}
  */
 const stanzasIn = async data => {
   const header = baileys.NOISE_WA_HEADER.length;
@@ -68,6 +77,33 @@ const stanzasIn = async data => {
  *
  * @param {TestContext} test
  * @param {{ group?: string, silent?: boolean }} [options]
+ * @returns
+ * {Promise<{ whatsapp: { silent: boolean;
+ *   accounts: Record<string, string>;
+ *   questions: string[][];
+ *   };
+ *   socket: () => Socket;
+ *   sent: { jid: string;
+ *   content: any;
+ *   }[];
+ *   deliver: (text: string, attrs: Record<string, string>, tag?: string) => void;
+ *   stats: () => ChannelStats;
+ *   receive: (text: string, attrs?: Record<string, string>, tag?: string) => Promise<void>;
+ *   reconnect: () => Promise<void>;
+ *   alerts: () => Promise<unknown[]>;
+ *   chatTexts: () => Promise<string>;
+ *   services: Services;
+ *   store: Store;
+ *   storePath: string | null;
+ *   clock: ManualClock;
+ *   events: TestServices['events'];
+ *   recorded: VespiaryEvent[];
+ *   paths: Paths;
+ *   nodeId: string;
+ *   eventsOf(type: string): VespiaryEvent[];
+ *   cleanup(): Promise<void>;
+ *   [Symbol.asyncDispose](): PromiseLike<void>;
+ *   }>}
  */
 const setup = async (test, { group, silent = false } = {}) => {
   const whatsapp = {
@@ -174,7 +210,10 @@ const setup = async (test, { group, silent = false } = {}) => {
             numberRetryMs: silent ? 10 : 10_000,
             numberAskMs: silent ? 10 : 10_000,
           },
-          /** @param {baileys.UserFacingSocketConfig} config */
+          /**
+           * @param {baileys.UserFacingSocketConfig} config
+           * @returns {ReturnType<typeof baileys.makeWASocket>}
+           */
           makeWASocket: config => {
             const made = baileys.makeWASocket({
               ...config,
@@ -193,7 +232,10 @@ const setup = async (test, { group, silent = false } = {}) => {
                   { id: LID },
                 ],
               }),
-              /** @param {string} to @param {any} content */
+              /**
+               * @param {string} to @param {any} content
+               * @returns {Promise<{ key: { id: string; remoteJid: string; }; }>}
+               */
               sendMessage: async (to, content) => {
                 sent.push({ jid: to, content });
                 return { key: { id: `OUT${sent.length}`, remoteJid: to } };
@@ -294,12 +336,18 @@ const setup = async (test, { group, silent = false } = {}) => {
       });
       await connect(count + 1);
     },
-    /** The kinds of the alerts so far. */
+    /**
+     * The kinds of the alerts so far.
+     * @returns {Promise<unknown[]>}
+     */
     alerts: async () => {
       const alerts = await services.eventsLog.list({ types: ['alert'] });
       return alerts.map(({ data }) => data.kind);
     },
-    /** What went out or waits to go out in chat, of the hub's own accord. */
+    /**
+     * What went out or waits to go out in chat, of the hub's own accord.
+     * @returns {Promise<string>}
+     */
     chatTexts: async () => {
       await hub.progress.idle();
       const ids = await services.kv.keys(OUTBOX_NAMESPACE);
@@ -317,6 +365,7 @@ const setup = async (test, { group, silent = false } = {}) => {
  *
  * @param {Socket} socket
  * @param {string} phone
+ * @returns {Promise<void>}
  */
 const store = (socket, phone) =>
   socket.signalRepository.lidMapping.storeLIDPNMappings([
@@ -328,6 +377,7 @@ const store = (socket, phone) =>
  *
  * @param {Socket} socket
  * @param {string} phone
+ * @returns {Promise<void>}
  */
 const syncHistory = (socket, phone) => {
   const syncType = proto.HistorySync.HistorySyncType.RECENT;
@@ -353,7 +403,10 @@ const syncHistory = (socket, phone) => {
   );
 };
 
-/** @param {Socket} socket */
+/**
+ * @param {Socket} socket
+ * @returns {Promise<string | null>}
+ */
 const listed = socket => socket.signalRepository.lidMapping.getPNForLID(LID);
 
 describe('who a WhatsApp message is from', () => {

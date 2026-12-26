@@ -151,6 +151,8 @@ const candidate = async (controller, all, provider) => {
  * @param {Settings} all - Settings of this orchestrator
  * @param {Provider | null} failing - Left out, as no account records its
  * failure
+ * @returns {Promise<{ alternate: Alternate | null; } | null>}
+ * The first eligible route with its alternate account, or null.
  */
 const firstCandidate = async (controller, all, failing) => {
   const now = controller.runtime.route.alternate?.provider;
@@ -253,6 +255,8 @@ const outageOf = async ({ runtime, tmuxDriver, headless }, all, now) => {
  * Whether a working fallback can give its place back without losing anything.
  * Open requests do not hold it: the next session gets them at its start.
  * @param {OrchestratorRuntime} runtime - Session owner
+ * @returns {boolean}
+ * Whether the quiet period has passed and replacement is safe.
  */
 const settled = ({ guard, route, lastObservation, session, clock }) => {
   if (!session) {

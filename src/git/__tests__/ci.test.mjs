@@ -1,3 +1,7 @@
+/** @import { Project as ProjectType, Account } from '#services/types.d.ts' */
+/** @import { Snapshot } from '../ci/types.d.ts' */
+/** @import { HostDeps } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
@@ -40,7 +44,9 @@ const step = {
 };
 
 /** @param {Services} services - Fixture
- * @param {string} [appSecret] - Use a GitHub App instead of a stored token */
+ * @param {string} [appSecret] - Use a GitHub App instead of a stored token
+ * @returns {Promise<ProjectType>}
+ */
 async function setup(services, appSecret) {
   await services.git.createAccount({
     label: 'ci',
@@ -59,7 +65,10 @@ async function setup(services, appSecret) {
   });
 }
 
-/** An API with a movable head and independently controlled response codes. */
+/**
+ * An API with a movable head and independently controlled response codes.
+ * @returns {{ fetch: FetchLike; state: { sha: string; status: string; conclusion: string; empty: boolean; code: number; calls: number; runs: number; conditional: number; }; }}
+ */
 function fake() {
   const state = {
     sha: a,
@@ -109,7 +118,9 @@ function fake() {
 }
 
 /** @param {Services} s - Services
- * @param {string[]|null} [projectIds] - Visibility */
+ * @param {string[]|null} [projectIds] - Visibility
+ * @returns {Promise<{ actionable: boolean; read: boolean; occurrences: number; summary: string | undefined; history: { key: string; title: string; detail: string; path: string; at: number; }[] | undefined; key: string; kind: string; ci?: { project: string; name: string; sha: string; url?: string; }; title: string; detail: string; at: number; path: string; severity: string; ref?: string; change?: string[]; digest?: string; account?: Pick<Account, 'authKind' | 'provider' | 'lastErrorClass' | 'cooldownUntil'>; activity?: string; state?: string; initiallyRead?: boolean; projectId?: string; projectName?: string; personId?: string; personName?: string; requestedBy?: string; requesterPersonId?: string; review?: { id: string; kind: string; name: string; version: string; }; update?: { node: { id: string; name: string; }; item: { id: string; label: string; latest: string | null; }; }; }[]>}
+ */
 async function inbox(s, projectIds = null) {
   const page = await notifications(
     s,
@@ -121,7 +132,9 @@ async function inbox(s, projectIds = null) {
 }
 
 /** @param {Services} services - Services
- * @param {string} id - Project */
+ * @param {string} id - Project
+ * @returns {Promise<Snapshot | undefined>}
+ */
 async function main(services, id) {
   const mains = await services.ci.mains();
   return mains.get(id);
@@ -264,7 +277,9 @@ it('keeps a dismissed CI incident hidden when the next commit also fails', async
 const APP_KEY = appKey();
 
 /** Issue installation tokens for the same movable repository.
- * @param {TestServices} t - Fixture */
+ * @param {TestServices} t - Fixture
+ * @returns {{ ctx: { services: Services; host: HostDeps; }; state: { sha: string; status: string; conclusion: string; empty: boolean; code: number; calls: number; runs: number; conditional: number; } & { installation: number; lookups: number; }; }}
+ */
 function appHost(t) {
   const repo = fake();
   const state = Object.assign(repo.state, {
@@ -781,7 +796,9 @@ it('verifies the live tip and queues an audited normal job with scrubbed evidenc
 });
 
 /** @param {string} url - Request
- * @param {{code:number,sha:string,conclusion:string}} data - Fake host state */
+ * @param {{code:number,sha:string,conclusion:string}} data - Fake host state
+ * @returns {Response | undefined}
+ */
 function other(url, { code, sha, conclusion }) {
   if (code === 429) {
     return new Response(null, {

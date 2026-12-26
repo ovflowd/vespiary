@@ -6,6 +6,8 @@ export const id = '051_legacy_decision_answers';
  * terminal answers from the approval row itself, even after log retention.
  * Keep generic approvals before and after that window out of the wake queue.
  * @param {string} choice - Dialect-specific extraction of the saved choice
+ * @returns {string}
+ * The SQL that reclassifies the retained legacy decision rows.
  */
 const recover = choice => `
 UPDATE approvals SET kind = 'orchestrator.decision'

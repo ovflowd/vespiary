@@ -28,12 +28,29 @@ import { timeSchema } from './usage.mjs';
 /** @import { LogEntry, LogQuery } from '#services/types.d.ts' */
 /** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 
+/**
+ * @typedef {{
+ * limit: z.ZodOptional<z.ZodCoercedNumber>,
+ * before: z.ZodOptional<z.ZodString>,
+ * categories: z.ZodType<typeof LOG_CATEGORIES[number][] | undefined>,
+ * minLevel: z.ZodOptional<z.ZodEnum<{ [Level in typeof LOG_LEVEL_NAMES[number]]: Level }>>,
+ * node: z.ZodOptional<z.ZodString>,
+ * subject: z.ZodOptional<z.ZodString>,
+ * project: z.ZodOptional<z.ZodString>,
+ * q: z.ZodOptional<z.ZodString>,
+ * since: ReturnType<typeof timeSchema>,
+ * until: ReturnType<typeof timeSchema>
+ * }} LogsQueryShape
+ */
+
 /** @typedef {NonNullable<Awaited<ReturnType<typeof logScope>>>} EventScope */
 
 /**
- * The query of `GET /logs`; its times are read against the clock's now.
+ * Define the query for `GET /logs`.
  *
  * @param {Clock} clock - The clock
+ * @returns {z.ZodObject<LogsQueryShape>}
+ * The schema resolves relative times during validation.
  */
 export const logsQuery = clock =>
   z.object({
@@ -177,6 +194,8 @@ const listInScope = async (ctx, query, scope) => {
 /**
  * @param {RouteContext} ctx - Daemon
  * @param {Auth} auth - Current caller
+ * @returns {Promise<{ projects: readonly string[] | undefined, filter: (event: VespiaryEvent) => Promise<VespiaryEvent | null> } | null>}
+ * Log visibility, with alert headlines hidden from restricted readers.
  */
 const logScope = async (ctx, auth) => {
   const scope = await eventScope(ctx.services, auth);
@@ -189,7 +208,11 @@ const logScope = async (ctx, auth) => {
   }
   return {
     projects: scope?.projects,
-    /** @param {VespiaryEvent} event - Current log entry */
+    /**
+     * @param {VespiaryEvent} event - Current log entry
+     * @returns {Promise<VespiaryEvent | null>}
+     * A visible event, or null when it must be withheld.
+     */
     async filter(event) {
       if (event.type === 'alert') {
         const allowed = await canReadAlert(ctx.services, event, person);

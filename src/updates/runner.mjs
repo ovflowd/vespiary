@@ -104,7 +104,11 @@ export class UpdatesRunner {
     }
   }
 
-  /** @param {RemoteQueueClient} client - Primary */
+  /**
+   * @param {RemoteQueueClient} client - Primary
+   * @returns {ReleaseReport | undefined}
+   * The current progress or advertised version for a capable peer.
+   */
   #releaseReport(client) {
     return client.supports(ROLLOUT_FEATURE)
       ? (this.#progress ?? { channel: channel(), version: VERSION })

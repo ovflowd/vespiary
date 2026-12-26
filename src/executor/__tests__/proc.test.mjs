@@ -15,6 +15,7 @@ import { requiresProc } from '#test/host.mjs';
 /**
  * @param {number} pid
  * @param {number} ppid
+ * @returns {{ pid: number; ppid: number; state: string; pgrp: number; utime: number; stime: number; startTime: number; rssPages: number; }}
  */
 const proc = (pid, ppid) => ({
   pid,

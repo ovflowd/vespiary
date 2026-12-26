@@ -14,6 +14,7 @@ import { fallbackTarget, selectNodeTarget } from './model.mjs';
 /** Encodes a target exactly as stored in attemptedTargets.
  * @param {string} provider - Target provider
  * @param {string | null} model - Target model
+ * @returns {string} A key unique to the provider and model.
  */
 export const targetKey = (provider, model) => JSON.stringify([provider, model]);
 
@@ -96,6 +97,7 @@ export const accountReasons = async (service, reasons) => {
  * @param {string} provider - Provider id
  * @param {string|null} model - Selected model
  * @param {number} now - Lease time
+ * @returns {boolean} Whether the target cannot be used now.
  */
 const exhausted = (metadata, provider, model, now) => {
   const until = metadata.attemptedTargets?.[targetKey(provider, model)];
@@ -109,6 +111,7 @@ const exhausted = (metadata, provider, model, now) => {
 /**
  * @param {Row} row - Current target
  * @param {Row} metadata - Scheduling history
+ * @returns {boolean} Whether this job already had the model refused.
  */
 const rejected = (row, metadata) =>
   metadata.attemptedTargets?.[targetKey(row.provider, row.model)] === null;
@@ -118,6 +121,7 @@ const rejected = (row, metadata) =>
  * @param {Row} row - Job restrictions
  * @param {{provider:string,model:string|null}} target - Effective choice
  * @param {boolean} [reported] - The node reported provider availability
+ * @returns {boolean} Whether the provider's roles permit the target.
  */
 const roleAllows = (providers, row, { provider, model }, reported) => {
   const settings = providers[/** @type {keyof typeof providers} */ (provider)];
@@ -204,6 +208,7 @@ const replacement = async (
  * its own before the claim.
  * @param {Row} row - Queued job
  * @param {Map<string,string>} reasons - Excluded providers
+ * @returns {Map<string, string>} The exclusions that apply to this job.
  */
 const reasonsFor = (row, reasons) =>
   row.account_id
@@ -257,6 +262,9 @@ const routeUnavailable = async (deps, candidate, options) => {
 /**
  * @param {Awaited<ReturnType<typeof replacement>>} target - Candidate decision
  * @param {string} reason - Primary provider issue
+ * @returns {{ park: string } | { reason: string, provider: string, model:
+ * string | null, effort: string | null, targets: string | null, skipped:
+ * string[] } | null} The decision with the reason and skipped targets added.
  */
 const explain = (target, reason) => {
   if (!target || 'park' in target) {
@@ -272,6 +280,7 @@ const explain = (target, reason) => {
  * A job can rely on other nodes for a model that this one never sets.
  * @param {QueueDeps} deps - Services
  * @param {Row} row - Queued job with the target of this node
+ * @returns {Promise<boolean>} Whether only other nodes can supply the model.
  */
 export const lacksModel = async (deps, row) => {
   const { provider, model } = row;
@@ -288,6 +297,9 @@ export const lacksModel = async (deps, row) => {
  * @param {Row} candidate - Queued job
  * @param {string} nodeId - Leasing node
  * @param {Parameters<typeof routeUnavailable>[2]|null} routing - Optional fallback policy
+ * @returns {Promise<false | { provider: string, model: string | null, effort:
+ * string | null, targets: string | null, reason: string } | { park: string } |
+ * null>} False when the job cannot run, null to wait, else what to change.
  */
 export const routeJob = async (deps, candidate, nodeId, routing) => {
   try {
@@ -351,6 +363,8 @@ export const recordFallback = async ({ store }, candidate, target) => {
  * Stop a rejected model at exhaustion even when retries remain.
  * @param {QueueDeps} deps - Queue services
  * @param {Row} row - Failed attempt
+ * @returns {Promise<Awaited<ReturnType<typeof replacement>>>} Another target, a
+ * reason to park, or null.
  */
 export const rejectModel = async (deps, row) => {
   const metadata = schedulingMetadata(row);

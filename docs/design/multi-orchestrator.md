@@ -14,13 +14,13 @@ its own account, share the work and the limits.
 ## Shape
 
 - **Configuration.** `orchestrator.instances` lists the extra orchestrators (`id`, `provider`,
-  `model`, `account`, `mode`, `enabled`). The section's own fields stay the orchestrator `main`, so
-  an existing config needs no migration and `vespiary orchestrator …` keeps acting on `main`. The
+  `model`, `account`, `mode`, `enabled`). The section's own fields configure `main`,
+  the default for `vespiary orchestrator`. The
   prompt, the guard settings and `orchestrator.routing` are shared.
 - **Runtime.** The `orchestrator` module (still leader only) runs one controller per orchestrator,
   each with its own tmux session (`vespiary-orchestrator-<id>`), working folder
-  (`orchestrators/<id>/`), key-value namespace (`orchestrator:<id>`), guard and token. `main` keeps
-  the names a single orchestrator had, so an upgrade adopts its running session.
+  (`orchestrators/<id>/`), key-value namespace (`orchestrator:<id>`), guard and token. `main` uses
+  `vespiary-orchestrator`, `orchestrator/` and the `orchestrator` namespace.
 - **Identity.** Each orchestrator's token has the scope and label `orchestrator:<id>`
   (`orchestrator` for `main`), so audit rows, replies, jobs and approvals show which one acted.
 
@@ -28,8 +28,9 @@ its own account, share the work and the limits.
 
 A coordinator on the leader hands each open request and each finished job to one orchestrator by
 taking a lease in the store's `leases` table (`orchestrator.claim:request:<id>`,
-`orchestrator.claim:job:<id>`, 10 minutes, renewed on every guard tick). It decides under a lock per
-item, so when all controllers hear the same event, the first decides and the rest agree.
+`orchestrator.claim:job:<id>`, 10 minutes). It renews a healthy holder's lease when it checks
+the claim with less than five minutes left. A lock per item keeps controllers that hear
+the same event from assigning it twice.
 
 - New items go to the orchestrator holding the fewest (`least-loaded`, the default) or the next in
   turn (`round-robin`). A job goes back to the orchestrator that queued it when it can work.

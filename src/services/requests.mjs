@@ -46,6 +46,7 @@ import { reply, requestTextSchema } from './request-thread.mjs';
 
 export { replyProjectSchema, requestTextSchema } from './request-thread.mjs';
 /** @import { Actor, HumanRequest, RequestDeps, ServiceDeps } from './types.d.ts' */
+/** @import { BoundOperations } from './types.d.ts' */
 
 export const postSchema = z.strictObject({
   kind: z.enum(['question', 'approval', 'info', 'blocker']).default('question'),
@@ -346,6 +347,18 @@ const reopen = (deps, id, actor) => setStatus(deps, id, actor, 'open');
  * web, or from agents over MCP) and their replies.
  *
  * @param {RequestDeps} deps - The store, transactor and clock
+ * @returns {BoundOperations<{ post: typeof post, escalate: typeof escalate,
+ * handOff: typeof handOff, recordWake: typeof recordWake, countBehind: typeof
+ * countBehind, countGroups: typeof countGroups, closeObsolete: typeof
+ * closeObsolete, answerBacklog: typeof answerBacklog, countStale: typeof
+ * countStale, checkStale: typeof checkStale, restoreOwed: typeof restoreOwed,
+ * owedInChat: typeof owedInChat, get: typeof get, list: typeof list, count:
+ * typeof countMatching, listOpen: typeof listOpen, reply: typeof reply, close:
+ * typeof close, reopen: typeof reopen, markRepliesSeen: typeof markRepliesSeen,
+ * mine: typeof mine, unanswered: typeof unanswered, notices: typeof notices,
+ * undeliveredReplies: typeof undeliveredReplies, markDelivered: typeof
+ * markDelivered, countOpen: typeof countOpen }>} The request and reply
+ * operations.
  */
 export const createRequestsService = deps =>
   bindOperations(deps, {

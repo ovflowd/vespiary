@@ -20,7 +20,10 @@ import { spawnTools } from './spawn.mjs';
 /** @import { JobFileSource } from '#cluster/types.d.ts' */
 /** @import { Job } from '#services/types.d.ts' */
 
-/** @param {Job} job - Job being shown */
+/**
+ * @param {Job} job - Job being shown
+ * @returns {string[]} Error lines suitable for the tool output.
+ */
 const errorLines = job => {
   if (!job.error) {
     return [];
@@ -109,6 +112,7 @@ export const jobTools = [
     /** Resolve the review from the token.
      * @param {{ review_id?: string; id?: string }} args - Optional review for non-worker callers
      * @param {ToolCall} call - Authenticated caller
+     * @returns {Promise<ToolResult>} The review context visible to the caller.
      */
     async run(args, call) {
       const id = jobFor(call.auth, args.review_id);
@@ -366,7 +370,10 @@ export const jobTools = [
   }),
 ];
 
-/** @param {Job} job - Visible job */
+/**
+ * @param {Job} job - Visible job
+ * @returns {string[]} Lines showing the job’s source and follow-up links.
+ */
 function lineage(job) {
   return (job.relations ?? []).map(
     r => `${r.type}: ${r.id} [${r.state}] ${r.title}`

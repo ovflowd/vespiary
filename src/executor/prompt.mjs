@@ -33,6 +33,8 @@ const GATE_RULE =
 /**
  * @param {boolean} review - Checks run in a history-free export
  * @param {string} cwd - Checkout with release tags
+ * @returns {string}
+ * A gate instruction with an explicit history location for exported reviews.
  */
 const gateRule = (review, cwd) =>
   review
@@ -78,7 +80,10 @@ const fileRules = (project, closed) => {
   return closed ? [FILE_PROJECT_RULE, CLOSED_RULE] : [FILE_PROJECT_RULE];
 };
 
-/** @param {PromptInput['suggestionScope']} suggestionScope - Where the job may suggest memories */
+/**
+ * @param {PromptInput['suggestionScope']} suggestionScope - Where the job may suggest memories
+ * @returns {string[]} The final job rules governing tool use and handoff.
+ */
 const closingRules = suggestionScope => [
   "- Vespiary's MCP tools (when available): report_progress for short progress lines, post_request to ask the " +
     'orchestrator, request_approval before anything risky.',
@@ -147,7 +152,10 @@ const gpuRule = grant => {
 
 /** @param {PromptInput['project']} project - Job project
  * @param {PromptInput['workspace']} workspace - Prepared checkout
- * @param {boolean} review - Whether the checkout is read-only */
+ * @param {boolean} review - Whether the checkout is read-only
+ * @returns {string[]}
+ * Only the rules that apply to the current project and checkout.
+ */
 const projectRules = (project, workspace, review) => [
   ...(workspace.baseUpdate ? [`- ${workspace.baseUpdate}`] : []),
   ...(project.name === 'vespiary' ? [gateRule(review, workspace.cwd)] : []),
@@ -245,7 +253,9 @@ const baseNotes = (job, workspace) => {
 };
 
 /** @param {PromptInput['job']} job - Pinned review
- * @param {unknown} head - Checkout */
+ * @param {unknown} head - Checkout
+ * @returns {string[]} Empty guidance for jobs that do not need a manual verdict.
+ */
 const manualReviewInstructions = (job, head) => {
   if (['review-autopilot', 'review-triage'].includes(job.createdBy)) {
     return [];
@@ -255,7 +265,10 @@ const manualReviewInstructions = (job, head) => {
     : [decisionFormat(head)];
 };
 
-/** @param {LeasedJob} job - Executor request */
+/**
+ * @param {LeasedJob} job - Executor request
+ * @returns {boolean} True when the job carries a reviewed head for integration.
+ */
 const integrationJob = job => {
   return Boolean(job.metadata?.mergeHead);
 };

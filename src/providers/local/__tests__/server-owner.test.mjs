@@ -392,7 +392,10 @@ describe('requests to a local model server', () => {
 
   it('take the address of a server from one place, OpenCode too', async () => {
     const { ollama } = LOCAL_RUNTIMES;
-    /** @param {string} [url] - `providers.ollama.url` */
+    /**
+     * @param {string} [url] - `providers.ollama.url`
+     * @returns {string}
+     */
     const urlOf = url => serverOf(ollama, { url }).url;
     assert.equal(urlOf(), 'http://127.0.0.1:11434');
     assert.equal(urlOf('http://localhost:11500'), 'http://127.0.0.1:11500');

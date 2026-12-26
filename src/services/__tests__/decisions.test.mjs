@@ -1,3 +1,5 @@
+/** @import { Approval } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
@@ -345,6 +347,7 @@ for (const driver of DRIVERS) {
        * Files a review decision from the same series.
        * @param {string} workItem - Job the decision names
        * @param {'cancel_review' | 'extend_review_cap'} type - Review action
+       * @returns {Promise<Approval>}
        */
       const file = (workItem, type) =>
         approvals.createDecision(

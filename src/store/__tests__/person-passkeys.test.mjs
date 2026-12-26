@@ -10,6 +10,7 @@ import { MIGRATIONS } from '../migrations/index.mjs';
 const ID = '009_person_passkeys';
 const BEFORE = MIGRATIONS.filter(migration => migration.id !== ID);
 
+/** @import { Row, RunResult } from '../types.d.ts' */
 /** @import { TestStore } from '#test/types.d.ts' */
 
 /**
@@ -17,6 +18,7 @@ const BEFORE = MIGRATIONS.filter(migration => migration.id !== ID);
  * @param {string} id
  * @param {string} label
  * @param {number} createdAt
+ * @returns {Promise<RunResult>}
  */
 const addPasskey = (store, id, label, createdAt) =>
   store.run(
@@ -27,6 +29,7 @@ const addPasskey = (store, id, label, createdAt) =>
 /**
  * @param {TestStore['store']} store
  * @param {{ id: string, name: string, roles: string[], createdAt: number }} person
+ * @returns {Promise<RunResult>}
  */
 const addPerson = (store, person) =>
   store.run(
@@ -40,7 +43,10 @@ const addPerson = (store, person) =>
     ]
   );
 
-/** @param {TestStore['store']} store */
+/**
+ * @param {TestStore['store']} store
+ * @returns {Promise<Row[]>}
+ */
 const owners = async store => {
   const rows = await store.all('SELECT * FROM people ORDER BY created_at');
 

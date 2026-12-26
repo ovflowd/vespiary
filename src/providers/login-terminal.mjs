@@ -36,7 +36,10 @@ import { stripTerminalStrings } from './login-output.mjs';
  * @returns {Promise<void>}
  */
 const stopGroup = async pid => {
-  /** @param {NodeJS.Signals | 0} signal - Signal for the whole login group */
+  /**
+   * @param {NodeJS.Signals | 0} signal - Signal for the whole login group
+   * @returns {boolean} Whether the process group was signaled successfully.
+   */
   const signalGroup = signal => {
     try {
       return process.kill(-pid, signal);

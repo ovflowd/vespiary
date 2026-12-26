@@ -30,7 +30,10 @@ import { retireParked, save } from './state.mjs';
 /** Prefer independent configured targets without pinning an account or
  * overriding the normal lease-time availability checks.
  * @param {Context} ctx - Current work
- * @param {Round|undefined} prior - Original reviewer */
+ * @param {Round|undefined} prior - Original reviewer
+ * @returns {Promise<{ provider: ReturnType<typeof providerId.parse>, model?: string | null, effort?:
+ * z.infer<typeof level> | null, accountId?: string } | undefined>} A reviewer
+ * independent of the prior one, if configured. */
 async function reviewer({ deps, project, root, work }, prior) {
   if (!prior) {
     return;
@@ -80,7 +83,10 @@ async function reviewer({ deps, project, root, work }, prior) {
 }
 
 /** @param {Context['deps']} deps - Services
- * @param {Round} prior - Original reviewer */
+ * @param {Round} prior - Original reviewer
+ * @returns {Promise<{ provider: ReturnType<typeof providerId.parse>, model: string | null | undefined,
+ * accountId: string } | undefined>} Same provider and model under another
+ * account. */
 async function anotherAccount(deps, prior) {
   if (prior.provider && prior.accountId) {
     const provider = providerId.parse(prior.provider);
@@ -99,7 +105,9 @@ async function anotherAccount(deps, prior) {
 }
 
 /** @param {Context} ctx - Locked series
- * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action */
+ * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
+ * @returns {Promise<Awaited<ReturnType<typeof enqueueChild>> | undefined>} The
+ * child, or undefined after marking the series stuck. */
 async function queueChild(ctx, kind) {
   try {
     return await enqueueChild(ctx, kind);
@@ -121,7 +129,9 @@ async function queueChild(ctx, kind) {
 }
 
 /** @param {Context} ctx - Locked work
- * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action */
+ * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
+ * @returns {Promise<{ target: any, prompt: string } | null | undefined>} Prompt and
+ * target of the child, if one is available. */
 async function childSpec(ctx, kind) {
   const { deps, work, policy, project, data } = ctx;
   if (kind === 'refresh') {
@@ -180,7 +190,9 @@ async function childSpec(ctx, kind) {
 }
 
 /** @param {Context} ctx - Locked series
- * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action */
+ * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
+ * @returns {Promise<Job | null>} The queued job, or null when no target is
+ * available. */
 async function enqueueChild(ctx, kind) {
   const { deps, work, policy, project, data } = ctx;
   const spec = await childSpec(ctx, kind);
@@ -242,7 +254,8 @@ async function attach({ deps, root }, id) {
 }
 
 /** @param {ServiceDeps} deps - Job store
- * @param {Job} work - Work to review */
+ * @param {Job} work - Work to review
+ * @returns {Promise<Job | undefined>} Latest review of the work's exact commit. */
 export async function latestPinnedReview(deps, work) {
   const job = await latestReview(deps, work.id);
   if (job && matchesReview(job, work)) {
@@ -250,7 +263,9 @@ export async function latestPinnedReview(deps, work) {
   }
 }
 
-/** @param {Context['data']} data - Series awaiting reviewer evidence */
+/** @param {Context['data']} data - Series awaiting reviewer evidence
+ * @returns {'tie-break' | 'reviewing'} A disputed blocker makes the next review
+ * a tie-break. */
 export function reviewStage(data) {
   const tie = data.history
     .findLast(r => r.reviewedSha)
@@ -259,7 +274,8 @@ export function reviewStage(data) {
 }
 
 /** @param {Context} ctx - Current series
- * @param {boolean} [retry] - Fresh attempt */
+ * @param {boolean} [retry] - Fresh attempt
+ * @returns {Promise<boolean>} False when no reviewer could be dispatched. */
 export async function queueReview(ctx, retry = false) {
   const { data } = ctx;
   /** @type {Awaited<ReturnType<typeof queueChild>>} */
@@ -285,7 +301,9 @@ export async function queueReview(ctx, retry = false) {
 }
 
 /** @param {Context} ctx - Current series
- * @param {boolean} [refresh] - Integrate a moving base */
+ * @param {boolean} [refresh] - Integrate a moving base
+ * @returns {Promise<void>} Settles once the fix is queued or the series is
+ * blocked. */
 export async function queueFix(ctx, refresh = false) {
   if (!ctx.policy.autoFix) {
     return save(ctx, 'blocked', 'Blockers require a manual fix.');
@@ -309,7 +327,8 @@ export async function queueFix(ctx, refresh = false) {
 
 /** Relations such as the round show in badges, never in titles.
  * @param {Context} ctx - Current work
- * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action */
+ * @param {'fix'|'review'|'triage'|'refresh'} kind - Next action
+ * @returns {string} Title of the work prefixed with what the child does. */
 function childTitle({ root }, kind) {
   const prefix = {
     fix: 'Fix ',
@@ -325,7 +344,8 @@ function childTitle({ root }, kind) {
   ).slice(0, 200);
 }
 
-/** @param {Context} ctx - Locked work item */
+/** @param {Context} ctx - Locked work item
+ * @returns {Promise<boolean>} False only when no triage target is available. */
 export async function queueTriage(ctx) {
   const child = await queueChild(ctx, 'triage');
   if (child) {

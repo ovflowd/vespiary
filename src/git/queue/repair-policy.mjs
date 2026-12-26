@@ -11,7 +11,10 @@ import { digest } from './policy.mjs';
 
 /** Bind queued disclosures and repair verification to the effective policy.
  * @param {Policy} policy - Queue configuration
- * @param {Settings} settings - Instance defaults */
+ * @param {Settings} settings - Instance defaults
+ * @returns {string}
+ * A stable digest of settings that can change the repair decision.
+ */
 export function fingerprint(policy, settings) {
   const {
     conflicts,
@@ -40,7 +43,10 @@ export function fingerprint(policy, settings) {
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Policy} policy - Effective settings
- * @param {Job} source - Original worker */
+ * @param {Job} source - Original worker
+ * @returns {Promise<{ models: string[]; policy: string; }>}
+ * Repair models in preference order, plus the policy fingerprint.
+ */
 export async function targets(ctx, policy, source) {
   const settings = await ctx.services.settings.getAll();
   const { providers, swarm } = settings;
@@ -86,7 +92,11 @@ export async function targets(ctx, policy, source) {
   return { models: [...new Set(order)], policy: fingerprint(policy, settings) };
 }
 
-/** @param {Job} job - Queue worker */
+/**
+ * @param {Job} job - Queue worker
+ * @returns {boolean}
+ * True for a queue worker restricted to replacing conflict hunks.
+ */
 export const hunkJob = job =>
   job.createdBy === 'merge-queue' && job.metadata?.hunkOnly === true;
 

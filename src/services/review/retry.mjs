@@ -11,7 +11,9 @@ import { retireParked, save } from './state.mjs';
 /** Retry infrastructure failures independently of the review round budget.
  * @param {Context} ctx - Locked work
  * @param {Job} job - Failed review
- * @param {Round} [round] - Ordinary or tie-break attempt, absent for triage */
+ * @param {Round} [round] - Ordinary or tie-break attempt, absent for triage
+ * @returns {Promise<void>} Settles once the retry or the stuck state is stored.
+ */
 export async function failedReview(ctx, job, round) {
   const { data, deps } = ctx;
   if (data.retryAt) {
@@ -95,7 +97,9 @@ async function standingEscalation(ctx) {
 }
 
 /** @param {Job} job - Failed attempt
- * @param {Round} [round] - Reviewer evidence */
+ * @param {Round} [round] - Reviewer evidence
+ * @returns {string} Why the attempt did not count.
+ */
 function failureReason(job, round) {
   if (job.state !== 'succeeded') {
     return job.error ?? job.id;

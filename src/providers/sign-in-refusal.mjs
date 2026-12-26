@@ -28,6 +28,8 @@ const OPENING = {
 /**
  * @param {string|null|undefined} text - One message
  * @param {RegExp|undefined} pattern - The wording to look for
+ * @returns {boolean}
+ * Whether the text matches a login refusal without a generic 403.
  */
 const says = (text, pattern) =>
   Boolean(text && pattern?.test(text) && !/\b403\b/.test(text));
@@ -45,6 +47,8 @@ export const namesRefusal = (provider, line) =>
  * a run with a result instead of an error event.
  * @param {string} provider - Agent CLI
  * @param {Said} said - What the run said
+ * @returns {boolean}
+ * Whether the run contains positive evidence of a rejected login.
  */
 export const refusedSignIn = (
   provider,

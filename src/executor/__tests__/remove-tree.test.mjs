@@ -75,7 +75,10 @@ const untouched = async kept => {
  */
 const gone = path => assert.rejects(lstat(path), { code: 'ENOENT' });
 
-/** @param {string} folder - An open folder */
+/**
+ * @param {string} folder - An open folder
+ * @returns {Promise<boolean>}
+ */
 const hasNoKey = async folder => {
   const names = await readdir(folder);
 

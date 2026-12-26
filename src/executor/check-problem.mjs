@@ -90,6 +90,8 @@ const lacksPackages = async (output, place) => {
 
 /** Recognize the command failure hidden behind a runner's exit status.
  * @param {string} line - A line near the end of the output
+ * @returns {{ code: number; name?: undefined; } | { code: number; name: string; } | undefined}
+ * The failing command's exit code and its name when it could not start.
  */
 const problemInLine = line => {
   const code = RUNNER.exec(line)?.[1];

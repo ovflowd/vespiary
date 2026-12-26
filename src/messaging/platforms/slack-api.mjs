@@ -13,6 +13,7 @@ import { hasErrorCode } from '#core/errors.mjs';
 import { SUBMISSION_TIMEOUT_MS } from '../constants.mjs';
 import { sendDirectly } from './base.mjs';
 
+/** @import { FetchResponse } from '@slack/web-api/dist/WebClient.js' */
 /** @import { WebClientOptions } from '@slack/web-api' */
 /** @import { DirectMessage } from '../types.d.ts' */
 
@@ -94,6 +95,7 @@ export const createSlackCall = (
      * Lookups can be abandoned safely before any content is submitted.
      * @param {string | URL} url - Slack API endpoint
      * @param {Parameters<NonNullable<WebClientOptions['fetch']>>[1]} init - SDK request options
+     * @returns {Promise<Response | FetchResponse>} The HTTP response, or the bounded lookup response used by the SDK.
      */
     async fetch(url, init) {
       signal.throwIfAborted();

@@ -214,7 +214,10 @@ export const confirmThen = async (call, action) => {
 
   return onceApproved(call, approval, {
     tool: action.tool,
-    /** Uses the original snapshot even on a later call. */
+    /**
+     * Uses the original snapshot even on a later call.
+     * @returns {Promise<ToolResult>} The result for the previously captured confirmation.
+     */
     act: () =>
       action.act(
         action.snapshot ? approvedJobs(approval.detail.expected) : undefined

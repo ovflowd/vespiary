@@ -252,7 +252,10 @@ for (const scenario of ['crash', 'edit', 'moved target']) {
     const repo = await lab(t, policy);
     const { ctx, p, queue, serve, release, work, commit, publish } = repo;
     const ids = await submitAll(repo, ['a', 'b']);
-    /** @param {{title:string}} job - Queued worker */
+    /**
+     * @param {{title:string}} job - Queued worker
+     * @returns {boolean}
+     */
     const hold = job => job.title === `Integrate ${ids.b}`;
     await processProject(ctx, p);
     await serve();
@@ -364,7 +367,9 @@ it('does not hold the first entry back for work that conflicts with it', async (
 });
 
 /** @param {Lab} repo - Fixture
- * @param {Record<string,string>} ids - Members */
+ * @param {Record<string,string>} ids - Members
+ * @returns {() => Promise<boolean>}
+ */
 const landing = (repo, ids) => async () => {
   const entries = await entriesOf(repo);
   return Object.values(ids).every(id => entries.get(id)?.state === 'landing');

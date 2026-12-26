@@ -72,7 +72,11 @@ export const activeTarget = ({ session, route }, settings) => {
   };
 };
 
-/** @param {OrchestratorRuntime} runtime - Session owner */
+/**
+ * @param {OrchestratorRuntime} runtime - Session owner
+ * @returns {Promise<Settings>}
+ * Settings with the current orchestrator's effective configuration.
+ */
 export const settingsOf = async runtime => {
   const all = await runtime.services.settings.getAll();
   const orchestrator = await runtime.orchestratorSettings();
@@ -101,6 +105,7 @@ export const hold = (route, provider, { now, reset }) => {
  * A short error passes by itself, and often comes from another run on the same
  * account, so it says little about a conversation that works.
  * @param {string | undefined} reason - Why an account cannot start a run
+ * @returns {boolean} Whether the reason warrants pausing for account cooldown.
  */
 export const coolsDown = reason => Boolean(reason?.endsWith('cooling down'));
 
@@ -109,6 +114,8 @@ export const coolsDown = reason => Boolean(reason?.endsWith('cooling down'));
  * from before Vespiary kept track counts as current.
  * @param {OrchestratorRuntime['session']} session - Running session
  * @param {Account | undefined} account - Its account now
+ * @returns {boolean}
+ * Whether the session fingerprint differs from the credential in the store.
  */
 export const staleCredential = (session, account) =>
   session?.credential !== undefined &&

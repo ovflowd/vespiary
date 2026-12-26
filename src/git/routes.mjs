@@ -1,3 +1,5 @@
+/** @import { Branch } from './branches/types.d.ts' */
+
 import { hash } from 'node:crypto';
 
 import { z } from 'zod';
@@ -203,6 +205,8 @@ export const registerGitRoutes = async (app, ctx) => {
        * Preview or apply an owner-confirmed plan.
        * @param {GitRouteContext} context - Primary
        * @param {FastifyRequest} request - Owner request
+       * @returns {Promise<{ restored: { name: string; sha: string; expires: number; }; remove?: undefined; keep?: undefined; confirm?: undefined; groups?: undefined; backups?: undefined; paused?: undefined; deleted?: undefined; } | { remove: (Branch & { reason: string; })[]; keep: { name: string; reason: string; }[]; confirm: string; groups: { remove: { reason: string; count: number | undefined; names: string[] | undefined; }[]; keep: { reason: string; count: number | undefined; names: string[] | undefined; }[]; }; backups: { name: string; sha: string; expires: number; }[]; paused: boolean; restored?: undefined; deleted?: undefined; } | { deleted: (Branch & { reason: string; })[]; keep: { name: string; reason: string; }[]; groups: { remove: { reason: string; count: number | undefined; names: string[] | undefined; }[]; keep: { reason: string; count: number | undefined; names: string[] | undefined; }[]; }; backups: { name: string; sha: string; expires: number; }[]; restored?: undefined; remove?: undefined; confirm?: undefined; paused?: undefined; }>}
+       * The cleanup result for the authenticated actor's request.
        */ handler: (context, request) =>
         cleanup(
           context,

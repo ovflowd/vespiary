@@ -44,6 +44,7 @@ import {
 } from '../transcripts.mjs';
 import { createHarness } from './fixtures/fakes.mjs';
 
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { ProviderAdapter } from '#providers/types.d.ts' */
 /** @import { OrchestratorRuntime } from '../runtime.mjs' */
 
@@ -441,6 +442,7 @@ describe('resume prompt', () => {
      * @param {string} nodeId
      * @param {boolean} leader
      * @param {string} reason
+     * @returns {Promise<VespiaryEvent>}
      */
     const changed = (nodeId, leader, reason) =>
       t.services.eventsLog.append('leader.changed', {
@@ -657,7 +659,10 @@ describe('tmux control', () => {
   it('pastes each session through a buffer of its own', async () => {
     /** @type {string[]} */
     const buffers = [];
-    /** @param {string[]} args - The tmux arguments */
+    /**
+     * @param {string[]} args - The tmux arguments
+     * @returns {Promise<string>}
+     */
     const run = async args => {
       if (args[0] === 'load-buffer') {
         buffers.push(args[2]);
@@ -675,7 +680,11 @@ describe('tmux control', () => {
   });
 });
 
-/** @param {string} id @param {string} type */
+/**
+ * @param {string} id
+ * @param {string} type
+ * @returns {string}
+ */
 const block = (id, type) =>
   JSON.stringify({
     type: 'assistant',
@@ -694,7 +703,11 @@ const block = (id, type) =>
     },
   });
 
-/** @param {number} input @param {string} [model] */
+/**
+ * @param {number} input
+ * @param {string} [model]
+ * @returns {string}
+ */
 const usageLine = (input, model = 'sonnet') =>
   `${JSON.stringify({
     type: 'assistant',

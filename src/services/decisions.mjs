@@ -8,13 +8,16 @@ import { STALE_DECISION_MS } from './decision-input.mjs';
 /** @import { ApprovalsDeps, Approval, ServiceDeps } from './types.d.ts' */
 /** @import { DecisionDetail } from './decision-types.d.ts' */
 
-/** @param {Approval} approval - A reserved decision approval */
+/** @param {Approval} approval - A reserved decision approval
+ * @returns {DecisionDetail} The stored detail, typed as a decision's. */
 export const decisionDetail = approval =>
   /** @type {DecisionDetail} */ (/** @type {unknown} */ (approval.detail));
 
 /** Resolve a job to its durable review series.
  * @param {Pick<ServiceDeps, 'store'>} deps - Job store
  * @param {string} id - Job within the work item
+ * @returns {Promise<string>} Id of the review series, or of the job when it has
+ * none.
  */
 export const workRoot = async ({ store }, id) => {
   const row = await store.get(
@@ -69,6 +72,7 @@ export const lockReviewSeries = async ({ store }, root) => {
  * Skip a competing series during a queue scan so lock order follows no rank.
  * @param {Pick<ServiceDeps, 'store'>} deps - Open transaction
  * @param {string} root - Durable series
+ * @returns {Promise<boolean>} False when another transaction holds the series.
  */
 const tryReviewSeries = async ({ store }, root) => {
   if (store.driver !== 'postgres') {
@@ -83,7 +87,9 @@ const tryReviewSeries = async ({ store }, root) => {
 
 /** @param {Pick<ServiceDeps, 'store'>} deps - Store and per-series decisions
  * @param {string} id - Job within the work item
- * @param {boolean|'try'} [lock] - Serialize with decisions within an open transaction */
+ * @param {boolean|'try'} [lock] - Serialize with decisions within an open transaction
+ * @returns {Promise<{ root: string, extra: number, cancelled: boolean }>} Extra
+ * rounds the owner granted and whether the series was stopped. */
 export const reviewGrants = async (deps, id, lock = false) => {
   const root = await workRoot(deps, id);
   if (lock === 'try') {
@@ -114,7 +120,9 @@ export const reviewGrants = async (deps, id, lock = false) => {
 };
 
 /** @param {ApprovalsDeps} deps - Global settings and per-item grants
- * @param {string} id - Job within the work item */
+ * @param {string} id - Job within the work item
+ * @returns {Promise<{ maxRounds: number, root: string, extra: number,
+ * cancelled: boolean }>} The grants with the total round limit. */
 export const reviewAllowance = async (deps, id) => {
   const grants = await reviewGrants(deps, id);
   const defaults = await deps.settings.get('swarm');
@@ -122,7 +130,8 @@ export const reviewAllowance = async (deps, id) => {
 };
 
 /** @param {ServiceDeps} deps - Approval store
- * @param {{ projectIds?:readonly string[]|null }} [scope] - Visible projects */
+ * @param {{ projectIds?:readonly string[]|null }} [scope] - Visible projects
+ * @returns {Promise<number>} How many pending decisions have gone stale. */
 export const staleDecisions = (deps, scope = {}) =>
   countPending(deps, { ...scope, staleDecisions: true });
 

@@ -314,7 +314,9 @@ export const wizardBody = z.strictObject({
   skipped: z.array(step).max(6).optional(),
 });
 
-/** @param {ServiceDeps} deps - Instance store */
+/** @param {ServiceDeps} deps - Instance store
+ * @returns {Promise<{ step: any, skipped: any, completedAt: number | null,
+ * completedBy: any }>} Where the wizard stands. */
 export const wizardState = async ({ store }) => {
   const row = await store.get(
     'SELECT wizard_step, wizard_skipped, wizard_completed_at, wizard_completed_by FROM setup_state WHERE id = 1'
@@ -331,6 +333,7 @@ export const wizardState = async ({ store }) => {
  * @param {ServiceDeps} deps - Instance store and clock
  * @param {z.infer<typeof wizardBody>} input - Requested transition
  * @param {string} actor - Owner
+ * @returns {ReturnType<typeof wizardState>} The state after the transition.
  */
 export const updateWizard = async (deps, input, actor) => {
   const { action, step: current, skipped } = parseInput(wizardBody, input);

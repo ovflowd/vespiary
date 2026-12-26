@@ -21,6 +21,8 @@ import { appliesTo, policyOf, write, writeOutcome } from './writes.mjs';
  *   JobLinks,
  * } from './types.d.ts'
  */
+/** @import { BoundOperations } from '../types.d.ts' */
+/** @import { ItemKind } from './types.d.ts' */
 /** @typedef {readonly string[] | null} Scope */
 /** @typedef {{actor:string, via:string}} Writer */
 /** @typedef {output<typeof linkInput>} LinkInput */
@@ -97,6 +99,7 @@ const visibleLinks = async ({ projects, provider }, links, scope) => {
  * @param {IssueDeps} deps - Issue services
  * @param {Job} job - Job to serialize
  * @param {Scope} scope - Accessible projects
+ * @returns {Promise<Job>} The job with only visible links
  */
 const visibleJob = async (deps, job, scope) => {
   const links = await visibleLinks(deps, job.links, scope);
@@ -108,6 +111,8 @@ const visibleJob = async (deps, job, scope) => {
  * @param {string} text - Full input
  * @param {ReturnType<typeof parseRef>} ref - Parsed shorthand
  * @param {IssueRepository} repo - Authorized source
+ * @returns {{ kind: ItemKind, key: string } | null} The
+ * matching kind and number, or null
  */
 const matchIn = (text, ref, repo) => {
   if (!ref) {
@@ -165,6 +170,7 @@ const lookup = async ({ projects, provider }, scope, text, current) => {
  * @param {IssueDeps} deps - Issue services
  * @param {Scope} scope - Accessible project ids
  * @param {{q:string, repo?:string, project?:string, host?:HostKind, kind?:'issue'|'pull'}} query - Search terms
+ * @returns {Promise<IssueItem[]>} The matching items, each once
  */
 const search = async (
   { projects, provider },
@@ -233,6 +239,7 @@ const resolve = async (
  * @param {Pick<Job,'id'|'projectId'|'links'|'metadata'>} job - Job to link
  * @param {IssueSummary[]} items - Additional references
  * @param {Writer} writer - Audit principal
+ * @returns {Promise<Job>} The job with its new links
  */
 const add = async (deps, job, items, writer) => {
   const { store, tx, audit } = deps;
@@ -281,6 +288,8 @@ const add = async (deps, job, items, writer) => {
  * @param {IssueDeps} deps - Issue services
  * @param {Job} job - Job starting
  * @param {Project} project - Current project
+ * @returns {Promise<string>} The context for the prompt, empty when there is
+ * none
  */
 const context = async ({ provider }, job, project) => {
   const links = (job.links?.issues ?? [])
@@ -311,6 +320,8 @@ const context = async ({ provider }, job, project) => {
  * @param {IssueDeps} deps - Issue services
  * @param {Pick<Job,'id'|'projectId'|'links'|'metadata'>} job - Completed job
  * @param {string} text - Job branch and new commit messages
+ * @returns {Promise<Pick<Job, 'id' | 'projectId' | 'links' | 'metadata'>>} The
+ * job with the links found
  */
 const discover = async (deps, job, text) => {
   const { projects, provider } = deps;
@@ -408,6 +419,7 @@ const completed = async (deps, job, when, commit) => {
  * Check which deliveries the project enabled for this outcome.
  * @param {ReturnType<typeof policyOf>} policy - Project issue policy
  * @param {'finish'|'landing'} when - Lifecycle event
+ * @returns {boolean} Whether there is something to deliver
  */
 const hasDeliveries = (policy, when) =>
   when === 'finish'
@@ -417,6 +429,12 @@ const hasDeliveries = (policy, when) =>
 /**
  * Share one scoped issue service between queue, API and the orchestrator.
  * @param {IssueDeps} deps - Issue services
+ * @returns {BoundOperations<{ visibleLinks: typeof visibleLinks, visibleJob:
+ * typeof visibleJob, lookup: typeof lookup, search: typeof search, resolve:
+ * typeof resolve, add: typeof add, context: typeof context, write: typeof
+ * write, discover: typeof discover, completed: typeof completed, stageOutcome:
+ * typeof stageOutcome, drain: (services: IssueDeps) => Promise<void> }>} The
+ * bound issue operations
  */
 export const createIssuesService = deps =>
   bindOperations(deps, {
@@ -431,7 +449,12 @@ export const createIssuesService = deps =>
     discover,
     completed,
     stageOutcome,
-    /** @param {IssueDeps} services - Issue services */
+    /**
+     * Delivers the queued job outcomes to their issues.
+     *
+     * @param {IssueDeps} services - Issue services
+     * @returns {Promise<void>}
+     */
     drain: services =>
       drainOutcomes(
         services,

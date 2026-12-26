@@ -14,9 +14,14 @@ import {
   updateInstancePatch,
 } from '../instances.mjs';
 
+/** @import { Settings } from '#config/types.d.ts' */
+
 const PATHS = { home: '/data', orchestrator: '/data/orchestrator' };
 
-/** @param {unknown} [value] */
+/**
+ * @param {unknown} [value]
+ * @returns {Settings['orchestrator']}
+ */
 const section = value => SECTION_SCHEMAS.orchestrator.parse(value);
 
 describe('orchestrator instances', () => {

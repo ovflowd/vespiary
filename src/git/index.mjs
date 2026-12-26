@@ -64,7 +64,9 @@ export const migrateExecutorIdentity = async ctx => {
 };
 
 /** @param {ModuleContext} ctx - Daemon
- * @param {AbortSignal} signal - Ends the pass under way */
+ * @param {AbortSignal} signal - Ends the pass under way
+ * @returns {NodeJS.Timeout} The handle for stopping merge-queue polling.
+ */
 const pollQueue = (ctx, signal) =>
   every(
     15000,
@@ -72,7 +74,11 @@ const pollQueue = (ctx, signal) =>
     err => ctx.log.warn({ err }, 'Merge queue failed')
   );
 
-/** @param {ModuleContext} ctx - Daemon */
+/**
+ * @param {ModuleContext} ctx - Daemon
+ * @returns {NodeJS.Timeout}
+ * The handle for stopping review and push-recovery polling.
+ */
 const pollReviews = ctx =>
   every(
     5000,
@@ -87,7 +93,11 @@ const pollReviews = ctx =>
     err => ctx.log.warn({ err }, 'Review autopilot failed')
   );
 
-/** @param {ModuleContext} ctx - Daemon */
+/**
+ * @param {ModuleContext} ctx - Daemon
+ * @returns {NodeJS.Timeout}
+ * The handle for stopping periodic follow-up inspection.
+ */
 const pollFollowups = ctx =>
   every(
     30000,
@@ -99,7 +109,10 @@ const pollFollowups = ctx =>
     err => ctx.log.warn({ err }, 'Could not check the review follow-ups')
   );
 
-/** @param {ModuleContext} ctx - Daemon */
+/**
+ * @param {ModuleContext} ctx - Daemon
+ * @returns {NodeJS.Timeout} The handle for stopping finished-review cleanup.
+ */
 const pollLoops = ctx =>
   every(
     60000,
@@ -116,10 +129,15 @@ const pollLoops = ctx =>
 /** Start observation and periodic refresh in the same order as startup.
  * @param {ModuleContext} ctx - Daemon
  * @param {{services:ModuleContext['services'],host:ReturnType<typeof hostDeps>}} deps - Account services
- * @param {AbortSignal} signal - Queue shutdown */
+ * @param {AbortSignal} signal - Queue shutdown
+ * @returns {NodeJS.Timeout[]} Active timer handles for shutdown.
+ */
 const startTimers = (ctx, deps, signal) => {
   const observer = startObserver({ ...ctx, host: deps.host });
-  /** Report store failures without including credential details. */
+  /**
+   * Report store failures without including credential details.
+   * @returns {void}
+   */
   const warn = () =>
     ctx.log.warn('could not list git accounts for CLI refresh');
   const refresh = every(
@@ -215,7 +233,10 @@ export const createGitModule = (options = {}) => {
   };
 };
 
-/** @param {ModuleContext} ctx - Daemon */
+/**
+ * @param {ModuleContext} ctx - Daemon
+ * @returns {NodeJS.Timeout} The handle for stopping queued issue delivery.
+ */
 const pollIssues = ctx =>
   every(
     5000,

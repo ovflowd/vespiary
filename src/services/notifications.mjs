@@ -86,7 +86,9 @@ export const notificationChange = z.discriminatedUnion('action', [
 ]);
 
 /** Keep the personal storage key out of the cluster event log.
- * @param {string} owner - Inbox key */
+ * @param {string} owner - Inbox key
+ * @returns {string} A stable SHA-256 digest in hexadecimal.
+ */
 export const inboxRecipient = owner =>
   createHash('sha256').update(owner).digest('hex');
 
@@ -121,7 +123,9 @@ export const inboxOf = async (services, person, now, limit = 500) => {
 /** An entry on one line, so that no title can add one that reads as Vespiary's.
  * Its own lines about the change of a landing follow. What the orchestrator
  * wrote about one stays out, since chat apps make a link of any address.
- * @param {Item} row - A currently visible digest entry */
+ * @param {Item} row - A currently visible digest entry
+ * @returns {string} The entry as digest text.
+ */
 export const digestLine = ({
   severity,
   title,
@@ -141,6 +145,7 @@ export const digestLine = ({
  * cannot strand that item's delivery or everyone further down the sweep.
  * @param {ReturnType<typeof digestLine>[]} lines - Eligible lines in order
  * @param {number} [limit] - Destination text budget
+ * @returns {{text: string, count: number}} The count includes a clipped first item.
  */
 export const digestBatch = (lines, limit = NOTIFICATION_TEXT_LIMIT) => {
   let text = '';
@@ -161,6 +166,11 @@ export const digestBatch = (lines, limit = NOTIFICATION_TEXT_LIMIT) => {
  * @param {Scope} scope - Caller
  * @param {number} now - Clock
  * @param {z.infer<typeof notificationQuery> & {change?:z.infer<typeof inboxChange>,groupAdvisories?:boolean}} page - Window and optional personal action
+ * @returns {Promise<{ delivery: z.infer<typeof deliverySchema> | undefined,
+ * deliveryRevision: string, reviews: any[], activityUnread: boolean, muted:
+ * string[], unread: number, latestAt: number | undefined, count: number,
+ * critical: number, next: number | null, items: ReturnType<typeof feedOf> }>}
+ * The counts and the requested page of the inbox.
  */
 export const notifications = async (s, scope, now, page) => {
   const { change } = page;
@@ -194,7 +204,10 @@ export const notifications = async (s, scope, now, page) => {
   });
   const actions = feed.filter(row => row.actionable && !row.read);
   const query = page.query?.toLowerCase();
-  /** @param {{title:string,detail:string}} row - Searchable occurrence */
+  /**
+   * @param {{title:string,detail:string}} row - Searchable occurrence
+   * @returns {boolean} Whether the row contains the search text.
+   */
   const matches = row =>
     !query || `${row.title} ${row.detail}`.toLowerCase().includes(query);
   const items = (page.actions ? actions : feed).filter(
@@ -227,6 +240,7 @@ export const notifications = async (s, scope, now, page) => {
 /**
  * Bind an open form to the exact preferences it loaded, including first use.
  * @param {unknown} value - Stored preferences
+ * @returns {string} A digest that changes with the preferences.
  */
 const deliveryRevision = value => hash('sha256', JSON.stringify(value ?? null));
 

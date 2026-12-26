@@ -39,6 +39,7 @@ export const serviceConfig = async (ctx, system) => {
 
 /** The daemon root names. Its answers are data, and may never come.
  * @param {CommandContext} ctx - Installer
+ * @returns {Promise<Client>} A client connected to the resolved root daemon.
  */
 export const rootTarget = async ctx => {
   const { opts, io } = ctx;

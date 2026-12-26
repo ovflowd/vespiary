@@ -18,7 +18,10 @@ import { assertParts, candidateOf, includesCommit } from './reviewed-range.mjs';
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} project - Pinned remote
  * @param {Lane} lane - Protected branch
- * @param {Entry & {prove?:boolean}} entry - Ambiguous landing, and whether to compare its commits with the reviewed changes */
+ * @param {Entry & {prove?:boolean}} entry - Ambiguous landing, and whether to compare its commits with the reviewed changes
+ * @returns {Promise<{ tip: string; outcome: string; explanation: string; }>}
+ * A verified landing outcome with the observed protected tip.
+ */
 export async function inspectCandidate(ctx, project, lane, entry) {
   const { prove = Boolean(entry.batch) } = entry;
   await using cleanup = new AsyncDisposableStack();

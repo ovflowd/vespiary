@@ -49,6 +49,7 @@ export const branchOutcome = metadata => {
 /**
  * Include memory outcomes when an executor supplied evidence.
  * @param {Row} row - Job data
+ * @returns {{ memoryPeak?: number }} The peak, or nothing
  */
 const memoryOutcome = row =>
   typeof row.memory_peak === 'string' || typeof row.memory_peak === 'number'
@@ -68,6 +69,7 @@ export const failureKind = ({ failure_kind: stored }) => {
 /**
  * Older cancellations kept the recorded actor, which masking would hide.
  * @param {string} error - Stored error
+ * @returns {string} The message with a readable actor
  */
 const jobError = error =>
   error.replace(
@@ -90,8 +92,10 @@ const jobMetadata = row => {
     : metadata;
 };
 
-/** Maps the persisted review series onto the job.
+/**
+ * Maps the persisted review series onto the job.
  * @param {Row} row - Job data
+ * @returns {{ autopilot?: Record<string, any> }} The review series, or nothing
  */
 const reviewOutcome = row => {
   if (!row.review_root && !row.review_status) {
@@ -186,9 +190,14 @@ const pushedBranch = (row, { pushed, mergeBranch }) =>
     ? mergeBranch
     : (row.branch ?? null);
 
-/** Never accept evidence supplied as enqueue metadata.
+/**
+ * Never accept evidence supplied as enqueue metadata.
  * @param {Row} row - Leased job
- * @param {JobResult} result - Executor outcome */
+ * @param {JobResult} result - Executor outcome
+ * @returns {{ branch: string | null, metadata: Record<string, any>, pushError:
+ * string | null, pushSkipped: 'project-disabled' | null }} The branch, metadata
+ * and push outcome
+ */
 export function completionOutcome(row, result) {
   const previous = fromJson(row.metadata, {});
   const metadata = {
@@ -255,11 +264,15 @@ const recordReviewOutcome = (row, result, metadata, reviewCommit) => {
     Boolean(metadata.reviewCommit && !parsed.reviewedSha);
 };
 
-/** Use the same report format at completion and when reading persisted evidence.
+/**
+ * Use the same report format at completion and when reading persisted evidence.
  * @param {Row & {reviewFiles?:unknown}} row - Review job, with the executor diff when known
  * @param {string} text - Full report or stored summary
  * @param {unknown} expected - Reviewed head
- * @param {unknown} actual - Executor checkout */
+ * @param {unknown} actual - Executor checkout
+ * @returns {{ verdict: string, reviewedSha: string | null, blockers: string[],
+ * minors: string[] }} The verdict with its findings
+ */
 export function parseReview(row, text, expected, actual) {
   if (
     row.review_root ||

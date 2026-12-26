@@ -1,3 +1,5 @@
+/** @import { Lane } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
@@ -29,7 +31,9 @@ const neutral = Object.fromEntries(
 );
 
 /** @param {TestServices} t - Scratch services
- * @param {Record<string,unknown>} overrides - Queue settings of the project */
+ * @param {Record<string,unknown>} overrides - Queue settings of the project
+ * @returns {Promise<{ ctx: ModuleContext; project: Project; lane: () => Promise<Lane>; grant: () => Promise<void>; granted: () => Promise<boolean>; }>}
+ */
 async function queue(t, overrides) {
   const { services } = t;
   const project = await services.projects.create({
@@ -69,7 +73,9 @@ async function queue(t, overrides) {
 
 /** What releases before these settings counted computed for a queue.
  * @param {ModuleContext} ctx - Settings
- * @param {Project} p - Project */
+ * @param {Project} p - Project
+ * @returns {Promise<string>}
+ */
 async function earlierTerms(ctx, p) {
   const policy = await policyFor(ctx, p);
   return digest(

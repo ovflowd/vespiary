@@ -164,7 +164,10 @@ export const assertStands = async (ctx, lane, entry) => {
 };
 
 /** What the audit log keeps of an approval of one's own work.
- * @param {boolean} [alone] - Whether nobody else could approve */
+ * @param {boolean} [alone] - Whether nobody else could approve
+ * @returns {{ selfApproved: boolean; onlyApprover: boolean; } | { selfApproved?: undefined; onlyApprover?: undefined; }}
+ * Empty metadata unless the requester was the only approver.
+ */
 export const ownApproval = alone =>
   alone ? { selfApproved: true, onlyApprover: true } : {};
 

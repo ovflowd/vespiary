@@ -22,6 +22,7 @@ import { main } from '../../index.mjs';
  * Captures output and lets streaming tests observe it before the CLI exits.
  * @param {string[]} chunks - Captured output
  * @param {(text: string) => void} [onWrite] - Receives each chunk
+ * @returns {Writable}
  */
 function collector(chunks, onWrite) {
   return new Writable({
@@ -75,6 +76,7 @@ export async function cli(args, options = {}) {
 /**
  * A temp directory removed by the returned cleanup.
  * @param {string} [prefix]
+ * @returns {Promise<{ dir: string; cleanup: () => Promise<void>; }>}
  */
 export async function tempDir(prefix = 'vsp-cli-') {
   const dir = await mkdtemp(join(tmpdir(), prefix));
@@ -84,6 +86,7 @@ export async function tempDir(prefix = 'vsp-cli-') {
 /**
  * A home for a fake daemon. Root checks need the canonical path, so it is
  * short enough for the socket without a symlink.
+ * @returns {Promise<{ dir: string; cleanup: () => Promise<void>; }>}
  */
 export async function socketHome() {
   const { path, remove } = await socketDirectory(
@@ -109,6 +112,7 @@ export async function listenAtHome(server, home) {
  * @param {string} dir
  * @param {Record<string, string>} scripts name → script body (after the
  * shebang)
+ * @returns {Promise<string>}
  */
 export async function fakeBin(dir, scripts) {
   const bin = join(dir, 'bin');

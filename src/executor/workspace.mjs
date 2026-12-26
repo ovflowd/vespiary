@@ -285,7 +285,10 @@ export const createWorkspaceManager = deps => {
      * @param {Workspace} workspace - Prepared checkout
      * @param {Job} job - Running job
      * @param {Project} project - Source project
-     * @param {Record<string,string>} auth - Transport environment */
+     * @param {Record<string,string>} auth - Transport environment
+     * @returns {Promise<string | null>}
+     * The refreshed comparison for the locked project checkout.
+     */
     refreshBase(workspace, job, project, auth) {
       return locks.run(project.id, async () => {
         if (workspace.remote) {

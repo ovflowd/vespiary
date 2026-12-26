@@ -240,6 +240,8 @@ export class TmuxDriver {
   /**
    * @param {string} text - Message or automatic wake
    * @param {Wake} [wake] - Automatic delivery
+   * @returns {Promise<"deferred" | "sent" | "uncertain">}
+   * The delivery state, including deferral while the pane is unavailable.
    */
   async typeLine(text, wake) {
     const { session } = this.runtime;

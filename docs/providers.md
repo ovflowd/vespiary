@@ -803,8 +803,6 @@ echo "install smc /bin/false" | sudo tee /etc/modprobe.d/no-smc.conf
 sudo modprobe -r smc
 ```
 
-#### Going back to an older version
-
 ## Versions
 
 `vespiary install agents claude` installs the latest release, and `claude@2.1.346` installs that

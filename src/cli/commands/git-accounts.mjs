@@ -145,6 +145,7 @@ const accountSecret = async ctx => {
  * Requests fresh terms for a Git connection using the command's host options.
  *
  * @param {CommandContext} ctx - The command context
+ * @returns {ReturnType<typeof askTerms>} The challenge ID and accepted policy version.
  */
 const askGitTerms = ctx => {
   const { host, type: hostType } = ctx.opts;

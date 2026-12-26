@@ -9,6 +9,7 @@ import { directives, readText } from '#test/repo.mjs';
 /**
  * An AppArmor profile's rules: its lines without comments and blanks.
  * @param {string} text
+ * @returns {string[]}
  */
 const profileRules = text =>
   text
@@ -461,18 +462,25 @@ const TEMPLATES = ['deploy/coder/docker', 'deploy/coder/vm-azure'];
  * @param {string} main
  * @param {string} kind
  * @param {string} name
+ * @returns {string}
  */
 const block = (main, kind, name) =>
   new RegExp(`${kind} "${name}" \\{\\n[\\s\\S]*?\\n\\}\\n`).exec(main)?.[0] ??
   '';
 
-/** @param {string} main */
+/**
+ * @param {string} main
+ * @returns {string[]}
+ */
 const parameterNames = main =>
   [...main.matchAll(/^data "coder_parameter" "([a-z_]+)"/gm)].map(
     match => match[1] ?? ''
   );
 
-/** @param {string} main */
+/**
+ * @param {string} main
+ * @returns {string}
+ */
 const localsText = main =>
   [...main.matchAll(/^locals \{\n([\s\S]*?)\n\}\n/gm)]
     .map(match => match[1])

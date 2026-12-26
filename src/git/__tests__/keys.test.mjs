@@ -1,3 +1,5 @@
+/** @import { SignResult } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import {
@@ -198,7 +200,9 @@ describe('git signing keys', () => {
     });
     /** @param {string} by - Who queues the job
      * @param {Record<string,unknown>} metadata - What it is for
-     * @param {{data?:Buffer,lease?:boolean}} [request] - What to sign, and whether the request proves the lease */
+     * @param {{data?:Buffer,lease?:boolean}} [request] - What to sign, and whether the request proves the lease
+     * @returns {Promise<SignResult>}
+     */
     const sign = async (by, metadata, { data, lease } = {}) => {
       await t.services.queue.enqueue(
         { project: 'web', title: 'x', prompt: 'y', metadata },

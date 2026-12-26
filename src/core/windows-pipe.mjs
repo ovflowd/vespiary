@@ -3,7 +3,10 @@ import { createHash } from 'node:crypto';
 import { invalid } from './errors.mjs';
 import { runCommand } from './process.mjs';
 
-/** @param {string} path - Configured socket location */
+/**
+ * @param {string} path - Configured socket location
+ * @returns {string} The daemon endpoint, using a stable named pipe on Windows.
+ */
 export const adminEndpoint = path =>
   process.platform === 'win32' && !path.startsWith('\\\\.\\pipe\\')
     ? `\\\\.\\pipe\\vespiary-${createHash('sha256')

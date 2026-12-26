@@ -31,8 +31,12 @@ export const exhausted = async ({ store, clock }) => {
   }));
 };
 
-/** @param {Account[]} enabled - Accounts on cooldown
+/**
+ * Picks the account to try first once all of them are cooling down.
+ *
+ * @param {Account[]} enabled - Accounts on cooldown
  * @param {number} now - Check time
+ * @returns {Account} The account that resets soonest
  */
 export function nextReset(enabled, now) {
   /**

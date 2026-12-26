@@ -94,6 +94,8 @@ export const assertJobBranch = (branch, rules) => {
  * Include every global landing base even when a project has overrides.
  * @param {Project} project - Current project
  * @param {SettingsService} settings - Instance policy
+ * @returns {Promise<ReturnType<typeof branchRules>>} The branch rules of the
+ * project with all landing bases.
  */
 export const currentBranchRules = async (project, settings) => {
   const queue = await settings.get('mergeQueue');

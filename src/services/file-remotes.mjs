@@ -13,7 +13,7 @@ import { refToId } from './secrets.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
 /** @import { FileRemote, HostKey, RemoteCredentials } from '#sources/types.d.ts' */
-/** @import { FileRemotesDeps } from './types.d.ts' */
+/** @import { FileRemotesDeps, BoundOperations } from './types.d.ts' */
 
 const remoteName = z
   .string()
@@ -498,6 +498,10 @@ const remove = async (deps, idOrName) => {
  * SFTP servers, SCP servers and Samba shares file projects come from.
  *
  * @param {FileRemotesDeps} deps - The store, transactor, clock and secrets
+ * @returns {BoundOperations<{ list: typeof list, get: typeof get, create:
+ * typeof create, update: typeof update, pin: typeof pin, revealCredentials:
+ * typeof revealCredentials, usedBy: typeof usedBy, remove: typeof remove }>}
+ * The remote operations bound to these dependencies.
  */
 export const createFileRemotesService = deps =>
   bindOperations(deps, {

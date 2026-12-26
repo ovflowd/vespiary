@@ -12,6 +12,9 @@ import { idParams, validate } from '../validation.mjs';
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
+/** @typedef {Awaited<ReturnType<RouteContext['services']['jobComments']['add']>>} JobComment */
+/** @typedef {{ comments: JobComment[], next: string | null | undefined }} CommentPage */
+
 export const commentsQuery = z.strictObject({
   before: z
     .string()
@@ -32,6 +35,8 @@ const routes = [
      * Read discussion after checking job access.
      * @param {RouteContext} ctx - Daemon services
      * @param {FastifyRequest} request - Caller and query
+     * @returns {Promise<CommentPage>}
+     * Comments and a cursor for older entries when available.
      */
     async handler(ctx, request) {
       const { id } = validate(idParams, request.params, 'params');
@@ -53,6 +58,8 @@ const routes = [
      * @param {RouteContext} ctx - Daemon services
      * @param {FastifyRequest} request - Caller and comment
      * @param {FastifyReply} reply - Created response
+     * @returns {Promise<JobComment>}
+     * The persisted comment with its author and timestamp.
      */
     async handler(ctx, request, reply) {
       const { id } = validate(idParams, request.params, 'params');

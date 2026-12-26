@@ -245,6 +245,7 @@ export const runDoctor = async ({ env, home, configFile, client }) => {
  * @param {DoctorEnvironment} environment - Local configuration
  * @param {DaemonState} daemon - Daemon results
  * @param {Check} check - Configuration result
+ * @returns {Promise<Check[] | null>} Additional checks, or null when the configuration result stands on its own.
  */
 const checkLoginService = async (environment, daemon, check) => {
   const { config } = environment;

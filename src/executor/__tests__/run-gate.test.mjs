@@ -1,3 +1,5 @@
+/** @import { Job } from '#services/models.d.ts' */
+
 import assert from 'node:assert/strict';
 import { mkdtempDisposable, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -34,6 +36,7 @@ const PASSED = '✔ works (0.1ms)\n'.repeat(3000);
  *
  * @param {string} printed - What the check prints
  * @param {{ command?: string[], keys?: string[] }} [options] - Another check, or keys of the job
+ * @returns {Promise<{ error: string; summary: string | undefined; stored: string; prompt: string; log: string; }>}
  */
 const runCheck = async (
   printed,
@@ -104,7 +107,10 @@ const runCheck = async (
   };
 };
 
-/** @param {number} count - Failed tests */
+/**
+ * @param {number} count - Failed tests
+ * @returns {string}
+ */
 const nodeOutput = count => {
   const names = Array.from({ length: count }, (_, index) => `breaks ${index}`);
   const failures = names.map(
@@ -318,6 +324,7 @@ describe('secrets in the output of a check', () => {
  * @param {TestServices} t - Fresh store
  * @param {string} error - Gate evidence
  * @param {string} summary - Compact failure
+ * @returns {Promise<Job>}
  */
 async function settleCheck(t, error, summary) {
   const { queue } = t.services;

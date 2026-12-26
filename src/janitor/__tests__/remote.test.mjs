@@ -16,6 +16,7 @@ import { KV_NAMESPACE } from '../constants.mjs';
 import { registerJanitor, runOnce } from '../registry.mjs';
 import { createJanitorModule } from '../schedule.mjs';
 
+/** @import { Module } from '#src/types.d.ts' */
 /** @import { TunnelHub } from '#cluster/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { JanitorReport } from '../types.d.ts' */
@@ -24,6 +25,7 @@ import { createJanitorModule } from '../schedule.mjs';
  * A janitor that sees a disk this full and nothing in use.
  *
  * @param {number} usedPct - The disk's use
+ * @returns {Module}
  */
 const janitorAt = usedPct =>
   createJanitorModule({
@@ -285,7 +287,10 @@ describe('janitor runs the primary asks for', () => {
         apply: false,
         full: false,
       }),
-      /** @param {any} error */ error => error.code === 'E_UNAVAILABLE'
+      /**
+       * @param {any} error
+       * @returns {boolean}
+       */ error => error.code === 'E_UNAVAILABLE'
     );
   });
 });

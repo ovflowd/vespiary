@@ -5,11 +5,16 @@ import { startTestDaemon } from '#test/daemon.mjs';
 
 import { testSession } from '../auth/__tests__/session-case.mjs';
 
+/** @import { Response as InjectResponse } from 'light-my-request' */
+
 /** @import {TestDaemon} from '#test/types.d.ts' */
 
-/** @param {TestDaemon} d - Daemon
+/**
+ * @param {TestDaemon} d - Daemon
  * @param {string} name - Signed-in person
- * @param {boolean} [restricted] - Whether the member has limited project access */
+ * @param {boolean} [restricted] - Whether the member has limited project access
+ * @returns {Promise<{ cookie: string }>}
+ */
 const session = async (d, name, restricted = true) => {
   const { id } = await d.services.people.create({
     name,
@@ -24,7 +29,11 @@ const session = async (d, name, restricted = true) => {
   return { cookie };
 };
 
-/** @param {Response} response - Open stream */
+/**
+ * @param {Response} response - Open stream
+ * @returns {Promise<string>}
+ * The first complete notification.read event, including its delimiter.
+ */
 const first = async response => {
   const reader = response.body?.getReader();
   assert.ok(reader);
@@ -74,7 +83,10 @@ it(
       const a = await d.httpFetch(path, { headers });
       const b = await d.httpFetch(path, { headers });
       const responses = Promise.all([first(a), first(b)]);
-      /** @param {object} body - Personal action */
+      /**
+       * @param {object} body - Personal action
+       * @returns {Promise<InjectResponse>}
+       */
       const change = async body =>
         d.daemon.server.app.inject({
           method: 'POST',

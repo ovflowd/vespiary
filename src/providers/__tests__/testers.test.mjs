@@ -14,14 +14,21 @@ import { writeFakeClaude } from './fake-claude.mjs';
 
 /** @import { Account } from '#services/types.d.ts' */
 
-/** @param {Partial<Account>} fields */
+/**
+ * @param {Partial<Account>} fields
+ * @returns {Account}
+ */
 const account = fields =>
   /** @type {Account} */ ({
     id: 'acc_1',
     ...fields,
   });
 
-/** @param {number} status */
+/**
+ * @param {number} status
+ * @returns {{fn: typeof fetch, calls: {url: string, headers: Record<string,
+ * string>}[]}}
+ */
 const fakeFetch = status => {
   /** @type {{ url: string, headers: Record<string, string> }[]} */
   const calls = [];

@@ -393,6 +393,7 @@ describe('Node.js updates', () => {
    * @param {string} path - API path
    * @param {unknown} [body] - Request payload
    * @param {string} [method] - HTTP method
+   * @returns {ReturnType<typeof callUpdatesApi>}
    */
   const call = (path, body, method) =>
     callUpdatesApi(daemon, path, body, method);
@@ -403,7 +404,10 @@ describe('Node.js updates', () => {
     return body.nodes[0];
   };
 
-  /** @param {Record<string, unknown>} body @returns {Promise<any>} */
+  /**
+   * @param {Record<string, unknown>} body
+   * @returns {ReturnType<typeof callUpdatesApi>}
+   */
   const apply = body =>
     call('/updates/apply', {
       target: SYSTEM_NODE_TARGET,

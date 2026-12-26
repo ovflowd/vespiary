@@ -514,6 +514,8 @@ export const scrubRecord = (value, ...secrets) => {
 
 /** Decode one layer of diagnostic escapes for credential pattern checks.
  * @param {string} text - Untrusted input
+ * @returns {string}
+ * Decoded text for matching, with undecodable content retained.
  */
 export const decodeDiagnostic = text => {
   let view = /** @type {View} */ ({
@@ -527,6 +529,7 @@ export const decodeDiagnostic = text => {
 
 /** Scan a size-bounded upload without applying the diagnostic truncation limit.
  * @param {string} text - Complete input
+ * @returns {boolean} Whether a credential pattern would cause redaction.
  */
 export const hasCredentialPattern = text =>
   cleanText(text, Infinity, secretForms([]), text.length) !== text;

@@ -69,7 +69,12 @@ const deliverOwnerLine = async (
       withRequestWake(requests, line),
       {
         kind: 'direct',
-        /** Recheck this wait even on a delayed Enter. */
+        /**
+         * Recheck this wait even on a delayed Enter.
+         *
+         * @returns {Promise<boolean>}
+         * Whether this request revision still needs the owner line.
+         */
         valid: () => currentOwnerRequest(runtime, requestKey(request)),
         requests,
         onReply,

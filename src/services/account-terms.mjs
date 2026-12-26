@@ -14,6 +14,7 @@ import {
  * @param {ServiceDeps} deps - Local store
  * @param {string} kind - Selected provider
  * @param {boolean} recordUse - Record an actual attempt
+ * @returns {Promise<boolean>} False while the owner still has terms to review.
  */
 const standaloneReady = async (deps, kind, recordUse) => {
   const versions = await receiptVersions(deps.store);
@@ -38,6 +39,8 @@ const standaloneReady = async (deps, kind, recordUse) => {
  * @param {string} provider - Provider
  * @param {Account|undefined} account - Selected login
  * @param {boolean} [recordUse] - Record an actual attempt
+ * @returns {Promise<boolean>} Whether the selected login, or the CLI's own, may
+ * run.
  */
 export const loginReviewed = (deps, provider, account, recordUse = true) =>
   account
@@ -47,6 +50,8 @@ export const loginReviewed = (deps, provider, account, recordUse = true) =>
 /** Keep an unreviewed account from blocking another usable login.
  * @param {ServiceDeps} deps - Target store
  * @param {Account[]} ranked - Eligible logins, in preference order
+ * @returns {Promise<Account[]>} The logins with a current receipt, or all of
+ * them when none has one.
  */
 export const preferReviewed = async (deps, ranked) => {
   if (ranked.length < 2) {
@@ -65,6 +70,8 @@ export const preferReviewed = async (deps, ranked) => {
  * @param {string} provider - Provider
  * @param {{pinned:string|null, recordUse:boolean}} options - Job pin and whether this is an attempt
  * @param {(deps:AccountsDeps,provider:string,options:{})=>Promise<Account|undefined>} select - Automatic selection
+ * @returns {Promise<boolean>} False only when an existing login is waiting for
+ * a terms review.
  */
 export const accountReady = async (
   deps,

@@ -238,7 +238,10 @@ it('scales linearly on repeated header prefixes', () => {
   const small = 'a-'.repeat(175_000);
   const large = small.repeat(3);
   assert.equal(maskDiagnosticBlocks(large).length, 256 * 1024);
-  /** @param {string} input - Unclipped header prefixes */
+  /**
+   * @param {string} input - Unclipped header prefixes
+   * @returns {string}
+   */
   const scan = input => maskDiagnosticBlocks(input, large.length);
   assert.equal(scan(small), small);
   assert.equal(scan(large), large);

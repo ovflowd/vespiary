@@ -12,7 +12,9 @@ import { inspectPlaces } from '../followup-places.mjs';
 /** @import {Site} from '#services/review/followup-upkeep.mjs' */
 
 /** @param {string} dir - Repository
- * @param {Record<string,string|null>} files - Contents, null to delete */
+ * @param {Record<string,string|null>} files - Contents, null to delete
+ * @returns {Promise<string>}
+ */
 async function commit(dir, files) {
   for (const [file, text] of Object.entries(files)) {
     if (text === null) {
@@ -27,7 +29,10 @@ async function commit(dir, files) {
   return git(dir, ['rev-parse', 'HEAD']).trim();
 }
 
-/** @param {string[]} [clone] - Extra clone arguments */
+/**
+ * @param {string[]} [clone] - Extra clone arguments
+ * @returns {Promise<{ source: string; repo: string; head: string; fetch: () => Promise<void>; ask: (values: Partial<Site>) => Promise<any>; [Symbol.asyncDispose](): Promise<void>; }>}
+ */
 async function fixture(clone = []) {
   const t = await createTestServices();
   const source = await createSourceRepo();

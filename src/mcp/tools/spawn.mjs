@@ -12,6 +12,7 @@ import { jobId } from './input-schemas.mjs';
 import { assertNoUnauthorizedAsk } from './request-checks.mjs';
 import { result } from './result.mjs';
 
+/** @import { ToolResult } from '../types.d.ts' */
 /** @import { Job } from '#services/types.d.ts' */
 /** @import { ToolCall } from '../types.d.ts' */
 
@@ -36,7 +37,9 @@ const annotations = { destructiveHint: false, openWorldHint: true };
 /** @param {ToolCall} call - Authenticated tool call
  * @param {string} origin - Source
  * @param {z.output<typeof configurable>[]} parts - Requested work
- * @param {boolean} follow - Independent work */
+ * @param {boolean} follow - Independent work
+ * @returns {Promise<ToolResult>} The outcome for the requested jobs.
+ */
 async function spawn(call, origin, parts, follow) {
   const { services, auth } = call;
   assertCanReadJob(auth, origin);
@@ -130,6 +133,7 @@ export const spawnTools = [
     input: jobSpawnInput,
     /** @param {z.output<typeof jobSpawnInput>} input - Work
      * @param {ToolCall} call - Caller
+     * @returns {Promise<ToolResult>} The outcome for jobs linked to the current job.
      */
     run(input, call) {
       const { kind, ...args } = input;
@@ -149,6 +153,7 @@ export const spawnTools = [
     input: jobCreateFollowupInput,
     /** @param {z.output<typeof jobCreateFollowupInput>} input - Work
      * @param {ToolCall} call - Caller
+     * @returns {Promise<ToolResult>} The outcome for work queued independently of the current job.
      */
     run(input, call) {
       const { from_job, ...args } = input;
@@ -163,7 +168,9 @@ export const spawnTools = [
     annotations,
     input: jobSplitInput,
     /** @param {z.output<typeof jobSplitInput>} args - Work
-     * @param {ToolCall} call - Caller */
+     * @param {ToolCall} call - Caller
+     * @returns {Promise<ToolResult>} The split outcome for the source job.
+     */
     run(args, call) {
       // A refused part must not leave the parts before it queued.
       return call.services.kv.transaction(() =>

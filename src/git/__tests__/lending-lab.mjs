@@ -1,3 +1,9 @@
+/** @import { Project, QueueService, JobsService, TokenRole } from '#services/types.d.ts' */
+/** @import { ModuleContext } from '../../types.d.ts' */
+/** @import { Entry } from '../queue/types.d.ts' */
+/** @import { QueueHooks } from '../queue/__tests__/types.d.ts' */
+/** @import { SignResult } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { realpath } from 'node:fs/promises';
@@ -31,7 +37,9 @@ const checks = [['npm', 'test']];
  * @param {TestServices} t - Scratch home of the primary
  * @param {TestContext} test - Closes the sockets
  * @param {object} policy - Queue settings
- * @param {string} [userName] - Who the project's profile commits as */
+ * @param {string} [userName] - Who the project's profile commits as
+ * @returns {Promise<{ repo: { t: TestServices; p: Project; ctx: ModuleContext; run: (...args: string[]) => Promise<string>; work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; submit: (baseCommit: string, parentId?: string) => Promise<{ id: string; head: string; }>; review: ({ id, head }: { id: string; head: string; }, verdict?: string) => Promise<void>; publish: (name: string) => Promise<string>; drain: (id: string, replies?: { answers?: string[][]; verdict?: string; authorize?: () => Promise<void>; }) => Promise<{ entry: Entry; reviews: number; }>; serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; hooks: QueueHooks; queue: QueueService; source: string; root: string; history: () => Promise<string>; jobs: JobsService; }; seen: { job?: Job & { leaseToken: string; }; refused: string[]; built: string[][]; old?: boolean; lost?: boolean; }; own: [string, string][]; lentRows: () => Promise<Record<string, any>[]>; socket: string; access: { id: string; token: string; role: TokenRole; label: string; expiresAt: number | null; }; }>}
+ */
 export async function cluster(t, test, policy, userName = 'Author') {
   const { home } = t.paths;
   const key = await ensureSigningKey({
@@ -75,7 +83,9 @@ export async function cluster(t, test, policy, userName = 'Author') {
     await sockets.remove();
   });
   /** @param {string} name - Program file
-   * @param {string} to - Socket it signs through */
+   * @param {string} to - Socket it signs through
+   * @returns {Promise<[string, string][]>}
+   */
   const signing = async (name, to) => {
     const canonical = await realpath(to);
     assert.equal(to, canonical, 'the Git jail needs a canonical socket path');
@@ -146,7 +156,9 @@ export async function landed({ run }) {
  * @param {TestServices} t - Scratch home of the primary
  * @param {TestContext} test - Closes the sockets
  * @param {object} [policy] - Queue settings
- * @param {boolean} [two] - A change of two commits instead of one */
+ * @param {boolean} [two] - A change of two commits instead of one
+ * @returns {Promise<{ id: string; jobId: string; leaseToken: string; lending: Lending; payload: (change?: Partial<ReturnType<(index: number, below?: string) => { tree: string; parents: string[]; author: string; committer: string; extra: string; message: string; }>>, index?: number, below?: string) => Buffer<ArrayBuffer>; sign: (data: Buffer, token?: string) => Promise<SignResult>; repo: { t: TestServices; p: Project; ctx: ModuleContext; run: (...args: string[]) => Promise<string>; work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; submit: (baseCommit: string, parentId?: string) => Promise<{ id: string; head: string; }>; review: ({ id, head }: { id: string; head: string; }, verdict?: string) => Promise<void>; publish: (name: string) => Promise<string>; drain: (id: string, replies?: { answers?: string[][]; verdict?: string; authorize?: () => Promise<void>; }) => Promise<{ entry: Entry; reviews: number; }>; serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; hooks: QueueHooks; queue: QueueService; source: string; root: string; history: () => Promise<string>; jobs: JobsService; }; seen: { job?: Job & { leaseToken: string; }; refused: string[]; built: string[][]; old?: boolean; lost?: boolean; }; own: [string, string][]; lentRows: () => Promise<Record<string, any>[]>; socket: string; access: { id: string; token: string; role: TokenRole; label: string; expiresAt: number | null; }; }>}
+ */
 export async function leased(t, test, policy = {}, two = false) {
   const made = await cluster(t, test, policy);
   const { repo } = made;
@@ -174,7 +186,9 @@ export async function leased(t, test, policy = {}, two = false) {
   const profile = 'Author <author@example.org> 1700000000 +0000';
   /** The planned commit, as the executor would make it.
    * @param {number} index - Which commit of the plan
-   * @param {string} [below] - The signed commit under a later one */
+   * @param {string} [below] - The signed commit under a later one
+   * @returns {{ tree: string; parents: string[]; author: string; committer: string; extra: string; message: string; }}
+   */
   const good = (index, below) => {
     const planned = lending.commits[index];
 
@@ -189,7 +203,9 @@ export async function leased(t, test, policy = {}, two = false) {
   };
   /** @param {Partial<ReturnType<typeof good>>} [change] - What differs from the planned commit
    * @param {number} [index] - Which commit of the plan
-   * @param {string} [below] - The signed commit under a later one */
+   * @param {string} [below] - The signed commit under a later one
+   * @returns {Buffer<ArrayBuffer>}
+   */
   const payload = (change = {}, index = 0, below = undefined) => {
     const c = { ...good(index, below), ...change };
     const parents = c.parents.map(parent => `parent ${parent}\n`).join('');
@@ -200,7 +216,9 @@ export async function leased(t, test, policy = {}, two = false) {
     );
   };
   /** @param {Buffer} data - Payload
-   * @param {string} [token] - Lease token of the request */
+   * @param {string} [token] - Lease token of the request
+   * @returns {Promise<SignResult>}
+   */
   const sign = (data, token = leaseToken) =>
     signForJob(
       { services: t.services, clock: t.clock },

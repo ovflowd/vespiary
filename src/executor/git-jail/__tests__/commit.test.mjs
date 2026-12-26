@@ -29,7 +29,10 @@ const NO_KEY = /** @type {GitConfigPair[]} */ ([
 /** What the daemon tells Git about who signs. */
 const SIGNERS = {
   Git: gitSigns,
-  /** @param {Work} work - What a job left */
+  /**
+   * @param {Work} work - What a job left
+   * @returns {Promise<GitConfigPair[]>}
+   */
   Vespiary: async ({ home }) => {
     // Stands in for the signing helper.
     const program = join(home, 'sign');

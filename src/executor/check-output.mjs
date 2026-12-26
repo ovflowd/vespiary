@@ -17,7 +17,11 @@ export function failedTests(tail) {
   );
   return count && count === ids.length ? ids.toSorted() : null;
 }
-/** Separate streams make fingerprints independent of pipe scheduling. */
+/**
+ * Separate streams make fingerprints independent of pipe scheduling.
+ * @returns {{ output(chunk: Buffer): void; error(chunk: Buffer): void; ends: () => string[]; result(code: number): string; }}
+ * Stream handlers with bounded diagnostics and a stable failure fingerprint.
+ */
 export function checkOutput() {
   const stdout = createHash('sha256');
   const stderr = createHash('sha256');
@@ -25,7 +29,11 @@ export function checkOutput() {
   const errorText = new StringDecoder('utf8');
   let tail = '';
   let errors = '';
-  /** Flushes both decoders and returns the bounded output tails. */
+  /**
+   * Flushes both decoders and returns the bounded output tails.
+   * @returns {string[]}
+   * The standard-output tail first, followed by the standard-error tail.
+   */
   const ends = () => {
     tail = (tail + outputText.end()).slice(-TAIL_LIMIT);
     errors = (errors + errorText.end()).slice(-TAIL_LIMIT);
@@ -44,7 +52,11 @@ export function checkOutput() {
     },
     /** What standard output and standard error ended with. */
     ends,
-    /** @param {number} code - Check exit code */
+    /**
+     * @param {number} code - Check exit code
+     * @returns {string}
+     * An exit-code and output fingerprint that can be compared with the baseline.
+     */
     result(code) {
       if (code === 0) {
         return 'ok';

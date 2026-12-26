@@ -1,3 +1,8 @@
+/** @import { Paths } from '#core/types.d.ts' */
+/** @import { Logger } from 'pino' */
+/** @import { WorkspaceManager } from '../workspace-types.d.ts' */
+/** @import { Job as JobType } from '#services/types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import fs, {
@@ -38,6 +43,7 @@ const ODD = ['in  side', '-dash', "quo'te", 'räksmörgås ☃.txt', 'two\nlines
  *
  * @param {TestContext} t - Cleanup
  * @param {string} name - Project name
+ * @returns {Promise<{ project: Project; repo: string; base: string; pull: (files: Record<string, string | Buffer>) => Promise<string>; work: (id: string, edit: (root: string) => Promise<void>, fields?: object) => Promise<{ commit: string; branch: string | null; }>; review: (id: string, reviewCommit: string, reviewBase?: string, parentId?: string | null) => Promise<Workspace>; home: string; root: string; paths: Paths; deps: { paths: Paths; env: Record<string, string>; log: Logger; isolated: boolean; }; manager: WorkspaceManager; prepare: (id: string, fields?: Partial<JobType>, auth?: Record<string, string>) => Promise<Workspace>; }>}
  */
 const setup = async (t, name = 'site') => {
   const h = await jailHome(t, { sandbox: false });
@@ -54,7 +60,10 @@ const setup = async (t, name = 'site') => {
   );
   const repo = paths.repo(name);
   const source = createSourceGit(deps.env);
-  /** @param {Record<string, string | Buffer>} files - A new snapshot */
+  /**
+   * @param {Record<string, string | Buffer>} files - A new snapshot
+   * @returns {Promise<string>}
+   */
   const pull = async files => {
     const before = await readdir(repo);
     for (const entry of before) {
@@ -87,6 +96,7 @@ const setup = async (t, name = 'site') => {
    * @param {string} id - Job
    * @param {(root: string) => Promise<void>} edit - What its agent does
    * @param {object} [fields] - More of the job
+   * @returns {Promise<{ commit: string; branch: string | null; }>}
    */
   const work = async (id, edit, fields) => {
     const job = jailJob(id, fields);
@@ -112,6 +122,7 @@ const setup = async (t, name = 'site') => {
    * @param {string} reviewCommit - What it reviews
    * @param {string} [reviewBase] - What it compares that with
    * @param {string | null} [parentId] - Whose work it is
+   * @returns {Promise<Workspace>}
    */
   const review = async (id, reviewCommit, reviewBase, parentId = 'j_work') => {
     await mkdir(paths.job(id).dir, { recursive: true, mode: 0o700 });
@@ -132,13 +143,17 @@ const setup = async (t, name = 'site') => {
  * Closes the snapshot repository, as it is to jobs of another user.
  *
  * @param {string} repo - The repository
+ * @returns {Promise<{ [Symbol.asyncDispose]: () => Promise<void>; }>}
  */
 const close = async repo => {
   await chmod(repo, 0);
   return { [Symbol.asyncDispose]: () => chmod(repo, 0o700) };
 };
 
-/** @param {string} root - A review's checkout */
+/**
+ * @param {string} root - A review's checkout
+ * @returns {string[]}
+ */
 const history = root =>
   git(root, ['log', '--format=%H', 'HEAD']).split('\n').toReversed();
 

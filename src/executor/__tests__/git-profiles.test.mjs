@@ -1,3 +1,6 @@
+/** @import { ExecutorHarness } from '#test/types.d.ts' */
+/** @import { Executor } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { writeFile } from 'node:fs/promises';
@@ -89,6 +92,7 @@ const signServer = async (services, clock) => {
 /** @import {TestContext} from 'node:test' */
 /** Install distinct primary and node signers so a wrong key is observable.
  * @param {TestContext} t - Owns both servers and the executor
+ * @returns {Promise<{ h: ExecutorHarness; source: string; primary: { close: () => Promise<void>; publicKey: string; socket: string; [Symbol.asyncDispose](): PromiseLike<void>; }; node: { close: () => Promise<void>; publicKey: string; socket: string; [Symbol.asyncDispose](): PromiseLike<void>; }; api: { url: string; close: () => Promise<void>; calls: string[]; leases: string[]; }; executor: Executor; }>}
  */
 const signingCluster = async t => {
   const h = await createExecutorHarness();
@@ -141,6 +145,7 @@ const signingCluster = async t => {
 
 /** Move main after review and record the candidate as the merge queue does.
  * @param {Awaited<ReturnType<typeof signingCluster>>} cluster - Signing nodes
+ * @returns {Promise<(requireSignature: boolean) => Promise<string>>}
  */
 const prepareIntegration = async ({ h, source }) => {
   const reviewedBase = git(source, ['rev-parse', 'HEAD']);

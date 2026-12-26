@@ -54,7 +54,10 @@ const unlikeRenamed = async (
   }
   const differing = await changedPaths(run, merged.tree, result);
   const names = [...differing.union(merged.conflicts)];
-  /** @param {string} path - Name from the merge */
+  /**
+   * @param {string} path - Name from the merge
+   * @returns {boolean} True when any of the three comparisons contains the path.
+   */
   const isChanged = path =>
     [reviewed, target, lands].some(files => files.has(path));
   return new Set(

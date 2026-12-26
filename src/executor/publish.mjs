@@ -100,7 +100,11 @@ export const repositoryIdentity = async (project, options) => {
   return target?.identity ?? null;
 };
 
-/** @param {GitOptions} options - Original worktree */
+/**
+ * @param {GitOptions} options - Original worktree
+ * @returns {Promise<string>}
+ * An absolute Git object directory in the selected repository.
+ */
 const objectPath = options =>
   git(
     [
@@ -184,7 +188,10 @@ export const publish = async input => {
 
 /** Repeat an interrupted transport while the satellite still holds its push grant.
  * @param {Parameters<typeof publish>[0]} input - Verified publication inputs
- * @param {boolean} enabled - Satellite recovery before reporting completion */
+ * @param {boolean} enabled - Satellite recovery before reporting completion
+ * @returns {Promise<boolean>}
+ * The publication outcome from the last transport attempt.
+ */
 export async function publishFinalCommit(input, enabled) {
   for (const wait of enabled ? [1000, 2000, 0] : [0]) {
     try {

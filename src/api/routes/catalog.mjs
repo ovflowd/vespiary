@@ -28,6 +28,16 @@ import { validate } from '../validation.mjs';
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import {RouteContext,RouteSpec} from '../types.d.ts' */
 
+/** @import { Catalog } from '#services/catalog/index.mjs' */
+
+/**
+ * @typedef {Partial<Catalog> & {
+ * bundled: ReturnType<typeof bundledSkills> | undefined,
+ * jobs: ({ id: string } & Record<string, unknown>)[],
+ * warning: boolean
+ * }} CatalogView
+ */
+
 export const catalogRequest = z.union(
   catalogBody.options.map(schema =>
     ['save', 'sync', 'install'].includes(schema.shape.action.value)
@@ -47,6 +57,9 @@ const routes = [
       /**
        * Review declarations.
        * @param {RouteContext} ctx - Services
+       * @returns {Promise<CatalogView>}
+       * Saved declarations with optional bundled listings and recent catalog
+       * jobs.
        */ async ctx => {
         const catalog = await readCatalog(ctx.services);
         const ids = await ctx.services.kv.keys('catalog-jobs');
@@ -77,6 +90,8 @@ const routes = [
        * Apply one owner action.
        * @param {RouteContext} ctx - Services
        * @param {FastifyRequest} request - Owner request
+       * @returns {Promise<{ ok: boolean, bundle?: string }>}
+       * Bundle preparation includes the packed index.
        */ async (ctx, request) => {
         const body = termsBody(request.body);
         const input = validate(catalogRequest, body, 'body');
@@ -102,7 +117,11 @@ const routes = [
           data: { action: input.action },
         });
         let details = {};
-        /** Commit local changes, approvals and their history together. */
+        /**
+         * Commit local changes, approvals and their history together.
+         * @returns {Promise<{ ok: boolean, bundle?: string }>}
+         * Bundle preparation includes the packed index.
+         */
         const apply = async () => {
           const result = await changeCatalog(ctx.services, input, state => {
             details = transition(input, state);
@@ -141,8 +160,12 @@ export async function registerCatalogRoutes(app, ctx) {
   mountRoutes(app, ctx, routes);
 }
 
-/** Keep acknowledgement fields out of both audit and installation history.
- * @param {Action} input - Catalog action */
+/**
+ * Keep acknowledgement fields out of both audit and installation history.
+ * @param {Action} input - Catalog action
+ * @returns {{ trustUnsigned?: boolean, action?: 'install', hub?: string, name?: string, checksum?: string, global?: boolean, projects?: Record<string, boolean> }}
+ * The review fields retained for hub trust and installation changes.
+ */
 function auditData(input) {
   if (input.action === 'hub') {
     return { trustUnsigned: input.hub.trustUnsigned ?? false };
@@ -154,7 +177,10 @@ function auditData(input) {
   return {};
 }
 
-/** @param {Action} input - Catalog action */
+/**
+ * @param {Action} input - Catalog action
+ * @returns {string} The catalog name used to correlate audit entries.
+ */
 function targetOf(input) {
   if ('name' in input) {
     return input.name;
@@ -162,8 +188,12 @@ function targetOf(input) {
   return input.action === 'hub' ? input.hub.name : input.server.name;
 }
 
-/** @param {Action} input - Reviewed action
- * @param {Awaited<ReturnType<typeof readCatalog>>} state - Prior declarations */
+/**
+ * @param {Action} input - Reviewed action
+ * @param {Awaited<ReturnType<typeof readCatalog>>} state - Prior declarations
+ * @returns {{ enabled?: boolean, kind?: string, before?: string, after?: string, rollback?: boolean }}
+ * Source state or version history for the audit entry.
+ */
 function transition(input, state) {
   if (input.action === 'source') {
     return { enabled: input.enabled };
@@ -189,8 +219,13 @@ function transition(input, state) {
   }
   return pinTransition(input, state ?? { servers: {}, skills: {}, hubs: {} });
 }
-/** @param {Extract<Action,{checksum:string}>} input - Pin
- * @param {NonNullable<Awaited<ReturnType<typeof readCatalog>>>} state - Prior catalog */
+/**
+ * @param {Extract<Action,{checksum:string}>} input - Pin
+ * @param {NonNullable<Awaited<ReturnType<typeof readCatalog>>>} state - Prior catalog
+ * @returns {{ kind: string, before?: string, after?: string, rollback: boolean }}
+ * The version change, with rollback flagged for a previously installed older
+ * pin.
+ */
 function pinTransition(input, state) {
   if (input.action === 'scope') {
     const version = state.skills[input.name]?.skill.version;

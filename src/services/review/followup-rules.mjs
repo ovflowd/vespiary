@@ -31,7 +31,8 @@ export const REOPENED = {
 const guarded = ['access-control', 'data-loss', 'draft-loss', 'upgrade-break'];
 const reportOnly = new Set(['ux-polish', 'test-gap', 'docs']);
 
-/** @param {Pick<Finding,'severity'>} item - Finding */
+/** @param {Pick<Finding,'severity'>} item - Finding
+ * @returns {boolean} True for critical and high findings. */
 const serious = item => ['critical', 'high'].includes(item.severity);
 
 /** Only a defect somebody can hit is worth a record outside its report.
@@ -42,7 +43,8 @@ export const worthFiling = item =>
   !reportOnly.has(item.class) &&
   item.reachable !== 'theoretical';
 
-/** @param {Pick<Finding,'class'|'severity'>} item - Finding */
+/** @param {Pick<Finding,'class'|'severity'>} item - Finding
+ * @returns {boolean} Whether an unseen finding may be dropped with age. */
 export const mayExpire = item =>
   !serious(item) && !guarded.includes(item.class);
 
@@ -74,7 +76,8 @@ export const findingJson = store =>
 
 const open =
   'f.dismissed_at IS NULL AND f.job_id IS NULL AND f.issue_url IS NULL';
-/** @param {readonly string[]} values - Constants of this module */
+/** @param {readonly string[]} values - Constants of this module
+ * @returns {string} Comma-separated SQL string literals. */
 const quoted = values => values.map(value => `'${value}'`).join(',');
 
 /** @typedef {'person'|'agents'|'checks'} Audience */
@@ -106,7 +109,8 @@ const outcomeLine =
   /^(?:[-*]\s+)?Follow-up ([a-f0-9]{12}) (fixed|already fixed|needs a person|open): (\S.*)$/;
 
 /** How reports name a finding. It outlives rounds and work items.
- * @param {string} fingerprint - Finding id */
+ * @param {string} fingerprint - Finding id
+ * @returns {string} The first twelve characters of the fingerprint. */
 export const refOf = fingerprint => fingerprint.slice(0, 12);
 
 /** Read what an agent says became of the follow-ups it was given. A finding

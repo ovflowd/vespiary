@@ -22,7 +22,9 @@ const fileLocation =
 const locations = new RegExp(`${endpoint.source}|${fileLocation.source}`, 'gi');
 
 /** Ignore locations that drift between commits and group related component sites.
- * @param {string} text - One complete blocker */
+ * @param {string} text - One complete blocker
+ * @returns {{ file: string, component: string, cause: string, endpoints:
+ * Set<string> }} Location-independent parts that identify a finding. */
 export function identity(text) {
   const plain = text
     .replaceAll(/[*`]/g, '')
@@ -57,7 +59,9 @@ export function identity(text) {
   return { file, component, cause, endpoints };
 }
 
-/** @param {string[]} blockers - Report order establishes stable blocker ids */
+/** @param {string[]} blockers - Report order establishes stable blocker ids
+ * @returns {string[]} One line per component and cause, listing its blocker
+ * ids. */
 export function consolidate(blockers) {
   const groups = new Map();
   for (const [index, text] of blockers.entries()) {
@@ -73,14 +77,17 @@ export function consolidate(blockers) {
   );
 }
 
-/** @param {string} text - Finding with a possibly shifted line number */
+/** @param {string} text - Finding with a possibly shifted line number
+ * @returns {string} Key that stays the same when line numbers shift. */
 export function findingKey(text) {
   const { file, cause, endpoints } = identity(text);
   return JSON.stringify([file, cause, ...Array.from(endpoints).toSorted()]);
 }
 
 /** @param {string[]} blockers - Current report
- * @param {Round} [previous] - Last completed review */
+ * @param {Round} [previous] - Last completed review
+ * @returns {string[]} Ids of blockers that came back after being reported
+ * fixed. */
 export function recurring(blockers, previous) {
   const fixed = new Set(
     previous?.blockers.flatMap((text, i) => {

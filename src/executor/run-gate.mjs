@@ -36,9 +36,15 @@ const FAILED_TEST =
  * @param {string[]} command - Failing command and arguments
  * @param {string} outcome - Exit status, signal or launch error
  * @param {string} tail - Bounded end of its output
+ * @returns {{ error: string; feedback: string; summary: string; }}
+ * A short error, longer repair feedback, and a masked failure summary.
  */
 const describeCheck = (run, command, outcome, tail) => {
-  /** @param {string} text - From the check */
+  /**
+   * @param {string} text - From the check
+   * @returns {string}
+   * Text suitable for persisted and user-facing check diagnostics.
+   */
   const clean = text =>
     scrubText(
       // Stripping can join a key that a control sequence had split.
@@ -72,7 +78,10 @@ const describeCheck = (run, command, outcome, tail) => {
     plain
   );
 
-  /** @param {number} max - Longest report */
+  /**
+   * @param {number} max - Longest report
+   * @returns {string} A report constrained to the caller's output limit.
+   */
   const report = max => {
     const parts = [head];
     if (failed) {
@@ -94,7 +103,10 @@ const describeCheck = (run, command, outcome, tail) => {
 /** Run commands with the same environment boundary as setup.
  * @param {WrapperRun} run - Launch
  * @param {Supervisor} supervisor - Child controls
- * @param {AgentIo} io - Streams and collector */
+ * @param {AgentIo} io - Streams and collector
+ * @returns {Promise<{ error: string; feedback: string; summary: string; } | null>}
+ * The first failed check's evidence, or null when all checks pass.
+ */
 const checkGate = async (run, supervisor, io) => {
   const gate = run.spec.gate;
   if (!gate) {
@@ -152,7 +164,10 @@ const checkGate = async (run, supervisor, io) => {
  * @param {WrapperRun} run - Launch
  * @param {Supervisor} supervisor - Child controls
  * @param {AgentIo} io - Streams and collector
- * @param {(launch: WrapperRun, controls: Supervisor, streams: AgentIo) => Promise<ChildExit>} runAgent - Provider runner */
+ * @param {(launch: WrapperRun, controls: Supervisor, streams: AgentIo) => Promise<ChildExit>} runAgent - Provider runner
+ * @returns {Promise<{ exit: ChildExit; setupError: null; gateFailureSummary?: undefined; } | { exit: { code: number; configurationError?: string | null; signal: string | null; errorCode?: string; spawnError: string | null; }; setupError: string; gateFailureSummary: string; }>}
+ * The final exit and any failure details left after the repair attempts.
+ */
 export async function finishGate(run, supervisor, io, runAgent) {
   let exit = await runAgent(run, supervisor, io);
   for (

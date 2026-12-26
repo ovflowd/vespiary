@@ -71,7 +71,10 @@ export const registerCoreRoutes = async (app, ctx) => {
     max: 20,
     timeWindow: 1000,
     allowList: [],
-    /** @param {FastifyRequest} request - Authenticated history request */
+    /**
+     * @param {FastifyRequest} request - Authenticated history request
+     * @returns {string} The caller's bucket for throttling history requests.
+     */
     keyGenerator: request => {
       const { auth } = request;
       return auth?.personId ?? auth?.tokenId ?? auth?.actor ?? 'anonymous';

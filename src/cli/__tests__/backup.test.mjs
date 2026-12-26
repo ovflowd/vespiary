@@ -20,6 +20,8 @@ import { startTestDaemon } from '#test/daemon.mjs';
 import { saveBackup } from '../commands/backup.mjs';
 import { cli, tempDir } from './fixtures/cli.mjs';
 
+/** @import { CliResult } from './fixtures/cli.mjs' */
+/** @import { SavedBackup } from '../commands/backup.mjs' */
 /** @import { Store } from '#store/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -44,6 +46,7 @@ describe('vespiary backup', () => {
 
   /**
    * @param {string[]} args
+   * @returns {Promise<CliResult>}
    */
   const backup = args =>
     cli(['backup', ...args], { env: { VESPIARY_HOME: d.home } });
@@ -140,6 +143,7 @@ describe('vespiary backup', () => {
  * A daemon that answers the backup with this response.
  *
  * @param {Response} response
+ * @returns {Parameters<typeof saveBackup>[0]}
  */
 const daemonAnswering = response =>
   /** @type {any} */ ({ send: async () => response });
@@ -169,7 +173,10 @@ describe('saving a backup', () => {
     const file = join(temp.path, 'copy.db');
     const body = 'SQLite format 3\0';
     const sha256 = createHash('sha256').update(body).digest('hex');
-    /** @param {boolean} force */
+    /**
+     * @param {boolean} force
+     * @returns {Promise<SavedBackup>}
+     */
     const save = force =>
       saveBackup(
         /** @type {any} */ ({

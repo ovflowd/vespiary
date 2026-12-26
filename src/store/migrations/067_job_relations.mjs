@@ -1,6 +1,10 @@
 export const id = '067_job_relations';
 
-/** @param {boolean} pg - Use PostgreSQL JSON extraction. */
+/**
+ * @param {boolean} pg - Use PostgreSQL JSON extraction.
+ * @returns {string}
+ * The dialect-specific schema for job relations and detached stacks.
+ */
 function schema(pg) {
   const meta = pg
     ? 'j.metadata::jsonb'

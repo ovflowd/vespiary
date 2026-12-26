@@ -12,9 +12,8 @@ The first review covers the whole branch. Later reviews verify prior blockers
 and inspect the fix diff. Every completed round records the policy, checkout,
 findings and effective verdict.
 
-Converge is the default and the selected policy for the Vespiary project.
-Use `vespiary config set swarm.review.convergence strict` to keep the legacy
-reviewer verdict and blocker rules for new work items. Set
+Converge is the default. Use `vespiary config set swarm.review.convergence strict`
+to apply the [strict verdict and blocker rules](review-prompt.md) to new work items. Set
 `providerOverrides.review.convergence` to override the instance setting on a
 project. The daemon records the selected mode when the chain starts.
 
@@ -256,8 +255,7 @@ This needs a later check of the result, so it applies when the project has revie
 its [merge queue](merge-queue.md) lands on the job's target. No job pushes to its target
 itself. In a project with neither, the job's branch is all that Vespiary checks before a
 person or the Git host merges it. There, a job goes back whenever the target moved, reruns
-all its checks on the merged result, and fails after three times. The same happens on a
-satellite that runs an older version. Integration jobs of the merge queue follow the
+all its checks on the merged result, and fails after three times. Integration jobs of the merge queue follow the
 [queue's own rules](merge-queue.md#failure-handling).
 
 A review starts with the same check. It keeps the pinned commit, and its diff has only the

@@ -55,6 +55,7 @@ export const recordPush = async (deps, job, error, sent = job) => {
  * @param {string} id - Job
  * @param {number} number - PR
  * @param {'merged'|'closed'} state - Host state
+ * @returns {Promise<boolean>} Whether the stored state changed.
  */
 export const recordPullState = async (deps, id, number, state) =>
   deps.tx.run(async () => {

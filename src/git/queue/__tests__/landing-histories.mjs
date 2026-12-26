@@ -68,7 +68,9 @@ export const ordinary = {
 
 /** Initialize the seeded checkout. File names and content share a sequence.
  * @param {string} home - Scratch home
- * @param {number} seed - Repeatable start */
+ * @param {number} seed - Repeatable start
+ * @returns {Promise<{ next: () => number; root: string; options: { cwd: string; env: { PATH: string; HOME: string; TMPDIR: string; GIT_AUTHOR_NAME: string; GIT_AUTHOR_EMAIL: string; GIT_COMMITTER_NAME: string; GIT_COMMITTER_EMAIL: string; }; }; run: (...args: string[]) => Promise<string>; pick: (limit: number) => number; chance: (odds: number) => boolean; sequence: () => number; token: () => string; steps: Step[]; write: (path: string, lines: string[]) => Promise<void>; commit: (name: string, by: Step['by']) => Promise<string>; tracked: () => Promise<string[]>; }>}
+ */
 const createCheckout = async (home, seed) => {
   const next = random(seed);
   const root = join(home, `history-${seed}`);
@@ -83,15 +85,24 @@ const createCheckout = async (home, seed) => {
   };
   const options = { cwd: root, env };
   await git(['init', '-q', '-b', 'main', root], { cwd: home, env });
-  /** @param {string[]} args - Git arguments */
+  /**
+   * @param {string[]} args - Git arguments
+   * @returns {Promise<string>}
+   */
   const run = async (...args) => {
     const out = await git(args, options);
 
     return out.trim();
   };
-  /** @param {number} limit - Exclusive upper bound */
+  /**
+   * @param {number} limit - Exclusive upper bound
+   * @returns {number}
+   */
   const pick = limit => Math.floor(next() * limit);
-  /** @param {number} odds - Probability */
+  /**
+   * @param {number} odds - Probability
+   * @returns {boolean}
+   */
   const chance = odds => next() < odds;
   let serial = 0;
   const sequence = () => serial++;
@@ -100,7 +111,9 @@ const createCheckout = async (home, seed) => {
   const steps = [];
 
   /** @param {string} path - File
-   * @param {string[]} lines - Content */
+   * @param {string[]} lines - Content
+   * @returns {Promise<void>}
+   */
   const write = (path, lines) =>
     writeFile(join(root, path), lines.map(s => `${s}\n`).join(''));
 
@@ -140,7 +153,9 @@ const createCheckout = async (home, seed) => {
 
 /** Generate edits using the same random stream as history construction.
  * @param {Awaited<ReturnType<typeof createCheckout>>} checkout - Seeded repository
- * @param {Profile} profile - Change probabilities */
+ * @param {Profile} profile - Change probabilities
+ * @returns {(by: Step['by']) => Promise<string>}
+ */
 const createChanges = (
   { next, root, pick, chance, sequence, token, write, commit, tracked },
   profile
@@ -177,7 +192,10 @@ const createChanges = (
     }
   };
 
-  /** @param {Step['by']} by - Side that commits */
+  /**
+   * @param {Step['by']} by - Side that commits
+   * @returns {Promise<string>}
+   */
   async function change(by) {
     const paths = await tracked();
     const count = 1 + pick(Math.min(3, paths.length));
@@ -209,7 +227,9 @@ const createChanges = (
 
 /** Simulate merges, conflict resolutions, reverts and cherry-picks.
  * @param {Awaited<ReturnType<typeof createCheckout>>} checkout - Seeded repository
- * @param {Profile} profile - Resolution probabilities */
+ * @param {Profile} profile - Resolution probabilities
+ * @returns {{ merge: (other: string, by: Step['by'], flags?: string[]) => Promise<string>; repeat: (sha: string, action: 'revert' | 'cherry-pick', by: Step['by']) => Promise<void>; }}
+ */
 const createMerges = ({ root, run, options, pick, chance, steps }, profile) => {
   /** Settle a conflict like a person would. Some drop a side by mistake.
    * @param {string} path - Conflicting file */
@@ -230,7 +250,9 @@ const createMerges = ({ root, run, options, pick, chance, steps }, profile) => {
 
   /** @param {string} other - Commit to merge
    * @param {Step['by']} by - Side that merges
-   * @param {string[]} [flags] - Merge options */
+   * @param {string[]} [flags] - Merge options
+   * @returns {Promise<string>}
+   */
   async function merge(other, by, flags = ['--no-ff']) {
     const before = await run('rev-parse', 'HEAD');
     const clean = await gitTry(
@@ -275,7 +297,9 @@ const createMerges = ({ root, run, options, pick, chance, steps }, profile) => {
  * line is known without asking Git.
  * @param {string} home - Scratch directory
  * @param {number} seed - Repeatable history
- * @param {Profile} profile - Size and habits of the project */
+ * @param {Profile} profile - Size and habits of the project
+ * @returns {Promise<{ seed: number; profile: Profile; root: string; options: { cwd: string; env: { PATH: string; HOME: string; TMPDIR: string; GIT_AUTHOR_NAME: string; GIT_AUTHOR_EMAIL: string; GIT_COMMITTER_NAME: string; GIT_COMMITTER_EMAIL: string; }; }; run: (...args: string[]) => Promise<string>; pick: (limit: number) => number; chance: (odds: number) => boolean; steps: Step[]; start: string; change: (by: Step['by']) => Promise<string>; commit: (name: string, by: Step['by']) => Promise<string>; merge: (other: string, by: Step['by'], flags?: string[]) => Promise<string>; repeat: (sha: string, action: 'revert' | 'cherry-pick', by: Step['by']) => Promise<void>; write: (path: string, lines: string[]) => Promise<void>; token: () => string; }>}
+ */
 export async function createHistory(home, seed, profile) {
   const checkout = await createCheckout(home, seed);
   const { root, options, run, pick, chance, steps, write, token, commit } =
@@ -519,7 +543,10 @@ export async function land(history, { fork, head, base }, policy) {
 async function content({ options, run }, tree, paths = []) {
   /** @type {Map<string,number>} */
   const found = new Map();
-  /** @param {string} name - Item */
+  /**
+   * @param {string} name - Item
+   * @returns {Map<string, number>}
+   */
   const add = name => found.set(name, (found.get(name) ?? 0) + 1);
   // Prints nothing and exits 1 for a tree without text.
   const text = await gitTry(
@@ -567,7 +594,9 @@ const automatic = async ({ options }, sides) => {
 };
 
 /** @param {Map<string,number>} side - Content
- * @param {string} item - Line, file or mode */
+ * @param {string} item - Line, file or mode
+ * @returns {number}
+ */
 const count = (side, item) => side.get(item) ?? 0;
 
 /** @param {Map<string,number>[]} sides - Contents
@@ -587,7 +616,9 @@ const origins = async (history, { fork, head, base }) => {
   /** @type {Map<string,Share>} */
   const authored = new Map();
   /** @param {string} range - Revision limit
-   * @param {string} not - Known commits */
+   * @param {string} not - Known commits
+   * @returns {Promise<Set<string>>}
+   */
   const list = async (range, not) => {
     const out = await run('rev-list', range, `^${not}`);
 
@@ -635,12 +666,17 @@ const origins = async (history, { fork, head, base }) => {
   return { authored, settled, touched };
 };
 
-/** @param {string} item - Line, file or mode */
+/**
+ * @param {string} item - Line, file or mode
+ * @returns {boolean}
+ */
 const isMode = item => / is \d+$/.test(item);
 
 /** Everything in files that the review showed as new.
  * @param {History} history - Repository
- * @param {Review} review - Reviewed range */
+ * @param {Review} review - Reviewed range
+ * @returns {Promise<Map<any, any>>}
+ */
 const additions = async (history, { fork, head }) => {
   const out = await history.run(
     'diff-tree',
@@ -673,10 +709,15 @@ export async function judge(history, review, landing) {
   );
   const { authored, settled, touched } = await origins(history, review);
   const fresh = await additions(history, review);
-  /** @param {string} item - Changed line */
+  /**
+   * @param {string} item - Changed line
+   * @returns {number}
+   */
   const shown = item => count(reviewed, item) - count(start, item);
   /** @param {string} item - Changed line
-   * @param {number} landed - By how many */
+   * @param {number} landed - By how many
+   * @returns {boolean}
+   */
   const explained = (item, landed) => {
     const side = landed < 0 ? 'lost' : 'gained';
     const size = Math.abs(landed);
@@ -690,7 +731,10 @@ export async function judge(history, review, landing) {
         (landed > 0 && count(fresh, item) >= size))
     );
   };
-  /** @param {string} item - Changed line */
+  /**
+   * @param {string} item - Changed line
+   * @returns {number}
+   */
   const landed = item => count(after, item) - count(target, item);
   const wrong = [...items(target, after)].filter(item => {
     // The mode of a file that came or went says nothing new.

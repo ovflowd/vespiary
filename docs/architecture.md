@@ -476,8 +476,9 @@ instructions tell each one who it is and who the others are.
 They share the queue, the requests and the board, and must not do the same thing twice:
 
 - Each open request and each finished job is handed to one orchestrator, which holds a lease on it
-  in the store (`orchestrator.claim:request:<id>`, `orchestrator.claim:job:<id>`), renewed on every
-  guard tick. New items go to the orchestrator holding the fewest (`orchestrator.routing:
+  in the store (`orchestrator.claim:request:<id>`, `orchestrator.claim:job:<id>`). The coordinator
+  [renews active claims](design/multi-orchestrator.md#coordination).
+  New items go to the orchestrator holding the fewest (`orchestrator.routing:
   least-loaded`) or the next in turn (`round-robin`). A job's result goes back to the orchestrator
   that queued it when it can work.
 - Its nudges and waiting work cover only its share. `list_requests` shows it its own requests and

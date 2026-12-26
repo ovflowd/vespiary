@@ -1,3 +1,5 @@
+/** @import { Account, SettingsEntry } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
@@ -209,6 +211,8 @@ const OWNERS = {
  * A signing profile with its private key.
  *
  * @param {string} secret - The key
+ * @returns {{ name: string, userName: string, userEmail: string, signing:
+ * 'ssh', publicKey: string, secret: string }}
  */
 const signer = secret => ({
   name: 'signer',
@@ -391,7 +395,10 @@ for (const driver of DRIVERS) {
         authKind: 'api_key',
         secret: added.ref,
       });
-      /** @param {string | null} apiKey - The voice key */
+      /**
+       * @param {string | null} apiKey - The voice key
+       * @returns {Promise<SettingsEntry>}
+       */
       const save = apiKey =>
         settings.update('messaging', { voice: { openai: { apiKey } } });
       await save(added.ref);
@@ -518,10 +525,16 @@ for (const driver of DRIVERS) {
       it(`${secret ? 'enters' : 'clears'} keys that no longer decrypt one by one`, async () => {
         await using t = await createTestServices({ driver });
         const { secrets, settings } = t.services;
-        /** @param {string | null} apiKey - The voice key */
+        /**
+         * @param {string | null} apiKey - The voice key
+         * @returns {Promise<SettingsEntry>}
+         */
         const setVoice = apiKey =>
           settings.update('messaging', { voice: { openai: { apiKey } } });
-        /** @param {string | null} botToken - The channel's token */
+        /**
+         * @param {string | null} botToken - The channel's token
+         * @returns {Promise<SettingsEntry>}
+         */
         const setToken = botToken =>
           settings.update('messaging', {
             channels: [
@@ -879,6 +892,7 @@ for (const driver of DRIVERS) {
       /**
        * @param {string} secret - The reference
        * @param {string} [label] - The account's label
+       * @returns {Promise<Account>}
        */
       const use = (secret, label = secret) =>
         accounts.create({

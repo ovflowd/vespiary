@@ -53,6 +53,7 @@ export const FAKE_AGENT = join(import.meta.dirname, 'executor-agent.mjs');
  *
  * @param {string} home - Disposable fixture home
  * @param {string} [setup] - Exact setup command for the test project
+ * @returns {Promise<string>}
  */
 export async function fakeReviewPath(home, setup = '') {
   const bin = join(home, 'review-bin');
@@ -471,6 +472,7 @@ export const cleanupExecutors = (t, h, ...executors) => {
  * A terminal queue state can precede removal of the executor's state file.
  * @param {string} path - State file
  * @param {Parameters<typeof waitUntil>[1]} options - Timeout and diagnostic
+ * @returns {Promise<void>}
  */
 export const waitForStateRemoval = (path, options) =>
   waitUntil(async () => {

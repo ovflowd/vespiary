@@ -57,6 +57,7 @@ const legacyDigest = `(${legacy}
 /**
  * Project metadata alone cannot identify the capability an old reply used.
  * @param {'sqlite' | 'postgres'} driver - Store dialect
+ * @returns {string} The SQL condition
  */
 const legacyJobReply = driver => `(required_permission IS NULL
   AND direction = 'out' AND kind = 'text' AND COALESCE(request_id, '') = ''
@@ -354,6 +355,8 @@ export const readState = async (deps, personId, view = 'all') => {
  * Page activity independently so progress can't push an action out of the inbox.
  * @param {ChatDeps} deps - Services
  * @param {string} personId - Thread owner
+ * @returns {Promise<{ id: number, text: string, kind: string, read: boolean,
+ * at: number }[]>} The newest activity and actions
  */
 export const notices = async (deps, personId) => {
   const { sql, params } = await visibility(deps, personId, 'notifications');

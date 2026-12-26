@@ -3,6 +3,7 @@ import { invalid } from '#core/errors.mjs';
 import { enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 
+/** @import { Client } from '../types.d.ts' */
 /** @import {Command} from 'commander' */
 /** @import { CommandContext, Io } from '../types.d.ts' */
 
@@ -61,7 +62,9 @@ export function registerFollowupCommands(io, program) {
 /** @param {Awaited<ReturnType<CommandContext['client']>>} client - API
  * @param {string} action - Subcommand
  * @param {string} path - Encoded record route
- * @param {{query:URLSearchParams,reason?:string,note?:string,ids:string[],issue:boolean,confirmedMissing:boolean}} options - Listing and export options */
+ * @param {{query:URLSearchParams,reason?:string,note?:string,ids:string[],issue:boolean,confirmedMissing:boolean}} options - Listing and export options
+ * @returns {ReturnType<Client['request']>} The daemon payload for the selected subcommand.
+ */
 function execute(
   client,
   action,

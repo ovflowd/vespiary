@@ -22,6 +22,7 @@ const NOW = Date.UTC(2026, 11, 17, 10, 0);
  *
  * @param {string} input
  * @param {string} out
+ * @returns {Promise<string>}
  */
 const run = async (input, out) => {
   const stdout = new PassThrough();

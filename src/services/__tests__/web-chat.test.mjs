@@ -8,6 +8,7 @@ import { migrate } from '#store/migrate.mjs';
 import { MIGRATIONS } from '#store/migrations/index.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
+/** @import { RunResult } from '#store/types.d.ts' */
 
 for (const driver of DRIVERS) {
   it(`filters legacy queue ranks and counts before paging upgraded chat (${driver})`, async () => {
@@ -243,7 +244,8 @@ for (const driver of DRIVERS) {
         original: 'a.png',
       });
 
-    /** Marks the person's rows as stored before access metadata existed. */
+    /** Marks the person's rows as stored before access metadata existed.
+     * @returns {Promise<RunResult>} */
     const makeLegacy = () =>
       t.store.run(
         'UPDATE web_chat_messages SET required_projects = NULL WHERE person_id = ?',

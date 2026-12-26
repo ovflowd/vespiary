@@ -21,6 +21,7 @@ import { jobSubject, lockJob, reload } from './rows.mjs';
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Actor, Job, QueueDeps } from '../types.d.ts' */
+/** @import { output } from 'zod' */
 
 export const modelSchema = z.strictObject({
   ...accountFields,
@@ -41,6 +42,7 @@ const nodeTargets = z.object({
  * @param {string|null|undefined} model - Patch field
  * @param {z.output<typeof snapshot>|undefined} previous - Saved target
  * @param {string|null} fallback - Routing default
+ * @returns {string | null} The model to save
  */
 function editedModel(model, previous, fallback) {
   if (model === undefined) {
@@ -54,6 +56,8 @@ function editedModel(model, previous, fallback) {
  * @param {{nodeId:string,model?:string|null,effort?:string|null}[]} nodes - Current matching defaults
  * @param {{saved?:z.output<typeof nodeTargets>,model?:string|null}} input - Edit
  * @param {(node?:{model?:string|null,effort?:string|null},previous?:z.output<typeof snapshot>)=>{model:string|null,effort:string|null}} choose - Resolve one target
+ * @returns {{ nodeId: string, model: string | null, effort: string | null }[]}
+ * A target for each node
  */
 function selectNodes(nodes, { saved, model }, choose) {
   const selected = (saved?.nodes ?? []).map(entry => ({
@@ -79,6 +83,9 @@ function selectNodes(nodes, { saved, model }, choose) {
  * @param {Record<string, unknown>} overrides - Project overrides
  * @param {string} provider - Provider id
  * @param {{model?:string|null, effort?:string|null,nodeAffinity?:string|null,saved?:z.output<typeof nodeTargets>,job?:{kind:string,mode:"rw"|"ro"}}} input - Job fields
+ * @returns {{ base: { model: string | null, effort: string | null }, nodes: {
+ * nodeId: string, model: string | null, effort: string | null }[] }} The base
+ * and node targets
  */
 export const targetChoices = (
   { providers, swarm },
@@ -142,6 +149,9 @@ export const targetChoices = (
  * @param {Record<string, unknown>} overrides - Project preferences
  * @param {string} provider - Provider id
  * @param {Parameters<typeof targetChoices>[3]} input - Job fields
+ * @returns {{ targets: string | null, problem: string | undefined, model:
+ * string | null, effort: string | null }} The base target and the snapshot to
+ * save
  */
 const candidateTarget = (config, overrides, provider, input) => {
   const { base, nodes } = targetChoices(config, overrides, provider, input);
@@ -177,6 +187,10 @@ const candidateTarget = (config, overrides, provider, input) => {
  * Extract the explicit overrides from a fallback spec.
  * @param {Parameters<typeof targetChoices>[0]} config - Routing defaults
  * @param {string} spec - Provider or provider:model
+ * @returns {{ provider: string, model: string | undefined, effort:
+ * NonNullable<Parameters<typeof
+ * targetChoices>[0]['swarm']['fallbackEfforts']>[string] | undefined }} The
+ * provider, model and effort
  */
 const fallbackInput = (config, spec) => {
   const [provider, ...parts] = spec.split(':');
@@ -193,6 +207,8 @@ const fallbackInput = (config, spec) => {
  * @param {Record<string, unknown>} overrides - Project preferences
  * @param {string} spec - Provider or provider:model
  * @param {string|null} [nodeAffinity] - Pinned node
+ * @returns {ReturnType<typeof candidateTarget> & { provider: string }} The
+ * target with its provider
  */
 export const fallbackTarget = (config, overrides, spec, nodeAffinity) => {
   const { provider, ...input } = fallbackInput(config, spec);
@@ -224,6 +240,8 @@ const validateFallbacks = (config, overrides, nodeAffinity) => {
 /**
  * Read the routing defaults once for all targets in a write.
  * @param {QueueDeps['settings']} settings - Current routing settings
+ * @returns {Promise<{ providers: Settings['providers'], swarm:
+ * Settings['swarm'] }>} The provider and swarm settings
  */
 export const routing = async settings => {
   const providers = await settings.get('providers');
@@ -331,6 +349,7 @@ export const validateProjectTargets = async (settings, current, overrides) => {
  * @param {Record<string, unknown>} overrides - Project preferences
  * @param {string} provider - Provider id
  * @param {Parameters<typeof candidateTarget>[3] & {labels:string[],job:{kind:string,mode:'rw'|'ro'}}} input - Job fields
+ * @returns {Promise<ReturnType<typeof candidateTarget>>} The checked target
  */
 export const resolveTarget = async (deps, overrides, provider, input) => {
   if (input.nodeAffinity) {
@@ -342,8 +361,10 @@ export const resolveTarget = async (deps, overrides, provider, input) => {
   return target;
 };
 
-/** Reads snapshots from current and pre-snapshot queued jobs.
+/**
+ * Reads snapshots from current and pre-snapshot queued jobs.
  * @param {Row} row - Locked job
+ * @returns {output<typeof nodeTargets>} The base and node targets
  */
 export function savedTargets(row) {
   return parseInput(
@@ -373,11 +394,13 @@ function assertRevision(row, revision) {
   }
 }
 
-/** Resolve a queued job edit against its routing context.
+/**
+ * Resolve a queued job edit against its routing context.
  * @param {QueueDeps} deps - Queue services
  * @param {Row} row - Locked job
  * @param {string} provider - Provider after applying the edit
  * @param {{patch: z.output<typeof modelPatchSchema>, partial?: boolean}} edit - Model edit
+ * @returns {Promise<ReturnType<typeof candidateTarget>>} The new target
  */
 async function resolveModelEdit(deps, row, provider, { patch, partial }) {
   const project = await deps.projects.get(String(row.project_id));

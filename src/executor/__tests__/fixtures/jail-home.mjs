@@ -1,3 +1,8 @@
+/** @import { Paths, CommandResult } from '#core/types.d.ts' */
+/** @import { Logger } from 'pino' */
+/** @import { WorkspaceManager } from '#executor/types.d.ts' */
+/** @import { JanitorReport } from '#janitor/types.d.ts' */
+
 import { spawnSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -72,6 +77,7 @@ export const jailJob = (id, fields = {}) =>
  * @param {{ isolated?: boolean, sandbox?: boolean, env?: Record<string, string> }} [options]
  * - Without the jail for comparison, whether the test needs a real sandbox, and
  * more of the daemon's environment
+ * @returns {Promise<{ home: string; root: string; paths: Paths; deps: { paths: Paths; env: Record<string, string>; log: Logger; isolated: boolean; }; project: Project; manager: WorkspaceManager; prepare: (id: string, fields?: Partial<Job>, auth?: Record<string, string>) => Promise<Workspace>; } | null>}
  */
 export const jailHome = async (t, options = {}) => {
   const { isolated = true, sandbox = true, env = {} } = options;
@@ -118,7 +124,9 @@ export const jailHome = async (t, options = {}) => {
   const manager = createWorkspaceManager(deps);
   /** @param {string} id - Job
    * @param {Partial<Job>} [fields] - More of it
-   * @param {Record<string, string>} [auth] - The login of a Git account */
+   * @param {Record<string, string>} [auth] - The login of a Git account
+   * @returns {Promise<Workspace>}
+   */
   const prepare = async (id, fields, auth) => {
     const work = await manager.prepare(jailJob(id, fields), project, auth);
     work.repositoryIdentity = await repositoryIdentity(project, {
@@ -138,6 +146,7 @@ export const jailHome = async (t, options = {}) => {
  * @param {Workspace} workspace - The checkout
  * @param {string} script - What to run
  * @param {number} [timeoutMs] - How long it may take
+ * @returns {Promise<CommandResult>}
  */
 export const runInside = (deps, workspace, script, timeoutMs = 60_000) =>
   runGit(['-c', `alias.inside=!${script}`, 'inside'], {
@@ -152,6 +161,7 @@ export const runInside = (deps, workspace, script, timeoutMs = 60_000) =>
  * @param {TestContext} t - Cleanup
  * @param {NonNullable<Awaited<ReturnType<typeof jailHome>>>} h - Workspaces
  * @param {Project[]} [folders] - Projects that are a folder of the owner
+ * @returns {Promise<JanitorReport>}
  */
 export const clean = async (t, h, folders = []) => {
   const services = await createTestServices();

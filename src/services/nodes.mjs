@@ -29,6 +29,7 @@ import { ACTIVE_STATES_SQL } from './constants.mjs';
  *   ServiceDeps,
  * } from './types.d.ts'
  */
+/** @import { BoundOperations } from './types.d.ts' */
 
 const registerNodeSchema = z.strictObject({
   id: z.string().min(1).max(100),
@@ -441,6 +442,10 @@ const remove = (deps, id, actor) =>
  * The cluster's nodes: registration, heartbeats, draining and capabilities.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
+ * @returns {BoundOperations<{ get: typeof get, list: typeof list, held: typeof
+ * held, register: typeof register, heartbeat: typeof heartbeat, setDraining:
+ * typeof setDraining, setCapabilities: typeof setCapabilities, remove: typeof
+ * remove }>} The node operations.
  */
 export const createNodesService = deps =>
   bindOperations(deps, {

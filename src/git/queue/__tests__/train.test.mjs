@@ -46,7 +46,10 @@ it('checks the full reviewed range after a pre-enrollment revert', async () => {
       'undo A'
     );
     const blob = await run('hash-object', '-w', '/dev/null');
-    /** @param {string} parent - Apply B with or without A */
+    /**
+     * @param {string} parent - Apply B with or without A
+     * @returns {Promise<string>}
+     */
     async function append(parent) {
       await run('read-tree', parent);
       await run(

@@ -147,7 +147,10 @@ it('fails the job with the reason, and stops its agent, when the agent cannot be
 });
 
 /** @import {TrackedJob} from '../types.d.ts' */
-/** @param {string} text - A message of Codex */
+/**
+ * @param {string} text - A message of Codex
+ * @returns {string}
+ */
 const codexMessage = text =>
   JSON.stringify({
     type: 'item.completed',
@@ -337,7 +340,9 @@ it('regenerates the lockfile before setup and names the command that failed', as
 });
 
 /** @param {string} name - Failed test
- * @param {number} time - Variable duration */
+ * @param {number} time - Variable duration
+ * @returns {string}
+ */
 const result = (name, time) => {
   const report = checkOutput();
   report.output(

@@ -6,6 +6,8 @@ import { createProject } from '#test/services.mjs';
 
 import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
 
+/** @import { Approval, Project } from '../../services/models.d.ts' */
+/** @import { SentReaction } from '../platforms/memory.mjs' */
 /** @import { Harness } from './fixtures/harness.mjs' */
 
 const PNG = Buffer.from(
@@ -16,16 +18,25 @@ const PNG = Buffer.from(
 /** @type {Harness} */
 let h;
 
-/** @param {Harness} harness */
+/**
+ * @param {Harness} harness
+ * @returns {string[]}
+ */
 const groupTexts = harness =>
   harness
     .sent()
     .filter(item => item.type === 'group')
     .map(item => item.text);
-/** @param {Harness} harness */
+/**
+ * @param {Harness} harness
+ * @returns {string}
+ */
 const lastDm = harness =>
   harness.sent().findLast(item => item.type === 'dm')?.text ?? '';
-/** @param {Harness} harness */
+/**
+ * @param {Harness} harness
+ * @returns {SentReaction[]}
+ */
 const reactions = harness =>
   harness.sent().filter(item => item.type === 'react');
 
@@ -33,6 +44,7 @@ const reactions = harness =>
  * Creates the web project and grants Carol permission to answer its approvals.
  *
  * @param {Harness} harness - The active harness
+ * @returns {Promise<Project>}
  */
 const webApprovalProject = async ({ services }) => {
   const project = await services.projects.create({
@@ -52,6 +64,7 @@ const webApprovalProject = async ({ services }) => {
  * it.
  * @param {Harness} harness
  * @param {string} [summary]
+ * @returns {Promise<{ approval: Approval; messageId: string; }>}
  */
 async function announced(harness, summary = 'git push origin main') {
   const approval = await harness.services.approvals.create({
@@ -72,6 +85,7 @@ async function announced(harness, summary = 'git push origin main') {
  * a chat announcement shows.
  * @param {Harness} harness
  * @param {string[]} [lines]
+ * @returns {Promise<{ approval: Approval; messageId: string; text: string; }>}
  */
 async function announcedWrite(
   harness,
@@ -106,6 +120,7 @@ async function announcedWrite(
  * @param {Harness} harness
  * @param {string} command
  * @param {{ requestedBy?: string, kind?: string }} [request]
+ * @returns {Promise<{ approval: Approval; text: string; }>}
  */
 async function announcedCommand(
   harness,
@@ -125,6 +140,7 @@ async function announcedCommand(
 /**
  * What the bot says when a message about an approval was no answer to it.
  * @param {{ ref: string, summary: string }} approval
+ * @returns {string}
  */
 const stillWaits = ({ ref, summary }) =>
   `That did not answer an approval. \`${ref}\` still waits:\n> ${summary}\nRead all of it on the dashboard's Approvals page or with \`vespiary approvals show ${ref}\`; its message says how to answer.`;
@@ -293,7 +309,10 @@ describe('messaging router', () => {
       };
       const waits =
         'An approval still waits. Reply to its message to answer it.';
-      /** What the bot says to a message. @param {any} message */
+      /**
+       * What the bot says to a message. @param {any} message
+       * @returns {Promise<string[]>}
+       */
       const said = async message => {
         h.sent().length = 0;
         await h.receive({ ...chat, ...message });
@@ -346,7 +365,10 @@ describe('messaging router', () => {
         chatKind: /** @type {const} */ ('dm'),
         chatId: PHONES.carol,
       };
-      /** @param {string} text @param {any} [chat] */
+      /**
+       * @param {string} text @param {any} [chat]
+       * @returns {Promise<string[]>}
+       */
       const said = async (text, chat = dm) => {
         h.sent().length = 0;
         await h.receive({ from: PHONES.carol, ...chat, text });
@@ -983,10 +1005,16 @@ describe('messaging router', () => {
         resetsAt: Date.UTC(2026, 11, 19),
         since,
       });
-      /** @param {string} from @param {string} text */
+      /**
+       * @param {string} from @param {string} text
+       * @returns {Promise<void>}
+       */
       const write = (from, text) =>
         h.receive({ from, text, mentionsBot: true });
-      /** Replies that explain the pause. */
+      /**
+       * Replies that explain the pause.
+       * @returns {string[]}
+       */
       const explained = () =>
         groupTexts(h).filter(text => text.includes('orchestrator is paused'));
 

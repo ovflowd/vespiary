@@ -12,8 +12,10 @@ import { workRoot } from './decisions.mjs';
 /** @import { z } from 'zod' */
 /** @import { ApprovalsDeps, Approval } from './types.d.ts' */
 /** @import { DecisionInput, DecisionOrigin } from './decision-types.d.ts' */
+/** @import { Row } from '#store/types.d.ts' */
 
-/** @param {DecisionInput['options'][number]['action']} action - Proposed action */
+/** @param {DecisionInput['options'][number]['action']} action - Proposed action
+ * @returns {string | null} Job or work item the action applies to. */
 const actionTarget = action => {
   if (action && 'workItem' in action) {
     return action.workItem;
@@ -22,7 +24,9 @@ const actionTarget = action => {
 };
 
 /** @param {ApprovalsDeps} deps - Request store
- * @param {string|undefined} ref - Optional request or job reference */
+ * @param {string|undefined} ref - Optional request or job reference
+ * @returns {Promise<Row | null>} The locked
+ * request, or null without a request reference. */
 const linkedRequest = async (deps, ref) => {
   if (!ref?.startsWith('r_')) {
     return null;
@@ -85,7 +89,8 @@ const validateChoices = (data, origin) => {
   }
 };
 
-/** @param {string} context - What the decision is about */
+/** @param {string} context - What the decision is about
+ * @returns {string} Context cut to what a request may store. */
 const escalationReason = context =>
   cutText(context, 2000, { where: 'the approval has the whole text' });
 

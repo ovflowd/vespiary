@@ -9,12 +9,14 @@ import { DRIVERS } from '#test/stores.mjs';
 import { runJanitor } from '../janitor.mjs';
 import { recordPass } from '../report.mjs';
 
+/** @import { JanitorReport } from '../types.d.ts' */
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 
 /** Run a full pass on a healthy disk.
  * @param {TestServices} t - Services
  * @param {{apply?:boolean,leader?:boolean}} [options] - Kind of pass
+ * @returns {Promise<{ report: JanitorReport; memories: Map<string, string>; }>}
  */
 const clean = async (t, { apply = true, leader = true } = {}) => {
   const report = await runJanitor({
@@ -75,7 +77,10 @@ for (const driver of DRIVERS) {
       role: 'admin',
       personId: anna.id,
     });
-    /** @param {Record<string,unknown>} note - Fields that matter */
+    /**
+     * @param {Record<string,unknown>} note - Fields that matter
+     * @returns {Promise<string>}
+     */
     const add = async note => {
       const saved = await memoryCommand(s, owner, {
         action: 'create',
@@ -274,7 +279,10 @@ for (const driver of DRIVERS) {
       via: 'socket',
       role: 'admin',
     });
-    /** @param {Record<string,unknown>} note - Fields that matter */
+    /**
+     * @param {Record<string,unknown>} note - Fields that matter
+     * @returns {Promise<string>}
+     */
     const add = async note => {
       const saved = await memoryCommand(s, caller, {
         action: 'create',

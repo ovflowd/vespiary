@@ -104,6 +104,7 @@ it('denies issue tools to an agent and rejects writes when the project grant is 
    * @param {string} token - Fixture token
    * @param {string} name - MCP tool
    * @param {object} args - Tool arguments
+   * @returns {Promise<string>} The MCP response body before decoding.
    */
   const invoke = async (token, name, args) => {
     const response = await server.app.inject({

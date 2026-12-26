@@ -184,7 +184,10 @@ describe('what a signature is compared with', () => {
     }
     const rows = await lentRows();
     assert.deepEqual(rows, []);
-    /** @param {string} name - Bytes of a name */
+    /**
+     * @param {string} name - Bytes of a name
+     * @returns {string}
+     */
     const author = name =>
       parseCommit(payload({ author: `${name} <a@b> 1 +0000` })).author.name;
     assert.notEqual(author('Jos\xe9'), author('Jos\xff'));
@@ -219,7 +222,10 @@ describe('the node that asks for a signature', () => {
       const made = await leased(t, test);
       const { payload, jobId, leaseToken, lentRows } = made;
       const { queue, jobs, settings } = t.services;
-      /** The signer is asked right after this read. */
+      /**
+       * The signer is asked right after this read.
+       * @returns {Promise<any>}
+       */
       const get = async (/** @type {any} */ section) => {
         if (section === 'executor' && how === 'ended') {
           await queue.complete(jobId, leaseToken, {

@@ -10,7 +10,7 @@ import { parseInput } from '#core/validation.mjs';
 
 import { KV, TMUX_SESSION } from './constants.mjs';
 
-/** @import { Session } from './types.d.ts' */
+/** @import { Session, SessionMode } from './types.d.ts' */
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { ProviderRoute } from './failover-types.d.ts' */
 /** @import { Paths } from '#core/types.d.ts' */
@@ -230,7 +230,12 @@ const displayTarget = ({ provider, model, effort, mode }) => ({
   mode,
 });
 
-/** @param {OrchestratorSection} settings - Target and policy at launch */
+/**
+ * @param {OrchestratorSection} settings - Target and policy at launch
+ * @returns {ReturnType<typeof displayTarget> & Pick<OrchestratorSection,
+ * 'account' | 'accountFailover'>}
+ * The target with account selection settings included.
+ */
 export const launchTarget = settings => ({
   ...displayTarget(settings),
   account: settings.account,
@@ -242,6 +247,13 @@ export const launchTarget = settings => ({
  * @param {OrchestratorSection} settings - Saved target
  * @param {Session|null} session - Running target
  * @param {ProviderRoute} route - Where it runs during an outage
+ * @returns {{provider: Session['provider'], model: string | null, effort:
+ * Session['effort'], configured: ReturnType<typeof displayTarget> &
+ * Partial<Pick<OrchestratorSection, 'account' | 'accountFailover'>> &
+ * {fallbacks: OrchestratorSection['fallbacks']}, failover?: {from:
+ * Session['provider'], since: number, reason: string | undefined},
+ * modelChange?: string, modeChange?: string, mode: SessionMode}}
+ * The effective target alongside the configured preferences.
  */
 export const statusTarget = (settings, session, route) => {
   const { since, reason } = route;

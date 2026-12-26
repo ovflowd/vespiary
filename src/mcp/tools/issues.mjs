@@ -18,6 +18,9 @@ import { jobId, requestId } from './input-schemas.mjs';
 import { issueScope, issueSender } from './issue-scope.mjs';
 import { result } from './result.mjs';
 
+/** @import { HumanRequest } from '../../services/request-types.d.ts' */
+/** @import { Person, Project } from '../../services/models.d.ts' */
+/** @import { ToolResult } from '../types.d.ts' */
 /** @import {ToolCall} from '../types.d.ts' */
 
 const projectInput = {
@@ -33,6 +36,9 @@ const numberInput = {
  * Check the authenticated caller and the verified chat sender for a write.
  * @param {ToolCall} call - Authenticated caller
  * @param {{project:string,request_id?:string}} args - Target and originating request
+ * @returns
+ * {Promise<{ project: Project; sender: { request: HumanRequest; person: Person; } | null; }>}
+ * The resolved project and the sender when the write is tied to a request.
  */
 const writeProject = async (call, args) => {
   const sender = await issueSender(call, args.request_id);
@@ -50,7 +56,10 @@ const writeProject = async (call, args) => {
   return { project, sender };
 };
 
-/** @param {ToolCall} call - Authenticated principal */
+/**
+ * @param {ToolCall} call - Authenticated principal
+ * @returns {{ actor: string; via: string; }} The actor and audit channel.
+ */
 const writerOf = call => ({ actor: call.auth.actor, via: 'mcp' });
 
 const issueCommentInput = z.strictObject({
@@ -82,6 +91,7 @@ export const issueTools = [
      * Process the validated issue command.
      * @param {{ request_id?: string; project?: string; ref: string }} args - Validated command
      * @param {ToolCall} call - Authenticated caller
+     * @returns {Promise<ToolResult>} The visible issue and its local record.
      */
     async run(args, call) {
       const sender = await issueSender(call, args.request_id);
@@ -116,6 +126,7 @@ export const issueTools = [
      * Process the validated issue command.
      * @param {{ job_id: string; ref: string; request_id?: string }} args - Validated command
      * @param {ToolCall} call - Authenticated caller
+     * @returns {Promise<ToolResult>} The job’s scoped issue context.
      */
     async run(args, call) {
       const sender = await issueSender(call, args.request_id);
@@ -173,6 +184,7 @@ export const issueTools = [
      * Process the validated issue command.
      * @param {z.output<typeof issueCommentInput>} args - Validated command
      * @param {ToolCall} call - Authenticated caller
+     * @returns {Promise<ToolResult>} The comment result or the required confirmation.
      */
     async run(args, call) {
       const { project, sender } = await writeProject(call, args);
@@ -209,7 +221,10 @@ export const issueTools = [
           summary: `Post comment on ${project.name}#${args.number}\n\n${change.body}`,
           ref: args.approval_ref,
           waitSec: args.wait_sec,
-          /** Post the exact comment covered by the approval. */
+          /**
+           * Post the exact comment covered by the approval.
+           * @returns {Promise<ToolResult>} The provider outcome for the approved comment.
+           */
           async act() {
             const data = await call.services.issues.write(
               project,
@@ -235,6 +250,7 @@ export const issueTools = [
      * Process the validated issue command.
      * @param {z.output<typeof issueUpdateInput>} args - Validated command
      * @param {ToolCall} call - Authenticated caller
+     * @returns {Promise<ToolResult>} The update result or the required confirmation.
      */
     async run(args, call) {
       const { project, sender } = await writeProject(call, args);
@@ -253,7 +269,10 @@ export const issueTools = [
         },
         ref: args.approval_ref,
         waitSec: args.wait_sec,
-        /** Apply only the issue change covered by the call. */
+        /**
+         * Apply only the issue change covered by the call.
+         * @returns {Promise<ToolResult>} The provider outcome for the approved update.
+         */
         async act() {
           const data = await call.services.issues.write(
             project,

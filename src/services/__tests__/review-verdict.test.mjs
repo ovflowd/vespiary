@@ -19,7 +19,8 @@ const note =
   '2. src/job.mjs:12 — naming\nRelease blocker: no\nReproduction: read line 12\nSuggested fix: rename';
 const changes = `CHANGES REQUESTED\nReviewed commit: ${head}\n${defect}\n${note}`;
 
-/** @param {string} report - Sample review */
+/** @param {string} report - Sample review
+ * @returns {ReturnType<typeof parseVerdict>} */
 const parse = report => parseVerdict(report, head, head);
 
 it('reads legacy headers, explicit severity, Markdown and tables', () => {
@@ -163,7 +164,8 @@ for (const [name, cases] of Object.entries({
 
 it('distinguishes standalone blocker counts from prose in legacy and SHA-bound reviews', () => {
   for (const format of ['legacy', 'SHA-bound']) {
-    /** @param {string} body - Report body */
+    /** @param {string} body - Report body
+     * @returns {ReturnType<typeof parseVerdict>} */
     const approve = body =>
       format === 'legacy'
         ? parse(`APPROVED\n${body}`)

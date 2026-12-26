@@ -3,11 +3,17 @@ import { join } from 'node:path';
 
 import { git } from '#executor/git.mjs';
 
-/** @param {string} home - Scratch directory */
+/**
+ * @param {string} home - Scratch directory
+ * @returns {Promise<{ source: string; run: (...args: string[]) => Promise<string>; head: string; base: string; moved: string; }>}
+ */
 export async function repository(home) {
   const cwd = join(home, 'remote.git');
   await mkdir(cwd);
-  /** @param {string[]} args - Git arguments */
+  /**
+   * @param {string[]} args - Git arguments
+   * @returns {Promise<string>}
+   */
   const run = async (...args) => {
     const out = await git(args, {
       cwd,

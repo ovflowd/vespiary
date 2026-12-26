@@ -40,6 +40,7 @@ export const gitSource = z
 /**
  * Preserve the SSH login used by git, but remove legacy embedded credentials.
  * @param {string} source - Stored git source
+ * @returns {string} A source that is safe to keep and show.
  */
 const cleanSource = source => {
   const url = URL.parse(source);

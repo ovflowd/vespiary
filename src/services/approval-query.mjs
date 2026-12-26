@@ -10,7 +10,8 @@ const approvalProject = `COALESCE(
   (SELECT s.project_id FROM legacy_review_series s WHERE s.series_id = approvals.review_series_id)
 )`;
 
-/** @param {readonly string[] | null | undefined} projectIds - Visible projects */
+/** @param {readonly string[] | null | undefined} projectIds - Visible projects
+ * @returns {SqlCondition} A clause on each approval's project. */
 export const approvalInProjects = projectIds =>
   inProjects(approvalProject, projectIds);
 

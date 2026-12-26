@@ -15,6 +15,8 @@ const asks =
 
 /** How a reply waits for the owner or speaks to them, by name too.
  * @param {string[]} names - What the owners are called
+ * @returns {{ waiting: RegExp; addressed: RegExp; }}
+ * Patterns for a pending decision and a direct address to the owner.
  */
 const ownerPatterns = names => {
   const owner = ['owner', ...names].map(name => RegExp.escape(name)).join('|');
@@ -73,6 +75,8 @@ export const ownerQuestion = (text, names = []) => {
 /** Read the latest reply without the composer, prompt or provider status.
  * @param {string} text - Idle pane snapshot
  * @param {ProviderAdapter} adapter - Provider and its pane grammar
+ * @returns {{ text: string; turn: string; }}
+ * The relevant reply tail and latest turn, empty when no turn is visible.
  */
 export const finalPaneReply = (text, adapter) => {
   const reply = chatView(text, {
@@ -89,7 +93,15 @@ export const finalPaneReply = (text, adapter) => {
   return { text: lines.slice(Math.max(0, last)).join('\n'), turn: reply };
 };
 
-/** @param {string} context - Question, with relevant context */
+/**
+ * @param {string} context - Question, with relevant context
+ * @returns {{ context: string;
+ * options: { label: string;
+ * consequence: string;
+ * }[];
+ * default: string;
+ * }} The clarification choice with deferral as the default.
+ */
 export const clarify = context => ({
   context,
   options: [
@@ -157,7 +169,9 @@ export const recordAnswers = async (runtime, refs) => {
 };
 
 /** @param {OrchestratorRuntime} runtime - Speaking orchestrator
- * @param {string} text - Headless turn output */
+ * @param {string} text - Headless turn output
+ * @returns {Promise<void>}
+ */
 export const detectHeadlessDecision = (runtime, text) =>
   detectDecision(runtime, {
     text: text.split(/\n?\[tool [^\n]+\]\n?/u).at(-1) ?? '',

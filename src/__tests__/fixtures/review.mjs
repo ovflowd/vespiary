@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { fingerprint } from '#src/review/contract.mjs';
 import { createProject } from '#test/services.mjs';
 
+/** @import { Job } from '#services/models.d.ts' */
 /** @import {Finding} from '#src/review/contract.mjs' */
 const head = 'a'.repeat(40);
 const next = 'b'.repeat(40);
@@ -17,7 +18,9 @@ const changes = `${defect}\n${note}\nVERDICT: CHANGES REQUESTED ${head}`;
 /** @param {TestServices} t - Test store
  * @param {Record<string,unknown>} [review] - Project options
  * @param {string} [branch] - Work branch
- * @param {{checkout?:{commit:string,baseCommit?:string,committed?:boolean,pushed?:boolean,mergeBranch?:string},title?:string}} [options] - Root checkout and original work title */
+ * @param {{checkout?:{commit:string,baseCommit?:string,committed?:boolean,pushed?:boolean,mergeBranch?:string},title?:string}} [options] - Root checkout and original work title
+ * @returns {Promise<Job>}
+ */
 async function setup(t, review = {}, branch = 'topic', options = {}) {
   const { queue, projects } = t.services;
   const project = await createProject(t.services);
@@ -38,7 +41,9 @@ async function setup(t, review = {}, branch = 'topic', options = {}) {
 }
 /** @param {TestServices} t - Test store
  * @param {string} text - Full verdict
- * @param {Record<string,unknown>} [metadata] - Checkout evidence */
+ * @param {Record<string,unknown>} [metadata] - Checkout evidence
+ * @returns {Promise<Job>}
+ */
 async function finish(t, text, metadata = { baseCommit: head }) {
   const { queue } = t.services;
   const job = await queue.lease({ nodeId: 'node' });
@@ -67,7 +72,10 @@ export async function awaitRetry(t, delay) {
   await reviews.tick();
 }
 
-/** @param {Partial<Finding>} [values] - Fixture overrides */
+/**
+ * @param {Partial<Finding>} [values] - Fixture overrides
+ * @returns {Finding}
+ */
 export function finding(values = {}) {
   /** @type {Finding} */
   const item = {
@@ -99,13 +107,17 @@ export const inspected = {
 };
 
 /** @param {string} tag - Fence tag
- * @param {unknown} data - Contract payload */
+ * @param {unknown} data - Contract payload
+ * @returns {string}
+ */
 export const block = (tag, data) =>
   `Completed inspection.\n\n\`\`\`${tag}\n${JSON.stringify(data)}\n\`\`\``;
 
 /** @param {string} commit - Exact head
  * @param {Finding[]} findings - Reported issues
- * @param {string[]|number[]} [files] - Inspected paths or indices */
+ * @param {string[]|number[]} [files] - Inspected paths or indices
+ * @returns {string}
+ */
 export const report = (commit, findings, files = paths) =>
   block('vespiary-review', {
     version: 1,

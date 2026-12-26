@@ -29,7 +29,12 @@ export class SessionProbe {
     this.probeAlertMs = probeAlertMs;
   }
 
-  /** The diagnostic shown until a conclusive check. */
+  /**
+   * The diagnostic shown until a conclusive check.
+   *
+   * @returns {string | undefined}
+   * The headless termination error or the active probe diagnostic, if any.
+   */
   get error() {
     return this.headless.termination.error ?? this.#uncertain?.error;
   }

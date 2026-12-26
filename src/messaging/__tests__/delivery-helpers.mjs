@@ -13,6 +13,10 @@ import { createPlatform as discordPlatform } from '../platforms/discord.mjs';
 import { createPlatform as slackPlatform } from '../platforms/slack.mjs';
 import { createPlatform as telegramPlatform } from '../platforms/telegram.mjs';
 
+/** @import { createPlatform as createDiscord } from '../platforms/discord.mjs' */
+/** @import { SentDmItem, SentGroupItem } from '../platforms/memory.mjs' */
+/** @import { createPlatform as createSlack } from '../platforms/slack.mjs' */
+/** @import { createPlatform as createTelegram } from '../platforms/telegram.mjs' */
 /** @import { ClientOptions } from 'discord.js' */
 /** @import { TestContext } from 'node:test' */
 /** @import { Harness } from './fixtures/harness.mjs' */
@@ -31,10 +35,16 @@ function cleanupHarness(getHarness, clearHarness) {
   });
 }
 
-/** @param {Harness} harness */
+/**
+ * @param {Harness} harness
+ * @returns {SentGroupItem[]}
+ */
 const groups = (harness, id = 'wa') =>
   harness.sent(id).filter(item => item.type === 'group');
-/** @param {Harness} harness */
+/**
+ * @param {Harness} harness
+ * @returns {SentDmItem[]}
+ */
 const dms = (harness, id = 'wa') =>
   harness.sent(id).filter(item => item.type === 'dm');
 
@@ -54,6 +64,7 @@ async function notify(harness, input) {
  * @param {'Discord user lookup' | 'Discord DM lookup' | 'Discord HTTP retry' | 'Telegram HTML rejection'} boundary - Where to pause
  * @param {() => Promise<void>} pause - Point at which access changes
  * @param {string[]} sent - Delivered content
+ * @returns {ReturnType<typeof createTelegram> | ReturnType<typeof createDiscord>}
  */
 const pausedAdapter = (boundary, pause, sent) => {
   const discord = boundary !== 'Telegram HTML rejection';
@@ -61,6 +72,7 @@ const pausedAdapter = (boundary, pause, sent) => {
   /**
    * @param {string} url - The fake request URL
    * @param {{body?: unknown}} init - The serialized message payload
+   * @returns {Promise<Response>}
    */
   const makeRequest = async (url, init) => {
     requests += 1;
@@ -79,7 +91,10 @@ const pausedAdapter = (boundary, pause, sent) => {
       super();
       this.request = options.rest?.makeRequest ?? makeRequest;
     }
-    /** @param {{content: string}} payload - Discord message */
+    /**
+     * @param {{content: string}} payload - Discord message
+     * @returns {Promise<any>}
+     */
     send = async payload => {
       const url = 'https://discord.test/messages';
       const options = { method: 'POST', body: JSON.stringify(payload) };
@@ -118,7 +133,9 @@ const pausedAdapter = (boundary, pause, sent) => {
     api = {
       /** @param {string} chatId - Destination
        * @param {string} text - Telegram message
-       * @param {{parse_mode?: string}} options - Message formatting */
+       * @param {{parse_mode?: string}} options - Message formatting
+       * @returns {Promise<{ message_id: number; }>}
+       */
       sendMessage: async (chatId, text, options) => {
         if (options.parse_mode === 'HTML') {
           await pause();
@@ -133,7 +150,10 @@ const pausedAdapter = (boundary, pause, sent) => {
     catch = () => {};
     use = () => {};
     init = async () => {};
-    /** @param {{onStart: () => void}} options - Startup callback */
+    /**
+     * @param {{onStart: () => void}} options - Startup callback
+     * @returns {Promise<void>}
+     */
     start = async options => options.onStart();
     isRunning = () => false;
   }
@@ -163,6 +183,7 @@ const pausedAdapter = (boundary, pause, sent) => {
  * @param {number} [config.retries] - HTTP retries the SDK can attempt
  * @param {string | null} [config.group] - Group configured on the adapter
  * @param {(path: string, signal?: AbortSignal | null) => Promise<Response | undefined>} [config.respond] - Overrides a Slack response
+ * @returns {ReturnType<typeof createSlack>}
  */
 const pausedSlack = (
   test,

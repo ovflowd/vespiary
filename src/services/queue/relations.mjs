@@ -16,8 +16,13 @@ import { lockJob } from './rows.mjs';
 /** Creator of every job the merge queue starts. */
 const MERGE_QUEUE = 'merge-queue';
 
-/** @param {Project} project - Project policy
- * @param {output<typeof spawnPolicy>} defaults - Global limits */
+/**
+ * Lays the project's spawn settings over the global limits.
+ *
+ * @param {Project} project - Project policy
+ * @param {output<typeof spawnPolicy>} defaults - Global limits
+ * @returns {output<typeof spawnPolicy>} The effective spawn policy
+ */
 export function policy(project, defaults) {
   const override = project.providerOverrides?.spawn;
   return spawnPolicy.parse({
@@ -26,7 +31,12 @@ export function policy(project, defaults) {
   });
 }
 
-/** @param {Input} data - Resolved continuation */
+/**
+ * Names how a continuation relates to its parent job.
+ *
+ * @param {Input} data - Resolved continuation
+ * @returns {'reviewOf' | 'fixOf' | 'parent'} The relation name
+ */
 function parentType(data) {
   if (data.kind === 'review') {
     return 'reviewOf';
@@ -190,10 +200,13 @@ export async function recordRelations(
   }
 }
 
-/** Whether a failed sub-job parks its parent. One project with damaged settings
+/**
+ * Whether a failed sub-job parks its parent. One project with damaged settings
  * must not stop the jobs of all others.
  * @param {QueueDeps} deps - Lease transaction
- * @param {string} id - Project */
+ * @param {string} id - Project
+ * @returns {Promise<boolean>} Whether the parent parks
+ */
 async function parksOnFailure({ projects, settings }, id) {
   let project;
   try {

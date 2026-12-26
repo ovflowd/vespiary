@@ -1,3 +1,5 @@
+/** @import { Job } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
@@ -7,6 +9,7 @@ import { notifications } from '../notifications.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
+/** @import { VespiaryEvent } from '../../core/types.js' */
 
 const actor = { by: 'test' };
 const all = { projectIds: null, owner: 'alice', admin: true };
@@ -16,6 +19,7 @@ const all = { projectIds: null, owner: 'alice', admin: true };
  *
  * @param {TestServices} t - The services
  * @param {() => Promise<unknown>} task - The reads to watch
+ * @returns {Promise<{ sql: string, params: SqlValue[], rows: Row[] }[]>}
  */
 const readsOf = async ({ store }, task) => {
   /** @type {{ sql: string, params: SqlValue[], rows: Row[] }[]} */
@@ -64,6 +68,7 @@ const BROAD = /\((?:project_id|relation|kind)=\?\)/;
 /**
  * @param {TestServices} t - The services
  * @param {Partial<Parameters<TestServices['services']['queue']['enqueue']>[0]>} [input] - Job fields
+ * @returns {Promise<Job>}
  */
 const enqueue = (t, input) =>
   t.services.queue.enqueue(
@@ -71,7 +76,10 @@ const enqueue = (t, input) =>
     actor
   );
 
-/** @param {TestServices} t - The services */
+/**
+ * @param {TestServices} t - The services
+ * @returns {Promise<{ root: Job, fix: Job, review: Job }>}
+ */
 const reviewed = async t => {
   const root = await enqueue(t, { branch: 'vespiary/one', mode: 'rw' });
   await t.store.run(
@@ -139,7 +147,10 @@ it('picks the finished jobs of the inbox in index order', async () => {
     "INSERT INTO job_relations VALUES (?, ?, 'parent', 'x', 'r', 1)",
     [child.id, root.id]
   );
-  /** Reads the finished jobs. */
+  /**
+   * Reads the finished jobs.
+   * @returns {ReturnType<typeof t.services.jobs.notices>}
+   */
   const read = () =>
     t.services.jobs.notices({ projectIds: null, finished: true });
   const plan = await planOf(t, read, /state = 'succeeded'/);
@@ -217,7 +228,10 @@ it('reads the inbox with the same number of queries for any number of alerts', a
       });
     }
   };
-  /** Reads the inbox. */
+  /**
+   * Reads the inbox.
+   * @returns {ReturnType<typeof notifications>}
+   */
   const inbox = () =>
     notifications(t.services, all, t.clock.now(), { cursor: 0, limit: 100 });
   await alerts(2);
@@ -237,7 +251,10 @@ it('scrubs a stored event once and again when its row changes', async test => {
   await t.services.eventsLog.append('alert', {
     data: { level: 'warn', kind: 'disk', text: 'marker' },
   });
-  /** Reads the newest alert. */
+  /**
+   * Reads the newest alert.
+   * @returns {Promise<VespiaryEvent>}
+   */
   const read = async () => {
     const [event] = await t.services.eventsLog.recent({ types: ['alert'] });
     return /** @type {NonNullable<typeof event>} */ (event);
@@ -283,7 +300,10 @@ it('looks up failures only for the jobs of the inbox page that failed', async ()
       data: {},
     });
   }
-  /** Reads the jobs that need attention. */
+  /**
+   * Reads the jobs that need attention.
+   * @returns {ReturnType<typeof t.services.jobs.notices>}
+   */
   const read = () => t.services.jobs.notices({ projectIds: null });
   const plan = await planOf(t, read, /AS failures/);
   assert.match(plan, /events_type_subject \(type=\? AND subject_id=\?\)/);
@@ -306,7 +326,9 @@ it('reads only the projects of alerts the inbox still shows, and survives a bad 
   await createProject(t.services);
   const broken = await createProject(t.services, 'broken');
   /** @param {string} project - Whose job it is about
-   * @param {string} text - What happened */
+   * @param {string} text - What happened
+   * @returns {Promise<string>}
+   */
   const alert = async (project, text) => {
     const job = await enqueue(t, { project });
     await eventsLog.append('alert', {

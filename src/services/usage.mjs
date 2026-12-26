@@ -24,6 +24,7 @@ import { acceptUsage } from './usage-lease.mjs';
  *   UsageQuery,
  *   UsageService,
  *   UsageTotals,
+ *   BoundOperations,
  * } from './types.d.ts'
  */
 
@@ -234,6 +235,7 @@ const record = async (deps, input) => {
  * @param {ServiceDeps} deps - Primary services
  * @param {z.input<typeof usageSchema>} input - Validated node usage
  * @param {string} nodeId - Authenticated satellite
+ * @returns {Promise<string>} The result of recording the report.
  */
 const recordFromSatellite = (deps, input, nodeId) => {
   const data = { ...input, nodeId };
@@ -368,6 +370,10 @@ const lastUsed = async ({ store }, providers) => {
  * Token and cost accounting per provider, account, model, job and node.
  *
  * @param {ServiceDeps} deps - The store, clock and this node's id
+ * @returns {BoundOperations<{ record: typeof record, recordFromSatellite:
+ * typeof recordFromSatellite, summary: typeof summary, totals: typeof totals,
+ * lastUsed: typeof lastUsed, defaultRuns: typeof defaultRuns, noteDefaultRun:
+ * typeof noteDefaultRun }>} The usage operations bound to these dependencies.
  */
 export const createUsageService = deps =>
   bindOperations(deps, {

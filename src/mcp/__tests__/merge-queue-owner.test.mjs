@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+/** @import { Services } from '../../services/types.d.ts' */
+/** @import { TestDaemon } from '../../__tests__/fixtures/types.d.ts' */
 import { it } from 'node:test';
 
 import { laneFor } from '#git/queue/policy.mjs';
@@ -21,7 +23,23 @@ const accept = () => ({
   content: { confirm: true },
 });
 
-/** A daemon with a paused queue that holds failed work and a grant. */
+/**
+ * A daemon with a paused queue that holds failed work and a grant.
+ * @returns
+ * {Promise<{ d: TestDaemon;
+ *   services: Services;
+ *   token: string;
+ *   job: string;
+ *   project: string;
+ *   lane: () => Promise<any>;
+ *   args: (action: string) => { id: string;
+ *   candidate?: string | undefined;
+ *   outcome?: string | undefined;
+ *   action: string;
+ *   };
+ *   [Symbol.asyncDispose]: () => Promise<void>;
+ *   }>}
+ */
 async function setup() {
   const d = await startTestDaemon({
     modules: routeModules(),
@@ -71,7 +89,10 @@ async function setup() {
     job: job.id,
     project: project.id,
     lane: () => services.kv.get('merge.queue', key),
-    /** @param {string} action - Queue command */
+    /**
+     * @param {string} action - Queue command
+     * @returns {{ id: string; candidate?: string | undefined; outcome?: string | undefined; action: string; }}
+     */
     args: action => ({
       action,
       id: action === 'retry' ? job.id : project.id,
@@ -122,7 +143,10 @@ it('lets a client on the server itself manage the queue, once confirmed', async 
     socket: h.d.socket,
     elicit: accept,
   });
-  /** @param {string} action - Queue command */
+  /**
+   * @param {string} action - Queue command
+   * @returns {Promise<any>}
+   */
   const manage = async action => {
     const done = await call(client, 'merge_queue_manage', h.args(action));
     assert.equal(done.isError, false, `${action}: ${done.text}`);

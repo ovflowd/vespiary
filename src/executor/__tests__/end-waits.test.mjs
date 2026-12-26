@@ -1,3 +1,7 @@
+/** @import { ExecutorHarness } from '#test/types.d.ts' */
+/** @import { ExecutorRuntime, TrackedJob } from '../types.d.ts' */
+/** @import { Job } from '#services/models.d.ts' */
+
 import assert from 'node:assert/strict';
 import * as files from 'node:fs/promises';
 import { join } from 'node:path';
@@ -47,6 +51,7 @@ const unsaved = {
  * workspaces are stubbed, the sandbox is tried for real.
  *
  * @param {TestContext} t - Cleanup
+ * @returns {Promise<{ h: ExecutorHarness; runtime: ExecutorRuntime; item: TrackedJob; next: { finalize: Array<Partial<FinalizeResult>>; refreshBase: Array<() => void>; }; job: () => Promise<Job>; sandbox: (program: 'refused' | 'works') => void; }>}
  */
 const ended = async t => {
   const h = await createExecutorHarness();
@@ -91,7 +96,10 @@ const ended = async t => {
     item,
     next,
     job: () => services.jobs.get(leased.id),
-    /** @param {keyof typeof programs} program - What stands in for bubblewrap */
+    /**
+     * @param {keyof typeof programs} program - What stands in for bubblewrap
+     * @returns {void}
+     */
     sandbox: program => useJail(paths, programs[program]),
   };
 };

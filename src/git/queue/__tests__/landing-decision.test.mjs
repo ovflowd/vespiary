@@ -47,7 +47,10 @@ it('binds a landing choice to the checked candidate and requires a distinct owne
   const lane = { ...before, entries: [entry] };
   await landingDecision(ctx, lane, entry);
   await saveLane(ctx, before, lane);
-  /** The only request that waits for an answer. */
+  /**
+   * The only request that waits for an answer.
+   * @returns {Promise<string | undefined>}
+   */
   const asked = async () => {
     await landingDecision(ctx, lane, entry);
     const pending = await approvals.pending();

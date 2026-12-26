@@ -646,7 +646,13 @@ The pictures use fictional demo data and follow your light or dark theme.
       </picture>
       <p align="center">People</p>
     </td>
-    <td width="50%"></td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/merge-queue-dark.png">
+        <img src="assets/screenshots/merge-queue-light.png" alt="The Merge queue tab showing the status of work waiting to land">
+      </picture>
+      <p align="center">Merge queue</p>
+    </td>
   </tr>
 </table>
 

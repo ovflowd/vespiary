@@ -12,6 +12,8 @@ import { matchesAny } from './composer.mjs';
 /**
  * @param {string[]} history - Transcript above the composer
  * @param {PaneHints} hints - Provider markers
+ * @returns {boolean}
+ * Whether the sign-out notice belongs to the newest visible turn.
  */
 const noticeEndsTurn = (history, hints) => {
   if (!hints.signedOut) {
@@ -45,6 +47,7 @@ const noticeEndsTurn = (history, hints) => {
  * @param {InputBox | null} box - Live composer
  * @param {string[]} history - Transcript above the composer
  * @param {PaneHints} hints - Provider markers
+ * @returns {boolean} Whether the notice is live or tied to the latest turn.
  */
 export const showsSignedOut = (lines, box, history, hints) => {
   const { signedOut } = hints;

@@ -11,6 +11,9 @@ import { watchPrompt } from '../screens.mjs';
 import { ADVERSARIAL_PANES } from './fixtures/adversarial-panes.mjs';
 import { paneFixture as pane } from './fixtures/pane-fixture.mjs';
 
+/** @import { GuardAction, PanePrompt } from '../types.d.ts' */
+/** @import { SetupScreen } from '#providers/types.d.ts' */
+
 const CLAUDE = createClaudeAdapter().paneHints;
 const CODEX = createCodexAdapter().paneHints;
 
@@ -18,6 +21,7 @@ const CODEX = createCodexAdapter().paneHints;
  * The screen a fixture shows, as a provider's hints read it.
  * @param {string} name
  * @param {typeof CLAUDE} hints
+ * @returns {SetupScreen | null}
  */
 const screenOf = (name, hints) => classifyPane(pane(name), hints).screen;
 
@@ -126,12 +130,14 @@ describe('sign-in and first-run screens in the pane', () => {
 /**
  * The select prompt a pane shows, as Claude Code's hints read it.
  * @param {string} text
+ * @returns {PanePrompt | null}
  */
 const promptOf = text => classifyPane(text, CLAUDE).prompt;
 
 /**
  * What an adversarial pane reads as.
  * @param {string} text
+ * @returns {"dialog" | "none" | "prompt" | SetupScreen}
  */
 const showsOf = text => {
   const view = classifyPane(text, CLAUDE);
@@ -255,6 +261,7 @@ describe('select prompts in the pane', () => {
  * @param {ReturnType<typeof initialGuardState>} state
  * @param {number} now
  * @param {{ title: string, options: string[] } | null} prompt
+ * @returns {GuardAction | null}
  */
 const at = (state, now, prompt) =>
   watchPrompt(

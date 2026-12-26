@@ -454,6 +454,9 @@ export const registerConfigCommands = (io, program) => {
  * @param {string} section - Settings section
  * @param {any} current - Stored settings
  * @param {any} next - Proposed settings
+ * @returns
+ * {Promise<{ accepted: boolean; termsVersion: string; } | { termsByKind: { [k: string]: { accepted: boolean; termsVersion: string; }; }; } | undefined>}
+ * The terms receipt fields to attach to the settings patch.
  */
 const reviewChanges = async (ctx, section, current, next) => {
   const before = settingsConnections({ [section]: current });

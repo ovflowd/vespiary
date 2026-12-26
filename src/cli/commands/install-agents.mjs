@@ -84,7 +84,10 @@ export const installAgents = async (ctx, names) => {
   }
   const agents = await runAgentInstall(steps, {
     env: ctx.io.env,
-    /** @param {InstallStep} step - Planned agent installation */
+    /**
+     * @param {InstallStep} step - Planned agent installation
+     * @returns {void}
+     */
     onStep: step =>
       ctx.out.info(`installing ${step.agent} (${step.method})...`),
   });

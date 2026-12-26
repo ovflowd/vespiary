@@ -17,6 +17,8 @@ import { reviewContext } from './review/context.mjs';
 
 /** Only quote commands from the worker's own checkout and project checks.
  * @param {Context} context - Authenticated job
+ * @returns {Promise<string | null>} Matching check commands, or null when there
+ * are none.
  */
 const commands = async ({ deps, job, question }) => {
   const project = await deps.projects.get(job.projectId);
@@ -71,6 +73,8 @@ const commands = async ({ deps, job, question }) => {
 /** Reuse the token's review projection, never a job id supplied in prose.
  * @param {Context} context - Scoped question
  * @param {'target'|'previous'} which - Report
+ * @returns {Promise<string | null>} The quoted report, or null when it cannot
+ * answer the question.
  */
 const report = async ({ deps, job, question }, which) => {
   if (job.kind !== 'review') {
@@ -98,6 +102,7 @@ const report = async ({ deps, job, question }, which) => {
 
 /** Count only this job's project, without listing its other jobs.
  * @param {Context} context - Scoped question
+ * @returns {Promise<string>} A sentence on the queue and this job.
  */
 const queue = async ({ deps, job }) => {
   const row = await deps.store.get(
@@ -109,6 +114,7 @@ const queue = async ({ deps, job }) => {
 
 /** Explain the currently configured sandbox policy without promising network reachability.
  * @param {Context} context - Scoped question
+ * @returns {Promise<string>} Guidance matching the job's sandbox.
  */
 const registry = async ({ deps, job }) => {
   const providers = await deps.settings.get('providers');
@@ -130,13 +136,16 @@ const registry = async ({ deps, job }) => {
   return 'For a dependency install in your job workspace, npm ci against the public npm registry is allowed when your job instructions and sandbox permit it. Use the existing lockfile. This answer does not grant extra network access, credentials, or permission to change registry settings.';
 };
 
-/** @param {string} text - Owner pattern or question */
+/** @param {string} text - Owner pattern or question
+ * @returns {string} Text in the form used to compare questions. */
 const normalized = text =>
   text.trim().toLowerCase().replaceAll(/\s+/g, ' ').replace(/\?$/, '').trim();
 
 /** Match an owner-authored question literally, independent of case and spacing.
  * @param {RequestDeps} deps - Services
  * @param {string} question - Worker text
+ * @returns {Promise<{ rule: string, text: string } | null>} The owner's answer
+ * and which rule gave it, if any matches.
  */
 const standing = async (deps, question) => {
   const { value, version } = await deps.settings.entry('requests');
@@ -201,6 +210,8 @@ const rules = [
 
 /** @param {string} question - Worker text
  * @param {(string|undefined)[]} allowed - Jobs this answer describes
+ * @returns {boolean | undefined} True when the question names a job outside the
+ * allowed ones.
  */
 const mentionsOtherJob = (question, allowed) =>
   question.match(/\bj_\w+\b/gi)?.some(id => !allowed.includes(id));
@@ -209,6 +220,8 @@ const mentionsOtherJob = (question, allowed) =>
  * @param {RequestDeps} deps - Services
  * @param {Job} job - Authenticated worker
  * @param {string} question - Request body
+ * @returns {Promise<{ rule: string, text: string } | null>} The answer to send,
+ * or null to leave it to the orchestrator.
  */
 export const autoAnswer = async (deps, job, question) => {
   if (question.length > 1000) {

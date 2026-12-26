@@ -17,7 +17,11 @@ export class EventBus {
   /** @type {Set<(key: string) => void>} */
   #revocations = new Set();
 
-  /** @param {(key: string) => void} listener - Live access invalidation */
+  /**
+   * @param {(key: string) => void} listener - Live access invalidation
+   * @returns {() => boolean}
+   * An unsubscribe callback reporting whether the listener was still present.
+   */
   onRevocation(listener) {
     this.#revocations.add(listener);
     return () => this.#revocations.delete(listener);

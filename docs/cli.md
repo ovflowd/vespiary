@@ -99,8 +99,8 @@ service's (its `PATH`, `VESPIARY_AGENT_USER` in a systemd unit) never reaches. O
 unix socket it asks for the daemon's user, `PATH`, agent user, home and cluster settings
 (`GET /api/v1/environment`, which answers only over the socket) and uses them for git, tmux,
 bubblewrap, the GPU and the file permissions. It uses this shell's environment and `config.yaml`
-instead when no daemon answers, when it reaches the daemon with `--url` (it then checks this
-machine, not the daemon's), and when the daemon is older than this CLI and does not say. The agent
+instead when no daemon answers or when it reaches the daemon with `--url` (it then checks the
+local machine). The agent
 CLIs are as the daemon itself detects them, as its user and with its accounts
 (`GET /api/v1/providers`), whenever a daemon answers. The `environment` check says which environment
 it used and why, and each agent check's `data.source` says who detected it (`daemon` or `local`).
@@ -626,7 +626,7 @@ a warning, as it does for a host that does not answer.
 
 `git accounts test` and `git profiles check` exit 1 when the check fails and list the permissions
 missing for that host and method. `git doctor` shows the stored results without asking the hosts.
-The legacy `--tools` mapping flag no longer gives jobs gh or glab credentials. The daemon
+Jobs receive no gh or glab credentials, even with `--tools` on the mapping. The daemon
 uses the configured account for Git transport and pull request delivery.
 
 ## `vespiary init`

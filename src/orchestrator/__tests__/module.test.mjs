@@ -16,6 +16,8 @@ import {
   DIALOG_PANE,
 } from './fixtures/fakes.mjs';
 
+/** @import { SettingsEntry } from '#services/types.d.ts' */
+
 describe('orchestrator module routes', () => {
   /** @type {Awaited<ReturnType<typeof startTestDaemon>>} */
   let daemon;
@@ -50,6 +52,7 @@ describe('orchestrator module routes', () => {
   /**
    * @param {string} path
    * @param {unknown} [body]
+   * @returns {Promise<Response>}
    */
   const post = (path, body = {}) =>
     daemon.adminFetch(`/api/v1${path}`, { method: 'POST', body });
@@ -304,6 +307,7 @@ describe('orchestrators routes', () => {
    * @param {string} method
    * @param {string} path
    * @param {unknown} [body]
+   * @returns {Promise<{status: number, json: ReturnType<typeof JSON.parse>}>}
    */
   const call = async (method, path, body) => {
     const response = await daemon.adminFetch(`/api/v1${path}`, {
@@ -427,7 +431,10 @@ describe('orchestrators routes', () => {
     let raced = false;
     const racing = {
       ...settings,
-      /** @param {string} section */
+      /**
+       * @param {string} section
+       * @returns {Promise<SettingsEntry>}
+       */
       async entry(section) {
         const current = await settings.entry(section);
         if (!raced) {

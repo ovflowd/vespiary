@@ -20,12 +20,18 @@ const call = z.strictObject({
 /** Bind remembered decisions to this job and the approved declaration.
  * @param {Services} services - Daemon services
  * @param {string} jobId - Fixed by the executor
- * @param {Declaration[]} servers - Approved snapshot */
+ * @param {Declaration[]} servers - Approved snapshot
+ * @returns {(request: Call) => Promise<boolean>}
+ * The authorization callback used by the running agent.
+ */
 export function toolGate(services, jobId, servers) {
   /** @type {Map<string,Promise<boolean>>} */
   const pending = new Map();
   /** Resolve the effective policy and audit the decision for this job.
-   * @param {Call} request - Untrusted bridge input */
+   * @param {Call} request - Untrusted bridge input
+   * @returns {Promise<boolean>}
+   * True when the requested declaration may be used in this job.
+   */
   const authorize = async request => {
     const entry = servers.find(s => s.server.name === request.server);
     const tool = entry?.server.tools.find(t => t.name === request.name);
@@ -37,7 +43,11 @@ export function toolGate(services, jobId, servers) {
         'sha256',
         JSON.stringify([jobId, entry.revision, tool.name])
       );
-      /** Ask only on a cache miss. */
+      /**
+       * Ask only on a cache miss.
+       * @returns {Promise<boolean>}
+       * The cached answer or the new approval's effective decision.
+       */
       const decide = async () => {
         if (policy === 'once') {
           const saved = await services.kv.get('catalog-decisions', key);
@@ -87,7 +97,10 @@ export function toolGate(services, jobId, servers) {
 /** A read-only job directory protects the socket name. Use a short Linux
  * descriptor path because job paths can exceed sockaddr_un.sun_path.
  * @param {string} root - Job catalog
- * @param {ReturnType<typeof toolGate>} gate - Daemon decision */
+ * @param {ReturnType<typeof toolGate>} gate - Daemon decision
+ * @returns {Promise<() => Promise<void>>}
+ * A cleanup callback that closes both the listener and its directory handle.
+ */
 export async function listenForTools(root, gate) {
   const listener = createServer(socket => {
     socket.on('error', () => socket.destroy());
@@ -129,7 +142,10 @@ export async function listenForTools(root, gate) {
 /** @param {Map<string,Promise<boolean>>} pending - In-flight requests
  * @param {string} key - Job, revision and tool
  * @param {string} policy - Effective rule
- * @param {()=>Promise<boolean>} decide - Human approval */
+ * @param {()=>Promise<boolean>} decide - Human approval
+ * @returns {Promise<boolean>}
+ * The effective decision for the declaration across concurrent requests.
+ */
 const resolveDecision = async (pending, key, policy, decide) => {
   if (policy !== 'once') {
     return decide();

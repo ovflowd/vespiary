@@ -1,3 +1,5 @@
+/** @import { GitGrant } from '../types.d.ts' */
+
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -125,7 +127,10 @@ async function authorize(ctx, project, lane, { entry, options }) {
 /** The reviewed work branch: the job's own, else the name the executor chose.
  * @param {string} source - Project remote
  * @param {{id:string,branch:string|null,metadata:{commit?:unknown}}} job - Reviewed work
- * @param {GitOptions} options - Private repo */
+ * @param {GitOptions} options - Private repo
+ * @returns {Promise<{ branch: string; tip: string; }>}
+ * The candidate branch and tip, preferring the published commit when found.
+ */
 export async function reviewedTip(source, job, options) {
   if (job.branch) {
     const tip = await readBase(source, job.branch, options);
@@ -151,6 +156,8 @@ export async function reviewedTip(source, job, options) {
  * @param {Project} project - Pinned remote
  * @param {AsyncDisposableStack} cleanup - Temporary credentials
  * @param {Entry & {push?:boolean}} entry - Work, and whether it is about to be pushed. Only that belongs in the audit log
+ * @returns {Promise<{ grant: GitGrant; options: { cwd: string; env: { [x: string]: string; }; timeoutMs: number; }; }>}
+ * The grant and Git command options scoped to the destination.
  */
 export async function access(ctx, project, cleanup, entry) {
   const { services, log } = ctx;
@@ -191,6 +198,8 @@ export async function access(ctx, project, cleanup, entry) {
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote
  * @param {QueueWork} work - Current entry and resources held until persistence
+ * @returns {Promise<string>}
+ * The observed live protected tip from the applicable transport.
  */
 export async function remote(ctx, project, { lane, entry, cleanup }) {
   const { grant, options } = await access(ctx, project, cleanup, {
@@ -198,7 +207,11 @@ export async function remote(ctx, project, { lane, entry, cleanup }) {
     push: entry.state === 'landing',
   });
   const { source } = project;
-  /** Read the advertised base with the same grant. */
+  /**
+   * Read the advertised base with the same grant.
+   * @returns {Promise<string>}
+   * The exact commit currently advertised for the lane's base.
+   */
   const current = () => readBase(source, lane.base, options);
   const before = await current();
   if (entry.state !== 'landing' || before !== entry.base) {
@@ -254,7 +267,10 @@ export async function remote(ctx, project, { lane, entry, cleanup }) {
 }
 
 /** @param {ModuleContext} ctx - Leader
- * @param {Awaited<ReturnType<typeof access>>['grant']} grant - Project access */
+ * @param {Awaited<ReturnType<typeof access>>['grant']} grant - Project access
+ * @returns {Promise<string | null>}
+ * The granted public key, with the configured key as fallback.
+ */
 export async function signer(ctx, grant) {
   const { signing } = await ctx.services.settings.get('executor');
   return grant.signing?.publicKey ?? signing.publicKey;
@@ -305,7 +321,9 @@ async function cleanupBranch(
 }
 /** @param {string} source - Project remote
  * @param {string} base - Target branch
- * @param {GitOptions} options - Private repo */
+ * @param {GitOptions} options - Private repo
+ * @returns {Promise<string>} The validated object ID advertised for the base.
+ */
 export async function readBase(source, base, options) {
   const ref = `refs/heads/${base}`;
 
@@ -319,7 +337,10 @@ export async function readBase(source, base, options) {
 /** Only a verified move after an explicit refusal permits a retry.
  * @param {()=>Promise<string>} current - Read back the base
  * @param {{head:string,expected:string}} target - Verified pair
- * @param {Awaited<ReturnType<typeof swap>>} result - Update diagnostics */
+ * @param {Awaited<ReturnType<typeof swap>>} result - Update diagnostics
+ * @returns {Promise<string>}
+ * The observed result used to decide whether the refusal is safe to retry.
+ */
 export async function reconcile(current, { head, expected }, result) {
   const observed = await current().catch(() => undefined);
   if (
@@ -334,7 +355,10 @@ export async function reconcile(current, { head, expected }, result) {
 }
 
 /** @param {string} branch - Published ref
- * @param {string} id - Executor job */
+ * @param {string} id - Executor job
+ * @returns {boolean}
+ * True for the current or legacy integration branch name for the entry.
+ */
 function isIntegrationBranch(branch, id) {
   return branch === `vespiary/${id}` || branch === `vespiary-${id}`;
 }

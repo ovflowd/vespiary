@@ -81,6 +81,8 @@ const configure = async (request, number, options, paths) => {
  * @param {ReturnType<typeof effectivePolicy>} policy - Effective policy
  * @param {Job} job - Completing job
  * @param {{base:string,commit:string}} target - Head and base
+ * @returns {Promise<string[] | null>}
+ * Null if the change cannot be evaluated against delivery rules.
  */
 const selectDelivery = async (get, policy, job, { base, commit }) => {
   const diff = await get(
@@ -114,6 +116,8 @@ const selectDelivery = async (get, policy, job, { base, commit }) => {
  * @param {string} path - Repository
  * @param {string} branch - Job head
  * @param {string} base - Target branch
+ * @returns {Promise<{ number: number; branch: string; base: string; head: string; state: 'open' | 'closed' | 'merged'; } | null>}
+ * The matching PR in any state, or null if the host has no match.
  */
 const previousPull = async (get, path, branch, base) => {
   const [owner] = path.split('/');
@@ -134,6 +138,8 @@ const previousPull = async (get, path, branch, base) => {
  * @param {CompletingJob} job - Completing job
  * @param {string} branch - Published ref
  * @param {string} commit - Verified tip
+ * @returns {Promise<{ number: number; branch: string; base: string; head: string; state: 'open' | 'closed' | 'merged'; } | { native: 'github' | 'gitlab' | 'gitea'; number: number; branch: string; base: string; head?: string | null; state: 'open' | 'closed' | 'merged'; } | null>}
+ * The existing or newly opened PR, or null when delivery is disabled.
  */
 const openPull = async (ctx, job, branch, commit) => {
   const defaults = await ctx.services.settings.get('gitPolicy');
@@ -166,6 +172,8 @@ const openPull = async (ctx, job, branch, commit) => {
  * Find or open the pull request with the project's kind of host.
  * @param {Parameters<typeof githubRepository>[0]} ctx - Primary
  * @param {Parameters<typeof openGitHubPull>[1]} input - Job with a verified publication receipt
+ * @returns {Promise<{ number: number; branch: string; base: string; head: string; state: 'open' | 'closed' | 'merged'; } | { native: 'github' | 'gitlab' | 'gitea'; number: number; branch: string; base: string; head?: string | null; state: 'open' | 'closed' | 'merged'; } | null>}
+ * A host result with its native kind where the host exposes one.
  */
 const hostPull = async (ctx, input) => {
   const { job, project, branch, commit, policy } = input;
@@ -193,6 +201,7 @@ const hostPull = async (ctx, input) => {
  * @param {Parameters<typeof githubRepository>[0]} ctx - Primary
  * @param {{job:CompletingJob,project:Project,branch:string,commit:string}} work - What it delivers
  * @param {{number:number,base:string,native?:string}} result - Pull request on the host
+ * @returns {Promise<void>}
  */
 const recordPull = (ctx, { job, project, branch, commit }, result) =>
   ctx.services.kv.set('git-pulls', job.id, {
@@ -209,6 +218,8 @@ const recordPull = (ctx, { job, project, branch, commit }, result) =>
  * Apply GitHub-specific policy and configuration before opening a PR.
  * @param {Parameters<typeof githubRepository>[0]} ctx - Primary
  * @param {{job:Job,project:Project,branch:string,commit:string,policy:ReturnType<typeof effectivePolicy>}} input - Job with a verified publication receipt
+ * @returns {Promise<{ number: number; branch: string; base: string; head: string; state: 'open' | 'closed' | 'merged'; } | null>}
+ * The existing or created GitHub PR, or null when policy blocks delivery.
  */
 const openGitHubPull = async (
   ctx,
@@ -258,6 +269,8 @@ const openGitHubPull = async (
  * @param {CompletingJob} job - Completing job
  * @param {string} branch - Published ref
  * @param {string} commit - Verified tip
+ * @returns {Promise<{ number: number; state: 'open' | 'closed' | 'merged'; } | null>}
+ * The host's PR number and state, or null if no PR was delivered.
  */
 export const deliver = async (ctx, job, branch, commit) => {
   const result = await openPull(ctx, job, branch, commit);

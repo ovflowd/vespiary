@@ -28,6 +28,7 @@ import {
 } from '../web-chat.mjs';
 import { slowPolling } from './fixtures/polling.mjs';
 
+/** @import { SQLOutputValue } from 'node:sqlite' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 const API = '/api/v1/messaging/web';
@@ -289,6 +290,7 @@ const checkQueueVisibility = async (name, firstName, secondName) => {
  *
  * @param {Awaited<ReturnType<typeof signIn>>} owner - The uploader
  * @param {string} name - The uploaded file name
+ * @returns {Promise<{ upload: { status: number; body: any; headers: Record<string, any>; raw: Buffer; }; stored: any; }>}
  */
 const uploadPng = async (owner, name) => {
   const upload = await send(owner.headers, 'PUT', '/uploads', {
@@ -909,7 +911,10 @@ describe('dashboard chat', () => {
     await d.services.requests.handOff(request.id, 'Needs a person', {
       by: 'orchestrator',
     });
-    /** @param {Record<string, string>} headers - Whose session */
+    /**
+     * @param {Record<string, string>} headers - Whose session
+     * @returns {Promise<{ bell: any; badge: any; }>}
+     */
     const asked = async headers => {
       const inbox = await send(headers, 'GET', '/api/v1/notifications');
       const status = await send(headers, 'GET', '/api/v1/status');
@@ -1356,7 +1361,10 @@ describe('dashboard chat with chat settings of a newer version', () => {
     await waitUntil(() => chat.hub() !== null);
     const { kv, people, settings, webChat } = daemon.services;
     const path = join(daemon.home, 'vespiary.db');
-    /** @param {string} sql - A statement to run past the services */
+    /**
+     * @param {string} sql - A statement to run past the services
+     * @returns {Record<string, SQLOutputValue>[]}
+     */
     const query = sql => {
       const db = new DatabaseSync(path);
       try {

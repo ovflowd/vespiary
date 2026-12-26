@@ -19,6 +19,8 @@ import { validate } from '../validation.mjs';
  * @param {Auth & {batch?:ReturnType<typeof batchAudit>}} auth - Authenticated principal
  * @param {unknown} input - Command
  * @param {boolean} [tool] - Limit MCP writes to proposals
+ * @returns {ReturnType<Services['memories']['execute']>}
+ * The result shape is specific to the validated memory command.
  */
 export const memoryCommand = async (services, auth, input, tool = false) => {
   const { role, tokenId, personId } = auth;
@@ -72,6 +74,8 @@ export const registerMemoryRoutes = async (app, ctx) => {
        * Dispatch the validated command.
        * @param {RouteContext} context - Services
        * @param {FastifyRequest} request - HTTP request
+       * @returns {ReturnType<typeof memoryCommand>}
+       * The result shape is specific to the validated memory command.
        */
       handler: (context, request) =>
         memoryCommand(

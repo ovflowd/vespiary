@@ -1,3 +1,5 @@
+/** @import { Job } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
@@ -9,7 +11,11 @@ const candidate = {
   mergeHead: 'a'.repeat(40),
 };
 
-/** @param {Awaited<ReturnType<typeof createTestServices>>} t - Services */
+/**
+ * @param {Awaited<ReturnType<typeof createTestServices>>} t - Services
+ * @returns {Promise<(title: string, by: string, extra?: object) =>
+ * Promise<Job>>}
+ */
 const setup = async t => {
   await t.services.projects.create({
     name: 'web',
@@ -18,7 +24,9 @@ const setup = async t => {
   });
   /** @param {string} title - Job
    * @param {string} by - Who queues it
-   * @param {object} [extra] - Node and metadata */
+   * @param {object} [extra] - Node and metadata
+   * @returns {Promise<Job>}
+   */
   const enqueue = (title, by, extra = {}) =>
     t.services.queue.enqueue(
       { project: 'web', title, prompt: 'p', mode: 'rw', ...extra },
@@ -104,7 +112,10 @@ it('starts none on a node while an update of it is under way', async () => {
   await nodes.setDraining('primary', true, { by: 'updates' });
   const pinned = { nodeAffinity: 'primary', metadata: candidate };
   const job = await enqueue('candidate', 'merge-queue', pinned);
-  /** @param {string} state - Where the update of the node is */
+  /**
+   * @param {string} state - Where the update of the node is
+   * @returns {Promise<void>}
+   */
   const rollout = state =>
     kv.set('updates', 'rollout', { nodes: [{ id: 'primary', state }] });
   for (const state of ['draining', 'installing', 'checking']) {

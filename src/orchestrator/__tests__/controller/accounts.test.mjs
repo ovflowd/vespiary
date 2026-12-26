@@ -12,6 +12,7 @@ import {
 } from '../fixtures/fakes.mjs';
 import { MIN, postRequest, addAccount, idle } from './helpers.mjs';
 
+/** @import { Account } from '#services/models.d.ts' */
 /** @import { Harness } from './helpers.mjs' */
 
 describe('orchestrator controller (accounts, detection and diagnostics)', () => {
@@ -33,7 +34,11 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     await h.orchestrator.start();
   };
 
-  /** Starts a tmux session on a soft pin with a fallback account. */
+  /**
+   * Starts a tmux session on a soft pin with a fallback account.
+   *
+   * @returns {Promise<{ pin: Account; other: Account; }>}
+   */
   const openSoftPin = async () => {
     await open({}, 'tmux');
     const pin = await addAccount(h, 'primary');

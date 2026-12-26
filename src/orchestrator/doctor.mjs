@@ -6,6 +6,7 @@ import { promptInput } from './pane-input.mjs';
 import { captureSessionView } from './session-view.mjs';
 import { endAlerts } from './start-backoff.mjs';
 
+/** @import { SetupScreen } from '#providers/types.d.ts' */
 /** @import { TmuxDriver } from './tmux/driver.mjs' */
 /**
  * @import {
@@ -21,6 +22,10 @@ import { endAlerts } from './start-backoff.mjs';
  * Recheck the same styled input used for delivery before waking or restarting.
  * @param {TmuxDriver} driver - Active session
  * @param {Session} session - Running provider
+ * @returns {Promise<"agent busy" | "dialog or selection open" |
+ * "draft in prompt" | "no readable prompt" | "usage limit" | SetupScreen |
+ * undefined>}
+ * The reason typing is blocked, or undefined for a verified blank prompt.
  */
 const promptBlocker = async (driver, session) => {
   const { hints, text, view } = await captureSessionView(driver, session);
@@ -71,7 +76,11 @@ const wakeDoctor = async (driver, pending) => {
     .filter(validDecision)
     .slice(0, MAX_LISTED);
   const approvalRefs = approvals.map(item => item.ref);
-  /** A turn can also be confirmed on a later pass. */
+  /**
+   * A turn can also be confirmed on a later pass.
+   *
+   * @returns {Promise<void>}
+   */
   const onReply = () => recordAnswers(runtime, approvalRefs);
   const delivery = await driver.typeLine(nudgeText({ ...pending, approvals }), {
     kind: 'direct',
@@ -160,7 +169,11 @@ const intervene = async (driver, pending, state, action) => {
   }
 };
 
-/** @param {GuardState} guard - Provider and receipt state */
+/**
+ * @param {GuardState} guard - Provider and receipt state
+ * @returns {"dialog or selection open" | "nudge pending submit" | "usage limit"
+ * | SetupScreen | undefined} The current guard blocker, if one is known.
+ */
 const guardBlocker = guard => {
   if (guard.usageLimit) {
     return 'usage limit';
@@ -180,6 +193,9 @@ const guardBlocker = guard => {
 /**
  * @param {TmuxDriver} driver - Active session
  * @param {boolean} active - Provider busy or consuming tokens
+ * @returns {"provider activity" | "unconfirmed input" |
+ * "waiting for turn confirmation" | undefined}
+ * The activity or unsettled submission holding recovery, if any.
  */
 const turnBlocker = (driver, active) => {
   if (active) {

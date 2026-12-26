@@ -33,6 +33,8 @@ const MODEL_NOTE = '[claude-code:unrecognized_model]';
  * @param {string} provider - Agent CLI
  * @param {JobStatus} status - Wrapper exit record
  * @param {string} diagnosis - The failure as the exit describes it
+ * @returns {string}
+ * A user-facing reason that keeps useful diagnostics from the rest of the output.
  */
 const signInReason = (provider, { error, resultText }, diagnosis) => {
   const result = provider === 'claude' ? resultText : null;
@@ -134,6 +136,8 @@ const coolAccount = async (
  * @param {JobStatus|null} status - Wrapper exit record
  * @param {Set<string>} events - Resource counters observed during this run
  * @param {string} stderrTail - Last agent output
+ * @returns {Promise<string | null | undefined>}
+ * Null when exit evidence cannot be attributed to a resource event.
  */
 const diagnoseResource = async (item, status, events, stderrTail) => {
   if (!item.stopping && !status) {
@@ -162,6 +166,8 @@ const diagnoseResource = async (item, status, events, stderrTail) => {
  * agent is not what failed
  * @param {{ diagnosis: string, stderr: string, output: string, now: number }} said
  * - The failure, the agent's diagnostics, both together and the time
+ * @returns {{ limit: UsageLimit | null; signedOut: boolean; modelRejected: boolean; reason: string; }}
+ * The refusal flags and the diagnosis to show to the user.
  */
 const refusalOf = (provider, status, { diagnosis, stderr, output, now }) => {
   if (!status) {
@@ -189,6 +195,8 @@ const refusalOf = (provider, status, { diagnosis, stderr, output, now }) => {
  * @param {TrackedJob} item - The job
  * @param {JobStatus | null} status - Its status, or null when the wrapper died
  * without one
+ * @returns {Promise<{ resource: string | null | undefined; unreadable: string | undefined; context: string; output: string; now: number; canRetry: boolean; agentFailed: boolean; refusal: { limit: UsageLimit | null; signedOut: boolean; modelRejected: boolean; reason: string; }; }>}
+ * The failure evidence and whether the attempt can be retried.
  */
 const diagnose = async (runtime, item, status) => {
   const { text: stderrTail, unreadable } = await failureLog(

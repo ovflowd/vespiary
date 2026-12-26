@@ -1,3 +1,5 @@
+/** @import { FetchLike } from './types.d.ts' */
+
 import { invalid } from '#core/errors.mjs';
 import { targetOf } from '#src/githosts/adapters.mjs';
 import { permissionDenied } from '#src/githosts/inspection.mjs';
@@ -65,7 +67,11 @@ const repositoryTarget = (account, repo) => {
   return { target, path };
 };
 
-/** @param {boolean|'ci'|'cleanup'} pulls - Requested capability */
+/**
+ * @param {boolean|'ci'|'cleanup'} pulls - Requested capability
+ * @returns {Readonly<Record<string, string>> | undefined}
+ * Effective permission names for the authenticated installation.
+ */
 const permissionsFor = pulls => {
   let permissions = /** @type {Readonly<Record<string,string>>|undefined} */ (
     pulls ? APP_TOOLS_PERMISSIONS : undefined
@@ -112,6 +118,8 @@ const observeLimit = async (ctx, id, response) => {
  * @param {Context} ctx - Primary
  * @param {Project} project - Saved source
  * @param {boolean|'ci'|'cleanup'} pulls - Request PR or required CI permissions for an app
+ * @returns {Promise<{ target: { apiUrl: string; baseUrl: string; }; fetch: FetchLike; account: GitAccountRecord; token: string; expiresAt: number | null; get: (suffix: string, method?: string, body?: unknown) => Promise<any>; repo: { path: string; host: string; transport: 'https' | 'ssh' | 'other'; }; }>}
+ * A host client and credential scoped to the configured repository.
  */
 export const githubRepository = async (ctx, project, pulls = false) => {
   const { services } = ctx;
@@ -134,7 +142,9 @@ export const githubRepository = async (ctx, project, pulls = false) => {
   const fetch = apiHost.fetch;
   /** @param {string} suffix - Repository endpoint
    * @param {string} method - HTTP verb
-   * @param {unknown} [body] - Request payload */
+   * @param {unknown} [body] - Request payload
+   * @returns {Promise<any>} The accepted API response body.
+   */
   const get = async (suffix, method = 'GET', body = undefined) => {
     if (pulls === 'cleanup') {
       await checkLimit(ctx, account.id);
@@ -177,7 +187,10 @@ export const githubRepository = async (ctx, project, pulls = false) => {
 
 /** @param {string} base - Validated installation
  * @param {string} path - Installation-relative repository
- * @param {Pick<Awaited<ReturnType<typeof githubRepository>>, 'account'|'token'|'expiresAt'>} auth - Cleanup access */
+ * @param {Pick<Awaited<ReturnType<typeof githubRepository>>, 'account'|'token'|'expiresAt'>} auth - Cleanup access
+ * @returns {{ gitUrl: string; credential: { kind: 'https'; host: string; installationPath: string; username: string; password: string; expiresAt: number | null; }; }}
+ * The repository URL and installation credential used by cleanup.
+ */
 export function cleanupDestination(base, path, { account, token, expiresAt }) {
   const installation = new URL(base);
 

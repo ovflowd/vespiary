@@ -19,6 +19,7 @@ const fromPerson = "person_id IS NOT NULL AND source IN ('chat', 'web')";
 /** Count overdue requests until the assignee handles them.
  * @param {ServiceDeps} deps - Store and clock
  * @param {string} [personId] - Restricted poster
+ * @returns {Promise<number>} Requests late for the orchestrator or a human.
  */
 export const countStale = async ({ store, clock }, personId) => {
   const filter = whereClause([
@@ -35,6 +36,7 @@ export const countStale = async ({ store, clock }, personId) => {
 /** Count queue entries that survived a wake or passed their wall-clock deadline.
  * @param {ServiceDeps} deps - Store and clock
  * @param {string} [personId] - Restricted poster
+ * @returns {Promise<number>} Requests the orchestrator is behind on.
  */
 export const countBehind = async ({ store, clock }, personId) => {
   const filter = whereClause([
@@ -78,6 +80,7 @@ export const recordWake = async ({ store, clock }, requests) => {
  * @param {string} id - Thread
  * @param {string} reason - Reason to show the human
  * @param {Actor} actor - Authenticated sender
+ * @returns {Promise<void>} Settles once the request waits for a human.
  */
 export const handOff = ({ store, tx, clock }, id, reason, actor) => {
   const text = parseInput(requestTextSchema, reason, 'escalation reason');
@@ -100,6 +103,7 @@ export const handOff = ({ store, tx, clock }, id, reason, actor) => {
 /** Give the orchestrator back what earlier versions took from it when it was
  * late, so a person's message is still delivered once it recovers.
  * @param {ServiceDeps} deps - Store
+ * @returns {Promise<number>} How many requests were handed back.
  */
 export const restoreOwed = async ({ store }) => {
   const { changes } = await store.run(
@@ -129,6 +133,7 @@ const recordTimeouts = async (tx, rows, waitingOn) => {
 /** Move overdue requests once, including when the orchestrator is stopped.
  * A person's own message is only marked late and stays with the orchestrator.
  * @param {ServiceDeps} deps - Store and clock
+ * @returns {Promise<number>} How many requests were newly marked late.
  */
 export const checkStale = ({ store, tx, clock }) =>
   tx.run(async () => {

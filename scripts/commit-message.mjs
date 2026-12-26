@@ -24,12 +24,15 @@ const TEMPORARY = /^(Merge |fixup! |squash! |amend! )/;
 /**
  * Whether a commit subject is a Conventional Commit.
  * @param {string} subject - The first line of the message
+ * @returns {boolean}
+ * Whether the subject matches a supported conventional commit type.
  */
 export const isConventional = subject => CONVENTIONAL.test(subject);
 
 /**
  * The subject of a message file as Git hands it to the hook.
  * @param {string} message - The file's text
+ * @returns {string} The first nonblank, non-comment line, or an empty string.
  */
 export const subjectOf = message =>
   message.split('\n').find(line => line.trim() && !line.startsWith('#')) ?? '';
@@ -37,6 +40,8 @@ export const subjectOf = message =>
 /**
  * Whether the hook lets a message through.
  * @param {string} message - The file's text
+ * @returns {boolean}
+ * Whether the subject is conventional or a temporary Git subject.
  */
 export const acceptsMessage = message => {
   const subject = subjectOf(message);

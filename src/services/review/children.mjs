@@ -8,7 +8,9 @@ import { sha } from './verdict.mjs';
 /** @import { Job, ServiceDeps } from '../types.d.ts' */
 
 /** @param {Job} review - Candidate reviewer
- * @param {Job} work - Work to review */
+ * @param {Job} work - Work to review
+ * @returns {boolean} Whether this is a read-only review of exactly the work's
+ * commit. */
 export function matchesReview(review, work) {
   const head = work.metadata.commit;
   return (
@@ -23,7 +25,9 @@ export function matchesReview(review, work) {
 
 /** Resolve a manually queued review before the loop has adopted it.
  * @param {ServiceDeps} deps - Job store
- * @param {Row|undefined} child - Candidate job */
+ * @param {Row|undefined} child - Candidate job
+ * @returns {Promise<Row | undefined>} Row of the series root, if the child
+ * belongs to one. */
 export async function childRoot({ store }, child) {
   if (!child) {
     return;

@@ -39,7 +39,7 @@ branches free to advance.
   Use **Resume loop** to continue. The equivalent commands are
   `vespiary jobs pause-autopilot JOB_ID` and `vespiary jobs resume-autopilot JOB_ID`.
 - **Cancel loop** or `vespiary jobs cancel-autopilot JOB_ID` also cancels the active child
-  and withdraws a pending decision. The older `stop-autopilot` command withdraws the
+  and withdraws a pending decision. The `stop-autopilot` command withdraws the
   decision and lets children finish.
 - **Cancel** on the job of a review or fix holds the loop without an alert. Resume that job to
   continue.

@@ -16,7 +16,9 @@ import { viewApprovals, viewJobs } from '../list-view.mjs';
 const size = rows => Buffer.byteLength(JSON.stringify(rows));
 
 /** CPU milliseconds of this thread while a task runs.
- * @param {() => Promise<unknown>} task - The work */
+ * @param {() => Promise<unknown>} task - The work
+ * @returns {Promise<number>}
+ */
 const cpuMs = async task => {
   const start = process.threadCpuUsage();
   await task();

@@ -1,3 +1,5 @@
+/** @import { Branch as BranchType } from './types.d.ts' */
+
 import { z } from 'zod';
 
 import { conflict } from '#core/errors.mjs';
@@ -53,7 +55,9 @@ const pullSchema = z.object({
 /** @template T
  * @param {Reader} get - Host API
  * @param {string} path - List endpoint
- * @param {z.ZodType<T>} schema - Required host fields */
+ * @param {z.ZodType<T>} schema - Required host fields
+ * @returns {Promise<T[]>} All branch pages returned by the repository host.
+ */
 async function pages(get, path, schema) {
   const rows = [];
   for (let page = 1; ; page++) {
@@ -66,7 +70,11 @@ async function pages(get, path, schema) {
   }
 }
 
-/** @param {{name:string,reason:string}[]} rows - Decisions */
+/**
+ * @param {{name:string,reason:string}[]} rows - Decisions
+ * @returns {{ reason: string; count: number | undefined; names: string[] | undefined; }[]}
+ * Counts and branch names grouped by the reason for their classification.
+ */
 function grouped(rows) {
   return Object.entries(Object.groupBy(rows, row => row.reason)).map(
     ([reason, items]) => ({
@@ -84,7 +92,10 @@ function grouped(rows) {
 /** @typedef {Awaited<ReturnType<typeof readPolicy>>} Config */
 
 /** Read host and local policy again after preserving the confirmed tips.
- * @param {Session} session - Pinned remote */
+ * @param {Session} session - Pinned remote
+ * @returns {Promise<{ project: Project; policy: { deleteMerged: boolean; ownershipMaxAgeMinutes: number; retentionDays: number; delivery: 'branch' | 'pull-request' | 'merge-queue' | 'rules'; rules: { action: 'branch' | 'pull-request' | 'merge-queue'; kind?: 'review' | 'agent' | undefined; label?: string | undefined; minFiles?: number | undefined; minLines?: number | undefined; approved?: boolean | undefined; target?: string | undefined; requester?: 'agent' | 'owner' | undefined; path?: string | undefined; human?: boolean | undefined; }[]; fallback: 'branch' | 'pull-request' | 'merge-queue'; pullRequest: { draft: boolean; template: string; labels: string[]; reviewers: string[]; assignees: string[]; requiredReviewers: { path: string; reviewers: string[]; }[]; autoMerge: boolean; base?: string | undefined; }; landing: { checks: string[][]; baseBranches: string[]; approvalMode: 'per-entry' | 'standing'; approvalHours: number; requireSignature: boolean; requeueOnMovedBase: boolean; maxRetries: number; mergeMethod: 'squash' | 'rebase' | 'keep' | 'ff-only' | 'merge'; message: 'file' | 'job' | 'pr'; }; prePush: { command: string[]; timeoutSeconds: number; cwd: string; failure: 'block' | 'warn'; network?: boolean | undefined; }[]; preMerge: { command: string[]; timeoutSeconds: number; cwd: string; failure: 'block' | 'warn'; network?: boolean | undefined; }[]; postMerge: { command: string[]; timeoutSeconds: number; cwd: string; failure: 'block' | 'warn'; network?: boolean | undefined; }[]; repoPrePush: boolean; }; rules: string[]; base: string; skip: string | null; now: number; }>}
+ * The policy and repository state to revalidate before deleting refs.
+ */
 async function readPolicy({ ctx: { services, clock }, get, project, path }) {
   const info = await get('');
   const metadata = z
@@ -116,7 +127,10 @@ async function readPolicy({ ctx: { services, clock }, get, project, path }) {
 
 /** @param {Session} session - Pinned remote
  * @param {Request} input - Restore request
- * @param {Config} config - Current policy */
+ * @param {Config} config - Current policy
+ * @returns {Promise<{ name: string; sha: string; expires: number; }>}
+ * The backup record for the branch restored by the request.
+ */
 async function restore(
   {
     ctx: { services, clock },
@@ -163,7 +177,10 @@ async function restore(
 
 /** @param {Session} session - Pinned remote
  * @param {Branch[]} branches - Live refs
- * @param {Config} current - Policy */
+ * @param {Config} current - Policy
+ * @returns {Promise<{ remove: (BranchType & { reason: string; })[]; keep: { name: string; reason: string; }[]; seen: { [k: string]: { sha: string; target: string; at: number; }; }; }>}
+ * The current branch-removal plan and the evidence it used.
+ */
 async function plan(
   { ctx: { services }, get, project, options, url, restoreKey },
   branches,
@@ -232,7 +249,10 @@ async function observeAll({ ctx: { services }, project }, inventory) {
 }
 
 /** @param {Session} session - Pinned remote
- * @param {Request} input - Preview or confirmation */
+ * @param {Request} input - Preview or confirmation
+ * @returns {Promise<{ restored: { name: string; sha: string; expires: number; }; remove?: undefined; keep?: undefined; confirm?: undefined; groups?: undefined; backups?: undefined; paused?: undefined; deleted?: undefined; } | { remove: (BranchType & { reason: string; })[]; keep: { name: string; reason: string; }[]; confirm: string; groups: { remove: { reason: string; count: number | undefined; names: string[] | undefined; }[]; keep: { reason: string; count: number | undefined; names: string[] | undefined; }[]; }; backups: { name: string; sha: string; expires: number; }[]; paused: boolean; restored?: undefined; deleted?: undefined; } | { deleted: (BranchType & { reason: string; })[]; keep: { name: string; reason: string; }[]; groups: { remove: { reason: string; count: number | undefined; names: string[] | undefined; }[]; keep: { reason: string; count: number | undefined; names: string[] | undefined; }[]; }; backups: { name: string; sha: string; expires: number; }[]; restored?: undefined; remove?: undefined; confirm?: undefined; paused?: undefined; }>}
+ * A preview, deletion result, or restored backup according to the request.
+ */
 async function run(session, input) {
   const { project, actor, get, ctx, options, restoreKey } = session;
   const { services, clock } = ctx;
@@ -283,7 +303,10 @@ async function run(session, input) {
 /** @param {Context} ctx - Primary
  * @param {z.infer<typeof cleanupRequest>} input - Preview, confirmation or restore
  * @param {string} actor - Audit identity
- * @param {string} [fixture] - Local test remote */
+ * @param {string} [fixture] - Local test remote
+ * @returns {Promise<{ restored: { name: string; sha: string; expires: number; }; remove?: undefined; keep?: undefined; confirm?: undefined; groups?: undefined; backups?: undefined; paused?: undefined; deleted?: undefined; } | { remove: (BranchType & { reason: string; })[]; keep: { name: string; reason: string; }[]; confirm: string; groups: { remove: { reason: string; count: number | undefined; names: string[] | undefined; }[]; keep: { reason: string; count: number | undefined; names: string[] | undefined; }[]; }; backups: { name: string; sha: string; expires: number; }[]; paused: boolean; restored?: undefined; deleted?: undefined; } | { deleted: (BranchType & { reason: string; })[]; keep: { name: string; reason: string; }[]; groups: { remove: { reason: string; count: number | undefined; names: string[] | undefined; }[]; keep: { reason: string; count: number | undefined; names: string[] | undefined; }[]; }; backups: { name: string; sha: string; expires: number; }[]; restored?: undefined; remove?: undefined; confirm?: undefined; paused?: undefined; }>}
+ * The result for the repository authorized by the cleanup request.
+ */
 export async function cleanup(ctx, input, actor, fixture) {
   const { services } = ctx;
   const project = await services.projects.get(input.project);
@@ -295,7 +318,10 @@ export async function cleanup(ctx, input, actor, fixture) {
     github
   );
   const url = fixture ?? gitUrl;
-  /** @param {string} branch - Exact archived branch */
+  /**
+   * @param {string} branch - Exact archived branch
+   * @returns {Promise<void>}
+   */
   const checkCreation = branch =>
     checkProtection(
       {

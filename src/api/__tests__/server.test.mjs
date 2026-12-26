@@ -290,7 +290,10 @@ describe('API server', () => {
       label: 'orch-limited',
       role: 'orchestrator',
     });
-    /** @param {string} [project] - Where the job runs */
+    /**
+     * @param {string} [project] - Where the job runs
+     * @returns {Promise<Response>}
+     */
     const enqueue = project =>
       d.httpFetch('/api/v1/queue', {
         token,
@@ -656,7 +659,10 @@ describe('API server', () => {
       state: 'cancelled',
       q: '100%',
     };
-    /** @param {object} body - Deletion request */
+    /**
+     * @param {object} body - Deletion request
+     * @returns {Promise<Response>}
+     */
     const post = body =>
       d.adminFetch('/api/v1/jobs/delete', { method: 'POST', body });
     const preview = await post({ ...filter, preview: true });

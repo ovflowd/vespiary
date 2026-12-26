@@ -11,7 +11,9 @@ import { currentApproval } from './state.mjs';
 /** @typedef {{base:string,net:boolean,reworked:boolean}} Origin */
 
 /** @param {Lane} lane - Stored replacement links
- * @param {Entry} entry - Latest approved work */
+ * @param {Entry} entry - Latest approved work
+ * @returns {Entry[]} Prior entries linked to this work, newest first.
+ */
 export function replaced(lane, entry) {
   const ids = new Set([entry.id]);
   // An entry can only be replaced by newer work.

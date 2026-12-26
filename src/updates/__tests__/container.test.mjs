@@ -20,6 +20,10 @@ const DAEMON = "setInterval(() => process.send('release'), 50);\n";
  * Starts the supervisor of the official image over an installed release.
  *
  * @param {string} home - The data volume
+ * @returns {Promise<{ log: () => string;
+ * exitCode: () => number | null;
+ * [Symbol.asyncDispose](): Promise<void>;
+ * }>}
  */
 const startSupervisor = async home => {
   const release = join(home, '.release-test/lib/node_modules/vespiary');

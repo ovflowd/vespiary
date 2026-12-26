@@ -11,6 +11,7 @@ import { inboxOf, notifications } from '../notifications.mjs';
 
 /** @import { Migration, StoreDriver } from '#store/types.d.ts' */
 /** @import { Person, Services } from '../types.d.ts' */
+/** @import { TestServices } from '../../__tests__/fixtures/types.js' */
 
 const TITLE = 'Approvals can now be answered in private messages';
 const telegram = { id: 'telegram', platform: 'telegram' };
@@ -43,6 +44,7 @@ const rc5 = {
  * An install from before the change, with chat settings saved by its service.
  * @param {StoreDriver} driver - Which store
  * @param {Record<string, unknown> | null} messaging - Chat settings, if saved
+ * @returns {Promise<TestServices>}
  */
 const older = async (driver, messaging) => {
   const t = await createTestServices({ driver, migrate: false });
@@ -68,6 +70,8 @@ const upgrade = async (t, migrations) => {
  * @param {Services} services - One node's services
  * @param {Person} person - Who opens their inbox
  * @param {number} now - When
+ * @returns {ReturnType<typeof inboxOf> extends Promise<infer I> ? I extends {
+ * items: infer R } ? Promise<R> : never : never}
  */
 const told = async (services, person, now) => {
   const { items } = await inboxOf(services, person, now);
@@ -78,6 +82,7 @@ const told = async (services, person, now) => {
  * @param {Services} services - Live services
  * @param {Person} person - Whose inbox changes
  * @param {number} now - When
+ * @returns {ReturnType<typeof notifications>}
  */
 const readAll = (services, person, now) =>
   notifications(

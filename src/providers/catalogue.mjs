@@ -117,6 +117,13 @@ const setsOwnEffort = (provider, { extraArgs, env }) => {
  * @param {string[]} configured - Preferred and saved ids
  * @param {Report[]} reports - Provider responses
  * @param {boolean} [complete] - All enabled accounts gave complete lists
+ * @returns {{ name: string;
+ * label: string;
+ * context: number | null;
+ * efforts: string[];
+ * defaultEffort?: string;
+ * disabledReason?: string;
+ * }[]} Model entries annotated with availability and effort information.
  */
 export const catalogue = (provider, configured, reports, complete = false) => {
   const ids = new Set([
@@ -352,6 +359,16 @@ export const discoverModels = async (
  * @param {Pick<ModuleContext, 'services'>} ctx - Daemon services
  * @param {Settings} all - Every settings section
  * @param {string} id - The provider
+ * @returns {Promise<{ model: string | null;
+ * effort: "high" | "low" | "max" | "medium" | "xhigh" | null;
+ * effortOverride: boolean;
+ * swarm: { model: string | null;
+ * effort: "high" | "low" | "max" | "medium" | "xhigh" | null;
+ * } | null;
+ * lastRuns: { accountId: string | null;
+ * model: string;
+ * }[];
+ * }>} Defaults for the provider and any swarm configured to use it.
  */
 export const modelDefaults = async ({ services }, { providers, swarm }, id) => {
   const settings = providers[/** @type {keyof typeof providers} */ (id)];

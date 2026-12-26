@@ -1,3 +1,5 @@
+/** @import { WorkspaceContext } from '../workspace-types.d.ts' */
+
 import assert from 'node:assert/strict';
 import fs, {
   chmod,
@@ -53,6 +55,7 @@ const noLinks = process.platform === 'win32' && 'links need privileges';
  * @param {TestContext} t - Test
  * @param {'files' | 'reftable'} [format] - How the clone keeps its refs
  * @param {boolean} [isolated] - Whether jobs have a user of their own
+ * @returns {Promise<{ context: WorkspaceContext; host: string; repo: string; dir: string; fetch: (env?: Record<string, string>) => Promise<string>; elsewhere: string; advance(): string; tracked: () => string[]; hosted: () => string[]; checkout(fields: Partial<Job>): Promise<{ job: Job; workspace: Workspace; }>; }>}
  */
 async function cloned(t, format = 'files', isolated = false) {
   const host = await createSourceRepo();
@@ -91,7 +94,10 @@ async function cloned(t, format = 'files', isolated = false) {
     name: 'site',
     source: pathToFileURL(host).href,
   });
-  /** @param {Record<string, string>} [env] - Added to Git's */
+  /**
+   * @param {Record<string, string>} [env] - Added to Git's
+   * @returns {Promise<string>}
+   */
   const fetch = env => syncClone(context, project, env);
   const repo = await fetch();
   const dir = join(repo, '.git');
@@ -105,13 +111,19 @@ async function cloned(t, format = 'files', isolated = false) {
     fetch,
     elsewhere: join(home.path, 'elsewhere'),
 
-    /** The host moves on. */
+    /**
+     * The host moves on.
+     * @returns {string}
+     */
     advance() {
       git(host, ['commit', '-q', '--allow-empty', '-m', 'news']);
       return git(host, ['rev-parse', 'main']);
     },
 
-    /** What the clone has of the host. */
+    /**
+     * What the clone has of the host.
+     * @returns {string[]}
+     */
     tracked: () =>
       git(repo, [
         'for-each-ref',
@@ -121,7 +133,10 @@ async function cloned(t, format = 'files', isolated = false) {
         .split('\n')
         .map(line => line.trimEnd()),
 
-    /** What it should have. */
+    /**
+     * What it should have.
+     * @returns {string[]}
+     */
     hosted: () => [
       `HEAD ${git(host, ['rev-parse', 'HEAD'])} ${MAIN}`,
       ...git(host, [
@@ -712,7 +727,10 @@ for (const { name, defaultBranch, ref } of [
       parents.push(parent.id);
     }
     await executor.start();
-    /** @param {string} parentId - Reviewed work */
+    /**
+     * @param {string} parentId - Reviewed work
+     * @returns {Promise<any>}
+     */
     const review = async parentId => {
       const job = await h.services.queue.enqueue(
         { ...input, kind: 'review', mode: 'ro', parentId },

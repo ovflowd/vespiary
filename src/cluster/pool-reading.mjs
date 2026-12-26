@@ -29,7 +29,10 @@ export const poolReading = z.object({
  * a reading that comes again keep that date, so it still goes stale.
  * @param {Record<string,unknown>} stats - Heartbeat stats
  * @param {unknown} previous - Pool stored from the last heartbeat
- * @param {number} now - Server time */
+ * @param {number} now - Server time
+ * @returns {Record<string, unknown>}
+ * A leader-timestamped pool reading that retains the original sample time.
+ */
 export function datePool(stats, previous, now) {
   const takenAt = poolReading.safeParse(stats.pool).data?.at;
   if (takenAt === undefined) {
@@ -43,7 +46,10 @@ export function datePool(stats, previous, now) {
 }
 
 /** @param {unknown} value - Scheduler reading from a heartbeat
- * @param {number} now - Server time */
+ * @param {number} now - Server time
+ * @returns {{ at: number; max: number; used: number; reserved: number; hostFree: number; reserve: number; enforcedMax: number | null; pressure: boolean; reason: 'Memory pressure' | 'Job held by its memory limit' | 'CPU load' | 'Concurrent job limit' | 'Job starting' | 'Job resuming' | 'Paused for memory' | 'Insufficient memory' | null; free?: number | undefined; } | null}
+ * Null once the sample is outside the freshness window.
+ */
 export function recentPool(value, now) {
   const reading = poolReading.safeParse(value).data;
   return reading && Math.abs(now - reading.at) <= STALE_AFTER_MS

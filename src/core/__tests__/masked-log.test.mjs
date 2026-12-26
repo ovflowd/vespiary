@@ -6,7 +6,11 @@ import { MaskedLog } from '../masked-log.mjs';
 
 const KEY = 'sk-ant-api03-Zq7vK2mWx9LpRt4YbN8cHd5FgJ1sAeUo3TiQw6E';
 
-/** A log that keeps what it stores. */
+/**
+ * A log that keeps what it stores.
+ *
+ * @returns {{ log: MaskedLog; bytes: () => Buffer<ArrayBuffer>; }}
+ */
 const createLog = () => {
   /** @type {Buffer[]} */
   const stored = [];
@@ -17,6 +21,7 @@ const createLog = () => {
 /**
  * @param {string} text - A piece of an answer
  * @param {string} [type] - What it is a piece of
+ * @returns {string}
  */
 const record = (text, type = 'text') =>
   `${JSON.stringify({ type, data: text })}\n`;

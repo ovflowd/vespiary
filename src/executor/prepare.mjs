@@ -1,3 +1,6 @@
+/** @import { AgentEndpoint } from './types.d.ts' */
+/** @import { Invocation } from '#providers/types.d.ts' */
+
 import { mkdir } from 'node:fs/promises';
 
 import { writeFileAtomic } from '#core/atomic-write.mjs';
@@ -73,7 +76,10 @@ const prepareJobDir = async (runtime, item) => {
 };
 
 /** @param {Settings} all - Current settings
- * @param {string} provider - Job provider */
+ * @param {string} provider - Job provider
+ * @returns {{ command: string; permissionMode: 'default' | 'auto' | 'acceptEdits' | 'plan' | 'dontAsk' | 'bypassPermissions'; defaultEffort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null; preferredModels: string[]; enabled: boolean; extraArgs: string[]; env: Record<string, string>; } | { command: string; sandbox: 'read-only' | 'workspace-write' | 'danger-full-access'; networkAccess: boolean; defaultEffort: 'low' | 'medium' | 'high' | null; preferredModels: string[]; enabled: boolean; extraArgs: string[]; env: Record<string, string>; } | { command: string; preferredModels: string[]; enabled: boolean; extraArgs: string[]; env: Record<string, string>; } | { command: string; allowRules: string[]; extraArgs: string[]; via: 'opencode' | 'cli' | 'auto'; model: string | null; preferredModels: string[]; enabled: boolean; env: Record<string, string>; } | { command: string; model: string | null; preferredModels: string[]; enabled: boolean; extraArgs: string[]; env: Record<string, string>; } | { enabled: boolean; model: string; preferredModels: string[]; extraArgs: string[]; env: Record<string, string>; } | { command: string; url: string; model: string | null; maxConcurrentJobs: number; preferredModels: string[]; enabled: boolean; extraArgs: string[]; env: Record<string, string>; serverUser?: string | null | undefined; } | { command: string; url: string; model: string | null; maxConcurrentJobs: number; preferredModels: string[]; enabled: boolean; extraArgs: string[]; env: Record<string, string>; serverUser?: string | null | undefined; }}
+ * The settings for the provider selected by the job.
+ */
 const providerSettings = (all, provider) =>
   all.providers[/** @type {keyof Settings['providers']} */ (provider)];
 
@@ -316,7 +322,10 @@ const agentSigning = async (runtime, item, grant, all) => {
 /** @param {ExecutorRuntime} runtime - The executor
  * @param {TrackedJob} item - Job to check
  * @param {ResolvedJob} resolved - Checkout and project
- * @param {Settings} all - Instance settings */
+ * @param {Settings} all - Instance settings
+ * @returns {Promise<{ gpu: GpuGrant | null | undefined; scratch: string; reviewExport: boolean; endpoint: AgentEndpoint | null; gate: string[] | null; invocation: Invocation; completionGate: { commands: string[][]; root: string; resumeArgs: string[]; env: string[]; } | undefined; }>}
+ * Launch inputs including the selected endpoint and any check or review setup.
+ */
 const prepareInvocation = async (runtime, item, resolved, all) => {
   const { workspace, project, account, detected } = resolved;
   const { job } = item.state;

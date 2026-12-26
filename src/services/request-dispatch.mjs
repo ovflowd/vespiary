@@ -11,12 +11,16 @@ import { reply } from './request-thread.mjs';
 /** @import { postSchema } from './requests.mjs' */
 /** @import { output } from 'zod' */
 /** @import { RequestDeps, Actor } from './types.d.ts' */
+/** @import { Approval } from './types.d.ts' */
 /** @typedef {output<typeof postSchema>} Post */
 
-/** Serialize a worker post against cancellation and completion.
+/**
+ * Serialize a worker post against cancellation and completion.
  * @param {RequestDeps} deps - Services
  * @param {Post} data - Validated input with server-selected job id
  * @param {'agent'|'human'} waitingOn - Queue
+ * @returns {Promise<{ rule: string, text: string } | null>} The automatic
+ * answer, or null to ask somebody
  */
 export const prepare = async (deps, data, waitingOn) => {
   if (data.kind !== 'approval' && (data.options || data.timeoutSec)) {
@@ -35,11 +39,13 @@ export const prepare = async (deps, data, waitingOn) => {
   return autoAnswer(deps, toJob(row), data.text);
 };
 
-/** Bind the approval to its original requester and job.
+/**
+ * Bind the approval to its original requester and job.
  * @param {RequestDeps} deps - Services
  * @param {string} id - Thread
  * @param {Pick<Post,'text'|'fromLabel'|'requesterId'|'options'|'jobId'|'timeoutSec'>} data - Decision
  * @param {Actor} [escalator] - Who proposed the answer
+ * @returns {Promise<Approval>} The owner's approval
  */
 const askOwner = async (deps, id, data, escalator) => {
   const [yes, no] = data.options ?? ['Approve', 'Deny'];
@@ -73,11 +79,14 @@ const askOwner = async (deps, id, data, escalator) => {
   return approval;
 };
 
-/** Escalate a waiting question without granting the orchestrator decision rights.
+/**
+ * Escalate a waiting question without granting the orchestrator decision rights.
  * @param {RequestDeps} deps - Services
  * @param {string} id - Request
  * @param {string} text - Proposed decision
  * @param {Actor} actor - Authenticated sender
+ * @returns {Promise<Approval>} The approval that was
+ * opened
  */
 export const escalate = (deps, id, text, actor) =>
   deps.tx.run(async () => {

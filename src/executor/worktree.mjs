@@ -79,7 +79,10 @@ const recordedCommit = async (context, repoDir, value) => {
 const isFix = job => Boolean(job.metadata?.fixOf || job.metadata?.fixBranch);
 
 /** Integrations queued before the upgrade are still marked as fixes.
- * @param {Job} job - Job being prepared */
+ * @param {Job} job - Job being prepared
+ * @returns {boolean}
+ * False when an ordinary fix must start from its existing work.
+ */
 const startsAtBase = job => !isFix(job) || isIntegration(job);
 
 /**
@@ -361,7 +364,10 @@ export const addWorktree = async (context, request) => {
 /** @param {WorkspaceContext} context - Git runner
  * @param {WorktreeRequest} request - Job checkout
  * @param {string} gitDir - Private git directory
- * @param {boolean} existing - Retained attempt */
+ * @param {boolean} existing - Retained attempt
+ * @returns {Promise<{ branch: string | null; baseCommit: string; created: boolean; gitDir: string; reviewFiles: string[] | undefined; }>}
+ * The pinned branch, its base, and the evidence collected for review.
+ */
 const pinnedReview = async (context, request, gitDir, existing) => {
   const { job, repoDir, commonDir, worktree } = request;
 
@@ -400,7 +406,10 @@ const pinnedReview = async (context, request, gitDir, existing) => {
 
 /** @param {unknown} base - Review comparison base
  * @param {string} head - Verified checkout
- * @param {(args:string[])=>Promise<string>} run - Git in the review workspace */
+ * @param {(args:string[])=>Promise<string>} run - Git in the review workspace
+ * @returns {Promise<string[] | undefined>}
+ * Undefined when there is no recorded path list.
+ */
 export async function reviewPaths(base, head, run) {
   if (
     typeof base !== 'string' ||

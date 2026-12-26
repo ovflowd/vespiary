@@ -15,6 +15,8 @@ import { createLogger } from '../logger.mjs';
  * A sink on a manual clock, attached to a recorder.
  *
  * @param {{ fail?: boolean }} [options]
+ * @returns {{sink: ReturnType<typeof createLogSink>, written: SinkEntry[],
+ * stop: () => Promise<void>, advance: (ms: number) => void}}
  */
 const setup = (options = {}) => {
   let now = 0;

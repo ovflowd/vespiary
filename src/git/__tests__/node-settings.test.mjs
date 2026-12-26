@@ -1,3 +1,9 @@
+/** @import { Project, Job, TokenRole } from '#services/models.d.ts' */
+/** @import { ModuleContext } from '../../types.d.ts' */
+/** @import { Entry } from '../queue/types.d.ts' */
+/** @import { QueueHooks } from '../queue/__tests__/types.d.ts' */
+/** @import { QueueService, JobsService } from '#services/types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -46,7 +52,9 @@ const PLANNER = {
  * their own.
  * @param {TestServices} t - Scratch home of the primary
  * @param {TestContext} test - Closes what it opens
- * @param {{mergeMethod:string,conflicts?:boolean,isolated?:boolean,files:Record<string,Record<string,string>>}} setup - Queue settings, whether jobs have a user of their own, and the files in each daemon user's home */
+ * @param {{mergeMethod:string,conflicts?:boolean,isolated?:boolean,files:Record<string,Record<string,string>>}} setup - Queue settings, whether jobs have a user of their own, and the files in each daemon user's home
+ * @returns {Promise<{ repo: { t: TestServices; p: Project; ctx: ModuleContext; run: (...args: string[]) => Promise<string>; work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; submit: (baseCommit: string, parentId?: string) => Promise<{ id: string; head: string; }>; review: ({ id, head }: { id: string; head: string; }, verdict?: string) => Promise<void>; publish: (name: string) => Promise<string>; drain: (id: string, replies?: { answers?: string[][]; verdict?: string; authorize?: () => Promise<void>; }) => Promise<{ entry: Entry; reviews: number; }>; serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; hooks: QueueHooks; queue: QueueService; source: string; root: string; history: () => Promise<string>; jobs: JobsService; }; seen: { job?: Job & { leaseToken: string; }; refused: string[]; built: string[][]; old?: boolean; lost?: boolean; }; own: [string, string][]; lentRows: () => Promise<Record<string, any>[]>; socket: string; access: { id: string; token: string; role: TokenRole; label: string; expiresAt: number | null; }; }>}
+ */
 async function users(t, test, { files, isolated, ...policy }) {
   const made = await cluster(t, test, policy);
   const { repo } = made;
@@ -75,7 +83,9 @@ async function users(t, test, { files, isolated, ...policy }) {
  * under.
  * @param {TestServices} t - Scratch home of the primary
  * @param {TestContext} test - Closes what it opens
- * @param {Parameters<typeof users>[2]} setup - Queue settings and the files in each daemon user's home */
+ * @param {Parameters<typeof users>[2]} setup - Queue settings and the files in each daemon user's home
+ * @returns {Promise<{ item: { id: string; head: string; }; repo: { t: TestServices; p: Project; ctx: ModuleContext; run: (...args: string[]) => Promise<string>; work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; submit: (baseCommit: string, parentId?: string) => Promise<{ id: string; head: string; }>; review: ({ id, head }: { id: string; head: string; }, verdict?: string) => Promise<void>; publish: (name: string) => Promise<string>; drain: (id: string, replies?: { answers?: string[][]; verdict?: string; authorize?: () => Promise<void>; }) => Promise<{ entry: Entry; reviews: number; }>; serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; hooks: QueueHooks; queue: QueueService; source: string; root: string; history: () => Promise<string>; jobs: JobsService; }; seen: { job?: Job & { leaseToken: string; }; refused: string[]; built: string[][]; old?: boolean; lost?: boolean; }; own: [string, string][]; lentRows: () => Promise<Record<string, any>[]>; socket: string; access: { id: string; token: string; role: TokenRole; label: string; expiresAt: number | null; }; }>}
+ */
 async function nodes(t, test, setup) {
   const made = await users(t, test, setup);
   const { repo, own } = made;

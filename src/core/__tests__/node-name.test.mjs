@@ -62,6 +62,7 @@ describe('names of registered nodes', () => {
    * @param {string} asked - The name it sends
    * @param {Partial<Parameters<typeof registeredNodeName>[1]>} [registered]
    * - What differs from a new node with a configured name
+   * @returns {string}
    */
   const give = (asked, registered) =>
     registeredNodeName(asked, { id: 'n_01zzzz', others, ...registered });

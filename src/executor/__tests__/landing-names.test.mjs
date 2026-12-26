@@ -13,7 +13,9 @@ import { isContained, mergeReviewed, unlike } from '../landing-rule.mjs';
 /** @typedef {Record<string,string>} Files - Content by path, in Latin-1 */
 
 /** Long enough for Git to recognize it under another name.
- * @param {Record<number,string>} [edits] - New lines by position */
+ * @param {Record<number,string>} [edits] - New lines by position
+ * @returns {string}
+ */
 const page = (edits = {}) =>
   Array.from({ length: 24 }, (_, i) => `${edits[i] ?? `line ${i}`}\n`).join('');
 const link = 'link to elsewhere';
@@ -111,7 +113,9 @@ const repository = async (home, versions) => {
     GIT_COMMITTER_EMAIL: 'test@example.org',
   };
   /** @param {string[]} args - Git arguments
-   * @param {any} [input] - Standard input */
+   * @param {any} [input] - Standard input
+   * @returns {Promise<string>}
+   */
   const run = (args, input) => git(args, { cwd: home, env, input });
   await run(['init', '-q', '--bare']);
   const names = ['fork', 'head', 'base', 'result'];

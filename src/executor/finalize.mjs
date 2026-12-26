@@ -1,3 +1,5 @@
+/** @import { Published } from './publish.mjs' */
+
 import { z } from 'zod';
 
 import { conflict } from '#core/errors.mjs';
@@ -29,7 +31,11 @@ import { retain, unanswered } from './unpushed.mjs';
  * } from './types.d.ts'
  */
 
-/** @param {FinalizeInput} input - Commit identity and signing configuration */
+/**
+ * @param {FinalizeInput} input - Commit identity and signing configuration
+ * @returns {string[]}
+ * Git arguments for identity and signing, including merge-candidate settings.
+ */
 const identityArgs = input =>
   [
     ...committerSettings(input.gitUser),
@@ -41,17 +47,27 @@ const reserved =
   /^[^\S\n]*(?:co-authored-by|reviewed-by|approved-by|signed-off-by|vespiary-[\w-]*|assisted-by)[^\S\n]*[:=]/im;
 const unsafe = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/u;
 
-/** @param {string} value - Message or trailer */
+/**
+ * @param {string} value - Message or trailer
+ * @returns {boolean}
+ * False for unsafe controls other than permitted line and tab separators.
+ */
 const clean = value => !unsafe.test(value.replaceAll(/[\n\t]/g, ''));
 
 /**
  * @param {string|null} raw - File contents
  * @param {string} title - Fallback subject
  * @param {string[]} names - Configured trailers
+ * @returns {string}
+ * The fallback when the supplied subject or body fails validation.
  */
 const messageText = (raw, title, names) => {
   const keys = new Set(names.map(name => name.toLowerCase()));
-  /** @param {string} value - Agent input or title */
+  /**
+   * @param {string} value - Agent input or title
+   * @returns {boolean}
+   * False when the text contains a reserved marker or managed trailer.
+   */
   const safeText = value =>
     clean(value) &&
     !reserved.test(value) &&
@@ -121,6 +137,8 @@ export const commitMessage = async input => {
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Worktree options
  * @param {string} base - Recorded starting point
+ * @returns {Promise<string | undefined>}
+ * Undefined when the commit has no diffstat.
  */
 const diffStat = async (context, options, base) => {
   const stat = await context
@@ -210,6 +228,8 @@ const commitLeftovers = async (context, input, options) => {
 /**
  * @param {WorkspaceContext} context - Git runners
  * @param {GitOptions} options - Worktree options
+ * @returns {Promise<'Detached HEAD has uncommitted changes that could not be saved to a branch' | null>}
+ * A job-facing message only when unsaved changes remain detached.
  */
 const detachedError = async (context, options) => {
   const unsaved = await hasChanges(context, options, [
@@ -294,7 +314,10 @@ export const finalizeWorkspace = async (context, input) => {
 /** @param {WorkspaceContext} context - Git context
  * @param {FinalizeInput} input - Work and grant
  * @param {string} commit - Saved object
- * @param {GitOptions} options - Worktree options */
+ * @param {GitOptions} options - Worktree options
+ * @returns {Promise<Published>}
+ * The final publication result, including any transport failure.
+ */
 const publishWorkspaceCommit = (context, input, commit, options) => {
   const { workspace } = input;
   if (!input.project || !input.branchRules) {
@@ -327,7 +350,10 @@ const publishWorkspaceCommit = (context, input, commit, options) => {
 /** Replay a reviewed linear range or make a two-parent commit, using executor signing.
  * @param {WorkspaceContext} context - Worktree Git access
  * @param {FinalizeInput} input - Commit identity and job
- * @param {GitOptions} options - Worktree options */
+ * @param {GitOptions} options - Worktree options
+ * @returns {Promise<boolean>}
+ * The resulting commit details or a recoverable integration failure.
+ */
 const integrate = async (context, input, options) => {
   const { mergeMethod } = input.job.metadata ?? {};
   if (
@@ -367,7 +393,10 @@ const integrate = async (context, input, options) => {
 
 /** @param {WorkspaceContext} context - Git runners
  * @param {GitOptions} options - Checkout
- * @param {boolean} committed - Executor made a commit */
+ * @param {boolean} committed - Executor made a commit
+ * @returns {Promise<string | undefined>}
+ * The message before Vespiary's job trailers.
+ */
 const subjectBody = async (context, options, committed) => {
   if (committed) {
     const body = await context.run(
@@ -380,7 +409,10 @@ const subjectBody = async (context, options, committed) => {
 
 /** @param {WorkspaceContext} context - Worktree Git access
  * @param {GitOptions} options - Worktree options
- * @param {string} base - Starting commit */
+ * @param {string} base - Starting commit
+ * @returns {Promise<number>}
+ * The number of commits beyond the base, defaulting to zero for empty output.
+ */
 const countAhead = async (context, options, base) => {
   const ahead = await context.run(
     ['rev-list', '--count', `${base}..HEAD`],
@@ -417,6 +449,7 @@ const recordCommits = async (context, workspace, options, result) => {
  * @param {WorkspaceContext} context - Git runners
  * @param {GitOptions} options - Checkout options
  * @param {string} base - Starting commit
+ * @returns {Promise<string>} An empty excerpt when the log cannot be read.
  */
 const readMessages = async (context, options, base) => {
   try {

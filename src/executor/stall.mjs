@@ -345,6 +345,7 @@ export const watchStarts = async (runtime, now) => {
  * @param {TrackedJob} item - The job
  * @param {{ now: number, processes: () => Promise<ProcStat[]> }} pass - The
  * clock's time and the host's processes
+ * @returns {void}
  */
 export const lookForStall = (runtime, item, pass) =>
   aside(runtime, { key: item, jobId: item.id }, () =>
@@ -356,6 +357,7 @@ export const lookForStall = (runtime, item, pass) =>
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {number} now - The clock's time
+ * @returns {void}
  */
 export const lookForStarts = (runtime, now) =>
   aside(runtime, { key: runtime, jobId: '' }, () => watchStarts(runtime, now));

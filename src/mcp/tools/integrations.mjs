@@ -77,6 +77,7 @@ export const integrationTools = [
      * Raise a request for the scoped repository.
      * @param {z.output<typeof requestPermissionInput>} args - Requested feature and reason
      * @param {ToolCall} call - Authenticated caller
+     * @returns {Promise<ToolResult>} The request outcome for the caller’s repository scope.
      */
     async run(args, call) {
       const { services } = call;

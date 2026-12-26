@@ -27,6 +27,7 @@ describe('tokens for new nodes', () => {
    * Asks for a join token as the admin over the socket.
    *
    * @param {Record<string, unknown>} body
+   * @returns {Promise<{ response: Response, body: Awaited<ReturnType<Response['json']>> }>}
    */
   const create = async body => {
     const response = await d.adminFetch('/api/v1/nodes/join-tokens', {

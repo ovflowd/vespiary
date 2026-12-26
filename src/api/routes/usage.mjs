@@ -44,9 +44,19 @@ export const timeSchema = (clock, bound) =>
     });
 
 /**
- * The query of `GET /usage`; its times are read against the clock's now.
+ * @typedef {{
+ * by: z.ZodDefault<z.ZodEnum<{ [Group in typeof USAGE_GROUPS[number]]: Group }>>,
+ * since: ReturnType<typeof timeSchema>,
+ * until: ReturnType<typeof timeSchema>
+ * }} UsageQueryShape
+ */
+
+/**
+ * Define the query for `GET /usage`.
  *
  * @param {Clock} clock - The clock
+ * @returns {z.ZodObject<UsageQueryShape>}
+ * The schema resolves relative times during validation.
  */
 export const usageQuery = clock =>
   z.object({

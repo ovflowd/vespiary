@@ -2,12 +2,16 @@ import { findingJson, severities } from './followup-rules.mjs';
 
 /** @import { Audience } from './followup-rules.mjs' */
 /** @import {Store, SqlValue} from '#store/types.d.ts' */
+/** @import { Row } from '#store/types.d.ts' */
 /** @typedef {{for?:Audience,limit:number,groupId?:string,offset?:number,status?:string,search?:string,category?:string,project?:string,severity?:string,grouped?:string}} GroupQuery */
 
-/** Extract only fields needed before pagination.
+/**
+ * Extract only fields needed before pagination.
  * @param {Store} store - Registry database
  * @param {boolean} search - Include evidence in the search
- * @param {string} where - Visibility predicate */
+ * @param {string} where - Visibility predicate
+ * @returns {string} The `SELECT` over the visible records
+ */
 function projection(store, search, where) {
   const json = findingJson(store);
   const site = `(${json}->'location')`;
@@ -31,9 +35,12 @@ function projection(store, search, where) {
     ${where}`;
 }
 
-/** Keep facet counts independent of the selected disposition.
+/**
+ * Keep facet counts independent of the selected disposition.
  * @param {GroupQuery} options - Active filters
- * @param {SqlValue[]} params - Bound parameters */
+ * @param {SqlValue[]} params - Bound parameters
+ * @returns {string} The `WHERE` condition of the filters
+ */
 function predicate(options, params) {
   const conditions = [];
   for (const field of /** @type {const} */ ([
@@ -72,8 +79,13 @@ const groups = `ranked AS (
   SELECT group_id, MIN(urgency) AS place FROM eligible WHERE matches=1 GROUP BY group_id
 )`;
 
-/** @param {boolean} compact - Closed groups only need a representative and ids
- * @param {boolean} detail - Expand one scoped group */
+/**
+ * Builds the SQL that pages the matching groups and counts the facets.
+ *
+ * @param {boolean} compact - Closed groups only need a representative and ids
+ * @param {boolean} detail - Expand one scoped group
+ * @returns {string} The common table expressions
+ */
 function page(compact, detail) {
   const members = compact
     ? "SELECT 'item', string_agg(id, ','), 0, MIN(id), group_id, 1, MIN(recurrence), MIN(place) FROM eligible JOIN page USING(group_id) GROUP BY group_id"
@@ -96,9 +108,16 @@ const selection = `output(kind, label, amount, item_id, group_id, matches, recur
   FROM eligible WHERE matches=1 GROUP BY project_id, source_digest, private_context
 )`;
 
-/** @param {Store} store - Registry database
+/**
+ * Reads one page of finding groups with the facet counts.
+ *
+ * @param {Store} store - Registry database
  * @param {{where:string,params:SqlValue[]}} scope - Visibility predicate
- * @param {GroupQuery} options - Group page or selection */
+ * @param {GroupQuery} options - Group page or selection
+ * @returns {Promise<{ items: Row[], facets:
+ * Record<string, string[]>, counts: Record<string, number>, total: number }>}
+ * The page's rows, facet values, counts and total
+ */
 export async function groupedRows(store, { where, params }, options) {
   const fields = projection(store, Boolean(options.search?.trim()), where);
   const match = predicate(options, params);

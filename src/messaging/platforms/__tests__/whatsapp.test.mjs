@@ -43,7 +43,10 @@ const TIMING = {
   memberCacheMs: 60_000,
 };
 
-/** @param {number} statusCode */
+/**
+ * @param {number} statusCode
+ * @returns {{ connection: string; lastDisconnect: { error: Error & { output: { statusCode: number; }; }; }; }}
+ */
 const closed = statusCode => ({
   connection: 'close',
   lastDisconnect: {
@@ -57,13 +60,66 @@ const closed = statusCode => ({
  * @param {{ participants?: any[], lids?: Record<string, string>, accounts?: Record<string, string> }} [options]
  * `lids`: Baileys' LID → phone JID store; `accounts`: phone → LID, as WhatsApp's
  * servers answer
+ * @returns
+ * {{ sockets: any[];
+ *   asked: string[][];
+ *   lib: Omit<typeof baileys, 'makeWASocket' | 'fetchLatestBaileysVersion' | 'makeCacheableSignalKeyStore' | 'downloadMediaMessage'> & { makeWASocket: typeof makeWASocket;
+ *   fetchLatestBaileysVersion: undefined;
+ *   makeCacheableSignalKeyStore: undefined;
+ *   downloadMediaMessage: () => Promise<Readable>;
+ *   timing: typeof TIMING } }}
  */
 function fakeBaileys(options = {}) {
   /** @type {any[]} */
   const sockets = [];
   /** @type {string[][]} The numbers of each question */
   const asked = [];
-  /** @param {any} config */
+  /**
+   * @param {any} config
+   * @returns
+   * {{ config: any;
+   *   ev: EventEmitter;
+   *   ws: EventEmitter;
+   *   user: any;
+   *   ended: boolean;
+   *   sent: any[];
+   *   codes: string[];
+   *   end: () => Promise<void>;
+   *   logout: () => Promise<void>;
+   *   loggedOut: boolean;
+   *   sendMessage: (jid: string, content: any, opts: any) => Promise<{ key: { id: string;
+   *   remoteJid: string;
+   *   fromMe: boolean;
+   *   };
+   *   }>;
+   *   executeUSyncQuery: ({ users }: baileys.USyncQuery) => Promise<{ list: { id: string | undefined;
+   *   lid: string | undefined;
+   *   }[];
+   *   sideList: never[];
+   *   }>;
+   *   groupMetadata: () => Promise<{ id: string;
+   *   participants: any[];
+   *   }>;
+   *   groupFetchAllParticipating: () => Promise<{ "120363000000000001@g.us": { id: string;
+   *   subject: string;
+   *   participants: {}[];
+   *   };
+   *   '120363000000000009@g.us': { id: string;
+   *   subject: string;
+   *   participants: never[];
+   *   };
+   *   }>;
+   *   requestPairingCode: (phone: string) => Promise<string>;
+   *   signalRepository: { lidMapping: { getPNsForLIDs: (lids: string[]) => Promise<{ lid: string;
+   *   pn: string;
+   *   }[] | null>;
+   *   };
+   *   };
+   *   updateMediaMessage: () => Promise<{}>;
+   *   link(): void;
+   *   open(): void;
+   *   }}
+   */
   const makeWASocket = config => {
     const ev = new EventEmitter();
     const sock = {
@@ -82,14 +138,20 @@ function fakeBaileys(options = {}) {
         sock.loggedOut = true;
       },
       loggedOut: false,
-      /** @param {string} jid @param {any} content @param {any} opts */
+      /**
+       * @param {string} jid @param {any} content @param {any} opts
+       * @returns {Promise<{ key: { id: string; remoteJid: string; fromMe: boolean; }; }>}
+       */
       sendMessage: async (jid, content, opts) => {
         sock.sent.push({ jid, content, opts });
         return {
           key: { id: `OUT${sock.sent.length}`, remoteJid: jid, fromMe: true },
         };
       },
-      /** @param {baileys.USyncQuery} query */
+      /**
+       * @param {baileys.USyncQuery} query
+       * @returns {Promise<{ list: { id: string | undefined; lid: string | undefined; }[]; sideList: never[]; }>}
+       */
       executeUSyncQuery: async ({ users }) => {
         asked.push(users.map(({ id }) => String(id).split('@')[0]));
         return {
@@ -116,7 +178,10 @@ function fakeBaileys(options = {}) {
        * Like Baileys: the code and a provisional `me` go into the creds before
        * anything is linked.
        */
-      /** @param {string} phone */
+      /**
+       * @param {string} phone
+       * @returns {Promise<string>}
+       */
       requestPairingCode: async phone => {
         sock.codes.push(phone);
         config.auth.creds.pairingCode = 'ABCD1234';
@@ -126,7 +191,10 @@ function fakeBaileys(options = {}) {
       },
       signalRepository: {
         lidMapping: {
-          /** @param {string[]} lids */
+          /**
+           * @param {string[]} lids
+           * @returns {Promise<{ lid: string; pn: string; }[] | null>}
+           */
           getPNsForLIDs: async lids => {
             const pairs = lids.flatMap(lid =>
               options.lids?.[lid] ? [{ lid, pn: options.lids[lid] }] : []
@@ -179,6 +247,13 @@ function fakeBaileys(options = {}) {
  * @param {{ linked?: boolean, group?: string | null, participants?: any[], lids?: Record<string, string>,
  *   accounts?: Record<string, string>, timing?: Partial<typeof TIMING> }} [options]
  * `accounts`: the phone numbers in People with the LIDs WhatsApp has for them
+ * @returns
+ * {Promise<{ fake: ReturnType<typeof fakeBaileys>;
+ *   kv: ReturnType<typeof memoryKv>;
+ *   platform: ReturnType<typeof createPlatform>;
+ *   seen: ReturnType<typeof record>;
+ *   sock: () => ReturnType<typeof fakeBaileys>['sockets'][number];
+ *   online: () => Promise<void> }>}
  */
 async function setup(options = {}) {
   const fake = fakeBaileys({
@@ -226,6 +301,7 @@ async function setup(options = {}) {
  * never answers instead of to WhatsApp.
  * @param {TestContext} t
  * @param {ReturnType<typeof fakeBaileys>} fake
+ * @returns {Promise<ReturnType<typeof baileys.makeWASocket>[]>}
  */
 async function useLibrarySockets(t, fake) {
   const silent = createServer().listen(0, '127.0.0.1');
@@ -235,7 +311,10 @@ async function useLibrarySockets(t, fake) {
   /** @type {ReturnType<typeof baileys.makeWASocket>[]} */
   const sockets = [];
   Object.assign(fake.lib, {
-    /** @param {baileys.UserFacingSocketConfig} config */
+    /**
+     * @param {baileys.UserFacingSocketConfig} config
+     * @returns {ReturnType<typeof baileys.makeWASocket>}
+     */
     makeWASocket: config => {
       const socket = baileys.makeWASocket({
         ...config,
@@ -326,7 +405,10 @@ describe('whatsapp platform', () => {
     const { fake, platform } = await setup({ linked: true });
     const { makeWASocket } = fake.lib;
     Object.assign(fake.lib, {
-      /** @param {any} config */
+      /**
+       * @param {any} config
+       * @returns {Omit<ReturnType<typeof makeWASocket>, 'ws'>}
+       */
       makeWASocket: config => {
         const { ws, ...socket } = makeWASocket(config);
         assert.ok(ws);
@@ -539,7 +621,11 @@ describe('whatsapp platform', () => {
     };
     await platform.start();
     await online();
-    /** @param {string} text */
+    /**
+     * @param {string} text
+     * @returns
+     * {{ extendedTextMessage: { text: string; contextInfo: { stanzaId: string; participant: string; remoteJid: string; mentionedJid: string[]; }; }; }}
+     */
     const claiming = text => ({ extendedTextMessage: { text, contextInfo } });
     sock().ev.emit('messages.upsert', {
       type: 'notify',

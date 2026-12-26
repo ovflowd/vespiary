@@ -64,6 +64,7 @@ const browserRoutes = admin => [
      * @param {GitRouteContext} ctx - Host services
      * @param {FastifyRequest} request - OAuth app and installation
      * @param {FastifyReply} reply - No-store response
+     * @returns {Promise<{ url: string; }>} The URL to open on the Git host.
      */
     async handler(ctx, request, reply) {
       const receipt = await requireTerms(
@@ -89,6 +90,8 @@ const browserRoutes = admin => [
      * @param {GitRouteContext} ctx - Host services
      * @param {FastifyRequest} request - Callback code and state
      * @param {FastifyReply} reply - No-store response
+     * @returns {Promise<ReturnType<typeof accountView>>}
+     * The saved account with its job-tool capabilities.
      */
     async handler(ctx, request, reply) {
       const body = validate(browserFinish, request.body, 'body');
@@ -118,6 +121,8 @@ export const gitHostRoutes = admin => [
      * Report public server information.
      * @param {GitRouteContext} ctx - Host transport
      * @param {FastifyRequest} request - Discovery input
+     * @returns {ReturnType<typeof discover>}
+     * Public capabilities and the outcome of the connection and TLS checks.
      */
     handler: (ctx, request) =>
       discover(ctx.host.fetch, validate(hostInput, request.body, 'body')),
@@ -130,6 +135,11 @@ export const gitHostRoutes = admin => [
      * Prepare a scope string or PAT settings URL.
      * @param {GitRouteContext} _ctx - Integration services
      * @param {FastifyRequest} request - Permission selection
+     * @returns {{ permissions: string[];
+     * scope: string;
+     * patUrl: string | null;
+     * }}
+     * Required permissions and the host's token settings URL, when available.
      */
     handler: (_ctx, request) => {
       const body = validate(planBody, request.body, 'body');
@@ -144,6 +154,8 @@ export const gitHostRoutes = admin => [
      * Verify the current credential.
      * @param {GitRouteContext} ctx - Integration services
      * @param {FastifyRequest} request - Account identifier
+     * @returns {Promise<ReturnType<typeof accountView>>}
+     * The verified account with its current job-tool capabilities.
      */
     async handler(ctx, request) {
       const { id } = validate(idParams, request.params, 'params');
@@ -160,6 +172,8 @@ export const gitHostRoutes = admin => [
      * Verify and replace a PAT.
      * @param {GitRouteContext} ctx - Integration services
      * @param {FastifyRequest} request - Account identifier and replacement
+     * @returns {Promise<ReturnType<typeof accountView>>}
+     * The updated account with the new credential's job-tool capabilities.
      */
     async handler(ctx, request) {
       const { id } = validate(idParams, request.params, 'params');

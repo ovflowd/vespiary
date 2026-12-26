@@ -23,6 +23,7 @@ import { canUseWebChat, channelsWithWeb } from './web-chat.mjs';
  * @param {Services} services - Current identities
  * @param {Person} person - Recipient
  * @param {ChannelConfig} config - Bot to use for private delivery
+ * @returns {Promise<boolean>} Whether the person still owns the configured destination.
  */
 export const verifiedDestination = async (services, person, config) => {
   const { platform, id: channelId } = config;
@@ -51,6 +52,7 @@ export const verifiedDestination = async (services, person, config) => {
  * A queued submission must still target the channel that prepared it.
  * @param {ChannelConfig} original - Channel that prepared the message
  * @param {ChannelConfig | undefined} configured - Current channel settings
+ * @returns {boolean | undefined} True when the configured channel still matches the prepared channel.
  */
 const samePrivateChannel = (original, configured) =>
   configured?.enabled &&
@@ -127,6 +129,7 @@ export const guardDispatch = (
 /** @param {Person} person - Live recipient
  * @param {ChannelConfig['platform']} platform - Destination platform
  * @param {string | null} destination - Prepared address
+ * @returns {boolean} Whether the destination is still verified for this person.
  */
 const ownsDestination = (person, platform, destination) =>
   Boolean(
@@ -158,6 +161,7 @@ export const lookupRecipient = async (services, id) => {
 /** @param {Person} person - Current recipient
  * @param {NotificationVisibility} visibility - Required grants
  * @param {boolean} deferred - Whether the reply answers a request
+ * @returns {boolean} Whether the recipient may receive the reply at submission time.
  */
 const canReceiveReply = (person, visibility, deferred) => {
   const { ownerOnly, requiredRoles, requiredPermission } = visibility;
@@ -201,7 +205,10 @@ export const guardReply = (
     runtime,
     destination,
     projectIds,
-    /** Recheck command visibility and permission to participate in the thread. */
+    /**
+     * Recheck command visibility and permission to participate in the thread.
+     * @returns {Promise<Person | undefined>} The live recipient when delivery is authorized.
+     */
     async authorize() {
       const latest = await lookupRecipient(services, person.id);
       if (!latest || !canReceiveReply(latest, visibility, deferred)) {
@@ -219,7 +226,10 @@ export const guardReply = (
   });
 };
 
-/** @param {ReplyOptions['visibility']} visibility - Access needed to read the reply */
+/**
+ * @param {ReplyOptions['visibility']} visibility - Access needed to read the reply
+ * @returns {boolean} Whether the reply must satisfy an explicit access scope.
+ */
 const scopedReply = visibility =>
   [
     visibility?.requiredPermission,

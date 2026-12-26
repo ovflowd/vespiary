@@ -252,6 +252,8 @@ const captureWithCursor = async (run, pane) => {
  * @param {TmuxRunner} run - Socket runner
  * @param {string} pane - Exact session target
  * @param {ConsoleSize} size - Desired cells
+ * @returns {Promise<boolean>}
+ * Whether tmux can put the window back under client control.
  */
 const resizeWindow = async (run, pane, size) => {
   const { columns, rows } = consoleSize(size.columns, size.rows);
@@ -292,6 +294,8 @@ const resizeWindow = async (run, pane, size) => {
  * Serialize changes and let capture (including prompt detection) wait for redraw.
  * @param {TmuxRunner} run - Socket runner
  * @param {string} pane - Exact session target
+ * @returns {{ read: TmuxRunner; resize(size: ConsoleSize): Promise<boolean>; }}
+ * Ordered accessors that share the window's resize barrier.
  */
 const windowAccess = (run, pane) => {
   let settled = Promise.resolve();
@@ -304,7 +308,11 @@ const windowAccess = (run, pane) => {
   };
   return {
     read,
-    /** @param {ConsoleSize} size - Requested cells */
+    /**
+     * @param {ConsoleSize} size - Requested cells
+     * @returns {Promise<boolean>}
+     * Whether the resized window is currently attached.
+     */
     async resize(size) {
       const previous = settled;
       let attached = false;
@@ -343,7 +351,12 @@ export const createTmux = (options = {}) => {
   return {
     socket,
     session,
-    /** Checks session existence before interpreting the pane. */
+    /**
+     * Checks session existence before interpreting the pane.
+     *
+     * @returns {Promise<TmuxProbe>}
+     * The probed session state, including whether the pane can be read.
+     */
     probe: () => probe(run, `=${session}`),
 
     /**

@@ -143,6 +143,8 @@ export const accountInput = async (tools, body) => {
  * @param {unknown} body - The request body
  * @param {{ signerPublicKey: string | null, signerSocket: string }} signer
  * - This node's signer, the default for `signer` profiles
+ * @returns {Promise<{ name: string; userName: string; userEmail: string; signing: 'none' | 'ssh' | 'signer' | 'gpg'; isDefault: boolean; publicKey?: string | undefined; signerSocket?: string | null | undefined; accountId?: string | null | undefined; githubUser?: string | null | undefined; hosts?: string[] | undefined; } | { publicKey: string | null; signerSocket: string; name: string; userName: string; userEmail: string; signing: 'none' | 'ssh' | 'signer' | 'gpg'; isDefault: boolean; accountId?: string | null | undefined; githubUser?: string | null | undefined; hosts?: string[] | undefined; } | { secret: string | undefined; publicKey: string; name: string; userName: string; userEmail: string; signing: 'none' | 'ssh' | 'signer' | 'gpg'; isDefault: boolean; signerSocket?: string | null | undefined; accountId?: string | null | undefined; githubUser?: string | null | undefined; hosts?: string[] | undefined; } | { secret: string | undefined; publicKey: string; keyId: string; name: string; userName: string; userEmail: string; signing: 'none' | 'ssh' | 'signer' | 'gpg'; isDefault: boolean; signerSocket?: string | null | undefined; accountId?: string | null | undefined; githubUser?: string | null | undefined; hosts?: string[] | undefined; }>}
+ * A service input carrying the applicable key or external signer details.
  */
 export const profileInput = async (tools, body, signer) => {
   const { generate, privateKey, ...data } = parseInput(

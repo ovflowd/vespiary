@@ -1,3 +1,5 @@
+/** @import { FinalizeResult } from '#executor/types.d.ts' */
+
 import assert from 'node:assert/strict';
 import {
   chmod,
@@ -67,7 +69,9 @@ const live = async h => {
   const { manager, project, root, paths, deps } = h;
   /** @param {string} id - Job
    * @param {Workspace} workspace - Its checkout
-   * @param {object} [fields] - More for the end */
+   * @param {object} [fields] - More for the end
+   * @returns {Promise<FinalizeResult>}
+   */
   const finish = (id, workspace, fields = {}) =>
     manager.finalize(
       /** @type {FinalizeInput} */ (

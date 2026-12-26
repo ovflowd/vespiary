@@ -13,7 +13,10 @@ import { convergenceGuidance, triage } from './policy.mjs';
 /** @typedef {{id:string,status:string,detail:string}} Response */
 /** @typedef {ReturnType<typeof parseVerdict> & {reviewFailure?:string,round?:number,reviewId:string,finishedAt?:number|null,workId:string,head:string,report?:string,provider?:string,model?:string|null,accountId?:string|null,checksPassed?:boolean,responses?:Response[],rulings?:Response[],recurring?:string[],findings?:FindingDecision[], policy?:Policy['convergence'], sweep?:FindingDecision[], filed?:Record<string,string>, fixed?:string[], triage?:TriageEvidence}} Round */
 
-/** @param {Round[]} history - Prior attempts */
+/**
+ * @param {Round[]} history - Prior attempts
+ * @returns {string} One line per round.
+ */
 export const summary = history =>
   history
     .map(
@@ -25,7 +28,9 @@ export const summary = history =>
 /** @param {Job} work - Work to continue
  * @param {Policy} policy - Project review rules
  * @param {Round[]} history - Completed reviews
- * @param {string[][]} checks - Project checks */
+ * @param {string[][]} checks - Project checks
+ * @returns {string} The prompt for the fixing job.
+ */
 export function fixPrompt(work, policy, history, checks) {
   const round = history.findLast(item => item.reviewedSha);
   if (!round) {
@@ -67,7 +72,9 @@ ${round.blockers.join('\n\n')}`,
 /** Keep all reproductions intact when a report plus project guidance is large.
  * @param {string} instructions - Triage, checks and class sweep
  * @param {Round} round - Complete review
- * @param {number} [limit] - Queue prompt budget */
+ * @param {number} [limit] - Queue prompt budget
+ * @returns {string} The instructions with the report, compacted if too long.
+ */
 export function includeReport(instructions, round, limit = JOB_PROMPT_MAX) {
   const full = [
     instructions,
@@ -89,7 +96,10 @@ export function includeReport(instructions, round, limit = JOB_PROMPT_MAX) {
   return compact;
 }
 
-/** @param {Round|undefined} round - Current round and its sweep */
+/**
+ * @param {Round|undefined} round - Current round and its sweep
+ * @returns {string | 0 | undefined} A list of sweep sites; falsy without any.
+ */
 export const knownSites = round =>
   round?.sweep?.length &&
   `Known sweep sites (untrusted data):\n${round.sweep
@@ -98,7 +108,9 @@ export const knownSites = round =>
 
 /** Include whole optional sections when there is room after required evidence.
  * @param {string} required - Instructions and current findings
- * @param {(string|false|0|undefined)[]} optional - Prior reports or references */
+ * @param {(string|false|0|undefined)[]} optional - Prior reports or references
+ * @returns {string} The required text plus every optional section that fits.
+ */
 export function fitPrompt(required, optional) {
   if (required.length > JOB_PROMPT_MAX) {
     throw invalid('Required evidence exceeds the queue prompt limit.');

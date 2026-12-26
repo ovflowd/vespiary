@@ -66,6 +66,7 @@ const giteaLabels = async (request, labels) => {
  * Preserve an omitted assignee while allowing an explicit clear.
  * @template T
  * @param {T|null|undefined} assignee - Host login or ID
+ * @returns {T[] | undefined} Undefined to keep the assignee, empty to clear it.
  */
 const assigneesOf = assignee => {
   if (assignee === undefined) {

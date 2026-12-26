@@ -19,7 +19,8 @@ import { retireParked, save } from './state.mjs';
 /** @import {Job} from '../types.d.ts' */
 
 /** @param {Context} ctx - Locked series
- * @param {Job} job - Finished attempt */
+ * @param {Job} job - Finished attempt
+ * @returns {Promise<string>} Full report, falling back to the summary. */
 export async function resultText({ deps }, job) {
   const row = await deps.store.get(
     'SELECT text FROM job_results WHERE job_id=?',
@@ -37,7 +38,8 @@ const changedNothing = ({ root, work }) =>
   work.metadata.committed === false &&
   work.metadata.commit === work.metadata.baseCommit;
 
-/** @param {Context} ctx - Locked series */
+/** @param {Context} ctx - Locked series
+ * @returns {Promise<void>} Settles once the series has moved on from the fix. */
 export async function verifyFix(ctx) {
   const { data, work } = ctx;
   if (changedNothing(ctx)) {
@@ -96,7 +98,9 @@ export async function verifyFix(ctx) {
 }
 
 /** @param {Context} ctx - Locked series
- * @param {Round} round - Parsed attempt */
+ * @param {Round} round - Parsed attempt
+ * @returns {string | undefined} Why the dispute rulings are unacceptable, if
+ * they are. */
 function rulingFailure({ data }, round) {
   const previous = data.history.findLast(r => r.reviewedSha);
   const disputes =
@@ -126,7 +130,8 @@ function rulingFailure({ data }, round) {
 }
 
 /** @param {Context} ctx - Locked work
- * @param {Job} job - Latest review */
+ * @param {Job} job - Latest review
+ * @returns {Promise<void>} Settles once the verdict has been applied. */
 export async function decide(ctx, job) {
   const { work, data, deps } = ctx;
   const report = await resultText(ctx, job);
@@ -178,7 +183,9 @@ export async function decide(ctx, job) {
 
 /** @param {Context} ctx - Locked work
  * @param {Job} job - Latest reviewer
- * @param {Round} round - Daemon verdict */
+ * @param {Round} round - Daemon verdict
+ * @returns {Promise<void>} Settles after approval, triage, escalation or a new
+ * fix. */
 async function afterReview(ctx, job, round) {
   const triage = await recordConvergence(ctx, round);
   if (!round.blockers.length) {
@@ -215,7 +222,9 @@ async function afterReview(ctx, job, round) {
 
 /** @param {Context} ctx - Locked work
  * @param {Job} job - Latest reviewer
- * @param {Round} round - Parsed attempt */
+ * @param {Round} round - Parsed attempt
+ * @returns {string | undefined} Why this attempt cannot count as a verdict, if
+ * it cannot. */
 function reviewFailure(ctx, job, round) {
   const { work, policy } = ctx;
   const head = work.metadata.commit;
@@ -241,7 +250,8 @@ function reviewFailure(ctx, job, round) {
 }
 
 /** @param {string} report - Fix outcome
- * @param {NonNullable<Round['sweep']>} sites - Known sweep sites */
+ * @param {NonNullable<Round['sweep']>} sites - Known sweep sites
+ * @returns {boolean} Whether the report names every sweep site. */
 function hasSweepCoverage(report, sites) {
   const lines = new Set(report.split(/\r?\n/).map(line => line.trim()));
   return sites.every(({ location }) =>
@@ -250,7 +260,9 @@ function hasSweepCoverage(report, sites) {
 }
 
 /** @param {Context} ctx - Stale series
- * @param {Job} job - Pinned reviewer */
+ * @param {Job} job - Pinned reviewer
+ * @returns {Promise<void>} Settles once a base refresh is queued or the series
+ * is blocked. */
 export async function refreshReview(ctx, job) {
   const { data, work } = ctx;
   delete data.triageId;

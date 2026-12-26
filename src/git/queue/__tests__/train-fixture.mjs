@@ -1,3 +1,7 @@
+/** @import { Project, Job } from '#services/models.d.ts' */
+/** @import { QueueEvidence } from './types.d.ts' */
+/** @import { Entry } from '../types.d.ts' */
+
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -14,7 +18,9 @@ import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
 /** @import { QueueJobLinks } from './types.d.ts' */
 
 /** @param {TestServices} t - Manual clock and store
- * @param {object} [policy] - Additional settings */
+ * @param {object} [policy] - Additional settings
+ * @returns {Promise<{ p: Project; add: (commit?: string, branch?: string, baseCommit?: string | null, { parentId, depends }?: QueueJobLinks) => Promise<string>; finish: (resultSummary: string, metadata: QueueEvidence) => Promise<Job>; step: (id?: string) => Promise<Entry>; ctx: ModuleContext; input: { project: string; title: string; prompt: string; }; actor: { by: string; }; source: string; run: (...args: string[]) => Promise<string>; head: string; base: string; moved: string; }>}
+ */
 const setup = async (t, policy = {}) => {
   const repo = await repository(t.paths.home);
   const { source, head } = repo;
@@ -39,7 +45,9 @@ const setup = async (t, policy = {}) => {
   /** @param {string} [commit] - Reviewed revision
    * @param {string} [branch] - Published branch
    * @param {string|null} [baseCommit] - Original checkout
-   * @param {QueueJobLinks} [links] - Continued work and queue dependencies */
+   * @param {QueueJobLinks} [links] - Continued work and queue dependencies
+   * @returns {Promise<string>}
+   */
   const add = async (
     commit = head,
     branch = 'topic',
@@ -61,7 +69,10 @@ const setup = async (t, policy = {}) => {
     await control(ctx, { action: 'add', id: work.id, depends }, 'owner', true);
     return work.id;
   };
-  /** @param {string} [id] - Select the processed entry */
+  /**
+   * @param {string} [id] - Select the processed entry
+   * @returns {Promise<Entry>}
+   */
   const step = async id => {
     await processProject(ctx, p);
     const lane = await readLane(ctx, p);
@@ -70,13 +81,18 @@ const setup = async (t, policy = {}) => {
   };
   return { ...repo, p, add, finish, step, ctx, input, actor };
 };
-/** @param {TestServices} t - Fixture */
+/**
+ * @param {TestServices} t - Fixture
+ * @returns {Promise<{ reviewed: string; copy: string; different: string; p: Project; add: (commit?: string, branch?: string, baseCommit?: string | null, { parentId, depends }?: QueueJobLinks) => Promise<string>; finish: (resultSummary: string, metadata: QueueEvidence) => Promise<Job>; step: (id?: string) => Promise<Entry>; ctx: ModuleContext; input: { project: string; title: string; prompt: string; }; actor: { by: string; }; source: string; run: (...args: string[]) => Promise<string>; head: string; base: string; moved: string; }>}
+ */
 const patches = async t => {
   const repo = await setup(t);
   const { run, base } = repo;
   const path = join(t.paths.home, 'content');
   /** @param {string} content - File text
-   * @param {string} message - Distinct commit */
+   * @param {string} message - Distinct commit
+   * @returns {Promise<string>}
+   */
   async function commit(content, message) {
     await writeFile(path, content);
     const blob = await run('hash-object', '-w', path);
@@ -95,7 +111,9 @@ const patches = async t => {
 
 /** @param {Awaited<ReturnType<typeof setup>>} repo - Fixture
  * @param {string} parent - Starting commit
- * @param {string} file - Added path */
+ * @param {string} file - Added path
+ * @returns {Promise<string>}
+ */
 const addFile = async ({ run }, parent, file) => {
   const blob = await run('hash-object', '-w', '/dev/null');
   await run('read-tree', parent);

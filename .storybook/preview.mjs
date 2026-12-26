@@ -108,6 +108,8 @@ const compound =
 /**
  * Visible controls that a row lays out itself.
  * @param {Element} row - Control row
+ * @returns {{ control: Element, rect: DOMRect, font: string | undefined, badge:
+ * boolean }[]} The controls
  */
 const controlsOf = row =>
   [
@@ -131,9 +133,12 @@ const controlsOf = row =>
 
 /** @typedef {ReturnType<typeof controlsOf>[number]} Control */
 
-/** Badges sit beside controls and keep the size of text.
+/**
+ * Badges sit beside controls and keep the size of text.
  * @param {Control} a - One control
- * @param {Control} b - Another in the same row */
+ * @param {Control} b - Another in the same row
+ * @returns {boolean} Whether they are uneven
+ */
 const uneven = (a, b) => {
   const text = a.badge || b.badge;
   const offset =
@@ -145,7 +150,12 @@ const uneven = (a, b) => {
   );
 };
 
-/** @param {Control} item - Control to name in an error */
+/**
+ * Writes a control's markup, size and place on one line.
+ *
+ * @param {Control} item - Control to name in an error
+ * @returns {string} The description
+ */
 const describe = ({ control, rect, font }) =>
   `${control.outerHTML.slice(0, 120)} (${rect.height}px, ${font}, y=${rect.top})`;
 

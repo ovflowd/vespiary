@@ -40,6 +40,8 @@ export const SERVICE_UNITS = Object.freeze([
  * @param {string} version - Release
  * @param {string} file - Asset
  * @param {number} limit - Byte limit
+ * @returns {Promise<Buffer<ArrayBuffer>>}
+ * The complete asset bytes, within the supplied size limit.
  */
 const asset = async (version, file, limit) => {
   const response = await fetch(
@@ -66,6 +68,7 @@ const asset = async (version, file, limit) => {
  * @param {string} dir - Private staging area
  * @param {string} version - Exact target
  * @param {{npm:string[],path:string}} [tools] - npm, and the PATH it runs with
+ * @returns {Promise<string>} The path of the staged package tree.
  */
 export const stageRelease = async (
   dir,
@@ -292,6 +295,9 @@ export const activatePackage = async (
  * Keeps the old dependency tree intact until the new daemon passes checks.
  * @param {{id:string,vespiary:string}} request - Validated request
  * @param {HelperConfig} config - Root configuration
+ * @returns {Promise<{id: string, packages: never[], skipped: never[], ok:
+ * boolean, error?: string, rolledBack?: boolean}>}
+ * The package replacement outcome and any rollback details.
  */
 export const replacePackage = async ({ id, vespiary }, config) => {
   const local = await lstat('/usr/local/bin/vespiary').catch(() => null);

@@ -9,6 +9,7 @@ import { memoryCommand } from '#api/routes/memories.mjs';
  * @param {Parameters<typeof memoryCommand>[1]} caller - Reviewer
  * @param {string} id - Suggested memory
  * @param {Record<string,unknown>} [edit] - Changes made while accepting
+ * @returns {ReturnType<typeof memoryCommand>}
  */
 export const approveMemory = async (services, caller, id, edit = {}) => {
   const found = await memoryCommand(services, caller, { action: 'list', id });

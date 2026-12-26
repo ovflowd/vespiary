@@ -9,11 +9,15 @@ import { accountReasons } from '../queue/fallbacks.mjs';
 import { by, queueSuite } from './queue-fixture.mjs';
 
 /** @import { createTestServices } from '#test/services.mjs' */
+/** @import { NodeInfo, LeasedJob } from '../types.d.ts' */
 
 /** @type {Awaited<ReturnType<typeof createTestServices>>} */
 let t;
 
-/** @param {string} id @param {'member'|'satellite'} role */
+/**
+ * @param {string} id @param {'member'|'satellite'} role
+ * @returns {Promise<NodeInfo>}
+ */
 const join = (id, role) =>
   t.services.nodes.register({ id, name: id, role, version: '1' });
 
@@ -372,7 +376,10 @@ queueSuite(
         });
         const auto = await enqueue('auto', { nodeAffinity: 'elsewhere' });
         const reason = 'no node has a usable account for this pin';
-        /** @param {readonly string[] | undefined} terms @param {Record<string,string>} [unavailable] */
+        /**
+         * @param {readonly string[] | undefined} terms @param {Record<string,string>} [unavailable]
+         * @returns {Promise<LeasedJob | null>}
+         */
         const poll = (terms, unavailable = {}) => {
           const pendingTerms = terms && [...terms];
           return queue.lease({

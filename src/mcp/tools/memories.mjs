@@ -4,6 +4,7 @@ import { memoryInput } from '#services/memories.mjs';
 import { defineTool } from './definition.mjs';
 import { result } from './result.mjs';
 
+/** @import { ToolResult } from '../types.d.ts' */
 /** @import { output } from 'zod' */
 
 const commands = /** @type {const} */ ([
@@ -66,6 +67,7 @@ export const memoryTools = commands.map(([name, action, description, input]) =>
      * Dispatch through the same memory policy as REST.
      * @param {output<typeof input>} args - Validated input
      * @param {ToolCall} call - Authenticated caller
+     * @returns {Promise<ToolResult>} The memory operation result visible to the caller.
      */
     async run(args, call) {
       const data = await memoryCommand(
@@ -84,6 +86,9 @@ export const memoryTools = commands.map(([name, action, description, input]) =>
 /** Keep private reference text out of stored requests and general listings.
  * @param {ToolCall} call - Authenticated caller
  * @param {HumanRequest[]} shown - Visible requests
+ * @returns
+ * {Promise<Map<string, Awaited<ReturnType<ToolCall['services']['memories']['chat']>>>>}
+ * Private chat context keyed by open request ID.
  */
 export const chatContexts = async (call, shown) => {
   const contexts = new Map();

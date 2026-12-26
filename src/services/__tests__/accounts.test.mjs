@@ -1,3 +1,5 @@
+/** @import { Account } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
@@ -17,6 +19,7 @@ afterEach(() => t.cleanup());
 
 /** Creates the reviewed CLI login used by account health tests.
  * @param {TestServices['services']} services - Test services
+ * @returns {Promise<Account>}
  */
 const reviewedCodexLogin = services =>
   reviewedAccount(services, {

@@ -16,11 +16,15 @@ export const dismissReviewLoops = z.strictObject({
   ids: z.array(idParams.shape.id).min(1),
 });
 
-/** Apply one control and record the administrator who made the decision.
+/**
+ * Apply one control and record the administrator who made the decision.
  * @param {RouteContext} ctx - Services
  * @param {FastifyRequest} request - Administrator decision
  * @param {string} id - Job
- * @param {z.infer<typeof reviewControl>['action']} action - Loop control */
+ * @param {z.infer<typeof reviewControl>['action']} action - Loop control
+ * @returns {ReturnType<RouteContext['services']['reviews']['control']>}
+ * The review series id and its resulting state.
+ */
 async function applyControl(ctx, request, id, action) {
   const result = await ctx.services.reviews.control(id, action);
   await audit(ctx.services, request, {
@@ -36,8 +40,12 @@ export const REVIEW_ROUTES = [
     method: 'POST',
     url: '/jobs/:id/review-loop',
     preHandler: requireAdmin(),
-    /** @param {RouteContext} ctx - Services
-     * @param {FastifyRequest} request - Administrator decision */
+    /**
+     * @param {RouteContext} ctx - Services
+     * @param {FastifyRequest} request - Administrator decision
+     * @returns {ReturnType<typeof applyControl>}
+     * The review series id and its resulting state.
+     */
     async handler(ctx, request) {
       const { id } = validate(idParams, request.params, 'params');
       const { action } = validate(reviewControl, request.body, 'body');
@@ -48,8 +56,12 @@ export const REVIEW_ROUTES = [
     method: 'POST',
     url: '/review/loops/dismiss',
     preHandler: requireAdmin(),
-    /** @param {RouteContext} ctx - Services
-     * @param {FastifyRequest} request - Confirmed selection */
+    /**
+     * @param {RouteContext} ctx - Services
+     * @param {FastifyRequest} request - Confirmed selection
+     * @returns {Promise<{ dismissed: string[], skipped: string[] }>}
+     * The series resolved by the batch and the series it skipped.
+     */
     async handler(ctx, request) {
       const { ids } = validate(dismissReviewLoops, request.body, 'body');
       const dismissed = [];
@@ -79,6 +91,8 @@ export const REVIEW_ROUTES = [
      * Stop future automatic rounds and record the administrator.
      * @param {RouteContext} ctx - Services
      * @param {FastifyRequest} request - Administrator request
+     * @returns {ReturnType<typeof applyControl>}
+     * The review series id and its resulting state.
      */
     async handler(ctx, request) {
       const { id } = validate(idParams, request.params, 'params');

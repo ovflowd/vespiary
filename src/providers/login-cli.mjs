@@ -95,6 +95,7 @@ const loginEnv = (deps, adapter, home) => ({
 /**
  * Explains how to restore the default command.
  * @param {string} id - Provider
+ * @returns {string} A repair instruction naming the affected provider setting.
  */
 export const commandRepair = id =>
   `Fix providers.${id}.command on this node or reset it to ${id}.`;

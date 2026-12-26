@@ -30,11 +30,15 @@ export { memoryInput };
 /** @import {ServiceDeps, SettingsService,Job,QueueDeps} from './types.d.ts' */
 /** @import {Principal,Deps} from './memory-access.mjs' */
 /** @import {Input} from './memory-content.mjs' */
+/** @import { BoundOperations } from './types.d.ts' */
+/** @import { RunResult } from '#store/types.d.ts' */
 
 /** Recheck duplicates at commit even if the caller previewed earlier.
  * @param {Deps} deps - Services
  * @param {Principal} p - Caller
  * @param {Input} q - File command
+ * @returns {Promise<ReturnType<typeof fileResult>>} A preview of the files,
+ * or the ids of the pending notes with duplicate counts.
  */
 const importFiles = async (deps, p, q) => {
   if (p.proposal) {
@@ -70,6 +74,7 @@ const importFiles = async (deps, p, q) => {
  * @param {Deps} deps - Services
  * @param {Principal} p - Resolved caller
  * @param {Input} q - Command
+ * @returns {Promise<{ ids: string[] }>} Ids of the written notes.
  */
 const change = async (deps, p, q) => {
   const result = await deps.tx.run(async () => {
@@ -99,6 +104,9 @@ const change = async (deps, p, q) => {
  * @param {Deps} deps - Services
  * @param {Principal} p - Resolved caller
  * @param {Input} q - Command
+ * @returns {Promise<{ items: Awaited<ReturnType<typeof withRepeats>>, total:
+ * number, reviewCount: number, admin: boolean, personal: boolean, facets?:
+ * ReturnType<typeof facets>['facets'] }>} One page with totals for the whole selection.
  */
 const list = async (deps, p, q) => {
   const rows = await read(deps, p, q);
@@ -126,6 +134,8 @@ const list = async (deps, p, q) => {
  * @param {Deps} deps - Services
  * @param {Principal} p - Resolved caller
  * @param {Input} q - Command
+ * @returns {Promise<{ markdown: string } | { items: Awaited<ReturnType<typeof
+ * read>> }>} All notes in the requested format.
  */
 const exportAll = async (deps, p, q) => {
   const rows = await read(deps, p, q);
@@ -139,6 +149,9 @@ const exportAll = async (deps, p, q) => {
  * @param {Deps} deps - Services
  * @param {Principal} caller - Verified identity
  * @param {unknown} input - Command
+ * @returns {Promise<Awaited<ReturnType<typeof previewRetrieval | typeof
+ * history | typeof list | typeof exportAll | typeof importFiles | typeof
+ * change>>>} The result of whichever action the command names.
  */
 const execute = async (deps, caller, input) => {
   const parsed = memoryInput.safeParse(input);
@@ -172,6 +185,8 @@ const execute = async (deps, caller, input) => {
 /** Record that a job or a chat received a note, which keeps it from cleanup.
  * @param {Deps} deps - Services
  * @param {string} id - Included memory
+ * @returns {Promise<RunResult>} Outcome of the
+ * timestamp update.
  */
 const markUsed = ({ store, clock }, id) =>
   store.run('UPDATE memories SET last_used=? WHERE id=?', [clock.now(), id]);
@@ -179,6 +194,8 @@ const markUsed = ({ store, clock }, id) =>
 /** Build transient reference data without changing the saved prompt.
  * @param {Deps} deps - Services
  * @param {Job} job - Leased job
+ * @returns {Promise<string>} Reference text for the prompt, empty when memory
+ * is off or nothing matches.
  */
 const context = async (deps, job) => {
   const { settings, store, tx } = deps;
@@ -218,6 +235,8 @@ const context = async (deps, job) => {
  * @param {Deps} deps - Services
  * @param {string} person - Trusted sender
  * @param {string} text - Message
+ * @returns {Promise<string>} Matching notes as text for the message, empty when
+ * none apply.
  */
 const chat = async (deps, person, text) => {
   const config = await deps.settings.get('swarm');
@@ -248,6 +267,11 @@ const chat = async (deps, person, text) => {
 /** Keep access, review and audit identical across transports.
  * @param {ServiceDeps} deps - Store and key
  * @param {SettingsService} settings - Memory settings
+ * @returns {BoundOperations<{ execute: typeof execute, context: typeof context,
+ * suggestionScope: typeof suggestionScope, grant: typeof grant, assigned:
+ * typeof assigned, chat: typeof chat, awaitingReview: typeof awaitingReview,
+ * outdated: typeof outdated, retire: typeof retire }>} The memory operations
+ * every transport shares.
  */
 export const createMemoriesService = (deps, settings) =>
   bindOperations(

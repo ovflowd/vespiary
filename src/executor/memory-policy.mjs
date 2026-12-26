@@ -22,6 +22,8 @@ const MIN_CHANGE = 64 * MIB;
 /**
  * The lowest soft limit a job can run under without stalling.
  * @param {number} unreclaimable - Memory the kernel cannot take back
+ * @returns {number}
+ * Bytes of unreclaimable memory plus the minimum working margin.
  */
 export const softFloor = unreclaimable =>
   unreclaimable + Math.max(MARGIN, Math.floor(unreclaimable * 0.1));
@@ -31,6 +33,8 @@ export const softFloor = unreclaimable =>
  * left. A job at its limit that only drops spare file cache is fine.
  * @param {Pick<MemoryDemand, 'current'|'unreclaimable'|'softLimit'|'ceiling'> & {psi:number|null}} job - Job sample
  * @param {number} threshold - PSI some avg10 that counts as a stall
+ * @returns {boolean}
+ * False when the observed usage is below the soft-limit threshold.
  */
 export const heldByLimit = (
   { current, unreclaimable, softLimit, ceiling, psi },
@@ -52,6 +56,8 @@ export const heldByLimit = (
  * its file cache is dropped.
  * @param {boolean} held - Its own soft limit holds it back
  * @param {number|null} psi - Its PSI some avg10
+ * @returns {boolean}
+ * True only when a held job also crosses the sustained-stall threshold.
  */
 export const stalledByLimit = (held, psi) => held && (psi ?? 0) >= STALLED_PSI;
 
@@ -59,6 +65,7 @@ export const stalledByLimit = (held, psi) => held && (psi ?? 0) >= STALLED_PSI;
  * PSI averages keep reporting a stall for a while after it ended.
  * @param {number|undefined} heldAt - When a job was last held by its limit
  * @param {number} now - Sampling time
+ * @returns {boolean} False once the PSI averaging window has settled.
  */
 export const explainsPsi = (heldAt, now) =>
   heldAt !== undefined && now - heldAt < PSI_SETTLES_AFTER;
@@ -158,6 +165,7 @@ export const raisedLimit = (
  * @param {number|null} softLimit - Effective soft limit
  * @param {number|undefined} raisedAt - When it was last raised
  * @param {number} now - Sampling time
+ * @returns {number} Zero once the grant has had time to affect measured usage.
  */
 export const grantedLimit = (softLimit, raisedAt, now) =>
   raisedAt !== undefined && now - raisedAt < GRANT_HELD_FOR
@@ -167,6 +175,8 @@ export const grantedLimit = (softLimit, raisedAt, now) =>
 /**
  * Bytes to keep free for a job that may still grow into what it was given.
  * @param {{current:number|null,estimate:number,ceiling:number,growing:boolean,granted?:number}} job - Job sample
+ * @returns {number}
+ * Zero when measurements already cover the applicable estimate and grant.
  */
 export const growthReserve = ({
   current,
@@ -192,6 +202,8 @@ export const growthReserve = ({
  * @param {{available:number}} host - Host memory
  * @param {{max:number,reserve:number,used:number,reserved:number}} pool - Pool usage
  * @param {number} cache - File cache charged to the pool's jobs
+ * @returns {number}
+ * Additional bytes after reservations, bounded by both host and pool.
  */
 export const growthRoom = (host, { max, reserve, used, reserved }, cache) =>
   Math.max(

@@ -278,6 +278,7 @@ export const registerIntegrationCommands = (io, program) => {
 
 /** @param {Client} client - Local daemon
  * @param {string} id - Integration or runner reference
+ * @returns {Promise<{ id: string; kind: string }>} The reference and policy kind used for the terms review.
  */
 const termsTarget = async (client, id) => {
   if (id.startsWith('runner:')) {

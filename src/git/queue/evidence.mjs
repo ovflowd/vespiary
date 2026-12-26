@@ -15,7 +15,10 @@ import { assertJudged, withoutReport } from './unjudged.mjs';
  * is `job` if the checks reported no result, and `baseline` if the target
  * fails them too.
  * @param {string} message - Failed checks
- * @param {'regression'|'job'} gate - How the checks failed */
+ * @param {'regression'|'job'} gate - How the checks failed
+ * @returns {VespiaryError}
+ * A conflict error carrying the check evidence used for repair.
+ */
 const gateFailure = (message, gate) =>
   new VespiaryError('E_CONFLICT', message, { details: { gate } });
 
@@ -39,7 +42,11 @@ const unrun = report => /^12[67]-/.test(report ?? '');
 function assertRan([results = [], baseline = []], problems, checks) {
   const texts = problemTexts.safeParse(problems).data ?? [];
   const lost = results.flatMap((result, i) => (unrun(result) ? [i] : []));
-  /** @param {number} i - Check that could not run */
+  /**
+   * @param {number} i - Check that could not run
+   * @returns {string}
+   * The captured diagnostic, or setup guidance if the command never started.
+   */
   const explain = i =>
     texts[i] ||
     `${checks[i].join(' ')} did not start in the check job. Add an install step before it`;
@@ -63,7 +70,10 @@ function assertRan([results = [], baseline = []], problems, checks) {
 }
 
 /** @param {string[]} baseline - One fingerprint per check
- * @param {string[]} result - Same commands on the proposed commit */
+ * @param {string[]} result - Same commands on the proposed commit
+ * @returns {number[]}
+ * One-based positions of failures that differ from the baseline.
+ */
 export const regressions = (baseline, result) =>
   result.flatMap((v, i) => (v === 'ok' || baseline[i] === v ? [] : [i + 1]));
 

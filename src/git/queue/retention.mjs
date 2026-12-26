@@ -29,7 +29,10 @@ async function existing(read) {
 
 /** Someone decided on this entry or is about to, or a repair still runs.
  * @param {ModuleContext} ctx - Leader
- * @param {Entry} e - Failed work */
+ * @param {Entry} e - Failed work
+ * @returns {Promise<boolean>}
+ * True while disposal would supersede an active decision or repair.
+ */
 async function held(ctx, e) {
   const { approvals, jobs } = ctx.services;
   if (e.approved) {
@@ -89,7 +92,11 @@ export async function retireFailed(ctx, lane, entries, hours) {
 export async function tidy(ctx, p, lane, { historyDays, staleDays }) {
   const now = ctx.clock.now();
   stamp(lane, now);
-  /** @param {Entry} e - Queue entry */
+  /**
+   * @param {Entry} e - Queue entry
+   * @returns {boolean}
+   * True when both the retired history and review age have expired.
+   */
   const old = e =>
     group(e) === 'Retired' &&
     now - (e.leftAt ?? now) > historyDays * DAY &&

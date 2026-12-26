@@ -1,3 +1,7 @@
+/** @import { Job as JobType } from '#services/types.d.ts' */
+/** @import { JobGroups, Executor } from '../types.d.ts' */
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -68,6 +72,7 @@ const PATIENCE_MS = 60_000;
 /**
  * @param {() => unknown} condition - What must come true
  * @param {string} what - It in words
+ * @returns {Promise<void>}
  */
 const waitUntil = (condition, what) =>
   waitFor(condition, { what, timeoutMs: PATIENCE_MS });
@@ -76,6 +81,7 @@ const waitUntil = (condition, what) =>
  * @param {Services} services - Where the job is
  * @param {string} id - The job
  * @param {string[]} states - What it must reach
+ * @returns {Promise<JobType>}
  */
 const waitForState = (services, id, states) =>
   waitForJobState(services, id, states, PATIENCE_MS);
@@ -99,6 +105,7 @@ const pidIn = async file => {
  * @param {string} [options.groups] - A real control group for the units
  * @param {boolean} [options.cli] - Start the wrapper with the real command
  * @param {(home: string) => string} [options.setupCommand] - The project's
+ * @returns {Promise<{ h: ExecutorHarness; journal: string; pidfile: string; left: JobGroups; launches: () => number; start(options?: ExecutorOptions): Promise<Executor>; enqueue: (title: string, extra?: object) => Promise<JobType>; leftPid(): Promise<number>; }>}
  */
 const isolated = async (
   t,
@@ -149,7 +156,10 @@ const isolated = async (
 
     return pid && leaving === wrapper ? [pid] : [];
   });
-  /** @param {ExecutorOptions} [options] - What differs from the harness */
+  /**
+   * @param {ExecutorOptions} [options] - What differs from the harness
+   * @returns {Executor}
+   */
   const create = options =>
     h.executor({ isolation: { socket, uid }, jobGroups: left, ...options });
   /** @type {ReturnType<typeof create>[]} */
@@ -172,9 +182,15 @@ const isolated = async (
     journal,
     pidfile,
     left,
-    /** How often the daemon asked the launcher for anything. */
+    /**
+     * How often the daemon asked the launcher for anything.
+     * @returns {number}
+     */
     launches: () => launches,
-    /** @param {ExecutorOptions} [options] - What differs from the harness */
+    /**
+     * @param {ExecutorOptions} [options] - What differs from the harness
+     * @returns {Promise<Executor>}
+     */
     async start(options) {
       const executor = create(options);
       executors.push(executor);
@@ -185,6 +201,7 @@ const isolated = async (
     /**
      * @param {string} title - The job's
      * @param {object} [extra] - More of the request
+     * @returns {Promise<JobType>}
      */
     enqueue: (title, extra) =>
       h.services.queue.enqueue(
@@ -198,7 +215,10 @@ const isolated = async (
         },
         { by: 'test' }
       ),
-    /** The process the job left, once it runs. */
+    /**
+     * The process the job left, once it runs.
+     * @returns {Promise<number>}
+     */
     async leftPid() {
       await waitUntil(() => pathExists(pidfile), 'the job to leave a process');
 
@@ -228,7 +248,10 @@ const assertUntouched = async (h, id) => {
   assert.equal(state, true, 'the daemon still tracks it');
 };
 
-/** @param {string} group - What the launcher is asked to end */
+/**
+ * @param {string} group - What the launcher is asked to end
+ * @returns {boolean}
+ */
 const accepted = group =>
   agentRequestSchema.safeParse({ op: 'endJob', group }).success;
 
@@ -448,7 +471,10 @@ describe('the end of an isolated job', { skip: procSkip }, () => {
     await start({ endGraceMs: 300 });
     const pid = await leftPid();
     await h.agentEnv({ LEAVE_PIDFILE: '' });
-    /** Alerts about the job. */
+    /**
+     * Alerts about the job.
+     * @returns {VespiaryEvent[]}
+     */
     const alerts = () =>
       h.eventsOf('alert').filter(event => event.data.jobId === job.id);
     await waitUntil(() => alerts().length > 0, 'the alert');
@@ -695,7 +721,10 @@ describe('the end of an isolated job', { skip: procSkip }, () => {
 
   it('tells the owner at each start about an agent unit of an earlier release', async t => {
     const { h, start } = await isolated(t);
-    /** Alerts about the unit. */
+    /**
+     * Alerts about the unit.
+     * @returns {VespiaryEvent[]}
+     */
     const alerts = () =>
       h.eventsOf('alert').filter(event => event.data.kind === 'agent_unit');
     const custom = join(h.paths.home, 'elsewhere.yaml');
@@ -740,7 +769,10 @@ describe('the end of an isolated job', { skip: procSkip }, () => {
     t.after(() => daemon.close());
     const { port } = /** @type {AddressInfo} */ (daemon.address());
     const kinds = () => h.eventsOf('alert').map(({ data }) => data.kind);
-    /** @param {string} url - Where the daemon listens */
+    /**
+     * @param {string} url - Where the daemon listens
+     * @returns {Promise<unknown[]>}
+     */
     const startsAt = async url => {
       const { hostname: host, port: number } = new URL(url);
       h.ctx.config = {
@@ -1158,7 +1190,10 @@ describe('the end of an isolated job', { skip: procSkip }, () => {
     await start({
       jobGroups: { ...left, unexpectedManager: async () => runs },
     });
-    /** Alerts about the node. */
+    /**
+     * Alerts about the node.
+     * @returns {VespiaryEvent[]}
+     */
     const alerts = () =>
       h.eventsOf('alert').filter(event => event.data.kind === 'security');
     const quiet = await enqueue('before');

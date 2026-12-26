@@ -20,6 +20,8 @@ const INSTALL_MS = 37 * 60000;
  * Checks the UTC start window, including windows crossing midnight.
  * @param {string} window - Daily range
  * @param {number} now - Epoch milliseconds
+ * @returns {boolean}
+ * Whether the supplied time falls inside the daily UTC interval.
  */
 export const withinWindow = (window, now) => {
   const start = window.slice(0, 5);
@@ -40,6 +42,8 @@ const read = ctx => ctx.services.kv.get(KV_NAMESPACE, KEY);
 /**
  * Finds the single active attempt, including while paused or cancelling.
  * @param {Plan|undefined} plan - Latest plan
+ * @returns {Step | undefined}
+ * The in-flight node, or undefined when no attempt owns the plan.
  */
 const active = plan =>
   plan?.nodes.find(row =>
@@ -110,6 +114,7 @@ const save = async (ctx, plan, action, row) => {
  * @param {ModuleContext} ctx - Primary
  * @param {Control} input - Selection
  * @param {string} actor - Operator
+ * @returns {Promise<Plan>} The saved rollout plan after its initial transition.
  */
 const start = async (ctx, input, actor) => {
   if (!ctx.isLeader()) {
@@ -132,6 +137,8 @@ const start = async (ctx, input, actor) => {
  * @param {ModuleContext} ctx - Primary
  * @param {Control} input - Action
  * @param {string} actor - Operator
+ * @returns {Promise<Plan>}
+ * The plan or preview produced by the requested control action.
  */
 export const control = async (ctx, input, actor) =>
   withNodeLock(KEY, async () => {
@@ -169,6 +176,11 @@ export const control = async (ctx, input, actor) =>
  * @param {ModuleContext} ctx - Primary
  * @param {string} id - Node id
  * @param {ReleaseReport} report - Last observed state
+ * @returns {Promise<{ id: string;
+ * from: string;
+ * version: string;
+ * } | undefined>}
+ * The install assignment for the reporting worker, if one is pending.
  */
 export const exchange = async (ctx, id, report) => {
   const kv = ctx.services.kv;
@@ -231,6 +243,8 @@ const finish = async (ctx, plan, row, ...outcome) => {
  * @param {Plan} plan - Current plan
  * @param {NodeInfo} node - Registered node
  * @param {number} now - Epoch milliseconds
+ * @returns {boolean}
+ * Whether the node should count toward available rollout capacity.
  */
 const reports = (plan, node, now) =>
   node.id === plan.primary || nodeHealth(node, now) === 'online';
@@ -280,6 +294,7 @@ const startDrain = async (ctx, plan, row, node) => {
  * @param {ModuleContext} ctx - Primary
  * @param {Plan} plan - Current plan
  * @param {Step} row - Node
+ * @returns {Promise<void>}
  */
 const drain = async (ctx, plan, row) => {
   const now = ctx.clock.now();
@@ -319,6 +334,7 @@ const drain = async (ctx, plan, row) => {
  * @param {ModuleContext} ctx - Primary
  * @param {Plan} plan - Current plan
  * @param {Step} row - Node
+ * @returns {Promise<void>}
  */
 const progress = async (ctx, plan, row) => {
   /** @type {ReleaseReport|undefined} */
@@ -386,6 +402,7 @@ const automatic = async (ctx, last) => {
 /**
  * Advances one phase per round, always checking the primary first.
  * @param {ModuleContext} ctx - Primary
+ * @returns {Promise<void>}
  */
 const advance = async ctx => {
   const plan = await read(ctx);

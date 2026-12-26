@@ -97,6 +97,8 @@ const executable = async (path, user) => {
 
 /**
  * @param {string|null} user - Daemon account
+ * @returns {Promise<number | undefined>}
+ * The daemon user's UID, if the platform exposes one.
  */
 const daemonUid = async user => {
   if (!user || user === currentUserName()) {
@@ -223,7 +225,11 @@ const missingDirectory = error => {
   return [];
 };
 
-/** @param {string} home - Daemon home */
+/**
+ * @param {string} home - Daemon home
+ * @returns {Promise<string[]>}
+ * The daemon directories whose hooks may need updating.
+ */
 const orchestratorDirs = async home => {
   const dirs = [join(home, 'orchestrator')];
   const others = join(home, 'orchestrators');

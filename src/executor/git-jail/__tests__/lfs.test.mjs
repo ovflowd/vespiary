@@ -34,6 +34,7 @@ const LOGIN = gitConfigEnv([
  * @param {string} root - The repository
  * @param {Map<string, Buffer>} files - The host's files
  * @param {string} name - The file
+ * @returns {Promise<string>}
  */
 const commitFile = async (root, files, name) => {
   const content = Buffer.from(`${name} `.repeat(1000));

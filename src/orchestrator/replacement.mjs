@@ -21,6 +21,8 @@ const UNREADABLE = 'no readable prompt';
  * work, for the next session. A person's direct message exists only there.
  * @param {GuardState} guard - Active session
  * @param {string} input - Prompt contents
+ * @returns {boolean}
+ * Whether the unsent text can safely be rebuilt after replacement.
  */
 const replayable = ({ outstanding }, input) =>
   outstanding?.input === input &&

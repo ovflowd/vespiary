@@ -24,7 +24,11 @@ import { MIN, postRequest, addAccount, idle } from './helpers.mjs';
 
 /** @import { Harness } from './helpers.mjs' */
 
-/** @param {string} id @param {number} input */
+/**
+ * @param {string} id
+ * @param {number} input
+ * @returns {string}
+ */
 const transcriptLine = (id, input) =>
   `${JSON.stringify({
     type: 'text',
@@ -315,7 +319,10 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     const first = await addAccount(h, 'a');
     await h.orchestrator.tick();
     const file = join(h.paths.orchestrator, '.vespiary', 'status-line.json');
-    /** @param {number} used */
+    /**
+     * @param {number} used
+     * @returns {Promise<void>}
+     */
     const statusLine = used =>
       writeFile(
         file,

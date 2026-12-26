@@ -15,6 +15,7 @@ import { requestPath } from '../system-updates.mjs';
 import { debianHost, fakeSystem, tmuxPolicy } from './fake-system.mjs';
 import { callUpdatesApi } from './updates-api.mjs';
 
+/** @import { Approval } from '#services/models.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { FakeSystem } from './fake-system.mjs' */
 
@@ -36,11 +37,16 @@ describe('system package updates', () => {
    * @param {string} path - API path
    * @param {unknown} [body] - Request payload
    * @param {string} [method] - HTTP method
+   * @returns {ReturnType<typeof callUpdatesApi>}
    */
   const call = (path, body, method) =>
     callUpdatesApi(daemon, path, body, method);
 
-  /** @param {string} ref @param {boolean} approve */
+  /**
+   * @param {string} ref
+   * @param {boolean} approve
+   * @returns {Promise<Approval & { selfDecision: boolean; }>}
+   */
   const decide = (ref, approve) =>
     daemon.services.approvals.decide(ref, {
       approve,

@@ -1,3 +1,5 @@
+/** @import { TrackedJob } from '#executor/types.d.ts' */
+
 import { mkdir, writeFile } from 'node:fs/promises';
 
 import { newTrackedJob } from '#executor/job-files.mjs';
@@ -12,6 +14,7 @@ import { freshState } from '#executor/state.mjs';
  *
  * @param {ExecutorHarness} h - Test harness
  * @param {boolean} pushBranches - Whether to push the finished branch
+ * @returns {Promise<Project>}
  */
 export const queueEdit = async (h, pushBranches) => {
   const project = await h.services.projects.create({
@@ -34,6 +37,7 @@ export const queueEdit = async (h, pushBranches) => {
  * @param {ExecutorHarness} h - Test harness
  * @param {ExecJob & {project: Project}} job - Leased job with its project
  * @param {number} time - Timestamps reported by the wrapper
+ * @returns {Promise<TrackedJob>}
  */
 export const exitedJob = async (h, job, time) => {
   const item = newTrackedJob(h.clock, job, {

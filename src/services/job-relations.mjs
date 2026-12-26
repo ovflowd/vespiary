@@ -50,7 +50,9 @@ function link(row) {
 /** Batch both directions. Only same-project targets are visible.
  * @param {Pick<ServiceDeps,'store'>} deps - Database
  * @param {Job[]} jobs - Page to annotate
- * @param {boolean} detail - Include sub-job results */
+ * @param {boolean} detail - Include sub-job results
+ * @returns {Promise<Job[]>} The same jobs with their relations filled in.
+ */
 export async function annotate({ store }, jobs, detail = false) {
   if (!jobs.length) {
     return jobs;
@@ -83,7 +85,10 @@ ${roots} WHERE s.id IN ${sqlList(ids)} ORDER BY r.created_at,r.job_id`,
 
 /** Traverse both ways with UNION so even corrupt historic cycles terminate.
  * @param {ServiceDeps} deps - Database
- * @param {Job} job - Authorized job */
+ * @param {Job} job - Authorized job
+ * @returns {Promise<JobLink[]>} Every job connected to this one, itself
+ * included.
+ */
 export async function tree({ store }, job) {
   const rows = await store.all(
     `WITH RECURSIVE members(id) AS (
@@ -139,7 +144,9 @@ function summarize(job, links) {
 /** @param {ServiceDeps} deps - Transaction
  * @param {Job} job - Stack member
  * @param {boolean} detached - Start a separate stack at this job
- * @param {string} by - Administrator */
+ * @param {string} by - Administrator
+ * @returns {Promise<{ id: string, detached: boolean }>} The new stack setting.
+ */
 export async function setStack({ store, tx }, job, detached, by) {
   await tx.run(async () => {
     await store.run('UPDATE jobs SET stack_detached=? WHERE id=?', [

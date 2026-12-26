@@ -570,7 +570,10 @@ describe('drops queued for a node that is asleep', () => {
     await files.setPolicy('sleepy', { queueWhileAsleep: false });
     await assert.rejects(
       put('three'),
-      /** @param {any} error */ error => error.code === 'E_UNAVAILABLE'
+      /**
+       * @param {any} error
+       * @returns {boolean}
+       */ error => error.code === 'E_UNAVAILABLE'
     );
 
     const audit = await d.services.audit.list({ limit: 50 });

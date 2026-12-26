@@ -1,3 +1,6 @@
+/** @import { Job as JobType } from '#services/models.d.ts' */
+/** @import { Executor } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -54,6 +57,7 @@ const createExecutorHarness = async () => {
  * the test's own user, which the executor is told is the agent user.
  * @param {string} socket
  * @param {string} home
+ * @returns {Promise<Server>}
  */
 async function startAgentLauncher(socket, home) {
   const server = createServer(connection => {
@@ -74,6 +78,7 @@ async function startAgentLauncher(socket, home) {
 /**
  * @param {Awaited<ReturnType<typeof createExecutorHarness>>} h
  * @param {Record<string, string>} agentEnv
+ * @returns {Promise<JobType>}
  */
 async function enqueueJob(h, agentEnv) {
   const source = await createSourceRepo();
@@ -111,6 +116,7 @@ const lockSkip =
  * @param {ExecutorHarness} h - Local event source
  * @param {string} id - Job being exercised
  * @param {'running'|'succeeded'} [target] - Expected transition
+ * @returns {Promise<JobType>}
  */
 async function waitForJob(h, id, target = 'succeeded') {
   const terminal = ['succeeded', 'failed', 'parked', 'cancelled'];
@@ -162,6 +168,7 @@ const cleanupLaunch = (t, h, executor, { server, umask }) => {
 };
 /** Poll readiness after each poke while the sandbox changes.
  * @param {ReturnType<ExecutorHarness['executor']>} executor - Worker
+ * @returns {Promise<void>}
  */
 const waitForReady = executor =>
   waitUntil(async () => {
@@ -171,6 +178,7 @@ const waitForReady = executor =>
   });
 /** Poll readiness after each check while the sandbox changes.
  * @param {ReturnType<ExecutorHarness['executor']>} executor - Worker
+ * @returns {Promise<void>}
  */
 const waitForUnavailable = executor =>
   waitUntil(async () => {
@@ -620,6 +628,7 @@ describe('isolated executor (executor.agentUser)', () => {
    * @param {TestContext} t - Cleanup
    * @param {Record<string, string>} agentEnv - For the fake agent
    * @param {string} [said] - What bubblewrap says while it is broken
+   * @returns {Promise<{ h: ExecutorHarness; executors: Executor[]; enqueue: () => Promise<JobType>; break: () => void; loseLauncher: () => Promise<void>; findLauncher: () => Promise<void>; repair: () => Promise<void>; alerts: () => Promise<string[]>; }>}
    */
   const breakable = async (
     t,

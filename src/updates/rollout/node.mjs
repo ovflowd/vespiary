@@ -123,6 +123,9 @@ const dispatch = async (ctx, task, path) => {
 /**
  * @param {string} file - Supervisor result
  * @param {boolean} changing - Install requested
+ * @returns {Promise<{id?: string, ok?: boolean, rolledBack?: boolean, error?:
+ * string} | null>}
+ * The saved supervisor outcome, or null when no change is in progress.
  */
 const supervisorResult = async (file, changing) =>
   changing ? readJson(file, null) : null;

@@ -71,6 +71,8 @@ export const dropToken = async (ctx, deps, { pool, slot, path }) => {
  * @param {string} scope - Existing slot scope
  * @param {RunnerPool} pool - Pool for the token label
  * @param {RunnerSlot} slot - Session slot
+ * @returns {ReturnType<ModuleContext['services']['tokens']['create']>}
+ * The replacement runner token and its public metadata.
  */
 export const issueSlotToken = async (ctx, scope, pool, slot) => {
   await ctx.services.tokens.revokeScope(scope);

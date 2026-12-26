@@ -195,6 +195,8 @@ export const fetchAccess = (policy, target) => {
  * callers: the MCP tools ask a human, admins on the API and CLI act at once.
  *
  * @param {ModuleContext} ctx - The module context
+ * @returns {{ list: () => Promise<NodeShare[]>; sharingNode: (ref: string) => Promise<NodeInfo>; policyOf: (nodeId: string) => Promise<FilesPolicy>; setPolicy(ref: string, patch: Partial<FilesPolicy>): Promise<FilesPolicy>; roots(ref: string): Promise<object>; look(ref: string, op: 'files.ls' | 'files.stat', params: { root: string; } & Record<string, unknown>): Promise<any>; fetch(ref: string, params: { root: string; path: string; sha256?: string | null; }): ReturnType<typeof fetchFile>; put(ref: string, params: { root: string; name: string; sha256: string; }, by?: Requester): Promise<any>; deliver(entry: QueuedDrop): Promise<any>; stageSource: (source: string) => ReturnType<typeof stageSource>; stageBytes: (bytes: Buffer) => ReturnType<typeof stageBytes>; }}
+ * Operations for listing, granting, revoking, and reading node shares.
  */
 export const createNodeFiles = ctx => ({
   /**

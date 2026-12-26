@@ -7,6 +7,8 @@ import { hostName, publicView } from '#services/git.mjs';
 import { git as runGit } from '#test/executor.mjs';
 import { createTestServices } from '#test/services.mjs';
 
+/** @import { GitAccountRecord } from '#git/types.d.ts' */
+
 const SSH_KEY =
   'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOsQWzXhKpH/2u1ZwxsVuEGKAB3epAsGI7y8VsOQxlUI test';
 
@@ -370,7 +372,10 @@ describe('git service', () => {
   it('says a deleted credential is missing, and takes it again', async () => {
     await using t = await createTestServices();
     const { git, secrets } = t.services;
-    /** @param {'token'|'oauth'|'cli'} method - How the account signs in */
+    /**
+     * @param {'token'|'oauth'|'cli'} method - How the account signs in
+     * @returns {Promise<GitAccountRecord>}
+     */
     const broken = async method => {
       const account = await git.createAccount({
         label: `my-${method}`,

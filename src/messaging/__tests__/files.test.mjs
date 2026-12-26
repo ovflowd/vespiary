@@ -10,6 +10,7 @@ import { attachmentNote, storeAttachment } from '../attachments.mjs';
 import { createTranscriber } from '../voice.mjs';
 import { createHarness, PHONES } from './fixtures/harness.mjs';
 
+/** @import { StoredAttachment } from '../types.d.ts' */
 /** @import { PlatformAttachment } from '../types.d.ts' */
 
 const PNG = Buffer.from(
@@ -58,6 +59,7 @@ const attachment = (data, extra = {}) => ({
 /**
  * @param {PlatformAttachment} file
  * @param {Partial<Parameters<typeof storeAttachment>[1]>} [options]
+ * @returns {Promise<StoredAttachment>}
  */
 const store = (file, options = {}) =>
   storeAttachment(file, {

@@ -10,12 +10,13 @@ import { MIGRATIONS } from '../migrations/index.mjs';
 const THROUGH = MIGRATIONS.filter(({ id }) => id <= '080_perplexity_opt_in');
 const BEFORE = MIGRATIONS.filter(({ id }) => id < '080');
 
-/** @import { Store } from '../types.d.ts' */
+/** @import { Row, Store } from '../types.d.ts' */
 
 /**
  * Upgrades seeded settings and reads the persisted provider section.
  *
  * @param {Store} store - The store prepared with pre-upgrade settings
+ * @returns {Promise<Row>}
  */
 const upgradePerplexitySettings = async store => {
   await migrate(store, { migrations: THROUGH });

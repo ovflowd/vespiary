@@ -30,6 +30,7 @@ import { waits } from './queue/waits.mjs';
  *   ServiceDeps,
  * } from './types.d.ts'
  */
+/** @import { BoundOperations } from './types.d.ts' */
 
 /**
  * The delay before a failed attempt is picked up again: doubling from 30 s,
@@ -50,6 +51,17 @@ const defaultBackoffMs = attempt =>
  * @param {Pick<Services, 'settings'|'projects'|'accounts'|'issues'|'people'|'approvals'>}
  * services - The settings and projects services
  * @param {QueueOptions} [options] - The lease TTL and retry backoff
+ * @returns {BoundOperations<{ setModel: typeof setModel, setNode: typeof
+ * setNode, enqueue: typeof enqueue, list: typeof list, page: typeof page,
+ * holds: typeof holds, jobHold: typeof jobHold, lease: typeof lease, heartbeat:
+ * typeof heartbeat, waits: typeof waits, markRunning: typeof markRunning,
+ * complete: typeof complete, fail: typeof fail, reclaimExpired: typeof
+ * reclaimExpired, memoryHistoryStatus: typeof memoryHistoryStatus,
+ * resetMemoryHistory: typeof resetMemoryHistory, leasedBy: typeof leasedBy,
+ * cancel: typeof cancel, park: typeof park, resume: typeof resume, retry:
+ * typeof retry, rerun: typeof rerun, rerunInput: typeof rerunInput, move:
+ * typeof move, setPriority: typeof setPriority, clear: typeof clear }>} The
+ * bound queue operations
  */
 export const createQueueService = (deps, services, options = {}) =>
   bindOperations(

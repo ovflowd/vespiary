@@ -1,3 +1,8 @@
+/** @import { ReplayReport } from '#executor/conflict-hunks.mjs' */
+/** @import { FailureKind, Project, QueueService, JobsService } from '#services/types.d.ts' */
+/** @import { FinalizeResult } from '#executor/workspace-types.d.ts' */
+/** @import { Entry } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -28,7 +33,9 @@ const actor = { by: 'test' };
  * sandbox: that one is for the daemon's own Git, which the checkout of the
  * fixture is not.
  * @param {string[]} args - Git arguments
- * @param {{cwd:string,env:Record<string,string>}} options - Where, with what */
+ * @param {{cwd:string,env:Record<string,string>}} options - Where, with what
+ * @returns {Promise<string>}
+ */
 const outside = async (args, options) => {
   const result = await runCommand('git', args, options);
   if (result.code !== 0) {
@@ -40,7 +47,9 @@ const outside = async (args, options) => {
 /** Clone the developer checkout with independent author and committer settings.
  * @param {TestServices} t - Scratch home
  * @param {Awaited<ReturnType<typeof repository>>} repo - Remote
- * @param {QueueHooks} hooks - Sandbox selection */
+ * @param {QueueHooks} hooks - Sandbox selection
+ * @returns {Promise<{ work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; root: string; env: { PATH: string; HOME: string; TMPDIR: string; GIT_AUTHOR_NAME: string; GIT_AUTHOR_EMAIL: string; GIT_COMMITTER_NAME: string; GIT_COMMITTER_EMAIL: string; }; }>}
+ */
 const createCheckout = async (t, { source, run }, hooks) => {
   const root = join(t.paths.home, 'checkout');
   const env = {
@@ -53,7 +62,10 @@ const createCheckout = async (t, { source, run }, hooks) => {
     GIT_COMMITTER_EMAIL: 'author@example.org',
   };
   await run('clone', '-q', source, root);
-  /** @param {string[]} args - Checkout command */
+  /**
+   * @param {string[]} args - Checkout command
+   * @returns {Promise<string>}
+   */
   const work = async (...args) => {
     const out = await (hooks.sandboxed ? outside : git)(args, {
       cwd: root,
@@ -79,11 +91,15 @@ const createCheckout = async (t, { source, run }, hooks) => {
 
 /** Build and publish candidates with the selected signing settings.
  * @param {Awaited<ReturnType<typeof createCheckout>>} checkout - Worker checkout
- * @param {QueueHooks} hooks - Scripted repairs and publication */
+ * @param {QueueHooks} hooks - Scripted repairs and publication
+ * @returns {(job: Job & { leaseToken: string; }) => Promise<{ failure: string; committed: boolean; } | { baseCommit: any; mergeBranch: string; gitError: string | null; pushed: boolean; replay?: ReplayReport; subjectBody?: string; issueText?: string; branch?: string; landedTip?: string; securityAlert?: boolean; failureKind?: FailureKind; unanswered?: boolean; kept?: string; retryable?: boolean; commit: string | null; commits: number; diffStat?: string; testsOnlyFix?: boolean; committed: boolean; failure?: undefined; }>}
+ */
 const createIntegrator = ({ work, root, env }, hooks) => {
   /** The candidate as this fixture's own checkout builds it.
    * @param {Job & {leaseToken:string}} job - Integration
-   * @param {string[][]} [signing] - Settings that sign its commits */
+   * @param {string[][]} [signing] - Settings that sign its commits
+   * @returns {Promise<{ result: FinalizeResult; from: string; }>}
+   */
   const build = async (job, signing) => {
     const baseCommit = String(job.baseRef);
     const branch = `vespiary/${job.id}`;
@@ -104,7 +120,10 @@ const createIntegrator = ({ work, root, env }, hooks) => {
 
     return { result, from: root };
   };
-  /** @param {Job & {leaseToken:string}} job - Integration */
+  /**
+   * @param {Job & {leaseToken:string}} job - Integration
+   * @returns {Promise<{ failure: string; committed: boolean; } | { baseCommit: any; mergeBranch: string; gitError: string | null; pushed: boolean; replay?: ReplayReport; subjectBody?: string; issueText?: string; branch?: string; landedTip?: string; securityAlert?: boolean; failureKind?: FailureKind; unanswered?: boolean; kept?: string; retryable?: boolean; commit: string | null; commits: number; diffStat?: string; testsOnlyFix?: boolean; committed: boolean; failure?: undefined; }>}
+   */
   const integrate = async job => {
     const { signing } = hooks;
     const baseCommit = String(job.baseRef);
@@ -143,7 +162,9 @@ const createIntegrator = ({ work, root, env }, hooks) => {
  * @param {TestServices} t - Fixture
  * @param {string} source - Repository URL
  * @param {QueueHooks} hooks - Worker responses
- * @param {ReturnType<typeof createIntegrator>} integrate - Candidate builder */
+ * @param {ReturnType<typeof createIntegrator>} integrate - Candidate builder
+ * @returns {{ serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; }}
+ */
 const createWorkers = (
   { services: { queue, jobs } },
   source,
@@ -233,7 +254,9 @@ const createWorkers = (
 /** Real repositories, queue and executor integration. Only model replies and
  * check results are scripted.
  * @param {TestServices} t - Scratch home
- * @param {object} policy - Queue settings */
+ * @param {object} policy - Queue settings
+ * @returns {Promise<{ t: TestServices; p: Project; ctx: ModuleContext; run: (...args: string[]) => Promise<string>; work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; submit: (baseCommit: string, parentId?: string) => Promise<{ id: string; head: string; }>; review: ({ id, head }: { id: string; head: string; }, verdict?: string) => Promise<void>; publish: (name: string) => Promise<string>; drain: (id: string, replies?: { answers?: string[][]; verdict?: string; authorize?: () => Promise<void>; }) => Promise<{ entry: Entry; reviews: number; }>; serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; hooks: QueueHooks; queue: QueueService; source: string; root: string; history: () => Promise<string>; jobs: JobsService; }>}
+ */
 export async function lab(t, policy) {
   const repo = await repository(t.paths.home);
   const { source, run } = repo;
@@ -285,7 +308,9 @@ export async function lab(t, policy) {
   const finish = completeQueuedJob(queue, source, { markRunning: true });
   /** Publish the checkout as finished work.
    * @param {string} baseCommit - Where its reviewer starts
-   * @param {string} [parentId] - Continued work */
+   * @param {string} [parentId] - Continued work
+   * @returns {Promise<{ id: string; head: string; }>}
+   */
   const submit = async (baseCommit, parentId) => {
     const head = await work('rev-parse', 'HEAD');
     const job = await queue.enqueue(
@@ -321,11 +346,16 @@ export async function lab(t, policy) {
       await control(ctx, { action: 'add', id }, 'owner', true);
     }
   }
-  /** @param {string} name - Target branch commit to publish */
+  /**
+   * @param {string} name - Target branch commit to publish
+   * @returns {Promise<string>}
+   */
   const publish = name => work('push', '-qf', 'origin', `${name}:main`);
   /** Drive one entry until it settles.
    * @param {string} id - Queue entry
-   * @param {{answers?:string[][],verdict?:string,authorize?:()=>Promise<void>}} [replies] - Repair workers, lightweight review, and a change during the last check before the push */
+   * @param {{answers?:string[][],verdict?:string,authorize?:()=>Promise<void>}} [replies] - Repair workers, lightweight review, and a change during the last check before the push
+   * @returns {Promise<{ entry: Entry; reviews: number; }>}
+   */
   const drain = async (id, replies = {}) => {
     const { answers = [], verdict = 'BLOCKER' } = replies;
     hooks.authorize = replies.authorize;
@@ -355,7 +385,10 @@ export async function lab(t, policy) {
       `The entry never settled: ${entry?.reason ?? entry?.state ?? 'missing'}`
     );
   };
-  /** Everything the target's history ever contained. */
+  /**
+   * Everything the target's history ever contained.
+   * @returns {Promise<string>}
+   */
   const history = () => run('log', '-p', '-m', '--format=commit %s', 'main');
 
   return {
@@ -385,7 +418,9 @@ export async function lab(t, policy) {
 /** Approved work, each on its own branch from the same start.
  * @param {Lab} repo - Fixture
  * @param {string[]} names - One new file per entry
- * @param {Record<string,Record<string,string>>} [files] - Other content */
+ * @param {Record<string,Record<string,string>>} [files] - Other content
+ * @returns {Promise<Record<string, string>>}
+ */
 export async function submitAll(repo, names, files = {}) {
   const { work, commit, publish, submit, review, run } = repo;
   const start = await run('rev-parse', 'main');
@@ -412,7 +447,10 @@ export async function submitAll(repo, names, files = {}) {
   return ids;
 }
 
-/** @param {Lab} repo - Fixture */
+/**
+ * @param {Lab} repo - Fixture
+ * @returns {Promise<Map<string, Entry>>}
+ */
 export async function entriesOf({ ctx, p }) {
   const lane = await readLane(ctx, p);
 
@@ -459,7 +497,10 @@ export async function settle(repo, until) {
   assert.fail('The queue never settled');
 }
 
-/** @param {Lab} repo - Fixture */
+/**
+ * @param {Lab} repo - Fixture
+ * @returns {Promise<string[]>}
+ */
 export async function subjects({ run }) {
   const log = await run('log', '--reverse', '--format=%s', 'main');
 
@@ -467,7 +508,9 @@ export async function subjects({ run }) {
 }
 
 /** @param {Lab} repo - Fixture
- * @param {string} ref - Tested commit */
+ * @param {string} ref - Tested commit
+ * @returns {Promise<string[]>}
+ */
 export async function filesAt({ run }, ref) {
   const out = await run('ls-tree', '--name-only', ref);
 

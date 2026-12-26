@@ -21,7 +21,10 @@ import { readLane, saveLane } from './state.mjs';
 const LAND = 'Land tested commit';
 
 /** @param {Lane} lane - Current settings and target
- * @param {Entry} entry - Tested candidate */
+ * @param {Entry} entry - Tested candidate
+ * @returns {string}
+ * A digest tied to the reviewed and tested candidate and its batch.
+ */
 const binding = (lane, entry) =>
   digest(
     JSON.stringify([
@@ -112,7 +115,10 @@ const landingFacts = async (ctx, lane, entry, key) => {
  * @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Current queue
  * @param {Entry} entry - Tested candidate
- * @param {string} key - Candidate binding */
+ * @param {string} key - Candidate binding
+ * @returns {Promise<Approval>}
+ * The decision for the currently tested head and base.
+ */
 const approvalFor = async (ctx, lane, entry, key) => {
   if (entry.decisionRef) {
     const { approvals } = ctx.services;
@@ -259,7 +265,10 @@ export const checkLandingChoice = async (ctx, approval, choice, actor) => {
 /** File a decision and attach any landing proposal to its tested candidate.
  * @param {ModuleContext} ctx - Daemon
  * @param {DecisionInput} input - Decision options
- * @param {DecisionOrigin} origin - Requester identity */
+ * @param {DecisionOrigin} origin - Requester identity
+ * @returns {Promise<Approval>}
+ * The persisted approval or decision for the applicable candidate.
+ */
 export const fileDecision = async (ctx, input, origin) => {
   const actions = input.options.flatMap(option =>
     option.action?.type === 'land' ? [option.action] : []

@@ -151,7 +151,10 @@ const leaseCapacity = async (ctx, node, reported) => {
 
 /** @param {ModuleContext} ctx - Primary
  * @param {Job} job - Leased job
- * @param {Project} project - Job project */
+ * @param {Project} project - Job project
+ * @returns {Promise<string | undefined>}
+ * Issue references and context for the leased work.
+ */
 const issueContext = async (ctx, job, project) => {
   let issueData;
   if (job.links?.issues.length) {
@@ -388,6 +391,8 @@ const fail = async (ctx, request) => {
 /**
  * @param {ModuleContext} ctx - Primary
  * @param {FastifyRequest} request - Satellite usage
+ * @returns {Promise<{ ids: string[]; }>}
+ * IDs the sender can retire from its usage outbox.
  */
 const recordUsage = async (ctx, request) => {
   const { records } = validate(usageBody, request.body, 'body');
@@ -403,6 +408,8 @@ const recordUsage = async (ctx, request) => {
 /**
  * @param {ModuleContext} ctx - Primary
  * @param {FastifyRequest} request - Satellite resource samples
+ * @returns {Promise<{ ids: string[]; }>}
+ * Sample IDs the sender can retire from its outbox.
  */
 const recordSamples = async (ctx, request) => {
   const { records } = validate(samplesBody, request.body, 'body');

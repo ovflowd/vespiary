@@ -11,7 +11,10 @@ import { createOrchestratorModule } from '../index.mjs';
 import { wipeLeftoverEnvFiles } from '../tmux/launch.mjs';
 import { createFakeProvider, createFakeTmux } from './fixtures/fakes.mjs';
 
-/** @param {string} run - The daemon's `run` folder */
+/**
+ * @param {string} run - The daemon's `run` folder
+ * @returns {Promise<string[]>}
+ */
 const envFiles = async run => {
   const names = await readdir(run);
 

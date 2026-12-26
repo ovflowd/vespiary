@@ -34,7 +34,7 @@ and a VM that only hosts runners are the same thing with different capabilities.
 - `vespiary install agents` and an agent login are only needed on nodes with `agents`. Init asks
   what a joining node does and skips the agent questions when the answer leaves `agents` out.
 
-## Joining (step 2)
+## Joining
 
 `vespiary nodes add <name> [--capabilities agents,files]` on the primary, or Add node on the
 Nodes page, creates a `node` token and prints the one command to run on the machine, once. As
@@ -45,52 +45,27 @@ on macOS `files` and `agents` for local-model jobs only (built later, for MLX). 
 Linux-only because the runner supervisor relies on systemd and POSIX users, and other providers'
 jobs stay on Linux, where the executor has the agent user and systemd units.
 
-## The tunnel (step 2)
+## The tunnel
 
-Each node keeps **one outbound WebSocket over HTTPS** to the primary (`/cluster/tunnel`),
-authenticated with its node token, the same token `init --join` stores today. Nothing listens on
-the node, so it needs no open port, VPN or tailnet, and it works behind NAT. The tunnel multiplexes
-numbered streams:
+Each satellite opens one outbound WebSocket to `/api/v1/cluster/tunnel` using its node token.
+It needs no incoming port. The [tunnel guide](../cluster.md#the-tunnel) lists the calls in
+each direction and the [timing settings](../cluster.md#tunnel-settings).
 
-- `api`: the calls a satellite makes today over plain HTTPS (join, lease, heartbeat, results). They
-  move onto the tunnel, and the HTTPS routes stay for older nodes during one minor version.
-- `mcp`: a job's worker reaches the primary's MCP through the tunnel, so `instance.publicUrl` no
-  longer has to be reachable from the node.
-- `health`: pings both ways every 15 seconds. A dropped tunnel marks the node `stale` after 60
-  seconds as today; a node without `agents` or `runners` (a laptop with `files` only) shows
-  `asleep` instead and raises no alert.
-- `files`: chunked transfers with a sha256 per file and their own size limit, separate from the
-  1 MiB API body limit.
+- The first join uses HTTPS. The primary accepts a tunnel only from a joined node.
+  Satellite API calls fall back to HTTPS when the tunnel is down. Workers still reach
+  MCP through `instance.publicUrl`.
+- `src/cluster/tunnel/protocol.mjs` defines JSON frames. After `hello` and `welcome`, the
+  satellite sends `request` and the primary sends `call`. Both answer with `response`.
+  The primary runs satellite requests through its API with `inject` for the same
+  authentication, validation and rate limits as HTTPS.
+- WebSocket pings test the connection. Heartbeats tell the primary whether the node is
+  active. A disconnected file-only node can sleep without raising an alert.
+- The session id survives reconnects. The primary can resend a call within its timeout.
+  Satellite requests in flight fail as a dropped HTTPS request would. Callers handle retries.
+- A PostgreSQL member can only call its own connected satellites. Asking another member
+  returns `E_UNAVAILABLE`.
 
-The primary is the **reverse proxy for its nodes**: the dashboard, the CLI and the orchestrator talk
-only to the primary, which forwards to a node over its tunnel. `vespiary --node <id> …` and the
-dashboard's node pages work for satellites too, so a satellite's own dashboard is no longer
-needed. Members of a PostgreSQL cluster each hold the tunnels of the nodes connected to them and
-forward through the store's event table when a request lands on another member.
-
-Reconnects back off from 2 to 60 seconds. Proxies in front of the primary need WebSocket upgrades
-and an idle timeout above 30 seconds.
-
-What the first build of the tunnel does, and where it differs from the plan above:
-
-- JSON text frames, no binary: `hello`/`welcome`, then `request`/`response` from the node (only the
-  satellite API routes, run through the primary's own API with `inject`, so auth, validation and
-  rate limits are the ones HTTPS has) and `call`/`response` from the primary (`health`, `status`,
-  `logs`). Schemas in `src/cluster/tunnel/protocol.mjs`.
-- The HTTPS routes stay with no end date: the satellite uses them while the tunnel is down, and
-  for its first join, since the primary accepts a tunnel only from a joined node.
-- `health` is ws ping/pong plus a `health` call; liveness still comes from the heartbeat call,
-  which now rides the tunnel. `asleep` is in.
-- Resuming: the node's session id survives reconnects, and the primary's calls (all reads) wait
-  out a drop within 60 seconds and are sent again. The node's own calls in flight fail as a dropped
-  HTTPS request would, and their callers retry as before.
-- Not yet: `mcp` (workers still reach `instance.publicUrl`, which a satellite already reaches),
-  `files` (step 3), and forwarding between PostgreSQL members (a call to a satellite tunnelled to
-  another member fails with `E_UNAVAILABLE`).
-
-## File sharing (step 3)
-
-Taken from the earlier devices design, now as the `files` capability:
+## File sharing
 
 - **The node's config is the ceiling.** `files.roots` in the node's own config names each shared
   folder with a mode: `read` (list, stat, fetch), `outbox` (files the human drops for Vespiary) or
@@ -102,11 +77,9 @@ Taken from the earlier devices design, now as the `files` capability:
   symlinks and junctions and checks containment again.
 - Writes only create new files in `inbox` roots: no overwrite, delete, rename or executables, and
   drops get Mark of the Web on Windows and `com.apple.quarantine` on macOS.
-- The orchestrator gets MCP tools (`node_files_ls`, `node_files_fetch`, `node_files_put`). Fetches
-  from `read` roots and every put go through a one-shot SYSTEM approval, approved in the CLI, the
-  dashboard or chat. Fetched files land in `files/nodes/<node>/` as untrusted data.
+- Fetched files land in `files/nodes/<node>/` as untrusted data.
 
-What the first build of file sharing does, and where it differs from the plan above:
+### Implementation
 
 - The node's ceiling is the `files` section of its bootstrap `config.yaml` (roots, extra deny
   patterns, limits), served only while the store says the node has `files`. The code is
@@ -134,8 +107,7 @@ What the first build of file sharing does, and where it differs from the plan ab
   file is unchanged, kept in the daemon's memory only. Each hold is decided once: a decision first
   renames its record. Holds go after a week, and the janitor sweeps the ones nobody listed. The
   hold protects only a node where nothing from the primary runs as the daemon's user.
-  There is no desktop dialog: a node without a desktop session (or a Windows or macOS one without
-  a packaged daemon yet) still has its CLI, and a notification can come with the desktop daemon.
+  Use the local CLI on a machine without a desktop session.
 - `queueWhileAsleep` is in the primary's per-node policy, on by default: a drop for a satellite
   whose tunnel is down waits under `files/staging/queued/` (and in the kv namespace
   `node-files-queue`) for up to a week. The member that queued it keeps the bytes and alone sends
@@ -145,7 +117,6 @@ What the first build of file sharing does, and where it differs from the plan ab
 - The janitor expires copies fetched into `files/nodes/` after `janitor.nodeFilesRetentionDays`
   (30, at most 7 under pressure and 2 at critical), files staged for drops that were never sent,
   and the bytes of queued drops the queue no longer knows.
-- Not yet: forwarding between PostgreSQL members.
 
 ## Security model
 
@@ -153,21 +124,12 @@ What the first build of file sharing does, and where it differs from the plan ab
   primary authenticates the tunnel; it never sends the token anywhere, and no MCP tool returns it.
 - **The node's own config is the ceiling** for files, and the platform for agents and runners. A
   compromised primary or a prompt-injected orchestrator can switch capabilities only within that.
-- **Capabilities are admin-only.** Changing them needs an admin (passkey session, admin token or the
+- **Capabilities are admin-only.** Changing them needs an admin (owner passkey session, admin token or the
   local socket), never the `orchestrator` or `agent` role, and every change is audited
   (`node.capabilities`) and emits a `node.capabilities` event.
-- **Approvals** gate every file fetch from a `read` root, every put and every job a runner session
-  asks for, as SYSTEM approvals no caller can word or reuse.
+- **Approvals** cover orchestrator fetches from `read` roots, orchestrator puts and jobs requested
+  by runner sessions. The system supplies the approval text and each approval is spent once.
 - **Audit** on both sides: the primary's audit log for every capability change, approval and file
   operation, and the node's own JSONL log of what it served.
 - A stolen node token can only act as that node: answer for it with untrusted data, lease jobs if
   it has `agents`. `vespiary nodes rm` and `vespiary tokens revoke` cut it off.
-
-## Steps
-
-1. **Capabilities** (this change): the store column and migration, the API, `vespiary nodes
-   capabilities`, the Nodes page, nodes without agents, and `init --capabilities`.
-2. **Tunnel and `nodes add`**: the WebSocket tunnel, the primary as reverse proxy for API and MCP,
-   `vespiary nodes add`, and macOS and Windows nodes with `files` only.
-3. **File sharing**: `files.roots`, the path guard, the transfer stream, the MCP tools, approvals
-   and audit. Then Tailscale can go from the docs.

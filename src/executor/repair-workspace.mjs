@@ -19,7 +19,10 @@ export const plainWorkspace = (folder, repoDir) => ({
   created: false,
 });
 /** A hunk worker receives no source checkout or Git grant.
- * @param {string} root - Attempt scratch */
+ * @param {string} root - Attempt scratch
+ * @returns {{ workspace: Workspace; grant: { identity: null; signing: null; transport: null; tools: null; notes: never[]; }; }}
+ * An isolated scratch workspace with an empty Git grant.
+ */
 export function repairWorkspace(root) {
   return {
     workspace: plainWorkspace(root, null),

@@ -31,6 +31,35 @@ system packages and a [Node.js from nodejs.org](#nodejs), each run approved. For
 that needs root or a restart of the daemon, it shows the exact command to run, and the next check
 shows when it was done.
 
+## Move to 0.1.0
+
+Skip this section for a new installation. A 0.3.0 release candidate sorts above 0.1.0,
+so the updater will not offer the first release. Install 0.1.0 explicitly.
+
+1. On the primary, use `vespiary nodes drain <id>` for each node and check
+   `vespiary nodes ls`. Wait for running jobs to finish. [Back up the database, master key
+   and configuration](deployment/bare-metal.md#backups). Keep the existing home and service options.
+2. Stop every member sharing the database before starting any on 0.1.0. Members share sessions
+   and access rules as well as job data. The first member to start runs the migrations.
+3. Install the [0.1.0 tarball](deployment/bare-metal.md#install) and
+   [refresh the service units](#refresh-systemd-units). If you installed the
+   [system update helper](#system-packages), reinstall it too.
+   For managed deployments, pin the image or template
+   to `0.1.0` for [Compose](deployment/docker.md#upgrades),
+   [Helm](deployment/kubernetes.md#upgrades) or [Coder](deployment/coder.md#upgrades).
+   For containers, while stopped, move any `.active-release` file out of the data volume's
+   root. Otherwise the supervisor can start the higher-numbered candidate from the volume.
+4. Start the primary or members first, then update the satellites. Keep existing enrollment.
+   On [macOS](deployment/macos.md#update-and-uninstall), pass `--version 0.1.0 --no-init`
+   to the installer. The [Windows updater](deployment/windows.md#restart-update-and-uninstall)
+   installs the latest stable release, so check that it is 0.1.0 before using `-Update`.
+5. On runner hosts, run `vespiary runners doctor`. If it flags outdated units or scripts,
+   [reinstall each affected kind](security.md#remote-runners-are-untrusted) with its existing options.
+6. Check the running version on **Updates** and run `vespiary doctor` on each node.
+   Check [passkey ownership](security.md#the-dashboard) before letting people sign in.
+   If Claude Code blocks every Bash call, check for a [stale hook](security.md#recovering-a-stale-hook).
+   Undrain each ready node with `vespiary nodes undrain <id>`.
+
 ## Where the versions come from
 
 | Component                          | Installed                                                                        | Latest                                                                                                                                             |
@@ -53,10 +82,9 @@ up again. Lookups send no credentials: a plain `GET` with a `vespiary/<version>`
 
 Vespiary's own version comes from
 `GET https://api.github.com/repos/ovflowd/vespiary/releases/latest`, never the npm registry. A node
-that runs a pre-release, such as `1.0.0-rc.1`, reads the releases instead
-(`GET .../releases?per_page=100`, one call too) and follows its own line: it is offered a newer
-pre-release of that line (`1.0.0-rc.2`) or its release (`1.0.0`), and any newer release, but never a
-pre-release of another line. A release whose tag is no version is skipped. While nothing newer is
+that runs a pre-release reads the releases instead (`GET .../releases?per_page=100`).
+It follows newer candidates on its own release line and newer stable releases. Tags must
+be version numbers. While nothing newer is
 out it shows as a pre-release, newer than the latest release, not as up to date, unless a newer
 version on disk waits for a restart, which it then shows instead. Ollama installed by its own script
 or app is compared with its latest release the same way, and shows no command: update it the way you
@@ -198,9 +226,9 @@ The install writes these root-owned files, and no sudoers entry or setuid binary
 
 | File                                                    | What it is                                                                                                                              |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `/usr/local/libexec/vespiary/system-update.mjs`         | The helper: a copy of `src/updates/system-helper.mjs`, which imports nothing but Node.js, so no file the daemon can write runs as root  |
+| `/usr/local/libexec/vespiary/system-update.mjs`         | Entry point copied from `src/updates/system-helper.mjs`. Its local imports come from the same root-owned directory.                     |
 | `/usr/local/libexec/vespiary/package-release.mjs`       | Vespiary package installation, health watchdog and rollback                                                                             |
-| `/usr/local/libexec/vespiary/system-helper-*.mjs`       | Request validation and [Node.js update](#nodejs) modules                                                                                |
+| `/usr/local/libexec/vespiary/system-helper-*.mjs`       | Request validation, downloads and [Node.js updates](#nodejs)                                                                            |
 | `/usr/local/libexec/vespiary/node-release-keys.asc`     | The Node.js release keys a Node.js update checks a release against, a copy of `src/updates/node-release-keys.asc`                       |
 | `/etc/vespiary/system-update.json`                      | Its config: the daemon's user and uid, the request file, the result file, the release keys, and the Node.js binary as PATH finds it     |
 | `/etc/systemd/system/vespiary-system-update.service`    | A oneshot unit that runs the helper as root with root's own Node.js (the install refuses one another user could replace). Never enabled |
@@ -431,7 +459,7 @@ is `POST /updates/cluster` with an `action` of `preview`, `start`, `status`, `pa
 
 - **Systemd** uses the root-owned global npm package under `/usr/local` or `/usr` and the system service.
   Run `sudo vespiary install system-updates` once per node with the correct user and home,
-  repeating it for a helper that predates cluster updates. The helper runs the new release's
+  and repeat after installing a new Vespiary package. The helper runs the new release's
   service installer to refresh the daemon, agent template, memory slice and broker socket,
   then restarts the daemon. It uses the Node.js its install checked and the npm that came with it,
   and a rollback restores the units it saved before the switch. A checkout or user service needs a
@@ -439,13 +467,12 @@ is `POST /updates/cluster` with an `action` of `preview`, `start`, `status`, `pa
 - **Docker** uses the official image's daemon supervisor with a persistent writable data volume.
   It starts the new package in the container and remembers the healthy installation on the
   volume. It needs no Docker socket. Rebuild or pull the image for base OS and runtime changes.
-  To go back to an older version, stop the container, restore the backup, delete `.active-release`
-  from the data volume and then start the older image. With that file in place, the container
-  keeps running the newer version.
+  The supervisor prefers a higher version saved on the volume. See the
+  [release candidate instructions](#move-to-010) before switching images.
 - **Coder** nodes show the template path. Change the version in the workspace template and
   rebuild the workspace. Vespiary skips these installs.
 - A missing channel
-  blocks installation. Protocol 1 includes older peers that omit the lease protocol field.
+  blocks installation. An omitted lease protocol field means protocol 1.
   Incompatible lease requests receive a conflict with both versions before any job is assigned.
 
 ### Automatic satellite updates
@@ -491,14 +518,10 @@ with no request.
 Members that share the store write a request only over the state they read, so two members never
 both queue an update for one node, and none writes back a request another closed meanwhile.
 
-A member that runs an older version than the one that saved the chat settings may not know a
-channel in them. It then uses the default chat settings, so it lists and connects no chat app, says
-so in its log once, and refuses to change them: `These settings come from a newer Vespiary. Update
-this node first`. The stored settings stay as they are, and the channels are back once the node is
-updated. The same holds for a single node that goes back to an older version. Until then
-`vespiary config export` leaves these settings out and says so, `vespiary init` keeps them, and old
-dashboard chat is not deleted. To give the stored channels up instead, reset the section with
-`vespiary config reset messaging`.
+If a node reports `These settings come from a newer Vespiary. Update this node first`, it
+cannot read the stored chat settings. It uses defaults, connects no chat apps and refuses edits.
+`vespiary config export` omits the section with a warning. The stored settings and chat history
+remain intact. Bring the node to the same version as the other members before exporting.
 
 A satellite's report, the commands in it included, is the satellite's own word: the primary checks
 its shape and length, not its content. Read a command before you copy it from a satellite you do not

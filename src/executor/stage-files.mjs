@@ -199,7 +199,10 @@ const ignoredMoves = async (context, options, rows) => {
  * because it is often elsewhere, so that is none.
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Checkout
- * @param {string[]} [untracked] - Which new files count */
+ * @param {string[]} [untracked] - Which new files count
+ * @returns {Promise<boolean>}
+ * True for changes outside the allowed submodule exclusions.
+ */
 export async function hasChanges(context, options, untracked = []) {
   const status = ['status', '--porcelain', ...untracked];
   const changes = await list(context, options, status);

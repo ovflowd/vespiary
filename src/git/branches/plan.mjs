@@ -1,3 +1,7 @@
+/** @import { JobLink, JobState, FailureKind } from '#services/types.d.ts' */
+/** @import { JobLinks } from '#services/issues/types.d.ts' */
+/** @import { Autopilot } from '#services/review/autopilot.mjs' */
+
 import { DAY_MS } from '#core/constants.mjs';
 import { gitTry } from '#executor/git.mjs';
 import { HISTORY_STATES } from '#services/constants.mjs';
@@ -101,7 +105,10 @@ async function queues(services, project, hold) {
 /** Include parked jobs and every queue of the project.
  * @param {Services} services - Primary
  * @param {Project} project - Current project
- * @param {string} restoreKey - Its repository */
+ * @param {string} restoreKey - Its repository
+ * @returns {Promise<{ jobs: Map<string, { series: string; relations?: JobLink[]; children?: JobLink[]; followUps?: JobLink[]; relatedJobs?: JobLink[]; waitingForSubJobs?: boolean; aggregate?: { total: number; succeeded: number; failed: number; done: number; }; links?: JobLinks; autopilot?: Autopilot; id: string; projectId: string; title: string; prompt: string; kind: 'agent' | 'review'; parentId: string | null; provider: string; model: string | null; effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null; accountId: string | null; mode: 'rw' | 'ro'; baseRef: string | null; branch: string | null; labels: string[]; nodeAffinity: string | null; priority: number; rank: number; state: JobState; attempts: number; maxAttempts: number; createdBy: string; requesterPersonId?: string; createdAt: number; updatedAt: number; startedAt: number | null; finishedAt: number | null; availableAt: number | null; leaseNode: string | null; leaseExpiresAt: number | null; exitCode: number | null; error: string | null; resultSummary: string | null; pid: number | null; memoryPeak?: number; failureKind?: FailureKind; metadata: Record<string, any>; pushError: string | null; pushSkipped: 'project-disabled' | null; position?: number; }>; held: Map<string, string>; landings: Landing[]; seen: Sightings; }>}
+ * Checkout owners, queue holds, landing targets, and known sightings.
+ */
 export async function dependencies(services, project, restoreKey) {
   const history = await services.jobs.branchHistory(project.id);
   const jobs = new Map(history.jobs.map(job => [job.id, job]));
@@ -150,7 +157,10 @@ const namedJob = (name, jobs) => jobs.get(jobBranch.exec(name)?.[1] ?? '');
 
 /** @param {Branch} branch - Remote ref
  * @param {Job|undefined} job - Job matching the name
- * @param {Project} project - Pinned repository */
+ * @param {Project} project - Pinned repository
+ * @returns {'foreign name' | 'no matching job' | 'tip changed' | null}
+ * Null when the branch still points to the matching job's commit.
+ */
 const ownership = (branch, job, project) => {
   if (!jobName.test(branch.name)) {
     return 'foreign name';
@@ -214,7 +224,10 @@ const kept = (branch, job, state, { project, pulls, skip, protectedRef }) => {
  * nothing about the work of another review or on another branch.
  * @param {string} target - Landing branch
  * @param {Job} job - Job or member of its review
- * @param {string} sha - Reviewed commit */
+ * @param {string} sha - Reviewed commit
+ * @returns {string}
+ * A cache key scoped to the target and the work's original boundary.
+ */
 const proofKey = (target, job, sha) =>
   JSON.stringify([target, rootOf(job), sha]);
 
@@ -327,7 +340,11 @@ const prover = async ({ options, url }, finished, state) => {
       }
     }
   }
-  /** @param {string} target - Branch */
+  /**
+   * @param {string} target - Branch
+   * @returns {Map<string, string | null | undefined>}
+   * Verified landing results for the supplied target tip.
+   */
   const known = target => resultsOf(options, target, tips.get(target));
   const unknown = finished.filter(
     ({ branch, target }) => !known(target).has(branch.commit.sha)
@@ -374,7 +391,10 @@ const sighting = ({ branch, target }, known, now) => {
  * @param {Remote} remote - Recovery repository
  * @param {Branch[]} branches - Host inventory
  * @param {Snapshot} state - Dependencies
- * @param {Settings} settings - Current rules */
+ * @param {Settings} settings - Current rules
+ * @returns {Promise<{ remove: (Branch & { reason: string; })[]; keep: { name: string; reason: string; }[]; seen: { [k: string]: { sha: string; target: string; at: number; }; }; }>}
+ * Removable and retained branches with the newly verified sightings.
+ */
 export async function classify(remote, branches, state, settings) {
   const { policy, now } = settings;
   const protectedRef = protectedRefMatcher(settings.rules);

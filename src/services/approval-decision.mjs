@@ -59,15 +59,23 @@ function checkReviewDecision(approval, decision) {
   }
 }
 
-/** @param {Approval} approval - Pending approval
- * @param {ApprovalDecision} decision - Authenticated response */
+/**
+ * Tells whether the response only concerns the responder's own request.
+ *
+ * @param {Approval} approval - Pending approval
+ * @param {ApprovalDecision} decision - Authenticated response
+ * @returns {boolean} Whether the response is about the own request
+ */
 const answersOwn = (approval, decision) =>
   clarifiesRequest(approval, decision) || settlesOwnLanding(approval, decision);
 
-/** Whoever queued work decides about its landing only if the merge queue found
+/**
+ * Whoever queued work decides about its landing only if the merge queue found
  * that nobody else can.
  * @param {Approval} approval - Pending approval
- * @param {ApprovalDecision} decision - Authenticated response */
+ * @param {ApprovalDecision} decision - Authenticated response
+ * @returns {boolean} Whether they settle their own landing
+ */
 function settlesOwnLanding(approval, decision) {
   if (decision.onlyApprover !== true) {
     return false;
@@ -85,8 +93,13 @@ function settlesOwnLanding(approval, decision) {
   return action?.type !== 'land' || decision.passkeyConfirmed === true;
 }
 
-/** @param {Approval} approval - Pending approval
- * @param {ApprovalDecision} decision - Authenticated response */
+/**
+ * Tells whether the chosen option asks for clarification with a note.
+ *
+ * @param {Approval} approval - Pending approval
+ * @param {ApprovalDecision} decision - Authenticated response
+ * @returns {boolean} Whether it asks for clarification
+ */
 function clarifiesRequest(approval, decision) {
   return (
     isDecision(approval) &&

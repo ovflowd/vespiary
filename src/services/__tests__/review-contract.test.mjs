@@ -403,7 +403,9 @@ it('checks compact and long inspection paths for review and triage', () => {
   const half = Array.from({ length: 1500 }, (_, i) => i);
   for (const stage of ['review', 'triage']) {
     /** @param {string[]} changed - Diff
-     * @param {unknown[]} files - Evidence */
+     * @param {unknown[]} files - Evidence
+     * @returns {boolean}
+     */
     const accepts = (changed, files) => {
       const text = block(`vespiary-${stage}`, {
         version: 1,

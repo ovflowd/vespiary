@@ -9,11 +9,14 @@ const blockerPath = /^blockers?\/(?:[\w.-]+\/)*[\w.-]+\.[a-z]\w*\b/i;
 const extensionlessPath =
   /^blockers?\/((?:[\w.-]+\/)*)([a-z][\w-]*)(?::\d+){0,2}(?=\s*(?:[,;|)]|and\b|$))/i;
 
-/** A word after "Blockers/" can be a count or status, even with :digits.
+/**
+ * A word after "Blockers/" can be a count or status, even with :digits.
  * Require directory context, a conventional filename or a compound name
  * in a file list.
  * @param {string} body - Summary or annotation
- * @param {number} start - Start of the current clause */
+ * @param {number} start - Start of the current clause
+ * @returns {boolean} Whether it reads as a file path
+ */
 function isBlockerPath(body, start) {
   const rest = body.slice(start).trimStart();
   if (blockerPath.test(rest)) {
@@ -44,9 +47,14 @@ const declaration =
   /^(?:release[ -])?(?:blockers|blockers?\s+(?:count|summary|findings?))\s*[:=-]/i;
 const namedTotal = /^\w+\s+(?:release[ -])?blockers?[.:]?$/i;
 
-/** Keep separators inside notes and collect top-level notes for each clause.
+/**
+ * Keep separators inside notes and collect top-level notes for each clause.
  * @param {string} body - Summary text
- * @param {string[]} pending - Annotations still to check */
+ * @param {string[]} pending - Annotations still to check
+ * @returns {{ parts: (string | null)[], slashes: { index: number, path: boolean
+ * }[], invalidNote: boolean }} The clauses, their slashes and whether a note is
+ * malformed
+ */
 function summaryParts(body, pending) {
   const parts = [];
   const slashes = [];
@@ -91,12 +99,16 @@ function summaryParts(body, pending) {
   return { parts, slashes, invalidNote: depth > 0 || unmatchedClose };
 }
 
-/** Strip trailing annotations to expose the summary. A parenthetical after
+/**
+ * Strip trailing annotations to expose the summary. A parenthetical after
  * a bare blocker label must supply a valid count.
  * @param {string} body - Summary text
  * @param {number} start - Clause start
  * @param {number} end - Clause end
- * @param {{start:number,end:number}[]} notes - Top-level parentheses */
+ * @param {{start:number,end:number}[]} notes - Top-level parentheses
+ * @returns {string | null} The text before the notes, or null for a bare
+ * blocker label with one
+ */
 function withoutNotes(body, start, end, notes) {
   let tail = end;
   let part = body.slice(start, tail).trim();
@@ -125,6 +137,8 @@ function withoutNotes(body, start, end, notes) {
  * declaration as prose or let a later zero hide a contradiction.
  * @param {string} line - Undecorated report line
  * @param {number[]} counts - Blocker totals claimed in this report
+ * @returns {boolean | 'invalid'} Whether the line is a complete summary, or
+ * `invalid`
  */
 export function readSummary(line, counts) {
   /** @type {string[]} */
@@ -153,9 +167,14 @@ export function readSummary(line, counts) {
 }
 
 /* A standalone "Blockers:" can introduce a section of findings. */
-/** @param {string} text - Label without a value
+/**
+ * Tells whether a label that lacks a number should have had one.
+ *
+ * @param {string} text - Label without a value
  * @param {boolean} combined - Part of an explicit or combined summary
- * @param {boolean} annotation - Inside a parenthetical note */
+ * @param {boolean} annotation - Inside a parenthetical note
+ * @returns {boolean} Whether it counts as a missing number
+ */
 function missingCount(text, combined, annotation) {
   return (
     annotation ||
@@ -164,9 +183,13 @@ function missingCount(text, combined, annotation) {
   );
 }
 
-/** A slash joining summary clauses requires a count on both sides.
+/**
+ * A slash joining summary clauses requires a count on both sides.
  * @param {(string|null)[]} parts - Clauses without notes
- * @param {{index:number,path:boolean}[]} slashes - Slash positions and file paths */
+ * @param {{index:number,path:boolean}[]} slashes - Slash positions and file paths
+ * @returns {(RegExpExecArray | null)[] | null} The matched label of each
+ * clause, or null when the counts do not add up
+ */
 function summaryLabels(parts, slashes) {
   const labels = parts.map(text =>
     text === null || resolvedTotal.test(text)
@@ -192,10 +215,13 @@ function summaryLabels(parts, slashes) {
   return labels;
 }
 
-/** A clause outside the count grammar may still declare a blocker.
+/**
+ * A clause outside the count grammar may still declare a blocker.
  * @param {string} text - Unrecognized clause
  * @param {boolean} explicit - Under a summary heading
- * @param {boolean} annotation - Inside a parenthetical note */
+ * @param {boolean} annotation - Inside a parenthetical note
+ * @returns {boolean} Whether it declares a blocker in an unaccepted form
+ */
 function invalidDeclaration(text, explicit, annotation) {
   return (
     (annotation &&
@@ -207,11 +233,14 @@ function invalidDeclaration(text, explicit, annotation) {
   );
 }
 
-/** Validate annotation counts without letting prose in a note change the section.
+/**
+ * Validate annotation counts without letting prose in a note change the section.
  * @param {string} line - Report line or annotation
  * @param {number[]} counts - Reported blocker counts
  * @param {string[]} pending - Annotations still to check
- * @param {boolean} annotation - Inside a parenthetical note */
+ * @param {boolean} annotation - Inside a parenthetical note
+ * @returns {boolean | 'invalid'} Whether every clause is a count, or `invalid`
+ */
 function readClauses(line, counts, pending, annotation) {
   const body = line.replace(/^(?:review )?(?:summary|findings):\s*/i, '');
   const explicit = body !== line;

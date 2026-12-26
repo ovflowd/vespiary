@@ -7,6 +7,8 @@ import { PROVIDER_IDS } from '#config/constants.mjs';
  * @param {NonNullable<LeaseRequest['accounts']>} accounts - Satellite account picker
  * @param {string} provider - Provider
  * @param {boolean} recordUse - Record an actual attempt
+ * @returns {Promise<boolean>}
+ * False when there is no usable account or its terms still need acceptance.
  */
 const automaticReady = async (accounts, provider, recordUse) => {
   const { account, reason } = await accounts.resolve(provider);
@@ -19,6 +21,8 @@ const automaticReady = async (accounts, provider, recordUse) => {
 /** Preview automatic and pinned targets without turning polling into use.
  * @param {LeaseRequest} request - Satellite account picker and capacity
  * @param {boolean} [supported] - Primary accepts per-target holds
+ * @returns {Promise<{ providerLimits: Record<string, number> | undefined; pendingTerms?: undefined; } | { pendingTerms: string[]; providerLimits: Record<string, number> | undefined; }>}
+ * Provider limits and any terms that need acknowledgment before dispatch.
  */
 export const termsOffer = async ({ accounts, providerLimits }, supported) => {
   if (!accounts) {
@@ -62,16 +66,25 @@ export const termsOffer = async ({ accounts, providerLimits }, supported) => {
 /** Check the effective target after fallback selection. A missing offer
  * preserves the previous protocol for older satellites.
  * @param {string[]} [keys] - Pending targets and confirmed ready pins
+ * @returns {{ satelliteReady: ((provider: string, pinned: string | null, accountFailover?: boolean) => boolean) | undefined; held: Set<string>; }}
+ * The readiness predicate and the reason a job is held, when applicable.
  */
 export const satelliteReadiness = keys => {
   const offered = new Set(keys);
-  /** @param {string} prefix - Target */
+  /**
+   * @param {string} prefix - Target
+   * @returns {boolean}
+   * True when at least one advertised key belongs to the requested target.
+   */
   const offers = prefix => keys?.some(key => key.startsWith(prefix)) ?? false;
   /** @type {Set<string>} */
   const held = new Set();
   /** @param {string} provider - Effective provider
    * @param {string|null} pinned - Job pin
-   * @param {boolean} [accountFailover] - Another managed account may run it */
+   * @param {boolean} [accountFailover] - Another managed account may run it
+   * @returns {boolean}
+   * True when the target has no outstanding terms under the offered protocol.
+   */
   const check = (provider, pinned, accountFailover = false) => {
     let key = pinned ? `${provider}:${pinned}` : provider;
     if (pinned && accountFailover) {

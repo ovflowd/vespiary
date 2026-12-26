@@ -1,3 +1,8 @@
+/** @import { Project } from '#services/models.d.ts' */
+/** @import { Workspace, FinalizeResult, WorkspaceManager } from '#executor/types.d.ts' */
+/** @import { Paths } from '#core/types.d.ts' */
+/** @import { Logger } from 'pino' */
+
 import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -15,6 +20,7 @@ import { jailHome, jailJob } from './jail-home.mjs';
  *
  * @param {TestContext} t - Cleanup
  * @param {{ branch?: string }} [options] - The branch that the job was given
+ * @returns {Promise<{ common: string; other: string; project: Project; workspace: Workspace; prepare: () => Promise<Workspace>; finalize: (signing: GitConfigPair[] | null) => Promise<FinalizeResult>; home: string; root: string; paths: Paths; deps: { paths: Paths; env: Record<string, string>; log: Logger; isolated: boolean; }; manager: WorkspaceManager; } | null>}
  */
 export const leftWork = async (t, { branch } = {}) => {
   const h = await jailHome(t);
@@ -42,14 +48,20 @@ export const leftWork = async (t, { branch } = {}) => {
     source: h.root,
   });
   const job = jailJob('j_work', { branch: branch ?? null });
-  /** Starts the job, or starts it again. */
+  /**
+   * Starts the job, or starts it again.
+   * @returns {Promise<Workspace>}
+   */
   const prepare = () => h.manager.prepare(job, project);
   const workspace = await prepare();
   await writeFile(join(workspace.root, 'file'), 'work\n');
   const messagePath = join(h.home, 'message');
   // As a message it can also name a commit, and as a hook it is a script.
   await writeFile(messagePath, `${first}\n\necho text of the job\n`);
-  /** @param {GitConfigPair[] | null} signing - How to sign */
+  /**
+   * @param {GitConfigPair[] | null} signing - How to sign
+   * @returns {Promise<FinalizeResult>}
+   */
   const finalize = signing =>
     h.manager.finalize(
       /** @type {FinalizeInput} */ (

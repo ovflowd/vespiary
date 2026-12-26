@@ -11,6 +11,7 @@ import { jobSummary } from './job-view.mjs';
 import { assertNoUnauthorizedAsk } from './request-checks.mjs';
 import { result } from './result.mjs';
 
+/** @import { Job } from '../../services/models.d.ts' */
 /** @import { ToolCall, ToolResult } from '../types.d.ts' */
 
 const jobAccountInput = z.strictObject({
@@ -24,6 +25,9 @@ const jobAccountInput = z.strictObject({
  * the runner hold when a remote request is awaiting approval.
  * @param {ToolCall} call - Authenticated caller
  * @param {Parameters<Parameters<typeof runAgain>[3]>[0]} input - New job
+ * @returns
+ * {Promise<{ job: Job; approvalRef: string | null; }>}
+ * The rerun and the runner approval reference, if a hold was filed.
  */
 const enqueueRerun = async (call, input) => {
   if (call.auth.role !== 'admin') {
@@ -79,6 +83,7 @@ export const queueControlTools = [
     /** Run again with the same restrictions as queue_enqueue.
      * @param {z.output<typeof jobAccountInput>} args - Job id
      * @param {ToolCall} call - Caller
+     * @returns {Promise<ToolResult>} The queued rerun and any pending runner approval.
      */
     async run(args, call) {
       const { mode, job, approvalRef } = await runAgain(
@@ -206,6 +211,9 @@ export const queueControlTools = [
 /**
  * Maps the tool's account selection to the queue service's release options.
  * @param {z.output<typeof jobAccountInput>} args - Validated job and account selection
+ * @returns
+ * {{ accountId: string | null | undefined; accountFailover: boolean | undefined; }}
+ * An omitted selection stays undefined and null requests automatic assignment.
  */
 const choice = ({ account_id, account_failover }) => ({
   accountId: account_id,
