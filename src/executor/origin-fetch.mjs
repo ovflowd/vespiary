@@ -175,20 +175,31 @@ export const readShallow = async gitDir => {
  * @param {WorkspaceContext} context - The workspace context
  * @param {string} repoDir - The shared clone
  * @param {Record<string, string>} auth - The job's git credential
+ * @param {boolean} [convert] - Download all branch history without a filter
  * @returns {Promise<void>}
  */
-export const fetchBranches = async (context, repoDir, auth) => {
+export const fetchBranches = async (
+  context,
+  repoDir,
+  auth,
+  convert = false
+) => {
   const gitDir = join(repoDir, '.git');
   const shallow = await readShallow(gitDir);
   await withOwnRepository(context, repoDir, auth, async own => {
     const { dir, fetch } = own;
-    const had = await seedRefs(context, repoDir, dir);
+    // Even --refetch can skip unchanged branches with seeded refs.
+    const had = await seedRefs(context, repoDir, convert ? undefined : dir);
     await symlink(join(gitDir, 'shallow'), join(dir, 'shallow'));
 
     // Quiet, or a line for each of very many refs would be more than we read.
     const branches = ['--quiet', '--prune', 'origin'];
+    if (convert) {
+      // Without --refetch Git assumes we have every file of known commits.
+      branches.unshift('--refetch', '--no-filter');
+    }
     if (shallow === null) {
-      await fetch(branches);
+      await fetch(branches, convert ? { timeoutMs: GIT_TIMEOUTS.clone } : {});
     } else {
       try {
         const timeoutMs = GIT_TIMEOUTS.unshallow;
@@ -200,7 +211,15 @@ export const fetchBranches = async (context, repoDir, auth) => {
         if (!left && now === shallow) {
           await rm(join(gitDir, 'shallow'));
         }
+        if (convert && (left || now !== shallow)) {
+          throw unavailable(
+            'The clone is still shallow. Retry the job to download its history.'
+          );
+        }
       } catch (error) {
+        if (convert) {
+          throw error;
+        }
         context.log.warn(
           { repoDir, err: error },
           'could not fetch the full history'

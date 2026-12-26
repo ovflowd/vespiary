@@ -26,6 +26,11 @@ All notable changes to Vespiary are listed here.
 
 ### Fixed
 
+- Jobs that replay or merge branches can now read intermediate file versions in private Git
+  projects. Set [`providerOverrides.clone`](docs/configuration.md#full-git-clones) to `full` to
+  have the daemon fill in existing clones and keep them full. The default stays blobless.
+  Update all nodes in any order before enabling this option. Older executors ignore it.
+
 - Removing or moving a passkey now also ends the confirmations it gave in the last ten minutes, in
   sessions that another passkey opened.
 - On Linux and macOS, a command of the daemon that runs into its time limit no longer leaves behind

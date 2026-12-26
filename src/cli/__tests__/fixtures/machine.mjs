@@ -10,7 +10,7 @@ import {
 import { join } from 'node:path';
 
 import { shellQuote } from '#core/shell.mjs';
-import { tempDirectory } from '#test/temp.mjs';
+import { shortDirectory, tempDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { which } from '../../system.mjs';
@@ -162,7 +162,8 @@ const readOr = async path => {
 export const newMachine = async ({ ssh, tarball } = {}) => {
   await using resources = new AsyncDisposableStack();
   const temp = await tempDirectory('vsp-machine-');
-  const dir = resources.use(temp).path;
+  // Leave room for the daemon socket below HOME even in a long job path.
+  const dir = await shortDirectory(resources.use(temp).path, resources);
   const home = join(dir, 'home');
   const data = join(home, '.local/share/vespiary');
   await mkdir(home);

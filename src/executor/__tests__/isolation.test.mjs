@@ -1,3 +1,4 @@
+/** @import { SpawnSyncReturns } from 'node:child_process' */
 /** @import { Job as JobType } from '#services/models.d.ts' */
 /** @import { Executor } from '../types.d.ts' */
 
@@ -102,7 +103,13 @@ async function enqueueJob(h, agentEnv) {
   );
 }
 
-const sandboxed =
+/**
+ * Probe independently of the job. A nested sandbox can allow namespaces but
+ * refuse the private proc mount that every hook requires.
+ * @param {string[]} mounts - Extra Bubblewrap arguments
+ * @returns {SpawnSyncReturns<string>} Probe result
+ */
+const probeHook = mounts =>
   spawnSync(
     '/usr/bin/bwrap',
     [
@@ -112,10 +119,16 @@ const sandboxed =
         dir,
         dir,
       ]),
+      ...mounts,
       '/usr/bin/true',
     ],
-    { timeout: 5000, env: {} }
-  ).status === 0;
+    { timeout: 5000, env: {}, encoding: 'utf8' }
+  );
+
+const sandboxed = probeHook([]).status === 0;
+const mountError = "bwrap: Can't mount proc on /proc: Operation not permitted";
+const proc = sandboxed ? probeHook(['--proc', '/proc']) : null;
+const procDenied = proc?.status === 1 && proc.stderr.trim() === mountError;
 
 // A job can read its own descriptors even when /proc uses host PIDs.
 const fdInfo = await readFile('/proc/self/fdinfo/0', 'utf8').catch(() => null);
@@ -247,7 +260,9 @@ describe('isolated executor (executor.agentUser)', () => {
 
   for (const outcome of ['repaired', 'exhausted']) {
     it(
-      `publishes nothing until the push hook passes: ${outcome}`,
+      procDenied
+        ? `blocks publication when the hook cannot mount proc: ${outcome}`
+        : `publishes nothing until the push hook passes: ${outcome}`,
       { skip: !sandboxed && 'requires Bubblewrap with user namespaces' },
       async t => {
         const h = await createExecutorHarness();
@@ -274,7 +289,7 @@ case "$1" in
 esac
 cat >> '${log}'
 echo turn >> work
-if grep -q 'hook says no' '${log}'; then
+if grep -Fq "${procDenied ? mountError : 'hook says no'}" '${log}'; then
   ${outcome === 'repaired' ? 'touch ready' : 'true'}
 fi
 cat '${h.linesFile}'
@@ -285,7 +300,7 @@ cat '${h.linesFile}'
         const hook = [
           'sh',
           '-c',
-          'test -f ready || { echo hook says "no"; false; }',
+          'touch hook-started && test -f ready || { echo hook says "no"; false; }',
         ];
         await h.services.projects.create({
           name: 'hooks',
@@ -321,6 +336,24 @@ cat '${h.linesFile}'
         const pushed = git(source, ['branch', '--list', branch]);
         const root = h.paths.worktree('hooks', job.id);
         const commits = git(root, ['rev-list', '--count', 'HEAD']);
+        const started = await pathExists(join(root, 'hook-started'));
+        if (procDenied) {
+          assert.equal(done.state, 'failed');
+          assert.match(
+            done.error ?? '',
+            /blocked: gate failing.*pre-push failed/s
+          );
+          assert.ok(done.error?.includes(mountError));
+          const turns = await readFile(join(root, 'work'), 'utf8');
+          assert.equal(turns, 'turn\nturn\nturn\n');
+          assert.equal(started, false);
+          const ready = await pathExists(join(root, 'ready'));
+          assert.equal(ready, outcome === 'repaired');
+          assert.equal(pushed, '');
+          assert.equal(commits, '1');
+          return;
+        }
+        assert.equal(started, true);
         if (outcome === 'exhausted') {
           assert.equal(done.state, 'failed');
           assert.match(

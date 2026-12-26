@@ -160,24 +160,23 @@ const makeFolder = async (context, path) => {
  * once this one is complete and closed.
  *
  * @param {WorkspaceContext} context - The workspace context
- * @param {{ source: string, repoDir: string }} clone - The project's URL and
- * its folder
+ * @param {{ source: string, repoDir: string, full: boolean }} clone - The project's
+ * URL, its folder and whether to download all files
  * @param {Record<string, string>} auth - The job's git credential
  * @returns {Promise<void>}
  */
-const makeClone = async (context, { source, repoDir }, auth) => {
+const makeClone = async (context, { source, repoDir, full }, auth) => {
   const { isolated, env } = context;
   const folder = await makeFolder(context, repoDir);
   const dir = await mkdtemp(join(repoDir, 'clone-'));
   const gitDir = join(dir, '.git');
   try {
-    // Blobless and without a checkout: `loadFiles` fetches the files a job
-    // needs, the shared clone stays small.
+    // By default `loadFiles` downloads only the files a job needs.
     const shared = isolated ? ['--config', 'core.sharedRepository=group'] : [];
     await context.run(
       [
         'clone',
-        '--filter=blob:none',
+        ...(full ? [] : ['--filter=blob:none']),
         '--no-checkout',
         ...shared,
         '--',
@@ -229,6 +228,7 @@ export const syncClone = async (context, project, auth = {}) => {
   const commonDir = join(repoDir, '.git');
   context.gitDirs.set(repoDir, commonDir);
   context.sources.set(repoDir, project.source);
+  const full = project.providerOverrides?.clone === 'full';
   const cloned = await pathExists(commonDir);
   if (cloned) {
     // Isolated, the clone's own directory is closed to the group before git
@@ -245,10 +245,26 @@ export const syncClone = async (context, project, auth = {}) => {
       ]);
     }
 
-    await fetchBranches(context, repoDir, auth);
+    const filter = 'remote.origin.partialclonefilter';
+    let convert = false;
+    if (full) {
+      const current = await context.run(['config', '--get', filter], {
+        ...at,
+        allowNoMatch: true,
+      });
+      convert = Boolean(current);
+    }
+    await fetchBranches(context, repoDir, auth, convert);
+    if (convert) {
+      // Only after a successful refetch. Keep the promisor for old local
+      // branches whose commits the host may no longer have.
+      await editConfig(context, join(commonDir, 'config'), [
+        ['--unset-all', filter],
+      ]);
+    }
     await maintain(context, at);
   } else {
-    await makeClone(context, { source: project.source, repoDir }, auth);
+    await makeClone(context, { source: project.source, repoDir, full }, auth);
   }
 
   if (isolated) {

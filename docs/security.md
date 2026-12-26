@@ -1444,6 +1444,10 @@ In a checkout, a job folder or Vespiary's clone, no check makes Git safe: never 
 clone itself is broken, push what was not pushed as above, then move `repos/<project>` away while no
 job runs. The next job makes a new one.
 
+If a job needs file versions missing from a partial clone, enable
+[full Git clones](configuration.md#full-git-clones) for the project and retry the job.
+The daemon downloads the history with its own login. Leave the clone in place.
+
 #### After jobs you don't trust
 
 A `path` project's folder is your own repository, and jobs you don't trust have written in its

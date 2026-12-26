@@ -24,6 +24,7 @@ import { pathExists } from '#core/file-entry.mjs';
 import { isAccessible } from '#core/fs.mjs';
 import { shellJoin } from '#core/shell.mjs';
 import { prepareTransport } from '#git/transport.mjs';
+import { overrideSchema } from '#services/merge-policy.mjs';
 import { appKey } from '#test/app-key.mjs';
 import {
   cleanupExecutors,
@@ -856,6 +857,73 @@ const privateProject = async (t, { isolated, ownLogin } = {}) => {
       }),
   };
 };
+
+it('validates the clone setting for a project', () => {
+  assert.equal(overrideSchema.safeParse({ clone: 'full' }).success, true);
+  assert.equal(overrideSchema.safeParse({ clone: 'blobless' }).success, true);
+  assert.equal(overrideSchema.safeParse({ clone: 'shallow' }).success, false);
+});
+
+it('fills in the branch history of an isolated clone', async t => {
+  const { project, prepare } = await privateProject(t, { isolated: true });
+  const { cwd } = await prepare();
+  const missing = () =>
+    git(cwd, [
+      'rev-list',
+      '--objects',
+      '--quiet',
+      '--missing=print',
+      '--remotes=origin',
+    ]);
+  assert.match(missing(), /^\?/);
+  project.providerOverrides = { clone: 'full' };
+  await prepare();
+  assert.equal(missing(), '');
+});
+
+for (const existing of [false, true]) {
+  it(`replays a private branch without a login in a full clone (existing ${existing})`, async t => {
+    const { project, prepare, advance, agent, edit, manager } =
+      await privateProject(t);
+    await advance();
+    if (existing) {
+      const first = await prepare();
+      await assert.rejects(agent(first.cwd, ['show', 'origin/work~:new']));
+      await writeFile(join(first.cwd, 'local'), 'keep');
+    }
+    project.providerOverrides = { clone: 'full' };
+    if (existing) {
+      await assert.rejects(manager.prepare(privateJob(), project, {}));
+    }
+    const { cwd } = await prepare();
+    if (existing) {
+      const local = await readFile(join(cwd, 'local'), 'utf8');
+      assert.equal(local, 'keep');
+    }
+    await assert.rejects(
+      agent(cwd, ['config', '--get', 'remote.origin.partialclonefilter'])
+    );
+    const draft = await agent(cwd, ['show', 'origin/work~:new']);
+    assert.match(draft, /^moved/);
+    await agent(cwd, [
+      'cherry-pick',
+      '--no-commit',
+      'origin/main..origin/work',
+    ]);
+    const moved = await readFile(join(cwd, 'new'), 'utf8');
+    assert.match(moved, /^new/);
+    await edit('work', 7);
+    const next = await prepare({ id: 'j_next' });
+    await agent(next.cwd, [
+      'merge-tree',
+      '--write-tree',
+      'HEAD',
+      'origin/work',
+    ]);
+    const updated = await agent(next.cwd, ['show', 'origin/work:README.md']);
+    assert.match(updated, /edited 7/);
+  });
+}
 
 for (const isolated of [false, true]) {
   it(`checks out a private project and merges its moved target (isolated ${isolated})`, async t => {

@@ -574,6 +574,9 @@ and each project picks one of each (or takes its host's defaults). They live on 
 satellites use them too. [security.md](security.md#git-accounts-and-signing) explains what each
 method exposes, and [design/git-profiles.md](design/git-profiles.md) the design.
 
+For jobs that replay or merge branches, see [Full Git clones](configuration.md#full-git-clones)
+for the `projects set` command.
+
 Choose one sign-in method per account. `--default` makes the account available to every project
 on that host without a mapping. For per-project access, omit `--default` and run
 `vespiary git map set <project> --account <name>` as in the deploy key example.

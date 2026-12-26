@@ -222,6 +222,7 @@ export const overrideSchema = providerOverrides
   )
   .optional();
 const projectSettings = z.looseObject({
+  clone: z.enum(['full', 'blobless']).optional(),
   ci: ciSettings.nullish(),
   spawn: spawnPolicy.partial().optional(),
   stall: z.strictObject({ timeoutMin: stallTimeoutMin }).nullish(),
