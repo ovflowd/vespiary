@@ -28,7 +28,10 @@ const PANELS = /** @type {Record<string,(props:{name?:string})=>Markup>} */ ({
   chat: ChannelsPanel,
 });
 
-/** @param {{section?:string}} props - Explicit view, or the last selection */
+/**
+ * @param {{section?:string}} props - Explicit view, or the last selection
+ * @returns {Markup} Integration navigation and the selected section
+ */
 export const IntegrationsPage = ({ section }) => {
   const { list, reports } = useInventory();
   const items = list.data?.integrations ?? [];
@@ -63,7 +66,9 @@ export const IntegrationsPage = ({ section }) => {
     <//>`;
 };
 
-/** Leads from installed tools to the Marketplace. */
+/** Leads from installed tools to the Marketplace.
+ * @returns {Markup} The installed-view shortcuts and CLI commands
+ */
 function InstalledActions() {
   return html`<div class="row end control-row" data-size="medium">
     <${CliCommands}

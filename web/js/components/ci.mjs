@@ -15,6 +15,7 @@ import { Badge } from './ui/badge.mjs';
 import { ErrorNotice } from './ui/error-notice.mjs';
 import { Time } from './ui/time.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
 /** @import { Tone } from '../types.d.ts' */
 /** @import { DraftForm } from './draft-status.mjs' */
 
@@ -32,7 +33,10 @@ const tones = {
   unknown: 'neutral',
 };
 
-/** @param {{ci?:Chip}} props - Observed commit */
+/**
+ * @param {{ci?:Chip}} props - Observed commit
+ * @returns {Markup} Markup for the tooltip, or no content when hidden.
+ */
 export function CiChip({ ci }) {
   if (!ci) {
     return null;
@@ -71,7 +75,9 @@ function ciReason({ current, last, problem, observedAt }) {
 }
 
 /** The state of the default branch in a table cell. It opens the runs.
- * @param {{project:any,onOpen:()=>void}} props - Visible project and what a click does */
+ * @param {{project:any,onOpen:()=>void}} props - Visible project and what a click does
+ * @returns {Markup} Markup for the tooltip, or no content when hidden.
+ */
 export function BranchCi({ project, onOpen }) {
   const { ci, name } = project;
   if (!ci?.settings.observe) {
@@ -91,7 +97,9 @@ export function BranchCi({ project, onOpen }) {
 }
 
 /** The number of known problems in a table cell. It opens the list.
- * @param {{project:any,onOpen:()=>void}} props - Visible project and what a click does */
+ * @param {{project:any,onOpen:()=>void}} props - Visible project and what a click does
+ * @returns {Markup} Markup for the badge, or no content when hidden.
+ */
 export function KnownProblems({ project, onOpen }) {
   const { knownChecks: count, name } = project;
   if (!count) {
@@ -108,7 +116,10 @@ export function KnownProblems({ project, onOpen }) {
   </button>`;
 }
 
-/** @param {{target?:Target}} props - Exact failing default branch commit */
+/**
+ * @param {{target?:Target}} props - Exact failing default branch commit
+ * @returns {Markup} Markup for the action button, or no content when hidden.
+ */
 export function CiActions({ target }) {
   if (!target) {
     return null;
@@ -126,7 +137,10 @@ export function CiActions({ target }) {
   ${!deniedReason('queue', { id: target.project, name: target.name }) && html`<${ActionButton} class="small" onClick=${create}>Create fix job<//>`}`;
 }
 
-/** @param {{project:string,jobId?:string}} props - Project or published job */
+/**
+ * @param {{project:string,jobId?:string}} props - Project or published job
+ * @returns {Markup} Markup for the action button, or no content when hidden.
+ */
 export function RefreshCi({ project, jobId }) {
   /** Ask the daemon for a new observation. */
   async function refresh() {
@@ -140,7 +154,10 @@ export function RefreshCi({ project, jobId }) {
     : null;
 }
 
-/** @param {{value:Settings,form?:DraftForm,onChange:(settings:Settings)=>void}} props - Project overrides */
+/**
+ * @param {{value:Settings,form?:DraftForm,onChange:(settings:Settings)=>void}} props - Project overrides
+ * @returns {Markup} Markup for “Observe CI”, or no content when hidden.
+ */
 export function CiSettings({ value, form, onChange }) {
   return html`<fieldset class="stack">
     <legend>Continuous integration</legend>
@@ -164,13 +181,19 @@ export function CiSettings({ value, form, onChange }) {
   </fieldset>`;
 }
 
-/** @param {{ci:any}} props - What GitHub did not give */
+/**
+ * @param {{ci:any}} props - What GitHub did not give
+ * @returns {Markup} Markup for the read problem, or no content when hidden.
+ */
 const ReadProblem = ({ ci: { problem, current } }) => {
   const text = problem ?? current?.gap?.text;
   return text ? html`<p role="status">${text}</p>` : null;
 };
 
-/** @param {{project:any}} props - Visible GitHub project */
+/**
+ * @param {{project:any}} props - Visible GitHub project
+ * @returns {Markup} Markup for “Continuous integration”.
+ */
 export function ProjectCi({ project }) {
   const { id, name, ci } = project;
   const { branch, current, last, history, problem, settings } = ci;
@@ -210,7 +233,9 @@ export function ProjectCi({ project }) {
 }
 
 /** Failed checks reviewers saw that no reviewed change caused.
- * @param {{project:{name:string}}} props - Visible project */
+ * @param {{project:{name:string}}} props - Visible project
+ * @returns {Markup} Markup for “Known problems”.
+ */
 export function KnownChecks({ project }) {
   const params = new URLSearchParams({
     grouped: 'page',
@@ -253,7 +278,10 @@ export function KnownChecks({ project }) {
   </section>`;
 }
 
-/** @param {{entry:{head:string,base?:string,ci?:Chip}}} props - Reviewed merge queue commit */
+/**
+ * @param {{entry:{head:string,base?:string,ci?:Chip}}} props - Reviewed merge queue commit
+ * @returns {Markup} Markup for “Copy reviewed SHA”.
+ */
 export function ReviewedCommit({ entry: e }) {
   return html`<${Tooltip}
       content=${e.head + (e.base ? ` · rebased onto ${e.base.slice(0, 7)} (${e.base})` : '')}

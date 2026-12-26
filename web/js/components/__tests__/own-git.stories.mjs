@@ -17,7 +17,10 @@ const HOSTS = [
   { host: 'code.example.org', hostType: 'generic' },
 ];
 
-/** @param {Record<string, unknown>} fields - What differs */
+/**
+ * @param {Record<string, unknown>} fields - What differs
+ * @returns {{ id: string; label: string; host: string; hostType: string; method: string; login: string; publicKey: null; expiresAt: null; check: { status: string; at: number; detail: string; }; emails: string[]; isDefault: boolean; }} The account's row.
+ */
 const account = fields => ({
   id: 'ga_1',
   label: 'GitHub',
@@ -193,6 +196,7 @@ const answer = git => {
  *
  * @param {ReturnType<typeof within>} canvas - The story
  * @param {string} name - The button
+ * @returns {Promise<any>} The opened dialog.
  */
 const openDialog = async (canvas, name) => {
   const button = await canvas.findByRole('button', { name });

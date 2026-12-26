@@ -145,7 +145,10 @@ function constraint(node) {
     : node.pool.reason;
 }
 
-/** @param {{node:CapacityNode}} props - Node and its last fresh reading */
+/**
+ * @param {{node:CapacityNode}} props - Node and its last fresh reading
+ * @returns {Markup} Markup for the row, or no content when hidden.
+ */
 function NodeRow({ node }) {
   const { name, offline, running, limit } = node;
   const pool = offline ? null : node.pool;
@@ -172,7 +175,10 @@ function NodeRow({ node }) {
   </li>`;
 }
 
-/** @param {{nodes:CapacityNode[],viewer:string}} props - All schedulers */
+/**
+ * @param {{nodes:CapacityNode[],viewer:string}} props - All schedulers
+ * @returns {Markup} Markup for “Capacity”, or no content when hidden.
+ */
 function ClusterCapacity({ nodes, viewer }) {
   const reasons = new Set(nodes.map(constraint));
   const ready = reasons.has(null);

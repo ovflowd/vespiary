@@ -30,6 +30,10 @@ import { createWorkspaceContext } from '../workspace-context.mjs';
 
 /** @import { ExecutorRuntime, FinalizeInput, SealPlan } from '../types.d.ts' */
 /** @import { TestContext } from 'node:test' */
+/** @import { Executor, TrackedJob } from '../types.d.ts' */
+/** @import { FinalizeResult, WorkspaceContext } from '../workspace-types.d.ts' */
+/** @import { Job } from '../../services/models.d.ts' */
+/** @import { ExecutorHarness } from '../../__tests__/fixtures/types.d.ts' */
 
 const PROFILE = 'Release Bot <bot@example.com>';
 
@@ -45,6 +49,7 @@ const AS_PROFILE =
 /**
  * Commits a file as the agent.
  * @param {string} name - New file, also the subject
+ * @returns {string} The commit's hash.
  */
 const commit = name =>
   `echo ${name} > ${name}.txt; git add ${name}.txt; git commit -qm "agent: ${name}" -m "Body of ${name}"\n`;
@@ -56,6 +61,7 @@ const commit = name =>
  * @param {{kind?:'ssh'|'gpg'|'signer',profile?:string|null,push?:boolean,path?:boolean,script?:string|((source:string)=>string)}} [options]
  * - How the profile signs and its name, whether branches are pushed, whether
  * the project is a folder and what the agent does
+ * @returns {Promise<{ h: ExecutorHarness; source: string; host: string; repo: string; executor: Executor; closing: (() => Promise<void>)[]; signed: (repo: string, sha: string) => boolean; enqueue: (extra?: Record<string, unknown>) => Promise<Job>; settled: (id: string) => Promise<Job>; }>} The harness, the folders and the helpers of the test.
  */
 const project = async (
   t,
@@ -166,7 +172,10 @@ const project = async (
       return false;
     }
   };
-  /** @param {Record<string, unknown>} [extra] - More of the job */
+  /**
+   * @param {Record<string, unknown>} [extra] - More of the job
+   * @returns {Promise<Job>} The queued job.
+   */
   const enqueue = extra =>
     h.services.queue.enqueue(
       /** @type {any} */ ({
@@ -179,7 +188,10 @@ const project = async (
       }),
       { by: 'test' }
     );
-  /** @param {string} id - Job */
+  /**
+   * @param {string} id - Job
+   * @returns {Promise<Job>} The job once it ended.
+   */
   const settled = async id => {
     const done = await waitForState(h.services, id, [
       'succeeded',
@@ -207,6 +219,7 @@ const project = async (
  * @param {string} repo - Repository
  * @param {string} range - Commits
  * @param {string} [format] - One line per commit, oldest first
+ * @returns {string[]} The formatted log lines.
  */
 const log = (repo, range, format = '%H') =>
   git(repo, ['log', '--topo-order', '--reverse', `--format=${format}`, range])
@@ -749,6 +762,7 @@ ${commit('one')}touch ${home}/.git/again; exit 1`,
  *
  * @param {TestContext} t - Cleanup scope
  * @param {boolean} [conflict] - Whether the agent had to resolve one
+ * @returns {Promise<{ root: string; branch: string; draft: string; baseCommit: string; context: WorkspaceContext; finalize: (plan: Partial<SealPlan>) => Promise<FinalizeResult>; }>} The checkout, its branch, draft and base commit.
  */
 const merging = async (t, conflict = false) => {
   const root = await createSourceRepo();
@@ -779,7 +793,10 @@ const merging = async (t, conflict = false) => {
       env: { ...process.env, ...ISOLATED_GIT_ENV, HOME: root },
     })
   );
-  /** @param {Partial<SealPlan>} plan - What fails */
+  /**
+   * @param {Partial<SealPlan>} plan - What fails
+   * @returns {Promise<FinalizeResult>} The result of finalizing.
+   */
   const finalize = plan =>
     finalizeWorkspace(
       context,
@@ -810,7 +827,11 @@ const merging = async (t, conflict = false) => {
   return { root, branch, draft, baseCommit, context, finalize };
 };
 
-/** Fails like a signer or a store that does not answer. */
+/**
+ * Fails like a signer or a store that does not answer.
+ *
+ * @returns {Promise<never>} A promise that always rejects.
+ */
 const away = () => Promise.reject(new Error('away'));
 
 describe('final commits of a checkout', () => {
@@ -966,7 +987,11 @@ describe('final commits after a crash', () => {
       await executor.stop();
       await rm(pause);
       await waitUntil(() => pathExists(h.paths.job(id).status));
-      /** The daemon as it starts again, with the job as it left it. */
+      /**
+       * The daemon as it starts again, with the job as it left it.
+       *
+       * @returns {Promise<{ runtime: ExecutorRuntime; item: TrackedJob; }>} The new runtime and its tracked job.
+       */
       const restart = async () => {
         const runtime = createRuntime(
           h.ctx,

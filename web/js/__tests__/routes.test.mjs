@@ -45,7 +45,10 @@ describe('API paths used by the dashboard', () => {
       modules: createDefaultModules(),
     });
     try {
-      /** @param {string} method @param {string} path */
+      /**
+       * @param {string} method @param {string} path
+       * @returns {Promise<boolean>} Whether the request reached the configured route.
+       */
       const routed = async (method, path) => {
         const response = await server.app.inject({
           method: /** @type {any} */ (method),
@@ -83,7 +86,9 @@ describe('API paths used by the dashboard', () => {
 });
 
 /** The URL prefix of a build with one module's text.
- * @param {string} body - The text */
+ * @param {string} body - The text
+ * @returns {string} The URL prefix of a build with one module's text.
+ */
 const prefix = body =>
   assetPrefix(
     new Map([

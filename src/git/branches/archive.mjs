@@ -19,7 +19,10 @@ const flags = [...HARDENED_GIT, '-c', 'http.followRedirects=false'];
 /** Keep recovery objects outside worker repositories and their remotes.
  * @param {string} home - Daemon home
  * @param {{id:string,source:string}} project - Source identity
- * @param {Record<string,string>} env - Scoped credentials */
+ * @param {Record<string,string>} env - Scoped credentials
+ * @returns {Promise<{ cwd: string; env: Record<string, string>; }>}
+ * Git options scoped to the daemon's recovery object store.
+ */
 export async function archive(home, project, env) {
   const cwd = join(
     home,
@@ -37,7 +40,10 @@ export async function archive(home, project, env) {
 
 /** @param {GitOptions} options - Local archive
  * @param {string} url - Remote
- * @param {string} target - Queue or default branch */
+ * @param {string} target - Queue or default branch
+ * @returns {Promise<string | undefined>}
+ * Undefined when the response names another ref or has an invalid object ID.
+ */
 export async function targetTip(options, url, target) {
   const ref = `refs/heads/${target}`;
   const output = await git(
@@ -82,7 +88,11 @@ export async function preserve(options, url, tips, now) {
   );
 }
 
-/** @param {GitOptions} options - Local archive */
+/**
+ * @param {GitOptions} options - Local archive
+ * @returns {Promise<{ name: string; sha: string; expires: number; ref: string; }[]>}
+ * Parsed recovery refs with their original commit and retention deadline.
+ */
 async function records(options) {
   const raw = await git(
     ['for-each-ref', '--format=%(objectname) %(refname)', prefix],
@@ -103,7 +113,10 @@ async function records(options) {
 }
 
 /** @param {GitOptions} options - Local archive
- * @param {number} now - Current time */
+ * @param {number} now - Current time
+ * @returns {Promise<{ name: string; sha: string; expires: number; }[]>}
+ * Unexpired recovery entries, deduplicated by branch name.
+ */
 export async function recoverable(options, now) {
   const rows = await records(options);
   return [

@@ -35,7 +35,14 @@ const RELEASES_URL =
 
 const run = promisify(execFile);
 
-/** @import { JsonResponse, LatestCache, UpdateItem } from '../types.d.ts' */
+/**
+ * @import {
+ * JsonResponse,
+ * LatestCache,
+ * LatestLookup,
+ * UpdateItem,
+ * } from '../types.d.ts'
+ */
 
 /**
  * Scans a fake system.
@@ -885,6 +892,7 @@ describe('cachedLatest', () => {
  *
  * @param {JsonResponse} response - The answer
  * @param {number} [now] - The time
+ * @returns {Promise<LatestLookup>}
  */
 const lookupRelease = (response, now = 1_000_000) =>
   vespiaryLatest(fakeSystem({ responses: { [RELEASE_URL]: response } }), now);

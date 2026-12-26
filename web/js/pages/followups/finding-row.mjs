@@ -20,7 +20,17 @@ import { useResource } from '../../lib/use-resource.mjs';
 import { FindingActions, MoreActions } from './actions.mjs';
 import { classLabel, siteOf, statusOf } from './filters.mjs';
 
-/** @param {any} item - A single row or the representative of a closed group */
+/** @import { Markup } from '../../types.d.ts' */
+/**
+ * @typedef {{id: string; groupId?: string; project: string; projectId: string;
+ * privateContext?: boolean; canExport?: boolean}} FindingSelection
+ */
+
+/**
+ * @param {any} item - A single row or the representative of a closed group
+ * @returns {FindingSelection[]} The individually selectable occurrences of a
+ * grouped finding
+ */
 export function occurrences(item) {
   return (
     item.selection?.map((/** @type {string} */ id) => ({
@@ -34,7 +44,10 @@ export function occurrences(item) {
   );
 }
 
-/** @param {{first:any,row:(item:any)=>any,colspan:number}} props - Load evidence on disclosure */
+/**
+ * @param {{first:any,row:(item:any)=>any,colspan:number}} props - Load evidence on disclosure
+ * @returns {Markup} Expanded occurrence rows or the loading or error row
+ */
 function Members({ first, row, colspan }) {
   const params = new URLSearchParams({
     grouped: 'page',
@@ -55,14 +68,21 @@ function Members({ first, row, colspan }) {
       </tr>`;
 }
 
-/** @param {{members:any[],filtered:boolean,selection:(members:any[])=>{checked:boolean,partial:boolean,toggle:(()=>void)|null},columnCount:number,decide?:boolean,admin:boolean,detail:boolean,refresh:()=>void}} props - Server group */
+/**
+ * @param {{members:any[],filtered:boolean,selection:(members:any[])=>{checked:boolean,partial:boolean,toggle:(()=>void)|null},columnCount:number,decide?:boolean,admin:boolean,detail:boolean,refresh:()=>void}} props - Server group
+ * @returns {Markup} A single finding row or an expandable group of related
+ * findings
+ */
 export function FindingGroup({ members, filtered, selection, ...props }) {
   const [expanded, expand] = useState(filtered);
   const id = usePrefixedId('finding-group');
   const first = members[0];
   const entries = members.flatMap(occurrences);
   const { checked, partial, toggle } = selection(entries);
-  /** @param {any} item - One occurrence */
+  /**
+   * @param {any} item - One occurrence
+   * @returns {Markup} The row for one occurrence with its selection state
+   */
   const row = item =>
     html`<${FindingRow}
       key=${item.id}
@@ -103,7 +123,10 @@ export function FindingGroup({ members, filtered, selection, ...props }) {
     ${expanded && (first.selection ? html`<${Members} first=${first} row=${row} colspan=${props.columnCount + Number(Boolean(toggle))} />` : members.map(row))}`;
 }
 
-/** @param {{item:any,detail:boolean,decide?:boolean,columnCount:number,admin:boolean,checked:boolean,toggle:(()=>void)|null,refresh:()=>void}} props - One finding */
+/**
+ * @param {{item:any,detail:boolean,decide?:boolean,columnCount:number,admin:boolean,checked:boolean,toggle:(()=>void)|null,refresh:()=>void}} props - One finding
+ * @returns {Markup} A finding's main row and expandable details
+ */
 export function FindingRow({
   item,
   detail,
@@ -159,7 +182,10 @@ export function FindingRow({
     />`;
 }
 
-/** @param {{item:any,decide?:boolean}} props - The defect, with what a person decides or why it closed */
+/**
+ * @param {{item:any,decide?:boolean}} props - The defect, with what a person decides or why it closed
+ * @returns {Markup} The cell with the finding's project and summary
+ */
 const Summary = ({ item, decide }) =>
   html`<td class="finding-summary">
     ${decide && html`<small class="muted">${item.project}</small>`}
@@ -171,7 +197,10 @@ const Summary = ({ item, decide }) =>
     ${item.dismissedAt && item.dismissalReason && html`<small class="finding-reason muted">${item.dismissalReason}</small>`}
   </td>`;
 
-/** @param {{id:string,expanded:boolean,item:any,file:string,colspan:number}} props - Evidence and history */
+/**
+ * @param {{id:string,expanded:boolean,item:any,file:string,colspan:number}} props - Evidence and history
+ * @returns {Markup} The expandable row with the finding's context
+ */
 function FindingDetail({ id, expanded, item, file, colspan }) {
   if (!expanded) {
     return html`<tr id=${id} hidden>
@@ -209,7 +238,10 @@ function FindingDetail({ id, expanded, item, file, colspan }) {
   </tr>`;
 }
 
-/** @param {{item:any}} props - Work item and review links */
+/**
+ * @param {{item:any}} props - Work item and review links
+ * @returns {Markup} The cell linking to the source job or review
+ */
 function FindingSource({ item }) {
   return html`<td class="finding-source">
     <div class="row-actions">

@@ -17,6 +17,7 @@ import { useResource } from './use-resource.mjs';
  * @param {Entry[]} rows - Loaded groups
  * @param {Decision[]} pending - Ordered decisions
  * @param {string} filters - Server view
+ * @returns {{ data: any; items: Entry[] }} The visible notices and totals after applying pending inbox actions.
  */
 export const optimisticFeed = (data, rows, pending, filters) => {
   if (!data || !pending.length) {
@@ -63,6 +64,7 @@ export const optimisticFeed = (data, rows, pending, filters) => {
  * @param {string} query - Applied filters
  * @param {string} cursor - Start offset
  * @param {AbortSignal} signal - Request lifetime
+ * @returns {Promise<{items: (Entry & {id: string})[], next: string | null, count: number, critical: number, unread: number, latestAt: number, activityUnread: boolean}>} The inbox response with row keys exposed as IDs and an exhausted cursor normalized to null.
  */
 const read = async (query, cursor, signal) => {
   const data = await api.get(
@@ -103,6 +105,7 @@ const feedOptions = {
 
 /** Feed data and paging controls.
  * @param {string} filters - Query parameters
+ * @returns {{ error: Error | null; reload: () => Promise<void>; paging: { busy: boolean; failed: boolean; reload: boolean; message: string; next: string | null; load: (manual?: boolean) => Promise<void>; paused: boolean; empty: number; paged: boolean } & { count: number }; change: (action: string, key?: string | string[], desired?: boolean) => Promise<void>; data: any; items: Entry[] }} Visible notices, pagination state, and the command for updating a notice.
  */
 export const useFeed = filters => {
   const visible = open.value;
@@ -132,7 +135,9 @@ export const useFeed = filters => {
   );
   /** @param {string} action - Personal change
    * @param {string|string[]} [key] - Notice, selection or kind
-   * @param {boolean} [desired] - Desired read state */
+   * @param {boolean} [desired] - Desired read state
+   * @returns {Promise<void>} Resolves when the queued inbox update finishes.
+   */
   const change = (action, key, desired) => {
     const selection = Array.isArray(key);
     const decisions = (selection ? key : [key]).map(id => {

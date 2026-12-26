@@ -4,7 +4,9 @@ import { it } from 'node:test';
 import { editorHistory, formatEdit, listEdit } from '../editor.mjs';
 
 /** @param {string} value - Text
- * @param {number} [selectionStart] - Start of selection */
+ * @param {number} [selectionStart] - Start of selection
+ * @returns {{ value: string; selectionStart: number; selectionEnd: number }} The value, selection start and length.
+ */
 const box = (value, selectionStart = value.length) => ({
   value,
   selectionStart,

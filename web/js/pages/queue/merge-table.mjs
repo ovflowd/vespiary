@@ -24,11 +24,15 @@ import { focusGrip } from './merge-grip.mjs';
 import { useLinkedPage, useRetirementAudit } from './merge-view.mjs';
 import { useSelection } from './selection.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 /** @import { Selection } from './selection.mjs' */
 /** @import { RowProps, TableProps } from './types.d.ts' */
 
 /** Picks or drops the editable entries of this page.
- * @param {{page:any[],selection:Selection}} props - Editable entries shown and the lane's selection */
+ * @param {{page:any[],selection:Selection}} props - Editable entries shown and the lane's selection
+ * @returns {Markup} The checkbox and selection state for the current page
+ */
 function SelectPage({ page, selection }) {
   const picked = page.filter(e => selection.ids.has(e.id)).length;
   return selectionCheckbox({
@@ -38,6 +42,7 @@ function SelectPage({ page, selection }) {
     /**
      * Pick or clear the eligible entries on this page.
      * @param {Event & {currentTarget: HTMLInputElement}} event - Native change event
+     * @returns {void} No value
      */
     onChange: event =>
       selection.pickAll(
@@ -47,7 +52,10 @@ function SelectPage({ page, selection }) {
   });
 }
 
-/** @param {TableProps} props - One tab of a lane, all pages */
+/**
+ * @param {TableProps} props - One tab of a lane, all pages
+ * @returns {Markup} The merge entry table with paging and selection
+ */
 export function MergeTable(props) {
   const { entries, history, lane, run, prefix, target } = props;
   const loading = Boolean(props.loading);
@@ -100,7 +108,9 @@ export function MergeTable(props) {
 }
 
 /** Work that left the queue, with who and when from the audit log.
- * @param {TableProps} props - Retired entries */
+ * @param {TableProps} props - Retired entries
+ * @returns {Markup} The retired entries with associated removal audit details
+ */
 export function RetiredTable(props) {
   const { entries, lane } = props;
   const audit = useRetirementAudit(entries);
@@ -120,7 +130,10 @@ export function RetiredTable(props) {
     />`;
 }
 
-/** @param {RowProps} props - Work and ordering controls */
+/**
+ * @param {RowProps} props - Work and ordering controls
+ * @returns {Markup} One merge entry row with its cells and interaction handlers
+ */
 function MergeRow(props) {
   const { e, history, selection } = props;
   const active = ['rebasing', 'checking', 'landing', 'repairing'].includes(
@@ -143,6 +156,7 @@ function MergeRow(props) {
             /**
              * Update selection for this queue entry.
              * @param {Event & {currentTarget: HTMLInputElement}} event - Native change event
+             * @returns {void} No value
              */
             onChange: event =>
               selection.pick(e.id, event.currentTarget.checked),
@@ -156,7 +170,11 @@ function MergeRow(props) {
   </tr>`;
 }
 
-/** @param {any} e - Entry targeted by a job badge */
+/**
+ * @param {any} e - Entry targeted by a job badge
+ * @returns {(node: HTMLElement | null) => void} A ref callback that focuses a
+ * linked entry when it mounts
+ */
 function focusEntry(e) {
   return (/** @type {HTMLElement|null} */ node) => {
     const query = location.value.query;
@@ -173,7 +191,10 @@ function focusEntry(e) {
 }
 
 /** @param {any[]} waiting - Reorderable entries
- * @param {TableProps['run']} run - Apply adjacent moves */
+ * @param {TableProps['run']} run - Apply adjacent moves
+ * @returns {(id: string, target: number) => Promise<void>} A function that
+ * moves an entry to another waiting position
+ */
 function mover(waiting, run) {
   /** @param {string} id - Waiting job
    * @param {number} target - Index among waiting jobs */
@@ -193,7 +214,14 @@ function mover(waiting, run) {
   };
 }
 
-/** @param {RowProps} props - Waiting work and drop target */
+/**
+ * @param {RowProps} props - Waiting work and drop target
+ * @returns {{
+ * onDragOver: (event: DragEvent) => void;
+ * onDrop: (event: DragEvent) => void;
+ * onKeyDown: (event: KeyboardEvent) => Promise<void>
+ * }} Drag and keyboard handlers for reordering the row
+ */
 function moveHandlers({ drag, index, move, e }) {
   const waiting = index >= 0;
   return {

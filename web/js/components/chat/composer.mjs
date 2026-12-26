@@ -259,6 +259,7 @@ const InputRow = ({
 /**
  * Route caret and keyboard events to both pickers.
  * @param {{sending:ReturnType<typeof useSend>,attachments:ReturnType<typeof useAttachments>,picker:ReturnType<typeof useCommandPicker>,references:ReturnType<typeof useReferencePicker>,canAttach:boolean,inputRef:{current:HTMLTextAreaElement|null}}} state - Composer state
+ * @returns {{ onInput: (value: string) => void; onSelect: (event: { type: string; currentTarget: EventTarget | null }) => void; onKeyDown: (event: KeyboardEvent) => void; remove: (file: ChatFile) => void; edit: (file: ChatFile) => void; onPaste: (event: ClipboardEvent) => void; onPicked: (event: Event) => void; onSubmit: (event: Event) => void }} The base handlers, string and string.
  */
 const composeHandlers = ({
   sending,
@@ -295,6 +296,7 @@ const composeHandlers = ({
 /**
  * Show the files attached to the current draft.
  * @param {{attachments:ReturnType<typeof useAttachments>,on:ReturnType<typeof handlersOf>,uploadSrc:(id:string)=>string}} props - Attachments and their actions
+ * @returns {Markup} Markup for “Attached files”, or no content when hidden.
  */
 const ComposerFiles = ({ attachments, on, uploadSrc }) => {
   return attachments.files.length > 0
@@ -366,6 +368,7 @@ export const Composer = props => {
 /**
  * Present the matching suggestion list and announce the highlighted option.
  * @param {{state:{picker:ReturnType<typeof useCommandPicker>,references:ReturnType<typeof useReferencePicker>,on:ReturnType<typeof composeHandlers>,sending:ReturnType<typeof useSend>,inputRef:{current:HTMLTextAreaElement|null},hintId:string,listId:string,canAttach:boolean}}} props - Composer controls
+ * @returns {Markup} Markup for the command list, or no content when hidden.
  */
 const ComposerInput = ({
   state: {

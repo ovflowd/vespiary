@@ -23,9 +23,11 @@ const scheme = new RegExp(
   'i'
 );
 
-/** Report only the scheme, even when the value spans multiple fields.
+/**
+ * Report only the scheme, even when the value spans multiple fields.
  * @param {string} text - One representation of the field
  * @param {string} field - Location in the note
+ * @returns {boolean} Whether the text looks like a credential
  */
 const sensitive = (text, field) => {
   const match = scheme.exec(text);
@@ -44,8 +46,10 @@ const sensitive = (text, field) => {
   );
 };
 
-/** Inspect printable encodings without changing the saved spelling.
+/**
+ * Inspect printable encodings without changing the saved spelling.
  * @param {string} value - Candidate field
+ * @returns {boolean} Whether an encoded credential was found
  */
 const encodedSecret = value => {
   for (const match of value.matchAll(/[A-Za-z0-9+/_-]{12,}={0,2}/g)) {
@@ -70,6 +74,7 @@ const encodedSecret = value => {
  * Reject credentials even when split by control characters.
  * @param {string} value - A field
  * @param {string} [field] - Location in the note
+ * @returns {string} The text without control characters
  */
 export const cleanBody = (value, field = 'text') => {
   const text = value.replaceAll(/[^\P{Cc}\t\n\r]|\p{Cf}/gu, '');
@@ -93,8 +98,11 @@ export const cleanBody = (value, field = 'text') => {
   throw invalid('Empty memory field or possible credential');
 };
 
-/** Validate field boundaries as they appear in model input and Markdown.
+/**
+ * Validate field boundaries as they appear in model input and Markdown.
  * @param {{title:string,body:string,tags?:string[]}} record - Reference note
+ * @returns {{ title: string, body: string, tags: string[] }} The cleaned title,
+ * body and tags
  */
 export const cleanRecord = record => {
   const title = cleanBody(record.title, 'title').trim();

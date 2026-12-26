@@ -23,6 +23,7 @@ import { FormLock } from './fields/form-lock.mjs';
 
 export { openDialogs } from '../lib/use-modal-focus.mjs';
 
+/** @import { RefObject } from 'preact' */
 /** @import { Signal } from '@preact/signals' */
 /** @import { ConfirmOptions, ConfirmRequest, Markup, Submission } from '../types.d.ts' */
 
@@ -30,7 +31,10 @@ const DismissGuard = createContext(
   /** @type {((close: () => void) => Promise<void>) | null} */ (null)
 );
 
-/** @param {{onCancel:()=>void, children:Markup}} props - Footer cancellation inside or outside a modal */
+/**
+ * @param {{onCancel:()=>void, children:Markup}} props - Footer cancellation inside or outside a modal
+ * @returns {Markup} Markup for the cancel button.
+ */
 export const CancelButton = ({ onCancel, children }) => {
   const guard = useContext(DismissGuard);
   return html`<button
@@ -194,7 +198,9 @@ const ModalBody = ({ header, children, onSubmit, busy }) => {
 /** @param {{current:HTMLDialogElement|null}} ref - Dialog
  * @param {boolean} open - Open state
  * @param {boolean} editing - Contains a document
- * @param {{size?:string,actions?:Markup}} props - Size and actions */
+ * @param {{size?:string,actions?:Markup}} props - Size and actions
+ * @returns {{ controls: any; dimension: string | undefined; dirty: RefObject<boolean> }} The controls, dimension and dirty.
+ */
 const useDimensions = (ref, open, editing, { size, actions }) => {
   const [expanded, setExpanded] = useState(false);
   const normal = size ?? (editing ? 'xl' : undefined);
@@ -237,7 +243,10 @@ const useDimensions = (ref, open, editing, { size, actions }) => {
   return { controls, dimension, dirty };
 };
 
-/** Ask before abandoning an edited document. */
+/**
+ * Ask before abandoning an edited document.
+ * @returns {Promise<boolean>} Whether the user chose to discard their edits.
+ */
 const confirmDiscard = () =>
   confirmAction({
     title: 'Discard unsaved changes?',
@@ -284,7 +293,10 @@ export const Modal = props => {
       close();
     }
   };
-  /** Close from the header or Escape. */
+  /**
+   * Close from the header or Escape.
+   * @returns {Promise<void>} Completion of the event handler.
+   */
   const dismiss = () => guard(onClose);
   const header = html`<${DialogHeader}
     ...${{ title: props.title, titleId, actions: size.controls, focusClose: props.focusClose, pending: busy || formLocked || pending.value, dismiss }}
@@ -339,6 +351,7 @@ export const DialogActions = ({ onCancel, label, disabled }) =>
 /**
  * @param {ConfirmRequest|null} request - Active request
  * @param {string} typed - Current input
+ * @returns {boolean} Whether the check passes for current input.
  */
 const needsConfirmation = (request, typed) =>
   request?.checkbox
@@ -441,7 +454,10 @@ export const ConfirmHost = () => {
     })
   );
   const typed = entry.request === request ? entry.text : '';
-  /** @param {string} text - What is typed now */
+  /**
+   * @param {string} text - What is typed now
+   * @returns {void} No return value.
+   */
   const setTyped = text => setEntry({ request, text });
 
   /** @param {boolean} ok - The answer */
@@ -453,7 +469,10 @@ export const ConfirmHost = () => {
 
   const blocked = needsConfirmation(request, typed);
   const bodyId = usePrefixedId('confirm');
-  /** Backs out. */
+  /**
+   * Backs out.
+   * @returns {void} No return value.
+   */
   const cancel = () => finish(false);
 
   return html`<${Modal}

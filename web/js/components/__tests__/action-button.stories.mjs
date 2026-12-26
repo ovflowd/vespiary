@@ -9,6 +9,7 @@ import { IconActionButton } from '../buttons/icon-action-button.mjs';
 import { SubmitButton } from '../buttons/submit-button.mjs';
 import { Icon } from '../icons.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 /**
@@ -100,7 +101,10 @@ export const KeepsFocus = {
   },
 };
 
-/** Rows that move and go, as a queue's do after each action. */
+/**
+ * Rows that move and go, as a queue's do after each action.
+ * @returns {VNode} Markup for the action button.
+ */
 const Rows = () => {
   useKeepFocus();
   const [focusReady, setFocusReady] = useState(false);

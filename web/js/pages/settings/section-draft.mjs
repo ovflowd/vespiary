@@ -4,6 +4,8 @@ import { fieldValue, sameValue } from '../../lib/draft-store.mjs';
 import { MANAGED_ELSEWHERE } from '../../lib/settings-labels.mjs';
 import { useDraftForm } from '../../lib/use-draft-form.mjs';
 
+/** @import { Values } from '../../lib/draft-store.mjs' */
+
 /** @import { Resource, SettingsEntry } from '../../types.d.ts' */
 
 /** @param {any} schema - Input schema
@@ -46,7 +48,9 @@ function fieldsOf(schema, value, section, prefix = '') {
  * Adds the rows the swarm form edits, so that a change of the list elsewhere
  * is noticed like one of any other field.
  * @param {string} section - Settings section
- * @param {any} value - Stored section */
+ * @param {any} value - Stored section
+ * @returns {Values} Settings with fallback rows prepared for the swarm editor
+ */
 export const draftValue = (section, value) =>
   section === 'swarm'
     ? { ...value, fallbackRows: rowsOfFallbacks(value) }
@@ -54,7 +58,10 @@ export const draftValue = (section, value) =>
 
 /** @param {string} section - Settings section
  * @param {any} schema - Section schema
- * @param {Resource<SettingsEntry | undefined>} entry - Shared settings */
+ * @param {Resource<SettingsEntry | undefined>} entry - Shared settings
+ * @returns {ReturnType<typeof useDraftForm>} Editable settings and controls for
+ * saving or resolving conflicts
+ */
 export function useSectionDraft(section, schema, entry) {
   const value = entry.data?.value ?? {};
   return useDraftForm({
@@ -69,7 +76,10 @@ export function useSectionDraft(section, schema, entry) {
   });
 }
 
-/** @param {any} value - JSON merge patch node */
+/**
+ * @param {any} value - JSON merge patch node
+ * @returns {boolean} Whether the value is a non-null object other than an array
+ */
 const record = value =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 

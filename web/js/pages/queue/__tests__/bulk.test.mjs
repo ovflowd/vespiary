@@ -22,7 +22,10 @@ it('keeps explicit ids separate from matching history filters', () => {
     { all: true }
   );
 });
-/** @param {string} relation - Relation filter */
+/**
+ * @param {string} relation - Relation filter
+ * @returns {string | undefined} The reason deletion is unavailable, if any
+ */
 const reason = relation =>
   removal({
     query: { view: 'history', project: '', state: '', q: '', relation },
@@ -44,7 +47,11 @@ it('requires the exact count only above 100 matching rows', () => {
   assert.equal(confirmationText(true, 100), '');
   assert.equal(confirmationText(true, 101), '101');
 });
-/** @param {string[]} states - Active job states */
+/**
+ * @param {string[]} states - Active job states
+ * @returns {string[]} The paths of bulk commands enabled for the given job
+ * states
+ */
 const enabled = (...states) =>
   activeCommands(states.map(state => ({ state })))
     .filter(c => c.valid)
@@ -58,7 +65,10 @@ it('enables commands valid for every selected state', () => {
 
 const { collectRows, batchOptions } = await import('../../../lib/bulk.mjs');
 
-/** @param {string} id - Example row */
+/**
+ * @param {string} id - Example row
+ * @returns {string} The supplied job ID
+ */
 const identity = id => id;
 it('collects filtered pages once, including overlaps with already visible rows', async () => {
   const signal = new AbortController().signal;
@@ -67,7 +77,11 @@ it('collects filtered pages once, including overlaps with already visible rows',
       items: ['second'],
       key: 'waiting',
       next: '0',
-      /** @param {string} cursor - Matching offset */
+      /**
+       * @param {string} cursor - Matching offset
+       * @returns {Promise<{items: string[]; next: string | null}>} A page of
+       * job IDs and the next test cursor
+       */
       read: async cursor =>
         cursor === '0'
           ? { items: ['first', 'second'], next: '2' }
@@ -83,7 +97,10 @@ it('refuses a looping cursor and stops on a filter change', async () => {
     items: ['first'],
     key: 'waiting',
     next: 'same',
-    /** Simulate a stalled cursor. */
+    /** Simulate a stalled cursor.
+     * @returns {Promise<{items: string[]; next: string}>} An empty page with a
+     * repeated cursor
+     */
     read: async () => ({ items: [], next: 'same' }),
   };
   const controller = new AbortController();

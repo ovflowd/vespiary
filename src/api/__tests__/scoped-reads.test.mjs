@@ -752,7 +752,10 @@ describe('reads of a person limited to some projects', () => {
       };
       await saveLane(d.daemon.ctx, lane, { ...lane, paused: true });
     }
-    /** @param {Record<string, string>} headers - The caller */
+    /**
+     * @param {Record<string, string>} headers - The caller
+     * @returns {Promise<any>} What the stream sent first.
+     */
     const heard = async headers => {
       const { body } = await get(
         headers,
@@ -1148,8 +1151,10 @@ it('filters linked issue associations in job detail, job list and queue', async 
     assert.equal(response.status, 200);
     const shown =
       response.body.jobs?.find(
-        /** @param {typeof job} candidate */ candidate =>
-          candidate.id === job.id
+        /**
+         * @param {typeof job} candidate
+         * @returns {boolean}
+         */ candidate => candidate.id === job.id
       ) ?? response.body;
     assert.deepEqual(shown.links.issues, []);
     assert.doesNotMatch(response.text, /private-connection|stale forge title/);

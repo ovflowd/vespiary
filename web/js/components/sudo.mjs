@@ -52,7 +52,11 @@ const Actions = ({ sentences }) => {
 export const SudoDialog = ({ sentences, confirm, problem, settle }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(/** @type {string | null} */ (null));
-  /** Leaves everything as it is. */
+  /**
+   * Leaves everything as it is.
+   *
+   * @returns {void} Nothing; the prompt is settled as cancelled.
+   */
   const cancel = () => settle(false);
   /** Asks for the passkey, and stays open to try again when it fails. */
   const submit = async () => {

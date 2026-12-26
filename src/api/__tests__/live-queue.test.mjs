@@ -10,6 +10,7 @@ import {
 import { answered, drop, outputOf } from '../live-queue.mjs';
 
 /** @import { LiveChannel, LiveConnection } from '../types.d.ts' */
+/** @import { StreamOutput } from '../types.d.ts' */
 
 /**
  * A connection whose page takes nothing until `drain`.
@@ -25,9 +26,15 @@ const slowPage = (window = 0) => {
   /** @type {{ id: string, end: number }[]} */
   const pings = [];
   const ws = {
-    /** @param {string} text - The frame */
+    /**
+     * @param {string} text - The frame
+     * @returns {number} The number of frames so far.
+     */
     send: text => frames.push(JSON.parse(text)),
-    /** @param {string} id - What the page answers */
+    /**
+     * @param {string} id - What the page answers
+     * @returns {number} The number of pings so far.
+     */
     ping: id => pings.push({ id, end: conn.sent }),
   };
   const conn = /** @type {LiveConnection} */ (
@@ -44,7 +51,11 @@ const slowPage = (window = 0) => {
     })
   );
 
-  /** Opens a stream as a route does. */
+  /**
+   * Opens a stream as a route does.
+   *
+   * @returns {{ channel: LiveChannel; output: StreamOutput; ended: () => boolean; }} The channel, its output and whether it ended.
+   */
   const open = (/** @type {number} */ id) => {
     /** @type {LiveChannel} */
     const channel = { id, queue: [], waiting: 0, opened: false, done: false };

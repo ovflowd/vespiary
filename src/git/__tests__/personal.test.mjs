@@ -19,6 +19,8 @@ import { waitUntil } from '#test/wait.mjs';
 /** @import { TestBrowser } from '#api/auth/__tests__/fixtures/browser.mjs' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { FastifyInstance } from 'fastify' */
+/** @import { BrowserFetch, BrowserJson } from '#api/auth/__tests__/fixtures/browser.mjs' */
+/** @import { RunResult } from '../../store/types.d.ts' */
 
 const FAKE_CLI = fileURLToPath(import.meta.resolve('#test/fake-git-cli.mjs'));
 const MINE = '/api/v1/auth/profile/git';
@@ -38,7 +40,10 @@ const USERS = /** @type {Record<string, any>} */ ({
   'tea-bob': { id: 7, login: 'bob', emails: ['bob@example.com'] },
 });
 
-/** @param {{ headers: Record<string, string> }} call - A request */
+/**
+ * @param {{ headers: Record<string, string> }} call - A request
+ * @returns {any} The signed-in user of the request.
+ */
 const userOf = ({ headers }) =>
   USERS[String(headers.authorization).replace(/^\S+ /, '')];
 
@@ -50,7 +55,10 @@ const FAILURES = /** @type {Record<string, any>} */ ({});
 /** What happens while a host is asked whose a token is. */
 let meanwhile = async () => {};
 
-/** @param {any} call - A request for the signed-in user */
+/**
+ * @param {any} call - A request for the signed-in user
+ * @returns {Promise<{ status: number; body: { message: string; }; } | { body: { id: any; login: any; }; }>} The status and body of the answer.
+ */
 const user = async call => {
   await meanwhile();
   const found = userOf(call);
@@ -58,7 +66,10 @@ const user = async call => {
   return found ? { body: { id: found.id, login: found.login } } : REFUSED;
 };
 
-/** @param {any} call - A request for their addresses */
+/**
+ * @param {any} call - A request for their addresses
+ * @returns {any} The confirmed addresses.
+ */
 const emails = call => {
   const found = userOf(call);
 
@@ -125,6 +136,7 @@ const register = async (browser, body) => {
  *
  * @param {string} name - Their name
  * @param {any[]} [roles] - What they are
+ * @returns {Promise<{ id: string; browser: { base: string; origin: string; jar: Map<string, string>; setCookies: string[]; fetch: BrowserFetch; json: BrowserJson; }; passkey: string; }>} The person and their browser.
  */
 const enter = async (name, roles = ['member']) => {
   const person = await d.services.people.create({ name, roles });
@@ -145,6 +157,7 @@ const enter = async (name, roles = ['member']) => {
  * @param {any} body - The request
  * @param {{ path?: string, kind?: string }} [options] - Which route, and what
  * the host is
+ * @returns {Promise<{ status: number; body: any; }>} The status and body of the answer.
  */
 const connect = async (who, body, options = {}) => {
   const { path = `${MINE}/accounts`, kind = 'github' } = options;
@@ -179,7 +192,10 @@ const connected = async (who, token, label = 'GitHub') => {
   return answer.body.id;
 };
 
-/** @param {Entered} who - Whose Git */
+/**
+ * @param {Entered} who - Whose Git
+ * @returns {Promise<any>} What the person sees of Git.
+ */
 const mine = async who => {
   const answer = await who.browser.json(MINE);
   assert.equal(answer.status, 200, JSON.stringify(answer.body));
@@ -249,6 +265,7 @@ const removePerson = async id => {
 /** The titles in a person's bell.
  *
  * @param {string} id - The person
+ * @returns {Promise<string[]>} The titles.
  */
 const bell = async id => {
   const person = await d.services.people.get(id);
@@ -277,6 +294,7 @@ const tokensOfPeople = /** @type {any} */ ({
  * @param {Record<string, unknown>} config - The token, and how long the person
  * takes to enter the code
  * @param {string} [home] - Another daemon's home
+ * @returns {Promise<void>} Settles once the fake is written.
  */
 const setCli = (config, home = d.home) =>
   writeFile(
@@ -662,7 +680,10 @@ describe('an address a host confirmed', () => {
       body: { name: 'Fay', email: 'fay@example.org', account: id },
     });
     assert.equal(named.status, 201, JSON.stringify(named.body));
-    /** Whether the name is in use, and what the account's test said. */
+    /**
+     * Whether the name is in use, and what the account's test said.
+     * @returns {Promise<any[]>} The name's use and the account's test result.
+     */
     const now = async () => {
       const { accounts, profiles } = await mine(fay);
 
@@ -775,6 +796,7 @@ describe('the names a person commits as', () => {
     /**
      * @param {string} name - The host
      * @param {string} email - The address
+     * @returns {Promise<{ status: number; body: any; }>} The status and body of the answer.
      */
     const add = (name, email) =>
       gil.browser.json(`${MINE}/profiles`, {
@@ -1067,7 +1089,10 @@ describe('a sign-in with a code', () => {
 
   it('can be cancelled, and gives way to a new one', async () => {
     const yves = await enter('Yves');
-    /** @param {any} started - What `startSignIn` answered */
+    /**
+     * @param {any} started - What `startSignIn` answered
+     * @returns {Promise<any>} The answer to the cancellation.
+     */
     const cancel = async started => {
       const answer = await yves.browser.json(
         `${MINE}/device/${started.body.id}`,
@@ -1200,7 +1225,11 @@ describe('what owners can do about them', () => {
     const owner = await enter('Olga', ['owner']);
     const id = await connected(max, 'gh-alice');
     const account = await d.services.git.of(max.id).getAccount(id);
-    /** Damages what is stored. */
+    /**
+     * Damages what is stored.
+     *
+     * @returns {Promise<RunResult>} The result of the write.
+     */
     const breakSecret = () =>
       withStore(d, store =>
         store.run('UPDATE secrets SET tag = nonce WHERE id = ?', [
@@ -1220,7 +1249,10 @@ describe('what owners can do about them', () => {
     assert.deepEqual(seen.body.git, [
       { id, host: 'github.com', login: 'alice' },
     ]);
-    /** @param {string} token - The new one */
+    /**
+     * @param {string} token - The new one
+     * @returns {Promise<{ status: number; body: any; }>} The status and body of the answer.
+     */
     const renew = token =>
       max.browser.json(`${MINE}/accounts/${id}`, {
         method: 'PATCH',
@@ -1253,7 +1285,11 @@ describe('what owners can do about them', () => {
   });
 });
 
-/** An owner who connected an account of their own. */
+/**
+ * An owner who connected an account of their own.
+ *
+ * @returns {Promise<{ id: string; browser: { base: string; origin: string; jar: Map<string, string>; setCookies: string[]; fetch: BrowserFetch; json: BrowserJson; }; passkey: string; account: string; }>} The owner, their browser and account.
+ */
 const equipped = async (/** @type {string} */ name) => {
   const who = await enter(name, ['owner']);
   const id = await connected(who, 'gh-alice');
@@ -1261,7 +1297,10 @@ const equipped = async (/** @type {string} */ name) => {
   return { ...who, account: id };
 };
 
-/** How many accounts they have. */
+/**
+ * How many accounts they have.
+ * @returns {Promise<number>} The number of accounts.
+ */
 const left = async (/** @type {string} */ id) => {
   const accounts = await d.services.git.of(id).listAccounts();
 
@@ -1273,6 +1312,7 @@ const left = async (/** @type {string} */ id) => {
  *
  * @param {Entered} by - Who makes it
  * @param {string} person - Whom for
+ * @returns {Promise<any>} The sign-in link.
  */
 const link = async (by, person) => {
   const invite = await by.browser.json('/api/v1/auth/invites', {

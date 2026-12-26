@@ -18,6 +18,7 @@ import {
 } from './fixtures/fakes.mjs';
 import { paneFixture } from './fixtures/pane-fixture.mjs';
 
+/** @import { SetupScreen } from '#providers/types.d.ts' */
 /** @import { Account } from '#services/types.d.ts' */
 
 const MIN = 60_000;
@@ -31,10 +32,16 @@ const IDLE = claudeScreen(EARLIER);
 const CODEX_ERROR =
   '■ Your access token could not be refreshed because your refresh token was\nalready used. Please log out and sign in again.';
 
-/** @param {string} text */
+/**
+ * @param {string} text
+ * @returns {SetupScreen | null}
+ */
 const screenOf = (text, hints = CLAUDE) => classifyPane(text, hints).screen;
 
-/** @param {string} rows */
+/**
+ * @param {string} rows
+ * @returns {string}
+ */
 const codex = rows => `${rows}\n\n›\n\n  ? for shortcuts\n`;
 
 describe('a CLI signed out beside its live prompt', () => {
@@ -125,7 +132,10 @@ describe('an orchestrator whose login expired', () => {
     await utimes(file, at, at);
   };
 
-  /** @param {string} label */
+  /**
+   * @param {string} label
+   * @returns {Promise<Account>}
+   */
   const addLogin = async label => {
     const account = await reviewedAccount(h.services, {
       provider: 'claude',

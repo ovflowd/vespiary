@@ -1,3 +1,5 @@
+/** @import { VespiaryError } from '#core/errors.mjs' */
+
 import { conflict } from '#core/errors.mjs';
 
 import { differences, newReview, unlikeCommit } from './landing-rule.mjs';
@@ -8,7 +10,11 @@ import { changedPaths } from './shared-version.mjs';
 
 const BUDGET = 48000;
 
-/** @param {string} reason - Why no model can do it */
+/**
+ * @param {string} reason - Why no model can do it
+ * @returns {VespiaryError}
+ * An error carrying the recovery instruction shown to the owner.
+ */
 const unsuitable = reason =>
   conflict(`The result needs another review, but ${reason}. ${newReview}`);
 const tooLarge = 'it is too large for the lightweight one';
@@ -17,7 +23,10 @@ const tooLarge = 'it is too large for the lightweight one';
  * @param {Run} run - Protected Git
  * @param {string} from - Commit
  * @param {string} to - Commit
- * @param {Iterable<string>} files - By any name */
+ * @param {Iterable<string>} files - By any name
+ * @returns {Promise<string>}
+ * The patch with zero context lines, or an empty string for no paths.
+ */
 const patch = async (run, from, to, files) => {
   const moved = await run([
     'diff-tree',
@@ -65,7 +74,10 @@ const patch = async (run, from, to, files) => {
 
 /** @param {Run} run - Protected Git
  * @param {ReplayReport} report - Hunk evidence
- * @param {Range} range - Original and new range */
+ * @param {Range} range - Original and new range
+ * @returns {Promise<ReplayReport>}
+ * The replay report with the result of the equivalence check.
+ */
 export async function compare(run, report, { base, head, fork }) {
   if (report.generate) {
     // The generator still has to replace a part of this commit.

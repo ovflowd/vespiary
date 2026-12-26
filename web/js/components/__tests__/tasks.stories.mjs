@@ -31,6 +31,7 @@ const PROJECTS = [
  * @param {string} state - Its state
  * @param {string | null} [reviewStatus] - Where its review stands
  * @param {string | null} [landing] - Where the merge queue has it
+ * @returns {{ id: string; title: string; state: string; reviewStatus: string | null; landing: string | null; }} The job's row.
  */
 const job = (title, state, reviewStatus = null, landing = null) => ({
   id: `j_${title.toLowerCase().replaceAll(/\W+/g, '_')}`,
@@ -113,7 +114,10 @@ const TASKS = [
   }),
 ];
 
-/** @param {string} key - The issue of a job that was just queued */
+/**
+ * @param {string} key - The issue of a job that was just queued
+ * @returns {any} Whether a listener took the event.
+ */
 const started = key =>
   task(key, {
     state: 'in-progress',
@@ -152,7 +156,10 @@ const DAEMON = {
 /** What the daemon has, and what was asked. */
 const daemon = { ...DAEMON, asked: /** @type {URLSearchParams[]} */ ([]) };
 
-/** @param {URLSearchParams} query - A request for GET /tasks */
+/**
+ * @param {URLSearchParams} query - A request for GET /tasks
+ * @returns {{ tasks: any[]; total: number; offset: number; counts: { [k: string]: number; }; truncated: boolean; }} A page of the tasks that match.
+ */
 const answer = query => {
   const project = PROJECTS.find(item => item.name === query.get('project'));
   const found = daemon.tasks
@@ -190,6 +197,7 @@ const answer = query => {
  *
  * @param {string} [query] - The page's query string
  * @param {Partial<typeof DAEMON>} [state] - What the daemon has
+ * @returns {({ canvasElement }: { canvasElement: HTMLElement; }) => () => void} A play function that renders the page.
  */
 const open =
   (query = '', state = {}) =>
@@ -251,13 +259,20 @@ const open =
     };
   };
 
-/** @param {string} type - The event the page hears of */
+/**
+ * @param {string} type - The event the page hears of
+ * @returns {any} Whether a listener took the event.
+ */
 const happens = type =>
   /** @type {any} */ (api.stream('/events')).dispatchEvent(
     new MessageEvent(type, { data: JSON.stringify({ type }) })
   );
 
-/** The parts of each request that say what the Git host was asked. */
+/**
+ * The parts of each request that say what the Git host was asked.
+ *
+ * @returns {string[]} The requests sent to the host.
+ */
 const requests = () =>
   daemon.asked.map(query =>
     query.get('titles') === '0'

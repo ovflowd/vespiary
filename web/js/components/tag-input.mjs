@@ -7,11 +7,16 @@ import { Field } from './fields/field.mjs';
 import { wrapIndex } from './selection-index.mjs';
 import { Tooltip } from './tooltip.mjs';
 
+/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
+/** @import { RefObject } from 'preact' */
+/** @import { Markup } from '../types.d.ts' */
 /** @typedef {{scope:string,projectId?:string,tagCounts?:{tag:string,count:number}[]}} TagGroup */
 /** @typedef {{values:string[],onChange:(tags:string[])=>void,suggestions?:string[],groups?:TagGroup[],scope?:string,project?:string,filter?:boolean,draftState?:[string,(text:string)=>void]}} TagProps */
 
 /** @param {string[]} tags - Current chips
- * @param {string} tag - Trimmed candidate */
+ * @param {string} tag - Trimmed candidate
+ * @returns {"" | "Enter a tag without control characters." | "Use at most 48 characters per tag." | "Tag already added." | "Use at most 20 tags."} A validation message for the candidate tag, or an empty string when accepted.
+ */
 export const tagError = (tags, tag) => {
   if (!tag || /[\p{Cc}]/u.test(tag)) {
     return 'Enter a tag without control characters.';
@@ -27,6 +32,7 @@ export const tagError = (tags, tag) => {
 
 /** Sum authorized facets across statuses for the selected destination.
  * @param {TagProps} props - Scope and available facets
+ * @returns {Map<string, number>} Sum authorized facets across statuses for the selected destination.
  */
 const tagCounts = ({ groups = [], suggestions = [], scope, project }) => {
   const counts = new Map();
@@ -49,10 +55,13 @@ const tagCounts = ({ groups = [], suggestions = [], scope, project }) => {
   return counts;
 };
 /** @param {TagProps} props - Scope and available facets
- * @param {string} query - Trimmed draft */
+ * @param {string} query - Trimmed draft
+ * @returns {{ tag: string, count: number | null }[]} Matching unused tags, plus a new tag with no count when valid.
+ */
 const choices = (props, query) => {
   const counts = tagCounts(props);
   const { values } = props;
+  /** @type {{tag: string, count: number | null}[]} */
   const options = [...counts]
     .filter(
       ([tag]) =>
@@ -67,7 +76,9 @@ const choices = (props, query) => {
 };
 
 /** @param {string[]} values - Current chips
- * @param {string[]} items - Pending additions */
+ * @param {string[]} items - Pending additions
+ * @returns {{ next: string[]; message: string; rejected: string }} The next and message.
+ */
 export const mergeTags = (values, items) => {
   const next = [...values];
   const rejected = [];
@@ -85,11 +96,16 @@ export const mergeTags = (values, items) => {
   return { next, message, rejected: rejected.join(',') };
 };
 /** Paste bypasses native input even when every candidate is rejected.
- * @param {HTMLInputElement|null} input - Tag editor */
+ * @param {HTMLInputElement|null} input - Tag editor
+ * @returns {boolean | undefined} Whether the check passes for tag editor.
+ */
 const changed = input =>
   input?.dispatchEvent(new CustomEvent('draftchange', { bubbles: true }));
 
-/** @param {TagProps} props - Committed tags and optional form draft */
+/**
+ * @param {TagProps} props - Committed tags and optional form draft
+ * @returns {{ candidates: any[]; values: string[]; draft: string; setDraft: (text: string) => void; query: string; error: string; setError: Dispatch<StateUpdater<string>>; open: boolean; setOpen: Dispatch<StateUpdater<boolean>>; index: number; setIndex: Dispatch<StateUpdater<number>>; options: { tag: any; count: any }[]; visible: boolean; active: { tag: any; count: any } | undefined; id: string; input: RefObject<HTMLInputElement | null>; commit: (items: string[]) => void; update: (next: string[]) => void }} The values, draft, set draft and query.
+ */
 const useTags = props => {
   const { values, onChange } = props;
   const local = useState('');
@@ -150,7 +166,10 @@ const useTags = props => {
     update,
   };
 };
-/** @param {ReturnType<typeof useTags>} state - Input and options */
+/**
+ * @param {ReturnType<typeof useTags>} state - Input and options
+ * @returns {{ keydown: (event: KeyboardEvent) => void; paste: (event: ClipboardEvent) => void }} The keydown and paste.
+ */
 const handlers = state => {
   const {
     open,
@@ -212,13 +231,19 @@ const handlers = state => {
   };
   return { keydown, paste };
 };
-/** @param {ReturnType<typeof useTags>} state - Filtered choices */
+/**
+ * @param {ReturnType<typeof useTags>} state - Filtered choices
+ * @returns {Markup} Markup for “Tag suggestions”, or no content when hidden.
+ */
 const suggestionsList = ({ id, visible, index, options, commit }) => html`
   <ul id=${id} role="listbox" aria-label="Tag suggestions" hidden=${!visible}>
     ${visible && options.map(({ tag, count }, i) => html`<li role="option" id=${id + i} aria-selected=${i === index} onMouseDown=${(/** @type {MouseEvent} */ e) => e.preventDefault()} onClick=${() => commit([tag])}>${count === null ? `Create '${tag}'` : html`${tag}<span class="muted">${count}</span>`}</li>`)}
   </ul>
 `;
-/** @param {TagProps} props - Committed tags and optional form draft */
+/**
+ * @param {TagProps} props - Committed tags and optional form draft
+ * @returns {Markup} Markup for “Tags”.
+ */
 export const TagInput = props => {
   const state = useTags(props);
   const { values, draft, query, error, update } = state;

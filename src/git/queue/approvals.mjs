@@ -281,7 +281,9 @@ const roundsOf = (lane, entry) => {
       covers: new Set(partsOf(lane, row).map(({ id }) => id)),
     }));
   /** @param {Entry} part - Where it was turned down
-   * @param {string} by - Who did */
+   * @param {string} by - Who did
+   * @returns {number} When it was last taken back, or 0.
+   */
   const liftedAt = (part, by) =>
     Math.max(
       0,
@@ -397,7 +399,9 @@ export const grantState = async (ctx, lane) => {
  * @param {ModuleContext} ctx - Daemon
  * @param {Judged} lane - Current queue
  * @param {Entry} entry - Tested candidate
- * @param {Policy} policy - Queue requirements */
+ * @param {Policy} policy - Queue requirements
+ * @returns {Promise<{ kept: Approval[]; people: string[]; covers: string | undefined; granted: string | undefined; turned: string[]; vetoes: string[]; count: number; needed: number; }>} The counted approvals, who gave them and what is missing.
+ */
 export const tally = async (ctx, lane, entry, policy) => {
   const { kept } = await countedApprovals(ctx, lane, entry);
   let covers = grantCovers(lane, entry, ctx.clock.now(), policy);

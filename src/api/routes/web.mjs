@@ -42,6 +42,8 @@ const allowScriptHash = (policy, source) =>
  * @param {FastifyReply} reply - HTTP response
  * @param {Map<string, Asset>} assets - The assets by URL path
  * @param {{path: string, cacheControl: string}} options - Resolved URL path and cache policy
+ * @returns {Promise<FastifyReply>}
+ * The reply handled by the static asset sender.
  */
 const servePath = async (request, reply, assets, { path, cacheControl }) => {
   const asset = assets.get(path);

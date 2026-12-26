@@ -64,10 +64,15 @@ export async function startReview(deps, self, job, managed = false) {
   }
 }
 
-/** @param {QueueDeps} deps - Queue
+/**
+ * Refuses a second review of the same candidate and tells whether there is one to hold.
+ *
+ * @param {QueueDeps} deps - Queue
  * @param {string} self - Review being started
  * @param {Row|null|undefined} root - Locked work item
- * @param {{workId:string,head:unknown}} slot - Candidate */
+ * @param {{workId:string,head:unknown}} slot - Candidate
+ * @returns {Promise<boolean>} Whether the slot was checked
+ */
 async function checkReviewSlot(deps, self, root, slot) {
   const policy = fromJson(root?.review_data, {});
   const convergence =
@@ -167,9 +172,12 @@ export async function attachReview(deps, root, work, id) {
   await transition(deps, toJob(root), paused ? 'paused' : status, { data });
 }
 
-/** Match a manually requested review to the exact work of a series.
+/**
+ * Match a manually requested review to the exact work of a series.
  * @param {Job} work - Current work
- * @param {{mode?:string,parentId?:string|null,metadata:Record<string,unknown>}} review - Queued or stored review */
+ * @param {{mode?:string,parentId?:string|null,metadata:Record<string,unknown>}} review - Queued or stored review
+ * @returns {boolean} Whether the review belongs to this work
+ */
 export function pinnedTo(work, review) {
   return (
     review.mode === 'ro' &&
@@ -207,14 +215,24 @@ export async function onCompletion(deps, row, result, now) {
   await startWork(deps, row, result);
 }
 
-/** @param {Row} row - Job the merge queue integrates or repairs */
+/**
+ * Tells whether the merge queue created the job to merge a head.
+ *
+ * @param {Row} row - Job the merge queue integrates or repairs
+ * @returns {boolean} Whether it is a queue job
+ */
 const queueWork = row =>
   row.created_by === 'merge-queue' &&
   Boolean(fromJson(row.metadata, {}).mergeHead);
 
-/** @param {QueueDeps} deps - Queue services
+/**
+ * Tells whether a completed review may start a review loop for its parent.
+ *
+ * @param {QueueDeps} deps - Queue services
  * @param {Row|undefined} parent - Reviewed work
- * @param {Row} row - Completed review */
+ * @param {Row} row - Completed review
+ * @returns {Promise<boolean>} Whether the review may enroll
+ */
 async function canEnrollReview(deps, parent, row) {
   // The queue replaces the failed entry itself once its repair is approved.
   if (parent && queueWork(parent)) {

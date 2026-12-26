@@ -48,7 +48,10 @@ export const useSubmit = (action, options = {}) => {
   complete.current = onSuccess;
 
   useLayoutEffect(() => {
-    /** @param {T} result - The saved value */
+    /**
+     * @param {T} result - The saved value
+     * @returns {void | Promise<void> | undefined} The completion handler's result, if a handler is registered.
+     */
     state.complete = result => complete.current?.(result);
     state.setPending = setPending;
     if (status.peek().busy) {
@@ -92,7 +95,10 @@ export const useSubmit = (action, options = {}) => {
     }
   };
 
-  /** @param {SubmitEvent} event - The form's submit event */
+  /**
+   * @param {SubmitEvent} event - The form's submit event
+   * @returns {Promise<void>} Resolves when submission and any validation handling finish.
+   */
   const onSubmit = event => {
     event.preventDefault();
     return run(action, /** @type {HTMLFormElement} */ (event.target));

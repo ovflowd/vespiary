@@ -20,7 +20,10 @@ import { useResource } from '../../lib/use-resource.mjs';
  * issue, null for one it does not show
  */
 
-/** @param {any} task - A task */
+/**
+ * @param {any} task - A task
+ * @returns {string} The key of the task.
+ */
 export const taskKey = ({ projectId, url }) => `${projectId} ${url}`;
 
 /**
@@ -76,7 +79,10 @@ const readTasks = async (params, known, signal) => {
   const page = await api.get(`/tasks?${params}&titles=0`, { signal });
   /** @type {string[]} */
   const keys = page.tasks.map(taskKey);
-  /** @param {string} key - An issue */
+  /**
+   * @param {string} key - An issue
+   * @returns {boolean} True if the task was not listed before.
+   */
   const isNew = key => !issues.has(key);
   const first = keys.findIndex(isNew);
   const before = issues.size;
@@ -107,6 +113,7 @@ const readTasks = async (params, known, signal) => {
  * merge queues, and while a slow Git host still tells about its issues.
  *
  * @param {TaskFilters} filters - The tab and the filters
+ * @returns {{ data: any; error: Error | null; loading: boolean; reload: () => Promise<void>; replace: (value: any) => void; offset: number; size: number; anchor: any; footer: any; }} The page of tasks with its loading state.
  */
 export const useTasks = ({ state, project, q }) => {
   const { size, offset } = readPage(location.value.query);

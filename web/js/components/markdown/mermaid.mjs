@@ -162,11 +162,20 @@ export const Mermaid = ({ source }) => {
             diagram,
             showSource,
             zoom,
-            /** Switches between the image and its text alternative. */
+            /**
+             * Switches between the image and its text alternative.
+             * @returns {void} No return value.
+             */
             toggleSource: () => setSource(!showSource),
-            /** Toggles scrolling at the diagram's natural size. */
+            /**
+             * Toggles scrolling at the diagram's natural size.
+             * @returns {void} No return value.
+             */
             toggleZoom: () => setZoom(!zoom),
-            /** Expands the diagram and its controls together. */
+            /**
+             * Expands the diagram and its controls together.
+             * @returns {Promise<void> | undefined} Expands the diagram and its controls together.
+             */
             fullscreen: () => host.current?.parentElement?.requestFullscreen(),
           })
     }

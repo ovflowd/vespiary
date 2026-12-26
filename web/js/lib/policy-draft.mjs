@@ -67,7 +67,10 @@ function scalarError(schema, value) {
  * @returns {Issue[]} All schema problems
  */
 export function policyIssues(schema, value, path = '') {
-  /** @param {string} message - Problem at this location */
+  /**
+   * @param {string} message - Problem at this location
+   * @returns {{ path: string; message: string }[]} A single validation issue with its field path and message.
+   */
   const issue = message => [{ path, message }];
   if (schema.type === 'array') {
     if (!Array.isArray(value)) {

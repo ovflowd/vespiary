@@ -13,6 +13,7 @@ import { enqueueInternal, enqueueNotification } from '../outbox.mjs';
 import { cleanupHarness, dms, groups, notify } from './delivery-helpers.mjs';
 import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
 
+/** @import { Person } from '../../services/models.d.ts' */
 /** @import { Harness } from './fixtures/harness.mjs' */
 
 /** @type {Harness | null} */
@@ -370,7 +371,10 @@ describe('notifications', () => {
     const { id } = await services.people.get('Carol');
     const owner = `person:${id}`;
     const actor = { by: 'test' };
-    /** @param {string[]} projects - Current grants */
+    /**
+     * @param {string[]} projects - Current grants
+     * @returns {Promise<Person>}
+     */
     const allow = projects =>
       services.people.update(id, {
         permissions: { actions: ['ask', 'request'], projects },
@@ -706,7 +710,10 @@ describe('notifications', () => {
       issueBase: 'https://instance.example/',
     });
     await hub.reconcile();
-    /** @param {string} id - The channel */
+    /**
+     * @param {string} id - The channel
+     * @returns {string} The person's id.
+     */
     const linked = id => {
       const runtime = hub.runtime(id);
       assert.ok(runtime);

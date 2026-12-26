@@ -15,11 +15,14 @@ import { createDefaultModules } from '#src/modules.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { socketRoot } from '#test/socket.mjs';
+import { tempDirectory } from '#test/temp.mjs';
 import { apiCalls, webFiles } from '#test/web-sources.mjs';
 import { createUpdatesModule } from '#updates/index.mjs';
 
 import { cli } from './fixtures/cli.mjs';
 
+/** @import { CliResult } from './fixtures/cli.mjs' */
+/** @import { Server } from 'node:net' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 /**
@@ -141,6 +144,7 @@ const requests = new Set();
  * sends.
  * @param {string} listenPath
  * @param {string} target
+ * @returns {Promise<Server>}
  */
 async function recordingProxy(listenPath, target) {
   const server = createServer(client => {
@@ -176,6 +180,7 @@ async function recordingProxy(listenPath, target) {
  * @param
  * {{ stdin?: string, check?: boolean, env?: Record<string, string>, interactive?: boolean, terminal?: boolean }}
  * [options]
+ * @returns {Promise<CliResult>}
  */
 async function run(args, options = {}) {
   const result = await cli(args, {
@@ -202,6 +207,7 @@ async function run(args, options = {}) {
 /**
  * @param {string[]} args
  * @param {{ stdin?: string }} [options]
+ * @returns {Promise<any>}
  */
 async function json(args, options) {
   const result = await run([...args, '--json'], { ...options, check: true });
@@ -783,7 +789,10 @@ describe('CLI parity with the dashboard', () => {
         check: true,
       });
 
-      await run(['projects', 'add', 'demo', '--path', d.home], { check: true });
+      await using folder = await tempDirectory('project-');
+      await run(['projects', 'add', 'demo', '--path', folder.path], {
+        check: true,
+      });
       await run(['projects', 'ls'], { check: true });
       await run(['projects', 'show', 'demo'], { check: true });
       await run(['projects', 'policy', 'demo'], { check: true });

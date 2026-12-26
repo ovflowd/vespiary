@@ -13,6 +13,7 @@ import { tick } from '../queue/processor.mjs';
 /** @import { Job, Project } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { TestServices } from '#test/types.d.ts' */
+/** @import { Approval, LeasedJob, Person } from '#services/types.d.ts' */
 
 const agent = { by: 'token:job-1', principal: 'tok_1' };
 const lint = ['npm', 'run', 'lint'];
@@ -36,6 +37,7 @@ const OFFLINE = 'git transport failed: network error';
  *
  * @param {TestServices} t - Services over a fresh store
  * @param {Record<string, unknown>} [fields] - Other fields of the project
+ * @returns {Promise<{ owner: Person; project: Project; daemon: () => ModuleContext; answer: (ref: string, option?: string, how?: object) => Promise<Approval & { selfDecision: boolean; }>; warned: unknown[]; }>} The owner, project and daemon factory.
  */
 const setUp = async (t, fields) => {
   const { people, projects } = t.services;
@@ -58,7 +60,9 @@ const setUp = async (t, fields) => {
   const warned = [];
   /** @param {string} ref - The card
    * @param {string} [option] - The answer
-   * @param {object} [how] - Another way to answer */
+   * @param {object} [how] - Another way to answer
+   * @returns {Promise<Approval & { selfDecision: boolean; }>} The answered request.
+   */
   const answer = (ref, option = 'Add checks', how = {}) =>
     t.services.approvals.decide(ref, {
       approve: true,
@@ -88,6 +92,7 @@ const jobsOf = ({ services }) => services.jobs.list({});
  * @param {TestServices} t - Services
  * @param {Project} project - What it runs for
  * @param {string[] | string} result - One result per command, or why it failed
+ * @returns {Promise<LeasedJob>} The job that ran.
  */
 const run = async ({ services }, project, result) => {
   const job = await services.queue.lease({ nodeId: 'node' });
@@ -113,6 +118,7 @@ const run = async ({ services }, project, result) => {
  *
  * @param {TestServices} t - Services over a fresh store
  * @param {Record<string, unknown>} [fields] - Other fields of the project
+ * @returns {Promise<{ owner: Person; project: Project; daemon: () => ModuleContext; answer: (ref: string, option?: string, how?: object) => Promise<Approval & { selfDecision: boolean; }>; warned: unknown[]; job: Job; }>} The owner, project and daemon factory.
  */
 const accepted = async (t, fields) => {
   const made = await setUp(t, fields);
@@ -130,7 +136,10 @@ const accepted = async (t, fields) => {
   return { ...made, job };
 };
 
-/** @param {TestServices} t - Services */
+/**
+ * @param {TestServices} t - Services
+ * @returns {Promise<Record<string, unknown>[]>} The alerts raised.
+ */
 const notices = async ({ services }) => {
   const alerts = await services.eventsLog.recent({ alerts: 'open' });
 
@@ -501,7 +510,10 @@ for (const driver of DRIVERS) {
       providerOverrides: { mergeQueue: { checks: [lint] } },
     });
     const ctx = daemon();
-    /** @param {string[][]} commands - What an agent proposes */
+    /**
+     * @param {string[][]} commands - What an agent proposes
+     * @returns {Promise<Approval>} The filed proposal.
+     */
     const propose = (...commands) =>
       proposeChecks(ctx, project, { ...proposal, commands }, agent);
 
@@ -661,7 +673,10 @@ it('keeps the work in the queue, which then has to pass the new check', async ()
   await repo.commit('a', { a: 'a\n' });
   const item = await repo.submit(start);
   await repo.review(item);
-  /** @param {string} state - What the entry has to reach */
+  /**
+   * @param {string} state - What the entry has to reach
+   * @returns {Promise<void>} Settles once the run reached the state.
+   */
   const reach = state =>
     settle(repo, async () => {
       const entries = await entriesOf(repo);

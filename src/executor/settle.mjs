@@ -90,7 +90,11 @@ export const settle = async (runtime, item, call) => {
     await call(usage);
     item.settled = true;
   };
-  /** Whether the daemon stopped. */
+  /**
+   * Whether the daemon stopped.
+   *
+   * @returns {boolean} True once the daemon is stopping.
+   */
   const until = () => !runtime.flags.running;
   const what = "record the job's result";
   const done = await keepTrying(runtime, item, record, { what, until });

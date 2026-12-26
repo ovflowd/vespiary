@@ -1,6 +1,8 @@
 import { SelectField } from '../../components/fields/select-field.mjs';
 import { html } from '../../lib/html.mjs';
 import { useCatalogDraft } from './catalog-draft.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
 const choices = [
   { value: 'ask', label: 'Ask each time' },
   { value: 'once', label: 'Ask once per job' },
@@ -12,11 +14,17 @@ const choices = [
 export const policyText = policy =>
   choices.find(choice => choice.value === policy)?.label ?? policy;
 
-/** @param {{initial:any,apply:(input:any)=>void}} props - Reviewed declaration */
+/**
+ * @param {{initial:any,apply:(input:any)=>void}} props - Reviewed declaration
+ * @returns {Markup} The default and per-tool approval policy fields
+ */
 export const Policies = ({ initial, apply }) => {
   const { action, edit, conflict } = useCatalogDraft(initial);
   const draft = action.server;
-  /** @param {any} server - Edited policies */
+  /**
+   * @param {any} server - Edited policies
+   * @returns {void} No value
+   */
   const set = server => edit({ ...action, server });
   return html`<fieldset class="stack">
     <legend>Tool approval policies</legend>

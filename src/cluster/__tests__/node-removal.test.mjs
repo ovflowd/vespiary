@@ -13,15 +13,23 @@ import { createRemoteQueueClient } from '../remote-queue.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { RemoteQueueClient } from '../types.d.ts' */
+/** @import { NodeInfo } from '../../services/models.d.ts' */
+/** @import { PrimaryInfo } from '../types.d.ts' */
+/** @import { Daemon } from '../../types.d.ts' */
+/** @import { TokenRole } from '../../services/token-models.d.ts' */
 
 /**
  * @param {RemoteQueueClient} client - A satellite
  * @param {string} nodeId - The id it joins as
+ * @returns {Promise<{ node: NodeInfo; primary: PrimaryInfo; }>} The node and the primary as joined.
  */
 const join = (client, nodeId) =>
   client.join({ nodeId, name: nodeId, version: VERSION });
 
-/** @param {Promise<unknown>} call - A call with a token that ended */
+/**
+ * @param {Promise<unknown>} call - A call with a token that ended
+ * @returns {Promise<void>} Settles once the call is refused.
+ */
 const refusesToken = call =>
   assert.rejects(call, { code: 'E_UNAUTHENTICATED' });
 
@@ -36,7 +44,10 @@ describe('a removed node', () => {
 
   after(() => primary.stop());
 
-  /** @param {string} [scope] - Ties the token to a node before it joins */
+  /**
+   * @param {string} [scope] - Ties the token to a node before it joins
+   * @returns {Promise<{ token: { id: string; token: string; role: TokenRole; label: string; expiresAt: number | null; }; client: RemoteQueueClient; }>} The satellite's token and client.
+   */
   const satellite = async scope => {
     const token = await primary.services.tokens.create({
       label: 'satellite',
@@ -51,7 +62,10 @@ describe('a removed node', () => {
     return { token, client };
   };
 
-  /** @param {string} nodeId - The node */
+  /**
+   * @param {string} nodeId - The node
+   * @returns {Promise<Response>} The response to the removal.
+   */
   const removeNode = nodeId =>
     primary.adminFetch(`/api/v1/nodes/${nodeId}`, { method: 'DELETE' });
 
@@ -143,7 +157,11 @@ describe('a removed node', () => {
 
 it('keeps a removed node out after the primary restarts', async () => {
   await using home = await tempDaemonHome();
-  /** Starts the primary over the same store. */
+  /**
+   * Starts the primary over the same store.
+   *
+   * @returns {Promise<Daemon>} The started daemon.
+   */
   const boot = () =>
     startDaemon({
       env: {
@@ -162,7 +180,11 @@ it('keeps a removed node out after the primary restarts', async () => {
       label: 'satellite',
       role: 'node',
     });
-    /** The satellite as it starts, with the token in its config. */
+    /**
+     * The satellite as it starts, with the token in its config.
+     *
+     * @returns {Promise<{ node: NodeInfo; primary: PrimaryInfo; }>} The node and the primary as joined.
+     */
     const start = () =>
       join(
         createRemoteQueueClient({ primaryUrl: daemon.url, token }),

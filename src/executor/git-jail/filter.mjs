@@ -120,12 +120,18 @@ const [LOAD, EQUAL, SOME, AT_LEAST, AND, DONE] = [
 /** Where the kernel shows a filter the processor. The call's number is at 0. */
 const PROCESSOR = 4;
 
-/** @param {number} index - Argument of the call */
+/**
+ * @param {number} index - Argument of the call
+ * @returns {number[]}
+ * The instruction that loads the low word of the syscall argument.
+ */
 const argument = index => [LOAD, 0, 0, 16 + 8 * index];
 
 /**
  * @param {number} call - The call's number
  * @param {number[][]} check - What decides about it
+ * @returns {number[][]}
+ * A syscall comparison followed by its guarded instructions.
  */
 const when = (call, check) => [[EQUAL, 0, check.length, call], ...check];
 
@@ -134,7 +140,11 @@ const NO_SETUID = [
   [DONE, 0, 0, EPERM],
 ];
 
-/** @param {number} mode - The argument with the mode */
+/**
+ * @param {number} mode - The argument with the mode
+ * @returns {number[][]}
+ * The filter enforcing sticky-directory permission constraints.
+ */
 const keepsSticky = mode => [
   [SOME, 6, 0, S_ISVTX],
   [AND, 0, 0, GROUP_CHANGES],

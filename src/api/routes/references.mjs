@@ -13,6 +13,9 @@ import { validate } from '../validation.mjs';
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import {RouteContext, RouteSpec} from '../types.d.ts' */
 
+/** @import { IssueItem } from '#services/issues/types.d.ts' */
+/** @typedef {{ id: string, title: string, roles: string[], url: string }} DirectoryReference */
+
 export const referenceQuery = z.strictObject({
   ref: z.string().trim().min(1).max(500),
   project: z.string().min(1).max(100).optional(),
@@ -31,6 +34,8 @@ export const referenceSearch = z.strictObject({
  * @param {string} query - Name, alias or id prefix
  * @param {readonly string[]|null} scope - Caller projects
  * @param {string} [projectId] - Directory project
+ * @returns {Promise<DirectoryReference[]>}
+ * Up to 12 matches, with exact ids ranked first.
  */
 async function people(ctx, query, scope, projectId) {
   const everyone = await ctx.services.people.list();
@@ -92,6 +97,8 @@ const routes = [
      * @param {RouteContext} ctx - Daemon services
      * @param {FastifyRequest} request - Caller and query
      * @param {FastifyReply} reply - Cache controls
+     * @returns {Promise<{ item: DirectoryReference | IssueItem | null }>}
+     * A visible match, or null when the reference cannot be resolved.
      */
     async handler(ctx, request, reply) {
       const { ref, project } = validate(referenceQuery, request.query, 'query');
@@ -121,6 +128,8 @@ const routes = [
      * @param {RouteContext} ctx - Daemon services
      * @param {FastifyRequest} request - Caller and query
      * @param {FastifyReply} reply - Cache controls
+     * @returns {Promise<{ items: DirectoryReference[] | IssueItem[] }>}
+     * Matches for the requested kind of reference.
      */
     async handler(ctx, request, reply) {
       const { kind, ...query } = validate(

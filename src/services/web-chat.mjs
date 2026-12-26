@@ -19,6 +19,7 @@ import { messageOf, list, readState, notices } from './web-chat-history.mjs';
  *   WebChatUploadInput,
  * } from './types.d.ts'
  */
+/** @import { BoundOperations } from './types.d.ts' */
 
 /**
  * An upload row, with where it is stored.
@@ -345,6 +346,12 @@ const uploadPaths = async ({ store }) => {
  * this only keeps what the panel shows.
  *
  * @param {ChatDeps} deps - The store, transactor and clock
+ * @returns {BoundOperations<{ append: typeof append, list: typeof list,
+ * readState: typeof readState, notices: typeof notices, markRead: typeof
+ * markRead, markReceived: typeof markReceived, linkRequest: typeof linkRequest,
+ * addUpload: typeof addUpload, upload: typeof upload, pendingUploads: typeof
+ * pendingUploads, removeUpload: typeof removeUpload, post: typeof post, prune:
+ * typeof prune, uploadPaths: typeof uploadPaths }>} The transcript operations.
  */
 export const createWebChatService = deps =>
   bindOperations(deps, {

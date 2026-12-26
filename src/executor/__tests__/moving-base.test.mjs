@@ -1,3 +1,7 @@
+/** @import { ExecutorHarness } from '#test/types.d.ts' */
+/** @import { Project, Job as JobType } from '#services/models.d.ts' */
+/** @import { Workspace } from '../workspace-types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { rm, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -34,6 +38,7 @@ const write = async (dir, files) => {
  * A job that pushes its branch and whose target moves while its agent runs.
  * @param {TestContext} t - Cleanup scope
  * @param {{base?:Record<string,string>,work:Record<string,string>,move:Record<string,string>,overrides?:Record<string,{[key:string]:unknown}>,baseRequeues?:number}} change - Files before the job, of the job and of the target
+ * @returns {Promise<{ h: ExecutorHarness; id: string; project: Project; root: string; source: string; start: string; tip: string; done(): ReturnType<typeof waitForState>; again(): Promise<() => ReturnType<typeof waitForState>>; next(metadata?: Record<string, unknown>): Promise<string>; follow(files: Record<string, string>, target?: Record<string, string>, metadata?: Record<string, unknown>): Promise<JobType>; review(): Promise<{ job: JobType & { position?: number; reviewStopped?: true; }; workspace: Workspace; }>; }>}
  */
 async function movedRun(t, { base, work, move, overrides, baseRequeues }) {
   const h = await createExecutorHarness();
@@ -41,7 +46,10 @@ async function movedRun(t, { base, work, move, overrides, baseRequeues }) {
   h.track(source);
   const executor = h.executor();
   cleanupExecutors(t, h, executor);
-  /** @param {Record<string,string>} files - Content by path */
+  /**
+   * @param {Record<string,string>} files - Content by path
+   * @returns {Promise<string>}
+   */
   const commit = async files => {
     await write(source, files);
     git(source, ['add', '.']);
@@ -78,7 +86,10 @@ async function movedRun(t, { base, work, move, overrides, baseRequeues }) {
   }
   const pid = join(h.paths.home, 'pid');
   let runs = 0;
-  /** Hold the next run of the agent. */
+  /**
+   * Hold the next run of the agent.
+   * @returns {Promise<string>}
+   */
   const hold = async () => {
     runs += 1;
     const pause = join(h.paths.home, `pause-${runs}`);
@@ -122,7 +133,9 @@ async function movedRun(t, { base, work, move, overrides, baseRequeues }) {
       };
     },
     /** Queue what follows for this executor.
-     * @param {Record<string,unknown>} [metadata] - Fields to add */
+     * @param {Record<string,unknown>} [metadata] - Fields to add
+     * @returns {Promise<string>}
+     */
     async next(metadata) {
       await h.services.reviews.tick();
       const [job] = await h.services.queue.list();
@@ -136,7 +149,10 @@ async function movedRun(t, { base, work, move, overrides, baseRequeues }) {
     /** Run the job that follows until it ends.
      * @param {Record<string,string>} files - Content its agent writes
      * @param {Record<string,string>} [target] - Content the target gains meanwhile
-     * @param {Record<string,unknown>} [metadata] - Fields to add to the job */
+     * @param {Record<string,unknown>} [metadata] - Fields to add to the job
+     * @this {Awaited<ReturnType<typeof movedRun>>}
+     * @returns {Promise<JobType>}
+     */
     async follow(files, target, metadata) {
       const pause = await hold();
       const job = await this.next(metadata);
@@ -148,7 +164,10 @@ async function movedRun(t, { base, work, move, overrides, baseRequeues }) {
       await rm(pause);
       return waitForState(h.services, job, ended);
     },
-    /** Check out the review that follows. */
+    /**
+     * Check out the review that follows.
+     * @returns {Promise<{ job: JobType & { position?: number; reviewStopped?: true; }; workspace: Workspace; }>}
+     */
     async review() {
       await h.services.reviews.tick();
       const jobs = await h.services.queue.list();

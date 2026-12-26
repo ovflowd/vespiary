@@ -18,6 +18,9 @@ import {
 import { cliWithCommand, commandPid } from './fixtures/leftover.mjs';
 
 /** @import { TestContext } from 'node:test' */
+/** @import { TestServices } from '../../__tests__/fixtures/types.d.ts' */
+/** @import { ModuleContext } from '../../types.d.ts' */
+/** @import { Orchestrator } from '../controller.mjs' */
 
 /**
  * Runs a headless turn in each orchestrator, with a command that only SIGKILL
@@ -25,6 +28,7 @@ import { cliWithCommand, commandPid } from './fixtures/leftover.mjs';
  *
  * @param {TestContext} t
  * @param {string[]} [others] - Orchestrators besides `main`
+ * @returns {Promise<{ h: TestServices & { ctx: Omit<ModuleContext, 'config'> & { config: any; }; tmux: ReturnType<typeof createFakeTmux>; provider: ReturnType<typeof createFakeProvider>; leader: { value: boolean; }; orchestrator: Orchestrator; countOf: (type: string) => number; close: () => Promise<void>; }; module: ReturnType<typeof createOrchestratorModule>; registry: ReturnType<typeof createModuleRegistry>; turns: { command: Promise<number>; exitedAt: number; }[]; left(): Promise<{ stopping: boolean; sessions: any[]; alive: boolean[]; inputTokens: number; }>; }>} The services and what was started.
  */
 const runTurns = async (t, others = []) => {
   const h = await createHarness();
@@ -78,7 +82,10 @@ const runTurns = async (t, others = []) => {
     module,
     registry,
     turns,
-    /** What each turn left when its module's stop returned. */
+    /**
+     * What each turn left when its module's stop returned.
+     * @returns {Promise<{ stopping: boolean; sessions: any[]; alive: boolean[]; inputTokens: number; }>} The state each turn left behind.
+     */
     async left() {
       const sessions = [];
       for (const { runtime } of controllers) {

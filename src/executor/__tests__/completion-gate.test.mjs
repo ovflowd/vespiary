@@ -24,13 +24,17 @@ import * as supervisors from '../supervisor.mjs';
 import { restoreBuiltinsAfter } from './fixtures/builtin-mocks.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */
+/** @import { LaunchSpec, Supervisor } from '../wrapper-types.d.ts' */
 
 // Runs push hooks without Bubblewrap, which needs user namespaces that some
 // CI hosts deny. The sandbox itself has its own tests. The fixtures load the
 // wrapper too, so they come after the mock.
 mock.module('../supervisor.mjs', {
   namedExports: {
-    /** @param {Parameters<typeof supervisors.createSupervisor>[0]} options */
+    /**
+     * @param {Parameters<typeof supervisors.createSupervisor>[0]} options
+     * @returns {Supervisor} The supervisor of the run.
+     */
     createSupervisor(options) {
       const supervisor = supervisors.createSupervisor(options);
       const { run } = supervisor;
@@ -142,7 +146,10 @@ const reasons = new Map([
   ['timeout', 'timeout'],
   ['spawn error', 'spawn-error'],
 ]);
-/** @param {string} outcome - Gate scenario */
+/**
+ * @param {string} outcome - Gate scenario
+ * @returns {1 | 3 | 2}
+ */
 function count(outcome) {
   if (outcome === 'exhaust') {
     return 3;
@@ -387,7 +394,10 @@ it('requires the push hooks only for work that Vespiary pushes', () => {
       }),
     })
   );
-  /** @param {boolean} push - Whether Vespiary pushes the branch */
+  /**
+   * @param {boolean} push - Whether Vespiary pushes the branch
+   * @returns {{ commands: string[][]; prePush: NonNullable<LaunchSpec['prePush']>; blocking: string[][]; }} The check commands and hooks of the launch.
+   */
   const required = push => {
     const job = { mode: 'rw', kind: 'agent', metadata: {}, project };
     const item = /** @type {any} */ ({ state: { job, push } });
@@ -558,7 +568,10 @@ for (const [list, enabled, own] of /** @type {const} */ ([
     const executor = h.executor();
     cleanupExecutors(t, h, executor);
     const ran = join(h.paths.home, 'ran');
-    /** @param {string} name - Setting that the command stands for */
+    /**
+     * @param {string} name - Setting that the command stands for
+     * @returns {string[]}
+     */
     const command = name => ['/bin/sh', '-c', `echo ${name} >> "$0"`, ran];
     await h.services.projects.create({
       name: 'demo',

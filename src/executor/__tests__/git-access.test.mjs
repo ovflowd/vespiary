@@ -22,6 +22,8 @@ import {
 } from '../git-access/signing.mjs';
 import { sshsigKey } from '../sshsig.mjs';
 
+/** @import { GitConfigPair } from '../workspace-types.d.ts' */
+
 /**
  * A satellite's module context whose remote queue client the test drives.
  *
@@ -65,7 +67,9 @@ it('keeps the drafts of an agent unsigned where Vespiary signs, whatever Git con
     },
   });
   /** @param {object} grant - What the profile does
-   * @param {object} [settings] - `executor.signing` */
+   * @param {object} [settings] - `executor.signing`
+   * @returns {Promise<GitConfigPair[] | null>} The Git settings of the job, or null.
+   */
   const config = (grant, settings) =>
     agentSigning(runtime, noted, /** @type {any} */ (grant), {
       ...legacy,

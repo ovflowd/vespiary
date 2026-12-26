@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 /**
  * Read a transcribed terminal capture with its styling restored.
  * @param {string} name - Fixture name
+ * @returns {string}
  */
 export const paneFixture = name =>
   readFileSync(

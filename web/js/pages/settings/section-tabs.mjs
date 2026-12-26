@@ -53,7 +53,10 @@ const EntryTabs = ({ section, entries, open, counts, query, nodes }) => {
     };
   });
 
-  /** @param {string} id - The tab picked */
+  /**
+   * @param {string} id - The tab picked
+   * @returns {void} No value
+   */
   const pick = id =>
     navigate(settingsPath(section, id.slice(section.length + 1), query), {
       replace: true,
@@ -129,6 +132,15 @@ const useOpenTab = ({ section, entries, tab, query, matches }) => {
  * props - The section, its JSON Schema, the tab the path names and what the
  * search matched in the section. Returns the visible tabs, and the form and CLI
  * path for the active one.
+ * @returns {{
+ * nodes: ReturnType<typeof useNodes>;
+ * entries: string[] | null;
+ * open: string | null;
+ * query: string;
+ * target: ReturnType<typeof entryForm>;
+ * path: string;
+ * schema: object
+ * }} Resolved settings tabs, active path, and the selected field schema
  */
 export const useSectionTabs = ({ section, schema, tab, query, matches }) => {
   const nodes = useNodes(section === 'providers');

@@ -31,7 +31,10 @@ export const opensOwnerDialog = action =>
     action?.type ?? ''
   );
 
-/** @param {DecisionOption['action']} action - Daemon action behind a choice */
+/**
+ * @param {DecisionOption['action']} action - Daemon action behind a choice
+ * @returns {string} A human-readable description of the operation the choice triggers.
+ */
 export const actionDescription = action => {
   switch (action?.type) {
     case 'extend_review_cap':
@@ -58,7 +61,9 @@ export const actionDescription = action => {
 /** What a button or a dialog calls a choice. Words of the orchestrator are
  * quoted, and those of an option that lands work are Vespiary's own.
  * @param {Pick<DecisionOption,'label'|'action'>} option - The choice
- * @param {boolean} quoted - Whether the orchestrator worded the landing request */
+ * @param {boolean} quoted - Whether the orchestrator worded the landing request
+ * @returns {string} The button label with the wording appropriate to the request.
+ */
 export const optionLabel = ({ label, action }, quoted) => {
   if (action?.type === 'land') {
     return 'Land tested commit';
@@ -86,7 +91,10 @@ const stateLabels = new Map([
   ['cancelled', 'Withdrawn'],
 ]);
 
-/** @param {{state:string,detail:DecisionDetail}} props - Current decision and selection */
+/**
+ * @param {{state:string,detail:DecisionDetail}} props - Current decision and selection
+ * @returns {Markup} Markup for the markdown, or no content when hidden.
+ */
 const Outcome = ({ state, detail }) => {
   if (state === 'pending') {
     return html`<p class="small">
@@ -109,7 +117,10 @@ const Outcome = ({ state, detail }) => {
     }`;
 };
 
-/** @param {{note:string, onInput:(note:string)=>void}} props - Optional note */
+/**
+ * @param {{note:string, onInput:(note:string)=>void}} props - Optional note
+ * @returns {Markup} Markup for the field.
+ */
 const Note = ({ note, onInput }) => {
   const id = usePrefixedId('decision-note');
   return html`<div class="field">
@@ -124,7 +135,10 @@ const Note = ({ note, onInput }) => {
   </div>`;
 };
 
-/** @param {{detail:DecisionDetail, main:boolean, quoted:boolean, hasNote:boolean, choose?:(option:DecisionOption)=>Promise<void>, disabled:boolean, denied?:string|null, landingDenied?:string}} props - Choices, their consequences, whether the request is open and whether this person may land it */
+/**
+ * @param {{detail:DecisionDetail, main:boolean, quoted:boolean, hasNote:boolean, choose?:(option:DecisionOption)=>Promise<void>, disabled:boolean, denied?:string|null, landingDenied?:string}} props - Choices, their consequences, whether the request is open and whether this person may land it
+ * @returns {Markup} Markup for the action button, or no content when hidden.
+ */
 const Options = ({
   detail,
   main,
@@ -147,7 +161,10 @@ const Options = ({
   </div>`;
 };
 
-/** @param {{detail:DecisionDetail,quoted:boolean}} props - Effects of each available choice, and whether the orchestrator worded them */
+/**
+ * @param {{detail:DecisionDetail,quoted:boolean}} props - Effects of each available choice, and whether the orchestrator worded them
+ * @returns {Markup} Markup for the eyebrow.
+ */
 const Consequences = ({ detail, quoted }) =>
   html`<div>
     ${quoted && html`<p class="eyebrow">${FROM_ORCHESTRATOR}</p>`}

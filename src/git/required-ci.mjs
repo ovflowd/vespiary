@@ -25,7 +25,10 @@ const statuses = z.object({
 /** Require a positive result for each protected context, including its app binding.
  * @param {z.infer<typeof requirements>} required - Protected branch checks
  * @param {z.infer<typeof runs>} results - Latest runs
- * @param {z.infer<typeof statuses>} legacy - Latest commit statuses */
+ * @param {z.infer<typeof statuses>} legacy - Latest commit statuses
+ * @returns {boolean}
+ * False if any required app-bound context is missing or unsuccessful.
+ */
 export function passed(required, results, legacy) {
   for (const check of required.checks) {
     const matches = results.check_runs.filter(

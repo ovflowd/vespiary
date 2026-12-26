@@ -7,7 +7,9 @@ import { useResource } from './use-resource.mjs';
 /** @import { Markup } from '../types.d.ts' */
 
 /** Mounted only while a reference is hovered or focused.
- * @param {{id:string}} props - Job id */
+ * @param {{id:string}} props - Job id
+ * @returns {Markup} Markup for the preview.
+ */
 function Preview({ id }) {
   const { data } = useResource(
     signal => api.get(`/jobs/${encodeURIComponent(id)}`, { signal }),
@@ -22,7 +24,9 @@ function Preview({ id }) {
 }
 
 /** @param {string} value - Job id with optional hash
- * @param {boolean} [blank] - Preserve the current draft */
+ * @param {boolean} [blank] - Preserve the current draft
+ * @returns {Markup} Markup for the tooltip, or no content when hidden.
+ */
 export function jobReference(value, blank = false) {
   const id = value.replace(/^#/, '');
   return html`<${Tooltip}
@@ -40,7 +44,10 @@ export function jobReference(value, blank = false) {
   >`;
 }
 
-/** @param {string} text - Plain transcript */
+/**
+ * @param {string} text - Plain transcript
+ * @returns {Markup} Text with recognized job IDs replaced by linked previews.
+ */
 export function jobWords(text) {
   if (!text.includes('j_')) {
     return text;
@@ -51,7 +58,9 @@ export function jobWords(text) {
 }
 
 /** @param {string} id - Destination
- * @param {Markup} anchor - Existing link */
+ * @param {Markup} anchor - Existing link
+ * @returns {Markup} Markup for the tooltip, or no content when hidden.
+ */
 export function previewLink(id, anchor) {
   return html`<${Tooltip}
     description=${null}

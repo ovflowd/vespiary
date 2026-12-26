@@ -9,6 +9,7 @@ import { DraftProvider } from '../draft-status.mjs';
 import { saveWithoutEnter } from './pending-chip.mjs';
 import { policySettings } from './policy-settings.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const project = {
@@ -40,7 +41,10 @@ const git = {
 const patch = fn();
 const mapping = fn();
 
-/** Switch between the full editor and the queue panel within a session. */
+/**
+ * Switch between the full editor and the queue panel within a session.
+ * @returns {VNode} Markup for the draft provider.
+ */
 function ProjectAndQueue() {
   const [editing, edit] = useState(true);
   return html`<${DraftProvider} scope="project-queue-story">
@@ -64,6 +68,7 @@ function ProjectAndQueue() {
 /**
  * Whether a story shows the queue settings, and what else is listed there.
  * @param {string} id - Story
+ * @returns {{ queueStory: boolean; others: { id: string; name: string; sourceKind: string; source: string; defaultBranch: string; labels: never[]; providerOverrides: {}; revision: number; pushBranches: boolean; setupCommand: string; createdAt: number }[] }} Whether a story shows the queue settings, and what else is listed there.
  */
 function listing(id) {
   const folders = id.endsWith('--folder-project');

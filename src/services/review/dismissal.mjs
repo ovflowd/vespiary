@@ -25,10 +25,13 @@ async function retireWaiting(deps, root) {
   }
 }
 
-/** End a waiting loop without approving its work.
+/**
+ * End a waiting loop without approving its work.
  * @param {Deps} deps - Transaction
  * @param {Row} row - Locked root
- * @param {string} id - Selected job */
+ * @param {string} id - Selected job
+ * @returns {Promise<{ id: string, status: string }>} The stopped loop
+ */
 export async function dismissWaiting(deps, row, id) {
   const { review } = await deps.settings.get('swarm');
   if (row.id !== id || !canDismiss(row.review_status, review.paused)) {

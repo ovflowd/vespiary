@@ -205,6 +205,7 @@ const jobLine = (event, titles) => {
 /**
  * Match a decision to its original request even when its short ref is absent.
  * @param {LiveEvent['subject']} subject - Approval subject
+ * @returns {string | null} The approval's timeline grouping key, or null
  */
 const subjectGroup = subject => (subject ? `approval:${subject.id}` : null);
 

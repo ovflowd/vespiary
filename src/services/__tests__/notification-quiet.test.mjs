@@ -10,6 +10,7 @@ import { item } from '../notification-sources.mjs';
 import { notifications } from '../notifications.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
+/** @import { Item } from '../notification-sources.mjs' */
 
 const all = { projectIds: null, owner: 'alice', admin: true };
 const page = { cursor: 0, limit: 100 };
@@ -17,7 +18,9 @@ const actor = { by: 'test' };
 const stale = `blocked: stale base (${'a'.repeat(40)}). Recheck work on the updated base.`;
 
 /** @param {TestServices} t - Services
- * @param {string} [error] - Why the job that runs next fails */
+ * @param {string} [error] - Why the job that runs next fails
+ * @returns {Promise<string>}
+ */
 const failNext = async (t, error = stale) => {
   const job = await t.services.queue.lease({ nodeId: 'node' });
   assert.ok(job);
@@ -28,7 +31,10 @@ const failNext = async (t, error = stale) => {
   return job.id;
 };
 
-/** @param {TestServices} t - Services */
+/**
+ * @param {TestServices} t - Services
+ * @returns {Promise<string[][]>}
+ */
 const failures = async ({ services, clock }) => {
   const feed = await notifications(services, all, clock.now(), page);
   return feed.items
@@ -103,13 +109,18 @@ it('closes the notices of a job once a rerun of it runs or succeeds', async () =
 });
 
 /** @param {string} kind - Notice kind
- * @param {number} at - When */
+ * @param {number} at - When
+ * @returns {Item}
+ */
 const row = (kind, at) =>
   item(kind, `${kind}${at}`, ['Claude Code', 'mac', at, '/', 'info']);
 
 it('keeps news apart from what needs a person, in words that read well', async () => {
   const now = Date.now();
-  /** @param {ReturnType<typeof row>[]} rows - Newest first */
+  /**
+   * @param {ReturnType<typeof row>[]} rows - Newest first
+   * @returns {string | undefined}
+   */
   const summary = rows => {
     const [first] = feedOf(rows, {
       state: new Map(),
@@ -191,7 +202,10 @@ it('keeps news apart from what needs a person, in words that read well', async (
   ]);
 });
 
-/** @param {string} title - Raw title */
+/**
+ * @param {string} title - Raw title
+ * @returns {string}
+ */
 const titleOf = title => item('job', 'x', [title, '', 0, '/']).title;
 
 it('takes only the emoji that open a title', () => {

@@ -127,7 +127,11 @@ const refusal = async ({ isolated }, commonDir, git) => {
 
   const context = {
     env: {},
-    /** @param {string[]} args - git's arguments */
+    /**
+     * @param {string[]} args - git's arguments
+     * @returns {Promise<string | null>}
+     * Git output, or null when the command fails.
+     */
     probe: async args => {
       const { code, stdout } = await git([...HARDENED_GIT, ...args]);
 

@@ -9,6 +9,7 @@ import { waitUntil } from '#test/wait.mjs';
 import { cli } from './fixtures/cli.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
+/** @import { CliResult } from './fixtures/cli.mjs' */
 
 /** @type {TestDaemon} */
 let primary;
@@ -32,6 +33,7 @@ after(async () => {
  * @param {string[]} args - The arguments
  * @param {{ stdin?: string, onStdout?: (text: string) => void }} [options] -
  * What to put on stdin and who watches stdout
+ * @returns {Promise<CliResult>} The command's result.
  */
 const run = (args, options = {}) =>
   cli(args, { env: { VESPIARY_SOCKET: primary.socket }, ...options });

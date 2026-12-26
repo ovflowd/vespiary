@@ -1,3 +1,5 @@
+/** @import { ChildProcess } from 'child_process' */
+
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -49,7 +51,10 @@ exec "$@"
     { mode: 0o700 }
   );
   const commit = git(source, ['rev-parse', 'HEAD']);
-  /** @param {string} attempt */
+  /**
+   * @param {string} attempt
+   * @returns {Promise<ChildProcess>}
+   */
   const launch = async attempt => {
     const managed = attempt !== 'second';
     const scratch = attemptScratch(files.scratch, attempt);

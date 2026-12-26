@@ -10,6 +10,8 @@ import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { TestContext } from 'node:test' */
+/** @import { CliResult } from '#cli/__tests__/fixtures/cli.mjs' */
+/** @import { Job } from '#services/types.d.ts' */
 
 /** @type {TestDaemon} */
 let d;
@@ -34,6 +36,7 @@ const asked = /** @type {string[]} */ ([]);
  * @param {Project} project - Its project
  * @param {string[]} numbers - The issues
  * @param {string} [connectionId] - The Git account they were chosen with
+ * @returns {Promise<Job>} The finished job.
  */
 const work = async (project, numbers, connectionId = 'account-1') => {
   const { queue, issues } = d.services;
@@ -67,6 +70,7 @@ const work = async (project, numbers, connectionId = 'account-1') => {
  * @param {string} [query] - The query string
  * @param {RequestInit & { token?: string }} [init] - The caller; the socket
  * when left out
+ * @returns {Promise<any>} The tasks as answered.
  */
 const read = async (query = '', init) => {
   const path = `/api/v1/tasks${query}`;
@@ -269,7 +273,10 @@ describe('GET /tasks', () => {
   });
 });
 
-/** @param {string[]} args - Options of `tasks ls` */
+/**
+ * @param {string[]} args - Options of `tasks ls`
+ * @returns {Promise<CliResult>} The command's result.
+ */
 const ls = args =>
   cli(['tasks', 'ls', ...args], { env: { VESPIARY_SOCKET: d.socket } });
 

@@ -10,7 +10,9 @@ const legacy = new Map([
 const order = ['critical', 'warning', 'info', 'success'];
 
 /** Keep identifiers in destinations, including for pre-upgrade events.
- * @param {unknown} value - Display field */
+ * @param {unknown} value - Display field
+ * @returns {string} The display text with sensitive identifiers removed.
+ */
 export const plain = value =>
   scrubText(String(value ?? ''))
     .replaceAll(/\b[a-z]+_[a-z0-9]{20,}\b/gi, '')
@@ -28,7 +30,9 @@ const restricted = new Map([
 /** What someone can do about an alert, empty when that is nothing.
  * @param {Record<string,any>} d - Alert fields
  * @param {string} severity - Display level
- * @param {(right:Right)=>boolean} may - Viewer rights */
+ * @param {(right:Right)=>boolean} may - Viewer rights
+ * @returns {string} The permitted action label, or an empty string when the alert has no action.
+ */
 function actionOf({ resolved, cta }, severity, may) {
   const right = restricted.get(cta);
   const notice = ['info', 'success'].includes(severity) && cta !== 'Land';
@@ -39,7 +43,9 @@ function actionOf({ resolved, cta }, severity, may) {
  * @param {LiveEvent[]} events - Newest first
  * @param {Map<string,string>} names - Visible subjects
  * @param {string} query - Search
- * @param {(right:Right)=>boolean} may - Viewer rights */
+ * @param {(right:Right)=>boolean} may - Viewer rights
+ * @returns {AlertGroup[]} Alert groups filtered by the search query and sorted for display.
+ */
 export function groupAlerts(events, names, query = '', may = () => true) {
   const groups = Map.groupBy(events, ({ id, subject, data: d }) => {
     if (isReady(d)) {
@@ -74,7 +80,9 @@ export function groupAlerts(events, names, query = '', may = () => true) {
 
 /** Reviewed work that waits to land. With accepted findings it still needs an
  * approved review.
- * @param {Record<string,any>} d - Alert fields */
+ * @param {Record<string,any>} d - Alert fields
+ * @returns {boolean} Whether an approved review can be landed.
+ */
 const isReady = d =>
   d.status === 'approved' &&
   (d.verdict ?? 'APPROVED') === 'APPROVED' &&
@@ -83,7 +91,9 @@ const isReady = d =>
 
 /** Whether someone has to do something now. A limit that resets by itself
  * needs nobody, and an old alert no longer asks.
- * @param {AlertGroup} group - Repeats of one alert */
+ * @param {AlertGroup} group - Repeats of one alert
+ * @returns {boolean} Whether someone needs to act on this unresolved alert.
+ */
 export const needsAction = ({ resolved, stale, action, events: [event] }) =>
   Boolean(action) &&
   !resolved &&
@@ -91,12 +101,16 @@ export const needsAction = ({ resolved, stale, action, events: [event] }) =>
   !('resetsAt' in (event.data.details ?? {}));
 
 /** What waits for someone comes first and what is old last.
- * @param {AlertGroup} group - Repeats of one alert */
+ * @param {AlertGroup} group - Repeats of one alert
+ * @returns {number} A sort priority that places actionable alerts first and stale alerts last.
+ */
 const rank = group => (group.stale ? 2 : Number(!needsAction(group)));
 
 /** @param {AlertGroup[]} groups - Grouped alerts
  * @param {Map<string,string>} names - Subjects
- * @param {string} query - Search */
+ * @param {string} query - Search
+ * @returns {AlertGroup[]} Alert groups whose text or related events match the search.
+ */
 function matching(groups, names, query) {
   const needle = query.trim().toLowerCase();
   return groups

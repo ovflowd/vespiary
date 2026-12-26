@@ -1,3 +1,7 @@
+/** @import { WorkspaceManager, Workspace } from '../workspace-types.d.ts' */
+/** @import { Paths } from '#core/types.d.ts' */
+/** @import { Logger } from 'pino' */
+
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +22,7 @@ import { createWorkspaceManager } from '../workspace.mjs';
 /**
  * @param {TestContext} t
  * @param {boolean} [isolated] - Run Git in the test jail
+ * @returns {Promise<{ source: string; manager: WorkspaceManager; deps: { paths: Paths; env: Record<string, string>; log: Logger; }; preparePush: (task: Job) => Promise<Workspace>; }>}
  */
 async function setup(t, isolated = false) {
   const source = await createSourceRepo();
@@ -40,7 +45,10 @@ async function setup(t, isolated = false) {
     t.after(() => dropJail(deps.paths));
   }
   const manager = createWorkspaceManager({ ...deps, isolated });
-  /** @param {Job} task - Job with a repository recorded before execution */
+  /**
+   * @param {Job} task - Job with a repository recorded before execution
+   * @returns {Promise<Workspace>}
+   */
   const preparePush = async task => {
     const target = project(source);
     const workspace = await manager.prepare(task, target);

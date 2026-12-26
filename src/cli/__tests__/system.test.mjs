@@ -217,7 +217,10 @@ describe('install service', () => {
     const home = join(temp.dir, 'own-data');
     const config = join(temp.dir, 'own 50%.yaml');
     await writeFile(config, `home: ${home}\nlisten:\n  port: 7711\n`);
-    /** @param {string[]} args - More arguments */
+    /**
+     * @param {string[]} args - More arguments
+     * @returns {Promise<string | undefined>}
+     */
     const install = async (...args) => {
       const result = await cli(
         ['install', 'service', '--systemd-user', '--no-start', ...args],

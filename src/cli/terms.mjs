@@ -11,7 +11,10 @@ import { installationTarget } from './install-target.mjs';
 
 /** @import { Client, CommandContext, InitInput } from './types.d.ts' */
 
-/** @param {ReturnType<typeof termsFor>} policy - Terms shown by the CLI */
+/**
+ * @param {ReturnType<typeof termsFor>} policy - Terms shown by the CLI
+ * @returns {string} The formatted policy and version for display.
+ */
 export const termsDetails = policy =>
   [
     policy.name,
@@ -25,6 +28,7 @@ export const termsDetails = policy =>
 /** @param {CommandContext} ctx - Caller
  * @param {string} kind - Integration kind
  * @param {boolean} [interactive] - May ask a question
+ * @returns {Promise<{ accepted: true; termsVersion: string; }>} The receipt for the policy version shown.
  */
 const review = async (
   ctx,
@@ -53,6 +57,7 @@ const review = async (
 /** @param {CommandContext} ctx - Caller
  * @param {InitInput} input - Resolved flags and seed
  * @param {boolean} interactive - May ask questions
+ * @returns {Promise<Map<string, { accepted: true; termsVersion: string; }>>} Receipts keyed by selected integration kind.
  */
 export const reviewInit = async (ctx, input, interactive) => {
   let kinds = remainingReviews(input, null, ctx.out.warn);
@@ -72,6 +77,9 @@ export const reviewInit = async (ctx, input, interactive) => {
 /** @param {CommandContext} ctx - Caller
  * @param {Set<string>} kinds - Selected services
  * @param {boolean} [interactive] - May ask questions
+ * @returns
+ * {Promise<Map<string, { accepted: true; termsVersion: string; }>>}
+ * Receipts keyed by kind, with each policy reviewed once.
  */
 export const reviewKinds = async (ctx, kinds, interactive) => {
   /** @type {Map<string,Awaited<ReturnType<typeof review>>>} */
@@ -86,6 +94,9 @@ export const reviewKinds = async (ctx, kinds, interactive) => {
 /** @param {Client} client - Daemon
  * @param {string} kind - Reviewed service
  * @param {Awaited<ReturnType<typeof review>>} receipt - Version shown locally
+ * @returns
+ * {Promise<{ challengeId: string; accepted: true; termsVersion: string }>}
+ * The receipt tied to the daemon challenge.
  */
 export const challenged = async (client, kind, receipt) => {
   const { challengeId } = await client.post('/integrations/terms/challenge', {
@@ -96,6 +107,7 @@ export const challenged = async (client, kind, receipt) => {
 
 /** @param {CommandContext} ctx - Caller
  * @param {string} kind - Selected integration
+ * @returns {ReturnType<typeof challenged>} The receipt to submit with the requested change.
  */
 export const askTerms = async (ctx, kind) => {
   const receipt = await review(ctx, kind);
@@ -105,6 +117,7 @@ export const askTerms = async (ctx, kind) => {
 
 /** A first install can precede the daemon and its store.
  * @param {CommandContext} ctx - Caller
+ * @returns {Promise<Client | null>} The local client when the daemon is available.
  */
 export const termsClient = async ctx => {
   const client = await ctx.client();
@@ -119,6 +132,9 @@ export const termsClient = async ctx => {
  * @param {string} kind - Local software
  * @param {string|undefined} home - Target data directory
  * @param {boolean} offline - Whether the daemon is stopped
+ * @returns
+ * {Promise<{ version: string | null | undefined; upgrade: boolean; } | null>}
+ * The saved version and upgrade state, or null if unavailable.
  */
 const savedInstallation = async (ctx, kind, home, offline) => {
   const { env } = ctx.io;
@@ -135,6 +151,9 @@ const savedInstallation = async (ctx, kind, home, offline) => {
 
 /** @param {CommandContext} ctx - Installer
  * @param {string} kind - Local software
+ * @returns
+ * {Promise<{ version: string | null | undefined; upgrade?: boolean; client: Client; challenge?: { challengeId: string; acknowledgedVersion?: string | null }; offline?: boolean }>}
+ * The target policy version and available challenge or offline state.
  */
 const installation = async (ctx, kind) => {
   const { client, home } = await installationTarget(ctx);

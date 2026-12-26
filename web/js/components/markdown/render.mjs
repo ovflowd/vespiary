@@ -86,7 +86,10 @@ const legacyHeadingId = (node, prefix, occurrences) => {
 export const findHeading = (nodes, prefix, target) => {
   const occurrences = new Map();
   let id = '';
-  /** @param {Node} node - A block or its descendant */
+  /**
+   * @param {Node} node - A block or its descendant
+   * @returns {boolean} Whether the check passes for a block or its descendant.
+   */
   const contains = node => {
     if (node.children.some(contains)) {
       return true;
@@ -125,7 +128,10 @@ const heading = (node, context, children) => {
     context.props.anchorPrefix &&
       context.props.copyHeadingLinks &&
       h(CopyButton, {
-        /** Copies a heading URL while preserving the dashboard route. */
+        /**
+         * Copies a heading URL while preserving the dashboard route.
+         * @returns {string} Copies a heading URL while preserving the dashboard route.
+         */
         text: () => sectionUrl(id),
         name: `Copy link to ${label(node.children) || 'section'}`,
         label: 'Copy link',

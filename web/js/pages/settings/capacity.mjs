@@ -15,7 +15,14 @@ import { toast } from '../../lib/toast.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import { useSubmit } from '../../lib/use-submit.mjs';
 
-/** @import {Markup, Resource, SettingsEntry} from '../../types.d.ts' */
+/**
+ * @import {
+ *   Submission,
+ *   Markup,
+ *   Resource,
+ *   SettingsEntry,
+ * } from '../../types.d.ts'
+ */
 
 /**
  * Clear rolling samples after confirmation.
@@ -43,6 +50,14 @@ const resetHistory = async () => {
  * Rebase untouched Capacity fields as the shared Swarm version changes. The
  * per-job ceiling is an executor setting, so it saves on its own version.
  * @param {Resource<SettingsEntry | undefined>} entry - The shared stored entry
+ * @returns {{
+ * draft: Record<string, string | boolean>;
+ * change: (key: string) => (value: string | boolean) => void;
+ * form: Submission;
+ * dirty: boolean;
+ * executor: Resource<SettingsEntry> & {replace: (value: SettingsEntry) =>
+ * void
+ * }}} Editable capacity values, save controls, and executor settings
  */
 const useCapacitySettings = entry => {
   const executor = useResource(() => loadSection('executor'), []);
@@ -86,7 +101,11 @@ const useCapacitySettings = entry => {
     setEdits({});
     toast('Capacity settings saved.', 'ok');
   });
-  /** @param {string} key - Field name */
+  /**
+   * @param {string} key - Field name
+   * @returns {(value: string | boolean) => void} A setter for the chosen
+   * capacity field
+   */
   const change = key => (/** @type {string|boolean} */ value) =>
     setEdits(current => ({ ...current, [key]: value }));
   const dirty = Object.keys(edits).length > 0;

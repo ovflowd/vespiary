@@ -32,6 +32,7 @@ import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 /** @import { AccountsService } from '#services/types.d.ts' */
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { BootstrapConfig } from '#config/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { Readable } from 'node:stream' */
@@ -313,6 +314,7 @@ describe('daemon', () => {
      *
      * @param {(services: Services) => Promise<unknown>} [use] -
      * What to do before it stops
+     * @returns {Promise<VespiaryEvent[]>}
      */
     const start = async use => {
       const daemon = await startDaemon(options);

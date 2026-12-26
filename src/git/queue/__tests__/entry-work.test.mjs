@@ -1,3 +1,5 @@
+/** @import { LeasedJob } from '#services/models.d.ts' */
+
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
@@ -14,7 +16,9 @@ const policy = { checks: [['npm', 'test']], queueFixOnFailure: true };
 /** @import {Lab} from './queue-lab.mjs' */
 
 /** Lease the next worker and let its node disappear.
- * @param {Lab} repo - Fixture */
+ * @param {Lab} repo - Fixture
+ * @returns {Promise<LeasedJob>}
+ */
 async function loseWorker({ t, queue }) {
   const job = await queue.lease({ nodeId: 'n_1' });
   assert.ok(job);
@@ -261,7 +265,9 @@ it('stops queuing fixes once the tries are used up', async () => {
 });
 
 /** One failed entry whose fix is queued.
- * @param {Lab} repo - Fixture */
+ * @param {Lab} repo - Fixture
+ * @returns {Promise<{ id: string; fix: string; start: () => Promise<LeasedJob>; }>}
+ */
 async function failing(repo) {
   const { hooks, drain, queue } = repo;
   hooks.check = async ref => {
@@ -271,7 +277,10 @@ async function failing(repo) {
   const { a: id } = await submitAll(repo, ['a']);
   const { entry } = await drain(id);
   const fix = String(entry.fix);
-  /** Start the next job in line. */
+  /**
+   * Start the next job in line.
+   * @returns {Promise<LeasedJob>}
+   */
   const start = async () => {
     const job = await queue.lease({ nodeId: 'n_1' });
     assert.ok(job);
@@ -346,7 +355,10 @@ it('follows the later rounds of a fix and their reviews', async () => {
     const { id: job, leaseToken } = await start();
     await queue.complete(job, leaseToken, { resultSummary: 'Done', metadata });
   };
-  /** @param {string} parentId - Finished round */
+  /**
+   * @param {string} parentId - Finished round
+   * @returns {Promise<string>}
+   */
   const review = async parentId => {
     const data = { title: 'review', prompt: 'review', kind: 'review' };
     const job = await queue.enqueue(

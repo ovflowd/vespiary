@@ -263,6 +263,7 @@ const reader = (timeoutMs, more) => result => {
  * The home a command belongs to comes first, for the folders it needs there.
  *
  * @param {JailPlace} place - What the command works on
+ * @returns {Jail[]} The remaining jail order is preserved.
  */
 const sortedJails = place => {
   const all = [...jails.values()].toReversed();
@@ -540,7 +541,11 @@ const commitJail = async (jail, place, more, command) => {
     cwd: '/',
     timeoutMs: timeoutMs + SLACK_MS,
     read,
-    /** @param {CommandResult} result - The outcome of the commit */
+    /**
+     * @param {CommandResult} result - The outcome of the commit
+     * @returns {Promise<CommandResult>}
+     * The original output with the saved object ID removed, or the recovery error.
+     */
     async finish(result) {
       const id = /(?:^|\n)([a-f0-9]+)\n$/.exec(result.stdout)?.[1] ?? '';
       if (result.code !== 0 || !OBJECT_ID.test(id)) {

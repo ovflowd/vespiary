@@ -109,6 +109,7 @@ describe('janitor module', () => {
  * Records a pass's report and hands back what was recorded.
  *
  * @param {Record<string, any>} report
+ * @returns {Promise<unknown[][]>}
  */
 const recorded = async report => {
   /** @type {unknown[][]} */
@@ -172,7 +173,10 @@ describe('janitor passes in the log', () => {
     const ctx = /** @type {any} */ ({
       nodeId: 'n1',
       log: {
-        /** @param {unknown[]} args */
+        /**
+         * @param {unknown[]} args
+         * @returns {number}
+         */
         warn: (...args) => warnings.push(args),
       },
       services: {
@@ -217,6 +221,12 @@ describe('janitor passes in the log', () => {
  * in its git folder.
  * @param {TestContext} t
  * @param {Record<string, string>} env
+ * @returns {Promise<{ source: string;
+ * clean: string;
+ * own: string;
+ * marker: string;
+ * notes: () => Promise<string[]>;
+ * }>}
  */
 const sparseFolder = async (t, env) => {
   const source = await createSourceRepo();
@@ -267,7 +277,11 @@ const sparseFolder = async (t, env) => {
   }
   git(source, ['sparse-checkout', 'set', '--cone', '.']);
 
-  /** Runs a real pass and returns why each worktree went or stayed. */
+  /**
+   * Runs a real pass and returns why each worktree went or stayed.
+   *
+   * @returns {Promise<string[]>}
+   */
   const notes = async () => {
     const response = await daemon.adminFetch('/api/v1/janitor/run', {
       method: 'POST',

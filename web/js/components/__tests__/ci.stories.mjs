@@ -14,6 +14,7 @@ import {
   ReviewedCommit,
 } from '../ci.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { StoryObj } from '@storybook/preact-vite' */
 
 const settings = { observe: true, notify: true, workflows: ['Build', 'Tests'] };
@@ -117,7 +118,10 @@ export const KnownProblems = {
 };
 
 const opened = fn();
-/** @param {any} ci - Observation of the default branch */
+/**
+ * @param {any} ci - Observation of the default branch
+ * @returns {VNode} Markup for the branch ci.
+ */
 const badge = ci =>
   html`<${BranchCi}
     project=${{ ...project, ci: { settings, branch: 'main', ...ci } }}

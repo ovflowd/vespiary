@@ -8,6 +8,7 @@ import { SECTIONS } from '../../pages/integrations/sections.mjs';
 import { TabPanel, Tabs } from '../tabs.mjs';
 import layout from './story-layout.module.css';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const TABS = [
@@ -148,7 +149,10 @@ export const FadesOnlyWhenScrolling = {
   },
 };
 
-/** Integrations navigation with live selection and status badges. */
+/**
+ * Integrations navigation with live selection and status badges.
+ * @returns {VNode} Markup for “Integrations”.
+ */
 function IntegrationNavigation() {
   const [tab, select] = useState('agents');
   return html`<${Tabs}
@@ -198,7 +202,10 @@ export const NarrowNavigation = {
   },
 };
 
-/** Queue views with their icons and counts. */
+/**
+ * Queue views with their icons and counts.
+ * @returns {VNode} Markup for “Queue views”.
+ */
 const QueueViews = () => {
   const [value, select] = useState('active');
   const lanes = [{ entries: [{ state: 'waiting' }] }];

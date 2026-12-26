@@ -1,3 +1,6 @@
+/** @import { Project, Job } from '#services/models.d.ts' */
+/** @import { QueueEvidence } from './types.d.ts' */
+
 import { control } from '../control.mjs';
 import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
 /** @import { TestServices } from '#test/types.d.ts' */
@@ -6,7 +9,9 @@ import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
 /** @param {TestServices} t - Queue with a manual clock
  * @param {boolean} [autopilot] - Let the series handle enrollment
  * @param {boolean} [stop] - Stop before work completes
- * @param {boolean} [pushed] - Publish the work on completion */
+ * @param {boolean} [pushed] - Publish the work on completion
+ * @returns {Promise<{ ctx: ModuleContext; p: Project; work: Job; head: string; input: { project: string; title: string; prompt: string; }; actor: { by: string; }; manual: () => Promise<Job>; finish: (resultSummary: string, metadata: QueueEvidence) => Promise<Job>; }>}
+ */
 export const enrollment = async (
   t,
   autopilot = true,

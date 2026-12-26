@@ -66,7 +66,11 @@ describe('sources manager', () => {
     await t.cleanup();
   });
 
-  /** Create the site project independently of snapshot setup. */
+  /**
+   * Create the site project independently of snapshot setup.
+   *
+   * @returns {Promise<Project>}
+   */
   const createSiteProject = () =>
     t.services.projects.create({
       name: 'site',

@@ -114,6 +114,7 @@ describe('orchestrator controller (headless mode)', () => {
    *
    * @param {TestContext} t
    * @param {Parameters<typeof cliWithCommand>[0]} [options]
+   * @returns {Promise<{ pid: any; exited: Promise<any>; }>} The started command's process id and the turn's exit.
    */
   const startCommand = async (t, options) => {
     const exited = Promise.withResolvers();

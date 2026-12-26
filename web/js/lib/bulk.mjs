@@ -6,6 +6,7 @@ import { html } from './html.mjs';
 import { selectionCheckbox } from './selection-checkbox.mjs';
 import { toastError } from './toast.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
 /** @import { BulkAction, Removal } from '../components/bulk-action-bar.mjs' */
 
 /** @param {string} name - Download name
@@ -31,7 +32,9 @@ export function exportAction(name, rows) {
 /** @template T
  * @param {Pages<T>} pages - Current result and continuation
  * @param {(row:T)=>string} key - Row identity
- * @param {AbortSignal} signal - Cancel on navigation */
+ * @param {AbortSignal} signal - Cancel on navigation
+ * @returns {Promise<T[]>} Unique records accumulated across all fetched pages.
+ */
 export async function collectRows(pages, key, signal) {
   const rows = new Map(pages.items.map(row => [key(row), row]));
   const seen = new Set();
@@ -55,7 +58,9 @@ export async function collectRows(pages, key, signal) {
 /** @template T
  * @param {T[]|Pages<T>} source - Visible records or a paged result
  * @param {(row:T)=>string} key - Row identity
- * @param {Set<string>} ids - Current selection */
+ * @param {Set<string>} ids - Current selection
+ * @returns {{ refreshing: boolean; rows: T[]; allRows: () => Promise<T[]>; total: number; more: boolean; filter: string | undefined }} The loaded records, paging metadata, and an action to collect every matching record.
+ */
 function useRows(source, key, ids) {
   const pages = Array.isArray(source) ? null : source;
   // Cursor lists rebuild items on render and append, but replace the base
@@ -70,7 +75,10 @@ function useRows(source, key, ids) {
   const rows = extra
     ? [...new Map([...extra, ...items].map(row => [key(row), row])).values()]
     : items;
-  /** Fetch the complete snapshot for selection or reconciliation. */
+  /**
+   * Fetch the complete snapshot for selection or reconciliation.
+   * @returns {Promise<T[]>} All matching records, fetching additional pages when needed.
+   */
   async function allRows() {
     if (!pages?.next) {
       return rows;
@@ -127,7 +135,9 @@ function useRows(source, key, ids) {
  * @param {string} name - Collection
  * @param {T[]|Pages<T>} source - Filtered results
  * @param {(row:T)=>string} key - Stable key
- * @param {(row:T)=>string} label - Accessible row name */
+ * @param {(row:T)=>string} label - Accessible row name
+ * @returns {{ bar: (actions?: BulkAction[], remove?: Removal) => Markup; check: (row: T) => Markup; selected: T[]; clear: () => void; selectAll: () => Promise<void>; allRows: () => Promise<T[]> }} The selected records and controls for toggling, clearing, and expanding selection.
+ */
 export function useBulk(name, source, key, label) {
   const [ids, set] = useState(new Set(/** @type {string[]} */ ([])));
   const { rows, allRows, total, more, filter, refreshing } = useRows(
@@ -138,7 +148,10 @@ export function useBulk(name, source, key, label) {
   const [selecting, lock] = useState(false);
   const busy = selecting || refreshing;
   const selected = rows.filter(row => ids.has(key(row)));
-  /** Clears the selection. */
+  /**
+   * Clears the selection.
+   * @returns {void} No return value.
+   */
   const clear = () => set(new Set());
   useLayoutEffect(clear, [filter]);
   /** Resolve the complete filtered set before checking its rows. */
@@ -155,7 +168,10 @@ export function useBulk(name, source, key, label) {
       lock(false);
     }
   }
-  /** @param {T} row - Visible entry */
+  /**
+   * @param {T} row - Visible entry
+   * @returns {Markup} The selection checkbox for the visible row.
+   */
   const check = row =>
     selectionCheckbox({
       label: `Select ${label(row)}`,
@@ -172,6 +188,7 @@ export function useBulk(name, source, key, label) {
     });
   /** @param {BulkAction[]} [actions] - Additional permitted commands
    * @param {Removal} [remove] - Optional deletion
+   * @returns {Markup} The toolbar for acting on selected records.
    */
   const bar = (actions = [], remove) =>
     html`<${BulkActionBar}
@@ -196,7 +213,9 @@ export function useBulk(name, source, key, label) {
 }
 
 /** Relate independently authorized edits without copying every id into each request.
- * @param {number} count - Requested operations */
+ * @param {number} count - Requested operations
+ * @returns {{ headers: { 'x-vespiary-batch': string } }} Request options with a unique batch ID and the expected action count.
+ */
 export function batchOptions(count) {
   return { headers: { 'x-vespiary-batch': `${crypto.randomUUID()}/${count}` } };
 }

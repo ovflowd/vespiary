@@ -18,8 +18,11 @@ import { settingsConnections } from '#web/lib/terms.mjs';
 
 /** @import { InitInput } from '#cli/types.d.ts' */
 /** @import { BootstrapConfig } from '#config/types.d.ts' */
+/** @import { Row } from '#store/types.d.ts' */
 
-/** @param {ReturnType<typeof openStore>} store - Target, possibly before migration */
+/** @param {ReturnType<typeof openStore>} store - Target, possibly before migration
+ * @returns {Promise<Map<string, string>>} Accepted versions by receipt key,
+ * including pre-migration reviews. */
 export const targetVersions = async store => {
   const versions = await receiptVersions(store);
   const migrated = await store.get(
@@ -40,6 +43,8 @@ export const targetVersions = async store => {
  * @param {NodeJS.ProcessEnv} env - Installer environment
  * @param {InitInput} [input] - Pending store overrides
  * @param {string[]} [installs] - Software selected for upgrade
+ * @returns {ReturnType<typeof readTarget>} What the configured store holds, or
+ * null before it exists.
  */
 export const savedReviews = async (home, env, input, installs = []) => {
   const { store: options } = await loadBootstrapConfig({
@@ -58,6 +63,8 @@ export const savedReviews = async (home, env, input, installs = []) => {
  * @param {Map<string,string>} versions - Saved receipts
  * @param {string[]} kinds - Selected software
  * @param {NodeJS.ProcessEnv} env - Installer environment
+ * @returns {Promise<string[]>} The selected kinds already present on this
+ * computer.
  */
 export const upgradesOf = async (versions, kinds, env) => {
   // The installers use these directories even when PATH lacks them.
@@ -82,6 +89,10 @@ export const upgradesOf = async (versions, kinds, env) => {
 /** @param {BootstrapConfig['store']} options - Target store
  * @param {string[]} installs - Selected software
  * @param {NodeJS.ProcessEnv} env - Installer environment
+ * @returns {Promise<{ versions: Map<string, string>, upgrades: string[],
+ * accounts: Row[], connections: { kind: string,
+ * ref: string }[], providers: any } | null>} Receipts, upgrades and connections
+ * of an initialized store, otherwise null.
  */
 export const readTarget = async (options, installs, env) => {
   if (options.driver === 'sqlite' && !pathExistsSync(options.url)) {

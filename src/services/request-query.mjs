@@ -32,11 +32,16 @@ export const WRITTEN_BY_OTHERS =
 
 /** Keeps the cursor comparison aligned with the queue's sort order.
  * @param {Group} [group] - Queue being paged
+ * @returns {boolean} True for queues worked from the oldest entry.
  */
 export const oldestFirst = group =>
   group === 'human' || group === 'agent' || group === 'waiting';
 
-/** @param {RequestQuery} query - Visibility and status filters */
+/**
+ * @param {RequestQuery} query - Visibility and status filters
+ * @returns {ReturnType<typeof whereClause>} The WHERE clause and its
+ * parameters.
+ */
 export const requestFilter = query =>
   whereClause([
     query.group && [groups[query.group]],
@@ -57,6 +62,7 @@ export const requestFilter = query =>
 /** Counts rows for a fully constructed request filter.
  * @param {ServiceDeps['store']} store - Store
  * @param {ReturnType<typeof whereClause>} filter - SQL and parameters
+ * @returns {Promise<number>} The number of matching requests.
  */
 export const countRequests = async (store, { where, params }) => {
   const row = await store.get(
@@ -69,6 +75,7 @@ export const countRequests = async (store, { where, params }) => {
 /** Counts all matches before paging.
  * @param {ServiceDeps} deps - Store
  * @param {RequestQuery} query - Visibility and status filters
+ * @returns {Promise<number>} The total across all pages.
  */
 export const countMatching = ({ store }, query) =>
   countRequests(store, requestFilter({ ...query, before: undefined }));
@@ -76,6 +83,8 @@ export const countMatching = ({ store }, query) =>
 /** Count visible conversations by queue. Waiting includes both human and agent queues.
  * @param {ServiceDeps} deps - Store
  * @param {string} [personId] - Restricted poster
+ * @returns {Promise<{ waiting: number, human: number, agent: number, answered:
+ * number, closed: number }>} A count for each queue.
  */
 export const countGroups = async ({ store }, personId) => {
   const { where, params } = requestFilter({ personId });

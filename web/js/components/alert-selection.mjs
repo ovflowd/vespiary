@@ -4,11 +4,13 @@ import { html } from '../lib/html.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { confirmAction } from './dialog.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
 /** @import {AlertGroup} from '../lib/alerts.mjs' */
 
 /** Checkboxes are for owners only, since dismissing is all a selection does.
  * @param {AlertGroup[]} rows - Rows shown
  * @param {(ids:number[])=>Promise<void>} [dismiss] - Closes alerts, for who may
+ * @returns {{ bar: any; check: (group: AlertGroup) => any; clear: () => void }} The check, clear and bar.
  */
 export function useDismissal(rows, dismiss) {
   const bulk = useBulk(
@@ -18,7 +20,10 @@ export function useDismissal(rows, dismiss) {
     g => g.title
   );
 
-  /** @param {AlertGroup} group - The row receiving the checkbox */
+  /**
+   * @param {AlertGroup} group - The row receiving the checkbox
+   * @returns {Markup} Markup for the check, or no content when hidden.
+   */
   const check = group =>
     dismiss && !group.resolved ? bulk.check(group) : null;
   if (!dismiss) {

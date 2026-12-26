@@ -96,7 +96,10 @@ const PROCESSORS = /** @type {const} */ ({
   },
 });
 
-/** @param {Record<string, number>} calls - Names and numbers */
+/**
+ * @param {Record<string, number>} calls - Names and numbers
+ * @returns {number[]}
+ */
 const numbers = calls => Object.values(calls).toSorted((a, b) => a - b);
 
 /**
@@ -105,6 +108,7 @@ const numbers = calls => Object.values(calls).toSorted((a, b) => a - b);
  * @param {number} at - Its place
  * @param {number} value - Its value
  * @param {number} [before] - The value of the argument before it
+ * @returns {number[]}
  */
 const args = (at, value, before = 0) => [
   ...Array.from({ length: at - 1 }, () => 0),
@@ -119,6 +123,7 @@ for (const cpu of /** @type {const} */ (['x64', 'arm64'])) {
    * Asks the filter for a kind of command.
    *
    * @param {{ sockets?: boolean, shared?: boolean }} kind - The command
+   * @returns {(call: number, values?: number[]) => number}
    */
   const filterFor = kind => {
     const filter = jailFilter(kind, cpu);
@@ -126,6 +131,7 @@ for (const cpu of /** @type {const} */ (['x64', 'arm64'])) {
     /**
      * @param {number} call - Its number
      * @param {number[]} [values] - Its arguments
+     * @returns {number}
      */
     return (call, values) => runSeccomp(filter, { audit, call, args: values });
   };
@@ -142,7 +148,10 @@ for (const cpu of /** @type {const} */ (['x64', 'arm64'])) {
       ])) {
         const ask = filterFor(kind);
         const answers = Array.from({ length: 1024 }, (_, call) => ask(call));
-        /** @param {number} wanted - An answer */
+        /**
+         * @param {number} wanted - An answer
+         * @returns {number[]}
+         */
         const withAnswer = wanted =>
           answers.flatMap((answer, call) => (answer === wanted ? [call] : []));
         assert.deepEqual(withAnswer(NOT_PERMITTED), not);

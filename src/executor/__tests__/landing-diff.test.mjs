@@ -184,14 +184,18 @@ for (const [name, { lands, versions }] of Object.entries(cases)) {
       ),
     };
     /** @param {string[]} args - Git arguments
-     * @param {any} [input] - Standard input */
+     * @param {any} [input] - Standard input
+     * @returns {Promise<string>}
+     */
     const run = async (args, input) => {
       const out = await git(args, { cwd: home.path, env, input });
       return out.trim();
     };
     await run(['init', '-q', '--bare']);
     /** @param {Version} version - Content
-     * @param {string[]} [parents] - Commit below it */
+     * @param {string[]} [parents] - Commit below it
+     * @returns {Promise<string>}
+     */
     async function commit(version, parents = []) {
       const { text, mode } =
         typeof version === 'object'

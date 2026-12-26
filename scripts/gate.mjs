@@ -12,9 +12,17 @@ import { fileSummary, unfinished } from './gate-progress.mjs';
 
 /** @import { SpawnSyncReturns } from 'node:child_process' */
 
-/** @param {unknown[]} args - Diagnostics for stderr */
+/**
+ * @param {unknown[]} args - Diagnostics for stderr
+ * @returns {boolean}
+ * Whether stderr can accept another write without waiting for drain.
+ */
 const diagnose = (...args) => process.stderr.write(`${format(...args)}\n`);
-/** @param {string} line - Summary output */
+/**
+ * @param {string} line - Summary output
+ * @returns {boolean}
+ * Whether stdout can accept another write without waiting for drain.
+ */
 const printLine = line => process.stdout.write(`${line}\n`);
 
 const steps = [
@@ -51,6 +59,8 @@ const report = z.object({
  * @param {number|null} code - Exit code
  * @param {z.infer<typeof report>} data - Test results
  * @param {z.infer<typeof exceptions>} known - Exact exceptions
+ * @returns {"failed" | "known-failure" | "passed" | "skipped-with-reason"}
+ * The status used to report the step and decide the gate exit code.
  */
 export function verdict(step, code, data, known) {
   const { failures, skipped, blocked } = data;
@@ -74,6 +84,9 @@ export function verdict(step, code, data, known) {
 /**
  * Keep the full order for any subset.
  * @param {string[]} args - Gate arguments
+ * @returns {{chosen: string[], only?: string[], 'skip-storybook'?: boolean,
+ * changed?: boolean, json?: boolean}}
+ * Parsed flags and the chosen steps in their execution order.
  */
 export function select(args) {
   const { values } = parseArgs({
@@ -100,7 +113,16 @@ export function select(args) {
   return { chosen, ...values };
 }
 
-/** @param {string} step - Suite without affected files */
+/**
+ * @param {string} step - Suite without affected files
+ * @returns {{ step: string;
+ * status: string;
+ * failures: never[];
+ * skipped: { id: string;
+ * reason: string;
+ * }[];
+ * }} A skip record suitable for the gate summary.
+ */
 const unaffected = step => ({
   step,
   status: 'skipped-with-reason',
@@ -113,6 +135,9 @@ const unaffected = step => ({
  * @param {string} step - Script to run
  * @param {ReturnType<typeof selection>} selected - Affected suites
  * @param {z.infer<typeof exceptions>} known - Approved failures
+ * @returns {Promise<Awaited<ReturnType<typeof stepResult>> | ReturnType<typeof
+ * unaffected>>}
+ * The step's recorded outcome, including an explicit skip if unaffected.
  */
 async function run(step, selected, known) {
   const args = command(step, selected);
@@ -161,6 +186,25 @@ async function run(step, selected, known) {
  * @param {SpawnSyncReturns<string>} child - Step process
  * @param {string} path - Gate report path
  * @param {z.infer<typeof exceptions>} known - Approved failures
+ * @returns {Promise<{ step: string;
+ * status: string;
+ * failures: never[];
+ * skipped: never[];
+ * timedOut: boolean;
+ * message: string;
+ * unfinished: { running: string[];
+ * queued: string[];
+ * } | undefined;
+ * } | { timedOut?: undefined;
+ * message?: undefined;
+ * unfinished?: undefined;
+ * step: string;
+ * status: string;
+ * failures: string[];
+ * skipped: { id: string;
+ * reason: string;
+ * }[];
+ * }>} The reported outcome, with unfinished Node test files on timeout.
  */
 async function stepResult(step, child, path, known) {
   if (

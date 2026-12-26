@@ -11,11 +11,16 @@ export const ABSENT = '000000';
 const MAX_LINES = 10_000;
 
 /** Git marks ordinary files with the 100 prefix regardless of executable bits.
- * @param {string} mode - File mode */
+ * @param {string} mode - File mode
+ * @returns {boolean} True for either executable or nonexecutable ordinary files.
+ */
 const isRegular = mode => mode.startsWith('100');
 
 /** Invalid UTF-8 becomes this character, so different bytes would look the same.
- * @param {string} text - Decoded Git output */
+ * @param {string} text - Decoded Git output
+ * @returns {boolean}
+ * True when a replacement character makes byte-for-byte comparison unreliable.
+ */
 const lossy = text => text.includes('\uFFFD');
 
 /** Index changed files by path for the subsequent landing comparison.
@@ -150,7 +155,10 @@ const targetLines = ({ from, to, target }) => {
  * on the target, in the reviewed order, and nothing else may land.
  * @param {Region} region - Changed stretch
  * @param {(string|undefined)[]} lines - The target's lines there
- * @param {Edit[]} landing - Edits of these lines, counted from the first */
+ * @param {Edit[]} landing - Edits of these lines, counted from the first
+ * @returns {boolean}
+ * False when the approved lines cannot be identified unambiguously.
+ */
 const completes = ({ reviewed }, lines, landing) => {
   const wanted = reviewed.flatMap(edit => edit.added);
   // A line can occur more than once, so follow every way to assign them. An
@@ -170,7 +178,11 @@ const completes = ({ reviewed }, lines, landing) => {
     low += Number(lands);
   };
   let at = 0;
-  /** @param {number} until - End of the lines that stay as the target has them */
+  /**
+   * @param {number} until - End of the lines that stay as the target has them
+   * @returns {boolean}
+   * Whether the unchanged stretch fits before the next reviewed line.
+   */
   const keep = until => {
     for (; at < until; at++) {
       const text = lines[at];
@@ -209,7 +221,10 @@ const counter = lines => {
  * moved it. It left the reviewed place, yet the file still has it.
  * @param {Run} run - Protected Git
  * @param {string} blob - File from before the review
- * @param {Edit[][]} edited - What the review showed, what the target did and what lands */
+ * @param {Edit[][]} edited - What the review showed, what the target did and what lands
+ * @returns {Promise<boolean>}
+ * True when removing the reviewed line would also remove a move made on the target.
+ */
 const keepsMoved = async (run, blob, [reviewed, target, landing]) => {
   const gone = new Set(
     target.flatMap(edit => edit.removed.map((_, i) => edit.from + i))
@@ -259,7 +274,9 @@ const sameLines = (reviewed, target, landing) => {
 
 /** Compare both the file contents and the mode.
  * @param {File} a - One version
- * @param {File} b - Another version */
+ * @param {File} b - Another version
+ * @returns {boolean} False for a mode-only change as well as a content change.
+ */
 const equal = (a, b) => a.mode === b.mode && a.blob === b.blob;
 
 /** Keep the target mode unless the reviewed change explicitly replaced it.

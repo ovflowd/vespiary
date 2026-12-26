@@ -10,13 +10,17 @@ import { by, queueSuite } from './queue-fixture.mjs';
 
 /** @import { createTestServices } from '#test/services.mjs' */
 /** @import { Project } from '../types.d.ts' */
+/** @import { NodeInfo, LeasedJob } from '../types.d.ts' */
 
 /** @type {Awaited<ReturnType<typeof createTestServices>>} */
 let t;
 /** @type {Project} */
 let project;
 
-/** @param {string} id @param {'member'|'satellite'} role */
+/**
+ * @param {string} id @param {'member'|'satellite'} role
+ * @returns {Promise<NodeInfo>}
+ */
 const join = (id, role) =>
   t.services.nodes.register({ id, name: id, role, version: '1' });
 
@@ -376,7 +380,10 @@ queueSuite(
         await projects.update(project.id, { pushBranches: true });
         const hooked = await enqueue('hooked');
         const review = await enqueue('read only', { mode: 'ro' });
-        /** @param {string} nodeId @param {boolean} [noGitHooks] */
+        /**
+         * @param {string} nodeId @param {boolean} [noGitHooks]
+         * @returns {Promise<LeasedJob | null>} The leased job, or null.
+         */
         const poll = (nodeId, noGitHooks) =>
           queue.lease({
             nodeId,
@@ -446,7 +453,10 @@ queueSuite(
         });
         const auto = await enqueue('auto', { nodeAffinity: 'elsewhere' });
         const reason = 'no node has a usable account for this pin';
-        /** @param {readonly string[] | undefined} terms @param {Record<string,string>} [unavailable] */
+        /**
+         * @param {readonly string[] | undefined} terms @param {Record<string,string>} [unavailable]
+         * @returns {Promise<LeasedJob | null>}
+         */
         const poll = (terms, unavailable = {}) => {
           const pendingTerms = terms && [...terms];
           return queue.lease({

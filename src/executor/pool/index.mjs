@@ -87,6 +87,8 @@ export const sampleSlice = async group =>
  * Point operators to the manager responsible for the pool.
  * @param {boolean} isolated - Separate agent user
  * @param {string} launcher - Effective launcher when not isolated
+ * @returns {'Check vespiary-agents.slice and vespiary-memory.socket with systemctl. Reinstall the system units if missing.' | 'Detached jobs have no systemd memory slice.' | 'Check systemctl --user status vespiary-agents.slice and cgroup v2 memory delegation.'}
+ * An operator-facing hint specific to the launcher.
  */
 export const sliceHint = (isolated, launcher) => {
   if (isolated) {
@@ -107,6 +109,8 @@ export const sliceHint = (isolated, launcher) => {
  * @param {Awaited<ReturnType<typeof sampleCapacityHost>>} hostSample - Host counters
  * @param {{max:number,reserve:number,sliceUsage:number|null,sliceCache?:number,psi:number|null} & SampleContext} pool - Pool counters and the sample they belong to
  * @param {Awaited<ReturnType<typeof observeJobs>>} jobs - Local leases
+ * @returns {{ state: 'pressure' | 'limit' | 'ok'; headroom: { left: number; growthRoom: number; used: number; reserved: number; poolFree: number; free: number; }; }}
+ * Updated job estimates and headroom for admission.
  */
 export const weighMemory = (runtime, { memory: host, psi }, pool, jobs) => {
   const { max, reserve, now, threshold } = pool;
@@ -147,6 +151,8 @@ export const weighMemory = (runtime, { memory: host, psi }, pool, jobs) => {
  * A consistent snapshot for the scheduler and every presentation surface.
  * @param {ExecutorRuntime} runtime - Local executor
  * @param {number} limit - Effective concurrency limit
+ * @returns {Promise<{ hostFree: number; hostTotal: number; psi: number | null; poolPsi: number | null; jobs: { id: string; projectId: string; title: string; provider: string; model: string | null; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null | undefined; accountId: string | null; leaseNode: string | null; startedAt: number | null; peak: number; ramping: boolean; progress: number | null; priority: number; paused: boolean; growth: number; held: boolean; stalled: boolean; softLimit: number | null; unreclaimable: number | null; current: number | null; estimate: number; ceiling: number; }[]; slots: { memory: number; cpu: number; limit: number; }; ramping: boolean; pressure: boolean; ceiling: number; auto: boolean; at: number; nextEstimate: number | null; reason: PoolReason | null; left: number; growthRoom: number; used: number; reserved: number; poolFree: number; free: number; max: number; requested: number; enforcedMax: number | null; enforcementHint: string | null; reserve: number; }>}
+ * Current usage, headroom, and any enforcement diagnostic.
  */
 const poolSnapshot = async (runtime, limit) => {
   const { settings } = runtime.ctx.services;
@@ -217,6 +223,8 @@ export const liveCapacity = new WeakMap();
  * Refresh the admission snapshot even when the configured job count is full.
  * @param {ExecutorRuntime} runtime - Local executor
  * @param {number} limit - Effective concurrency limit
+ * @returns {Promise<{ hostFree: number; hostTotal: number; psi: number | null; poolPsi: number | null; jobs: { id: string; projectId: string; title: string; provider: string; model: string | null; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null | undefined; accountId: string | null; leaseNode: string | null; startedAt: number | null; peak: number; ramping: boolean; progress: number | null; priority: number; paused: boolean; growth: number; held: boolean; stalled: boolean; softLimit: number | null; unreclaimable: number | null; current: number | null; estimate: number; ceiling: number; }[]; slots: { memory: number; cpu: number; limit: number; }; ramping: boolean; pressure: boolean; ceiling: number; auto: boolean; at: number; nextEstimate: number | null; reason: PoolReason | null; left: number; growthRoom: number; used: number; reserved: number; poolFree: number; free: number; max: number; requested: number; enforcedMax: number | null; enforcementHint: string | null; reserve: number; }>}
+ * The latest snapshot, even if the scheduler cannot offer a lease.
  */
 export const updatePool = async (runtime, limit) => {
   const snapshot = await poolSnapshot(runtime, limit);

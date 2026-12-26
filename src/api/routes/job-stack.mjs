@@ -29,8 +29,12 @@ export const STACK_ROUTES = [
     method: 'POST',
     url: '/jobs/:id/stack',
     preHandler: requireAdmin(),
-    /** @param {RouteContext} ctx - Job services
-     * @param {FastifyRequest} request - Admin request */
+    /**
+     * @param {RouteContext} ctx - Job services
+     * @param {FastifyRequest} request - Admin request
+     * @returns {Promise<{ id: string, detached: boolean }>}
+     * The affected job id and whether it now stands on its own.
+     */
     async handler(ctx, request) {
       const { id } = validate(idParams, request.params, 'params');
       const { detached } = validate(stackBody, request.body, 'body');

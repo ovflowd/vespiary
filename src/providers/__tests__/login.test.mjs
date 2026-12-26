@@ -11,7 +11,10 @@ import { loginNeeded, resolveLogin } from '../login.mjs';
 
 /** @import { Account } from '#services/types.d.ts' */
 
-/** @param {Partial<Account>} fields */
+/**
+ * @param {Partial<Account>} fields
+ * @returns {Account}
+ */
 const account = fields =>
   /** @type {Account} */ ({
     id: 'acc_1',

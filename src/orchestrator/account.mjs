@@ -31,6 +31,8 @@ const SIGNED_OUT = 'signed out';
 /** Check a persistent session before the guard sends another prompt, and end
  * the alert about unsent text once it holds no account change back.
  * @param {Parameters<typeof reconcile>} args - What to check
+ * @returns {Promise<boolean>}
+ * Whether the persistent session is ready for delivery.
  */
 export async function reconcileAccount(...args) {
   const [{ runtime }] = args;
@@ -50,6 +52,8 @@ export async function reconcileAccount(...args) {
  * @param {Orchestrator} controller - Active instance
  * @param {Settings['orchestrator']} settings - Policy
  * @param {TmuxProbe | {state:'headless'}} current - What runs now
+ * @returns {Promise<boolean>}
+ * Whether routing can continue after inspecting the current account.
  */
 async function reconcile(controller, settings, current) {
   const { runtime } = controller;
@@ -257,6 +261,8 @@ export async function carryPause(runtime, provider, accountId) {
  * @param {OrchestratorRuntime} runtime - Starting session
  * @param {Settings['orchestrator']} settings - Policy
  * @param {string|null} [prefer] - Account of the conversation it resumes
+ * @returns {Promise<UsageLimitEpisode | null>}
+ * The retained pause episode, if the selected route is still paused.
  */
 export async function startPause(runtime, settings, prefer) {
   const { provider, account: pinned, accountFailover } = settings;

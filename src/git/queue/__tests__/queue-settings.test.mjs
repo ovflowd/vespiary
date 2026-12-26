@@ -62,7 +62,9 @@ async function approve(repo, id) {
 
 /** @param {Lab} repo - Fixture
  * @param {string} id - Entry
- * @param {string} state - What to wait for */
+ * @param {string} state - What to wait for
+ * @returns {Promise<void>}
+ */
 const reach = (repo, id, state) =>
   settle(repo, async () => {
     const entry = await entryOf(repo, id);

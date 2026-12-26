@@ -25,7 +25,7 @@ import { keyIcon, SupportNotice } from '../auth.mjs';
 import { CodeStep } from './code-step.mjs';
 import { SetupFrame } from './frame.mjs';
 
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { Submission, Markup } from '../../types.d.ts' */
 
 /**
  * @typedef {object} SetupCheck
@@ -212,7 +212,10 @@ const OwnerStep = ({ code, check, onBack }) => {
 };
 
 /** @param {ReturnType<typeof useDraftForm>} edits - Owner wizard draft
- * @param {string} code - Setup secret */
+ * @param {string} code - Setup secret
+ * @returns {Submission} Submission state and handlers for registering the
+ * owner's passkey
+ */
 function useOwnerSubmit(edits, code) {
   return useSubmit(
     async () => {

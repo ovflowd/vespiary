@@ -12,6 +12,14 @@ import { useNodes } from '../../lib/provider-hosts.mjs';
 import { targetId, useNames } from '../security/names.mjs';
 import { toLogRow } from './activity-rows.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+/**
+ * @typedef {{at: number; actor: string; category: string; event: string; node:
+ * string; name: string; action?: string; before?: string | null; after?: string
+ * | null; data?: {kind?: string; provider?: string; hub?: string}; hub?: string; receipt?: object}}
+ * ActivityRow
+ */
+
 /** @import { LogRow } from '../../components/log-table.mjs' */
 
 const groups = /** @type {Record<string,string>} */ ({
@@ -23,8 +31,25 @@ const groups = /** @type {Record<string,string>} */ ({
   'messaging.channel': 'chat',
 });
 
+/**
+ * @overload
+ * @param {{action: 'models.pull' | 'mcp-server.install';
+ * data: {kind?: 'server' | 'skill'; [key: string]: unknown}; target: string}}
+ * row - Model pull or publication install
+ * @param {object[]} receipts - Verified legacy pins
+ * @returns {ActivityRow} The activity row for the known integration event
+ */
+/**
+ * @overload
+ * @param {object} row - Redacted audit entry
+ * @param {object[]} receipts - Verified legacy pins
+ * @returns {ActivityRow | undefined} An activity row if the event is shown
+ */
 /** @param {any} row - Redacted audit entry
- * @param {any[]} receipts - Verified legacy pins */
+ * @param {any[]} receipts - Verified legacy pins
+ * @returns {ActivityRow | undefined} A normalized activity row, or undefined
+ * for excluded events
+ */
 export function activityRow(row, receipts) {
   const { action, data } = row;
   if (action === 'updates.applied' || action === 'login-tool.install') {
@@ -74,7 +99,10 @@ export function activityRow(row, receipts) {
 /** @param {any} row - Action
  * @param {string} category - Filter
  * @param {string} verb - Operation
- * @param {any} [pin] - Legacy pin */
+ * @param {any} [pin] - Legacy pin
+ * @returns {ActivityRow} An activity row with display category, action, and
+ * target
+ */
 function describe(row, category, verb, pin) {
   const { data, target } = row;
   const failed = data.error || verb === 'failure';
@@ -91,7 +119,10 @@ function describe(row, category, verb, pin) {
   };
 }
 
-/** @param {{rows:any[],names?:Map<string,string>}} props - Visible actions, and names by id */
+/**
+ * @param {{rows:any[],names?:Map<string,string>}} props - Visible actions, and names by id
+ * @returns {Markup} Installation history entries arranged as a log table
+ */
 export const Timeline = ({ rows, names = new Map() }) =>
   html`<${LogTable}
     caption="Installation history"
@@ -116,14 +147,19 @@ const useActivityNames = rows => {
 
 /** @param {string[]} parts - Its recorded name and who did it, in words
  * @param {LogRow} row - Shown action
- * @param {string} q - Search */
+ * @param {string} q - Search
+ * @returns {boolean} Whether the searchable row text contains the query
+ */
 const mentions = (parts, { event, description, node }, q) =>
   [...parts, event, description, node]
     .join(' ')
     .toLowerCase()
     .includes(q.toLowerCase());
 
-/** @param {{receipts:any[],category:string,q:string,names?:string[],hub?:string,onReset?:()=>void}} props - Owner history */
+/**
+ * @param {{receipts:any[],category:string,q:string,names?:(string|undefined)[],hub?:string,onReset?:()=>void}} props - Owner history
+ * @returns {Markup} Filtered activity entries with reset and paging controls
+ */
 export const Activity = ({ receipts, category, q, names, hub, onReset }) => {
   const [rows, set] = useState(/** @type {any[]} */ ([]));
   const [cursor, next] = useState(/** @type {string|null} */ (''));
@@ -185,7 +221,9 @@ export const Activity = ({ receipts, category, q, names, hub, onReset }) => {
 };
 
 /** @param {string} verb - Recorded action
- * @param {any} data - Version context */
+ * @param {any} data - Version context
+ * @returns {string} The display label for an installation event
+ */
 function eventName(verb, data) {
   if (data.rollback) {
     return 'rollback';
@@ -199,7 +237,11 @@ function eventName(verb, data) {
   return verb === 'install' && data.before ? 'update' : verb;
 }
 
-/** @param {any} row - Node updater or login installer audit */
+/**
+ * @param {any} row - Node updater or login installer audit
+ * @returns {ActivityRow | undefined} An agent tooling activity row for a
+ * recognized event, or undefined
+ */
 function toolActivity(row) {
   const { data, target } = row;
   if (row.action === 'updates.applied') {
@@ -230,7 +272,9 @@ function toolActivity(row) {
 /** Attach each verified receipt once, retaining pins older than audit retention.
  * @param {any[]} rows - Newest first
  * @param {any[]} receipts - Verified chain
- * @param {boolean} complete - No older history rows remain */
+ * @param {boolean} complete - No older history rows remain
+ * @returns {ActivityRow[]} Activity and receipt rows ordered newest first
+ */
 export function mergeActivity(rows, receipts, complete) {
   const remaining = receipts.toReversed();
   let entries = rows.flatMap(row => {
@@ -264,7 +308,9 @@ export function mergeActivity(rows, receipts, complete) {
 }
 
 /** @param {string} category - Filter
- * @param {any} row - Action */
+ * @param {any} row - Action
+ * @returns {string} The activity's node label or installation target
+ */
 function activityNode(category, row) {
   if (category === 'models') {
     return row.target;
@@ -273,7 +319,9 @@ function activityNode(category, row) {
 }
 
 /** @param {string} verb - Recorded operation
- * @param {any} data - Model outcome */
+ * @param {any} data - Model outcome
+ * @returns {string | null} The model name for a completed download, or null
+ */
 function installedModel(verb, data) {
   return verb === 'finished' && data.state === 'done' ? data.model : null;
 }

@@ -8,7 +8,12 @@ import { html } from '../../lib/html.mjs';
 import { useCatalogDraft } from './catalog-draft.mjs';
 import { ChangedNotice, useReview } from './catalog-review.mjs';
 
-/** @param {{rows:any[]}} props - Verified chain */
+/** @import { Markup } from '../../types.d.ts' */
+/** @import { RefObject } from 'preact' */
+/**
+ * @param {{rows:any[]}} props - Verified chain
+ * @returns {Markup} Installation records with expandable details
+ */
 export const History = ({ rows }) =>
   html`<${Card} title="Installation history">
     ${
@@ -65,7 +70,9 @@ export const confirmRemovals = apply => async input => {
   return apply(input);
 };
 
-/** @param {{initial:any,entityId?:string,locked?:boolean,apply:(input:any)=>void}} props - Owner action */
+/** @param {{initial:any,entityId?:string,locked?:boolean,apply:(input:any)=>void}} props - Owner action
+ * @returns {Markup} The JSON editor with its conflict notice and apply control
+ */
 export const Editor = ({ initial, apply, entityId, locked }) => {
   const { text, action, editText, conflict } = useCatalogDraft(
     initial,
@@ -103,6 +110,7 @@ export const unsignedWarning =
  * Keep the current editor open while inspecting a source.
  * @param {string | undefined} url - Published source
  * @param {string} label - Link text
+ * @returns {Markup} An HTTPS link to the source, or null
  */
 export function sourceLink(url, label) {
   const href = url && safeHref(url);
@@ -119,6 +127,7 @@ export function sourceLink(url, label) {
  * @param {any} saved - The hub as saved now
  * @param {boolean} visible - Whether he can see it
  * @param {(input:any)=>Promise<boolean>|void} apply - Resolves to whether it worked
+ * @returns {{ hub: any; changed: boolean; save: (input: any) => Promise<void>; settings: RefObject<HTMLDetailsElement | null>; show: () => void; }} The hub under review, with its save and show controls.
  */
 function useSourceReview(saved, visible, apply) {
   const { source } = saved;
@@ -147,7 +156,10 @@ function useSourceReview(saved, visible, apply) {
   return { hub: shown, changed: changed && !saving, save, settings, show };
 }
 
-/** @param {{source:any,locked:boolean,save:(input:any)=>void}} props - Hub without a key, and whether another one is saved than he sees */
+/**
+ * @param {{source:any,locked:boolean,save:(input:any)=>void}} props - Hub without a key, and whether another one is saved than he sees
+ * @returns {any} Markup for the warning and its button.
+ */
 const UnsignedTrust = ({ source, locked, save }) =>
   html`<strong>${unsignedWarning}</strong>
     <button
@@ -158,7 +170,9 @@ const UnsignedTrust = ({ source, locked, save }) =>
       for ${source.name}
     </button>`;
 
-/** @param {{hub:any,visible?:boolean,apply:(input:any)=>Promise<boolean>|void}} props - Owner-selected source, and whether its dialog is open */
+/** @param {{hub:any,visible?:boolean,apply:(input:any)=>Promise<boolean>|void}} props - Owner-selected source, and whether its dialog is open
+ * @returns {Markup} Mirror details and management controls
+ */
 export const Mirror = ({ hub: saved, visible = true, apply }) => {
   const { hub, changed, save, settings, show } = useSourceReview(
     saved,

@@ -11,12 +11,14 @@ import {
 import { cli } from './fixtures/cli.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
+/** @import { CliResult } from './fixtures/cli.mjs' */
 
 /**
  * Runs `vespiary providers conform` against a daemon.
  *
  * @param {TestDaemon} daemon - The daemon
  * @param {...string} args - Its arguments
+ * @returns {Promise<CliResult>} The command's exit code and output.
  */
 const conform = (daemon, ...args) =>
   cli(['providers', 'conform', ...args, '--socket', daemon.socket]);

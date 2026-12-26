@@ -12,6 +12,7 @@ import { clampLimit } from './pagination.mjs';
 /**
  * Extract a person id from a trusted principal used by approvals.
  * @param {string|null} [principal] - Authenticated principal
+ * @returns {string | null} The id, or null for anyone else
  */
 export const personPrincipal = principal =>
   principal?.startsWith(`${ID_PREFIX.person}_`) ? principal : null;
@@ -19,12 +20,14 @@ export const personPrincipal = principal =>
 /**
  * Extract a token id from a trusted principal.
  * @param {string|null} [principal] - Authenticated principal
+ * @returns {string | null} The token id, or null for another principal.
  */
 export const tokenPrincipal = principal =>
   principal?.startsWith(`${ID_PREFIX.token}_`) ? principal : null;
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { AuditEntry, ServiceDeps, SqlCondition } from './types.d.ts' */
+/** @import { BoundOperations } from './types.d.ts' */
 
 /**
  * Maps an `audit` row.
@@ -93,7 +96,12 @@ export const record = async ({ store, clock, tx }, entry) => {
  * since?: string, until?: string }} AuditFilters
  */
 
-/** @param {AuditFilters} query - History selection */
+/**
+ * Integration history is kept in its own table.
+ *
+ * @param {AuditFilters} query - History selection
+ * @returns {'audit' | 'installation_history'} The table name
+ */
 const auditTable = query =>
   query.area === 'integrations' ? 'installation_history' : 'audit';
 
@@ -221,6 +229,8 @@ const list = async (deps, query) => {
  * @param {ServiceDeps} deps - Audit storage
  * @param {string} target - Server name
  * @param {string} approvalId - Approval for the current declaration
+ * @returns {Promise<AuditEntry | undefined>} The completing entry, if both
+ * exist
  */
 const catalogInstall = async ({ store }, target, approvalId) => {
   const cursor = `${ID_PREFIX.audit}_${approvalId.slice(ID_PREFIX.approval.length + 1)}`;
@@ -310,6 +320,10 @@ const prune = async ({ store }, olderThan) => {
  * The audit log of administrative actions.
  *
  * @param {ServiceDeps} deps - The store and clock
+ * @returns {BoundOperations<{ record: typeof record, list: typeof list, page:
+ * typeof page, catalogInstall: typeof catalogInstall, resumePosition: typeof
+ * resumePosition, latestPosition: typeof latestPosition, published: typeof
+ * published, prune: typeof prune }>} The bound audit operations
  */
 export const createAuditService = deps =>
   bindOperations(deps, {

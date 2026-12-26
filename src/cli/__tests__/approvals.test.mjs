@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+/** @import { Approval } from '../../services/models.d.ts' */
 import { describe, it } from 'node:test';
 
 import { d, fails, json, ok } from './fixtures/command-daemon.mjs';
 
-/** @param {string} ref - An approval, as `approvals show` prints it */
+/**
+ * @param {string} ref - An approval, as `approvals show` prints it
+ * @returns {Promise<string[]>}
+ */
 const shownLines = async ref => {
   const { stdout } = await ok(['approvals', 'show', ref]);
   return stdout.split('\n');
@@ -34,6 +38,7 @@ describe('queue, jobs, requests, approvals and board', () => {
     /**
      * @param {string} key - One decision each
      * @param {{ host: string, url: string } | null} change - The page
+     * @returns {Promise<Approval>}
      */
     const file = (key, change) =>
       approvals.createDecision(

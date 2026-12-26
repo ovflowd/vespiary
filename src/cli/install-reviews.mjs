@@ -9,6 +9,7 @@ import { settingsConnections, termsFor } from '#web/lib/terms.mjs';
 /** Resolve the same connection references before and after seeding.
  * @param {InitInput} input - Requested setup
  * @param {Row[]} accounts - Target accounts
+ * @returns {{ kind: string; ref?: string }[]} Connection kinds and their known references.
  */
 export const initConnections = (input, accounts) => {
   const seed = input.file?.bootstrap.seed;
@@ -28,6 +29,7 @@ export const initConnections = (input, accounts) => {
 
 /** @param {{kind:string,ref?:string}} connection - Requested connection
  * @param {NonNullable<Awaited<ReturnType<typeof savedReviews>>>} saved - Target
+ * @returns {boolean} Whether the target already contains this connection.
  */
 const isSaved = ({ kind, ref }, { accounts, connections }) =>
   accounts.some(item => item.id === ref && item.provider === kind) ||
@@ -37,6 +39,7 @@ const isSaved = ({ kind, ref }, { accounts, connections }) =>
  * @param {string} kind - Selected service
  * @param {InitInput} input - Requested setup
  * @param {any} providers - Saved section, if any
+ * @returns {ReturnType<typeof modelChanged>} Truthy when the desired model requires a fresh review.
  */
 const changesModel = (kind, input, providers) =>
   (input.force || !providers) &&
@@ -52,6 +55,7 @@ const changesModel = (kind, input, providers) =>
  * @param {InitInput} input - Requested setup
  * @param {Awaited<ReturnType<typeof savedReviews>>} saved - Target receipts
  * @param {(text:string)=>void} warn - Update notices
+ * @returns {Set<string>} The kinds that still need consent.
  */
 export const remainingReviews = (input, saved, warn) => {
   const connections = initConnections(input, saved?.accounts ?? []);

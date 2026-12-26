@@ -1,3 +1,4 @@
+/** @import { Preset } from '../default-model.mjs' */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
@@ -128,6 +129,7 @@ describe('the settings behind an empty choice', () => {
      * @param {Record<string, string>} job
      * @param {any} [overrides]
      * @param {any} [section]
+     * @returns {Preset | null | undefined} The model preset, including its configured effort when available.
      */
     const effort = (job, overrides = {}, section = swarm) =>
       jobDefaults(job, section, overrides)(null).effort;

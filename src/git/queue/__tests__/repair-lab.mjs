@@ -31,7 +31,10 @@ export async function workers({ t, jobs }) {
   return Promise.all(rows.map(row => jobs.get(row.id)));
 }
 
-/** @param {Lab} repo - Fixture */
+/**
+ * @param {Lab} repo - Fixture
+ * @returns {Promise<Job[]>}
+ */
 export const repairs = async repo => {
   const all = await workers(repo);
   return all.filter(job => job.metadata.repairFrom);

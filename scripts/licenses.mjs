@@ -28,9 +28,31 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.`;
 
-/** @param {string} path - Repository path */
+/**
+ * @param {string} path - Repository path
+ * @returns {string} Trimmed UTF-8 file contents.
+ */
 const read = path => readFileSync(path, 'utf8').trim();
-/** @param {string} path - JSON file */
+/**
+ * Files consumed by the offline license inventory.
+ * @template {string} Path
+ * @typedef {Path extends 'scripts/licenses.json' ? {
+ * licenses: string[],
+ * assets: Record<string, {license: string, source: string}>,
+ * mitCredits: Record<string, string>
+ * } : Path extends 'package-lock.json' ? {packages: Record<string, {
+ * license: string, version: string, dev?: boolean
+ * }>} : Path extends `${string}/vendor.json` ? {
+ * sha256: Record<string, string>, license: string, version: string, package: string
+ * } : {name?: string, version?: string, license?: string, licenseFile?: string}}
+ * JsonFile
+ */
+
+/**
+ * @template {string} Path
+ * @param {Path} path - JSON file
+ * @returns {JsonFile<Path>} The decoded JSON value.
+ */
 const json = path => JSON.parse(read(path));
 const policy = json('scripts/licenses.json');
 
@@ -49,6 +71,8 @@ export const checkLicense = (name, license) => {
 
 /**
  * @param {Buffer} bytes - Tracked file contents
+ * @returns {boolean}
+ * Whether the input contains invalid UTF-8 or non-text control characters.
  */
 const isBinary = bytes =>
   !isUtf8(bytes) ||
@@ -109,6 +133,8 @@ const standard =
 /** Only follow package-local files explicitly paired with a reviewed SPDX id.
  * @param {string} dir - Package directory
  * @param {any} manifest - Package metadata
+ * @returns {string}
+ * License text, or an empty string when the declaration cannot be followed.
  */
 const declaredText = (dir, { licenseFile, license, name }) => {
   if (typeof licenseFile !== 'string' || !license) {
@@ -136,13 +162,17 @@ const declaredText = (dir, { licenseFile, license, name }) => {
 
 /** Collect distributed license files, including notices embedded in READMEs.
  * @param {string} dir - Package directory
+ * @returns {string} Notice text with supplements after the packaged licenses.
  */
 export const notices = dir => {
   const files = readdirSync(dir, { withFileTypes: true })
     .filter(file => file.isFile())
     .map(file => file.name)
     .toSorted();
-  /** @param {RegExp} pattern - File names to collect */
+  /**
+   * @param {RegExp} pattern - File names to collect
+   * @returns {string[]} Nonempty contents of matching license files.
+   */
   const collect = pattern =>
     files
       .filter(file => pattern.test(file))
@@ -176,7 +206,11 @@ export const notices = dir => {
   return [...texts, ...supplements].join('\n\n');
 };
 
-/** Generate offline from a clean npm ci installation. */
+/**
+ * Generate offline from a clean npm ci installation.
+ *
+ * @returns {string} Complete text of THIRD_PARTY_NOTICES.
+ */
 const generate = () => {
   const parts = [];
   for (const [dir, entry] of Object.entries(
@@ -225,6 +259,8 @@ const generate = () => {
 };
 
 /** @param {string[]} parts - Collected notices without the preamble
+ * @returns {string}
+ * Notice text with normalized line endings and a final newline.
  */
 export const formatNotices = parts => {
   const header = [

@@ -11,7 +11,14 @@ import { approvesByGroup, grantsOf, isGranted, isShown } from './groups.mjs';
  * } from './types.d.ts'
  */
 
-/** @import { Person, PersonAction, PermissionScope } from '#services/types.d.ts' */
+/**
+ * @import {
+ * ChatKind,
+ * PermissionScope,
+ * Person,
+ * PersonAction,
+ * } from '#services/types.d.ts'
+ */
 /** @typedef {ImportedAccessEvent} AccessEvent */
 /** @typedef {ImportedPrincipal} Principal */
 /** @typedef {ImportedResource} Resource */
@@ -41,6 +48,8 @@ const projectOf = resource => {
  * @param {Principal} person - Current identity
  * @param {string} kind - Notification category
  * @param {Resource} [resource] - Scope of the notice
+ * @returns {boolean}
+ * Whether this person may receive notices about the resource.
  */
 const receives = (person, kind, resource) => {
   if (resource?.scope === 'person') {
@@ -123,6 +132,7 @@ export const can = (person, permission, resource) => {
  * their own.
  * @param {Principal} person - Current identity
  * @param {readonly string[]} roles - Required legacy roles
+ * @returns {boolean} Whether any selected role is held by the person.
  */
 export const matchesRoles = (person, roles) =>
   person.roles.some(role => roles.includes(role)) ||
@@ -150,11 +160,16 @@ export const recipientsFor = (event, people) =>
 /**
  * Bind directory queries to the access policy.
  * @param {{list:()=>Promise<Person[]>}} people - Live people directory
+ * @returns {{peopleWith: (permission: string, resource: Resource) =>
+ * Promise<Person[]>}}
+ * A lookup that evaluates the current directory on each call.
  */
 export const accessFor = people => ({
   /**
    * @param {string} permission - Feature permission
    * @param {Resource} resource - Requested scope
+   * @returns {Promise<Person[]>}
+   * The people permitted to act on the requested resource.
    */
   async peopleWith(permission, resource) {
     const current = await people.list();
@@ -165,6 +180,14 @@ export const accessFor = people => ({
 /**
  * Policy inputs used to authorize reads from persisted chat rows.
  * @param {Principal} person - Current identity
+ * @returns {{ custom: boolean;
+ * owner: boolean;
+ * roles: readonly string[];
+ * actions: PersonAction[];
+ * projects: string[] | null;
+ * chats: ChatKind[];
+ * channels: string[] | null;
+ * }} Grants for filtering recorded chat history.
  */
 export const historyGrants = person => ({
   owner: can(person, 'instance.owner'),

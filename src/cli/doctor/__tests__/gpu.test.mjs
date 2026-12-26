@@ -15,6 +15,7 @@ import { gpuCheck } from '../gpu.mjs';
  * @param {string[]} labels
  * @param {string | null} [agentUser]
  * @param {string} [agentSocket]
+ * @returns {any}
  */
 const config = (labels, agentUser = null, agentSocket = '/nonexistent') =>
   /** @type {any} */ ({
@@ -25,6 +26,8 @@ const config = (labels, agentUser = null, agentSocket = '/nonexistent') =>
 /**
  * A probe that answers `result`.
  * @param {GpuProbe} result
+ * @returns
+ * {() => Promise<{ vendor: "nvidia" | "amd" | null; code: number | null; errorCode: string | null; output: string; }>}
  */
 const probe = result => async () => result;
 

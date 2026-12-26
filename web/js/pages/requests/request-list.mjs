@@ -11,6 +11,8 @@ import { owesReply } from '../../lib/rights.mjs';
 import { href, location } from '../../lib/router.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 const groups = [
   ['blocker', 'Blockers', 'alert'],
   ['approval', 'Approvals', 'approvals'],
@@ -20,6 +22,7 @@ const groups = [
 
 /** Resolve the title through the same visibility checks as the job page.
  * @param {{id:string, actor:string}} props - Posting job
+ * @returns {Markup} A link to the job that sent the request
  */
 const JobRequester = ({ id, actor }) => {
   const path = `/jobs/${encodeURIComponent(id)}`;
@@ -41,7 +44,10 @@ const JobRequester = ({ id, actor }) => {
   >`;
 };
 
-/** @param {{item:any}} props - Recorded poster and delivery channel */
+/**
+ * @param {{item:any}} props - Recorded poster and delivery channel
+ * @returns {Markup} The sender's job link or person link
+ */
 export const Requester = ({ item }) => {
   const raw = item.fromLabel ?? '';
   const id = item.jobId;
@@ -77,7 +83,10 @@ const move = event => {
   }
 };
 
-/** @param {{items:any[],status:string,selected?:string}} props - One server page */
+/**
+ * @param {{items:any[],status:string,selected?:string}} props - One server page
+ * @returns {Markup} Request links arranged into their status groups
+ */
 export const RequestList = ({ items, selected, status }) => {
   const query = location.value.query;
   return html`<div class="request-list" onKeyDown=${move}>

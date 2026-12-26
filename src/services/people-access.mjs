@@ -18,6 +18,9 @@
  * @param {Logger} log - Where a failing listener is logged
  * @param {EventBus} events - Live session invalidation
  * @param {PeopleOperations} people - The people operations
+ * @returns {PeopleOperations & { accessChanged: (person: Person) =>
+ * Promise<void>, onAccessChange: (listener: AccessListener) => () => void }}
+ * The people service with access listeners
  */
 export const withAccessFeed = (log, events, people) => {
   /** @type {Set<AccessListener>} */

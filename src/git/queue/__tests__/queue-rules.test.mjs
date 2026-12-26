@@ -106,7 +106,10 @@ it('writes the one switch for approved work to the project', async () => {
   const { ctx, p } = repo;
   const { projects } = t.services;
   await edit(repo, { batchSize: 3 }, { enabled: true, autoQueue: false });
-  /** @param {'automatic'|'manual'} action - Choice on the queue page */
+  /**
+   * @param {'automatic'|'manual'} action - Choice on the queue page
+   * @returns {Promise<Record<string, any>>} The request's detail after the choice.
+   */
   const choose = async action => {
     await control(ctx, { action, id: p.id }, 'owner', true);
     const { providerOverrides } = await projects.get(p.id);

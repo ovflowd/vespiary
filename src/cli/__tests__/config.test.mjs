@@ -12,6 +12,7 @@ import { cli } from './fixtures/cli.mjs';
 import { d, env, fails, json, telegram } from './fixtures/command-daemon.mjs';
 import * as commands from './fixtures/command-daemon.mjs';
 
+/** @import { CliResult } from './fixtures/cli.mjs' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 const { ok, setting } = commands;
@@ -34,7 +35,10 @@ it('says what a change of an orchestrator saved, and what needs a restart', asyn
   await once(server, 'listening');
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
-  /** @param {string[]} args - What `orchestrators set main` gets */
+  /**
+   * @param {string[]} args - What `orchestrators set main` gets
+   * @returns {Promise<CliResult>}
+   */
   const set = args =>
     cli([
       'orchestrators',
@@ -380,7 +384,10 @@ describe('swarm and orchestrator settings', () => {
     assert.equal(settings.model, 'opus');
     assert.equal(settings.effort, 'max');
     assert.equal(settings.mode, 'headless');
-    /** @param {string} value - What --fallbacks takes */
+    /**
+     * @param {string} value - What --fallbacks takes
+     * @returns {Promise<any>}
+     */
     const fallbacks = async value => {
       await ok(['orchestrator', 'use', 'claude', '--fallbacks', value]);
       const saved = await setting('orchestrator');

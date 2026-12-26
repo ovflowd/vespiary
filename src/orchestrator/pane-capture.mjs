@@ -13,6 +13,7 @@ import { NOTICE_LINES } from './constants.mjs';
 /**
  * @param {string[]} lines - Transcript above the composer
  * @param {PaneHints} hints - Provider markers
+ * @returns {string[]} Reply rows after the newest user turn, or an empty list.
  */
 export const newestReply = (lines, hints) => {
   const turn = lines.findLastIndex(line => matchesAny(hints.prompt, line));

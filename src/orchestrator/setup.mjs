@@ -385,6 +385,8 @@ export class SessionSetup {
    * Try the launch builder without writing files or issuing a token.
    * @param {Settings} all - Candidate configuration
    * @param {Account | undefined} selected - Candidate login
+   * @returns {Promise<boolean>}
+   * Whether the current settings can produce an invocation.
    */
   async canLaunch(all, selected) {
     const { provider, mode } = all.orchestrator;
@@ -515,6 +517,7 @@ const MODEL_SERVER = 'Model server: ';
 /** Leave a persistent terminal untouched until its provider can run.
  * @param {OrchestratorRuntime} runtime - Active session
  * @param {Settings['orchestrator']} settings - Selected orchestrator
+ * @returns {Promise<boolean>} Whether a usable provider route is available now.
  */
 export async function providerReady(runtime, settings) {
   const { services, session } = runtime;

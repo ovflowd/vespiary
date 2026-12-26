@@ -45,11 +45,18 @@ const FAILED_TEST =
  * @param {WrapperRun} run - Launch
  * @param {string[]} command - Failing command and arguments, or what a hook says
  * @param {string} outcome - Exit status, signal or launch error; none for a hook
- * @param {{tail:string,cut:boolean}} end - Bounded end of its output, and whether the start of the output is left out of it */
+ * @param {{tail:string,cut:boolean}} end - Bounded end of its output, and whether the start of the output is left out of it
+ * @returns {{ error: string; feedback: string; summary: string; }}
+ * A short error, longer repair feedback, and a masked failure summary.
+ */
 const describeFailed = (run, command, outcome, { tail, cut }) => {
   // Only the first line of a private key tells what it is. Terminal controls
   // can erase that line, or split it until they are stripped.
-  /** @param {string} text - From the command */
+  /**
+   * @param {string} text - From the command
+   * @returns {string}
+   * Text suitable for persisted and user-facing check diagnostics.
+   */
   const clean = text =>
     scrubText(
       maskPrivateKeys(
@@ -89,7 +96,10 @@ const describeFailed = (run, command, outcome, { tail, cut }) => {
     plain
   );
 
-  /** @param {number} max - Longest report */
+  /**
+   * @param {number} max - Longest report
+   * @returns {string} A report constrained to the caller's output limit.
+   */
   const report = max => {
     const parts = [head];
     if (failed) {
@@ -111,7 +121,10 @@ const describeFailed = (run, command, outcome, { tail, cut }) => {
 /** Run commands with the same environment boundary as setup.
  * @param {WrapperRun} run - Launch
  * @param {Supervisor} supervisor - Child controls
- * @param {AgentIo} io - Streams and collector */
+ * @param {AgentIo} io - Streams and collector
+ * @returns {Promise<{ error: string; feedback: string; summary: string; } | null>}
+ * The first failed check's evidence, or null when all checks pass.
+ */
 const checkGate = async (run, supervisor, io) => {
   const gate = run.spec.gate;
   if (!gate) {
@@ -171,7 +184,9 @@ const checkGate = async (run, supervisor, io) => {
 /** Run the push hooks, which print to the job's stderr.
  * @param {WrapperRun} run - Launch
  * @param {Supervisor} supervisor - Child controls
- * @param {AgentIo} io - Streams and collector */
+ * @param {AgentIo} io - Streams and collector
+ * @returns {Promise<{ error: string; feedback: string; summary: string; } | null>} The hook failure, or null if the hooks passed.
+ */
 async function checkHooks(run, supervisor, io) {
   const failure = await runGitHooks(run.spec, supervisor, io.stderr, run.env);
   if (!failure) {
@@ -193,7 +208,10 @@ async function checkHooks(run, supervisor, io) {
  * @param {WrapperRun} run - Launch
  * @param {Supervisor} supervisor - Child controls
  * @param {AgentIo} io - Streams and collector
- * @param {(launch: WrapperRun, controls: Supervisor, streams: AgentIo) => Promise<ChildExit>} runAgent - Provider runner */
+ * @param {(launch: WrapperRun, controls: Supervisor, streams: AgentIo) => Promise<ChildExit>} runAgent - Provider runner
+ * @returns {Promise<{ exit: ChildExit; setupError: null; gateFailureSummary?: undefined; } | { exit: { code: number; configurationError?: string | null; signal: string | null; errorCode?: string; spawnError: string | null; }; setupError: string; gateFailureSummary: string; }>}
+ * The final exit and any failure details left after the repair attempts.
+ */
 export async function finishGate(run, supervisor, io, runAgent) {
   let exit = await runAgent(run, supervisor, io);
   for (

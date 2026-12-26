@@ -13,7 +13,10 @@ export const useMedia = query => {
 
   useEffect(() => {
     const list = matchMedia(query);
-    /** Follows the window. */
+    /**
+     * Follows the window.
+     * @returns {void} No return value.
+     */
     const change = () => setMatches(list.matches);
     change();
     list.addEventListener('change', change);

@@ -34,6 +34,7 @@ export const shortModel = (id, label) => {
 /** Resolve the catalogue name once per provider and session.
  * @param {string} provider - Provider id
  * @param {string} model - Stored id
+ * @returns {string} Resolve the catalogue name once per provider and session.
  */
 export const useModelName = (provider, model) => {
   const known = useProviderModels(model ? provider : '');

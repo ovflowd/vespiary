@@ -23,6 +23,7 @@ export const nodeLabels = entries => {
 
 /**
  * @param {{runtime:string,model:any,label:string,remove?: (runtime:string,model:any)=>Promise<void>}} props - Installed model and its removal action
+ * @returns {Markup} Markup for the row, or no content when hidden.
  */
 const InstalledCopy = ({ runtime, model, label, remove }) => html`
   <div class="row wrap model-installed-copy small">
@@ -45,7 +46,10 @@ const InstalledCopy = ({ runtime, model, label, remove }) => html`
  * @typedef {Pick<ModelCardProps,'remove'|'installOn'> & {primary:any}} InstallActions
  */
 
-/** @param {InstallActions & {entry:any,label:string}} props - Inventory and actions for one node */
+/**
+ * @param {InstallActions & {entry:any,label:string}} props - Inventory and actions for one node
+ * @returns {Markup} Markup for the tooltip, or no content when hidden.
+ */
 const InstallationRow = ({ entry, label, primary, installOn, remove }) => {
   const { node, error, pulls, runtimes } = entry;
   const copies = runtimes.flatMap((/** @type {any} */ runtime) =>

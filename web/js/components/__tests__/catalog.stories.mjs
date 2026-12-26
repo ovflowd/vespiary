@@ -27,9 +27,13 @@ import { SkillFile, SkillFiles } from '../skill-files.mjs';
 import { TabPanel, Tabs } from '../tabs.mjs';
 import { restoreSpies } from './restore-spies.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
-/** Marketplace view switch with the same inventory across both views. */
+/**
+ * Marketplace view switch with the same inventory across both views.
+ * @returns {VNode} Markup for “Integrations”.
+ */
 function StoreTabs() {
   const inventory = useInventory();
   const [view, select] = useState('marketplace');
@@ -388,7 +392,10 @@ function preserveDrafts(first) {
         name: /Disable and request/,
       });
       await userEvent.click(canvas.getByText('Edit declaration'));
-      /** Find the current editor after each reload. */
+      /**
+       * Find the current editor after each reload.
+       * @returns {HTMLTextAreaElement} Find the current editor after each reload.
+       */
       const editor = () =>
         /** @type {HTMLTextAreaElement} */ (
           canvas.getByLabelText('Catalog action (JSON)')
@@ -607,7 +614,10 @@ export const PreserveOtherProjectScopeDraft = {
   },
 };
 
-/** @param {ReturnType<typeof within>} canvas - Catalog detail or hub */
+/**
+ * @param {ReturnType<typeof within>} canvas - Catalog detail or hub
+ * @returns {Promise<HTMLTextAreaElement>} The source editor textarea once it appears.
+ */
 async function openDraft(canvas) {
   await userEvent.click(
     canvas.getByText(/^Edit (declaration|trust and source)$/)
@@ -769,7 +779,10 @@ Read this first. Use the manuals before you answer a question about the product,
   'scripts/search.sh': '#!/bin/sh\ngrep -rn "$1" manuals/\n',
 };
 
-/** Serve one unsigned pin through installation and owner approval. */
+/**
+ * Serve one unsigned pin through installation and owner approval.
+ * @returns {() => void} Callback that runs the deferred operation.
+ */
 function setupUnsignedSkill() {
   const action = { hub: 'manuals', name: 'guide', checksum: 'v1' };
   const skill = {
@@ -1006,7 +1019,10 @@ const editableHubs = {
   },
 };
 
-/** @param {ReturnType<typeof within>} canvas - Sources controls */
+/**
+ * @param {ReturnType<typeof within>} canvas - Sources controls
+ * @returns {Promise<ReturnType<typeof within>>} Promise for the hub, editor and draft.
+ */
 async function draftHubUrl(canvas) {
   await userEvent.click(canvas.getByRole('button', { name: 'Manage hubs' }));
   const heading = await canvas.findByRole('heading', { name: 'manuals' });

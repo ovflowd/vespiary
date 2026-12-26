@@ -12,7 +12,9 @@ import { repository } from './merge-repo.mjs';
 /** @import { Candidate } from '../reviewed-range.mjs' */
 
 /** Approved work C on top of B, which nobody reviewed.
- * @param {TestServices} t - Scratch home */
+ * @param {TestServices} t - Scratch home
+ * @returns {Promise<{ commit: (parent: string, files: string[], parents?: string[]) => Promise<string>; land: (head: string, { expected, ...target }: { expected?: string; method?: string; reviewed?: string; reviewedBase?: string; repaired?: string[]; parts?: Candidate[]; }) => Promise<{ status: string; refused: boolean; confirmed: boolean; } | null>; b: string; c: string; source: string; run: (...args: string[]) => Promise<string>; head: string; base: string; moved: string; }>}
+ */
 async function fixture(t) {
   const repo = await repository(t.paths.home);
   const { run, base, moved, source } = repo;
@@ -35,7 +37,9 @@ async function fixture(t) {
   await run('branch', 'reviewed', c);
   let attempts = 0;
   /** @param {string} head - Candidate
-   * @param {{expected?:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:string[],parts?:Candidate[]}} target - Method, target tip and reviewed range */
+   * @param {{expected?:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:string[],parts?:Candidate[]}} target - Method, target tip and reviewed range
+   * @returns {Promise<{ status: string; refused: boolean; confirmed: boolean; } | null>}
+   */
   async function land(head, { expected = moved, ...target }) {
     const cwd = join(t.paths.home, `landing-${attempts++}`);
     await mkdir(cwd);
@@ -148,13 +152,18 @@ it('refuses a rebase whose commits differ from the reviewed ones', async () => {
   const { land, commit, run, moved, b, c } = await fixture(t);
   /** @param {string} parent - Checkout
    * @param {string} tree - Content
-   * @param {string} name - Subject */
+   * @param {string} name - Subject
+   * @returns {Promise<string>}
+   */
   const wrap = (parent, tree, name) =>
     run('commit-tree', `${tree}^{tree}`, '-p', parent, '-m', name);
   const last = await wrap(c, b, 'drop c');
   const reviewed = await commit(last, ['d']);
   const range = { method: 'rebase', reviewedBase: b, reviewed };
-  /** @param {string[]} files - Content of the first replayed commit */
+  /**
+   * @param {string[]} files - Content of the first replayed commit
+   * @returns {Promise<string>}
+   */
   async function replay(files) {
     const first = await commit(moved, files);
     const second = await wrap(first, moved, 'drop c');
@@ -278,7 +287,10 @@ it('refuses a batch with a change the target reverted', async () => {
     '-m',
     'revert x'
   );
-  /** @param {string[]} files - What the first member adds */
+  /**
+   * @param {string[]} files - What the first member adds
+   * @returns {Promise<{ status: string; refused: boolean; confirmed: boolean; } | null>}
+   */
   async function batch(files) {
     const first = await commit(expected, files);
     const second = await commit(first, ['z']);
@@ -302,7 +314,10 @@ it('refuses a batch with a change the target reverted', async () => {
 it('accepts a union merge the target attributes ask for', async () => {
   await using t = await createTestServices();
   const { land, run, base } = await fixture(t);
-  /** @param {string} text - File content */
+  /**
+   * @param {string} text - File content
+   * @returns {Promise<string>}
+   */
   async function blob(text) {
     const file = join(t.paths.home, 'blob');
     await writeFile(file, text);
@@ -310,7 +325,9 @@ it('accepts a union merge the target attributes ask for', async () => {
   }
   const attributes = await blob('log merge=union\n');
   /** @param {string} parent - Checkout
-   * @param {string} text - Log content */
+   * @param {string} text - Log content
+   * @returns {Promise<string>}
+   */
   async function log(parent, text) {
     await run('read-tree', '--empty');
     const content = await blob(text);

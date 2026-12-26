@@ -36,6 +36,8 @@ export function recordProgress(event) {
 /**
  * Ignore a partial last write if the runner was killed mid-event.
  * @param {string} path - Gate report path
+ * @returns {{ running: string[]; queued: string[]; }}
+ * Files running or queued when the last complete event was written.
  */
 export function unfinished(path) {
   /** @type {Set<string>} */
@@ -64,6 +66,8 @@ export function unfinished(path) {
 /**
  * Keep long queues out of the console summary.
  * @param {ReturnType<typeof unfinished>|undefined} files - Outstanding files by state
+ * @returns {string[]}
+ * Display lines showing up to ten paths per state and any remaining count.
  */
 export function fileSummary(files) {
   return Object.entries(files ?? { running: [], queued: [] }).flatMap(

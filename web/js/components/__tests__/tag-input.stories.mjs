@@ -4,9 +4,13 @@ import { expect, userEvent } from 'storybook/test';
 import { html } from '../../lib/html.mjs';
 import { TagInput } from '../tag-input.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
-/** @param {Parameters<typeof TagInput>[0]} props - Initial state */
+/**
+ * @param {Parameters<typeof TagInput>[0]} props - Initial state
+ * @returns {VNode} Markup for the tag input.
+ */
 const Tags = props => {
   const [values, set] = useState(props.values);
   return html`<${TagInput} ...${props} values=${values} onChange=${set} />`;

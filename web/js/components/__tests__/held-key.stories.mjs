@@ -9,6 +9,7 @@ import { ActionButton } from '../buttons/action-button.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { entry, lane, openQueue } from './merge-fixtures.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 /** @type {Meta<typeof ActionButton>} */
@@ -29,7 +30,10 @@ const failed = Array.from({ length: 4 }, (_, i) =>
 const sent = () =>
   mocked(api.post).mock.calls.map(call => /** @type {any} */ (call[1]));
 
-/** The queue as the page shows it: a retried entry waits again. */
+/**
+ * The queue as the page shows it: a retried entry waits again.
+ * @returns {VNode} Markup for the merge list.
+ */
 const Queue = () => {
   useKeepFocus();
   const [entries, setEntries] = useState(failed);
@@ -80,7 +84,10 @@ export const RetryOfAFailedRow = {
   },
 };
 
-/** A list without keys: the button of a row that goes stands for the next. */
+/**
+ * A list without keys: the button of a row that goes stands for the next.
+ * @returns {VNode} Markup for the action button.
+ */
 const Reused = () => {
   const [rows, setRows] = useState(['Build', 'Review', 'Deploy', 'Check']);
   return html`<ul class="stack">

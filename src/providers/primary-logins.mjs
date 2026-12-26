@@ -138,7 +138,10 @@ const firstLogin = (ctx, call, account) => {
       ours = true;
     },
 
-    /** @param {string} [stage] - Private home for a pending login */
+    /**
+     * @param {string} [stage] - Private home for a pending login
+     * @returns {any} The result of the account test.
+     */
     test: stage => services.accounts.testUnsaved(account, stage),
 
     /** Stores the account, as the primary knows it. */

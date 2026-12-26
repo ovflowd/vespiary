@@ -395,6 +395,17 @@ const submitCode = async (manager, { id, owner, code }) => {
  *
  * @param {LoginSessionsDeps} deps - Services, logger, clock, settings and the
  * terminal factory
+ * @returns {{ start: (account: Account, options: LoginStartOptions) =>
+ * Promise<LoginSessionView>;
+ * get: (id: string, owner: LoginOwner) => LoginSessionView;
+ * link(id: string, owner: LoginOwner): SignInLink;
+ * submitCode: (id: string, owner: LoginOwner, code: string) =>
+ * Promise<LoginSessionView>;
+ * cancel(id: string, owner: LoginOwner): Promise<LoginSessionView>;
+ * cancelAccount(accountId: string): Promise<LoginSessionView>;
+ * holds(accountId: string): boolean;
+ * stopAll(): Promise<void>;
+ * }} The in-memory login session operations.
  */
 export const createLoginSessions = deps => {
   const manager = {

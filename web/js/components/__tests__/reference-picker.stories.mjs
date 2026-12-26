@@ -9,6 +9,7 @@ import { JobLinkFields, linkFields } from '../forms/job-links.mjs';
 import { IssuePicker } from '../reference-picker.mjs';
 import { ReferenceTextarea } from '../reference-textarea.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta } from '@storybook/preact-vite' */
 /** @import { Reference, ReferenceSearch } from '../../lib/references.d.ts' */
 /** @type {Reference} */
@@ -110,7 +111,10 @@ export const DebouncedSearch = {
   },
 };
 
-/** The issue and grouping fields, with the links they add to a queued job. */
+/**
+ * The issue and grouping fields, with the links they add to a queued job.
+ * @returns {VNode} Markup for the job link fields.
+ */
 const LinkForm = () => {
   const [draft, setDraft] = useState({
     project: 'demo',
@@ -118,7 +122,10 @@ const LinkForm = () => {
     milestone: '',
   });
   const [issues, setIssues] = useState(/** @type {Reference[]} */ ([item]));
-  /** @param {string} key - Draft field */
+  /**
+   * @param {string} key - Draft field
+   * @returns {(value: string) => void} A setter bound to the given draft key.
+   */
   const set = key => (/** @type {string} */ value) =>
     setDraft(current => ({ ...current, [key]: value }));
   return html`<${JobLinkFields}

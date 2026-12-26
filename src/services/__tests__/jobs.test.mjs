@@ -72,7 +72,10 @@ for (const driver of DRIVERS) {
 
     it('says that a job ran the shorter list, and only by its own evidence', async () => {
       const project = await createProject(t.services);
-      /** @param {string} [gateChecks] - The list that the executor ran */
+      /**
+       * @param {string} [gateChecks] - The list that the executor ran
+       * @returns {Promise<string | null>}
+       */
       const finished = async gateChecks => {
         await t.services.queue.enqueue(
           {

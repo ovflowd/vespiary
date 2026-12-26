@@ -46,6 +46,7 @@ export const seesProject = (scope, projectId) =>
  * @param {readonly string[] | null} caller - Projects visible to the caller
  * @param {readonly string[] | null} recipient - Projects visible to the recipient
  * @param {string} [projectId] - Project of the directory query or message
+ * @returns {boolean} Whether they share one
  */
 export const sharesProject = (caller, recipient, projectId) => {
   if (projectId) {

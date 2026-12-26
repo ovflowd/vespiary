@@ -119,7 +119,10 @@ async function approve(ctx, lane, input, caller) {
   return own;
 }
 /** @param {ModuleContext} ctx - Daemon
- * @param {z.infer<typeof controls> & {enrollment?:Enrollment}} input - Command */
+ * @param {z.infer<typeof controls> & {enrollment?:Enrollment}} input - Command
+ * @returns {Promise<Job | null>}
+ * The job whose published work can be used for the queue operation.
+ */
 const resolveWork = async (ctx, { action, id, enrollment }) => {
   const { jobs } = ctx.services;
   let job = null;
@@ -222,7 +225,10 @@ async function fix(ctx, lane, job, actor) {
 /** @param {ModuleContext} ctx - Daemon
  * @param {z.infer<typeof controls> & {enrollment?:Enrollment,batch?:{id:string,requested:number},behind?:{actorPersonId?:string|null,tokenId?:string},passkey?:string}} command - Validated command, with the person and token behind it for the audit log and the passkey that confirmed it
  * @param {string} actor - Caller
- * @param {boolean} owner - Owner session or local socket */
+ * @param {boolean} owner - Owner session or local socket
+ * @returns {Promise<void | { tip: string; outcome: string; explanation: string; }>}
+ * The outcome of reconciliation or the requested change to failed work.
+ */
 export async function control(
   ctx,
   { behind, passkey, ...input },

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+/** @import { Paths } from '../../core/types.d.ts' */
 import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +16,7 @@ const platform = process.platform === 'win32' ? 'win32' : 'darwin';
 /**
  * An rc.3 home with an enrolled node and a home-relative store.
  * @param {string} dir - Temporary profile
+ * @returns {Promise<{ env: { HOME: string; USERPROFILE: string; LOCALAPPDATA: string; }; paths: Paths; }>}
  */
 const fixture = async dir => {
   const env = { HOME: dir, USERPROFILE: dir, LOCALAPPDATA: join(dir, 'Local') };

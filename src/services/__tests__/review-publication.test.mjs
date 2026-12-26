@@ -1,3 +1,5 @@
+/** @import { Job } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
@@ -64,7 +66,10 @@ it('waits for the saved branch to publish before dispatching its review', async 
   const pending = await queue.list({ state: 'queued' });
   assert.equal(pending.length, 0);
   let attempts = 0;
-  /** @param {string} id - Saved work */
+  /**
+   * @param {string} id - Saved work
+   * @returns {Promise<Job>}
+   */
   const push = async id => {
     attempts += 1;
     const job = await jobs.get(id);
@@ -110,7 +115,10 @@ it('waits for a login without giving up or repeating its alert', async () => {
   });
   let login = false;
   let attempts = 0;
-  /** @param {string} id - Saved work */
+  /**
+   * @param {string} id - Saved work
+   * @returns {Promise<Job>}
+   */
   const push = async id => {
     attempts += 1;
     const job = await jobs.get(id);

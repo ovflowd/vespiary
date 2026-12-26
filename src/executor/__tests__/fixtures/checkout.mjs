@@ -1,3 +1,5 @@
+/** @import { WorkspaceManager, WorkspaceContext, FinalizeResult } from '#executor/types.d.ts' */
+
 import {
   chmod,
   copyFile,
@@ -24,7 +26,9 @@ import { sandboxProblem, useTestJail } from '#test/git-jail.mjs';
 /** @import {Workspace} from '#executor/types.d.ts' */
 
 /** A checkout an agent that runs as another user has left.
- * @param {TestContext} t - Cleanup scope */
+ * @param {TestContext} t - Cleanup scope
+ * @returns {Promise<{ dir: string; at: (name: string) => Buffer<ArrayBuffer>; put: (name: string, text?: string) => Promise<void>; stage: () => Promise<string | void>; compare: () => Promise<{ staged: string; expected: string; }>; }>}
+ */
 export const setup = async t => {
   const dir = await createSourceRepo();
   const home = await mkdtemp(join(tmpdir(), 'vespiary-stage-'));
@@ -43,7 +47,10 @@ export const setup = async t => {
   });
   const gitDir = join(dir, '.git');
   const env = context.worktreeEnv({ root: dir, gitDir, commonDir: gitDir });
-  /** @param {string} name - File, with a character for each of its bytes */
+  /**
+   * @param {string} name - File, with a character for each of its bytes
+   * @returns {Buffer<ArrayBuffer>}
+   */
   const at = name =>
     Buffer.concat([Buffer.from(`${dir}/`), Buffer.from(name, 'latin1')]);
   const options = { cwd: dir, env };
@@ -58,7 +65,10 @@ export const setup = async t => {
       await writeFile(at(name), text);
     },
     stage: () => addWork(context, options, null),
-    /** What is staged now, and what `git add` stages. */
+    /**
+     * What is staged now, and what `git add` stages.
+     * @returns {Promise<{ staged: string; expected: string; }>}
+     */
     compare: async () => {
       await copyFile(index, before);
       await addWork(context, options, null);
@@ -92,7 +102,10 @@ export const lock = async folder => {
   }
 };
 
-/** @param {string} id @param {object} [fields] */
+/**
+ * @param {string} id @param {object} [fields]
+ * @returns {Job}
+ */
 export const job = (id, fields) =>
   /** @type {Job} */ ({
     id,
@@ -107,7 +120,9 @@ export const job = (id, fields) =>
 /** Jobs whose agents run as another user, so what they leave in a checkout must
  * not run in the daemon.
  * @param {TestContext} t - Cleanup scope
- * @param {'git'|'path'} [sourceKind] */
+ * @param {'git'|'path'} [sourceKind]
+ * @returns {Promise<{ noSandbox: string | null; source: string; home: string; manager: WorkspaceManager; context: WorkspaceContext; seen: string; trap(dir: string): Promise<void>; project: Project; finalize: (workspace: Workspace, task: Job) => Promise<FinalizeResult>; }>}
+ */
 export const isolated = async (t, sourceKind = 'git') => {
   const source = await createSourceRepo();
   const home = await mkdtemp(join(tmpdir(), 'vespiary-nested-'));
@@ -154,7 +169,10 @@ export const isolated = async (t, sourceKind = 'git') => {
       sourceKind,
       source: sourceKind === 'git' ? `file://${source}` : source,
     }),
-    /** @param {Workspace} workspace @param {Job} task */
+    /**
+     * @param {Workspace} workspace @param {Job} task
+     * @returns {Promise<FinalizeResult>}
+     */
     finalize: (workspace, task) =>
       manager.finalize({
         workspace,

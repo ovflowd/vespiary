@@ -40,6 +40,7 @@ const SIGN_IN = {
   /**
    * @param {string} id - The sign-in
    * @param {AbortSignal} signal - Cancels the request
+   * @returns {Promise<any>} The state of the sign-in.
    */
   poll: (id, signal) =>
     api.post(
@@ -50,13 +51,17 @@ const SIGN_IN = {
   /**
    * @param {string} id - The sign-in
    * @param {AbortSignal} signal - Cancels the request
+   * @returns {Promise<any>} The QR code of the sign-in.
    */
   qr: (id, signal) =>
     api.get(
       `/auth/profile/git/device/${encodeURIComponent(id)}/qr?format=svg`,
       { signal }
     ),
-  /** @param {string} id - The sign-in */
+  /**
+   * @param {string} id - The sign-in
+   * @returns {Promise<any>} Settles once the sign-in is cancelled.
+   */
   cancel: id => api.del(`/auth/profile/git/device/${encodeURIComponent(id)}`),
 };
 
@@ -294,7 +299,10 @@ const useConnectDraft = git => {
 
   return {
     draft,
-    /** @param {string} key - A field */
+    /**
+     * @param {string} key - A field
+     * @returns {(value: string) => void} The change handler of that field.
+     */
     set: key => value => setDraft(current => ({ ...current, [key]: value })),
     host,
     method: draft.method === 'cli' && !hasSignIn(host) ? 'token' : draft.method,

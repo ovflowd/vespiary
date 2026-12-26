@@ -17,6 +17,7 @@ import { claim } from './rows.mjs';
  * @param {Row} row - Routed job
  * @param {LeaseRequest['memory']} offer - Node headroom
  * @param {Map<string, number>} learned - What this lease has read already
+ * @returns {Promise<number> | undefined} The expected memory use, or nothing without an offer.
  */
 const candidateEstimate = (deps, row, offer, learned) =>
   offer ? estimateMemory(deps, row, offer, learned) : undefined;

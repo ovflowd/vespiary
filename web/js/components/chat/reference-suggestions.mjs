@@ -20,6 +20,7 @@ import { wrapIndex } from '../selection-index.mjs';
  * @param {(text:string)=>void} setText - Update the draft
  * @param {{current:HTMLTextAreaElement|null}} input - Composer field
  * @param {{load?:typeof searchReferences,project?:string}} [options] - Search and scope
+ * @returns {{ items: Reference[]; active: number; pick: (item: Reference) => void; onKey: (event: KeyboardEvent) => boolean; onCaret: (event: { type: string; currentTarget: EventTarget | null }) => void }} The items, active, pick and on key.
  */
 export const useReferencePicker = (
   text,
@@ -51,7 +52,10 @@ export const useReferencePicker = (
     });
   };
 
-  /** @param {KeyboardEvent} event - Keyboard navigation */
+  /**
+   * @param {KeyboardEvent} event - Keyboard navigation
+   * @returns {boolean} Whether the check passes for keyboard navigation.
+   */
   const onKey = event => {
     if (!items.length || event.isComposing || event.shiftKey) {
       return false;

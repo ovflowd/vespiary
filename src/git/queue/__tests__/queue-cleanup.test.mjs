@@ -1,3 +1,5 @@
+/** @import { Project } from '#services/models.d.ts' */
+
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -23,7 +25,10 @@ import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
 const HOUR = 3600000;
 const lines = (/** @type {string[]} */ ...rows) => `${rows.join('\n')}\n`;
 const ten = Array.from({ length: 10 }, (_, i) => `line ${i}`);
-/** @param {Record<number,string|null>} edits - Replaced or deleted lines */
+/**
+ * @param {Record<number,string|null>} edits - Replaced or deleted lines
+ * @returns {string}
+ */
 const edited = edits =>
   lines(
     ...ten.flatMap((line, i) => {
@@ -34,7 +39,9 @@ const edited = edits =>
   );
 
 /** @param {TestServices} t - Scratch home and clock
- * @param {object} [policy] - Queue settings */
+ * @param {object} [policy] - Queue settings
+ * @returns {Promise<{ ctx: ModuleContext; p: Project; run: (...args: string[]) => Promise<string>; base: string; commit: (parent: string, files: Files, message: string) => Promise<string>; move: (tip: string) => Promise<string>; add: (branch: string, change: Files | string, { parentId, depends }?: QueueJobLinks) => Promise<string>; fail: (id: string) => Promise<void>; patch: (change: (entries: Entry[]) => void) => Promise<void>; step: () => Promise<Map<string, Entry>>; notices: () => Record<string, unknown>[]; }>}
+ */
 async function lab(t, policy = {}) {
   const { source, run, base: root } = await repository(t.paths.home);
   const ctx = /** @type {ModuleContext} */ (
@@ -52,7 +59,9 @@ async function lab(t, policy = {}) {
   });
   /** @param {string} parent - Commit to build on
    * @param {Files} files - New contents, or null to delete
-   * @param {string} message - Subject */
+   * @param {string} message - Subject
+   * @returns {Promise<string>}
+   */
   async function commit(parent, files, message) {
     await run('read-tree', parent);
     for (const [name, text] of Object.entries(files)) {
@@ -80,14 +89,19 @@ async function lab(t, policy = {}) {
     },
     'start'
   );
-  /** @param {string} tip - New target */
+  /**
+   * @param {string} tip - New target
+   * @returns {Promise<string>}
+   */
   const move = tip => run('branch', '-f', 'main', tip);
   await move(base);
   const actor = { by: 'test' };
   const finish = completeQueuedJob(queue, source);
   /** @param {string} branch - Published branch
    * @param {Files|string} change - Files to change on the first commit, or a reviewed commit
-   * @param {QueueJobLinks} [links] - Earlier work */
+   * @param {QueueJobLinks} [links] - Earlier work
+   * @returns {Promise<string>}
+   */
   async function add(branch, change, { parentId, depends } = {}) {
     let head = change;
     if (typeof head !== 'string') {
@@ -117,7 +131,10 @@ async function lab(t, policy = {}) {
     change(lane.entries);
     await saveLane(ctx, old, lane);
   };
-  /** @param {string} id - Work that failed */
+  /**
+   * @param {string} id - Work that failed
+   * @returns {Promise<void>}
+   */
   const fail = id =>
     patch(entries => {
       const e = entries.find(row => row.id === id);
@@ -125,7 +142,10 @@ async function lab(t, policy = {}) {
       e.state = 'failed';
       e.reason = 'New failures in checks 1';
     });
-  /** One pass of the leader. */
+  /**
+   * One pass of the leader.
+   * @returns {Promise<Map<string, Entry>>}
+   */
   const step = async () => {
     const current = await projects.get(p.id);
     await processProject(ctx, current);
@@ -133,7 +153,10 @@ async function lab(t, policy = {}) {
 
     return new Map(lane.entries.map(e => [e.id, e]));
   };
-  /** Notifications a person would see. */
+  /**
+   * Notifications a person would see.
+   * @returns {Record<string, unknown>[]}
+   */
   const notices = () =>
     t
       .eventsOf('alert')
@@ -440,7 +463,9 @@ it('changes every failed entry in one request, for owners only', async () => {
   }
   const [first, second, waiting] = ids;
   /** @param {'retry-failed'|'remove-failed'} action - Bulk command
-   * @param {boolean} [owner] - Privileged caller */
+   * @param {boolean} [owner] - Privileged caller
+   * @returns {Promise<void | { tip: string; outcome: string; explanation: string; }>}
+   */
   const all = (action, owner = true) =>
     control(ctx, { action, id: p.id }, 'owner', owner);
   await assert.rejects(all('remove-failed'), /No failed entries/);

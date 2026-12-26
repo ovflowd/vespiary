@@ -43,8 +43,11 @@ function boundSha(approval) {
   const land =
     approval.kind === DECISION_KIND && Array.isArray(detail.options)
       ? detail.options.find(
-          /** @param {any} option - Decision option */ option =>
-            option?.action?.type === 'land'
+          /**
+           * @param {any} option - Decision option
+           * @returns {boolean} Whether this option lands a change
+           */
+          option => option?.action?.type === 'land'
         )
       : null;
   const candidate = approval.kind === 'land' ? detail.candidate : null;
@@ -71,6 +74,7 @@ const FIELDS = [
 
 /** An export has no lookup beside it, so a person or a job keeps its id.
  * @param {string} actor - Recorded actor
+ * @returns {string} The recorded actor name, resolved when possible
  */
 const recordedName = actor =>
   actor.startsWith('person:') ? actor : actorById(actor, id => id);

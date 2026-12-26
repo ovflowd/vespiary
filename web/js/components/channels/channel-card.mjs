@@ -247,7 +247,10 @@ export const ChannelCard = ({
   // as "no phone linked yet") only repeats. An error's detail stays, and
   // so does an open pairing window's, which says how far it got.
   const note = actions.hint ?? channel.detail;
-  /** Closes the open dialog. */
+  /**
+   * Closes the open dialog.
+   * @returns {void} No return value.
+   */
   const close = () => setDialog(null);
   /** Drops the unsaved edits too: another channel may get this one's id. */
   const removed = () => {

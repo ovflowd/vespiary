@@ -131,6 +131,7 @@ const SectionCard = ({ sections, current, tab, query, matches }) => {
 
 /**
  * @param {Parameters<typeof SectionCard>[0]} props - Active settings section
+ * @returns {Markup} The settings panel selected by the current route
  */
 const SelectedSettings = props => {
   if (props.current === 'dashboard') {

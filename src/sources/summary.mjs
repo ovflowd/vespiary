@@ -51,7 +51,10 @@ export const describeChanges = (set, maxChars) => {
   const puts = set.changes.filter(change => change.action !== 'delete');
   const deletes = set.changes.filter(change => change.action === 'delete');
   const budget = maxChars - SUMMARY_RESERVE_CHARS;
-  /** @param {number} count - Number of deletions covered by this approval */
+  /**
+   * @param {number} count - Number of deletions covered by this approval
+   * @returns {string} The summary line for planned writes and deletions.
+   */
   const counts = count => `${puts.length} to add or change, ${count} to delete`;
   const heading = counts(deletes.length);
   const lines = [heading];

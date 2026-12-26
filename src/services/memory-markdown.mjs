@@ -4,9 +4,11 @@ import { memoryKey } from '#web/lib/memory-key.mjs';
 import { fields } from './memory-content.mjs';
 import { cleanRecord, cleanBody } from './memory-validation.mjs';
 /** @import {Input,Memory} from './memory-content.mjs' */
+/** @import { z } from 'zod' */
 
 /** Keep heading-like lines inside fenced code with the enclosing note.
  * @param {{name:string,text:string}} file - Uploaded Markdown
+ * @returns {z.infer<typeof fields>[]} One note per heading section.
  */
 const split = ({ name, text: source }) => {
   const text = cleanBody(source);
@@ -51,6 +53,8 @@ const split = ({ name, text: source }) => {
  * @param {{name:string,text:string}} file - Uploaded Markdown
  * @param {Set<string>} existing - Destination keys
  * @param {boolean} independent - Preview one file in isolation
+ * @returns {{ sections: z.infer<typeof fields>[], duplicates: number }} The new
+ * notes and how many were skipped.
  */
 const planFile = (file, existing, independent) => {
   const notes = split(file);
@@ -72,6 +76,9 @@ const planFile = (file, existing, independent) => {
 /** Deduplicate only against the authorized destination, including pending rows.
  * @param {Input} q - File command
  * @param {Memory[]} existing - Current scope
+ * @returns {(ReturnType<typeof planFile> | { sections: never[], duplicates:
+ * number, error: string })[]} A plan per file, with the error of those that
+ * cannot be read.
  */
 export const preview = (q, existing) => {
   if (!q.files || q.items) {
@@ -135,6 +142,7 @@ export const fileResult = (plans, perFile, ids) => {
 
 /** Export readable heading sections without internal ownership metadata.
  * @param {Memory[]} items - Visible notes
+ * @returns {string} One Markdown document with a heading per note.
  */
 export const markdown = items =>
   items

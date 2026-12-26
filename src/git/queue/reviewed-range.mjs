@@ -13,7 +13,10 @@ const unknownRange =
 
 /** @param {GitOptions} options - Private repository
  * @param {string} tip - Verified remote base
- * @param {string} candidate - Commit to locate */
+ * @param {string} candidate - Commit to locate
+ * @returns {Promise<boolean>}
+ * False when the required commit cannot be proven reachable.
+ */
 export async function includesCommit(options, tip, candidate) {
   const probe = await runGit(['cat-file', '--batch-check=%(objecttype)'], {
     ...options,
@@ -88,7 +91,9 @@ export async function assertParts(options, source, push, parts) {
 /** A fix is approved for the change that remains. The commits below it can hold
  * rejected content, so they never enter the target's history.
  * @param {{direct?:boolean,reworked?:boolean}} entry - Approved work
- * @param {string} method - Configured history policy */
+ * @param {string} method - Configured history policy
+ * @returns {string} The effective integration mode for the accepted range.
+ */
 export function landingMethod({ direct, reworked }, method) {
   if (reworked) {
     return 'squash';
@@ -171,7 +176,10 @@ export async function assertCandidate(options, target) {
 }
 
 /** @param {GitOptions} options - Private repository
- * @param {string} range - Commits to identify, oldest first */
+ * @param {string} range - Commits to identify, oldest first
+ * @returns {Promise<{ sha: string; identity: string; }[]>}
+ * Commit IDs and signer identities in log order.
+ */
 const identities = async (options, range) => {
   const log = await git(
     [

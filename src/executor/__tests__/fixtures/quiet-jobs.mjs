@@ -1,3 +1,5 @@
+/** @import { Job } from '#services/models.d.ts' */
+
 /** @import {createExecutorHarness} from '#test/executor.mjs' */
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -11,7 +13,10 @@ import { waitUntil } from '#test/wait.mjs';
 /** @import { JobActivity, PidInfo, ProcStat, TrackedJob } from '#executor/types.d.ts' */
 /** @typedef {Awaited<ReturnType<typeof createExecutorHarness>>} Harness */
 
-/** A job that neither computes nor moves bytes, whatever this host is doing. */
+/**
+ * A job that neither computes nor moves bytes, whatever this host is doing.
+ * @returns {Promise<{ cpuUsec: number; ioBytes: number; }>}
+ */
 export const quiet = async () => ({ cpuUsec: 1, ioBytes: 1 });
 
 /**
@@ -21,6 +26,7 @@ export const quiet = async () => ({ cpuUsec: 1, ioBytes: 1 });
  * @param {{ sleepMs?: number, maxAttempts: number, stallTimeoutMin: number, env?: Record<string, string> }} options
  * - How long the agent sleeps, the attempts, the swarm's limit and what else
  * the agent is told
+ * @returns {Promise<Job>}
  */
 export const enqueueSleeper = async (h, options) => {
   const source = await createSourceRepo();

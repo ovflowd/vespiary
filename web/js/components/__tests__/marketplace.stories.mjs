@@ -238,7 +238,9 @@ export const InstalledCards = {
 const HOSTS = ['build-1', 'build-2', 'build-3', 'mac'];
 
 /** @param {string} name - Node
- * @param {number} index - Its place */
+ * @param {number} index - Its place
+ * @returns {{ id: string; name: string; report: { items: { id: string; kind: string; label: string; installed: string; latest: string; state: string }[] } }} The index and name.
+ */
 const report = (name, index) => ({
   id: `n_${index}`,
   name,
@@ -331,7 +333,9 @@ export const InstalledPrograms = {
 
 /** @param {string} name - Skill
  * @param {string} version - Published version
- * @param {any} [entry] - Installation */
+ * @param {any} [entry] - Installation
+ * @returns {{ id: string; name: string; version: string; entry: any; hub: string; category: string; tags: never[] }} A marketplace entry fixture with a versioned locator.
+ */
 const pin = (name, version, entry) => ({
   id: `${name}-${version}`,
   name,

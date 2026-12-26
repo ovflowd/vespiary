@@ -56,6 +56,7 @@ export default {
  * Assert the actual resource boundary before its first response.
  * @param {() => Markup} render - Surface under test
  * @param {string} selector - Expected shape
+ * @returns {{ render: () => Markup; play: ({ canvasElement }: { canvasElement: HTMLElement }) => Promise<void> }} The render, htmlelement and canvas element.
  */
 const pending = (render, selector) => ({
   render,
@@ -246,7 +247,10 @@ export const RemoteFolders = {
   },
 };
 
-/** @param {string} name - Action that opens the runner dialog */
+/**
+ * @param {string} name - Action that opens the runner dialog
+ * @returns {{ render: () => any; play: ({ canvasElement }: { canvasElement: HTMLElement }) => Promise<void> }} A story with the configured Codex fixtures and browser assertions.
+ */
 const runner = name => ({
   render: () =>
     html`<${CodexInstances}

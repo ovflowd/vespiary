@@ -10,6 +10,8 @@ import { markPersonal } from '../memory-access.mjs';
 
 /** Return only completed evidence, never the job or its metadata.
  * @param {Row} row - A completed job joined to its saved report
+ * @returns {{ id: string, text: string | null, resultSummary: string | null,
+ * diffStat: string | null }} The parts of an earlier job a reviewer may see.
  */
 const evidence = row => {
   const job = toJob(row);
@@ -30,6 +32,8 @@ const reports = `SELECT j.*, r.text AS report FROM jobs j
  * @param {ServiceDeps} deps - Job store
  * @param {Job} job - Review
  * @param {string} [id] - Specific earlier review
+ * @returns {Promise<ReturnType<typeof evidence> | null>} The latest matching
+ * earlier review, if any.
  */
 const prior = async (deps, job, id) => {
   const row = await deps.store.get(
@@ -43,6 +47,8 @@ const prior = async (deps, job, id) => {
 /** Walk explicit continuation links, stopping where the base changes.
  * @param {ServiceDeps} deps - Job store
  * @param {Job} review - Token's job
+ * @returns {Promise<ReturnType<typeof evidence>[]>} Evidence of the ancestors,
+ * nearest first.
  */
 const chain = async ({ store }, review) => {
   const seen = new Set([review.id]);
@@ -97,6 +103,9 @@ async function inheritEvidence(deps, jobId, sources) {
  * @param {ServiceDeps} deps - Store
  * @param {string} reviewId - Derived from the authenticated scope
  * @param {string} [id] - Select a single result
+ * @returns {Promise<{ target: ReturnType<typeof evidence>, ancestors:
+ * ReturnType<typeof evidence>[], previous: ReturnType<typeof evidence> | null,
+ * selected: any }>} The reviewed work, its ancestry and the previous review.
  */
 export const reviewContext = async (deps, reviewId, id) => {
   const row = await deps.store.get(
@@ -130,6 +139,8 @@ export const reviewContext = async (deps, reviewId, id) => {
 /** Add the last report only to the leased copy so reruns never stack reports.
  * @param {ServiceDeps} deps - Store
  * @param {LeasedJob|null} job - Claimed work
+ * @returns {Promise<LeasedJob | null>} The job, with the previous report
+ * appended to its prompt when there is one.
  */
 export const withPreviousReview = async (deps, job) => {
   if (job?.kind !== 'review' || !job.parentId || job.mode !== 'ro') {

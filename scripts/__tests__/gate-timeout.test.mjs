@@ -30,6 +30,7 @@ const runner = `
  * Shorten the real spawn timeout without exposing a gate option.
  * @param {boolean} hang - Keep the fixture alive
  * @param {string[]} args - Output options
+ * @returns {string}
  */
 function gate(hang, ...args) {
   const preload = `

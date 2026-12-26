@@ -102,7 +102,10 @@ const limitsText = own => {
     ['for', 'project', own.projects],
   ];
   const scopes = lists.filter(([, , names]) => names);
-  /** @param {boolean} empty - Whether to take the lists that allow nothing */
+  /**
+   * @param {boolean} empty - Whether to take the lists that allow nothing
+   * @returns {string[]} The selected permission lists, including empty lists if requested.
+   */
   const phrases = empty =>
     scopes
       .filter(([, , names]) => (names.length === 0) === empty)

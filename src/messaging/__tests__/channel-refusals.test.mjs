@@ -5,6 +5,7 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { createHarness, GROUP } from './fixtures/harness.mjs';
 
+/** @import { GroupInfo, MemberInfo } from '../types.d.ts' */
 /** @import { Harness } from './fixtures/harness.mjs' */
 
 /** @type {Harness | null} */
@@ -19,6 +20,7 @@ afterEach(async () => {
  * A WhatsApp channel with a group (`wa`), a fresh one that needs pairing
  * (`fresh`), and Telegram ones with (`tg`) and without (`bare`) a group, all
  * on the memory platform, which pairs whatever it stands in for.
+ * @returns {Promise<Harness>}
  */
 const start = async () => {
   const harness = await createHarness({
@@ -50,6 +52,8 @@ const start = async () => {
  *
  * @param {Harness['hub']} hub
  * @param {string} id
+ * @returns
+ * {((() => Promise<GroupInfo[]>) | (() => Promise<MemberInfo[]>) | (() => Promise<{ ok: true; messageId: string; }>))[]}
  */
 const connectedOnly = (hub, id) => [
   () => hub.groups(id),

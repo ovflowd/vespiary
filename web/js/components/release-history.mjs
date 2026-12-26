@@ -24,9 +24,12 @@ const repositories = new Map([
   ['agent:claude', 'anthropics/claude-code'],
 ]);
 
+/** @import { Release } from '../lib/release-notes.mjs' */
+/** @import { Markup } from '../types.d.ts' */
 /**
  * The installed changelog is also available without upstream access.
  * @param {AbortSignal} signal - Cancel on navigation
+ * @returns {Promise<{ url: string; version: string; date?: string | null; notes?: string | null }[]>} The installed changelog is also available without upstream access.
  */
 const bundled = async signal => {
   const response = await fetch('/ui/CHANGELOG.md', { signal });
@@ -59,6 +62,7 @@ const changelogs = new Map([
  * Keep bundled notes usable when the daemon cannot be reached.
  * @param {any} item - Selected update
  * @param {AbortSignal} signal - Cancel when closed
+ * @returns {Promise<Release[]>} Keep bundled notes usable when the daemon cannot be reached.
  */
 const history = async (item, signal) => {
   const component = item.id.replace(/^agent:/, '');
@@ -77,7 +81,10 @@ const history = async (item, signal) => {
   return releases;
 };
 
-/** @param {{item:any,repo:string}} props - Selected component */
+/**
+ * @param {{item:any,repo:string}} props - Selected component
+ * @returns {Markup} Markup for “Loading release notes”.
+ */
 const Published = ({ item, repo }) => {
   const resource = useResource(
     signal => history(item, signal),
@@ -100,7 +107,10 @@ const Published = ({ item, repo }) => {
       />`;
 };
 
-/** @param {{item:any}} props - Component from a node's report */
+/**
+ * @param {{item:any}} props - Component from a node's report
+ * @returns {Markup} Markup for the icon button, or no content when hidden.
+ */
 export const ReleaseButton = ({ item }) => {
   const [open, setOpen] = useState(false);
   if (!hasReleaseNotes(item)) {
@@ -134,7 +144,10 @@ export const ReleaseButton = ({ item }) => {
     <//>`;
 };
 
-/** @param {{version:string,since:string,onClose:()=>void}} props - Upgrade range */
+/**
+ * @param {{version:string,since:string,onClose:()=>void}} props - Upgrade range
+ * @returns {Markup} Markup for “Loading release notes”.
+ */
 const Upgrade = ({ version, since, onClose }) => {
   const resource = useResource(bundled, []);
   const releases =
@@ -149,7 +162,10 @@ const Upgrade = ({ version, since, onClose }) => {
   <//>`;
 };
 
-/** Show the upgrade once per browser and node, skipping first visits and downgrades. */
+/**
+ * Show the upgrade once per browser and node, skipping first visits and downgrades.
+ * @returns {Markup} Markup for the upgrade, or no content when hidden.
+ */
 export const UpgradeNotes = () => {
   const node = status.value?.node;
   const [previous, setPrevious] = useState('');

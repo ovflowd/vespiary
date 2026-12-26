@@ -11,6 +11,8 @@ const output = z.object({ items: z.array(z.unknown()).max(32) });
 
 /** Discard a whole proposal when either field looks sensitive.
  * @param {unknown} value - Untrusted generation
+ * @returns {z.infer<typeof proposal>[]} The cleaned proposal, or nothing when
+ * it is unusable.
  */
 const sanitize = value => {
   const parsed = proposal.safeParse(value);
@@ -28,6 +30,8 @@ const sanitize = value => {
  * @param {QueueDeps} deps - Services
  * @param {Job} job - Completed job
  * @param {string} result - Job output
+ * @returns {Promise<z.infer<typeof proposal>[]>} At most three notes, empty
+ * when disabled or throttled.
  */
 export const proposals = async ({ store, clock, settings }, job, result) => {
   const { memorySuggestionModels, memoryTokens } = await settings.get('swarm');

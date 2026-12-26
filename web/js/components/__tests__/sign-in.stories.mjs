@@ -111,6 +111,7 @@ let started = Promise.withResolvers();
  * A dialog that can be closed.
  *
  * @param {any} props - What the sign-in gets
+ * @returns {any} Markup for the dialog.
  */
 const Closable = props => {
   const [open, setOpen] = useState(true);

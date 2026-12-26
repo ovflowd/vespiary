@@ -2,6 +2,7 @@ import { bindOperations } from '#core/operations.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
 /** @import { ServiceDeps } from './types.d.ts' */
+/** @import { BoundOperations } from './types.d.ts' */
 
 /**
  * A cached answer, or null when nothing is cached.
@@ -74,6 +75,8 @@ export const forgetIntegration = async ({ store }, integrationId) => {
  * repository listing. Safe to empty at any time.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
+ * @returns {BoundOperations<{ get: typeof get, put: typeof put }>} Reads and
+ * writes of cached answers.
  */
 export const createIntegrationCacheService = deps =>
   bindOperations(deps, { get, put });

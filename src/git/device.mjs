@@ -194,9 +194,16 @@ const pollCli = async (manager, session, run) => {
   const { owner, input } = session;
   const outcome = await checkCliLogin(accountsFor(manager, owner), input, run, {
     owner,
-    /** Check before contacting the host. */
+    /**
+     * Check before contacting the host.
+     * @returns {boolean} True only while the device session is still waiting.
+     */
     wanted: () => stillWaiting(manager, session),
-    /** Exclude cancellation once verification succeeds. */
+    /**
+     * Exclude cancellation once verification succeeds.
+     * @returns {boolean}
+     * True if this poll won the exclusive right to write the account.
+     */
     claim: () => claimWrite(manager, session),
   });
   if (session.state !== 'waiting') {
@@ -597,6 +604,8 @@ const stop = manager => {
  *
  * @param {Omit<Manager, 'sessions' | 'starting'>} deps - Services, host access and the
  * logger
+ * @returns {{ start: (owner: string | DeviceOwner, input: DeviceStart) => Promise<DeviceSessionView>; pollNow: (id: string, owner: string) => Promise<DeviceSessionView>; link: (id: string, owner: string) => SignInLink; cancel: (id: string, owner: string) => DeviceSessionView; stop: () => void; }}
+ * Session operations and cleanup bound to one device-flow manager.
  */
 export const createDeviceFlows = deps => {
   /** @type {Manager} */

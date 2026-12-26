@@ -9,6 +9,7 @@ import { printGpu } from '../gpu/print.mjs';
 import { gpuTarget, hasNvidiaRuntime } from '../gpu/target.mjs';
 import { cli, fakeBin, tempDir } from './fixtures/cli.mjs';
 
+/** @import { GpuStep } from '../gpu/types.d.ts' */
 /** @import { GpuHost, GpuPlan } from '../types.d.ts' */
 /** @import { GpuTarget } from '../gpu/plan.mjs' */
 
@@ -57,6 +58,7 @@ const target = (extra = {}) => ({
 /**
  * The toolkit step on a distro family.
  * @param {any} family
+ * @returns {GpuStep | undefined}
  */
 const pkg = family =>
   planGpuInstall(
@@ -64,7 +66,10 @@ const pkg = family =>
     target()
   ).steps.find(step => step.id === 'toolkit');
 
-/** @param {GpuPlan} plan */
+/**
+ * @param {GpuPlan} plan
+ * @returns {string[]}
+ */
 const ids = plan => plan.steps.map(step => step.id);
 
 describe('vespiary install gpu', () => {

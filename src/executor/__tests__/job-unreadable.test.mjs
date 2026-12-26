@@ -1,3 +1,7 @@
+/** @import { ExecutorHarness } from '#test/types.d.ts' */
+/** @import { Executor as ExecutorType } from '../types.d.ts' */
+/** @import { Job as JobType } from '#services/models.d.ts' */
+
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -69,6 +73,7 @@ const madeUp = JSON.stringify({
  *
  * @param {string} attempt - The job's
  * @param {string} more - Further keys and values, as JSON
+ * @returns {string}
  */
 const madeUpFor = (attempt, more) =>
   madeUp.replace('{', `{"attempt":${JSON.stringify(attempt)},${more},`);
@@ -132,6 +137,7 @@ const replace = async (form, path) => {
  * @param {object} [options] - What differs
  * @param {boolean} [options.isolated] - An agent launcher starts the jobs
  * @param {number} [options.slots] - How many jobs run at once
+ * @returns {Promise<{ h: ExecutorHarness; gate: string; start(options?: ExecutorOptions): Promise<ExecutorType>; enqueue({ paused }?: { paused?: boolean; }): Promise<string>; end: (id: string) => Promise<JobType>; alerts: (id: string) => string[]; }>}
  */
 const setUp = async (t, { isolated = false, slots = 2 } = {}) => {
   const h = await createExecutorHarness({ isolated, maxConcurrentJobs: slots });
@@ -186,7 +192,10 @@ const setUp = async (t, { isolated = false, slots = 2 } = {}) => {
     /** No job gets past its setup while this file is there. */
     gate,
 
-    /** @param {ExecutorOptions} [options] - What differs from the harness */
+    /**
+     * @param {ExecutorOptions} [options] - What differs from the harness
+     * @returns {Promise<ExecutorType>}
+     */
     async start(options) {
       const executor = h.executor({
         heartbeatMs: MINUTE_MS,
@@ -207,7 +216,10 @@ const setUp = async (t, { isolated = false, slots = 2 } = {}) => {
       return executor;
     },
 
-    /** @param {{ paused?: boolean }} [options] - Its agent waits, if no executor runs yet */
+    /**
+     * @param {{ paused?: boolean }} [options] - Its agent waits, if no executor runs yet
+     * @returns {Promise<string>}
+     */
     async enqueue({ paused = false } = {}) {
       const { id } = await h.services.queue.enqueue(
         {
@@ -226,10 +238,16 @@ const setUp = async (t, { isolated = false, slots = 2 } = {}) => {
       return id;
     },
 
-    /** @param {string} id - A job that must end */
+    /**
+     * @param {string} id - A job that must end
+     * @returns {Promise<JobType>}
+     */
     end: id => waitForState(h.services, id, ENDED, PATIENCE_MS),
 
-    /** @param {string} id - The job the owner was told about */
+    /**
+     * @param {string} id - The job the owner was told about
+     * @returns {string[]}
+     */
     alerts: id =>
       h
         .eventsOf('alert')
@@ -243,6 +261,7 @@ const setUp = async (t, { isolated = false, slots = 2 } = {}) => {
  *
  * @param {Executor} executor - Runs the job
  * @param {string} id - The job
+ * @returns {Promise<void>}
  */
 const agentRuns = (executor, id) =>
   waitUntil(
@@ -258,6 +277,7 @@ const agentRuns = (executor, id) =>
  * Queues a paused job for each form.
  *
  * @param {Awaited<ReturnType<typeof setUp>>} test - The project
+ * @returns {Promise<{ form: string; id: string; }[]>}
  */
 const enqueueAll = async ({ enqueue }) => {
   const jobs = [];
@@ -305,7 +325,10 @@ describe('checking the jobs of a node', () => {
     // From here on only this test checks.
     const again = await start({ monitorMs: 60 * MINUTE_MS });
     const parse = t.mock.method(JSON, 'parse');
-    /** @param {string} what - What the file says of itself */
+    /**
+     * @param {string} what - What the file says of itself
+     * @returns {number}
+     */
     const reads = what =>
       parse.mock.calls.filter(({ arguments: [text] }) =>
         String(text).includes(`"made up":"${what}"`)
@@ -536,7 +559,10 @@ for (const isolated of [false, true]) {
       const jobs = await enqueueAll(test);
       // Only this test checks, so the daemon never sees the agent's pid.
       const executor = await start({ monitorMs: 60 * MINUTE_MS });
-      /** @param {string} id - A job that must end */
+      /**
+       * @param {string} id - A job that must end
+       * @returns {Promise<JobType>}
+       */
       const end = async id => {
         await waitUntil(
           async () => {

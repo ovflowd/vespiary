@@ -3,6 +3,7 @@
 
 /** Snapshot browser handles before the drop event loses access.
  * @param {DataTransfer} transfer - Dropped data
+ * @returns {(File | FileSystemEntry)[]} Dropped file-system entries or files that the browser exposes.
  */
 export const droppedFiles = transfer => {
   const items = Array.from(transfer.items ?? []).filter(
@@ -103,6 +104,7 @@ export const walkFiles = async (roots, maxDepth) => {
  * @param {Candidate[]} current - Existing selection
  * @param {Candidate[]} incoming - New candidates
  * @param {Limits} limits - Import constraints
+ * @returns {Candidate[]} File candidates annotated with any reason they cannot be imported.
  */
 export const filterFiles = (current, incoming, limits) => {
   const kept = current.filter(row => row.file && !row.reason);

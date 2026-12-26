@@ -57,8 +57,11 @@ export const backfill = async db => {
       ['question', 'approval'].includes(message.kind) &&
       (recipients.some(person => person.private) ||
         entry.done.some(
-          /** @param {string} key - Delivered target */ key =>
-            String(key).startsWith('dm:')
+          /**
+           * @param {string} key - Delivered target
+           * @returns {boolean}
+           * Whether the legacy key identifies a direct-message recipient.
+           */ key => String(key).startsWith('dm:')
         ))
     ) {
       entry.done.push('private-copy');
@@ -70,7 +73,11 @@ export const backfill = async db => {
   }
 };
 
-/** @param {string} value - Legacy JSON, possibly damaged */
+/**
+ * @param {string} value - Legacy JSON, possibly damaged
+ * @returns {ReturnType<typeof JSON.parse> | null}
+ * The decoded legacy value, or null for malformed JSON.
+ */
 const decode = value => {
   try {
     return JSON.parse(value);

@@ -9,6 +9,7 @@ import { SERIALIZABLE } from './constants.mjs';
 import { getValue, setValue } from './kv.mjs';
 
 /** @import { Actor, Board, BoardSection, BoardService, ServiceDeps } from './types.d.ts' */
+/** @import { BoundOperations } from './types.d.ts' */
 
 /** The longest board, whole or joined from the orchestrators' sections. */
 const BOARD_MAX = 100_000;
@@ -310,6 +311,9 @@ const pruneSections = (deps, keep, actor) =>
  * The orchestrator's published status text.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
+ * @returns {BoundOperations<{ get: typeof getBoard, set: typeof setBoard,
+ * sections: typeof listSections, dropSection: typeof dropSection,
+ * pruneSections: typeof pruneSections }>} The bound board operations
  */
 export const createBoardService = deps =>
   bindOperations(deps, {

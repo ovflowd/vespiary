@@ -213,7 +213,10 @@ function notes({ batchWith, work, tries, landingDenied }) {
     landingDenied ?? '',
   ].filter(Boolean);
 }
-/** @param {Array<{name:string,base:string,paused:boolean,pauseReason?:string,landingLock?:{owner:string},entries:Array<{id:string,state:string,title?:string,category:string,status:string} & Progress>}>} lanes - Dashboard response */
+/**
+ * @param {Array<{name:string,base:string,paused:boolean,pauseReason?:string,landingLock?:{owner:string},entries:Array<{id:string,state:string,title?:string,category:string,status:string} & Progress>}>} lanes - Dashboard response
+ * @returns {string[]} Queue lines in display order.
+ */
 export function compact(lanes) {
   if (!lanes.length) {
     return ['No merge queues'];

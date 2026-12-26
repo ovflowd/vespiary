@@ -16,6 +16,7 @@ import { FormFooter } from '../forms/form-footer.mjs';
 import { SubmitForm } from '../forms/submit-form.mjs';
 import { Notice } from '../notice.mjs';
 
+/** @import { Submission } from '../../types.d.ts' */
 /** @import { Markup, PlatformInfo } from '../../types.d.ts' */
 
 /** Longest channel id the server accepts. */
@@ -364,7 +365,9 @@ export const ChannelForm = ({
 
 /** @param {any} channel - Edited channel
  * @param {string} [initialPlatform] - Creation default
- * @param {Record<string,string|boolean>} [proposal] - Values an agent filled in */
+ * @param {Record<string,string|boolean>} [proposal] - Values an agent filled in
+ * @returns {ReturnType<typeof useDraftForm>} The new channel's draft values and edit and save controls.
+ */
 export function useChannelDraft(channel, initialPlatform, proposal) {
   const start = { ...channel, ...proposal };
   const initial = {
@@ -393,7 +396,9 @@ export function useChannelDraft(channel, initialPlatform, proposal) {
 }
 
 /** @param {ReturnType<typeof useDraftForm>} edits - Channel draft
- * @param {{channel:any,existingIds:string[],info:Parameters<typeof secretsToSend>[0],suggestedId:string,proposal?:Record<string,string|boolean>,onDone:(channel:any)=>void}} options - Save options */
+ * @param {{channel:any,existingIds:string[],info:Parameters<typeof secretsToSend>[0],suggestedId:string,proposal?:Record<string,string|boolean>,onDone:(channel:any)=>void}} options - Save options
+ * @returns {Submission} The submission controls for the current form.
+ */
 function useChannelSubmit(
   edits,
   { channel, existingIds, info, suggestedId, proposal, onDone }

@@ -136,14 +136,20 @@ const drainEntry = async (deps, key, entry) => {
   );
 };
 
-/** @param {OutboundMessage} message - Stored selection */
+/**
+ * @param {OutboundMessage} message - Stored selection
+ * @returns {boolean} Whether an older entry still needs its recipients resolved.
+ */
 const unresolvedAudience = message =>
   (!message.recipientIds &&
     (message.dm || message.to.length > 0 || !message.recipientRoles)) ||
   (message.dm && !message.recipientRoles && !message.recipientIds?.length) ||
   (!message.recipientRoles && message.to.some(item => /role:/i.test(item)));
 
-/** @param {OutboundMessage} message - Stored selection */
+/**
+ * @param {OutboundMessage} message - Stored selection
+ * @returns {OutboundMessage} The entry with legacy broadcast selection normalized.
+ */
 const normalizeAudience = message => {
   // Older entries pinned all broadcasts as an empty list. An explicit
   // role selector is still identifiable by the stored selector.

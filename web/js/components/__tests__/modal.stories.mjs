@@ -10,6 +10,7 @@ import { FormFooter } from '../forms/form-footer.mjs';
 import { MarkdownField } from '../markdown-field.mjs';
 import { opened } from './opened.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 /**
@@ -56,7 +57,10 @@ export const Form = {
   },
 };
 
-/** @param {{ title: string, children: any, onSubmit?: () => void, unmounts?: boolean }} props - A dialog and whether it leaves the page when it closes */
+/**
+ * @param {{ title: string, children: any, onSubmit?: () => void, unmounts?: boolean }} props - A dialog and whether it leaves the page when it closes
+ * @returns {VNode} Markup for the from button, or no content when hidden.
+ */
 const FromButton = ({ unmounts, ...props }) => {
   const [open, setOpen] = useState(false);
   const modal = html`<${Modal}
@@ -242,7 +246,10 @@ export const ForgetsItsContentOnClose = {
   play: async context => {
     const { canvasElement } = context;
     await opened(context);
-    /** @param {string} selector - What to find in the open dialog */
+    /**
+     * @param {string} selector - What to find in the open dialog
+     * @returns {HTMLElement} The matching element inside the current dialog.
+     */
     const find = selector =>
       /** @type {HTMLElement} */ (
         canvasElement.querySelector(`dialog ${selector}`)
@@ -289,11 +296,17 @@ export const ExtraLarge = {
   },
 };
 
-/** @param {{footer:boolean}} props - Use the nested form footer */
+/**
+ * @param {{footer:boolean}} props - Use the nested form footer
+ * @returns {VNode} Markup for “Document”, or no content when hidden.
+ */
 const DocumentModal = ({ footer }) => {
   const [open, setOpen] = useState(true);
   const [value, setValue] = useState('');
-  /** Close the editor. */
+  /**
+   * Close the editor.
+   * @returns {void} No return value.
+   */
   const close = () => setOpen(false);
   return html`<${Modal} open=${open} title="Document" onClose=${close}>
       <${MarkdownField} label="Draft" value=${value} onInput=${setValue} />

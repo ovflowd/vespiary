@@ -28,7 +28,10 @@ const EXPAND = '  paste again to expand';
 const TOOLS = '  Called tracker 5 times (ctrl+o to expand)';
 const API_ERROR = '● API Error: 503 Service Unavailable';
 
-/** @param {string} pane */
+/**
+ * @param {string} pane
+ * @returns {boolean}
+ */
 const busy = pane => classifyPane(pane, HINTS).busy;
 
 describe('the working screen of Claude Code', () => {
@@ -105,7 +108,10 @@ describe('the working screen of Claude Code', () => {
 
 const TURN = [...EARLIER, '', ...message('one\ntwo')];
 
-/** @param {string[]} rows - What follows the message */
+/**
+ * @param {string[]} rows - What follows the message
+ * @returns {"answered" | "failed" | "history" | "queued" | null}
+ */
 const evidence = (...rows) =>
   turnEvidence(
     claudeScreen(EARLIER),
@@ -136,7 +142,11 @@ describe('the queue of Claude Code', () => {
 
   it('tells a turn that scrolled out from one that was taken back', () => {
     const before = claudeScreen(['  An older reply.', '', DONE]);
-    /** @param {string[]} rows - The later transcript */
+    /**
+     * @param {string[]} rows - The later transcript
+     * @returns {"answered" | "displaced" | "failed" | "history" | "queued" |
+     * "scrolled" | null}
+     */
     const later = (...rows) =>
       laterEvidence(before, claudeScreen(rows), ['one'], HINTS);
     assert.equal(later('  An older reply.', '', DONE), 'displaced');

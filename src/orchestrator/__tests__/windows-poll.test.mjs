@@ -4,6 +4,12 @@ import { describe, it } from 'node:test';
 import { WindowsPoll } from '../windows-poll.mjs';
 
 /** @import { ObservedWindow } from '#providers/types.d.ts' */
+/** @import { WindowsSource } from '../windows-poll.mjs' */
+
+/** @typedef {{id: string, readUsageWindows: (env: Record<string, string>) => Promise<(typeof WINDOW)[]>}} WindowAdapter */
+/** @typedef {(namespace: string, key: string, value: unknown) => Promise<void>} SetValue */
+/** @typedef {(namespace: string, key: string) => Promise<unknown>} GetValue */
+/** @typedef {{reported: ObservedWindow[], source: WindowsSource}} WindowRecord */
 
 const WINDOW = {
   kind: 'session',
@@ -13,7 +19,26 @@ const WINDOW = {
   observedAt: 1,
 };
 
-/** A runtime with an in-memory kv, a manual clock and a recording spy. */
+/**
+ * A runtime with an in-memory kv, a manual clock and a recording spy.
+ *
+ * @returns {{
+ *   runtime: {
+ *     nodeId: string,
+ *     now: number,
+ *     clock: {now: () => number},
+ *     getProvider: () => WindowAdapter,
+ *     services: {kv: {set: SetValue, get: GetValue}},
+ *     kvSet: (key: string, value: unknown) => Promise<void>,
+ *     kvGet: (key: string) => Promise<unknown>,
+ *     recordWindows: (reported: ObservedWindow[], source: WindowsSource) => Promise<void>
+ *   },
+ *   adapter: WindowAdapter,
+ *   kv: Map<string, unknown>,
+ *   reads: {env: Record<string, string>}[],
+ *   recorded: WindowRecord[]
+ * }}
+ */
 const fakeRuntime = () => {
   /** @type {Map<string, unknown>} */
   const kv = new Map();
@@ -21,7 +46,10 @@ const fakeRuntime = () => {
   const reads = [];
   const adapter = {
     id: 'codex',
-    /** @param {Record<string, string>} env */
+    /**
+     * @param {Record<string, string>} env
+     * @returns {Promise<(typeof WINDOW)[]>}
+     */
     readUsageWindows: async env => {
       reads.push({ env });
       return [WINDOW];
@@ -40,7 +68,11 @@ const fakeRuntime = () => {
         set: async (namespace, key, value) => {
           kv.set(`${namespace}/${key}`, value);
         },
-        /** @param {string} namespace @param {string} key */
+        /**
+         * @param {string} namespace
+         * @param {string} key
+         * @returns {Promise<unknown>}
+         */
         get: async (namespace, key) => kv.get(`${namespace}/${key}`),
       },
     },
@@ -48,7 +80,10 @@ const fakeRuntime = () => {
     kvSet: async (key, value) => {
       kv.set(`orchestrator/${key}`, value);
     },
-    /** @param {string} key */
+    /**
+     * @param {string} key
+     * @returns {Promise<unknown>}
+     */
     kvGet: async key => kv.get(`orchestrator/${key}`),
     /** @param {ObservedWindow[]} reported @param {any} source */
     recordWindows: async (reported, source) => {

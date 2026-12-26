@@ -18,10 +18,15 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { cli, fakeBin, tempDir } from './fixtures/cli.mjs';
 
+/** @import { CliResult } from './fixtures/cli.mjs' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { Module } from '#src/types.d.ts' */
+/** @import { Daemon } from '#src/types.d.ts' */
 
-/** @param {string} path */
+/**
+ * @param {string} path
+ * @returns {Promise<number>}
+ */
 async function modeOf(path) {
   const info = await stat(path);
   return info.mode & 0o777;
@@ -330,7 +335,10 @@ describe('vespiary init (non-interactive)', () => {
     });
     t.after(() => target.stop());
     const file = join(temp.dir, 'models.yaml');
-    /** @param {string} model @param {string[]} flags */
+    /**
+     * @param {string} model @param {string[]} flags
+     * @returns {Promise<CliResult>}
+     */
     const apply = async (model, ...flags) => {
       await writeFile(
         file,
@@ -828,7 +836,10 @@ describe('vespiary init --join', () => {
           },
         }
       );
-    /** @param {Module[]} modules */
+    /**
+     * @param {Module[]} modules
+     * @returns {Promise<Daemon>} The started daemon.
+     */
     const start = modules =>
       startDaemon({
         env: { ...daemonEnv, ...pasted },

@@ -14,12 +14,15 @@ import {
   hasCommit,
   plainGitDir,
 } from '../range-diff.mjs';
+/** @import { SourceGit } from '../../sources/types.d.ts' */
+/** @import { Paths } from '../../core/types.d.ts' */
 
 /**
  * A diff repository that borrows the objects of a clone jobs write to, and a
  * commit of a job in it.
  *
  * @param {NonNullable<Awaited<ReturnType<typeof jailHome>>>} h - Workspaces
+ * @returns {Promise<{ deps: { git: SourceGit; paths: Paths; }; plain: string; range: { base: string; head: string; }; }>} The dependencies, folders and commits of the diff.
  */
 const diffs = async h => {
   const mine = await h.prepare('j_mine');

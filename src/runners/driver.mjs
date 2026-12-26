@@ -11,6 +11,8 @@ const SHOW_PROPERTIES = 'Id,ActiveState,SubState,MainPID,Result,ExecMainStatus';
 
 /** Split only at the first equals sign, which may also occur in a value.
  * @param {string} block - Properties of one unit
+ * @returns {Record<string, string>}
+ * The fields reported by systemd, keyed by their property names.
  */
 const unitFields = block => {
   /** @type {Record<string, string>} */

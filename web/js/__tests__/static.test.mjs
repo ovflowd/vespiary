@@ -318,7 +318,10 @@ describe('dashboard tables', () => {
   });
 });
 
-/** @param {string} specifier */
+/**
+ * @param {string} specifier
+ * @returns {string} The package name parsed from the locator.
+ */
 const packageOf = specifier =>
   specifier
     .split('/')

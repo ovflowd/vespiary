@@ -16,6 +16,7 @@ import {
 } from './delivery-helpers.mjs';
 import { createHarness, PHONES } from './fixtures/harness.mjs';
 
+/** @import { HumanRequest } from '../../services/request-types.d.ts' */
 /** @import { Harness } from './fixtures/harness.mjs' */
 
 /** @type {Harness | null} */
@@ -33,6 +34,7 @@ cleanupHarness(
  *
  * @param {Harness} harness - The active harness
  * @param {Parameters<Harness['receive']>[0]} second - The other chat message
+ * @returns {Promise<(text: string) => HumanRequest | undefined>}
  */
 const twoRequests = async (harness, second) => {
   await harness.receive({
@@ -293,17 +295,26 @@ it('retains a rate-limited Slack group reply when the hub stops', async test => 
   assert.equal(attempts, 1);
 });
 
-/** @param {boolean} dm - The channel can send DMs */
+/**
+ * @param {boolean} dm - The channel can send DMs
+ * @returns {"This answer is private." | "Open a private chat for this answer."}
+ */
 const groupAcknowledgment = dm =>
   dm ? 'This answer is private.' : 'Open a private chat for this answer.';
 
-/** @param {boolean} group - Whether the reply starts in the group */
+/**
+ * @param {boolean} group - Whether the reply starts in the group
+ * @returns {{ from: string; chatKind: "group"; chatId: string; } | { from: string; chatKind: "dm"; chatId: string; }}
+ */
 const replyOrigin = group =>
   group
     ? { from: '456', chatKind: /** @type {const} */ ('group'), chatId: '789' }
     : { from: '456', chatKind: /** @type {const} */ ('dm'), chatId: '456' };
 
-/** @param {string} scenario - Change to apply between transport attempts */
+/**
+ * @param {string} scenario - Change to apply between transport attempts
+ * @returns {"Discord DM lookup" | "Discord HTTP retry"}
+ */
 const replyBoundary = scenario =>
   scenario === 'deferred project revoked'
     ? 'Discord HTTP retry'

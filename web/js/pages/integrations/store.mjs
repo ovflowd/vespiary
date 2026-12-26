@@ -30,11 +30,31 @@ import { useIntegrations } from './overview.mjs';
 import { CATEGORIES } from './sections.mjs';
 import { Sources } from './sources.mjs';
 
-/** @param {Record<string,string>} labels - Choices */
+/**
+ * @typedef {{id: string; kind: string; label: string; installed: string | null;
+ * latest: string | null; state: string}} UpdateItem
+ */
+/** @import { Markup, Resource } from '../../types.d.ts' */
+/** @import { Listing } from '../../lib/marketplace.mjs' */
+/** @import { CatalogueModel } from './models.mjs' */
+/** @import { KindInfo } from '../../lib/integration-kinds.mjs' */
+/**
+ * @typedef {{nodes: {id: string; name: string; report?: {items:
+ * UpdateItem[]}}[]}} UpdateReport
+ */
+
+/**
+ * @param {Record<string,string>} labels - Choices
+ * @returns {{ value: string; label: string }[]} Select options with their
+ * values and labels
+ */
 const options = labels =>
   Object.entries(labels).map(([value, label]) => ({ value, label }));
 
-/** @param {{nodes:any[],activity:boolean}} props - Scope */
+/**
+ * @param {{nodes:any[],activity:boolean}} props - Scope
+ * @returns {Markup} Inventory search and filter controls
+ */
 export const Controls = ({ nodes, activity }) => {
   const { query } = location.value;
   const status = {
@@ -84,14 +104,23 @@ export const Controls = ({ nodes, activity }) => {
     />`;
 };
 
-/** Share health data across the tabs and installed inventory. */
+/** Share health data across the tabs and installed inventory.
+ * @returns {{
+ * list: ReturnType<typeof useIntegrations>;
+ * reports: ReturnType<typeof useUpdates>
+ * }} The catalog inventory and installation-report resources
+ */
 export function useInventory() {
   const list = useIntegrations(null);
   const reports = useUpdates();
   return { list, reports };
 }
 
-/** @param {ReturnType<typeof useInventory> & {marketplace:boolean}} props - Inventory and selected view */
+/**
+ * @param {ReturnType<typeof useInventory> & {marketplace:boolean}} props - Inventory and selected view
+ * @returns {Markup} Inventory or marketplace content with loading and error
+ * feedback
+ */
 export function Store({ marketplace, list, reports }) {
   const owner = isAdmin();
   const query = location.value.query;
@@ -134,7 +163,10 @@ export function Store({ marketplace, list, reports }) {
   </div>`;
 }
 
-/** @param {any} input - Catalogue responses */
+/**
+ * @param {any} input - Catalogue responses
+ * @returns {Listing[]} Available tools interleaved by source group
+ */
 function available({ kinds, items, nodes, query, families, data, pins }) {
   const entries = (kinds.data?.kinds ?? []).map((/** @type {any} */ kind) => {
     const connections = items.filter(
@@ -167,7 +199,13 @@ function available({ kinds, items, nodes, query, families, data, pins }) {
   ).flat();
 }
 
-/** @param {boolean} [marketplace] - Load discovery metadata */
+/**
+ * @param {boolean} [marketplace] - Load discovery metadata
+ * @returns {{
+ * families: Resource<{models?: CatalogueModel[]; refreshedAt?: string}>;
+ * kinds: Resource<{kinds?: KindInfo[]
+ * }>}} The model family and integration kind resources
+ */
 function useOffers(marketplace) {
   const families = useModelLibrary(Boolean(marketplace));
   const kinds = useResource(
@@ -180,7 +218,10 @@ function useOffers(marketplace) {
   return { families, kinds };
 }
 
-/** @param {any} props - Inventory and owner controls */
+/**
+ * @param {any} props - Inventory and owner controls
+ * @returns {Markup} The installed inventory or its activity feed
+ */
 function Inventory({
   owner,
   query,

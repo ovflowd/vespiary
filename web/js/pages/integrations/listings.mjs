@@ -27,7 +27,11 @@ export const starters = [
   jobs: {},
   tags: ['local'],
 }));
-/** @param {any} data - Owner catalog */
+/**
+ * @param {any} data - Owner catalog
+ * @returns {any[]} Catalog listings with the source-specific publication and
+ * installation metadata
+ */
 export function listings(data) {
   /** @type {any[]} */
   const items = [];
@@ -103,7 +107,13 @@ function directory(data, add) {
   }
 }
 
-/** @param {any} item - Installed version under review */
+/**
+ * @param {any} item - Installed version under review
+ * @returns {{
+ * action: 'remove'; kind: string; name: string; reviewedRevision?: string;
+ * hub?: string; checksum?: string
+ * }} The removal request with the installed entry's review identity
+ */
 export function removalFor({ category: kind, name, entry }) {
   const identity =
     kind === 'servers'
@@ -112,7 +122,11 @@ export function removalFor({ category: kind, name, entry }) {
   return { action: 'remove', kind, name, ...identity };
 }
 
-/** @param {any} item - Selected version */
+/**
+ * @param {any} item - Selected version
+ * @returns {any} The install or save action for the listing: a `save` with the
+ * server's declaration, or an `install` or `scope` pinned to a checksum
+ */
 export function actionFor(item) {
   const { entry, hub, name, checksum, category } = item;
   const server = category === 'servers';
@@ -133,11 +147,18 @@ export function actionFor(item) {
 }
 
 /** The mark behind its name says that an entry is verified.
- * @param {string|undefined} status - Publication status */
+ * @param {string|undefined} status - Publication status
+ * @returns {string | undefined} The verification warning, or undefined when
+ * verified
+ */
 const doubt = status => (status === 'verified' ? undefined : status);
 
 /** @param {any} data - Catalog
- * @param {any[]} items - Output */
+ * @param {any[]} items - Output
+ * @returns {(value: Record<string, unknown>, category: string,
+ * entry: object | null, hub?: string) => void} A callback that appends the
+ * listing once per catalog identity
+ */
 function append(data, items) {
   const seen = new Set();
   /** @param {any} value - Declaration
@@ -183,7 +204,10 @@ function append(data, items) {
 }
 
 /** @param {any} data - Published indexes
- * @param {string} hub - Source */
+ * @param {string} hub - Source
+ * @returns {string | undefined} The listing's source URL, if supplied by its
+ * hub
+ */
 function sourceLink(data, hub) {
   if (hub === 'vespiary') {
     return 'https://github.com/ovflowd/vespiary';

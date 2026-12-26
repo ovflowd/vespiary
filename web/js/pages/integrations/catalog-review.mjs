@@ -28,9 +28,17 @@ export const useReview = (saved, revision, visible = true) => {
     kept.current = saved;
   }
 
-  /** Goes on with what is saved now. */
+  /**
+   * Goes on with what is saved now.
+   *
+   * @returns {void} Nothing; the review takes the saved revision.
+   */
   const accept = () => review({ revision });
-  /** Begins again with whatever comes next, such as what this page saved. */
+  /**
+   * Begins again with whatever comes next, such as what this page saved.
+   *
+   * @returns {void} Nothing; the review starts over.
+   */
   const restart = () => review(null);
 
   useLayoutEffect(() => {

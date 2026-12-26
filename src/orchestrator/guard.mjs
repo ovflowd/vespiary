@@ -52,14 +52,15 @@ export { holdsWakes, usageLimitedOf } from './usage-pause.mjs';
 
 /**
  * @import {
- *   GuardAction,
- *   GuardInput,
- *   GuardResult,
- *   GuardState,
- *   GuardStatus,
- *   PaneObservation,
- *   PendingWork,
- *   UsageLimitEpisode,
+ * GuardAction,
+ * GuardInput,
+ * GuardResult,
+ * GuardState,
+ * GuardStatus,
+ * PaneObservation,
+ * PanePrompt,
+ * PendingWork,
+ * UsageLimitEpisode,
  * } from './types.d.ts'
  */
 
@@ -271,7 +272,11 @@ const staleAlert = (state, { now, idleMs, dialog }) => {
   };
 };
 
-/** @param {PaneObservation} observation - Live input and controls */
+/**
+ * @param {PaneObservation} observation - Live input and controls
+ * @returns {boolean | (PanePrompt & { cli: string; }) | undefined}
+ * The first blocker in guard order, or a falsy value when clear.
+ */
 const blockedUsageProbe = ({ busy, dialog, prompt, draft }) =>
   busy || dialog || prompt || draft;
 

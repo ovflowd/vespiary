@@ -140,6 +140,8 @@ export const wrapperFailure = async ({ jobId, shared, attempt }) => {
  * @param {{signal:string|null,error:string|null,exitCode:number|null}|null} status - Agent exit
  * @param {string} tail - Agent stderr
  * @param {boolean} [wrapperKilled] - Kernel identified the wrapper as the OOM victim
+ * @returns {boolean}
+ * True only when the exit is consistent with the recorded resource event.
  */
 export const causedExit = (event, status, tail, wrapperKilled = false) => {
   if (!status) {
@@ -167,6 +169,8 @@ export const causedExit = (event, status, tail, wrapperKilled = false) => {
  * A unit counter alone cannot identify the victim. Check the kernel's
  * victim record for this attempt only if the wrapper left no status.
  * @param {TrackedJob} item - Failed attempt
+ * @returns {Promise<boolean>}
+ * False when the kernel log does not name this attempt as the victim.
  */
 export const wrapperOom = async item => {
   if (!item.oomGroup || !item.pid || item.state.launchedAt === null) {
@@ -191,6 +195,8 @@ export const wrapperOom = async item => {
  * @param {string} records - Newline-delimited journal JSON
  * @param {string} group - Watched cgroup
  * @param {number} pid - Wrapper pid
+ * @returns {boolean}
+ * True when a complete record identifies the expected cgroup and PID.
  */
 export const namesVictim = (records, group, pid) =>
   records.split('\n').some(line => {

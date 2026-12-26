@@ -7,6 +7,7 @@ import { invalid } from '#core/errors.mjs';
 import { runCommand } from '#core/process.mjs';
 import { CLI_ENTRY } from '#core/shell.mjs';
 
+/** @import { CommandResult } from '../core/types.d.ts' */
 /** @import { CommandContext } from './types.d.ts' */
 
 export const LABEL = 'org.vespiary.satellite';
@@ -14,21 +15,33 @@ export const LABEL = 'org.vespiary.satellite';
 export const USER_INSTALL =
   'Install from the logged-in user account on the target platform';
 
-/** Name scoped to this login. */
+/**
+ * Name scoped to this login.
+ * @returns {string} The Windows scheduled task name.
+ */
 export const taskName = () => `Vespiary-${userInfo().username}`;
 
-/** @param {string} value - XML text */
+/**
+ * @param {string} value - XML text
+ * @returns {string} Text safe to embed in an XML element.
+ */
 const xml = value =>
   value
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;');
 
-/** @param {string} value - PowerShell literal */
+/**
+ * @param {string} value - PowerShell literal
+ * @returns {string} A quoted PowerShell argument.
+ */
 const quote = value =>
   `[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(value).toString('base64')}'))`;
 
-/** @param {{home:string,node:string,entry:string,logs:string,start:boolean}} options - LaunchAgent settings */
+/**
+ * @param {{home:string,node:string,entry:string,logs:string,start:boolean}} options - LaunchAgent settings
+ * @returns {string} The launchd property list.
+ */
 export const launchAgent = ({
   home,
   node,
@@ -51,7 +64,10 @@ export const launchAgent = ({
 </dict></plist>
 `;
 
-/** @param {{home:string,node:string,entry:string,user:string}} options - Interactive logon task settings */
+/**
+ * @param {{home:string,node:string,entry:string,user:string}} options - Interactive logon task settings
+ * @returns {string} The Windows Task Scheduler XML.
+ */
 export const logonTask = ({ home, node, entry, user }) => {
   const script = `$env:VESPIARY_HOME=${quote(home)}; & (${quote(node)}) (${quote(entry)}) daemon; exit $LASTEXITCODE`;
   const encoded = Buffer.from(script, 'utf16le').toString('base64');
@@ -71,15 +87,24 @@ export const logonTask = ({ home, node, entry, user }) => {
 `;
 };
 
-/** @param {string[]} args - launchctl arguments */
+/**
+ * @param {string[]} args - launchctl arguments
+ * @returns {Promise<CommandResult>} The process result, including its exit status.
+ */
 export const launchctl = args =>
   runCommand('/bin/launchctl', args, { env: process.env, timeoutMs: 15000 });
 
-/** The login agent may be installed but unloaded during migration. */
+/**
+ * The login agent may be installed but unloaded during migration.
+ * @returns {string} The expected property-list path in the current home.
+ */
 const agentFile = () =>
   join(homedir(), 'Library', 'LaunchAgents', `${LABEL}.plist`);
 
-/** @param {{windows:boolean,home:string,print:boolean,start:boolean}} options - Service options */
+/**
+ * @param {{windows:boolean,home:string,print:boolean,start:boolean}} options - Service options
+ * @returns {Promise<string>} The definition in print mode or the installed service path.
+ */
 export const desktopService = async ({ windows, home, print, start }) => {
   const library = join(homedir(), 'Library');
   const logs = join(library, 'Logs', 'Vespiary');
@@ -123,6 +148,7 @@ export const desktopService = async ({ windows, home, print, start }) => {
 /**
  * @param {string} definition - Task XML
  * @param {boolean} start - Start now
+ * @returns {Promise<string>} The registered task name.
  */
 const registerTask = async (definition, start) => {
   const result = await runCommand(

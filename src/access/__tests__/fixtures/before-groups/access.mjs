@@ -3,6 +3,7 @@
 import { effectivePermissions, may } from './permissions.mjs';
 
 /** @import { PersonPermissions, PermissionScope } from '#services/types.d.ts' */
+/** @import { ChatKind, PersonAction } from '#services/types.d.ts' */
 /** @typedef {{roles:readonly string[], permissions?:PersonPermissions|null, id?:string}} Principal */
 /** @typedef {{scope:'system'|'project'|'node'|'integration'|'person', id?:string, name?:string}} Resource */
 /** @typedef {{permission:string, resource:Resource, recipientIds?:readonly string[], requiredRoles?:readonly string[]}} AccessEvent */
@@ -32,6 +33,7 @@ const projectOf = resource => {
  * @param {Principal} person - Current identity
  * @param {string} kind - Notification category
  * @param {Resource} [resource] - Scope of the notice
+ * @returns {boolean} Whether the person receives it.
  */
 const receives = (person, kind, resource) => {
   if (resource?.scope === 'person') {
@@ -113,6 +115,7 @@ export const can = (person, permission, resource) => {
 /**
  * @param {Principal} person - Current identity
  * @param {ReturnType<typeof projectOf>} project - The affected project, if any
+ * @returns {boolean} Whether the project is in scope, including a global grant.
  */
 const inAdministrativeScope = (person, project) => {
   const { projects } = effectivePermissions(person);
@@ -129,6 +132,7 @@ const inAdministrativeScope = (person, project) => {
  * Match persisted role selectors while migrating legacy chat access.
  * @param {Principal} person - Current identity
  * @param {readonly string[]} roles - Required legacy roles
+ * @returns {boolean} Whether any selected role is held by the person.
  */
 export const matchesRoles = (person, roles) =>
   person.roles.some(role => roles.includes(role));
@@ -153,6 +157,7 @@ export const recipientsFor = (event, people) =>
 /**
  * Policy inputs used to authorize reads from persisted chat rows.
  * @param {Principal} person - Current identity
+ * @returns {{ actions: PersonAction[]; projects: string[] | null; chats: ChatKind[]; channels: string[] | null; custom: boolean; owner: boolean; roles: readonly string[]; }} The actions, projects and chats the person may read.
  */
 export const historyGrants = person => ({
   owner: can(person, 'instance.owner'),

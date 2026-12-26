@@ -41,6 +41,7 @@ const oncePerPress = event => {
 /**
  * Keeps an action in flight across renders and reports failures.
  * @param {() => unknown} onClick - The action
+ * @returns {{ busy: boolean; run: () => Promise<void> }} The busy and run.
  */
 const useAction = onClick => {
   const [busy, setBusy] = useState(false);

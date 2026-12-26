@@ -16,6 +16,7 @@ const ownWork = 'You queued this work, so another person has to approve it.';
  *
  * @param {Record<string, any>} parameters - Story parameters
  * @param {number} i - Position in the list
+ * @returns {{ kind: string; landingDenied?: string | undefined; detail: { context: string; options: ({ label: string; consequence: string; action: { type: string; workItem: string; sha: string; }; } | { action?: undefined; label: string; consequence: string; })[]; landing: { key: string; base: string; change: null; quoted: boolean; }; choices?: undefined; }; requesterPersonId?: undefined; } | { kind: string; detail: { landing?: undefined; context?: undefined; options?: undefined; choices?: undefined; }; requesterPersonId: string; } | { requesterPersonId?: undefined; kind: string; detail: { landing?: undefined; context: string; options: ({ label: string; consequence: string; action: { type: string; commands: string[][]; }; } | { action?: undefined; label: string; consequence: string; })[]; choices?: undefined; }; } | { requesterPersonId?: undefined; kind: string; detail: { landing?: undefined; context: string; options: ({ label: string; consequence: string; action: { type: string; }; } | { action?: undefined; label: string; consequence: string; })[]; choices?: undefined; }; } | { requesterPersonId?: undefined; kind: string; detail: { landing?: undefined; context?: undefined; options?: undefined; choices: string[]; }; } | { requesterPersonId?: undefined; kind: string; detail: { landing?: undefined; context?: undefined; options?: undefined; choices?: undefined; }; }} The own work.
  */
 const approvalShape = (
   { review, questions, upgrades, checks, landings },
@@ -402,7 +403,10 @@ export const KeepsNoteAfterFailure = {
       );
       await userEvent.click(box);
     }
-    /** Open the shared question again for the same selection. */
+    /**
+     * Open the shared question again for the same selection.
+     * @returns {Promise<ReturnType<typeof within>>} Scoped queries for the rendered story controls.
+     */
     const ask = async () => {
       await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
       await userEvent.click(canvas.getByRole('menuitem', { name: /Ask/ }));

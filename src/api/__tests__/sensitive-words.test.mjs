@@ -220,7 +220,10 @@ describe('what a change of a person does', () => {
       roles: /** @type {Person['roles']} */ (['observer']),
       groups: [read, member('Reviewers', ['approve'], ['web'])],
     };
-    /** @param {Partial<Person>} changes - What changes */
+    /**
+     * @param {Partial<Person>} changes - What changes
+     * @returns {string | null} The sentence for the change, or null.
+     */
     const after = changes => said(before, changes);
     assert.equal(
       after({
@@ -258,7 +261,10 @@ describe('what a change of a group does', () => {
       ...crew,
       permissions: /** @type {any} */ (['ask', 'queue']),
     };
-    /** @param {number} count - How many are in it */
+    /**
+     * @param {number} count - How many are in it
+     * @returns {string | undefined} The sentence for that length, if any.
+     */
     const sentence = count =>
       groupAction(crew, wider, members(count))?.sentence;
     assert.equal(

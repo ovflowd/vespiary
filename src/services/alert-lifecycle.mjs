@@ -58,10 +58,20 @@ const replaced = new Set([
   'usage.high',
 ]);
 
-/** @param {...unknown} parts - Alert kind and what it is about */
+/**
+ * Joins them into one comparable key.
+ *
+ * @param {...unknown} parts - Alert kind and what it is about
+ * @returns {string} The key
+ */
 const keyOf = (...parts) => JSON.stringify(parts);
 
-/** @param {StoredAlert} alert - Any alert */
+/**
+ * Names the account, orchestrator or other thing an alert is about.
+ *
+ * @param {StoredAlert} alert - Any alert
+ * @returns {string | null | undefined} The id, or whatever the alert points at
+ */
 const refOf = ({ data, ref }) => data.accountId ?? data.orchestratorId ?? ref;
 
 /**
@@ -69,6 +79,7 @@ const refOf = ({ data, ref }) => data.accountId ?? data.orchestratorId ?? ref;
  * @param {ServiceDeps['store']} store - Current data
  * @param {StoredAlert[]} alerts - Alerts to check
  * @param {boolean} satellite - Whether the primary keeps the jobs
+ * @returns {Promise<Map<string, Map<string, Row>>>} Rows by kind and id
  */
 const readSubjects = async (store, alerts, satellite) => {
   /** @type {Map<string,Map<string,Row>>} */
@@ -118,8 +129,11 @@ const readStates = async (store, alerts) => {
 };
 
 /**
+ * Ends a screen or liveness alert once a later state shows recovery.
+ *
  * @param {StoredAlert} alert - Orchestrator alert
  * @param {StateChange[]} states - Newest first
+ * @returns {string | null} The resolution, or null while the alert stands
  */
 const orchestratorOutcome = ({ id, data }, states) => {
   const own = states.filter(
@@ -136,8 +150,11 @@ const orchestratorOutcome = ({ id, data }, states) => {
 };
 
 /**
+ * Says why a review loop alert no longer applies.
+ *
  * @param {Row} job - Root of a review loop
  * @param {Record<string,any>} data - Alert about the loop
+ * @returns {string | null} The resolution, or null while it applies
  */
 const loopOutcome = (job, data) => {
   // Releases up to 0.3.0-rc.5 raised one for this.
@@ -155,8 +172,11 @@ const loopOutcome = (job, data) => {
 };
 
 /**
+ * Says why an alert about a job no longer applies.
+ *
  * @param {Row} job - Current job
  * @param {Record<string,any>} data - Alert about it
+ * @returns {string | null} The resolution, or null while it applies
  */
 const jobOutcome = (job, data) => {
   if (data.kind === 'review.autopilot') {
@@ -180,6 +200,7 @@ const jobOutcome = (job, data) => {
  * A remote that moved to another server waits for its first pin.
  * @param {Row} remote - Current file remote
  * @param {number} at - When its key did not match
+ * @returns {boolean} Whether the key was pinned after that
  */
 const pinnedSince = (remote, at) => {
   const key = fromJson(remote.host_key, null);
@@ -187,8 +208,11 @@ const pinnedSince = (remote, at) => {
 };
 
 /**
+ * Checks the current row an alert is about.
+ *
  * @param {StoredAlert} alert - Alert to check
  * @param {Map<string,Map<string,Row>>} subjects - Rows by kind and id
+ * @returns {string | null} The resolution, or null while the alert stands
  */
 const subjectOutcome = ({ at, kind, ref, data }, subjects) => {
   const rows = subjects.get(String(kind));
@@ -230,6 +254,7 @@ const subjectOutcome = ({ at, kind, ref, data }, subjects) => {
  * @param {StoredAlert} alert - Alert to check
  * @param {Map<string,string>} ended - What newer alerts ended
  * @param {Current} current - What the alerts are about
+ * @returns {string | null} The reason, or null while it is open
  */
 const reasonOf = (alert, ended, { subjects, states, now }) => {
   const { at, data } = alert;
@@ -308,6 +333,7 @@ const write = async (store, ids, { reason, closedAt, unset }) => {
  * Tells every dashboard once, whatever the number of alerts.
  * @param {ServiceDeps['tx']} tx - Open transaction
  * @param {number} count - Alerts that read differently now
+ * @returns {Promise<number>} The count it was given
  */
 const announce = async (tx, count) => {
   if (count) {
@@ -363,8 +389,11 @@ export const sweepAlerts = async (deps, { satellite = false } = {}) => {
   });
 };
 
-/** Alerts from before 0.3 name no repeats, so each stands for itself.
- * @param {Row} row - Stored alert */
+/**
+ * Alerts from before 0.3 name no repeats, so each stands for itself.
+ * @param {Row} row - Stored alert
+ * @returns {string | number} The repeat key
+ */
 const repeatKey = row => fromJson(row.data, {}).dedupeKey ?? Number(row.id);
 
 /**
@@ -397,16 +426,22 @@ export const dismissAlerts = ({ store, clock, tx }, ids) =>
   });
 
 /**
+ * Old job alerts stay fresh for a different time than all others.
+ *
  * @param {number} at - When an alert was raised
  * @param {unknown} kind - Its kind
  * @param {number} now - Current time
+ * @returns {boolean} Whether it is too old to count
  */
 const isStale = (at, kind, now) =>
   at <= now - (kind === 'job' ? JOB_STALE_MS : DAY_MS);
 
 /**
+ * Reads the open alerts whose data matches every given field.
+ *
  * @param {ServiceDeps['store']} store - Event log
  * @param {Record<string,unknown>} match - Values the alerts' fields have
+ * @returns {Promise<Row[]>} The matching rows
  */
 const openAlerts = async (store, match) => {
   const rows = await store.all(
@@ -447,6 +482,7 @@ export const endAlerts = async ({ store, clock, tx }, match, reason) => {
  * Whether an alert still asks for action, so another one would add nothing.
  * @param {Pick<ServiceDeps,'store'|'clock'>} deps - Store and clock
  * @param {Record<string,unknown>} match - Values its fields have
+ * @returns {Promise<boolean>} Whether there is one
  */
 export const hasFreshAlert = async ({ store, clock }, match) => {
   const rows = await openAlerts(store, match);
@@ -473,6 +509,7 @@ export const raiseOnce = async (deps, subject, data) => {
  * @param {ServiceDeps} deps - Store and clock
  * @param {Row[]} rows - Stored alerts
  * @param {VespiaryEvent[]} events - The same alerts, changed in place
+ * @returns {Promise<VespiaryEvent[]>} The same events, annotated
  */
 export const withLifecycle = async ({ store, clock }, rows, events) => {
   const ids = events.flatMap(e =>

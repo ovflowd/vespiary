@@ -14,7 +14,10 @@ import { createOutputCollector } from '../output-collector.mjs';
  */
 const parse = line => (line === 'skip' ? null : JSON.parse(line));
 
-/** @param {object[]} events */
+/**
+ * @param {object[]} events
+ * @returns {Buffer<ArrayBuffer>}
+ */
 const chunk = (...events) =>
   Buffer.from(events.map(event => `${JSON.stringify(event)}\n`).join(''));
 

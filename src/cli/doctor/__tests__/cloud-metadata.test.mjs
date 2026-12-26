@@ -51,7 +51,11 @@ describe('cloud metadata on this machine', () => {
   };
   const both = [UNIT_METADATA_DENY, UNIT_METADATA_DENY];
 
-  /** What a system unit needs, on a machine with these nameservers. */
+  /**
+   * What a system unit needs, on a machine with these nameservers.
+   * @returns
+   * {Promise<{ scope: "system"; user: string; home: string; listen: { host: string; port: number; }; env: { PATH: string; HOME: string; }; resolvConf: string; }>}
+   */
   const systemUnit = async (/** @type {string[]} */ servers) => {
     const { resolvConf } = await machine([], servers);
 

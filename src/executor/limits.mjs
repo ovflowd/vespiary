@@ -48,6 +48,8 @@ const bytes = async path => {
  * Prefer the v1 memory controller on hybrid hosts.
  * @param {string} root - Cgroup mount parent
  * @param {string} membership - Process cgroup membership file
+ * @returns {Promise<{ legacy: RegExpMatchArray | null; mount: string; path: string; } | null>}
+ * The resolved memory controller and normalized cgroup path, or null.
  */
 const memoryGroup = async (root, membership) => {
   const groups = await readFile(membership, 'utf8').catch(() => '');
@@ -65,6 +67,8 @@ const memoryGroup = async (root, membership) => {
  * @param {HostMemory | (() => Promise<HostMemory>)} sample - Host reading or live sampler
  * @param {string} [root] - Cgroup mount parent (v1 memory mounts under memory)
  * @param {string} [membership] - Process cgroup membership file
+ * @returns {Promise<HostMemory>}
+ * Total and available memory in bytes, each bounded by its own constraint.
  */
 export const hostMemory = async (
   sample,

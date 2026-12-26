@@ -7,7 +7,10 @@ import { fromFlag, fromJson } from '#store/columns.mjs';
 
 /** @import { Row, Store } from '#store/types.d.ts' */
 
-/** @param {Row} row - A `git_accounts` row, as that code read it */
+/**
+ * @param {Row} row - A `git_accounts` row, as that code read it
+ * @returns {{ id: any; label: any; host: any; hostType: any; apiUrl: any; method: any; isDefault: boolean; }} The account as the old service showed it.
+ */
 const toAccount = row => ({
   id: row.id,
   label: row.label,
@@ -18,7 +21,10 @@ const toAccount = row => ({
   isDefault: fromFlag(row.is_default),
 });
 
-/** @param {Row} row - A `git_profiles` row, as that code read it */
+/**
+ * @param {Row} row - A `git_profiles` row, as that code read it
+ * @returns {{ id: any; name: any; userName: any; userEmail: any; hosts: any; isDefault: boolean; }} The profile as the old service showed it.
+ */
 const toProfile = row => ({
   id: row.id,
   name: row.name,
@@ -32,6 +38,7 @@ const toProfile = row => ({
  * The old git service over a store.
  *
  * @param {Store} store - The store, migrated to today's schema
+ * @returns {{ listAccounts(): Promise<{ id: any; label: any; host: any; hostType: any; apiUrl: any; method: any; isDefault: boolean; }[]>; getAccount(idOrLabel: string): Promise<{ id: any; label: any; host: any; hostType: any; apiUrl: any; method: any; isDefault: boolean; } | null>; defaultAccount(host: string): Promise<{ id: any; label: any; host: any; hostType: any; apiUrl: any; method: any; isDefault: boolean; } | null>; defaultProfile(host: string | null): Promise<{ profile: { id: any; name: any; userName: any; userEmail: any; hosts: any; isDefault: boolean; }; from: string; } | null>; getMapping(projectId: string): Promise<{ accountId: any; profileId: any; tools: boolean; } | null>; }} The account, profile and mapping reads of the old service.
  */
 export const gitBeforePersonal = store => ({
   async listAccounts() {
@@ -40,7 +47,10 @@ export const gitBeforePersonal = store => ({
     return rows.map(toAccount);
   },
 
-  /** @param {string} idOrLabel - Its id or label */
+  /**
+   * @param {string} idOrLabel - Its id or label
+   * @returns {Promise<{ id: any; label: any; host: any; hostType: any; apiUrl: any; method: any; isDefault: boolean; } | null>} The matching account, or null.
+   */
   async getAccount(idOrLabel) {
     const row = await store.get(
       `SELECT * FROM git_accounts WHERE id = ? OR label = ?
@@ -51,7 +61,10 @@ export const gitBeforePersonal = store => ({
     return row ? toAccount(row) : null;
   },
 
-  /** @param {string} host - The host */
+  /**
+   * @param {string} host - The host
+   * @returns {Promise<{ id: any; label: any; host: any; hostType: any; apiUrl: any; method: any; isDefault: boolean; } | null>} The host's default account, or null.
+   */
   async defaultAccount(host) {
     const row = await store.get(
       'SELECT * FROM git_accounts WHERE host = ? AND is_default = 1',
@@ -61,7 +74,10 @@ export const gitBeforePersonal = store => ({
     return row ? toAccount(row) : null;
   },
 
-  /** @param {string | null} host - The repository's host, if known */
+  /**
+   * @param {string | null} host - The repository's host, if known
+   * @returns {Promise<{ profile: { id: any; name: any; userName: any; userEmail: any; hosts: any; isDefault: boolean; }; from: string; } | null>} The host's default profile and where it came from, if any.
+   */
   async defaultProfile(host) {
     const rows = await store.all('SELECT * FROM git_profiles ORDER BY name');
     const profiles = rows.map(toProfile);
@@ -77,7 +93,10 @@ export const gitBeforePersonal = store => ({
     return global ? { profile: global, from: 'default' } : null;
   },
 
-  /** @param {string} projectId - The project id */
+  /**
+   * @param {string} projectId - The project id
+   * @returns {Promise<{ accountId: any; profileId: any; tools: boolean; } | null>} The project's mapping, or null.
+   */
   async getMapping(projectId) {
     const row = await store.get(
       'SELECT * FROM git_mappings WHERE project_id = ?',

@@ -10,6 +10,7 @@ import { getValue, setValue } from './kv.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Forward, NewForward, ServiceDeps, StoredForward } from './types.d.ts' */
+/** @import { BoundOperations } from './types.d.ts' */
 
 /** Where a machine is, and the one host key that proves it. */
 export const forwardTarget = z.strictObject({
@@ -215,6 +216,7 @@ const update = (deps, nodeId, target) =>
  * with it.
  *
  * @param {ServiceDeps} deps - The store, transactor, master key and clock
+ * @returns {BoundOperations<{ list: typeof list, dropEnded: typeof dropEnded, privateKey: typeof privateKey, update: typeof update }>} The forward operations bound to these dependencies.
  */
 export const createForwardsService = deps =>
   bindOperations(deps, { list, dropEnded, privateKey, update });

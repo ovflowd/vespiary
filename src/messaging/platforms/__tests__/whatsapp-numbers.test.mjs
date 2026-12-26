@@ -15,11 +15,16 @@ const BOB = '15555550101';
 const LID = '98765432101234@lid';
 const OTHER_LID = '98765432109999@lid';
 
-/** @param {string} phone */
+/**
+ * @param {string} phone
+ * @returns {string}
+ */
 const jid = phone => `${phone}@s.whatsapp.net`;
 
 /**
  * @param {TestContext} t
+ * @returns
+ * {{ state: { people: string[]; connected: boolean; answer: () => Promise<{ list: { id: string; lid?: string }[] } | undefined>; }; asked: string[][]; numbers: WhatsAppNumbers; later: (ms: number) => Promise<void>; }}
  */
 const setup = t => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_765_000_000_000 });
@@ -32,7 +37,10 @@ const setup = t => {
   /** @type {string[][]} */
   const asked = [];
   const socket = {
-    /** @param {USyncQuery} query */
+    /**
+     * @param {USyncQuery} query
+     * @returns {ReturnType<typeof state.answer>}
+     */
     executeUSyncQuery: query => {
       assert.deepEqual(
         [query.context, query.protocols.map(({ name }) => name)],

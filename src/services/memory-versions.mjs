@@ -33,9 +33,12 @@ export const keepVersion = async ({ store, clock }, actor, old, value) => {
   );
 };
 
-/** List earlier texts, newest first.
+/**
+ * List earlier texts, newest first.
  * @param {ServiceDeps} deps - Store and key
  * @param {string} id - Memory the caller may edit
+ * @returns {Promise<(ReturnType<typeof openText>['value'] & { version: number,
+ * actor: string, replacedAt: number })[]>} The earlier texts
  */
 export const listVersions = async (deps, id) => {
   const rows = await deps.store.all(
@@ -50,10 +53,13 @@ export const listVersions = async (deps, id) => {
   }));
 };
 
-/** What a restore changes: an earlier text, or an archived memory as it is.
+/**
+ * What a restore changes: an earlier text, or an archived memory as it is.
  * @param {ServiceDeps} deps - Store and key
  * @param {Input} q - Command
  * @param {Memory} old - Current memory
+ * @returns {Promise<Partial<ReturnType<typeof openText>['value']> & {
+ * expiresAt?: null }>} The fields to write
  */
 export const restoredFields = async (deps, { version }, old) => {
   if (version === undefined) {

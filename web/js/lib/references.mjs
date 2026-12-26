@@ -11,6 +11,7 @@ const trigger =
  * Read the reference under the caret while leaving slash commands alone.
  * @param {string} text - Composer value
  * @param {number} caret - Current insertion point
+ * @returns {{ start: number; end: number; search: { host?: "gitlab" | undefined; q: string; repo: string; kind: "person" | "issue" | "pull" | undefined } } | null} The token bounds and lookup filters at the caret, or null outside a reference.
  */
 export const referenceQuery = (text, caret) => {
   const match = trigger.exec(text.slice(0, caret));
@@ -97,12 +98,14 @@ export const useReferenceSearch = (query, load = searchReferences) => {
 /**
  * Store an unambiguous canonical URL or server-issued mention ID in plain text.
  * @param {Reference} item - Selected reference
+ * @returns {string} The literal reference inserted into the draft.
  */
 export const referenceText = item => (item.id ? `@${item.id}` : item.url);
 
 /**
  * Keep the key short enough for inline text and tables.
  * @param {Reference} item - Item metadata
+ * @returns {string} The readable reference label, including repository and key when available.
  */
 export const referenceLabel = item => {
   const repo = item.path?.split('/').at(-1) ?? '';
@@ -122,6 +125,7 @@ export const referenceLabel = item => {
 /**
  * Recognize forge-shaped HTTPS paths before asking the daemon to resolve them.
  * @param {string} href - Already sanitized Markdown destination
+ * @returns {boolean} Whether the URL is an HTTPS reference with a repository path.
  */
 export const referenceUrl = href => {
   const url = URL.parse(href);

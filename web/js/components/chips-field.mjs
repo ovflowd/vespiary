@@ -59,10 +59,15 @@ const asTyped = draft => ({ value: draft.trim() || null });
 
 /** @param {ContextType<typeof DraftFieldScope>} entry - Pending form entry
  * @param {string} local - Input outside a draft
- * @param {(text:string)=>void} setLocal - Update local input */
+ * @param {(text:string)=>void} setLocal - Update local input
+ * @returns {{ draft: string; setDraft: (text: string) => void; unfinished: string | false | undefined }} The draft, set draft and unfinished.
+ */
 function chipInput(entry, local, setLocal) {
   const draft = entry ? (entry.form.pending[entry.path]?.text ?? '') : local;
-  /** @param {string} text - Unfinished chip */
+  /**
+   * @param {string} text - Unfinished chip
+   * @returns {void} No return value.
+   */
   const setDraft = text =>
     entry
       ? entry.form.setPending(entry.path, text, entry.secret)

@@ -24,7 +24,10 @@ import { Time } from './ui/time.mjs';
 /** @typedef {Map<string,string>} Names */
 /** @typedef {(id:string)=>void} Wake */
 
-/** @param {{sha:string}} props - Full revision */
+/**
+ * @param {{sha:string}} props - Full revision
+ * @returns {Markup} Markup for the copy button, or no content when hidden.
+ */
 const Revision = ({ sha }) =>
   sha
     ? html`<span class="alert-revision"
@@ -33,7 +36,10 @@ const Revision = ({ sha }) =>
       /></span>`
     : null;
 
-/** @param {{event:LiveEvent,names:Names}} props - Named entity */
+/**
+ * @param {{event:LiveEvent,names:Names}} props - Named entity
+ * @returns {Markup} Markup for the alert ref, or no content when hidden.
+ */
 const Reference = ({ event: { subject, data }, names }) => {
   if (!subject) {
     return null;
@@ -55,7 +61,10 @@ const Reference = ({ event: { subject, data }, names }) => {
   );
 };
 
-/** @param {{event:LiveEvent,names:Names}} props - Round counts without report prose */
+/**
+ * @param {{event:LiveEvent,names:Names}} props - Round counts without report prose
+ * @returns {Markup} Markup for the revision, or no content when hidden.
+ */
 const Details = ({ event: { data }, names }) => {
   const { message, rounds, resetsAt, dialog, requested, hostTotal } =
     data.details ?? {};
@@ -101,7 +110,10 @@ const icons = new Map([
   ['info', 'info'],
 ]);
 
-/** @param {{group:AlertGroup,bulk:boolean,wake:Wake}} props - Destination or owner control */
+/**
+ * @param {{group:AlertGroup,bulk:boolean,wake:Wake}} props - Destination or owner control
+ * @returns {Markup} Markup for the small, or no content when hidden.
+ */
 const Action = ({ group, bulk, wake }) => {
   const {
     action,
@@ -144,13 +156,18 @@ const Action = ({ group, bulk, wake }) => {
 };
 
 /** @param {AlertGroup} group - Related alerts
- * @param {boolean} bulk - Multiple changes ready to land */
+ * @param {boolean} bulk - Multiple changes ready to land
+ * @returns {string} The accessible label for the number of landable changes.
+ */
 const groupLabel = ({ events, title }, bulk) =>
   bulk
     ? `${new Set(events.map(e => e.data.workId ?? e.subject?.id)).size} ready to land`
     : title;
 
-/** @param {{group:AlertGroup,names:Names,wake:Wake,check?:Markup}} props - A single disclosure */
+/**
+ * @param {{group:AlertGroup,names:Names,wake:Wake,check?:Markup}} props - A single disclosure
+ * @returns {Markup} Markup for the truncated text, or no content when hidden.
+ */
 const Row = ({ group, names, wake, check }) => {
   const { events, severity, ready, resolved, stale } = group;
   const [event] = events;
@@ -201,7 +218,10 @@ const Row = ({ group, names, wake, check }) => {
   </li>`;
 };
 
-/** @param {{group:AlertGroup,names:Names,wake:Wake}} props - Overview preview */
+/**
+ * @param {{group:AlertGroup,names:Names,wake:Wake}} props - Overview preview
+ * @returns {Markup} Markup for the sr only.
+ */
 const Preview = ({ group, names, wake }) => {
   const { events, severity, ready } = group;
   const [event] = events;
@@ -231,7 +251,9 @@ const PREVIEWS = 5;
 
 /** Keep a row that just ended in view while it fades.
  * @param {LiveEvent[]} events - Current feed
- * @param {AlertGroup[]} groups - The same alerts, grouped */
+ * @param {AlertGroup[]} groups - The same alerts, grouped
+ * @returns {Set<number>} Keep a row that just ended in view while it fades.
+ */
 function useFading(events, groups) {
   const previous = useRef(new Set());
   const [fading, fade] = useState(/** @type {Set<number>} */ (new Set()));
@@ -274,7 +296,9 @@ function useWake() {
 
 /** @param {string} filter - Selected chip
  * @param {AlertGroup} group - Repeats of one alert
- * @param {Set<number>} fading - Recently resolved rows */
+ * @param {Set<number>} fading - Recently resolved rows
+ * @returns {boolean} Whether the check passes for recently resolved rows.
+ */
 function shows(filter, group, fading) {
   switch (filter) {
     case 'History':
@@ -289,14 +313,19 @@ function shows(filter, group, fading) {
 }
 
 /** The card's name and how many alerts wait for somebody.
- * @param {{groups:AlertGroup[]}} props - Every alert */
+ * @param {{groups:AlertGroup[]}} props - Every alert
+ * @returns {Markup} Markup for the title.
+ */
 const Title = ({ groups }) => {
   const waiting = groups.filter(needsAction).length;
   return html`<span>Alerts</span
     >${waiting > 0 && html`<${Badge}>${waiting}<//>`}`;
 };
 
-/** @param {{groups:AlertGroup[],filter:string,setFilter:(value:string)=>void,query:string,search:(value:string)=>void}} props - Every alert and what narrows the list */
+/**
+ * @param {{groups:AlertGroup[],filter:string,setFilter:(value:string)=>void,query:string,search:(value:string)=>void}} props - Every alert and what narrows the list
+ * @returns {Markup} Markup for “Filter alerts”.
+ */
 const Filters = ({ groups, filter, setFilter, query, search }) => {
   const waiting = groups.filter(needsAction).length;
   return html`<${FilterChips}
@@ -322,7 +351,10 @@ const Filters = ({ groups, filter, setFilter, query, search }) => {
     <//>`;
 };
 
-/** @param {{events:LiveEvent[],names:Names,full?:boolean,historyFooter?:Markup,dismiss?:(ids:number[])=>Promise<void>}} props - Scoped events, display names and what an owner may do */
+/**
+ * @param {{events:LiveEvent[],names:Names,full?:boolean,historyFooter?:Markup,dismiss?:(ids:number[])=>Promise<void>}} props - Scoped events, display names and what an owner may do
+ * @returns {Markup} Markup for the filters.
+ */
 export const Alerts = ({
   events,
   names,

@@ -10,6 +10,7 @@ import { cache, embedding } from './memory-embeddings.mjs';
 import { cleanRecord } from './memory-validation.mjs';
 /** @import {ServiceDeps} from './types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
+/** @typedef {{ item: Memory, score: number, semantic: boolean, matched: string[], tokens: number }} RankedMemory */
 const scope = z.enum(['shared', 'project', 'person']);
 const status = z.enum(['active', 'archived', 'pending']);
 const key = z.string().min(1).max(128);
@@ -70,10 +71,13 @@ export const memoryInput = z.strictObject({
 });
 /** @typedef {z.infer<typeof memoryInput>} Input */
 
-/** Open the sealed text of a note or of one of its earlier versions.
+/**
+ * Open the sealed text of a note or of one of its earlier versions.
  * @param {ServiceDeps} deps - Encryption key
  * @param {Row} row - Sealed columns
  * @param {string} id - Memory the text belongs to
+ * @returns {{ content: any, value: { title: string, body: string, tags:
+ * string[] } }} The stored content and its text
  */
 export const openText = ({ secrets }, row, id) => {
   const plain = secrets.open(
@@ -97,19 +101,23 @@ export const openText = ({ secrets }, row, id) => {
   };
 };
 
-/** Name the exact text a person reviewed. A timestamp could miss an edit in the
+/**
+ * Name the exact text a person reviewed. A timestamp could miss an edit in the
  * same millisecond, and the nonce changes whenever a vector is added.
  * @param {{title:string,body:string,tags:string[]}} value - Opened text
+ * @returns {string} The revision hash
  */
 export const revisionOf = ({ title, body, tags }) =>
   createHash('sha256')
     .update(JSON.stringify([title, body, tags]))
     .digest('base64url');
 
-/** Identify copies by title and text, ignoring case and spacing. An unreadable
+/**
+ * Identify copies by title and text, ignoring case and spacing. An unreadable
  * note matches nothing, so it cannot stop the others.
  * @param {ServiceDeps} deps - Encryption key
  * @param {Row} row - Stored memory
+ * @returns {{ text: string, tags: string[] }} The text key and tags
  */
 export const copyKey = (deps, row) => {
   try {
@@ -120,13 +128,20 @@ export const copyKey = (deps, row) => {
   }
 };
 
-/** @param {{title:string,body:string}} note - Text to compare */
+/**
+ * Keys a note by title and body, ignoring case and spacing.
+ *
+ * @param {{title:string,body:string}} note - Text to compare
+ * @returns {string} The key
+ */
 export const noteKey = ({ title, body }) =>
   JSON.stringify([memoryKey(title), memoryKey(body)]);
 
-/** A token is recorded by its id, which says nothing to a reader.
+/**
+ * A token is recorded by its id, which says nothing to a reader.
  * @param {string} actor - Recorded writer
  * @param {string|null} label - The token's label, if it is one
+ * @returns {string} The writer's name
  */
 export const writerOf = (actor, label) =>
   label ? `token:${label}` : String(actor);
@@ -135,6 +150,13 @@ export const writerOf = (actor, label) =>
  * Open only rows already authorized in SQL.
  * @param {ServiceDeps} deps - Encryption key
  * @param {Row} row - Visible memory
+ * @returns {{ sourceJobId: any, sourceJobTitle: any, id: string, scope:
+ * 'project' | 'person' | 'shared', projectId: any, projectName: any, title:
+ * string, body: string, tags: string[], revision: string, reviewerId: any,
+ * needsReview: boolean, author: string, source: string, status: 'archived' |
+ * 'pending' | 'active', pinned: boolean, expiresAt: number | null, createdAt:
+ * number, updatedAt: number, lastUsed: number | null, uses: number, versions:
+ * number }} The note
  */
 export const decode = (deps, row) => {
   const { content, value } = openText(deps, row, row.id);
@@ -185,6 +207,9 @@ export const decode = (deps, row) => {
  * @param {string} query - Job text
  * @param {number} budget - Token ceiling
  * @param {Map<string,number>} [scores] - Cosine similarity by id
+ * @returns {{ included: RankedMemory[], excluded: { id:
+ * string, title: string, reason: string }[], text: string }} The included and excluded notes and the prompt
+ * block
  */
 export const rankContext = (items, query, budget, scores = new Map()) => {
   const words = new Set(query.toLowerCase().match(/[\p{L}\p{N}_-]+/gu));
@@ -233,10 +258,15 @@ export const rankContext = (items, query, budget, scores = new Map()) => {
   return { included, excluded, text: included.length ? block + end : '' };
 };
 
-/** Summarize the caller's visible notes independently of pagination.
+/**
+ * Summarize the caller's visible notes independently of pagination.
  * @param {Memory[]} rows - Authorized results
  * @param {boolean} [requested] - Include filter metadata
  * @param {string} [proposal] - Agent callers only see the current page
+ * @returns {{ facets?: { counts: { scope: Memory['scope'], projectId:
+ * Memory['projectId'], status: Memory['status'], count: number, tagCounts: {
+ * tag: string, count: number }[] }[], tags: string[] } }} The facets, or
+ * nothing
  */
 export const facets = (rows, requested, proposal) => {
   if (!requested || proposal) {

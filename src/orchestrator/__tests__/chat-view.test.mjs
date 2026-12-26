@@ -18,12 +18,14 @@ const RULE = '─'.repeat(80);
 /**
  * A pane snapshot from the fixtures, as the pane route reads it.
  * @param {string} name
+ * @returns {string}
  */
 const pane = name => viewableCapture(paneFixture(name));
 
 /**
  * The chat view of a fixture, with the CLI its name starts with.
  * @param {string} name
+ * @returns {string}
  */
 const chatOf = name =>
   chatView(pane(name), name.startsWith('codex') ? CODEX : CLAUDE);

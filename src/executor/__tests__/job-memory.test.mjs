@@ -11,6 +11,7 @@ import { readJobMemory, swapRoom } from '../job-memory.mjs';
  * A slice with one job, and the host's swap counters.
  * @param {TestContext} t
  * @param {{swapFree:number,job?:Record<string,string>,slice?:Record<string,string>}} files
+ * @returns {Promise<readonly [string, string, string]>}
  */
 const cgroup = async (t, { swapFree, job = {}, slice = {} }) => {
   const root = await mkdtemp(join(tmpdir(), 'vespiary-swap-'));

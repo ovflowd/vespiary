@@ -8,7 +8,10 @@ import { notifications } from '../notifications.mjs';
 import { consolidate } from '../review/consolidation.mjs';
 import { convergence, persistent } from '../review/rounds.mjs';
 
-/** @param {string[]} blockers - Report titles */
+/** @param {string[]} blockers - Report titles
+ * @returns {{ blockers: string[], checksPassed: boolean, responses: { id:
+ * string, status: string, detail: string }[], head: string, reviewedSha:
+ * string, reviewId: string, workId: string, minors: never[], verdict: string }} */
 function round(...blockers) {
   return {
     blockers,

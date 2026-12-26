@@ -26,6 +26,8 @@ import * as constants from '../constants.mjs';
 /** @import { ChildProcess } from 'node:child_process' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
+/** @import { CommandResult } from '../../core/types.d.ts' */
+/** @import { RemoteQueueClient } from '../types.d.ts' */
 
 // The real one may be in use on the machine that runs the tests.
 const PORT = await freePort();
@@ -87,7 +89,10 @@ const untilLost = () =>
     { what: 'the connection to end', timeoutMs: 30_000 }
   );
 
-/** @param {number} pid - A process */
+/**
+ * @param {number} pid - A process
+ * @returns {boolean} Whether the process is alive.
+ */
 const isRunning = pid => {
   try {
     process.kill(pid, 0);
@@ -110,7 +115,10 @@ const end = async (child, signal) => {
   await exited;
 };
 
-/** @param {string} token - What the machine joins with */
+/**
+ * @param {string} token - What the machine joins with
+ * @returns {Promise<RemoteQueueClient>} The joined node's client.
+ */
 const joinNode = async token => {
   const client = createRemoteQueueClient({ primaryUrl: THERE, token });
   await client.join({ nodeId: 'n_gpubox', name: 'gpu-box', version: VERSION });
@@ -218,7 +226,11 @@ describe('the SSH connection to a node', { skip }, () => {
     await machine?.[Symbol.asyncDispose]();
   });
 
-  /** The primary's entrances for its nodes. */
+  /**
+   * The primary's entrances for its nodes.
+   *
+   * @returns {Promise<string[]>} The paths of the sockets.
+   */
   const sockets = async () => {
     const names = await readdir(join(primary.home, 'run'));
     return names.filter(name => /^t_.*\.sock$/.test(name));
@@ -232,7 +244,10 @@ describe('the SSH connection to a node', { skip }, () => {
     return forwards;
   };
 
-  /** @param {Record<string, unknown>} body - What `nodes add` asks for */
+  /**
+   * @param {Record<string, unknown>} body - What `nodes add` asks for
+   * @returns {Promise<any>} The answer of the primary.
+   */
   const addNode = async body => {
     const response = await primary.adminFetch('/api/v1/nodes/join-tokens', {
       method: 'POST',
@@ -242,7 +257,10 @@ describe('the SSH connection to a node', { skip }, () => {
     return expectJson(response, 201);
   };
 
-  /** A node to be, whose machine lets the primary in. */
+  /**
+   * A node to be, whose machine lets the primary in.
+   * @returns {Promise<any>} The node and its machine.
+   */
   const connected = async () => {
     machine = await startSshMachine();
     const created = await addNode({ forward: machine.target });
@@ -382,7 +400,10 @@ describe('the SSH connection to a node', { skip }, () => {
       'UserKnownHostsFile=/dev/null',
     ].flatMap(option => ['-o', option]);
     const as = ['-F', '/dev/null', ...options];
-    /** @param {string[]} args - What to ask for */
+    /**
+     * @param {string[]} args - What to ask for
+     * @returns {Promise<CommandResult>} The command's result.
+     */
     const run = args =>
       runCommand('ssh', [...as, '-T', ...args], {
         input: '',
@@ -518,7 +539,10 @@ describe('the SSH connection to a node', { skip }, () => {
   it('says why it is down, and is back once that is mended', async () => {
     const created = await connected();
     await joinNode(created.token.token);
-    /** @param {Record<string, unknown> | null} forward - Where it is now */
+    /**
+     * @param {Record<string, unknown> | null} forward - Where it is now
+     * @returns {Promise<any>} The answer of the primary.
+     */
     const move = async forward => {
       const response = await primary.adminFetch(
         '/api/v1/nodes/n_gpubox/forward',

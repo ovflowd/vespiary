@@ -12,7 +12,10 @@ before(async () => {
 });
 after(() => d.stop());
 
-/** @param {string} label */
+/**
+ * @param {string} label
+ * @returns {ReturnType<typeof reviewedAccount>}
+ */
 const account = label =>
   reviewedAccount(d.services, {
     provider: 'claude',
@@ -21,7 +24,10 @@ const account = label =>
     secret: `test-${label}`,
   });
 
-/** Shares by label, as the dashboard reads them. */
+/**
+ * Shares by label, as the dashboard reads them.
+ * @returns {Promise<Record<string, number>>}
+ */
 const shares = async () => {
   const response = await d.adminFetch('/api/v1/accounts');
   const { accounts } = await expectJson(response, 200);

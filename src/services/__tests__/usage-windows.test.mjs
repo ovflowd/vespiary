@@ -1,3 +1,5 @@
+/** @import { Account } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
@@ -19,6 +21,8 @@ afterEach(() => t.cleanup());
  * @param {string} kind
  * @param {number | null} usedPercent
  * @param {{ resetsAt?: number | null, observedAt?: number, windowMinutes?: number | null }} [extra]
+ * @returns {{ kind: string, usedPercent: number | null, resetsAt: number |
+ * null, windowMinutes: number | null, observedAt: number }}
  */
 const seen = (kind, usedPercent, extra = {}) => ({
   kind,
@@ -34,6 +38,7 @@ const seen = (kind, usedPercent, extra = {}) => ({
  *
  * @param {string} label
  * @param {number} [weight]
+ * @returns {Promise<Account>}
  */
 const codexAccount = (label, weight = 1) => {
   // Accounts created in the same ms list in id order.

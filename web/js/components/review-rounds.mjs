@@ -11,12 +11,19 @@ import { Timeline } from './timeline.mjs';
 import { Badge } from './ui/badge.mjs';
 import { Card } from './ui/card.mjs';
 
-/** @param {{sha:string}} props - Review target */
+/** @import { Markup } from '../types.d.ts' */
+/**
+ * @param {{sha:string}} props - Review target
+ * @returns {Markup} Markup for “Copy commit”.
+ */
 export const ReviewCommit = ({ sha }) =>
   html`<code>${sha.slice(0, 7)}</code
     ><${CopyButton} compact text=${sha} label="Copy commit" />`;
 
-/** @param {{id:string,item?:any}} props - A single follow-up or known failed check */
+/**
+ * @param {{id:string,item?:any}} props - A single follow-up or known failed check
+ * @returns {Markup} Markup for the review follow.
+ */
 const FollowUp = ({ id, item }) =>
   html`<a
     class="review-follow"
@@ -27,7 +34,10 @@ const FollowUp = ({ id, item }) =>
     ></a
   >`;
 
-/** @param {{item:any}} props - Evidence supplied by the structured review */
+/**
+ * @param {{item:any}} props - Evidence supplied by the structured review
+ * @returns {Markup} Markup for the markdown.
+ */
 function Evidence({ item }) {
   return html`<div>
       <strong>Explanation</strong>
@@ -40,14 +50,19 @@ function Evidence({ item }) {
 
 /** @param {any} job - Work item
  * @param {any} round - Saved review
- * @param {{position:number}} row - Finding row */
+ * @param {{position:number}} row - Finding row
+ * @returns {boolean | undefined} Whether the check passes for finding row.
+ */
 const filedKey = (job, round, row) =>
   job?.followUps?.some(
     (/** @type {any} */ related) =>
       related.findingKey === findingKey(round, row.position)
   );
 
-/** @param {{job:any,round:any,row:ReturnType<typeof findingRows>['rows'][number]}} props - Open finding */
+/**
+ * @param {{job:any,round:any,row:ReturnType<typeof findingRows>['rows'][number]}} props - Open finding
+ * @returns {Markup} Markup for the spawn action, or no content when hidden.
+ */
 const SpawnFinding = ({ job, round, row }) =>
   !row.followUp && !filedKey(job, round, row)
     ? html`<${SpawnAction}
@@ -57,7 +72,10 @@ const SpawnFinding = ({ job, round, row }) =>
       />`
     : null;
 
-/** @param {{row:ReturnType<typeof findingRows>['rows'][number],round:any,job?:any,commitRoot?:string}} props - One finding */
+/**
+ * @param {{row:ReturnType<typeof findingRows>['rows'][number],round:any,job?:any,commitRoot?:string}} props - One finding
+ * @returns {Markup} Markup for the disclosure.
+ */
 function Finding({ row, round, job, commitRoot }) {
   const { item, blocker, title, paths, body, text, response } = row;
 
@@ -93,7 +111,10 @@ function Finding({ row, round, job, commitRoot }) {
   </div>`;
 }
 
-/** @param {{round:any,next:any,label:string,commitRoot?:string,job?:any}} props - Saved review attempt */
+/**
+ * @param {{round:any,next:any,label:string,commitRoot?:string,job?:any}} props - Saved review attempt
+ * @returns {Markup} Markup for the card.
+ */
 function Attempt({ round, next, label, commitRoot, job }) {
   const { rows, links } = findingRows(round, next);
   const approved = round.verdict === 'APPROVED';
@@ -126,7 +147,10 @@ function Attempt({ round, next, label, commitRoot, job }) {
   <//>`;
 }
 
-/** @param {{pilot:any,commitRoot?:string,job?:any}} props - Persisted reports */
+/**
+ * @param {{pilot:any,commitRoot?:string,job?:any}} props - Persisted reports
+ * @returns {Markup} Markup for “Follow-up notes”.
+ */
 export const ReviewRounds = ({ pilot, commitRoot, job }) => html`
   ${!pilot.history?.length && html`<p>No completed rounds yet.</p>`}
   ${pilot?.extensions?.map((/** @type {any} */ grant) => html`<p>Round ${grant.round} extended automatically to ${grant.limit}. ${grant.reason}</p>`)}

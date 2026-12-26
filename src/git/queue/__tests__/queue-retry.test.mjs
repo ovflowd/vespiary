@@ -13,13 +13,19 @@ import { HostHttpError } from '../../http.mjs';
 import { forPerson, needsPerson } from '../failure-cause.mjs';
 import { transient } from '../retry.mjs';
 
-/** @param {number} status - Answer of the host */
+/**
+ * @param {number} status - Answer of the host
+ * @returns {HostHttpError}
+ */
 const answered = status =>
   new HostHttpError(
     { status, body: null, headers: new Headers() },
     'GitHub request'
   );
-/** @param {string} text - What Git printed */
+/**
+ * @param {string} text - What Git printed
+ * @returns {VespiaryError}
+ */
 const fetched = text =>
   new VespiaryError('E_INTERNAL', `git fetch failed: ${text}`);
 
@@ -110,7 +116,9 @@ for (const [name, answer, expected] of /** @type {const} */ ([
   ['refuses access', async () => new Response(null, { status: 403 }), false],
 ])) {
   /** Check the worker message and how the queue classifies it.
-   * @param {Error} error - Protection failure */
+   * @param {Error} error - Protection failure
+   * @returns {boolean}
+   */
   const verifyFailure = error => {
     assert.match(error.message, /cannot verify branch protection/);
     // The queue sees only the text that the worker stored.

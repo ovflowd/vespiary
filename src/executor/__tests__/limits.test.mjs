@@ -22,7 +22,10 @@ import {
   resourceFailure,
 } from '../resource-events.mjs';
 
-/** @param {string} message - A single kernel journal entry */
+/**
+ * @param {string} message - A single kernel journal entry
+ * @returns {string}
+ */
 const journal = message => JSON.stringify({ MESSAGE: message });
 
 describe('job limits', () => {

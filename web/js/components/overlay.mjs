@@ -248,7 +248,10 @@ export const useOpen = (anchor, tip, interactive = false) => {
     }
   };
 
-  /** Keep the tooltip visible while the pointer is over its text. */
+  /**
+   * Keep the tooltip visible while the pointer is over its text.
+   * @returns {void} No return value.
+   */
   const enterTip = () => clearTimeout(timer.current);
   return { open, close, show, leave, enterTip, toggle };
 };

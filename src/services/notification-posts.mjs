@@ -32,6 +32,8 @@ const live = new Set([
  * @param {string} kind - Machine event name or formatted notice heading
  * @param {string} text - Message body
  * @param {string} [level] - Event log level
+ * @returns {'request' | 'alert' | 'activity' | 'terms' | 'security' | 'ci'}
+ * Inbox category, activity when nothing calls for attention.
  */
 export const classify = (kind, text, level) => {
   if (
@@ -70,7 +72,8 @@ export const classify = (kind, text, level) => {
   return 'activity';
 };
 
-/** @param {string} text - A web message as sent by formatMessage */
+/** @param {string} text - A web message as sent by formatMessage
+ * @returns {string} First line without bold markers or the alert prefix. */
 const heading = text =>
   text
     .split('\n', 1)[0]
@@ -81,6 +84,8 @@ const heading = text =>
  * Conversation replies and digests have separate read state and must never
  * feed back into the inbox.
  * @param {WebChatMessageInput} input - One web delivery
+ * @returns {ReturnType<typeof classify> | null} Category to post it under, or
+ * null to keep it out of the inbox.
  */
 export const postKind = input => {
   if (input.direction !== 'out' || input.requestId || input.notificationKeys) {
@@ -108,7 +113,9 @@ export const postKind = input => {
 };
 
 /** @param {string} kind - Classified notification kind
- * @param {string} source - Event name or heading */
+ * @param {string} source - Event name or heading
+ * @returns {'queue' | 'orchestrator' | 'usage' | 'finished' | 'progress' |
+ * 'status' | undefined} Sub-filter of an activity item; other kinds have none. */
 const activityOf = (kind, source) => {
   if (kind !== 'activity') {
     return undefined;
@@ -131,7 +138,9 @@ const activityOf = (kind, source) => {
   return 'status';
 };
 
-/** @param {string} kind - Notification kind */
+/** @param {string} kind - Notification kind
+ * @returns {'critical' | 'info' | 'warning'} How urgently the inbox marks this
+ * category. */
 const severityOf = kind => {
   if (kind === 'activity') {
     return 'info';
@@ -143,6 +152,9 @@ const severityOf = kind => {
  * Cache the most recent return to work per orchestrator for this snapshot.
  * An older episode stays resolved if the orchestrator goes stale again.
  * @param {Services} s - Live sources
+ * @returns {(id: string, at: number, cursor?: number) => Promise<boolean |
+ * undefined>} Lookup telling whether an orchestrator returned to work since
+ * then.
  */
 export const recoveries = s => {
   /** @type {Map<string,{at:number,id:number}> | undefined} */
@@ -151,6 +163,8 @@ export const recoveries = s => {
    * @param {string} id - Orchestrator
    * @param {number} at - Delivery time
    * @param {number} [cursor] - Event order breaks ties within a millisecond
+   * @returns {Promise<boolean | undefined>} Truthy when it worked, idled or
+   * recovered afterwards.
    */
   return async (id, at, cursor) => {
     if (!latest) {
@@ -174,7 +188,8 @@ export const recoveries = s => {
   };
 };
 
-/** @param {VespiaryEvent} event - Source event */
+/** @param {VespiaryEvent} event - Source event
+ * @returns {string} Id of the event's job, empty for other subjects. */
 const jobOf = event =>
   event.subjectKind === 'job' && event.subjectId ? event.subjectId : '';
 
@@ -200,6 +215,8 @@ const alertProjects = async (services, events) => {
 /**
  * @param {Services} services - Current jobs and projects
  * @param {VespiaryEvent} event - Source event
+ * @returns {Promise<Project | null>} Project the alert concerns, if one can be
+ * found.
  */
 export const alertProject = async (services, event) => {
   const projectOf = await alertProjects(services, [event]);
@@ -210,6 +227,8 @@ export const alertProject = async (services, event) => {
  * @param {Services} services - Current jobs and projects
  * @param {VespiaryEvent} event - Alert being read
  * @param {NonNullable<Scope['person']>} person - Current caller
+ * @returns {Promise<boolean>} Whether this person is allowed to receive the
+ * alert.
  */
 export const canReadAlert = async (services, event, person) => {
   const project = await alertProject(services, event);
@@ -225,6 +244,8 @@ export const canReadAlert = async (services, event, person) => {
  * Classify the alerts the inbox can still show, newest first.
  * @param {VespiaryEvent[]} events - Alert events
  * @param {number} now - Clock
+ * @returns {{ event: VespiaryEvent, source: string, text: string, kind: string
+ * }[]} Unresolved alerts still inside their retention, with their category.
  */
 const recentAlerts = (events, now) =>
   events.flatMap(event => {
@@ -278,6 +299,8 @@ export const alertNotices = async (s, now, rows, { recovered, scope }) => {
 /**
  * @param {VespiaryEvent} event - Alert source
  * @param {{kind:string,source:string,text:string,project:Awaited<ReturnType<typeof alertProject>>}} fields - Classified alert
+ * @returns {Item} The inbox entry, linking to the job when the project is
+ * known.
  */
 const alertItem = (event, { kind, source, text, project }) => {
   const path = project
@@ -306,6 +329,7 @@ const alertItem = (event, { kind, source, text, project }) => {
  * @param {Pick<Scope,'person'|'projectIds'>} scope - Inbox reader
  * @param {string} kind - Notification category
  * @param {Awaited<ReturnType<typeof alertProject>>} project - Scope when known
+ * @returns {boolean} Whether this reader may see it.
  */
 const alertVisible = (scope, kind, project) =>
   scope.person

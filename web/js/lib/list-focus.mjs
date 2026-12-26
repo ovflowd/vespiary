@@ -152,6 +152,7 @@ export const focusMoved = row => {
  * @param {string} id - Row being changed
  * @param {string} action - Controls within each row
  * @param {HTMLElement|null} [heading] - Local heading for an embedded list
+ * @returns {() => void} A callback that restores focus after the current row moves or disappears.
  */
 export const afterRow = (rows, id, action, heading) => {
   const list = Array.from(document.querySelectorAll(rows));

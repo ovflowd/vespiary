@@ -10,10 +10,11 @@ import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 
-/** @import { Tone } from '../../types.d.ts' */
+/** @import { Markup, Tone } from '../../types.d.ts' */
 
 /**
  * Shows the frozen plan while it runs and allows a fresh dry run afterwards.
+ * @returns {Markup} Rollout status and controls or a status loading error
  */
 export const ClusterUpdate = () => {
   const [preview, setPreview] = useState(false);
@@ -77,6 +78,8 @@ const PROGRESS = {
 
 /**
  * @param {{plan:{version:string,status:string,nodes:NodeStep[]},status:any,preview:boolean,setPreview:(value:boolean)=>void,change:(action:string,node?:string)=>Promise<void>}} props - Loaded rollout
+ * @returns {Markup} Cluster update progress, node versions, and rollout
+ * controls
  */
 export const ClusterCard = ({ plan, status, preview, setPreview, change }) => {
   const busy = BUSY.has(plan.status);
@@ -127,6 +130,7 @@ export const ClusterCard = ({ plan, status, preview, setPreview, change }) => {
  * to update. A single node says it in its own card.
  *
  * @param {{plan:{version:string,nodes:NodeStep[]},error?:Error|null}} props - Rollout and a failed read
+ * @returns {Markup} The current version summary with any status error
  */
 const UpToDate = ({ plan, error }) =>
   html`<${ErrorNotice} error=${error} /> ${
@@ -142,6 +146,7 @@ const UpToDate = ({ plan, error }) =>
 /**
  * Controls of a rollout under way, or what starts the next one.
  * @param {{plan:{status:string},due:NodeStep[],busy:boolean,preview:boolean,setPreview:(value:boolean)=>void,change:(action:string)=>Promise<void>}} props - Rollout and its changes
+ * @returns {Markup} The controls allowed for the rollout's current state
  */
 const RolloutActions = ({ plan, due, busy, preview, setPreview, change }) => {
   if (busy) {
@@ -163,7 +168,10 @@ const RolloutActions = ({ plan, due, busy, preview, setPreview, change }) => {
   ${due.some(canStart) && html`<${ActionButton} onClick=${() => change('start')}>Update all<//>`}`;
 };
 
-/** @param {{nodes:NodeStep[]}} props - Steps in rollout order */
+/**
+ * @param {{nodes:NodeStep[]}} props - Steps in rollout order
+ * @returns {Markup} The planned node updates, when the list is nonempty
+ */
 const PlannedSteps = ({ nodes }) => {
   const planned = nodes.filter(row => row.steps.length);
   return (
@@ -190,7 +198,10 @@ const NO_INSTALLER = /** @type {Record<string, string>} */ ({
     'The satellite has not said yet how it installs releases. Wait for its next report, then check its connection.',
 });
 
-/** @param {NodeStep} row - A node to update */
+/**
+ * @param {NodeStep} row - A node to update
+ * @returns {boolean} Whether the waiting node has a supported installer
+ */
 const canStart = row =>
   row.state === 'waiting' && !Object.hasOwn(NO_INSTALLER, row.channel);
 
@@ -239,6 +250,7 @@ const nodeState = (row, { version, busy, stopped }) => {
 
 /**
  * @param {{row:NodeStep,version:string,selectable:boolean,busy:boolean,stopped:boolean,change:(action:string,node:string)=>Promise<void>}} props - Node progress
+ * @returns {Markup} A node's rollout state, version, and available controls
  */
 const ClusterRow = ({ row, version, selectable, busy, stopped, change }) => {
   const [tone, label, advice] = nodeState(row, { version, busy, stopped });

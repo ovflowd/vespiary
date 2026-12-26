@@ -16,6 +16,7 @@ import { ModelPicker } from './model-popover.mjs';
 
 /** Ordered defaults of a provider's settings.
  * @param {{provider:string,values:string[],onChange:(models:string[])=>void}} props - Provider preferences
+ * @returns {Markup} Markup for “Add preferred model”.
  */
 export const PreferenceList = ({ provider, values = [], onChange }) =>
   html`<fieldset class="form">

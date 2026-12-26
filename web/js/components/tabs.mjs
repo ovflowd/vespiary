@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { classes, html } from '../lib/html.mjs';
 import { Icon } from './icons.mjs';
 
+/** @import { ComponentChildren, RefObject, VNode } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
 
 /**
@@ -99,7 +100,10 @@ const revealSelected = list => {
  * @returns {() => void} Stops watching it
  */
 const followTabs = list => {
-  /** Marks the ends the list scrolls past now. */
+  /**
+   * Marks the ends the list scrolls past now.
+   * @returns {void} No return value.
+   */
   const mark = () => markOverflow(list);
   /** Shows the selected tab whole after a change. */
   const settle = () => {
@@ -136,12 +140,16 @@ const followTabs = list => {
  * @typedef {{tabs:Tab[],value:string,onChange:(id:string)=>void,label:string,primary?:boolean,vertical?:boolean}} TabsProps
  */
 
-/** @param {Tab} tab - A tab as plain text for the native pickers */
+/**
+ * @param {Tab} tab - A tab as plain text for the native pickers
+ * @returns {ComponentChildren} The plain label shown for a tab in the native picker.
+ */
 const optionText = ({ label, text, count }) =>
   count ? `${text ?? label} (${count})` : (text ?? label);
 
 /** @param {Tab[]} tabs - Measurable tabs
  * @param {string} value - Always keep the selected tab visible
+ * @returns {{ root: RefObject<HTMLDivElement | null>; hidden: string[] }} The root and hidden.
  */
 const useOverflow = (tabs, value) => {
   const root = useRef(/** @type {HTMLDivElement|null} */ (null));
@@ -241,7 +249,10 @@ const PrimaryTabs = props => {
   </div>`;
 };
 
-/** @param {TabsProps} props - Grouped navigation with a compact native picker */
+/**
+ * @param {TabsProps} props - Grouped navigation with a compact native picker
+ * @returns {VNode} Markup for the tab list.
+ */
 const VerticalTabs = props => {
   const { tabs, label, value, onChange } = props;
   const groups = Object.groupBy(tabs, tab => tab.group ?? '');
@@ -264,7 +275,10 @@ const VerticalTabs = props => {
   </div>`;
 };
 
-/** @param {TabsProps} props - Accessible tabs, optionally sticky with overflow */
+/**
+ * @param {TabsProps} props - Accessible tabs, optionally sticky with overflow
+ * @returns {VNode} Markup for the vertical tabs.
+ */
 export const Tabs = props => {
   if (props.vertical) {
     return html`<${VerticalTabs} ...${props} />`;
@@ -279,6 +293,7 @@ export const Tabs = props => {
  * A tab's icon, label and count as one list, so that no space leads its text.
  *
  * @param {Tab} tab - The tab
+ * @returns {Markup[]} A tab's icon, label and count as one list, so that no space leads its text.
  */
 const contentOf = ({ icon, label, count, calm }) => [
   icon ? html`<${Icon} name=${icon} />` : null,
@@ -289,13 +304,18 @@ const contentOf = ({ icon, label, count, calm }) => [
 ];
 
 /** Keyed like the tabs, so the focused one survives when others come and go.
- * @param {string} group - Name above the tabs of a vertical list */
+ * @param {string} group - Name above the tabs of a vertical list
+ * @returns {VNode} Markup for the tab group.
+ */
 const groupHeading = group =>
   html`<span key=${`group-${group}`} class="tab-group" role="presentation"
     >${group}</span
   >`;
 
-/** @param {TabsProps & {hidden?:string[]}} props - Arrow keys, Home and End move among all tabs */
+/**
+ * @param {TabsProps & {hidden?:string[]}} props - Arrow keys, Home and End move among all tabs
+ * @returns {VNode} Markup for the tabs.
+ */
 const TabList = ({
   tabs,
   value,

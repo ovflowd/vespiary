@@ -6,7 +6,12 @@ import { html } from '../../lib/html.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { commonModel, RelationList } from './relation-list.mjs';
 
-/** @param {any} job - Current job */
+/** @import { Markup } from '../../types.d.ts' */
+/**
+ * @param {any} job - Current job
+ * @returns {Array<(typeof job.stack)[number]>}
+ * The chain of ancestor jobs in display order
+ */
 function parentChain(job) {
   const stack = new Map(
     /** @type {any[]} */ (job.stack ?? []).map(row => [row.id, row])
@@ -26,7 +31,9 @@ function parentChain(job) {
 
 /** The job this one came from and the first of the chain. Every other related
  * job is in the Timeline card.
- * @param {{job:any}} props - Current job */
+ * @param {{job:any}} props - Current job
+ * @returns {Markup} Immediate parent context and links to ancestors, or null
+ */
 export function HeaderParents({ job }) {
   const [open, setOpen] = useState(false);
   const ancestors = parentChain(job);

@@ -5,6 +5,8 @@ import { LIVE_RETRY_MS } from '../../lib/constants.mjs';
 import { LIVE_LIST_TOP_PX, scrollToNewest } from '../live-list-scroll.mjs';
 
 /** @import { LiveStream } from '../../types.d.ts' */
+/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
+/** @import { RefObject } from 'preact' */
 
 export const AUDIT_LIMIT = 50;
 
@@ -99,6 +101,15 @@ const useAuditStream = (filters, snapshot, receive) => {
  * head and live controls.
  * @param {string} filters - Applied query
  * @param {Page|undefined} snapshot - Initial read
+ * @returns {{
+ * head: Page | undefined;
+ * paused: boolean;
+ * setPaused: Dispatch<StateUpdater<boolean>>;
+ * count: number;
+ * open: boolean;
+ * older: RefObject<boolean>;
+ * reveal: () => void
+ * }} The visible audit page, pending count, and pause controls
  */
 export const useAuditLive = (filters, snapshot) => {
   const [head, setHead] = useState(/** @type {Page|undefined} */ (undefined));

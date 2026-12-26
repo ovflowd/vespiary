@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 
 import { TERMS } from '#web/lib/terms.mjs';
 
-/** @import { Services } from '#services/types.d.ts' */
+/** @import { Account, Services } from '#services/types.d.ts' */
 /** @import { TestDaemon } from './types.d.ts' */
 
 /** @param {TestDaemon} daemon - Local owner socket
  * @param {string} kind - Kind about to be connected
+ * @returns {Promise<{accepted: true, challengeId: string, termsVersion:
+ * string}>}
  */
 export const acknowledge = async (daemon, kind) => {
   const response = await daemon.adminFetch(
@@ -23,6 +25,7 @@ export const acknowledge = async (daemon, kind) => {
 /** Set up an account whose owner has already reviewed this version.
  * @param {Services} services - Fixture
  * @param {Parameters<typeof services.accounts.create>[0]} input - Account
+ * @returns {Promise<Account>}
  */
 export const reviewedAccount = async (services, input) => {
   const account = await services.accounts.create(input);

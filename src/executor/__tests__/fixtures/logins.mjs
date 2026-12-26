@@ -13,7 +13,10 @@ import { readFile } from 'node:fs/promises';
 
 const MINUTE = 60_000;
 
-/** @param {Record<string, unknown>} claims - What the token says */
+/**
+ * @param {Record<string, unknown>} claims - What the token says
+ * @returns {string}
+ */
 const jwt = claims =>
   [
     'e30',
@@ -26,6 +29,7 @@ const jwt = claims =>
  *
  * @param {string} name - Tells its tokens apart
  * @param {FakeLogin} [login] - When it was renewed, and whose it is
+ * @returns {string}
  */
 export const claudeLogin = (name, { at = 0, now = Date.now(), org } = {}) =>
   JSON.stringify({
@@ -45,6 +49,7 @@ export const claudeLogin = (name, { at = 0, now = Date.now(), org } = {}) =>
  *
  * @param {string} name - Tells its tokens apart
  * @param {FakeLogin} [login] - When it was renewed, and whose it is
+ * @returns {string}
  */
 export const codexLogin = (
   name,
@@ -72,6 +77,7 @@ export const codexLogin = (
  *
  * @param {string} name - Tells its tokens apart
  * @param {FakeLogin} [login] - When it was renewed, and whose it is
+ * @returns {string}
  */
 export const grokLogin = (
   name,

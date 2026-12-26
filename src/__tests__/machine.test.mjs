@@ -35,7 +35,10 @@ it(
       XDG_CONFIG_HOME: scratch,
       GIT_CONFIG_COUNT: '0',
     };
-    /** @param {string[]} args - Run Node under the system unit's mask. */
+    /**
+     * @param {string[]} args - Run Node under the system unit's mask.
+     * @returns {string}
+     */
     const run = (...args) =>
       execFileSync(
         '/bin/sh',
@@ -50,7 +53,12 @@ it(
         ],
         { env, encoding: 'utf8' }
       );
-    /** @param {string} name - The probe's file name */
+    /**
+     * @param {string} name - The probe's file name
+     * @returns {Promise<{HOME: string, TMPDIR: string, VESPIARY_HOME?: string,
+     * GIT_CONFIG_COUNT?: string, XDG_CONFIG_HOME?: string, umask: number, mode:
+     * number}>}
+     */
     const probe = async name => {
       const file = join(dir.path, name);
       await writeFile(file, PROBE);

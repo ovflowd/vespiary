@@ -25,6 +25,8 @@ import {
 
 /** @import {TestDaemon} from '#test/types.d.ts' */
 
+/** @import {Action, Server} from '#services/catalog/hub-index.mjs' */
+
 const server = { ...starters[0], version: '1' };
 const { name } = server;
 const projects = { A: false, B: true };
@@ -44,8 +46,12 @@ async function apply(d, body) {
   await expectJson(response, 200);
 }
 
-/** @param {TestDaemon} d - Owner socket
- * @param {string} version - Next publication */
+/**
+ * @param {TestDaemon} d - Owner socket
+ * @param {string} version - Next publication
+ * @returns {Promise<Extract<Action, { action: 'install' }>>}
+ * The action pinned to the new publication's checksum.
+ */
 async function publish(d, version) {
   const declaration = { ...server, version };
   const checksum = hash('sha256', canonical(declaration));
@@ -68,7 +74,11 @@ async function install(d) {
   await apply(d, { ...pin, global: true, projects });
 }
 
-/** @param {TestDaemon} d - Owner opening the installed server in a tab */
+/**
+ * @param {TestDaemon} d - Owner opening the installed server in a tab
+ * @returns {Promise<Extract<Action, { action: 'save' }> & { server: Extract<Server, { transport: 'stdio' }> }>}
+ * The edit draft pinned to the installed revision.
+ */
 async function openServer(d) {
   const catalog = await readCatalog(d.services);
   const item = listings(catalog).find(row => row.name === name && row.entry);
@@ -91,8 +101,11 @@ for (const action of ['install', 'remove']) {
     await writeFile(join(d.home, 'index.json'), JSON.stringify(versions));
     await apply(d, { action: 'refresh', name: 'docs' });
 
-    /** Get the action shown for this version at the time of review.
-     * @param {number} index - Publication index */
+    /**
+     * Get the action shown for this version at the time of review.
+     * @param {number} index - Publication index
+     * @returns {Promise<Extract<Action, { action: 'install' | 'scope' }>>}
+     */
     const review = async index => {
       const catalog = await readCatalog(d.services);
       return actionFor(
@@ -198,7 +211,10 @@ it('keeps local removal, configuration, updates and receipts after 366 days of a
   await apply(d, { ...draft, server: { ...server, policy: 'once' } });
   const update = await publish(d, '2');
   await apply(d, update);
-  /** Read the same joined timeline as the dashboard. */
+  /**
+   * Read the same joined timeline as the dashboard.
+   * @returns {Promise<ReturnType<typeof mergeActivity>>}
+   */
   const activity = async () => {
     const response = await d.adminFetch('/api/v1/audit?area=integrations');
     const page = await expectJson(response, 200);

@@ -1,3 +1,5 @@
+/** @import { Project } from '#services/models.d.ts' */
+
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs, {
@@ -34,7 +36,10 @@ import { clean, jailHome, jailJob } from './fixtures/jail-home.mjs';
 /** @import { TestContext } from 'node:test' */
 /** @typedef {NonNullable<Awaited<ReturnType<typeof jailHome>>>} Home */
 
-/** @param {string} common - A shared Git folder */
+/**
+ * @param {string} common - A shared Git folder
+ * @returns {string}
+ */
 const listOf = common => join(common, 'worktrees');
 
 /**
@@ -79,6 +84,7 @@ const packed = async files => {
  * A folder that belongs to the daemon's user, in a shared Git folder.
  *
  * @param {string} common - The shared Git folder
+ * @returns {Promise<string>}
  */
 const makeKept = async common => {
   const kept = join(common, 'modules/kept');
@@ -92,6 +98,7 @@ const makeKept = async common => {
  * @param {Home} h - Workspaces
  * @param {string} kind - `a clone`, or a folder of the owner whose repository the
  * jobs share
+ * @returns {Promise<Project>}
  */
 const projectOf = async (h, kind) => {
   if (kind === 'a clone') {

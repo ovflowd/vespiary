@@ -14,6 +14,8 @@ import { withNodeLock } from '#updates/state.mjs';
 import { detectVersion, detectWithLogin } from '../detect.mjs';
 import { createProvidersModule } from '../index.mjs';
 
+/** @import { TestDaemon } from '#test/types.d.ts' */
+
 /**
  * Checks whether a fixture path exists, treating access failures as absence.
  *
@@ -30,7 +32,17 @@ const exists = async path => {
   }
 };
 
-/** @param {string} script - Fake npm body */
+/**
+ * @param {string} script - Fake npm body
+ * @returns {Promise<{ env: { PATH: string;
+ * HOME: string;
+ * HTTPS_PROXY: string;
+ * TMPDIR: string | undefined;
+ * };
+ * daemon: TestDaemon;
+ * post: (id: string) => Promise<Response>;
+ * }>}
+ */
 const fixture = async script => {
   const env = {
     PATH: '',

@@ -99,6 +99,8 @@ export const replaceCredential = async (deps, account, value) => {
  * Read OAuth expiry, revision and tokens from the same database snapshot.
  * @param {ServiceDeps} deps - Store and master key
  * @param {GitAccountRecord} expected - Destination chosen by the caller
+ * @returns {Promise<{ account: GitAccountRecord, secret: string }>} The account
+ * and its decrypted secret
  */
 export const oauthSnapshot = async (deps, expected) => {
   const row = await deps.store.get(

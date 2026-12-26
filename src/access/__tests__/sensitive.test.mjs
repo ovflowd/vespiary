@@ -145,7 +145,10 @@ it('counts being an owner, and a role beside a list of actions, on their own', (
 it('asks nothing for a role that says less than the groups it replaces', () => {
   const crew = SCOPED[2]?.[0];
   assert.ok(crew);
-  /** @param {Membership['permissions']} permissions - What the group allows */
+  /**
+   * @param {Membership['permissions']} permissions - What the group allows
+   * @returns {Principal} A principal with those permissions.
+   */
   const inCrew = permissions => inGroups([{ ...crew, permissions }]);
   assert.equal(
     gainsRights(inCrew(['ask', 'request', 'queue']), { roles: ['member'] }),
@@ -212,7 +215,10 @@ it('never shows a character of a command as one the shell reads otherwise', () =
 
 it('cuts a long command only where that makes the sentence shorter', () => {
   const start = 'vespiary people ls ';
-  /** @param {number} length - Of the whole command */
+  /**
+   * @param {number} length - Of the whole command
+   * @returns {string} The sentence for that length.
+   */
   const said = length => question(start.padEnd(length, 'x')) ?? '';
   assert.ok(said(306).includes(`“${start.padEnd(306, 'x')}”`), said(306));
 

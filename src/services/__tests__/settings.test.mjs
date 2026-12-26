@@ -9,6 +9,7 @@ import { fromJson } from '#store/columns.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import { sectionPatch } from '#web/pages/settings/section-draft.mjs';
+/** @import { SettingsEntry } from '../types.d.ts' */
 
 for (const driver of DRIVERS) {
   describe(`settings service (${driver})`, () => {
@@ -448,7 +449,8 @@ for (const driver of DRIVERS) {
 
     it('keeps the stored voice key with the base URL it was entered for', async () => {
       const { secrets, settings } = t.services;
-      /** @param {Record<string, unknown>} openai - Changes */
+      /** @param {Record<string, unknown>} openai - Changes
+       * @returns {Promise<any>} */
       const save = async openai => {
         const entry = await settings.update('messaging', {
           voice: { openai },
@@ -485,7 +487,8 @@ for (const driver of DRIVERS) {
 
     it('keeps a stored bot token with its platform and apiRoot', async () => {
       const { settings } = t.services;
-      /** @param {Record<string, unknown>} channel - The one channel */
+      /** @param {Record<string, unknown>} channel - The one channel
+       * @returns {Promise<SettingsEntry>} */
       const save = channel =>
         settings.update('messaging', {
           channels: [{ id: 'tg', platform: 'telegram', ...channel }],

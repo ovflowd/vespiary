@@ -205,7 +205,10 @@ const isForeign = (uid, { owner, inHome = false } = {}) => {
   return inHome || (agents.size > 0 ? agents.has(uid) : uid !== owner);
 };
 
-/** @param {string} path - Any path */
+/**
+ * @param {string} path - Any path
+ * @returns {string[]} The path components used for containment checks.
+ */
 const stepsOf = path =>
   path.split(sep).filter(name => name !== '' && name !== '.');
 

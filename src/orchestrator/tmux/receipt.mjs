@@ -17,6 +17,9 @@ const RECEIPT_WAIT_MS = 120_000;
  * What someone types meanwhile is not part of it.
  * @param {Reader} pane - Terminal
  * @param {Wake} wake - Delivery receipt
+ * @returns {(snapshot: string, evidence: TurnEvidence, view:
+ * ReturnType<Reader['classify']>) => boolean}
+ * A predicate that decides whether the latest evidence can confirm delivery.
  */
 const replyCheck = (pane, wake) => {
   /** @type {string | null} */
@@ -25,6 +28,8 @@ const replyCheck = (pane, wake) => {
    * @param {string} snapshot - Display after Enter
    * @param {TurnEvidence} evidence - Submitted turn
    * @param {ReturnType<Reader['classify']>} view - Its controls
+   * @returns {boolean}
+   * Whether this capture is sufficient to accept the reply as a receipt.
    */
   return (snapshot, evidence, view) => {
     if (pane.hints.failed?.length) {
@@ -48,6 +53,8 @@ const replyCheck = (pane, wake) => {
 /**
  * A dialog in the middle of a turn holds it until a human answers.
  * @param {ReturnType<Reader['classify']>} view - Current controls
+ * @returns {boolean}
+ * Whether the pane needs a human answer rather than provider recovery.
  */
 const asksHuman = view =>
   (view.dialog || view.prompt !== null) &&
@@ -57,6 +64,7 @@ const asksHuman = view =>
 /**
  * @param {ReturnType<Reader['classify']>} view - Current controls
  * @param {string} result - What the receipt check returned
+ * @returns {boolean} Whether the turn should remain pending.
  */
 const turnHeld = (view, result) =>
   view.busy || (result === 'pending' && asksHuman(view));
@@ -68,13 +76,20 @@ const turnHeld = (view, result) =>
  * @param {Reader} pane - Terminal
  * @param {{before:string,text:string,chip:string}} input - Expected submission
  * @param {Wake} wake - Delivery receipt
+ * @returns {(snapshot: string) => Promise<"failed" | "missing" | "pending" |
+ * "sent" | "stop">}
+ * A receipt reader scoped to one submission and leadership term.
  */
 const receiptCheck = (pane, input, wake) => {
   const { classify, runtime, leading, refused } = pane;
   const session = runtime.session;
   const replied = replyCheck(pane, wake);
   const turn = turnWatch(pane, input);
-  /** @param {string} snapshot - Display after Enter */
+  /**
+   * @param {string} snapshot - Display after Enter
+   * @returns {Promise<"failed" | "missing" | "pending" | "sent" | "stop">}
+   * The current delivery verdict for the captured pane.
+   */
   return async snapshot => {
     const view = classify(snapshot);
     if (!leading() || runtime.session !== session) {
@@ -185,6 +200,8 @@ export const followTurn = (pane, input, wake, pressEnter) => {
   /**
    * Retry Enter once after the guard observes the same owned input.
    * @param {string} snapshot - Previous capture
+   * @returns {Promise<string | null>}
+   * The refreshed capture, the original one if no retry ran, or null on error.
    */
   const retryEnter = async snapshot => {
     const owned = pane.observe(snapshot);
@@ -205,7 +222,11 @@ export const followTurn = (pane, input, wake, pressEnter) => {
     await driver.sleep(driver.typeDelayMs);
     return pane.capture().catch(() => null);
   };
-  /** @param {string} initial - Guard observation */
+  /**
+   * @param {string} initial - Guard observation
+   * @returns {Promise<boolean>}
+   * Whether the guard should continue waiting for confirmation.
+   */
   driver.pendingTurn = async initial => {
     let snapshot = initial;
     let result = await check(snapshot);
@@ -248,6 +269,8 @@ export const followTurn = (pane, input, wake, pressEnter) => {
  * @param {TypedInput} input - Expected submission
  * @param {Wake} wake - Delivery receipt
  * @param {(pane: Reader, input: string) => Promise<boolean>} pressEnter - Recheck ownership and submit
+ * @returns {Promise<{ sent: boolean; after: string | null; }>}
+ * Confirmation status and any capture to use for a guarded retry.
  */
 export const confirmation = async (pane, input, wake, pressEnter) => {
   const { capture, driver, runtime } = pane;

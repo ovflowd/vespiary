@@ -1,6 +1,6 @@
 # Memories
 
-Keep reusable reference text across jobs. Each memory belongs to the install,
+The [memory guide](../memories.md) covers the implemented features. Each memory belongs to the install,
 one project or one person. Store an opaque id, scope and owner keys, encrypted
 title, body and tags, source and author, review state, pin, expiry and lifecycle
 timestamps. A join table records job uses without copying content into job rows.

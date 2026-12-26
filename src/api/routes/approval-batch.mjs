@@ -182,8 +182,12 @@ export const bulkApprove = async (ctx, request) => {
   return { batch, approved: decided, skipped };
 };
 
-/** @param {string[]} ids - Selected ids or refs
- * @param {(id:string,batch:string)=>Promise<string>} apply - Decide one request */
+/**
+ * @param {string[]} ids - Selected ids or refs
+ * @param {(id:string,batch:string)=>Promise<string>} apply - Decide one request
+ * @returns {Promise<{ batch: string, decided: string[], skipped: { id: string, reason: string }[] }>}
+ * Completed decisions and the reasons other selections were skipped.
+ */
 async function runBatch(ids, apply) {
   const batch = newId('batch');
   const decided = [];
@@ -211,11 +215,14 @@ async function runBatch(ids, apply) {
   return { batch, decided, skipped };
 }
 
-/** @param {RouteContext} ctx - Services
+/**
+ * @param {RouteContext} ctx - Services
  * @param {Auth} auth - Caller
  * @param {Approval} pending - Visible request
  * @param {z.output<typeof decisionAnswer> & { now?: number }} input - The chosen
- * option and note, and `now` as of `assertConfirmed` */
+ * option and note, and `now` as of `assertConfirmed`
+ * @returns {Promise<Approval>} The updated request with its recorded decision.
+ */
 export async function answerDecision(ctx, auth, pending, { now, ...answer }) {
   const actor = auth.personId ? `person:${auth.personId}` : auth.actor;
   const landing = await checkLandingChoice(ctx, pending, answer.option, actor);
@@ -265,6 +272,8 @@ export const bulkDecide = async (ctx, request) => {
    * Apply the requested operation while retaining the batch's shared choice and passkey state.
    * @param {string} id - Selected approval
    * @param {string} batch - Batch identifier
+   * @returns {Promise<string>}
+   * The id of the request whose decision was recorded.
    */
   const decideOne = async (id, batch) => {
     const pending = await visibleApproval(ctx.services, auth, id);

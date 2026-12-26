@@ -16,13 +16,21 @@ import { entriesOf, lab, submitAll } from './queue-lab.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
 /** @import { Entry } from '../merge.mjs' */
+/** @import { Approval, Job, Project } from '../../../services/models.d.ts' */
+/** @import { RunResult } from '../../../store/types.d.ts' */
+/** @import { ModuleContext } from '../../../types.d.ts' */
+/** @import { QueueHooks } from './types.d.ts' */
+/** @import { JobsService, QueueService, WebAuthnCredential } from '../../../services/types.d.ts' */
+/** @import { SettingsEntry } from '../../../services/settings-types.d.ts' */
 
 const ADA = 'person:ada';
 const BEA = 'person:bea';
 
 /** @param {TestServices} t - Services
  * @param {string} id - Owner
- * @param {string} [key] - Passkey */
+ * @param {string} [key] - Passkey
+ * @returns {Promise<WebAuthnCredential>} The stored passkey.
+ */
 const passkey = (t, id, key = `key-${id}`) =>
   t.services.webSessions.addCredential({
     id: key,
@@ -33,7 +41,9 @@ const passkey = (t, id, key = `key-${id}`) =>
 
 /** Change the rule as the dashboard does once an owner confirmed.
  * @param {TestServices} t - Services
- * @param {object} rules - New values */
+ * @param {object} rules - New values
+ * @returns {Promise<SettingsEntry>} The saved setting.
+ */
 const set = (t, rules) =>
   t.services.settings.update('landing', rules, {
     confirmLoosening: async () => {},
@@ -45,7 +55,9 @@ const set = (t, rules) =>
  * @param {object} [options.rules] - Landing approval rule
  * @param {object} [options.policy] - Queue settings
  * @param {string[]} [options.names] - One entry each
- * @param {(grant:()=>Promise<unknown>)=>Promise<unknown>} [options.first] - What happens before the work is reviewed */
+ * @param {(grant:()=>Promise<unknown>)=>Promise<unknown>} [options.first] - What happens before the work is reviewed
+ * @returns {Promise<{ t: TestServices; p: Project; ctx: ModuleContext; run: (...args: string[]) => Promise<string>; work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; submit: (baseCommit: string, parentId?: string) => Promise<{ id: string; head: string; }>; review: ({ id, head }: { id: string; head: string; }, verdict?: string) => Promise<void>; publish: (name: string) => Promise<string>; drain: (id: string, replies?: { answers?: string[][]; verdict?: string; authorize?: () => Promise<void>; }) => Promise<{ entry: Entry; reviews: number; }>; serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; hooks: QueueHooks; queue: QueueService; source: string; root: string; history: () => Promise<string>; jobs: JobsService; ids: Record<string, string>; passes: (count?: number) => Promise<void>; entry: (name?: string) => Promise<Entry>; approve: (actor: string, name?: string, key?: string) => Promise<void>; grant: () => Promise<void | { tip: string; outcome: string; explanation: string; }>; held: () => Promise<void>; }>} The services, project, queue context and runner.
+ */
 const tested = async (
   t,
   { rules = { minApprovals: 2 }, policy = {}, names = ['one'], first } = {}
@@ -142,7 +154,9 @@ const nextRound = async (repo, parent) => {
 
 /** @param {Awaited<ReturnType<typeof tested>>} repo - Its work
  * @param {string} name - Entry whose rejection an owner withdraws
- * @param {string} [actor] - Who */
+ * @param {string} [actor] - Who
+ * @returns {Promise<void | { tip: string; outcome: string; explanation: string; }>} The outcome of the command.
+ */
 const withdrawOn = (repo, name, actor = ADA) =>
   control(
     repo.ctx,
@@ -164,7 +178,9 @@ const sameSeries = async repo => {
 
 /** A request as a job may file one, with whatever detail it likes.
  * @param {TestServices} t - Services
- * @param {string} jobId - Its job */
+ * @param {string} jobId - Its job
+ * @returns {Promise<Approval>} The filed request.
+ */
 const ask = (t, jobId) =>
   t.services.approvals.create({
     kind: 'merge',
@@ -178,7 +194,9 @@ const ask = (t, jobId) =>
 /** @param {TestServices} t - Services
  * @param {string} id - Request
  * @param {boolean} approve - The answer
- * @param {string} by - Who */
+ * @param {string} by - Who
+ * @returns {Promise<Approval & { selfDecision: boolean; }>} The answered request.
+ */
 const answer = (t, id, approve, by) =>
   t.services.approvals.decide(id, {
     approve,
@@ -641,7 +659,10 @@ for (const driver of DRIVERS) {
 
     it('reads a rule with settings it does not know, and refuses one it cannot read', async () => {
       await using t = await createTestServices({ driver });
-      /** @param {string} value - As the row holds it */
+      /**
+       * @param {string} value - As the row holds it
+       * @returns {Promise<RunResult>} The result of the write.
+       */
       const store = value =>
         t.store.run("UPDATE settings SET value = ? WHERE key = 'landing'", [
           value,
@@ -734,7 +755,10 @@ for (const driver of DRIVERS) {
         forbidden
       );
       const project = await projects.create(source);
-      /** @param {object|undefined} rules - The project's own */
+      /**
+       * @param {object|undefined} rules - The project's own
+       * @returns {Promise<Project>} The updated project.
+       */
       const write = rules =>
         projects.update(project.id, {
           providerOverrides: /** @type {any} */ (rules ? { rules } : {}),

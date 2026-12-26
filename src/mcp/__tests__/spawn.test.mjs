@@ -7,6 +7,8 @@ import { createProject } from '#test/services.mjs';
 
 import { createMcpModule } from '../index.mjs';
 
+/** @import { Job } from '../../services/models.d.ts' */
+/** @import { TestDaemon } from '../../__tests__/fixtures/types.d.ts' */
 /** @import { TestContext } from 'node:test' */
 
 it('holds worker spawns for approval and rejects permission expansion', async t => {
@@ -61,6 +63,11 @@ it('holds worker spawns for approval and rejects permission expansion', async t 
 /**
  * Open an orchestrator client with a source job and register per-test cleanup.
  * @param {TestContext} t - The current test
+ * @returns
+ * {Promise<{ d: TestDaemon;
+ *   root: Job;
+ *   client: Awaited<ReturnType<typeof connect>>;
+ *   }>}
  */
 const orchestratorSpawn = async t => {
   const d = await startTestDaemon({ modules: [createMcpModule()] });

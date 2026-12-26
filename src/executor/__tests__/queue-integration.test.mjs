@@ -1,3 +1,14 @@
+/** @import { Entry } from '#git/queue/types.d.ts' */
+/** @import { ModuleContext } from '../../types.d.ts' */
+/** @import { ExecutorOptions } from '../types.d.ts' */
+/** @import { createExecutor } from '../executor.mjs' */
+/** @import { Services } from '#services/types.d.ts' */
+/** @import { Store } from '#store/types.d.ts' */
+/** @import { ManualClock } from '#test/types.d.ts' */
+/** @import { createEventBus } from '#core/events.mjs' */
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
+/** @import { createPaths } from '#core/paths.mjs' */
+
 import assert from 'node:assert/strict';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -31,7 +42,9 @@ import { createWorkspaceManager } from '../workspace.mjs';
  * @param {TestContext} t - Cleanup
  * @param {object} policy - Queue settings
  * @param {string[]} names - One new file per entry
- * @param {string} [setupCommand] - Also stands in for an agent's edits */
+ * @param {string} [setupCommand] - Also stands in for an agent's edits
+ * @returns {Promise<{ source: string; ids: string[]; until: (state: string, rows?: string[]) => Promise<(Entry | undefined)[]>; p: Project; ctx: ModuleContext; executor(overrides?: Partial<ExecutorOptions>): ReturnType<typeof createExecutor>; linesFile: string; agentEnv(env: Record<string, string>): Promise<void>; track(dir: string): void; services: Services; store: Store; storePath: string | null; clock: ManualClock; events: ReturnType<typeof createEventBus>; recorded: VespiaryEvent[]; paths: ReturnType<typeof createPaths>; nodeId: string; eventsOf(type: string): VespiaryEvent[]; cleanup(): Promise<void>; [Symbol.asyncDispose](): PromiseLike<void>; }>}
+ */
 async function fixture(t, policy, names, setupCommand) {
   const h = await createExecutorHarness();
   const source = await createSourceRepo();
@@ -114,7 +127,9 @@ async function fixture(t, policy, names, setupCommand) {
   await executor.start();
   /** Advance the queue until its entries reach one state.
    * @param {string} state - Expected state
-   * @param {string[]} [rows] - Entries */
+   * @param {string[]} [rows] - Entries
+   * @returns {Promise<(Entry | undefined)[]>}
+   */
   async function until(state, rows = ids) {
     for (let i = 0; i < 40; i++) {
       await processProject(ctx, p);

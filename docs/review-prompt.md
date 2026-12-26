@@ -1,6 +1,6 @@
 # Review prompt
 
-This page describes strict mode and legacy reviews. For the default converge mode, see the
+Use this prompt format for strict reviews. For the default converge mode, see the
 [structured findings contract](review-convergence.md#reviewer-contract).
 
 Version 1 lives in `src/review/review-prompt.mjs`. The daemon supplies the exact checkout,
@@ -8,9 +8,9 @@ comparison base, project guidance, triage rules, previous report and any fix out
 The reviewer reads the checkout and uses scratch space for local tests. If the code
 cannot be inspected, omit the verdict.
 
-For Vespiary itself, review and landing jobs run `npm run gate` once on the candidate.
-In a writable review export set `VESPIARY_GATE_REPO` to the read-only checkout so tests can read the Git history. Report failures and skips without running
-a baseline. The gate checks exact exceptions in `test/known-failures.json`.
+For [checks on Vespiary itself](../CONTRIBUTING.md#setup), run `npm run gate -- --changed`
+once in the writable working directory. In a review export, set `VESPIARY_GATE_REPO` to the
+read-only checkout for Git history. Report failures and skips. Do not run a baseline.
 
 Give a numbered paragraph per finding with the file and line, reproduction, suggested
 fix and a separate `Release blocker: yes` or `Release blocker: no` line. End with one

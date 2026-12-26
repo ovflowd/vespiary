@@ -5,7 +5,9 @@ import { UnreachableNodes } from '../unreachable-nodes.mjs';
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 /** @param {string} name - Its name
- * @param {string} [error] - Why it gave no answer */
+ * @param {string} [error] - Why it gave no answer
+ * @returns {{ node: { id: string; name: string }; error: string | undefined }} The name, name and error.
+ */
 const node = (name, error) => ({ node: { id: `id-${name}`, name }, error });
 
 /** @type {Meta<typeof UnreachableNodes>} */

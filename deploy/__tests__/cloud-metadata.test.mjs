@@ -28,7 +28,10 @@ import { directives, listFiles, readText, readYaml } from '#test/repo.mjs';
 
 /** @import { InstallStep } from '#runners/types.d.ts' */
 
-/** @param {string} name - A unit; the daemon's and the jobs' have their own line */
+/**
+ * @param {string} name - A unit; the daemon's and the jobs' have their own line
+ * @returns {string}
+ */
 const deniedBy = name =>
   (/^vespiary(?:-agent@)?\.service/.test(name)
     ? UNIT_METADATA_DENY
@@ -114,7 +117,10 @@ describe('the cloud metadata service', async () => {
   const cloudInit = parse(
     template.replaceAll(/(?<!\$)\$\{([a-z_]+)\}/g, 'sample')
   );
-  /** @param {string} path - A file cloud-init writes */
+  /**
+   * @param {string} path - A file cloud-init writes
+   * @returns {any}
+   */
   const written = path =>
     cloudInit.write_files.find((/** @type {any} */ file) => file.path === path)
       ?.content;

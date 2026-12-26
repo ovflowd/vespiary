@@ -34,11 +34,15 @@ describe('orchestrator controller (headless mode)', () => {
    * Runs scripted turns, and waits for what the console shows.
    *
    * @param {object[][][]} scripts - The steps of each turn
+   * @returns {{ turns: { spoke: Promise<unknown>; next: () => void; }[]; shows: (text: string) => Promise<void>; }} The turns so far and a waiter for console text.
    */
   const watchTurns = scripts => {
     const { turns, spawn: spawner } = steppedTurns(scripts);
     h.orchestrator.headless.spawn = spawner;
-    /** @param {string} text */
+    /**
+     * @param {string} text
+     * @returns {Promise<void>} Settles once the console shows the text.
+     */
     const shows = text =>
       waitUntil(
         async () => {
@@ -149,7 +153,10 @@ describe('orchestrator controller (headless mode)', () => {
 
   it('limits what it shows of a long turn, and masks a secret the limit cuts through', async () => {
     const line = 'x'.repeat(99);
-    /** @param {number} share - How much of the limit to fill */
+    /**
+     * @param {number} share - How much of the limit to fill
+     * @returns {string} The share of the screen as a shell command.
+     */
     const fill = share =>
       `${line}\n`.repeat((share * OUTPUT_TAIL_CHARS) / (line.length + 1));
     const secret = `TOKEN='${fill(0.5)}canary\n${fill(0.2)}end'\n`;

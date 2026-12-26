@@ -2,12 +2,19 @@ import { expect } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Markup } from '../../types.d.ts' */
 
-/** @param {() => Markup} story - Page content in the dashboard's main container */
+/**
+ * @param {() => Markup} story - Page content in the dashboard's main container
+ * @returns {VNode} Markup for the main.
+ */
 export const main = story => html`<main class="main">${story()}</main>`;
 
-/** @param {Element} element - Element inheriting the rem-based spacing token */
+/**
+ * @param {Element} element - Element inheriting the rem-based spacing token
+ * @returns {number} The inherited gap converted to pixels using the root font size.
+ */
 const gapPixels = element =>
   Number.parseFloat(getComputedStyle(element).getPropertyValue('--gap')) *
   Number.parseFloat(getComputedStyle(document.documentElement).fontSize);

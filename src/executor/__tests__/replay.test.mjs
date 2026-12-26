@@ -1,3 +1,6 @@
+/** @import { ReplayReport } from '../conflict-hunks.mjs' */
+/** @import { FinalizeResult } from '../workspace-types.d.ts' */
+
 import assert from 'node:assert/strict';
 import {
   access,
@@ -26,13 +29,21 @@ import { replay } from '../replay.mjs';
 /** @import {TestContext} from 'node:test' */
 /** @import {Hunk} from '../conflict-hunks.mjs' */
 /** @param {TestContext} t - Cleanup
- * @param {string} path - Conflicting path */
+ * @param {string} path - Conflicting path
+ * @returns {Promise<{ apply: (extra?: object) => Promise<ReplayReport>; command: (...args: string[]) => string; baseCommit: string; mergeHead: string; root: string; reviewedBase: string; }>}
+ */
 async function fixture(t, path = 'change.txt') {
   const root = await createSourceRepo();
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
-  /** @param {string[]} args - Git arguments */
+  /**
+   * @param {string[]} args - Git arguments
+   * @returns {string}
+   */
   const command = (...args) => git(root, args);
-  /** @param {string} line - New line */
+  /**
+   * @param {string} line - New line
+   * @returns {Promise<string>}
+   */
   async function edit(line) {
     await writeFile(join(root, path), `before\n${line}\nafter\n`);
     command('add', '--', path);
@@ -44,7 +55,10 @@ async function fixture(t, path = 'change.txt') {
   const mergeHead = await edit('incoming');
   command('switch', '-q', 'main');
   const baseCommit = await edit('target');
-  /** @param {object} extra - Additional job inputs */
+  /**
+   * @param {object} extra - Additional job inputs
+   * @returns {Promise<ReplayReport>}
+   */
   function apply(extra = {}) {
     const metadata = { reviewedBase, mergeHead, ...extra };
     return replay(
@@ -128,7 +142,9 @@ it('combines list additions and rejects marker injection', async () => {
 /** @param {string} main - Target
  * @param {string} incoming - Reviewed
  * @param {string} eol - Line ending
- * @param {string[]} base - Lines both sides changed */
+ * @param {string[]} base - Lines both sides changed
+ * @returns {string}
+ */
 const marked = (main, incoming, eol = '\n', base = []) =>
   [
     '<<<<<<< a',
@@ -349,7 +365,10 @@ it('leaves edited or deleted list items to the repair model', async () => {
 
 it('combines replayed list additions but not edits', async t => {
   const { apply, command, root } = await fixture(t);
-  /** @param {string} text - List */
+  /**
+   * @param {string} text - List
+   * @returns {Promise<string>}
+   */
   async function list(text) {
     await writeFile(join(root, 'list.md'), text);
     command('add', 'list.md');
@@ -398,7 +417,9 @@ it('rewrites below a linked home but refuses links inside the checkout', async (
 
 /** @param {string} root - Checkout
  * @param {string} baseCommit - Target tip
- * @param {object} metadata - Reviewed range and method */
+ * @param {object} metadata - Reviewed range and method
+ * @returns {Promise<FinalizeResult>}
+ */
 function integrate(root, baseCommit, metadata) {
   const env = { PATH: process.env.PATH ?? '', HOME: root };
   return finalizeWorkspace(

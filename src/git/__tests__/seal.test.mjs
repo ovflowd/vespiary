@@ -21,6 +21,7 @@ const SIGNATURE =
  * A repository, and what writes its commits again as Bot.
  *
  * @param {TestContext} t - Cleanup scope
+ * @returns {Promise<{ repo: string; base: string; run: (work?: Partial<Seal>, limit?: number) => Promise<Map<string, string>>; commit: (message: string, identity?: string[]) => string; payloads: Buffer<ArrayBufferLike>[]; bytes: (sha: string) => NonSharedBuffer; store: (lines: string[]) => string; at: (name: string) => string; }>} The repository, its base and the runner.
  */
 const fixture = async t => {
   const repo = await createSourceRepo();
@@ -30,13 +31,18 @@ const fixture = async t => {
     HOME: repo,
     GIT_NO_REPLACE_OBJECTS: '1',
   };
-  /** @param {string} name - Revision */
+  /**
+   * @param {string} name - Revision
+   * @returns {string} The commit's hash.
+   */
   const at = name => git(repo, ['rev-parse', name]);
   const base = at('HEAD');
   /** @type {Buffer[]} */
   const payloads = [];
   /** @param {Partial<Seal>} [work] - What differs
-   * @param {number} [limit] - The most commits */
+   * @param {number} [limit] - The most commits
+   * @returns {Promise<Map<string, string>>} The new commit of each old one.
+   */
   const run = (work, limit) =>
     seal(
       (args, input) =>
@@ -59,15 +65,22 @@ const fixture = async t => {
   /**
    * @param {string} message - Commit message
    * @param {string[]} [identity] - Who commits
+   * @returns {string} The commit's hash.
    */
   const commit = (message, identity = []) => {
     git(repo, [...identity, 'commit', '-q', '--allow-empty', '-m', message]);
     return at('HEAD');
   };
-  /** @param {string} sha - Commit */
+  /**
+   * @param {string} sha - Commit
+   * @returns {NonSharedBuffer} The commit's hash as bytes.
+   */
   const bytes = sha =>
     execFileSync('git', ['cat-file', 'commit', sha], { cwd: repo });
-  /** @param {string[]} lines - Of a commit object, in Latin-1 */
+  /**
+   * @param {string[]} lines - Of a commit object, in Latin-1
+   * @returns {string} The stored commit's hash.
+   */
   const store = lines =>
     execFileSync(
       'git',
@@ -176,9 +189,15 @@ it('finds a draft that a forged commit-graph calls known', async t => {
   git(repo, ['commit-graph', 'write', '--reachable']);
   const file = join(repo, '.git', 'objects', 'info', 'commit-graph');
   const graph = await readFile(file);
-  /** @param {string} id - Chunk */
+  /**
+   * @param {string} id - Chunk
+   * @returns {number} The offset of the chunk.
+   */
   const chunk = id => graph.readUInt32BE(graph.indexOf(id) + 8);
-  /** @param {string} sha - Commit */
+  /**
+   * @param {string} sha - Commit
+   * @returns {number} The commit's position in the graph.
+   */
   const place = sha =>
     (graph.indexOf(Buffer.from(sha, 'hex'), chunk('OIDL')) - chunk('OIDL')) /
     20;

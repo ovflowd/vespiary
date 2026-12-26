@@ -1,3 +1,5 @@
+/** @import { HostMemory } from '../limits.mjs' */
+
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,6 +15,7 @@ const gib = 2 ** 30;
 /**
  * @param {TestContext} t - Test context
  * @param {string} [groups] - Process membership
+ * @returns {Promise<{ root: string; level(name: string, files: Record<string, number | string>): Promise<void>; read: (total: number, available?: number) => Promise<HostMemory>; }>}
  */
 const hierarchy = async (t, groups = '0::/parent/job') => {
   const root = await mkdtemp(join(tmpdir(), 'memory-'));
@@ -33,6 +36,7 @@ const hierarchy = async (t, groups = '0::/parent/job') => {
     },
     /** @param {number} total - Physical bytes
      * @param {number} [available] - Available bytes
+     * @returns {Promise<HostMemory>}
      */
     read: (total, available = total) =>
       hostMemory(async () => ({ total, available }), root, membership),

@@ -12,6 +12,8 @@ import { normalizeMessage as fromTelegram } from '../platforms/telegram-events.m
 import { normalizeInbound as fromWhatsApp } from '../platforms/whatsapp-inbound.mjs';
 import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
 
+/** @import { HumanRequest } from '../../services/request-types.d.ts' */
+/** @import { proto } from '@whiskeysockets/baileys' */
 /** @import { PlatformMessage } from '../types.d.ts' */
 /** @import { Harness } from './fixtures/harness.mjs' */
 
@@ -21,6 +23,7 @@ const MALLORY = { id: 666, is_bot: false, first_name: 'Mallory' };
 /**
  * What the Telegram adapter makes of a private message of Alice.
  * @param {Record<string, unknown>} fields
+ * @returns {Promise<PlatformMessage>}
  */
 const telegram = async fields =>
   fromTelegram(
@@ -37,6 +40,7 @@ const telegram = async fields =>
 /**
  * What the WhatsApp adapter makes of a private message of Alice.
  * @param {any} message
+ * @returns {Promise<PlatformMessage>}
  */
 const whatsapp = async message => {
   const event = await fromWhatsApp(
@@ -65,6 +69,7 @@ const whatsapp = async message => {
  * @param {string} name
  * @param {'mention' | 'text_mention'} type
  * @param {string} rest
+ * @returns {Promise<PlatformMessage>}
  */
 const mentioned = (name, type, rest) =>
   telegram({
@@ -76,6 +81,7 @@ const mentioned = (name, type, rest) =>
  * A WhatsApp message that starts with a mention.
  * @param {string} phone
  * @param {string} rest
+ * @returns {Promise<PlatformMessage>}
  */
 const mentionedOnWhatsApp = (phone, rest) =>
   whatsapp({
@@ -85,7 +91,10 @@ const mentionedOnWhatsApp = (phone, rest) =>
     },
   });
 
-/** @param {any} content */
+/**
+ * @param {any} content
+ * @returns {proto.IMessage}
+ */
 const forwardedOnWhatsApp = content =>
   generateForwardMessageContent(
     /** @type {any} */ ({ key: {}, message: content }),
@@ -95,6 +104,7 @@ const forwardedOnWhatsApp = content =>
 /**
  * What the Slack adapter makes of a private message of Alice.
  * @param {Record<string, unknown>} fields
+ * @returns {Promise<PlatformMessage>}
  */
 const slack = async fields =>
   fromSlack(
@@ -112,6 +122,7 @@ const slack = async fields =>
  * What the Discord adapter makes of a private message of Alice, as discord.js
  * builds it from what the gateway sends.
  * @param {Record<string, unknown>} fields
+ * @returns {Promise<PlatformMessage>}
  */
 const discord = fields =>
   fromDiscord(
@@ -131,7 +142,10 @@ const discord = fields =>
     { botId: '100000000000000009', voice: false, isSent: () => true, log }
   );
 
-/** @param {any} snapshot */
+/**
+ * @param {any} snapshot
+ * @returns {Promise<PlatformMessage>}
+ */
 const forwardedOnDiscord = snapshot =>
   discord({
     message_reference: {
@@ -267,14 +281,20 @@ const receive = async (message, from = PHONES.alice) => {
   });
 };
 
-/** The last private or group message sent. */
+/**
+ * The last private or group message sent.
+ * @returns {string}
+ */
 const answer = () => {
   const sent = h.sent().findLast(item => item.type !== 'react');
 
   return sent?.text ?? '';
 };
 
-/** The newest open request. */
+/**
+ * The newest open request.
+ * @returns {Promise<HumanRequest>}
+ */
 const newest = async () => {
   const [request] = await h.services.requests.list({ limit: 1 });
   assert.ok(request);
@@ -282,7 +302,10 @@ const newest = async () => {
   return request;
 };
 
-/** A new approval, and a reply to its card. */
+/**
+ * A new approval, and a reply to its card.
+ * @returns {Promise<{ ref: string; quoted: { messageId: string; text: string; fromBot: boolean; }; }>}
+ */
 const announced = async () => {
   const { ref } = await h.services.approvals.create({
     kind: 'deploy',
@@ -301,7 +324,10 @@ const announced = async () => {
   };
 };
 
-/** @param {string} ref */
+/**
+ * @param {string} ref
+ * @returns {Promise<"approved" | "pending" | "denied" | "expired" | "cancelled">}
+ */
 const stateOf = async ref => {
   const approval = await h.services.approvals.get(ref);
 
@@ -322,6 +348,7 @@ const TRICKY =
  * The JSON strings after a label.
  * @param {string} text
  * @param {string} label
+ * @returns {ReturnType<typeof JSON.parse>[]}
  */
 const quotedAfter = (text, label) =>
   text

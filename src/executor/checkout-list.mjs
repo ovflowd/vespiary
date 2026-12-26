@@ -24,7 +24,10 @@ import { removeTree } from './remove-tree.mjs';
 
 /** @import { JailPlace } from './types.d.ts' */
 
-/** @param {string} commonDir - The shared Git folder */
+/**
+ * @param {string} commonDir - The shared Git folder
+ * @returns {string} The directory where Git records linked worktrees.
+ */
 const listOf = commonDir => join(commonDir, 'worktrees');
 
 /**

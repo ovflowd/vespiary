@@ -16,6 +16,7 @@ import {
   words,
 } from './references.mjs';
 
+/** @import { Line } from '../overview/event-lines.mjs' */
 /** @import { LogEntry } from './rows.mjs' */
 /** @import { LiveEvent } from '../../types.d.ts' */
 /** @import {Part} from '../../components/log-table.mjs' */
@@ -25,6 +26,21 @@ import {
  * The common names in a live or stored event.
  * @param {LogEntry} entry - The event
  * @param {Names} names - Available names
+ * @returns {{
+ * type: string;
+ * d: LiveEvent['data'];
+ * id: string;
+ * line: Line;
+ * names: Names;
+ * by: string;
+ * author: string;
+ * node: string;
+ * title: string | {text: string; href: string};
+ * person: Part;
+ * request: string;
+ * account: string | undefined;
+ * project: Part | undefined
+ * }} The event and resolved names used to format its log message
  */
 const context = (entry, names) => {
   const { type, data: d, subject } = entry;

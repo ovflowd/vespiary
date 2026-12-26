@@ -146,7 +146,10 @@ const VARIANT_COLUMNS = [
  * the model on
  */
 
-/** @param {ModelCardProps & {denial:(variant:any)=>string|null}} props - All tags for this runtime */
+/**
+ * @param {ModelCardProps & {denial:(variant:any)=>string|null}} props - All tags for this runtime
+ * @returns {Markup} Markup for the data table.
+ */
 function Variants({
   model,
   inventory = [],
@@ -180,7 +183,10 @@ function Variants({
   `;
 }
 
-/** @param {{unavailable:string|null,message?:string}} props - Why the target cannot install, or how the model fits it */
+/**
+ * @param {{unavailable:string|null,message?:string}} props - Why the target cannot install, or how the model fits it
+ * @returns {Markup} Markup for “Not available on this node”, or no content when hidden.
+ */
 function InstallNote({ unavailable, message }) {
   if (unavailable) {
     return html`<${Notice} tone="warn" title="Not available on this node"
@@ -190,7 +196,10 @@ function InstallNote({ unavailable, message }) {
   return message ? html`<small class="muted">${message}</small>` : null;
 }
 
-/** @param {ModelCardProps & {primary:any,unavailable:string|null,message?:string}} props - Selected tag and target */
+/**
+ * @param {ModelCardProps & {primary:any,unavailable:string|null,message?:string}} props - Selected tag and target
+ * @returns {Markup} Markup for the model install, or no content when hidden.
+ */
 function ModelAction({
   model,
   primary,
@@ -224,6 +233,7 @@ function ModelAction({
  * @param {boolean} chooses - The card shows a node selector
  * @param {{denial:(variant:any)=>string|null|undefined,entry:any}} node - The
  * node's report and why it refuses a tag
+ * @returns {{ unavailable: string | null; message: string | undefined }} The unavailable reason and optional model status message.
  */
 const targetState = (primary, installed, chooses, { denial, entry }) => {
   const unavailable = primary && !installed ? denial(primary) : null;
@@ -289,7 +299,10 @@ export const ModelCard = ({
   const entry = inventory.find(row => row.node.id === target?.id) ?? {
     node: target,
   };
-  /** @param {any} variant - Selected tag */
+  /**
+   * @param {any} variant - Selected tag
+   * @returns {string | null} The tag validation error, or null when the tag can be used.
+   */
   const denial = variant =>
     target ? nodeRequirements(variant, entry).denied : null;
   const versions = html`<${Variants}
@@ -328,7 +341,10 @@ export const ModelCard = ({
   <//>`;
 };
 
-/** Describe runtime access separately from model features. */
+/**
+ * Describe runtime access separately from model features.
+ * @returns {Markup} Markup for the model access.
+ */
 const ModelAccess = () => html`
   <h3>Capabilities and permissions</h3>
   <p>
@@ -337,7 +353,10 @@ const ModelAccess = () => html`
   </p>
 `;
 
-/** @param {{primary:any,inventory:any[],versions:Markup}} props - Node reports for the suggested tag */
+/**
+ * @param {{primary:any,inventory:any[],versions:Markup}} props - Node reports for the suggested tag
+ * @returns {Markup} Markup for the requirements, or no content when hidden.
+ */
 function Requirements({ primary, inventory, versions }) {
   const label = nodeLabels(inventory);
   return html`<p>
@@ -355,7 +374,10 @@ function Requirements({ primary, inventory, versions }) {
     }${versions}`;
 }
 
-/** @param {{variant:any,inventory:any[]}} props - Catalogue size and node reports */
+/**
+ * @param {{variant:any,inventory:any[]}} props - Catalogue size and node reports
+ * @returns {Markup} Markup for the node summary.
+ */
 function FitSummary({ variant, inventory }) {
   const { fits, count } = summarizeFits(variant, inventory);
   if (!fits.length) {
@@ -368,7 +390,10 @@ function FitSummary({ variant, inventory }) {
   <//>`;
 }
 
-/** @param {{label:string,tone?:Tone,children:Markup}} props - Summary and per-node list items */
+/**
+ * @param {{label:string,tone?:Tone,children:Markup}} props - Summary and per-node list items
+ * @returns {Markup} Markup for the toggletip.
+ */
 export function NodeSummary({ label, tone = 'neutral', children }) {
   return html`<${Toggletip}
     label=${label}

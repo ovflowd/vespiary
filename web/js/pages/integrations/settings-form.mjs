@@ -80,7 +80,10 @@ const hideStored = (edits, secrets) => {
     path,
     secrets.includes(path) && value === edits.serverValue[path] ? '' : value,
   ]);
-  /** @param {string} path - The field */
+  /**
+   * @param {string} path - The field
+   * @returns {(value: any) => void} The change handler of that field.
+   */
   const set = path => (/** @type {any} */ value) =>
     secrets.includes(path) && !value
       ? edits.useTheirs(path)

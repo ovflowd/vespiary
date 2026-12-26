@@ -11,7 +11,9 @@ it('asks git once for what two commits have in common', async () => {
   const context = /** @type {WorkspaceContext} */ (
     /** @type {unknown} */ ({
       /** Branches that each began one commit later on main.
-       * @param {string[]} args - Git arguments */
+       * @param {string[]} args - Git arguments
+       * @returns {Promise<string>}
+       */
       async probe(args) {
         const pair = args.slice(-2).toSorted();
         asked.push(pair.join(' '));

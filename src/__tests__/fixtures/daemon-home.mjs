@@ -15,6 +15,9 @@ const maxSocketBytes = 103;
  *
  * @param {string} home - Existing daemon home
  * @param {string} [alias] - Alternate path to that home
+ * @returns {Promise<{ path: string;
+ * [Symbol.asyncDispose]: () => Promise<void>;
+ * }>}
  */
 export async function testDaemonSocket(home, alias = home) {
   const socket = join(home, 'run', 'vespiary.sock');
@@ -47,6 +50,10 @@ export async function testDaemonSocket(home, alias = home) {
  * Create a canonical daemon home and keep its socket path valid across boots.
  *
  * @param {string} [prefix] - Fixture directory prefix
+ * @returns {Promise<{ path: string;
+ * socket: string;
+ * [Symbol.asyncDispose]: () => Promise<void>;
+ * }>}
  */
 export async function tempDaemonHome(prefix = 'v-') {
   await using resources = new AsyncDisposableStack();

@@ -15,6 +15,7 @@ import { GitPolicy } from '../git-policy.mjs';
 import { SchemaForm } from '../schema-form.mjs';
 import { Card } from '../ui/card.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
 const defaults = gitPolicySchema.parse({});
@@ -22,7 +23,10 @@ const inputSchema = z.toJSONSchema(gitPolicySchema, { io: 'input' });
 const queueDefaults = mergeQueueSchema.parse({});
 const queueSchema = z.toJSONSchema(mergeQueueSchema, { io: 'input' });
 
-/** @param {{initial?:Record<string,any>}} props - Project overrides */
+/**
+ * @param {{initial?:Record<string,any>}} props - Project overrides
+ * @returns {VNode} Markup for the git policy.
+ */
 const Policy = ({ initial = {} }) => {
   const [value, set] = useState(JSON.stringify(initial, null, 2));
   return html`<${GitPolicy}
@@ -107,7 +111,10 @@ export const Overrides = {
       }}
     />`,
   play: async ({ canvas }) => {
-    /** @param {string} name - Button to press */
+    /**
+     * @param {string} name - Button to press
+     * @returns {Promise<void>} Resolves once the named button has been clicked.
+     */
     const press = name => userEvent.click(canvas.getByRole('button', { name }));
     // Each button is replaced, so focus goes on to what took its place.
     await press('Change Labels');
@@ -194,7 +201,10 @@ const policyWithLists = {
   },
 };
 
-/** @param {{id?:string,queue?:boolean}} props - Project draft fixture */
+/**
+ * @param {{id?:string,queue?:boolean}} props - Project draft fixture
+ * @returns {VNode} Markup for the git policy.
+ */
 const PolicyDraft = ({ id = 'advanced-policy', queue = false }) => {
   const serverValue = {
     policy: JSON.stringify(policyWithLists, null, 2),

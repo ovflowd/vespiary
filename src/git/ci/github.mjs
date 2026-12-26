@@ -86,7 +86,11 @@ export function stateOf(item) {
   return success.has(item.conclusion ?? '') ? 'passing' : 'failing';
 }
 
-/** @param {z.infer<typeof detail>} item - Step or job */
+/**
+ * @param {z.infer<typeof detail>} item - Step or job
+ * @returns {boolean | '' | null | undefined}
+ * A truthy result for a completed check that counts as a failure.
+ */
 const failed = item =>
   item.conclusion &&
   item.conclusion !== 'cancelled' &&
@@ -202,7 +206,10 @@ async function pages(client, endpoint, schema, items) {
 }
 
 /** @param {Client} client - GitHub
- * @param {string} commit - Observed head */
+ * @param {string} commit - Observed head
+ * @returns {Promise<{ name: string; started_at: number | null; completed_at: number | null; id: number; status: string; head_sha: string; run_started_at: number | null; updated_at: number | null; created_at: number | null; conclusion?: string | null | undefined; }[]>}
+ * The bounded workflow run set for this exact commit.
+ */
 const workflowRuns = (client, commit) =>
   pages(
     client,
@@ -212,7 +219,10 @@ const workflowRuns = (client, commit) =>
   );
 
 /** @param {Client} client - GitHub
- * @param {string} commit - Observed head */
+ * @param {string} commit - Observed head
+ * @returns {Promise<{ name: string; started_at: number | null; completed_at: number | null; id: number; status: string; head_sha: string; run_started_at: number | null; updated_at: number | null; created_at: number | null; conclusion?: string | null | undefined; }[]>}
+ * The bounded check run set for this exact commit.
+ */
 const checkRuns = (client, commit) =>
   pages(
     client,
@@ -224,7 +234,10 @@ const checkRuns = (client, commit) =>
 /** Read each part on its own, so one that fails leaves the others.
  * @param {Client} client - GitHub
  * @param {string} commit - Observed head
- * @param {string[]} names - Exact workflow names */
+ * @param {string[]} names - Exact workflow names
+ * @returns {Promise<Result>}
+ * The aggregate, with missing sources recorded separately.
+ */
 async function result(client, commit, names) {
   /** @type {Unread[]} */
   const missing = [];
@@ -286,7 +299,11 @@ async function result(client, commit, names) {
 export async function github(ctx, project) {
   const client = await part('Git account', () => connect(ctx, project));
   return {
-    /** @param {string|null} configured - Project default */
+    /**
+     * @param {string|null} configured - Project default
+     * @returns {Promise<{ branch: string; sha: string; }>}
+     * The requested branch and its current commit ID.
+     */
     async head(configured) {
       let name = configured;
       if (!name) {
@@ -300,10 +317,16 @@ export async function github(ctx, project) {
       return { branch: name, sha: commit.sha };
     },
     /** @param {string} commit - Pinned SHA
-     * @param {string[]} names - Workflow selection */
+     * @param {string[]} names - Workflow selection
+     * @returns {Promise<Result>}
+     * The aggregate for the requested commit and check selection.
+     */
     result: (commit, names) => result(client, commit, names),
     /** @param {string} name - Resolved default branch
-     * @param {string[]} names - Workflow selection */
+     * @param {string[]} names - Workflow selection
+     * @returns {Promise<{ sha: string; id: number; kind: 'workflow' | 'check'; name: string; url: string; start: number | null; end: number | null; state: State; failures: Failure[]; skipped?: boolean; }[]>}
+     * Up to ten recent workflow runs matching the selected names.
+     */
     async history(name, names) {
       const path = `/actions/runs?branch=${encodeURIComponent(name)}&per_page=100`;
       const page = await part('Recent runs', () => client.get(path, workflows));

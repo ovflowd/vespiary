@@ -1,3 +1,7 @@
+/** @import { Services } from '#services/types.d.ts' */
+/** @import { HostDeps } from '../types.d.ts' */
+/** @import { Project } from '#services/models.d.ts' */
+
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
@@ -22,7 +26,9 @@ const result = {
 };
 
 /** @param {TestServices} t - Store
- * @param {FetchLike} fetch - GitHub API */
+ * @param {FetchLike} fetch - GitHub API
+ * @returns {Promise<{ ctx: { services: Services; host: HostDeps; }; p: Project; }>}
+ */
 async function setup(t, fetch) {
   const { services } = t;
   const p = await services.projects.create({

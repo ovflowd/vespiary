@@ -6,6 +6,9 @@ import { DRIVERS } from '#test/stores.mjs';
 
 import { TOKEN_BINDINGS } from '../constants.mjs';
 
+/** @import { TokenRole } from '../token-models.d.ts' */
+/** @import { NodeInfo } from '../models.d.ts' */
+
 for (const driver of DRIVERS) {
   describe(`nodes service (${driver})`, () => {
     /** @type {Awaited<ReturnType<typeof createTestServices>>} */
@@ -58,10 +61,16 @@ for (const driver of DRIVERS) {
 
     it('ends the tokens of a removed node, by scope and by first join, and no other', async () => {
       const { nodes, tokens, kv } = t.services;
-      /** @param {string} id - A satellite's node id */
+      /**
+       * @param {string} id - A satellite's node id
+       * @returns {Promise<NodeInfo>} The registered node.
+       */
       const register = id =>
         nodes.register({ id, name: id, role: 'satellite', version: '1' });
-      /** @param {string} [scope] - The scope it was made with */
+      /**
+       * @param {string} [scope] - The scope it was made with
+       * @returns {Promise<{ id: string; token: string; role: TokenRole; label: string; expiresAt: number | null; }>} The created token.
+       */
       const nodeToken = scope =>
         tokens.create({ label: 'sat', role: 'node', scope });
       await register('n1');

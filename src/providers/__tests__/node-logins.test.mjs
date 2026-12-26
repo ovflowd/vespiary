@@ -621,7 +621,10 @@ describe('an account of the primary on a node', () => {
     const path = `/accounts/${account.id}`;
     const signed = await signIn(account.id);
     assert.equal(signed.state, 'done', signed.detail);
-    /** What the primary was told last. */
+    /**
+     * What the primary was told last.
+     * @returns {Promise<any>} The last report.
+     */
     const reported = async () => {
       const { stats } = await primary.services.nodes.get(nodeId);
       const logins = /** @type {any[]} */ (stats.logins ?? []);
@@ -686,7 +689,10 @@ describe('an account of the primary on a node', () => {
     const off = await api('PATCH', path, { enabled: false });
     await expectJson(off, 200);
     await untilOnNode(account.id, row => row?.enabled === false, 'the switch');
-    /** @param {boolean} enabled - What somebody on the node makes it */
+    /**
+     * @param {boolean} enabled - What somebody on the node makes it
+     * @returns {Promise<any>} The answer of the node.
+     */
     const onNode = async enabled => {
       const response = await node.adminFetch(`/api/v1${path}`, {
         method: 'PATCH',
@@ -833,6 +839,7 @@ describe('who may drive a sign-in on a node', () => {
      * @param {string} method - The method
      * @param {string} path - The path below /api/v1
      * @param {unknown} [body] - The body
+     * @returns {Promise<Response>} The response of the primary.
      */
     const as = (caller, method, path, body) =>
       primary.httpFetch(`/api/v1${path}`, {
@@ -950,7 +957,10 @@ describe('a node that cannot be asked, or lies', () => {
   it('names the node that is old, offline, unknown or the primary itself', async t => {
     const account = await newAccount('codex');
     await fakeNode(t, 'n_oldnode', null);
-    /** @param {string} ref */
+    /**
+     * @param {string} ref
+     * @returns {Promise<{ status: number; message: any; }>} The status and message of the refusal.
+     */
     const refusal = async ref => {
       const response = await api('POST', `/accounts/${account.id}/login`, {
         node: ref,

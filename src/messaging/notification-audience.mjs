@@ -6,6 +6,7 @@ import {
 import { hasErrorCode } from '#core/errors.mjs';
 import { readableProjects, sharesProject } from '#services/read-scope.mjs';
 
+/** @import { Resource } from '../access/types.d.ts' */
 /** @import { Person } from '#services/types.d.ts' */
 /** @import { HubDeps, OutboundMessage } from './types.d.ts' */
 /** @import { AccessEvent } from '#access/index.mjs' */
@@ -14,6 +15,9 @@ import { readableProjects, sharesProject } from '#services/read-scope.mjs';
  * Resolve the live approval and its project before reading the people directory.
  * @param {HubDeps} deps - Current resources
  * @param {OutboundMessage} message - Stored delivery
+ * @returns
+ * {Promise<{ approvalId: string; projectId: string | undefined; resource: Resource; } | null>}
+ * The access resource and its associated approval and project IDs.
  */
 const approvalAccess = async ({ services, clock }, message) => {
   try {

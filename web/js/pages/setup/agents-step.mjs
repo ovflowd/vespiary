@@ -71,7 +71,10 @@ const draftOf = (orchestrator, swarm) => ({
 });
 
 /** @param {Record<string, any>} patch - Changed inputs
- * @param {number} capacity - Current capacity */
+ * @param {number} capacity - Current capacity
+ * @returns {Record<string, Record<string, unknown>>} Changed agent and capacity
+ * fields grouped by settings section
+ */
 const patchOf = (patch, capacity) => {
   const fields = {
     orchestrator: {
@@ -106,7 +109,10 @@ const patchOf = (patch, capacity) => {
   );
 };
 
-/** @param {{draft:AgentsDraft,set:DraftSetter,role:'orchestrator'|'swarm'}} props - Agent defaults */
+/**
+ * @param {{draft:AgentsDraft,set:DraftSetter,role:'orchestrator'|'swarm'}} props - Agent defaults
+ * @returns {Markup} Account and failover controls for the selected agent role
+ */
 function AgentAccount({ draft, set, role }) {
   const provider = draft[`${role}Provider`];
   const account = draft[`${role}Account`];
@@ -224,7 +230,10 @@ const SignInNote = () =>
   </p>`;
 
 /** @param {ReturnType<typeof useDraftForm>} edits - Wizard draft
- * @param {{orchestrator:Resource<SettingsEntry>,swarm:Resource<SettingsEntry>,setError:(text:string)=>void}} options - Resources and error display */
+ * @param {{orchestrator:Resource<SettingsEntry>,swarm:Resource<SettingsEntry>,setError:(text:string)=>void}} options - Resources and error display
+ * @returns {(event: SubmitEvent) => Promise<void>} A submit handler that saves
+ * the agent choices and reports errors
+ */
 function saveAgents(edits, { orchestrator, swarm, setError }) {
   /** @param {SubmitEvent} event - Saves the two sections in one request */
   return async event => {
@@ -320,6 +329,8 @@ export const AgentsStep = () => {
 
 /** @param {string} key - Setting
  * @param {string} value - Draft value
+ * @returns {string | boolean | null} A normalized failover flag or trimmed
+ * field value, with blanks as null
  */
 function fieldValue(key, value) {
   return key === 'accountFailover' ? value === 'yes' : value.trim() || null;

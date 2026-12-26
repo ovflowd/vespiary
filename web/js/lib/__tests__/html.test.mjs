@@ -3,7 +3,10 @@ import { describe, it } from 'node:test';
 
 import { classes, html } from '../html.mjs';
 
-/** @param {any} node */
+/**
+ * @param {any} node
+ * @returns {any[]} The untyped template children flattened into a single list.
+ */
 const children = node => [node.props.children].flat();
 
 describe('html tag', () => {

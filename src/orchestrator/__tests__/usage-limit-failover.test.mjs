@@ -23,6 +23,8 @@ import {
 } from './failover-fixture.mjs';
 import { READY_PANE } from './fixtures/fakes.mjs';
 
+/** @import { BuildOptions } from '#providers/types.d.ts' */
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Id } from './failover-fixture.mjs' */
 
 /** What Claude Code answers until 3am. */
@@ -42,26 +44,44 @@ Enter to confirm · Esc to cancel
 
 const LINE = 'one more thing';
 
-/** @param {string} kind - Alert */
+/**
+ * @param {string} kind - Alert
+ * @returns {VespiaryEvent[]}
+ */
 const alertsOf = kind =>
   h.recorded.filter(({ data }) => data?.kind === `orchestrator.${kind}`);
 
-/** How often everyone was told of a pause, its end and a move. */
+/**
+ * How often everyone was told of a pause, its end and a move.
+ *
+ * @returns {{ paused: number; restored: number; moved: number; }}
+ */
 const news = () => ({
   paused: alertsOf('usage_limited').length,
   restored: alertsOf('usage_restored').length,
   moved: alertsOf('moved').length,
 });
 
-/** @param {Id} id - Whose headless turns got the line */
+/**
+ * @param {Id} id - Whose headless turns got the line
+ * @returns {BuildOptions[]}
+ */
 const turnsWithLine = id =>
   fakes[id].turns.filter(turn => String(turn.initialPrompt).includes(LINE));
 
-/** How often the line was typed into a terminal. */
+/**
+ * How often the line was typed into a terminal.
+ *
+ * @returns {number}
+ */
 const typedLine = () =>
   h.tmux.typed.filter(entry => String(entry).includes(LINE)).length;
 
-/** How often Claude Code was started. */
+/**
+ * How often Claude Code was started.
+ *
+ * @returns {number}
+ */
 const starts = () => fakes.claude.builds.length + fakes.claude.turns.length;
 
 const restartDaemon = async () => {

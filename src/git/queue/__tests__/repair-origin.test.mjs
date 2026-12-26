@@ -38,7 +38,9 @@ async function reviewAgain(repo, parentId, verdict) {
 const rejected = 'CHANGES REQUESTED\nBLOCKER: data loss';
 
 /** @param {Lab} repo - Fixture
- * @param {string} state - State the repaired entry has to reach */
+ * @param {string} state - State the repaired entry has to reach
+ * @returns {() => Promise<boolean>}
+ */
 const repairIn = (repo, state) => async () => {
   const [repair] = await repairs(repo);
   const entries = await entriesOf(repo);

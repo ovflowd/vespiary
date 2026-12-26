@@ -8,6 +8,7 @@ import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
+import { tempDirectory } from '#test/temp.mjs';
 import { acknowledge } from '#test/terms.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
@@ -19,7 +20,10 @@ before(async () => {
 });
 after(() => d.stop());
 
-/** @param {number} usedPercent - Read @param {number} observedAt - When */
+/**
+ * @param {number} usedPercent - Read @param {number} observedAt - When
+ * @returns {{ kind: string; usedPercent: number; resetsAt: null; windowMinutes: number; observedAt: number; }} A usage window.
+ */
 const reading = (usedPercent, observedAt) => ({
   kind: 'session',
   usedPercent,
@@ -342,7 +346,10 @@ describe('API server', () => {
       label: 'orch-limited',
       role: 'orchestrator',
     });
-    /** @param {string} [project] - Where the job runs */
+    /**
+     * @param {string} [project] - Where the job runs
+     * @returns {Promise<Response>}
+     */
     const enqueue = project =>
       d.httpFetch('/api/v1/queue', {
         token,
@@ -413,9 +420,10 @@ describe('API server', () => {
     });
     const refused = await expectJson(nowhere, 400);
     assert.match(refused.error.message, /is not a folder on this machine/);
+    await using folder = await tempDirectory('project-');
     const added = await d.adminFetch('/api/v1/projects', {
       method: 'POST',
-      body: { name: 'q', sourceKind: 'path', source: d.home },
+      body: { name: 'q', sourceKind: 'path', source: folder.path },
     });
     const q = await expectJson(added, 201);
     const repointed = await d.adminFetch('/api/v1/projects/q', {
@@ -708,7 +716,10 @@ describe('API server', () => {
       state: 'cancelled',
       q: '100%',
     };
-    /** @param {object} body - Deletion request */
+    /**
+     * @param {object} body - Deletion request
+     * @returns {Promise<Response>}
+     */
     const post = body =>
       d.adminFetch('/api/v1/jobs/delete', { method: 'POST', body });
     const preview = await post({ ...filter, preview: true });

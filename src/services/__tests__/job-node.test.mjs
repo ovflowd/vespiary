@@ -1,3 +1,5 @@
+/** @import { Job, Project } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
@@ -6,13 +8,17 @@ import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
+/** @import { LeasedJob } from '../types.d.ts' */
+/** @import { RunResult } from '#store/types.d.ts' */
 
 const claude = 'Claude Code';
 
 /** A leader that is signed in to every provider, and a satellite where only
  * Codex is.
  * @param {TestServices} t - Services
- * @param {boolean} [pushBranches] - Whether finished work is published */
+ * @param {boolean} [pushBranches] - Whether finished work is published
+ * @returns {Promise<Project>}
+ */
 async function cluster(t, pushBranches = true) {
   const { nodes, projects, settings } = t.services;
   await settings.update('swarm', { provider: 'codex' });
@@ -42,7 +48,8 @@ async function cluster(t, pushBranches = true) {
 }
 
 /** @param {TestServices} t - Services
- * @param {'leader'|'sat'} nodeId - Node asking for work */
+ * @param {'leader'|'sat'} nodeId - Node asking for work
+ * @returns {Promise<LeasedJob | null>} */
 const ask = (t, nodeId) =>
   t.services.queue.lease({
     nodeId,
@@ -51,7 +58,8 @@ const ask = (t, nodeId) =>
 
 /** @param {TestServices} t - Services
  * @param {string} commit - Finished work
- * @param {boolean} pushed - Whether its branch is on the Git host */
+ * @param {boolean} pushed - Whether its branch is on the Git host
+ * @returns {Promise<LeasedJob>} */
 async function work(t, commit, pushed) {
   const job = await ask(t, 'sat');
   assert.ok(job);
@@ -63,7 +71,8 @@ async function work(t, commit, pushed) {
   return job;
 }
 
-/** @param {TestServices} t - Services */
+/** @param {TestServices} t - Services
+ * @returns {ReturnType<TestServices['services']['queue']['holds']>} */
 async function held(t) {
   const nodes = await t.services.nodes.list();
   return t.services.queue.holds(nodes);
@@ -71,7 +80,9 @@ async function held(t) {
 
 /** @param {TestServices} t - Services
  * @param {string} project - Project id
- * @param {Record<string,unknown>} [input] - Job options */
+ * @param {Record<string,unknown>} [input] - Job options
+ * @returns {Promise<Job>}
+ */
 const enqueue = (t, project, input = {}) =>
   t.services.queue.enqueue(
     { project, title: 'Work', prompt: 'Edit', branch: 'topic', ...input },
@@ -80,7 +91,8 @@ const enqueue = (t, project, input = {}) =>
 
 /** Put a finished commit on the Git host.
  * @param {TestServices} t - Services
- * @param {string} id - Its job */
+ * @param {string} id - Its job
+ * @returns {Promise<RunResult>} */
 const publish = (t, id) =>
   t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
     JSON.stringify({ commit: head, commits: 1, pushed: true }),

@@ -11,6 +11,7 @@ const [, , , , findByMarkdownRendered] = buildQueries(
 /**
  * Waits for the worker deadline and allows time to commit the result to the DOM.
  * @param {HTMLElement} root - Container of a single Markdown preview
+ * @returns {Promise<HTMLElement>} Promise for the matching control once it appears in the story.
  */
 export const findRenderedMarkdown = root =>
   findByMarkdownRendered(root, 'true', undefined, {

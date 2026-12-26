@@ -60,6 +60,7 @@ const legacyDigest = `(${legacy}
 /**
  * Project metadata alone cannot identify the capability an old reply used.
  * @param {'sqlite' | 'postgres'} driver - Store dialect
+ * @returns {string} A SQL condition matching replies without a required permission.
  */
 const legacyJobReply = driver => `(required_permission IS NULL
   AND direction = 'out' AND kind = 'text' AND COALESCE(request_id, '') = ''

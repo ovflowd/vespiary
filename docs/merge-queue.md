@@ -65,12 +65,9 @@ branch by hand. That work gets the full set from nobody, so run `checks` yoursel
 Only an admin can change the setting. It is read from the settings of the primary, never from the
 repository or the job. A satellite gets both lists from the primary: `checks` with the project, and
 the shorter one only for a job that may run it. The checks that
-[a satellite adds](cluster.md#rules-from-the-primary) run after the shorter list too. A satellite on
-an older version always runs `checks`.
+[a satellite adds](cluster.md#rules-from-the-primary) run after the shorter list too.
 
-Several nodes on one PostgreSQL database all need a version that knows `jobChecks` before you set it.
-An older one cannot read the queue's settings with it and prepares no jobs. Before you go back to such
-a version, take the setting out everywhere:
+To clear the override globally or for one project, set it to `null`:
 
 ```sh
 vespiary merge-queue settings '{"jobChecks":null}'
@@ -81,8 +78,8 @@ vespiary merge-queue settings --project demo '{"jobChecks":null}'
 
 Signatures are required by default. The queue then signs its candidates with the key of the
 project's [profile](cli.md#git), whichever node makes them. The leader looks at the signature before
-the checks run. If it is missing or from another key, for example because a node runs an older
-version, the entry fails and the reason names the node. With `requireSignature` off, each node signs
+the checks run. If it is missing or from another key, the entry fails and the reason names the node.
+With `requireSignature` off, each node signs
 with its own signer as in other jobs.
 For a `signer` profile whose key only the primary's signer holds, the primary signs the commits of a
 candidate that applies cleanly, for whichever node builds it, and builds the others itself. A
@@ -132,10 +129,12 @@ that is not a Git repository has no such jobs, so nothing is run or added there.
 
 [Review autopilot](review-autopilot.md) submits the latest pushed work with the
 review id and exact approved commit. Its read-only reviewer must use the
-[final verdict format](review-prompt.md). A new review or a changed branch invalidates
+[reviewer contract](review-convergence.md#reviewer-contract) or the
+[strict verdict format](review-prompt.md), depending on the review mode. A new review or a changed branch invalidates
 the old decision. Only a successful read-only review with an APPROVED verdict for that
 commit qualifies. Owner and triage decisions alone cannot enqueue changes-requested work.
-Integration, checks, signatures and landing authorization still apply.
+Integration, checks, signatures and landing authorization still apply. You can also request
+reviews manually.
 
 One switch per project, `mergeQueue.queueReviewedWork`, decides whether approved work joins the
 queue of the first base by itself. **Queue reviewed work** at the head of that queue sets it, and so
@@ -235,9 +234,6 @@ once as a change and once more as the new target.
 Check jobs record results for the exact commit they tested. A check that picks its tests by what
 changed, such as `npm run test:changed`, runs fewer of them on a candidate than on the target. The
 queue then lands work without the full set, so give it the full list.
-
-Update every node that can lead before you queue work. A leader on an older version fails an entry
-that has only the check of its candidate with `Missing check jobs`. Select **Retry** for it.
 
 Jobs the queue starts do not count against the project's job spawning limits.
 The queue has its own limits for retries, repairs and batches. With baseline failures allowed,
@@ -352,9 +348,6 @@ A rejected repair counts as an attempt, and the next one starts again from the a
 change. A reviewer that stops without a verdict is replaced once. When no attempts are left,
 the entry fails with the last reason and the queue asks the owner to inspect it. **Retry**
 starts with a full number of attempts. Removing an entry stops its repair.
-
-Update every node before you turn repairs on. An older one cannot make the single commit, and
-the entry then fails with the name of that node.
 
 ## Automatic replay and conflict repair
 

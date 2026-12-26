@@ -417,8 +417,10 @@ See [Tunnel status](cluster.md#tunnel-status) for how the counters work.
 
 **Import project** runs one search over the repositories of every Git account and the file
 remotes, narrowed to one account with its chip; pick a result, then its branch or folder and the
-settings. You can also type a git URL or a local folder. Use your own folder only for jobs you
-trust: jobs can leave things in its `.git` that
+settings. You can also type a git URL or a local folder. Vespiary follows symlinks and refuses
+folders that overlap its data or config folder. It warns when folders overlap another project
+because someone limited to one project could reach the other’s files. Use your own folder only for
+jobs you trust: jobs can leave things in its `.git` that
 [Git you run there later](security.md#your-own-commands-where-jobs-write) acts on, so a git URL,
 where jobs work in a clone, is safer. Each project shows its source's icon, and
 can be edited, pulled and removed; a file project's edit form has its sync options and last
@@ -732,7 +734,13 @@ The pictures use fictional demo data and follow your light or dark theme.
       </picture>
       <p align="center">People</p>
     </td>
-    <td width="50%"></td>
+    <td width="50%">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/merge-queue-dark.png">
+        <img src="assets/screenshots/merge-queue-light.png" alt="The Merge queue tab showing the status of work waiting to land">
+      </picture>
+      <p align="center">Merge queue</p>
+    </td>
   </tr>
 </table>
 

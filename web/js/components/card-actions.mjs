@@ -7,6 +7,7 @@ import { ActionButton } from './buttons/action-button.mjs';
 import { Icon } from './icons.mjs';
 import { Toggletip } from './tooltip.mjs';
 
+/** @import { ComponentChildren } from 'preact' */
 /** @import { VNode } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
 
@@ -53,6 +54,7 @@ const isCardAction = action =>
 /**
  * Returns the movable buttons and the active dialog.
  * @param {Markup} children - Actions in priority order
+ * @returns {{ actions: (string | number | VNode<any> | VNode<{}>)[]; dialog: ComponentChildren }} The actions and dialog.
  */
 const useCardActions = children => {
   // Only triggers change parents. Keep the active editor mounted beside the row.
@@ -73,7 +75,10 @@ const useCardActions = children => {
       }
       return cloneElement(action, {
         opensDialog: true,
-        /** Open the editor independently of the trigger. */
+        /**
+         * Open the editor independently of the trigger.
+         * @returns {void} No return value.
+         */
         onClick: () => select(label),
       });
     });
@@ -95,7 +100,10 @@ export const CardActions = ({ children, leading, remove }) => {
       return undefined;
     }
     const actions = row.current;
-    /** Read the slot count selected by the container query. */
+    /**
+     * Read the slot count selected by the container query.
+     * @returns {void} No return value.
+     */
     const resize = () =>
       setSlots(
         Number(getComputedStyle(actions).getPropertyValue('--action-slots'))

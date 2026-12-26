@@ -20,7 +20,10 @@ it('exports the parent commit in the runtime image', async t => {
   const source = join(temp.path, 'source');
   const worktree = join(temp.path, 'worktree');
   const env = { PATH: process.env.PATH, HOME: temp.path };
-  /** @param {string[]} args - Git arguments within this fixture */
+  /**
+   * @param {string[]} args - Git arguments within this fixture
+   * @returns {string}
+   */
   const git = (...args) =>
     execFileSync('git', args, { env, encoding: 'utf8', timeout: 5000 }).trim();
 

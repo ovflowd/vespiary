@@ -5,11 +5,17 @@ import { describe, it } from 'node:test';
 import { EVENT_TYPES } from '../constants.mjs';
 import { createEventBus } from '../events.mjs';
 
+/** @import { VespiaryEvent } from '../types.d.ts' */
+
 /** Where the daemon appends an event with a literal type. */
 const APPEND_CALL =
   /(?:eventsLog\.append|#append|tx\.append)\(\s*'([a-z_.]+)'/g;
 
-/** @param {string} type @param {number} id */
+/**
+ * @param {string} type
+ * @param {number} id
+ * @returns {VespiaryEvent}
+ */
 const event = (type, id = 1) => ({
   id,
   at: 0,

@@ -234,6 +234,7 @@ export const EmptyList = { args: { items: [] } };
  * @param {any[]} rows - Notes
  * @param {{id:string,revision:string}} q - Command
  * @param {any} [edited] - What the job makes of the first text meanwhile
+ * @returns {{ status: number; rows: any[]; error: { code: string; message: string } } | { status: number; rows: any[]; error?: undefined }} The save response with either a conflict and current rows or the successful updated rows.
  */
 const approve = (rows, { id, revision }, edited) => {
   const current = rows.map(item =>

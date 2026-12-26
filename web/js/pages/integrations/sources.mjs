@@ -7,6 +7,8 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { confirmRemovals, Mirror, download, sourceLink } from './hubs.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 const defaults = [
   ['ollama', 'Models · Ollama Library', 'https://ollama.com/library'],
   [
@@ -21,7 +23,10 @@ const defaults = [
   ],
 ];
 
-/** @param {{apply:(input:any)=>void}} props - Owner action */
+/**
+ * @param {{apply:(input:any)=>void}} props - Owner action
+ * @returns {Markup} The form for adding a catalog hub
+ */
 const HubForm = ({ apply }) => {
   const [kind, select] = useState('mixed');
   /** @param {Event} event - New source */
@@ -72,7 +77,10 @@ const HubForm = ({ apply }) => {
   </form>`;
 };
 
-/** @param {{set:(open:string)=>void}} props - Opens one of the two dialogs */
+/**
+ * @param {{set:(open:string)=>void}} props - Opens one of the two dialogs
+ * @returns {any} Markup for the hub buttons.
+ */
 const HubActions = ({ set }) =>
   html`<${SectionHeader}
     description="Tools, skills and models to connect or install."
@@ -81,7 +89,10 @@ const HubActions = ({ set }) =>
     <button onClick=${() => set('add')}>Add hub</button>
   <//>`;
 
-/** @param {{data:any,reload:()=>Promise<void>,visible?:boolean}} props - Catalog and refresh */
+/**
+ * @param {{data:any,reload:()=>Promise<void>,visible?:boolean}} props - Catalog and refresh
+ * @returns {Markup} Source management controls and the selected source content
+ */
 export const Sources = ({ data, reload, visible = true }) => {
   const [open, set] = useState('');
   const [message, report] = useState('');
@@ -92,7 +103,9 @@ export const Sources = ({ data, reload, visible = true }) => {
     report('');
   };
   /** @param {any} input - Hub control
-   * @param {boolean} [adding] - Submit a new hub */
+   * @param {boolean} [adding] - Submit a new hub
+   * @returns {Promise<boolean>} Whether the change was saved.
+   */
   const apply = async (input, adding) => {
     try {
       if (adding && Object.hasOwn(data.hubs ?? {}, input.hub.name)) {
@@ -139,7 +152,9 @@ export const Sources = ({ data, reload, visible = true }) => {
     <//>`;
 };
 
-/** @param {{data:any,visible:boolean,apply:(input:any)=>Promise<boolean>}} props - Configured hubs, whether they are on screen, and controls */
+/** @param {{data:any,visible:boolean,apply:(input:any)=>Promise<boolean>}} props - Configured hubs, whether they are on screen, and controls
+ * @returns {Markup} Default hub settings and mirror controls
+ */
 const HubSettings = ({ data, visible, apply }) =>
   html`<div class="stack">
     <h3>Default hubs</h3>

@@ -49,6 +49,7 @@ export const statusRow = (lines, end) => {
  * @param {string[]} lines - Terminal rows
  * @param {InputBox} box - Live composer
  * @param {PaneHints} hints - Provider markers
+ * @returns {boolean} Whether activity appears in the composer or its footer.
  */
 const besideComposer = (lines, box, hints) => {
   const ruled = box.framed || TOP_RULE.test(lines[box.start - 1] ?? '');
@@ -68,6 +69,7 @@ const besideComposer = (lines, box, hints) => {
  * @param {string[]} lines - Pane with editable content removed
  * @param {number} start - Live prompt marker
  * @param {PaneHints} hints - Provider markers
+ * @returns {string} The pane tail to scan for an active dialog.
  */
 export const dialogTail = (lines, start, hints) => {
   let reply = false;

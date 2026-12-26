@@ -18,6 +18,7 @@ import { waitUntil } from './wait.mjs';
 /** @import { Module } from '#src/types.d.ts' */
 /** @import { TunnelClient, TunnelHub } from '#cluster/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
+/** @import { Account } from '../../services/models.d.ts' */
 
 const FAKE_LOGIN = fileURLToPath(import.meta.resolve('#test/fake-login.mjs'));
 
@@ -137,6 +138,7 @@ export const joinSatellite = async ({ primary, hub }, { name, modules }) => {
  * @param {TestDaemon} daemon - Where to add it
  * @param {'claude' | 'codex'} provider - Its provider
  * @param {{ label?: string, weight?: number }} [fields] - Its label and weight
+ * @returns {Promise<Account>} The created account.
  */
 export const loginAccount = async (daemon, provider, fields = {}) => {
   const { accounts, terms } = daemon.services;

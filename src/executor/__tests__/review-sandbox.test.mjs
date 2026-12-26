@@ -1,3 +1,5 @@
+/** @import { Job } from '#services/models.d.ts' */
+
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -100,12 +102,15 @@ echo built > built.txt
 /** @import {ExecutorHarness} from '#test/types.d.ts' */
 /** Build competing instruction files in the base, target and reviewed trees.
  * @param {ExecutorHarness} h - Owns the repository
+ * @returns {Promise<{ source: string; branch: string; head: string; }>}
  */
 const reviewBranches = async h => {
   const source = await createSourceRepo();
   h.track(source);
   /** @param {Record<string,string>} files - New content
-   * @param {string} message - Subject */
+   * @param {string} message - Subject
+   * @returns {Promise<string>}
+   */
   const commit = async (files, message) => {
     for (const [path, text] of Object.entries(files)) {
       await mkdir(dirname(join(source, path)), { recursive: true });
@@ -164,6 +169,7 @@ const reviewBranches = async h => {
 
 /** Queue the pinned review after cancelling its author job.
  * @param {ExecutorHarness} h - Test services
+ * @returns {Promise<Job>}
  */
 const queueReview = async h => {
   const { source, branch, head } = await reviewBranches(h);

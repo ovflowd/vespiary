@@ -1,3 +1,6 @@
+/** @import { Paths } from '#core/types.d.ts' */
+/** @import { FinalizeResult } from '#executor/types.d.ts' */
+
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
@@ -35,7 +38,9 @@ async function userHome(home, files) {
  * each job, and the commit at the end.
  * @param {Lab} repo - Queue and remote
  * @param {TestContext} test - Forgets the sandbox
- * @param {{name:string,files?:Record<string,string>,isolated?:boolean}} node - Its name, the files in the home of its user, and whether jobs have a user of their own */
+ * @param {{name:string,files?:Record<string,string>,isolated?:boolean}} node - Its name, the files in the home of its user, and whether jobs have a user of their own
+ * @returns {Promise<{ user: string; paths: Paths; build: (job: Job, signing?: string[][]) => Promise<{ result: FinalizeResult; from: string; }>; }>}
+ */
 export async function daemon(repo, test, { name, files = {}, isolated }) {
   const { t, p } = repo;
   const user = await userHome(join(t.paths.home, 'users', name), files);
@@ -54,7 +59,9 @@ export async function daemon(repo, test, { name, files = {}, isolated }) {
     isolated,
   });
   /** @param {Job} job - Candidate
-   * @param {string[][]} [signing] - Settings that sign its commits */
+   * @param {string[][]} [signing] - Settings that sign its commits
+   * @returns {Promise<{ result: FinalizeResult; from: string; }>}
+   */
   const build = async (job, signing) => {
     const workspace = await manager.prepare(job, p);
     const result = await manager.finalize({

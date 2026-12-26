@@ -5,6 +5,8 @@ import { Card } from '../../components/ui/card.mjs';
 import { html } from '../../lib/html.mjs';
 import { readPreference, writePreference } from '../../lib/storage.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 const KEY = 'vespiary.activityLimit';
 const MIN = 10;
 const MAX = 100;
@@ -16,13 +18,17 @@ const MAX = 100;
  */
 const valid = limit => Number.isInteger(limit) && limit >= MIN && limit <= MAX;
 
-/** Read this browser's activity limit, ignoring stale or invalid values. */
+/** Read this browser's activity limit, ignoring stale or invalid values.
+ * @returns {number} The saved activity row limit or its default
+ */
 export const activityLimit = () => {
   const count = Number(readPreference(KEY));
   return valid(count) ? count : 25;
 };
 
-/** Browser preferences stay separate from the daemon's settings editor. */
+/** Browser preferences stay separate from the daemon's settings editor.
+ * @returns {Markup} The field for changing the live activity row limit
+ */
 export const DashboardSettings = () => {
   const [value, setValue] = useState(() => String(activityLimit()));
 

@@ -8,9 +8,13 @@ import { MarkdownField, MarkdownHelpLink } from '../markdown-field.mjs';
 import { MarkdownToolbar } from '../markdown-toolbar.mjs';
 import styles from './markdown-field.module.css';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
-/** @param {Parameters<typeof MarkdownField>[0]} args - Initial draft */
+/**
+ * @param {Parameters<typeof MarkdownField>[0]} args - Initial draft
+ * @returns {VNode} Markup for the markdown field.
+ */
 const Draft = args => {
   const [value, setValue] = useState(args.value);
   return html`<${MarkdownField}

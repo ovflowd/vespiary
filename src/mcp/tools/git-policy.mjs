@@ -10,6 +10,7 @@ import { defineTool } from './definition.mjs';
 import { result } from './result.mjs';
 import { confirmedProject, confirmedSettings } from './sensitive.mjs';
 
+/** @import { ToolResult } from '../types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { ToolCall } from '../types.d.ts' */
 
@@ -36,6 +37,7 @@ export const gitPolicyTools = [
     /**
      * @param {z.output<typeof gitPolicyInput>} args - Optional project and policy fields
      * @param {ToolCall} call - Authenticated administrator
+     * @returns {Promise<ToolResult>} The current policy or the confirmation needed to change it.
      */
     async run(args, call) {
       const { services, actor } = call;
@@ -45,7 +47,10 @@ export const gitPolicyTools = [
         project = await services.projects.get(args.project);
       }
       const id = project?.id ?? null;
-      /** Apply only after approval and return the effective policy. */
+      /**
+       * Apply only after approval and return the effective policy.
+       * @returns {Promise<ToolResult>} The stored policy after applying the patch.
+       */
       const act = async () => {
         if (args.set) {
           if (project) {
@@ -106,6 +111,7 @@ export const gitPolicyTools = [
     /**
      * @param {{ approval_ref?: string; wait_sec: number; project: string; confirm?: string }} args - Repository and optional confirmed digest
      * @param {ToolCall} call - Administrator
+     * @returns {Promise<ToolResult>} The lockfile update result or its confirmation requirement.
      */
     async run(args, call) {
       const { project, confirm } = args;
@@ -124,7 +130,10 @@ export const gitPolicyTools = [
         args: { project, confirm },
         ref: args.approval_ref,
         waitSec: args.wait_sec,
-        /** Rebuild and compare the approved plan. */
+        /**
+         * Rebuild and compare the approved plan.
+         * @returns {Promise<ToolResult>} The outcome for the approved lockfile plan.
+         */
         act: async () => {
           const applied = await cleanup(
             ctx,

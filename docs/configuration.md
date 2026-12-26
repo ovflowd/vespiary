@@ -6,7 +6,8 @@ Vespiary has two kinds of configuration:
   node keeps its data, where it listens, and which database and cluster it uses. Restart the daemon
   after you change it.
 - [Settings](#settings) cover everything else. They live in the store, apply without a restart and
-  are shared by every node of a cluster. Edit them in the dashboard, the CLI or the REST API.
+  are shared by members using the same store. Satellites have their own settings, including
+  [tunnel timings](cluster.md#tunnel-settings). Edit them in the dashboard, the CLI or the REST API.
 
 ## Bootstrap config
 

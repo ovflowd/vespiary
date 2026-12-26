@@ -135,7 +135,10 @@ it('tells a Git without an answer from one that refused', async () => {
   assert.equal(errorKind(full), 'disk');
 });
 
-/** @param {string} folder - Where the check writes */
+/**
+ * @param {string} folder - Where the check writes
+ * @returns {Promise<number>}
+ */
 const free = async folder => (folder === '/scratch' ? 4096 : 2 ** 40);
 
 it('believes a check about a full disk only if the disk is full', async () => {

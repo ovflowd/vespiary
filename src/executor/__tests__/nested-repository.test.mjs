@@ -722,14 +722,20 @@ for (const [name, leave] of Object.entries(AUTOSTASHES)) {
  * @param {string} dir - Checkout @param {string} gitDir - Its own git dir
  * @param {string[][]} config - Names a program */
 const leaveMoves = async (dir, gitDir, config) => {
-  /** @param {string[]} args @param {string} input */
+  /**
+   * @param {string[]} args @param {string} input
+   * @returns {string}
+   */
   const write = (args, input) =>
     execFileSync('git', args, { cwd: dir, input, encoding: 'utf8' }).trim();
   const text = '[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n';
   const file = write(['hash-object', '-w', '--stdin'], text);
   const mode = `100644,${file},.gitmodules`;
   git(dir, ['update-index', '--add', '--cacheinfo', mode]);
-  /** @param {string} id - Of a commit that is missing */
+  /**
+   * @param {string} id - Of a commit that is missing
+   * @returns {string}
+   */
   const tree = id => {
     const moved = `160000,${id.repeat(40)},sub`;
     git(dir, ['update-index', '--add', '--cacheinfo', moved]);
@@ -956,7 +962,10 @@ it('never moves a submodule that is named like a migration', async t => {
   const config = join(home, 'elsewhere/config');
   const before = await readFile(config, 'utf8');
   const report = { files: [], hunks: [], intent: '' };
-  /** @param {string[]} args */
+  /**
+   * @param {string[]} args
+   * @returns {Promise<string>}
+   */
   const run = async args => git(source, args);
   await assert.rejects(renumber(run, source, base, report), /Unsafe conflict/);
   const after = await readFile(config, 'utf8');

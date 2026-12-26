@@ -1357,7 +1357,10 @@ describe('sudo mode: actions on the list', () => {
       role: 'admin',
       ttl: 60 * MINUTE_MS,
     });
-    /** @param {Record<string, unknown>} body - What is asked for */
+    /**
+     * @param {Record<string, unknown>} body - What is asked for
+     * @returns {Promise<any>} The answer of the primary.
+     */
     const addMachine = async body => {
       const response = await d.httpFetch('/api/v1/nodes/join-tokens', {
         method: 'POST',

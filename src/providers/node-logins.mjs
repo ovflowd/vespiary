@@ -469,6 +469,7 @@ const satelliteOf = async (ctx, ref) => {
  *
  * @param {ModuleContext} ctx - The module context
  * @param {LoginSessions} logins - The sign-ins on this node
+ * @returns {{ start(account: Account, options: { method?: string; owner: LoginOwner; node?: string; }): Promise<LoginSessionView | NodeLoginView>; get(id: string, owner: LoginOwner): Promise<LoginSessionView | NodeLoginView>; link(id: string, owner: LoginOwner): SignInLink; submitCode(id: string, owner: LoginOwner, code: string): Promise<LoginSessionView | NodeLoginView>; cancel(id: string, owner: LoginOwner): Promise<LoginSessionView | NodeLoginView>; cancelAccount(accountId: string, ref?: string): Promise<LoginSessionView | Record<string, unknown>>; }} The sign-in operations for this caller.
  */
 export const createNodeLogins = (ctx, logins) => {
   /** @type {Manager} */

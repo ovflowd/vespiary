@@ -1,3 +1,5 @@
+/** @import { PoolReason } from '../pool/reasons.mjs' */
+
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -35,7 +37,10 @@ const NODE = { total: 16.8 * gib, max: 12.6 * gib, reserve: 1.68 * gib };
  * @property {boolean} [frozen]
  */
 
-/** @param {SimJob} job */
+/**
+ * @param {SimJob} job
+ * @returns {boolean}
+ */
 const stalled = job => !job.frozen && job.demand > job.anon;
 
 /**
@@ -44,6 +49,7 @@ const stalled = job => !job.frozen && job.demand > job.anon;
  * @param {SimJob[]} jobs - Running jobs, changed in place
  * @param {{other?:number,psi?:number,rate?:number}} [start] - Memory used
  * outside the pool, and how much a job allocates per tick
+ * @returns {{ jobs: SimJob[]; other: number; psi: number; now: number; } & { stalled: () => string[]; available: () => number; step(): void; }}
  */
 const simulate = (jobs, { other = gib, psi = 0, rate = gib } = {}) => {
   const node = { jobs, other, psi, now: 1_000_000 };
@@ -73,13 +79,17 @@ const simulate = (jobs, { other = gib, psi = 0, rate = gib } = {}) => {
 /**
  * The policy this replaced: any PSI is pressure, limits drop to 75% of usage and
  * only come back after 20 seconds without it.
+ * @returns {(node: SimNode) => boolean}
  */
 const legacyPolicy = () => {
   /** @type {number|undefined} */
   let healthy;
   /** @type {number|undefined} */
   let pressed;
-  /** @param {SimNode} node */
+  /**
+   * @param {SimNode} node
+   * @returns {boolean}
+   */
   return node => {
     const { jobs, now } = node;
     const pressure = node.psi >= THRESHOLD || node.available() < NODE.reserve;
@@ -117,6 +127,7 @@ const legacyPolicy = () => {
  * Run the real policy on the simulated node, through a systemctl that logs.
  * @param {Awaited<ReturnType<typeof createExecutorHarness>>} harness
  * @param {SimNode} node
+ * @returns {Promise<(() => Promise<{ hostFree: number; hostTotal: number; psi: number | null; poolPsi: number | null; jobs: { id: string; projectId: string; title: string; provider: string; model: string | null; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null | undefined; accountId: string | null; leaseNode: string | null; startedAt: number | null; peak: number; ramping: boolean; progress: number | null; priority: number; paused: boolean; growth: number; held: boolean; stalled: boolean; softLimit: number | null; unreclaimable: number | null; current: number | null; estimate: number; ceiling: number; }[]; slots: { memory: number; cpu: number; limit: number; }; ramping: boolean; pressure: boolean; ceiling: number; auto: boolean; at: number; nextEstimate: number | null; reason: PoolReason | null; left: number; growthRoom: number; used: number; reserved: number; poolFree: number; free: number; max: number; requested: number; enforcedMax: number | null; enforcementHint: string | null; reserve: number; }>) & { stop: (id: string) => boolean; }>}
  */
 const currentPolicy = async (harness, node) => {
   const bin = join(harness.paths.home, 'bin');
@@ -223,12 +234,18 @@ const currentPolicy = async (harness, node) => {
     return snapshot;
   };
   return Object.assign(policy, {
-    /** @param {string} id */
+    /**
+     * @param {string} id
+     * @returns {boolean}
+     */
     stop: id => runtime.tracked.delete(id),
   });
 };
 
-/** One job on an empty node, growing to three times its estimate. */
+/**
+ * One job on an empty node, growing to three times its estimate.
+ * @returns {{ id: string; estimate: number; demand: number; anon: number; cache: number; high: number; }[]}
+ */
 const growingJob = () => [
   {
     id: 'grows',
@@ -240,7 +257,10 @@ const growingJob = () => [
   },
 ];
 
-/** Jobs the old policy left throttled below what they hold, one frozen. */
+/**
+ * Jobs the old policy left throttled below what they hold, one frozen.
+ * @returns {{ id: string; estimate: number; demand: number; anon: number; cache: number; high: number; throttled: boolean; frozen: boolean; }[]}
+ */
 const stuckJobs = () =>
   [0.6, 0.7, 0.9].map((size, index) => ({
     id: `stuck-${index}`,

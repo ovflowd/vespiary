@@ -17,7 +17,10 @@ import { startTestDaemon } from '#test/daemon.mjs';
 
 const MACHINES = ['ssh://me@box-a', 'ssh://me@box-b'];
 
-/** @param {Response} response - An answer */
+/**
+ * @param {Response} response - An answer
+ * @returns {number} The requests left in the window.
+ */
 const left = response => Number(response.headers.get('x-ratelimit-remaining'));
 
 describe('the entrance of another machine', () => {
@@ -50,6 +53,7 @@ describe('the entrance of another machine', () => {
    * @param {number} machine - Which one
    * @param {string} path - The path
    * @param {Record<string, string>} [headers] - The headers
+   * @returns {Promise<Response>} The response.
    */
   const call = async (machine, path, headers) => {
     const response = await socketFetch(paths[machine], path, { headers });

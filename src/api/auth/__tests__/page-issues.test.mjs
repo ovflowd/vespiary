@@ -7,6 +7,8 @@ import { createTestServices } from '#test/services.mjs';
 
 import { issueKey, pageIssues } from '../page-issues.mjs';
 
+/** @import { IssueSummary } from '../../../services/issues/types.d.ts' */
+
 it('isolates current and stale issue endpoints in either page order', async () => {
   await using fixture = await createTestServices({
     issueProvider: async project => issueProvider(project),
@@ -57,7 +59,11 @@ it('tells a host that could not be asked from one that refused', async () => {
     { project: project.id, title: 'x', prompt: 'x', links: { issues: ['#1'] } },
     { by: 'test' }
   );
-  /** The answers for the job's issue. */
+  /**
+   * The answers for the job's issue.
+   *
+   * @returns {Promise<(IssueSummary | null)[]>} The issue of each job.
+   */
   const read = async () => {
     const fresh = await pageIssues(services, [job], null);
     return [...fresh.values()];
@@ -91,7 +97,11 @@ it('waits two seconds for the host and tells no answer from a refusal', async t 
     key => /** @type {any} */ ({ projectId: 'p', key, url: key })
   );
   let done = false;
-  /** Read the page and note when that ended. */
+  /**
+   * Read the page and note when that ended.
+   *
+   * @returns {Promise<Map<string, IssueSummary | null>>} The issues of the page by key.
+   */
   const read = async () => {
     const found = await pageIssues(services, [{ links: { issues } }], null);
     done = true;

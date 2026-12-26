@@ -198,6 +198,8 @@ const profileGrant = profile => {
  * Keep a rejected explicit mapping from falling back to anonymous transport.
  * @param {GitGrant} grant - Grant without a credential
  * @param {Resolution} resolution - Account and mapping resolution
+ * @returns {GitGrant}
+ * A grant carrying the explicit mapping denial for this request.
  */
 const unmappedGrant = (grant, resolution) => {
   if (resolution.accountFrom === 'mapping') {

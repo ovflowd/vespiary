@@ -1,3 +1,5 @@
+/** @import { Project } from '#services/models.d.ts' */
+
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -635,7 +637,10 @@ describe('git account tests', () => {
           ...t.services,
           projects: {
             ...projects,
-            /** Moves the account between reading it and reading its token. */
+            /**
+             * Moves the account between reading it and reading its token.
+             * @returns {Promise<Project[]>}
+             */
             list: async () => {
               await git.updateAccount(id, {
                 apiUrl: 'https://new.example.net/api/v4',

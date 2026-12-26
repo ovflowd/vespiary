@@ -109,7 +109,10 @@ const DiffContent = ({ diff, path }) => {
     : patch;
 };
 
-/** @param {{patch:Markup,markdown:{source:string,truncated:boolean}}} props - Patch and rendered file */
+/**
+ * @param {{patch:Markup,markdown:{source:string,truncated:boolean}}} props - Patch and rendered file
+ * @returns {Markup} Markup for “File view”, or no content when hidden.
+ */
 const MarkdownDiff = ({ patch, markdown }) => {
   const id = usePrefixedId('diff');
   const [active, setActive] = useState(id);

@@ -66,6 +66,10 @@ const stillQueued = async ({ store }, ids) => {
  *
  * @param {QueueDeps} deps - The store and clock
  * @param {string} nodeId - The node
+ * @returns {Promise<{ order: string, learned: Map<string, number>, blocked: ()
+ * => number | undefined, pass: (row: Row, estimate: number) => boolean, save:
+ * (claimed?: Row) => Promise<void> }>} The order for this lease and the hooks
+ * to record its outcome.
  */
 export const leaseTurns = async (deps, nodeId) => {
   const stored = await getValue(deps, LEASE_TURNS, nodeId);

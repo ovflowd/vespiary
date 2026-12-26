@@ -7,23 +7,33 @@ import { IconButton } from './buttons/icon-button.mjs';
 import { Modal } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
+/** @import { RefObject } from 'preact' */
+/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
 /** @typedef {{label:string,icon:string,run:()=>unknown,reason?:string|null,count?:number|null}} BulkAction */
 /** @typedef {{count:number,expected:string}} Preview */
 /** @typedef {{description:string,preview?:(all:boolean)=>Promise<Preview>,run:(all:boolean,expected?:string)=>Promise<void>,selectedReason?:string,allReason?:string}} Removal */
 /** @typedef {{count:number,total:number,clear:()=>void,selectAll:()=>unknown,actions:BulkAction[],remove?:Removal,busy?:boolean,more?:boolean}} Props */
 
-/** @param {number} count - Number of records */
+/**
+ * @param {number} count - Number of records
+ * @returns {string} The formatted value for display.
+ */
 const format = count => count.toLocaleString('en-US');
 
 /** @param {boolean} all - Entire filtered set
- * @param {number} count - Affected records */
+ * @param {number} count - Affected records
+ * @returns {string} The formatted record count.
+ */
 export const confirmationText = (all, count) =>
   all && count > 100 ? String(count) : '';
 
 /** Capture the server snapshot while the user is reviewing the scope.
  * @param {Removal} remove - Permitted deletion
  * @param {boolean} all - Entire result
- * @param {number} count - Live size */
+ * @param {number} count - Live size
+ * @returns {{ size: number; blocked: string | undefined; note?: undefined; expected?: undefined } | { size: number; blocked: boolean; note: string; expected?: undefined } | { size: number; expected: string; blocked: boolean; note: string }} The count, blocked and count.
+ */
 function usePreview(remove, all, count) {
   const [result, set] = useState(
     /** @type {{key:string,data?:Preview,error?:string}|null} */ (null)
@@ -79,12 +89,17 @@ function usePreview(remove, all, count) {
 }
 
 /** @param {Removal} remove - Scope restrictions
- * @param {string} [note] - Preview status */
+ * @param {string} [note] - Preview status
+ * @returns {Markup} Markup for the scope notes.
+ */
 function scopeNotes(remove, note) {
   return html`${[remove.allReason, remove.selectedReason, note].filter(Boolean).map(text => html`<p>${text}</p>`)}`;
 }
 
-/** @param {Props & {remove:Removal,close:()=>void}} props - Live scope and deletion command */
+/**
+ * @param {Props & {remove:Removal,close:()=>void}} props - Live scope and deletion command
+ * @returns {Markup} Markup for “Delete records?”.
+ */
 function DeleteDialog({ count, total, remove, close }) {
   const [all, setAll] = useState(false);
   const [typed, setTyped] = useState('');
@@ -147,7 +162,9 @@ function DeleteDialog({ count, total, remove, close }) {
 }
 
 /** @param {KeyboardEvent} event - Page shortcut
- * @param {{current:HTMLElement|null}} root - Active bar */
+ * @param {{current:HTMLElement|null}} root - Active bar
+ * @returns {boolean} Whether the check passes for active bar.
+ */
 function ignoreShortcut(event, root) {
   if (
     !root.current?.isConnected ||
@@ -175,14 +192,20 @@ function ignoreShortcut(event, root) {
   }
   return false;
 }
-/** Coordinates trigger focus and arrow navigation. */
+/**
+ * Coordinates trigger focus and arrow navigation.
+ * @returns {{ root: RefObject<HTMLDivElement | null>; trigger: RefObject<HTMLButtonElement | null>; last: RefObject<boolean>; navigate: (e: KeyboardEvent) => void; open: boolean; show: Dispatch<StateUpdater<boolean>> }} The root, trigger, last and navigate.
+ */
 function useNavigation() {
   const [open, show] = useState(false);
   const root = useRef(/** @type {HTMLDivElement|null} */ (null));
   const trigger = useRef(/** @type {HTMLButtonElement|null} */ (null));
   const last = useRef(false);
 
-  /** Returns the current menu's keyboard stops. */
+  /**
+   * Returns the current menu's keyboard stops.
+   * @returns {HTMLButtonElement[]} Returns the current menu's keyboard stops.
+   */
   const buttons = () =>
     Array.from(root.current?.querySelectorAll('button[role=menuitem]') ?? [])
       .filter(b => b.getClientRects().length)
@@ -267,7 +290,9 @@ function useShortcuts(
 }
 /** @param {BulkAction} action - Menu entry
  * @param {number} count - Selection size
- * @param {(action:BulkAction)=>Promise<void>} invoke - Activate item */
+ * @param {(action:BulkAction)=>Promise<void>} invoke - Activate item
+ * @returns {Markup} Markup for the ghost, or no content when hidden.
+ */
 function menuItem(action, count, invoke) {
   return html`<button
     type="button"
@@ -283,7 +308,10 @@ function menuItem(action, count, invoke) {
     >
   </button>`;
 }
-/** @param {Props & {nav:ReturnType<typeof useNavigation>,disabled:boolean,lock:(value:boolean)=>void,confirm:(value:boolean)=>void}} props - Commands and menu controls */
+/**
+ * @param {Props & {nav:ReturnType<typeof useNavigation>,disabled:boolean,lock:(value:boolean)=>void,confirm:(value:boolean)=>void}} props - Commands and menu controls
+ * @returns {Markup} Markup for “Actions”, or no content when hidden.
+ */
 function Menu({
   count,
   total,
@@ -297,7 +325,10 @@ function Menu({
   confirm,
 }) {
   const { trigger, last, navigate, open, show } = nav;
-  /** Opens the scope chooser. */
+  /**
+   * Opens the scope chooser.
+   * @returns {void} No return value.
+   */
   const choose = () => confirm(true);
   /** @param {BulkAction} action - Chosen operation */
   async function invoke(action) {
@@ -315,7 +346,10 @@ function Menu({
       lock(false);
     }
   }
-  /** @param {BulkAction} action - Visible command */
+  /**
+   * @param {BulkAction} action - Visible command
+   * @returns {Markup} Markup for the item.
+   */
   const item = action => menuItem(action, count, invoke);
   return html`
     <div class="bulk-trigger" onKeyDown=${navigate}>
@@ -346,7 +380,10 @@ function Menu({
     </div>
   `;
 }
-/** @param {Props} props - Selection and permitted operations */
+/**
+ * @param {Props} props - Selection and permitted operations
+ * @returns {Markup} Markup for “Bulk actions”.
+ */
 function Bar(props) {
   const { count, total, remove, clear, selectAll, busy, more } = props;
 
@@ -380,6 +417,9 @@ function Bar(props) {
   </div>`;
 }
 
-/** @param {Props} props - Only mount shortcuts while rows are selected. */
+/**
+ * @param {Props} props - Only mount shortcuts while rows are selected.
+ * @returns {Markup} Markup for the bar, or no content when hidden.
+ */
 export const BulkActionBar = props =>
   props.count ? html`<${Bar} ...${props} />` : null;

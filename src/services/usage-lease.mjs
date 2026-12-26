@@ -74,6 +74,8 @@ export const retainUsageLease = async (deps, row) => {
  * @param {ServiceDeps} deps - Services inside the snapshot transaction
  * @param {string} lease - Node and lease verifier
  * @param {string} attempt - Wrapper id
+ * @returns {Promise<{ key: string, receipt: any, replaced: boolean }>} The
+ * receipt to write and whether another wrapper took over.
  */
 const receiptFor = async (deps, lease, attempt) => {
   // The job row serializes active writes. This receipt outlives that row and

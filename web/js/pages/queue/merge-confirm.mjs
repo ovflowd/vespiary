@@ -6,7 +6,10 @@ import { html } from '../../lib/html.mjs';
 import { mergeEntryName } from './merge-entry-name.mjs';
 
 /** @param {string} id - Reviewed job
- * @param {object} extra - Target branch and candidate */
+ * @param {object} extra - Target branch and candidate
+ * @returns {Promise<'landed' | 'landed-descendant' | 'not-landed' | undefined>}
+ * The confirmed verification outcome, or undefined on cancellation
+ */
 export async function confirmOutcome(id, extra) {
   const { tip, outcome, explanation } = await api.post('/merge-queue', {
     action: 'inspect',

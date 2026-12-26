@@ -7,12 +7,14 @@ import { html } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { useJobs } from '../../pages/queue/jobs.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 /**
  * Shows the jobs returned by the Active Queue loader.
  *
  * @param {{ merge?: boolean }} props - Whether the Merge queue tab is open first
+ * @returns {VNode} Markup for the queue.
  */
 const Queue = ({ merge = false }) => {
   const [merging, setMerging] = useState(merge);
@@ -26,7 +28,10 @@ const Queue = ({ merge = false }) => {
     </ul>`;
 };
 
-/** Simulates an update while the Active Queue is loading its second page. */
+/**
+ * Simulates an update while the Active Queue is loading its second page.
+ * @returns {{ restore(): void; updateWhileLoading(): Promise<number>; finishPage: (value: any) => void; loads: () => number }} Simulates an update while the Active Queue is loading its second page.
+ */
 const mockQueue = () => {
   const fetch = globalThis.fetch;
   const stream = api.stream;
@@ -67,7 +72,10 @@ const mockQueue = () => {
       globalThis.fetch = fetch;
       api.stream = stream;
     },
-    /** Simulate the event while the current load is still blocked. */
+    /**
+     * Simulate the event while the current load is still blocked.
+     * @returns {Promise<number>} Simulate the event while the current load is still blocked.
+     */
     async updateWhileLoading() {
       await started.promise;
       events.dispatchEvent(
@@ -79,7 +87,10 @@ const mockQueue = () => {
       return loads;
     },
     finishPage: secondPage.resolve,
-    /** How often the queue was asked for. */
+    /**
+     * How often the queue was asked for.
+     * @returns {number} How often the queue was asked for.
+     */
     loads: () => loads,
   };
 };

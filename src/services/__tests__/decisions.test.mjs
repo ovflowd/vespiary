@@ -1,3 +1,5 @@
+/** @import { Approval } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
@@ -347,6 +349,7 @@ for (const driver of DRIVERS) {
        * Files a review decision from the same series.
        * @param {string} workItem - Job the decision names
        * @param {'cancel_review' | 'extend_review_cap'} type - Review action
+       * @returns {Promise<Approval>}
        */
       const file = (workItem, type) =>
         approvals.createDecision(
@@ -715,7 +718,10 @@ for (const driver of DRIVERS) {
         default: null,
         options: [{ ...input.options[0], action }, input.options[1]],
       };
-      /** @param {{ by?: string, target?: string, platform?: string, via?: string, action?: string }} [entry] */
+      /**
+       * @param {{ by?: string, target?: string, platform?: string, via?: string, action?: string }} [entry]
+       * @returns {Promise<string>} The id of the saved request.
+       */
       const saved = ({
         by = person.id,
         target = change ? 'team' : 'phone',

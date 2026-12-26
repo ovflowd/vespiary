@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
 import { mock } from 'node:test';
 
+/** @import { Mock } from 'node:test' */
+
 /**
  * Answers the registry's metadata and tarball requests.
  *
  * @param {Buffer} tarball - The tarball to serve
  * @param {string} integrity - The integrity the metadata claims
  * @param {string} archive - The fake registry tarball name
+ * @returns {Mock<typeof fetch | ((url: string) => Promise<Response>)>}
  */
 export const registry = (tarball, integrity, archive) =>
   mock.method(globalThis, 'fetch', async (/** @type {string} */ url) =>

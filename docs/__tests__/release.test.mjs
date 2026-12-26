@@ -141,7 +141,10 @@ async function writeReleaseBin(bin) {
   }
 }
 
-/** @param {string} bin */
+/**
+ * @param {string} bin
+ * @returns {{ env: { PATH: string }, encoding: 'utf8', timeout: number }}
+ */
 function releaseOptions(bin) {
   // A noexec mount can make the shell skip a stub and search later PATH entries.
   assert.ok(!bin.includes(':'), 'release bin must be a single PATH entry');
@@ -180,11 +183,7 @@ it('isolates release commands and rejects unusable stubs before running snippets
   }
 });
 
-const releaseInstallGuides = [
-  'README.md',
-  'docs/getting-started.md',
-  'docs/deployment/bare-metal.md',
-];
+const releaseInstallGuides = ['README.md', 'docs/deployment/bare-metal.md'];
 const tarball = `vespiary-${version}.tgz`;
 const content = 'release asset';
 const sum = createHash('sha256').update(content).digest('hex');

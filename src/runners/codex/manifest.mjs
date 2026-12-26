@@ -50,6 +50,19 @@ export const readCodexManifest = path =>
  * Every path the Codex units and the daemon agree on, under the root.
  *
  * @param {Pick<CodexManifest, 'root'>} manifest - The root
+ * @returns {{ root: string;
+ * binDir: string;
+ * binary: string;
+ * logsDir: string;
+ * outDir: string;
+ * home: (n: number) => string;
+ * codexHome: (n: number) => string;
+ * work: (n: number) => string;
+ * config: (n: number) => string;
+ * log: (n: number) => string;
+ * pairOut: (n: number) => string;
+ * loginOut: (n: number) => string;
+ * }} Paths for Codex binaries, logs and per-slot state.
  */
 export const codexLayout = ({ root }) => ({
   root,

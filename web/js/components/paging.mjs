@@ -216,17 +216,26 @@ const usePrefetch = ({ next, busy, failed, paused, load }, automatic, up) => {
   return marker;
 };
 
-/** @param {{grid?:string}} props - Match the layout above the sentinel */
+/**
+ * @param {{grid?:string}} props - Match the layout above the sentinel
+ * @returns {Markup} Markup for the skeleton card.
+ */
 const MoreRows = ({ grid }) =>
   grid
     ? html`<${SkeletonCard} grid=${grid} label="" />`
     : html`<${SkeletonRow} label="" />`;
 
-/** @param {number|undefined} count - Visible records for lists with a known count */
+/**
+ * @param {number|undefined} count - Visible records for lists with a known count
+ * @returns {Markup} Markup for the page count, or no content when hidden.
+ */
 const loadedCount = count =>
   count ? html`<span class="page-count">${count} loaded</span>` : null;
 
-/** @param {{paging:Paging,automatic:boolean,endLabel:string,moreLabel:string}} props - Loads more, or says that nothing is left */
+/**
+ * @param {{paging:Paging,automatic:boolean,endLabel:string,moreLabel:string}} props - Loads more, or says that nothing is left
+ * @returns {Markup} Markup for the paging end.
+ */
 const Continue = ({ paging, automatic, endLabel, moreLabel }) => {
   const { busy, next, load, paused } = paging;
   if (!next) {
@@ -352,6 +361,7 @@ const refreshRange = async (read, signal, previous) => {
  * @param {string} key - Applied filters
  * @param {PageReader} read - Fetch one page
  * @param {string[]} events - Live changes
+ * @returns {{ data: { key: string; items: any[]; next: string | null; total?: number; waiting?: number; budget: PageBudget } | undefined; items: any[]; paging: { count: number; busy: boolean; failed: boolean; reload: boolean; message: string; next: string | null; load: (manual?: boolean) => Promise<void>; paused: boolean; empty: number; paged: boolean }; pages: { items: any[]; key: string; snapshot: { key: string; items: any[]; next: string | null; total?: number; waiting?: number; budget: PageBudget } | undefined; next: string | null; read: PageReader; total: number | undefined }; error: Error | null; loading: boolean; reload: () => Promise<void>; replace: (value: { key: string; items: any[]; next: string | null; total?: number; waiting?: number; budget: PageBudget }) => void }} The resource, base, items and paging.
  */
 export const useCursorList = (key, read, events) => {
   const previous = useRef(/** @type {any[]} */ ([]));

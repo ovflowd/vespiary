@@ -80,7 +80,11 @@ export const checkRequestStat = (info, uid) => {
  * HelperRequest
  */
 
-/** @param {unknown} value - Requested version */
+/**
+ * @param {unknown} value - Requested version
+ * @returns {boolean}
+ * Whether the value is a bounded release version accepted by the helper.
+ */
 const validVersion = value =>
   typeof value === 'string' && value.length <= 64 && RELEASE.test(value);
 

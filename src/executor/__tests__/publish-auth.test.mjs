@@ -1,3 +1,5 @@
+/** @import { WorkspaceManager, FinalizeResult } from '../workspace-types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -79,6 +81,7 @@ const serveOnRequest = root => {
  * @param {string} root - Source repository
  * @param {IncomingMessage} req - API request
  * @param {ServerResponse} res - API response
+ * @returns {Promise<ServerResponse<IncomingMessage>>}
  */
 const giteaApi = async (root, req, res) => {
   assert.equal(req.headers.authorization, 'token secret');
@@ -507,6 +510,7 @@ it('contacts HTTPS for an SSH origin with a prepared HTTPS account', async t => 
  * Finish a job on a Git host that starts to fail while its agent works.
  * @param {TestContext} t - Cleanup scope
  * @param {Breakage} breakage - What stops working
+ * @returns {Promise<{ done: Job; recover(): Promise<Job>; repair(): Promise<void>; tip: () => string; }>}
  */
 const brokenRun = async (t, { fault, expiresAt }) => {
   const h = await createExecutorHarness();
@@ -569,7 +573,10 @@ const brokenRun = async (t, { fault, expiresAt }) => {
   assert.equal(done.metadata.pushed, false);
   return {
     done,
-    /** Push what the daemon would push now, five minutes after the last time. */
+    /**
+     * Push what the daemon would push now, five minutes after the last time.
+     * @returns {Promise<Job>}
+     */
     async recover() {
       h.clock.advance(5 * 60_000);
       await reviews.recoverPushes(h.nodeId, job =>
@@ -589,7 +596,10 @@ const brokenRun = async (t, { fault, expiresAt }) => {
   };
 };
 
-/** @param {ServerResponse} res - Refused login */
+/**
+ * @param {ServerResponse} res - Refused login
+ * @returns {ServerResponse<IncomingMessage>}
+ */
 const unauthorized = res =>
   res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Git"' }).end();
 
@@ -661,7 +671,10 @@ for (const [access, refused] of /** @type {const} */ ([
   });
 }
 
-/** @param {object} [fields] - What differs from new work on main */
+/**
+ * @param {object} [fields] - What differs from new work on main
+ * @returns {Job}
+ */
 const privateJob = fields =>
   /** @type {Job} */ ({
     id: 'j_private',
@@ -679,6 +692,7 @@ const privateJob = fields =>
  * @param {TestContext} t - Cleanup scope
  * @param {{isolated?:boolean,ownLogin?:boolean}} [node] - Whether agents run as
  * another user, and whether the login is the node's own after all
+ * @returns {Promise<{ base: string; work: string; login: string; manager: WorkspaceManager; project: Project; auth: Record<string, string>; host: string; repo: string; advance(): Promise<string>; merge(from: string, into: string): string; fix(files: Record<string, string>): Promise<string>; fork(i: number): Promise<void>; edit: (branch: string, line: number) => Promise<string>; rewrite(files: Record<string, string>): Promise<string>; agent: (cwd: string, args: string[]) => Promise<string>; prepare: (fields?: object) => Promise<Workspace>; compare(workspace: Workspace): Promise<{ tested: string | null; conflicts: string[]; }>; finalize: (workspace: Workspace, fields?: object) => Promise<FinalizeResult>; }>}
  */
 const privateProject = async (t, { isolated, ownLogin } = {}) => {
   const h = await createExecutorHarness();
@@ -690,7 +704,10 @@ const privateProject = async (t, { isolated, ownLogin } = {}) => {
   // Hosts keep an index by which they take a clone to have the files of every
   // commit it names.
   const repack = () => git(root, ['repack', '-qadb']);
-  /** @param {Record<string,string>} files - New contents */
+  /**
+   * @param {Record<string,string>} files - New contents
+   * @returns {Promise<string>}
+   */
   const commit = async files => {
     for (const [name, content] of Object.entries(files)) {
       await writeFile(join(root, name), content);
@@ -753,7 +770,10 @@ const privateProject = async (t, { isolated, ownLogin } = {}) => {
     auth,
     host: root,
     repo: h.paths.repo('demo'),
-    /** Main gets versions of files that no later commit contains. */
+    /**
+     * Main gets versions of files that no later commit contains.
+     * @returns {Promise<string>}
+     */
     async advance() {
       await commit({ 'README.md': `${text}draft\n`, next: 'draft\n' });
       await commit({ 'README.md': `${text}theirs\n`, next: 'next\n' });
@@ -769,7 +789,10 @@ const privateProject = async (t, { isolated, ownLogin } = {}) => {
       repack();
       return git(root, ['rev-parse', into]);
     },
-    /** @param {Record<string,string>} files - New contents on `work` */
+    /**
+     * @param {Record<string,string>} files - New contents on `work`
+     * @returns {Promise<string>}
+     */
     async fix(files) {
       git(root, ['switch', '-q', 'work']);
       const head = await commit(files);
@@ -785,7 +808,9 @@ const privateProject = async (t, { isolated, ownLogin } = {}) => {
     },
     edit,
     /** Start `work` again from main. The host drops its old commits.
-     * @param {Record<string,string>} files - New contents on `work` */
+     * @param {Record<string,string>} files - New contents on `work`
+     * @returns {Promise<string>}
+     */
     async rewrite(files) {
       git(root, ['switch', '-qC', 'work']);
       const head = await commit(files);
@@ -797,12 +822,19 @@ const privateProject = async (t, { isolated, ownLogin } = {}) => {
     /** What an agent runs. It has no login, and the host has to be able to
      * refuse it in this process, so it must not block.
      * @param {string} cwd - Its checkout
-     * @param {string[]} args - Git arguments */
+     * @param {string[]} args - Git arguments
+     * @returns {Promise<string>}
+     */
     agent: (cwd, args) => runGit(args, { cwd, env }),
-    /** @param {object} [fields] - The job */
+    /**
+     * @param {object} [fields] - The job
+     * @returns {Promise<Workspace>}
+     */
     prepare: fields => manager.prepare(privateJob(fields), project, auth),
     /** What happens to finished work whose target may have moved.
-     * @param {Workspace} workspace - Its checkout */
+     * @param {Workspace} workspace - Its checkout
+     * @returns {Promise<{ tested: string | null; conflicts: string[]; }>}
+     */
     async compare(workspace) {
       const job = privateJob();
       const target = await manager.refreshBase?.(workspace, job, project, auth);
@@ -810,7 +842,9 @@ const privateProject = async (t, { isolated, ownLogin } = {}) => {
       return manager.compareTarget(workspace, job, target);
     },
     /** @param {Workspace} workspace - Its checkout
-     * @param {object} [fields] - The job */
+     * @param {object} [fields] - The job
+     * @returns {Promise<FinalizeResult>}
+     */
     finalize: (workspace, fields) =>
       manager.finalize({
         workspace,
@@ -903,7 +937,9 @@ it('keeps the login from hooks and filters an earlier job left behind', async t 
 
 /** Where fetches of a URL go instead.
  * @param {string} url - The project
- * @param {string} steal - A command */
+ * @param {string} steal - A command
+ * @returns {string}
+ */
 const stolen = (url, steal) =>
   `[url "ext::${steal}"]\n insteadOf = ${url}\n[protocol "ext"]\n allow = always\n`;
 
@@ -1040,7 +1076,9 @@ it('learns the default branch', async t => {
  * Without negotiation: a pack made for this clone can build on files it lacks.
  * Git would then ask the project's host for them, which runs in this process.
  * @param {string} cwd - A checkout
- * @param {string} from - The repository whose main branch it gets */
+ * @param {string} from - The repository whose main branch it gets
+ * @returns {string}
+ */
 const shallowFetch = (cwd, from) =>
   git(cwd, [
     '-c',

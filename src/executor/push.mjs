@@ -26,6 +26,8 @@ const protocol = ['-c', 'protocol.version=2'];
  * @param {string} refs - Git's symbolic and resolved refs
  * @param {string} destination - Full destination ref
  * @param {(ref: string) => boolean} isProtected - Matches protected branch refs
+ * @returns {{ expected: string; error: string | null; protectedRefs: Set<string>; protectedTip: boolean; }}
+ * The expected tip, protected refs, and any discovery error.
  */
 const inspectTips = (refs, destination, isProtected) => {
   const protectedTips = new Set();
@@ -79,6 +81,8 @@ const unadvertised = error => {
  * @param {VerifiedRef} target - Verified destination
  * @param {GitOptions} pushOptions - Private transport
  * @param {string[]} args - Hardened Git options
+ * @returns {Promise<string | { destination: string; expected: string; advertise: () => Promise<string>; isProtected: (ref: string) => boolean; protectedRefs: Set<string>; }>}
+ * A verified push target, or the reason the push must be skipped.
  */
 export const inspectBranch = async (target, pushOptions, args) => {
   const { url: remote, ref: destination, branchRules, context } = target;
@@ -86,6 +90,8 @@ export const inspectBranch = async (target, pushOptions, args) => {
   /**
    * Unfiltered v2 ls-refs requests symrefs for all refs. The empty server
    * option makes a downgrade fail closed. Dangling aliases may still be hidden.
+   * @returns {Promise<string>}
+   * The advertisement from which the default and symbolic refs can be checked.
    */
   const advertise = () =>
     context.run(
@@ -158,7 +164,10 @@ export const verifyCreation = async (before, commit, accepted) => {
 };
 
 /** GraphQL reports a rate limit in an answer with status 200.
- * @param {HostResponse} response - Failed request */
+ * @param {HostResponse} response - Failed request
+ * @returns {boolean}
+ * True when the response includes a rate-limit classification.
+ */
 const isLimited = ({ body }) =>
   Array.isArray(body?.errors) &&
   body.errors.some(
@@ -204,6 +213,7 @@ const noAnswer = branch => error => {
  * @param {HostResponse} response - Rules applying to new branches
  * @param {string} type - Provider
  * @param {string} branch - Unqualified ref
+ * @returns {boolean} True when a creation rule covers the proposed branch.
  */
 const creationProtected = ({ body, headers }, type, branch) => {
   if (
@@ -235,7 +245,11 @@ const creationProtected = ({ body, headers }, type, branch) => {
   });
 };
 
-/** @param {ProtectionTarget} target - Verified push destination */
+/**
+ * @param {ProtectionTarget} target - Verified push destination
+ * @returns {{ type: 'github' | 'gitlab' | 'gitea'; path: string; api: string; token: string | null; } | null}
+ * Null when no supported host protection probe applies.
+ */
 const protectionEndpoint = ({ url, branch, exists, protection, account }) => {
   const repo = parseRemote(url);
   if (!repo) {
@@ -287,6 +301,8 @@ const protectionEndpoint = ({ url, branch, exists, protection, account }) => {
  * @param {string} path - Provider-relative repository
  * @param {FetchLike} fetchFn - Host client
  * @param {string|null} token - Daemon credential
+ * @returns {Promise<boolean>}
+ * True when a classic protection rule matches the proposed branch.
  */
 const classicProtection = async (
   { branch, protection },
@@ -319,6 +335,8 @@ const classicProtection = async (
 /**
  * @param {HostResponse} response - Classic protections
  * @param {string} branch - Proposed name
+ * @returns {boolean}
+ * False only when the complete supported rule set contains no match.
  */
 const matchesClassic = (response, branch) => {
   const rules = response.body?.data?.repository?.branchProtectionRules;
@@ -348,6 +366,8 @@ const matchesClassic = (response, branch) => {
  * A not-found response while inspecting an existing ref also ends ownership.
  * @param {ProtectionTarget} target - Advertised destination
  * @param {HostResponse} response - Branch lookup
+ * @returns {Promise<boolean | undefined>}
+ * The host's protection flag for the confirmed destination.
  */
 const existingProtection = async (target, response) => {
   const { branch } = target;

@@ -14,6 +14,9 @@ import { createAlertsModule } from '../alert-watch.mjs';
 /** @import { Logger } from 'pino' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { TestServices } from '#test/types.d.ts' */
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
+/** @import { RunResult } from '#store/types.d.ts' */
+/** @import { Module } from '#src/types.d.ts' */
 
 /**
  * Raises an alert, one millisecond after whatever came before.
@@ -62,6 +65,7 @@ const outcomes = async t => {
  * @param {TestServices} t - The services
  * @param {string} state - The new state
  * @param {string} [orchestratorId] - Which one
+ * @returns {Promise<VespiaryEvent>}
  */
 const enter = (t, state, orchestratorId) =>
   t.services.eventsLog.append('orchestrator.state', {
@@ -165,7 +169,10 @@ for (const driver of DRIVERS) {
           })
         )
       );
-      /** @param {string} id - Request */
+      /**
+       * @param {string} id - Request
+       * @returns {Promise<number>}
+       */
       const openFor = async id => {
         await eventsLog.sweepAlerts();
         const open = await eventsLog.recent({ alerts: 'open' });
@@ -220,7 +227,8 @@ for (const driver of DRIVERS) {
         user: 'user',
         password: 'pw',
       });
-      /** @param {number} pinnedAt - When its key was pinned */
+      /** @param {number} pinnedAt - When its key was pinned
+       * @returns {Promise<RunResult>} */
       const pin = pinnedAt =>
         t.store.run('UPDATE file_remotes SET host_key = ? WHERE id = ?', [
           JSON.stringify({ pinnedAt }),
@@ -245,7 +253,8 @@ for (const driver of DRIVERS) {
       const work = await setup(t);
       const about = { kind: 'job', id: work.id };
       /** @param {string} status - Stored state
-       * @param {Record<string,unknown>} data - Stored series */
+       * @param {Record<string,unknown>} data - Stored series
+       * @returns {Promise<RunResult>} */
       const review = (status, data) =>
         t.store.run(
           'UPDATE jobs SET review_status = ?, review_data = ? WHERE id = ?',
@@ -427,7 +436,8 @@ for (const driver of DRIVERS) {
       const lasting = await raise(t, 'orchestrator.account_waiting');
       t.clock.set(at - 1);
       const news = await raise(t, 'job', about, { level: 'info' });
-      /** @param {number} age - Time since they were raised */
+      /** @param {number} age - Time since they were raised
+       * @returns {Promise<unknown[]>} */
       const stateAfter = async age => {
         t.clock.set(at + age);
         await eventsLog.sweepAlerts();
@@ -554,6 +564,7 @@ it('finds the open alerts without reading the closed ones', async () => {
  * @param {TestServices} t - The services
  * @param {{ leader?: boolean, mode?: string, log?: Logger }} [node] - What
  * kind of node it runs on
+ * @returns {Promise<Module>}
  */
 const watch = async (t, { leader = true, mode = 'standalone', log } = {}) => {
   const module = createAlertsModule({ delayMs: 1, intervalMs: HOUR_MS });
@@ -571,7 +582,10 @@ const watch = async (t, { leader = true, mode = 'standalone', log } = {}) => {
   return module;
 };
 
-/** @param {TestServices} t - The services */
+/**
+ * @param {TestServices} t - The services
+ * @returns {Promise<number>}
+ */
 const countOpen = async t => {
   const alerts = await t.services.eventsLog.recent({ alerts: 'open' });
   return alerts.length;

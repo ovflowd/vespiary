@@ -72,6 +72,7 @@ const schedule = runtime => {
    * Logs a failed run of a scheduled task; the next tick tries again.
    *
    * @param {unknown} error - What it threw
+   * @returns {void}
    */
   const onError = error =>
     runtime.log.warn({ err: error }, 'executor task failed');
@@ -166,6 +167,7 @@ export const createExecutor = (ctx, options = {}) => {
      * Frees a finished job's slot.
      *
      * @param {TrackedJob} item - The job
+     * @returns {void}
      */
     release: item => release(runtime, item),
   });

@@ -12,6 +12,7 @@ import { SelectField } from './fields/select-field.mjs';
 import { TextField } from './fields/text-field.mjs';
 import { AddButton } from './schema-fields.mjs';
 
+/** @import { RefObject } from 'preact' */
 /** @import { ContextType } from 'preact' */
 /** @import {Markup} from '../types.d.ts' */
 /** @typedef {{label:string, value:any, onChange:(next:any)=>void}} Editor */
@@ -198,12 +199,16 @@ let nextRowId = 0;
 /** @template T
  * @param {T[]} items - Values or their row keys
  * @param {number} from - Current position
- * @param {number} to - Adjacent position */
+ * @param {number} to - Adjacent position
+ * @returns {T[]} The candidate rows nearest the prior focus position.
+ */
 const swap = (items, from, to) =>
   items.with(from, items[to]).with(to, items[from]);
 
 /** @param {ContextType<typeof DraftFieldScope>} scope - Shared policy draft
- * @param {number} count - Number of visible rows */
+ * @param {number} count - Number of visible rows
+ * @returns {{ keys: string[]; remember: (next: string[]) => void }} The keys and remember.
+ */
 const useRowKeys = (scope, count) => {
   const localKeys = useRef(/** @type {string[] | undefined} */ (undefined));
   const stored = scope
@@ -251,7 +256,9 @@ export const PolicyList = ({ name, schema, value, onChange, label }) => {
 };
 
 /** Move focus from a removed row to the next one, or to the Add button.
- * @param {number} count - Rows shown */
+ * @param {number} count - Rows shown
+ * @returns {{ list: RefObject<HTMLElement | null>; focusRow: (index: number) => void }} The list and focus row.
+ */
 const useRemovedFocus = count => {
   const list = useRef(/** @type {HTMLElement|null} */ (null));
   const removed = useRef(-1);
@@ -271,7 +278,10 @@ const useRemovedFocus = count => {
   return { list, focusRow };
 };
 
-/** @param {Omit<Editor, 'label'> & {name:string,schema:any}} props - Ordered policy records */
+/**
+ * @param {Omit<Editor, 'label'> & {name:string,schema:any}} props - Ordered policy records
+ * @returns {Markup} Markup for the item actions.
+ */
 const PolicyRows = ({ name, schema, value, onChange }) => {
   const scope = useContext(DraftFieldScope);
   const [kind, empty] = entries[name] ?? ['hook', { command: [] }];
@@ -307,7 +317,10 @@ const PolicyRows = ({ name, schema, value, onChange }) => {
         move=${move}
         remove=${remove}
       />`;
-      /** @param {any} next - Replacement item */
+      /**
+       * @param {any} next - Replacement item
+       * @returns {void} No return value.
+       */
       const replace = next => onChange(value.with(index, next));
       const content =
         schema.items.type === 'array'
@@ -333,7 +346,10 @@ const PolicyRows = ({ name, schema, value, onChange }) => {
   </div>`;
 };
 
-/** @param {{kind:string,full:boolean,empty:any,add:(item:any)=>void}} props - New list entries */
+/**
+ * @param {{kind:string,full:boolean,empty:any,add:(item:any)=>void}} props - New list entries
+ * @returns {Markup} Markup for the add button.
+ */
 const AddItem = ({ kind, full, empty, add }) => html`
   <div class="settings-line">
     <${AddButton} disabled=${full} onClick=${() => add(empty)}>Add ${kind}<//>

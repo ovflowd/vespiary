@@ -36,6 +36,8 @@ import {
   useProjectDraft,
 } from '../projects/project-draft.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 /** @import {DraftForm} from '../../components/draft-status.mjs' */
 /** @import {Patch} from '../../lib/policy-draft.mjs' */
 
@@ -77,7 +79,10 @@ const queueColumns = [
 
 /** @typedef {{project:any,patch:Patch,edit:(patch:Patch)=>void,onInvalid:(invalid:boolean)=>void,draftForm?:DraftForm}} QueueProps */
 
-/** @param {{command:string[],add:()=>void}} props - Step before the other checks */
+/**
+ * @param {{command:string[],add:()=>void}} props - Step before the other checks
+ * @returns {Markup} The missing install step notice and its add control
+ */
 const InstallStep = ({ command, add }) => html`
   <div class="settings-line">
     <span class="small">No check installs the packages of this project.</span>
@@ -88,6 +93,7 @@ const InstallStep = ({ command, add }) => html`
 /**
  * Resolve the queue in the same order as the server, including legacy projects.
  * @param {QueueProps & {schema:any,defaults:Patch}} props - Project queue and global settings
+ * @returns {Markup} Merge queue settings fields for one project
  */
 export const ProjectPolicy = ({
   project,
@@ -111,7 +117,9 @@ export const ProjectPolicy = ({
   );
   const checks = patch.checks ?? inherited.checks ?? [];
   const install = missingInstall(saved.data, checks);
-  /** Put the install step first, also over inherited checks. */
+  /** Put the install step first, also over inherited checks.
+   * @returns {Promise<boolean>} Whether the install step was added to the draft
+   */
   const addInstall = () =>
     replacePolicyLists(draftForm, ['mergeQueue.checks'], () =>
       edit(changeSetting(patch, 'checks', [install, ...checks]))
@@ -153,7 +161,9 @@ export const ProjectPolicy = ({
 /** @typedef {{minApprovals?:number,countOwnApprovals?:boolean}} Rules */
 
 /** One rule of a project: its own value, or that of all projects.
- * @param {{label:string,name:keyof Rules,choices:[number|boolean,string][],rules:Rules,defaults:Required<Rules>,edit:(rules:Rules)=>void}} props - The rule */
+ * @param {{label:string,name:keyof Rules,choices:[number|boolean,string][],rules:Rules,defaults:Required<Rules>,edit:(rules:Rules)=>void}} props - The rule
+ * @returns {any} Markup for the rule's field.
+ */
 const RuleField = ({ label, name, choices, rules, defaults, edit }) => {
   const shared = choices.find(([value]) => value === defaults[name])?.[1];
   /** @param {string} text - Chosen value, empty to follow the default */
@@ -171,7 +181,9 @@ const RuleField = ({ label, name, choices, rules, defaults, edit }) => {
 };
 
 /** Who has to approve a landing of one project.
- * @param {{rules:Rules,defaults:Required<Rules>,edit:(rules:Rules)=>void}} props - Its own values and those of all projects */
+ * @param {{rules:Rules,defaults:Required<Rules>,edit:(rules:Rules)=>void}} props - Its own values and those of all projects
+ * @returns {any} Markup for the project's approval rules.
+ */
 export const ProjectRules = props =>
   html`<${Card} title="Landing approvals">
     <div class="stack">
@@ -201,6 +213,8 @@ export const ProjectRules = props =>
 /**
  * Share a schema request between both cards in the project editor.
  * @param {QueueProps & {rules?:Rules,editRules?:(rules:Rules)=>void,git?:{value:string,onInput:(text:string)=>void,onInvalid:(invalid:boolean)=>void}}} props - Optional Git editor and queue
+ * @returns {Markup} The selected project's merge queue overrides or a loading
+ * error
  */
 export function ProjectPolicies({ git, rules, editRules, ...queue }) {
   const showQueue = queue.project.sourceKind === 'git';
@@ -228,7 +242,9 @@ export function ProjectPolicies({ git, rules, editRules, ...queue }) {
   `;
 }
 
-/** Select a Git project without editing the global draft. */
+/** Select a Git project without editing the global draft.
+ * @returns {Markup} The project picker and selected merge queue overrides
+ */
 export function MergeProjects() {
   const projects = useProjects();
   const [id, select] = useState('');

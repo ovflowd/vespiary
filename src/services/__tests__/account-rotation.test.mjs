@@ -1,3 +1,5 @@
+/** @import { Account, Job, UsageWindowsRecord } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
@@ -18,6 +20,7 @@ afterEach(() => t.cleanup());
  * @param {string} label
  * @param {number} [weight]
  * @param {'claude' | 'codex'} [provider]
+ * @returns {Promise<Account>}
  */
 const account = (label, weight = 1, provider = 'claude') =>
   reviewedAccount(t.services, {
@@ -32,6 +35,7 @@ const account = (label, weight = 1, provider = 'claude') =>
  * Reports how full an account's 5-hour window is, resetting in an hour.
  * @param {{ id: string, provider: string }} account
  * @param {number} usedPercent
+ * @returns {Promise<UsageWindowsRecord>}
  */
 const used = ({ id, provider }, usedPercent) =>
   t.services.usageWindows.record({
@@ -51,6 +55,7 @@ const used = ({ id, provider }, usedPercent) =>
 /**
  * @param {{ id: string }} account
  * @param {number} ms
+ * @returns {Promise<void>}
  */
 const limit = ({ id }, ms) =>
   t.services.accounts.setCooldown(id, {
@@ -58,7 +63,10 @@ const limit = ({ id }, ms) =>
     error: 'usage limit: hit your limit',
   });
 
-/** Shares by label. */
+/**
+ * Shares by label.
+ * @returns {Promise<Record<string, number>>}
+ */
 const shares = async () => {
   const listed = await t.services.accounts.shares();
   return Object.fromEntries(
@@ -78,7 +86,10 @@ describe('automatic account rotation', () => {
       seed = (seed * 16807) % 2147483647;
       return seed / 2147483647;
     });
-    /** How many of 1000 runs the heavy account gets. */
+    /**
+     * How many of 1000 runs the heavy account gets.
+     * @returns {Promise<number>}
+     */
     const draw = async () => {
       let count = 0;
       for (let i = 0; i < 1000; i++) {
@@ -245,7 +256,10 @@ describe('queued jobs and account weights', () => {
       const kept = await account('kept', 0);
       const shared = await account('shared');
       await limit(shared, HOUR_MS);
-      /** @param {Record<string, unknown>} [input] */
+      /**
+       * @param {Record<string, unknown>} [input]
+       * @returns {Promise<Job>}
+       */
       const enqueue = input =>
         queue.enqueue(
           {
@@ -325,7 +339,10 @@ describe('queued jobs and account weights', () => {
     const project = await createProject(t.services, 'web');
     await settings.update('swarm', { provider: 'claude' });
     const shared = await account('shared');
-    /** What this node sends when it asks for work. */
+    /**
+     * What this node sends when it asks for work.
+     * @returns {Promise<Record<string, string>>}
+     */
     const unavailable = async () => {
       /** @type {Map<string, string>} */
       const reasons = new Map();

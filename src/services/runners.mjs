@@ -47,6 +47,7 @@ import { refToId } from './secrets.mjs';
  *   ServiceDeps,
  * } from './types.d.ts'
  */
+/** @import { BoundOperations } from './types.d.ts' */
 
 /**
  * Maps a `runner_pools` row.
@@ -516,6 +517,15 @@ const recordStatus = async (deps, poolId, status, slots) => {
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {{ secrets: SecretsService, queue: QueueService,
  * approvals: ApprovalsService }} services - The services it builds on
+ * @returns {BoundOperations<{ getPool: typeof getPool, listPools: typeof
+ * listPools, listSlots: typeof listSlots, addPool: typeof addPool, updatePool:
+ * typeof updatePool, setDesired: typeof setDesired, setSecret: typeof
+ * setSecret, revealSecret: typeof revealSecret, removePool: typeof removePool,
+ * recordStatus: typeof recordStatus, recordSlotStatus: typeof recordSlotStatus,
+ * slotsInUse: typeof slotsInUse, setSlotToken: typeof setSlotToken,
+ * sendMessage: typeof sendMessage, inbox: typeof inbox, pruneMessages: typeof
+ * pruneMessages, exposure: typeof exposure, holdJob: typeof holdJob,
+ * settleHeldJobs: typeof settleHeldJobs }>} The bound runner operations
  */
 export const createRunnersService = (deps, services) =>
   bindOperations(

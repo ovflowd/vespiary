@@ -22,7 +22,10 @@ it('keeps the full reviewed range when a continuation supersedes queued work', a
       path === 'unknown' ? null : base
     );
     const blob = await run('rev-parse', `${reviewed}:new`);
-    /** @param {string} start - Include only this parent's files plus extra. */
+    /**
+     * @param {string} start - Include only this parent's files plus extra.
+     * @returns {Promise<string>}
+     */
     async function extra(start) {
       await run('read-tree', start);
       await run(
@@ -86,7 +89,9 @@ it('keeps the full reviewed range when a continuation supersedes queued work', a
 });
 
 /** @param {Awaited<ReturnType<typeof patches>>} repo - Reviewed parent
- * @param {boolean} queued - Parent already admitted */
+ * @param {boolean} queued - Parent already admitted
+ * @returns {Promise<{ parentId: string; head: string; tip: string; }>}
+ */
 async function deletion(repo, queued) {
   const { add, reviewed, base, run, input, actor, finish } = repo;
   let parentId;

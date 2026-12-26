@@ -24,6 +24,8 @@ import { Bell, Notifications } from './notifications.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { FooterIdentity } from './user-link.mjs';
 
+/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
+/** @import { RefObject } from 'preact' */
 /** @import { Ref } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
 
@@ -302,6 +304,7 @@ const SMALL_SCREEN = '(max-width: 900px)';
  * its button and itself.
  *
  * @param {boolean} small - Whether the screen shows the drawer at all
+ * @returns {{ open: boolean; setOpen: Dispatch<StateUpdater<boolean>>; close: () => void; toggle: RefObject<HTMLButtonElement | null>; sidebar: RefObject<HTMLElement | null> }} The open, set open, close and toggle.
  */
 const useDrawer = small => {
   const [wanted, setOpen] = useState(false);

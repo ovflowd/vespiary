@@ -27,6 +27,9 @@ export const loginToolParams = z.strictObject({ id: z.enum(tools) });
  *
  * @param {ModuleContext} ctx - This node
  * @param {NodeJS.ProcessEnv} env - CLI search path
+ * @returns {Promise<{canInstall: boolean, id: (typeof tools)[number],
+ * installed: boolean, message: string | null, command: string | null}[]>}
+ * The observed installation state and install eligibility for each tool.
  */
 const inspect = async (ctx, env) => {
   const providers = await ctx.services.settings.get('providers');
@@ -62,6 +65,9 @@ const inspect = async (ctx, env) => {
  * @param {Detector} detector - Provider cache
  * @param {NodeJS.ProcessEnv} env - Daemon environment
  * @param {{id:typeof tools[number],signal:AbortSignal,outcome:string}} attempt - Audited operation
+ * @returns {Promise<{tools: Awaited<ReturnType<typeof inspect>>, outcome:
+ * 'present' | 'success'}>}
+ * The refreshed tool list and the outcome of the install attempt.
  */
 const install = async (ctx, detector, env, attempt) => {
   const { id, signal } = attempt;
@@ -133,6 +139,7 @@ export const registerLoginTools = (app, ctx, detector, env = process.env) => {
       /**
        * Record the outcome under the caller’s identity.
        * @param {string} outcome - Status without vendor output
+       * @returns {Promise<void>}
        */
       const record = async outcome =>
         audit(ctx.services, request, {

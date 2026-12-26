@@ -129,7 +129,10 @@ it('refuses a repaired rebase that was compared only as a whole', () => {
     /** @type {unknown} */ ({ base, head, reviewedBase: base })
   );
   const replay = { files: [], hunks: [], intent: '', equivalent: false };
-  /** @param {object} report - Replay evidence */
+  /**
+   * @param {object} report - Replay evidence
+   * @returns {void}
+   */
   const validate = report =>
     validateIntegration(
       /** @type {any} */ ({
@@ -185,11 +188,15 @@ it('limits standing grants to vetted repairs', () => {
     grant: { actor: 'owner', since: 0, until: 20 },
   };
   /** @param {Parameters<typeof grantCovers>[3]} rules - Queue settings
-   * @param {Entry} work - Tested work */
+   * @param {Entry} work - Tested work
+   * @returns {boolean}
+   */
   const granted = (rules, work) =>
     grantCovers(lane, work, 15, rules) === 'owner';
   /** @param {boolean} equivalent - Patch comparison
-   * @param {string} [approved] - Commit seen by the reviewer */
+   * @param {string} [approved] - Commit seen by the reviewer
+   * @returns {{ repair: { policy: string; models: never[]; stage: string; attempts: never[]; report: { files: never[]; intent: string; hunks: never[]; equivalent: boolean; }; approved: string | undefined; }; id: string; priority: number; review: string; head: string; reviewedAt: number; depends: never[]; state: string; candidate: string; }}
+   */
   const repaired = (equivalent, approved) => ({
     ...entry,
     repair: {

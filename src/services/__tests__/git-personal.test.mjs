@@ -21,6 +21,10 @@ import { DRIVERS } from '#test/stores.mjs';
 import { gitBeforePersonal } from './fixtures/git-before-personal.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
+/** @import { WebAuthnCredential } from '../types.d.ts' */
+/** @import { Person, Project } from '../models.d.ts' */
+/** @import { GitGone } from '../git-personal.mjs' */
+/** @import { GitAccountRecord, GitProfileRecord } from '../../git/types.d.ts' */
 
 const HOST = 'github.com';
 
@@ -29,6 +33,7 @@ const HOST = 'github.com';
  * project on the same host that no account of Vespiary's serves.
  *
  * @param {TestServices} t - The services
+ * @returns {Promise<{ alice: Person; bob: Person; mine: ReturnType<TestServices['services']['git']['of']>; account: GitAccountRecord; name: GitProfileRecord; project: Project; }>} Both people, the account, names and project.
  */
 const withAlice = async t => {
   const { git, people, projects } = t.services;
@@ -67,6 +72,7 @@ const withAlice = async t => {
  * @param {string} person - Whose
  * @param {{ host: string, hostType: any, label?: string, emails?: string[] }} input
  * - Where
+ * @returns {Promise<GitAccountRecord>} The connected account.
  */
 const connect = async (t, person, { host, hostType, label = host, emails }) => {
   const mine = t.services.git.of(person);
@@ -206,7 +212,11 @@ for (const driver of DRIVERS) {
         '/people': { people },
         '/accounts': { accounts: [] },
       });
-      /** Answers the reads the export makes, as the API would. */
+      /**
+       * Answers the reads the export makes, as the API would.
+       *
+       * @returns {Promise<unknown>} The answer for the path.
+       */
       const get = async (/** @type {string} */ path) => answers[path];
       const seed = await exportSeed(/** @type {any} */ ({ get }), {});
       assert.match(JSON.stringify(seed), /Alice/);
@@ -538,7 +548,10 @@ for (const driver of DRIVERS) {
       await using t = await createTestServices({ driver });
       const { kv, people, git, webSessions } = t.services;
       const { alice, bob, mine } = await withAlice(t);
-      /** @param {string} id - The passkey @param {string} by - Who gives it */
+      /**
+       * @param {string} id - The passkey @param {string} by - Who gives it
+       * @returns {Promise<{ credential: WebAuthnCredential; person: Person; git: GitGone; }>} The passkey, person and removed Git records.
+       */
       const give = (id, by) =>
         webSessions.addPasskeyFor({
           credential: { id, userLabel: id, publicKey: new Uint8Array([1]) },
@@ -723,7 +736,10 @@ for (const driver of DRIVERS) {
         'git.example.com',
         'git.plain.example',
       ];
-      /** The address used on each host. */
+      /**
+       * The address used on each host.
+       * @returns {Promise<(string | null)[]>} The addresses used by host.
+       */
       const used = async () => {
         const found = await Promise.all(
           hosts.map(host => mine.defaultProfile(host))
@@ -887,6 +903,7 @@ for (const driver of DRIVERS) {
        *
        * @param {string} person - A new person
        * @param {typeof hosts[number][]} order - The hosts
+       * @returns {Promise<{ mine: ReturnType<TestServices['services']['git']['of']>; added: Record<string, string>; }>} The person's accounts and the added addresses.
        */
       const add = async (person, order) => {
         const { id } = await people.create({ name: person, roles: ['member'] });
@@ -1003,7 +1020,10 @@ for (const driver of DRIVERS) {
         });
         ids[String(email)] = added.id;
       }
-      /** The address used on GitHub, and on the plain host. */
+      /**
+       * The address used on GitHub, and on the plain host.
+       * @returns {Promise<(string | undefined)[]>} The addresses used by host.
+       */
       const used = async () => {
         const found = await Promise.all([
           mine.defaultProfile('github.com'),
@@ -1270,7 +1290,10 @@ for (const driver of DRIVERS) {
       const { id } = await people.create({ name: 'Alice', roles: ['member'] });
       const mine = git.of(id);
       const email = 'home@example.org';
-      /** @param {string} label - What the account is called */
+      /**
+       * @param {string} label - What the account is called
+       * @returns {Promise<{ account: string; name: string; }>} The account and its name.
+       */
       const add = async label => {
         const account = await connect(t, id, {
           host: 'git.example.com',
@@ -1289,6 +1312,7 @@ for (const driver of DRIVERS) {
       /**
        * @param {string} account - The account
        * @param {string[]} emails - What its host confirms now
+       * @returns {any} The confirmed account.
        */
       const confirm = (account, emails) =>
         mine.recordAccountCheck(account, {

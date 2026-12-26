@@ -43,7 +43,7 @@ export const PROJECTS = [
     tag: 'Projects',
     summary: 'Add a project',
     description:
-      "For a Git URL, set `autoPush` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit `pushBranches` takes precedence. On a standalone node, a `path` project's folder must exist. A file project names its `remote` and a folder under the remote's root as `source`.",
+      "For a Git URL, set `autoPush` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit `pushBranches` takes precedence. On a standalone node, a `path` project's folder must exist. After resolving symlinks, a local folder that overlaps Vespiary's data or config folder is refused. The response includes a `warning` naming any other projects whose folders overlap. A file project names its `remote` and a folder under the remote's root as `source`.",
     roles: ADMIN,
     body: projectCreate,
     status: 201,

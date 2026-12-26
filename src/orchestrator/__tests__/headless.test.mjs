@@ -21,7 +21,14 @@ import { cliWithCommand } from './fixtures/leftover.mjs';
 
 /** @import { TestContext } from 'node:test' */
 
-/** @param {string} line */
+/** @import { TurnResult } from '../types.d.ts' */
+/** @import { ProviderEvent } from '#providers/types.d.ts' */
+/** @import { ProcStat } from '../../executor/wrapper-types.d.ts' */
+
+/**
+ * @param {string} line
+ * @returns {ProviderEvent | null}
+ */
 const parseLine = line => {
   try {
     return JSON.parse(line);
@@ -34,6 +41,7 @@ const parseLine = line => {
  * @param {string} script
  * @param {{ timeoutMs?: number, signal?: AbortSignal, prompt?: string }}
  * [options]
+ * @returns {Promise<TurnResult>}
  */
 function turn(script, options = {}) {
   return runHeadlessTurn({
@@ -57,6 +65,7 @@ function turn(script, options = {}) {
  *
  * @param {TestContext} t
  * @param {string} script - The CLI, which prints the command's pid as text
+ * @returns {Promise<{ pid: any; result: Promise<TurnResult>; exited: Promise<any>; stop: () => void; }>} The process id, the turn's result and its exit.
  */
 const turnWithCommand = async (t, script) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -101,6 +110,7 @@ const turnWithCommand = async (t, script) => {
 /**
  * @param {string} script - What the CLI does
  * @param {Record<string, string>} env - Its keys
+ * @returns {Promise<TurnResult>}
  */
 const runWith = (script, env) =>
   runHeadlessTurn({
@@ -116,7 +126,10 @@ const runWith = (script, env) =>
     timeoutMs: 20_000,
   });
 
-/** @param {string} name - Which login */
+/**
+ * @param {string} name - Which login
+ * @returns {string}
+ */
 const login = name => `{"accessToken":"${name}-access-token-0123456789"}`;
 
 describe('headless turns', () => {
@@ -446,7 +459,11 @@ describe('headless turns', () => {
         console.log(JSON.stringify({ type: 'text', text: String(pid) }));
         setTimeout(() => process.exit(), 30_000);`
       );
-      /** Finds the command the shell left behind. */
+      /**
+       * Finds the command the shell left behind.
+       *
+       * @returns {Promise<ProcStat | undefined>} The process, if it is still there.
+       */
       const command = async () => {
         const processes = await listProcesses();
         const shell = processes.find(item => item.pid === run.pid);

@@ -12,6 +12,7 @@ import {
 } from './attached-pager.mjs';
 import layout from './story-layout.module.css';
 
+/** @import { VNode } from 'preact' */
 /** @import { StoryObj } from '@storybook/preact-vite' */
 
 export default {
@@ -19,7 +20,10 @@ export default {
   component: Pagination,
 };
 
-/** @param {{initial:number,total:number,loading:boolean,initialSize?:number}} props - Starting page and result set */
+/**
+ * @param {{initial:number,total:number,loading:boolean,initialSize?:number}} props - Starting page and result set
+ * @returns {VNode} Markup for the pagination.
+ */
 const Demo = ({ initial, total, loading, initialSize = 50 }) => {
   const [page, setPage] = useState(initial);
   const [size, setSize] = useState(initialSize);
@@ -39,6 +43,7 @@ const Demo = ({ initial, total, loading, initialSize = 50 }) => {
  * @param {number} page - Page number
  * @param {number} [total] - Matching rows
  * @param {boolean} [loading] - Awaiting data
+ * @returns {{ render: () => any }} A story renderer with the requested page size, total, and loading state.
  */
 const example = (page, total = 340, loading = false) => ({
   render: () =>
@@ -66,7 +71,10 @@ export const Loading = example(2, 340, true);
 
 export const Thousands = example(2356, 500000);
 export const LongCounts = example(12345678, 1000000000);
-/** @param {number} total - Results fitting on one page */
+/**
+ * @param {number} total - Results fitting on one page
+ * @returns {{ play: ({ canvasElement }: { canvasElement: HTMLElement }) => Promise<void>; render: () => any }} The story renderer and its browser interaction.
+ */
 const hidden = total => ({
   ...example(1, total),
   /** @param {{ canvasElement: HTMLElement }} context - Story canvas */
@@ -136,7 +144,9 @@ export const ResizeFromTen = resize(20, 10, 25);
 export const ResizeFromTwentyFive = resize(40, 25, 50);
 
 /** @param {number} count - Rows
- * @param {boolean} [wide] - Wider than any window */
+ * @param {boolean} [wide] - Wider than any window
+ * @returns {VNode[]} Example table rows with optional non-wrapping notes.
+ */
 const rows = (count, wide = false) =>
   Array.from(
     { length: count },
@@ -149,7 +159,10 @@ const rows = (count, wide = false) =>
       </tr>`
   );
 
-/** @param {{total:number,count?:number,wrapper?:string,card?:boolean,wide?:boolean,busy?:boolean}} props - Paged table */
+/**
+ * @param {{total:number,count?:number,wrapper?:string,card?:boolean,wide?:boolean,busy?:boolean}} props - Paged table
+ * @returns {VNode} Markup for the data table, or no content when hidden.
+ */
 const PagedTable = ({ total, count = 5, wrapper, card, wide, busy }) =>
   html`<${DataTable}
     caption="Records"
@@ -237,7 +250,9 @@ export const BesideCards = placed(
 );
 
 /** The table closes its card when no bar follows.
- * @param {() => any} render - Table without a bar */
+ * @param {() => any} render - Table without a bar
+ * @returns {{ render: () => any; play: ({ canvasElement }: { canvasElement: HTMLElement }) => Promise<void> }} The render, htmlelement and canvas element.
+ */
 const unpaged = render => ({
   render,
   /** @param {{ canvasElement: HTMLElement }} context - Story canvas */

@@ -151,7 +151,10 @@ export const createSupervisor = ({ cancelGraceMs, stopFile }) => {
     killTimer = setTimeout(() => killLeader(leader), cancelGraceMs);
   };
 
-  /** Cancels the job: the wrapper was signalled. */
+  /**
+   * Cancels the job: the wrapper was signalled.
+   * @returns {void}
+   */
   const onSignal = () => stop('cancelled');
   for (const signal of STOP_SIGNALS) {
     process.on(signal, onSignal);

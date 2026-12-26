@@ -10,6 +10,7 @@ import {
   FAKE_PASSWORD,
   FAKE_PRIVATE_KEY,
 } from '#test/remote.mjs';
+import { tempDirectory } from '#test/temp.mjs';
 import { acknowledge } from '#test/terms.mjs';
 
 import { fingerprintOf } from '../credentials.mjs';
@@ -175,9 +176,10 @@ describe('project sources API', () => {
   });
 
   it('refuses a pull of a project that is not a file project', async () => {
+    await using folder = await tempDirectory('project-');
     const added = await d.adminFetch('/api/v1/projects', {
       method: 'POST',
-      body: { name: 'local', sourceKind: 'path', source: d.home },
+      body: { name: 'local', sourceKind: 'path', source: folder.path },
     });
     await expectJson(added, 201);
     const pulled = await d.adminFetch('/api/v1/projects/local/pull', {

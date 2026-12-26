@@ -17,6 +17,7 @@ export const cache = new WeakMap();
 /** Tell a content edit from a metadata-only change.
  * @param {Memory} old - Previous memory
  * @param {{title:string,body:string,tags:string[]}} value - New text
+ * @returns {boolean} True when title, body and tags are all unchanged.
  */
 export const sameText = (old, value) =>
   old.title === value.title &&
@@ -27,6 +28,8 @@ export const sameText = (old, value) =>
  * Keep a vector on metadata-only changes, never across a content edit.
  * @param {Memory|undefined} old - Previous memory
  * @param {{title:string,body:string,tags:string[]}} value - New text
+ * @returns {{ model: string, vector: number[] } | undefined} The cached vector
+ * if it still describes the text.
  */
 export const unchangedEmbedding = (old, value) =>
   old && sameText(old, value) ? cache.get(old)?.embedding : undefined;
@@ -34,6 +37,8 @@ export const unchangedEmbedding = (old, value) =>
 /** Compare directions independent of the model's normalization.
  * @param {number[]} a - Query
  * @param {number[]} b - Document
+ * @returns {number | undefined} Cosine similarity, or undefined when the
+ * vectors cannot be compared.
  */
 const cosine = (a, b) => {
   const scale = Math.hypot(...a) * Math.hypot(...b);
@@ -61,6 +66,8 @@ const reportRefusal = ({ log }, error) => {
  * @param {ServiceDeps & {settings:SettingsService}} deps - Services
  * @param {Memory[]} items - Already authorized notes
  * @param {string} [query] - Omit when indexing an edit
+ * @returns {Promise<Map<string, number>>} Similarity to the query by note id,
+ * empty without a usable model.
  */
 export const similarities = async (deps, items, query) => {
   /** @type {Map<string,number>} */

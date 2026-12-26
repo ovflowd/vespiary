@@ -58,7 +58,11 @@ export const release = async (session, verifyLogin) => {
         if (verifyLogin && !isFinal(session)) {
           await terminal.install?.({
             verify: verifyLogin,
-            /** Whether the session still owns the login. */
+            /**
+             * Whether the session still owns the login.
+             *
+             * @returns {boolean} Whether the login can still take input for this session.
+             */
             active: () => !isFinal(session),
           });
         }
@@ -164,7 +168,10 @@ export const verify = async (manager, session) => {
   const { first, token } = session;
   session.state = 'verifying';
   session.token = null;
-  /** @param {string} [stage] - Private home for a pending login */
+  /**
+   * @param {string} [stage] - Private home for a pending login
+   * @returns {Promise<{ ok: boolean; detail?: string; }>} The result of testing the staged login.
+   */
   const test = stage =>
     first ? first.test(stage) : accounts.test(session.account.id, stage);
   /** @type {TestResult | undefined} */

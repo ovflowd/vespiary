@@ -1,3 +1,5 @@
+/** @import { ChildProcess } from 'child_process' */
+
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 /** @import {Socket} from 'node:net' */
@@ -18,6 +20,7 @@ export const LAUNCHER_PATHNAME = new URL(
  * @param {string[]} args - Entry point and launcher arguments
  * @param {number|'ignore'|'inherit'} stderr - Log destination
  * @param {Pick<SpawnOptions,'env'|'detached'>} [options] - Process isolation
+ * @returns {ChildProcess}
  */
 export const spawnLauncher = (connection, args, stderr, options = {}) =>
   spawn(process.execPath, args, {

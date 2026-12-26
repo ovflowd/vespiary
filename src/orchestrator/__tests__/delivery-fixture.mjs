@@ -5,6 +5,9 @@ import { waitUntil } from '#test/wait.mjs';
 import { createHarness } from './fixtures/fakes.mjs';
 import { paneFixture as fixture } from './fixtures/pane-fixture.mjs';
 
+/** @import { DecidedApproval } from '../types.d.ts' */
+/** @import { HumanRequest } from '#services/request-types.d.ts' */
+
 /** @typedef {Awaited<ReturnType<typeof createHarness>>} Harness */
 
 const MIN = 60_000;
@@ -13,7 +16,10 @@ const claude = fixture('claude-idle-status-line').replace(
   '5h 7% · week 1%'
 );
 
-/** @param {Harness} h - Test controller */
+/**
+ * @param {Harness} h - Test controller
+ * @returns {Promise<HumanRequest>}
+ */
 const request = h =>
   h.services.requests.post({
     source: 'cli',
@@ -21,22 +27,36 @@ const request = h =>
     fromLabel: 'owner',
   });
 
-/** @param {Harness} h - Test controller */
+/**
+ * @param {Harness} h - Test controller
+ * @returns {Promise<void>}
+ */
 const finishTurn = h =>
   waitUntil(() => !h.orchestrator.headless.running, {
     what: 'turn completion',
   });
 
-/** @param {Harness} h - Test controller */
+/**
+ * @param {Harness} h - Test controller
+ * @returns {number}
+ */
 const enters = h =>
   h.tmux.typed.filter(key => Array.isArray(key) && key[0] === 'Enter').length;
 
-/** @param {Harness} h - Test controller @param {string} kind - Alert kind */
+/**
+ * @param {Harness} h - Test controller
+ * @param {string} kind - Alert kind
+ * @returns {number}
+ */
 const alerts = (h, kind) =>
   h.recorded.filter(event => event.type === 'alert' && event.data.kind === kind)
     .length;
 
-/** @param {Harness} h - Test controller @param {string} ref - Approval reference */
+/**
+ * @param {Harness} h - Test controller
+ * @param {string} ref - Approval reference
+ * @returns {Map<string, DecidedApproval>}
+ */
 const decide = (h, ref) =>
   h.orchestrator.runtime.decidedApprovals.set(ref, {
     ref,

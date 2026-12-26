@@ -6,14 +6,17 @@ import { by, queueSuite } from './queue-fixture.mjs';
 
 /** @import { createTestServices } from '#test/services.mjs' */
 /** @import { Project } from '../types.d.ts' */
+/** @import { Job } from '../models.js' */
 
 /** @type {Awaited<ReturnType<typeof createTestServices>>} */
 let t;
 /** @type {Project} */
 let project;
 
-/** @param {string} id - Source job
+/**
+ * @param {string} id - Source job
  * @param {boolean} [sameCommit] - Pin the base
+ * @returns {Promise<{ job: Job, approvalRef: string | null, mode: string }>}
  */
 const repeatJob = (id, sameCommit = false) =>
   runAgain(t.services, id, { actor: by, sameCommit }, async input => {

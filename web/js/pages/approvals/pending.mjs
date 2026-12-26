@@ -76,7 +76,10 @@ const PendingCard = ({ approval, check, facts, list, decide, finished }) =>
  * @returns {string} What its checkbox is called */
 const nameOf = ({ kind, ref }) => `${kindLabel(kind)} ${ref}`;
 
-/** @param {{count:number,selectAll?:()=>Promise<void>}} props - Show Select all until the bulk bar takes over. */
+/**
+ * @param {{count:number,selectAll?:()=>Promise<void>}} props - Show Select all until the bulk bar takes over.
+ * @returns {Markup} The shown approval count and select-all control
+ */
 const PendingToolbar = ({ count, selectAll }) =>
   html`<div class="row">
     <span class="muted small">

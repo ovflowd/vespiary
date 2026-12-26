@@ -55,7 +55,10 @@ export const proposalInput = z.strictObject({
   quote: fields.quote.describe('the words there, shown to the owner'),
 });
 
-/** @param {readonly unknown[]} parts - A command, or one with its setup */
+/**
+ * @param {readonly unknown[]} parts - A command, or one with its setup
+ * @returns {string} The key for the parts.
+ */
 const keyOf = parts => JSON.stringify(parts);
 
 /**

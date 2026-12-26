@@ -1,4 +1,7 @@
-/** @param {string} text - Stored verdict or phase */
+/**
+ * @param {string} text - Stored verdict or phase
+ * @returns {string} The text with only the first character capitalized.
+ */
 export const sentence = text =>
   text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
 
@@ -12,14 +15,19 @@ const emphasis =
 const metadata =
   /^\s*(?:[-*+]\s+)?(?:release[ -]blocker\s*\??\s*[:=|-]\s*(?:yes|no)|severity\s*[:=|-]\s*(?:minor|blocker))\.?\s*$/i;
 
-/** @param {string} text - Line or table cell */
+/**
+ * @param {string} text - Line or table cell
+ * @returns {boolean} Whether the input consists entirely of file locations and separators.
+ */
 const onlyLocations = text =>
   Boolean(text.match(location)) &&
   !text.replaceAll(location, '').replaceAll(/[\s*,;]/g, '');
 
 /** Keep the description of a finding saved as a Markdown table row.
  * @param {string} line - Heading
- * @param {Set<string>} paths - Collects the row's location cells */
+ * @param {Set<string>} paths - Collects the row's location cells
+ * @returns {string} The table row as readable finding text.
+ */
 function tableText(line, paths) {
   const row = /^\|(.*)\|$/.exec(line.trim())?.[1];
   if (row === undefined) {
@@ -40,7 +48,9 @@ function tableText(line, paths) {
 }
 
 /** Split saved reports at display time, keeping the source for copy and filing.
- * @param {string} text - One strict finding */
+ * @param {string} text - One strict finding
+ * @returns {{ paths: string[]; title: string; body: string }} The file references, heading, and body parsed from the finding.
+ */
 function parseFinding(text) {
   const lines = text
     .split(/\r?\n/)
@@ -88,7 +98,9 @@ function parseFinding(text) {
 }
 
 /** @param {any} item - Structured decision, when available
- * @param {string} text - Original report */
+ * @param {string} text - Original report
+ * @returns {{ paths: string[]; path: string; title: string; body: string }} The parsed finding with normalized source locations.
+ */
 function describe(item, text) {
   const site = item?.location;
   const parsed = item?.class
@@ -107,7 +119,9 @@ function describe(item, text) {
 /** Link a repository-relative range to the reviewed version.
  * @param {string} path - Display location
  * @param {string} [root] - Repository commit prefix
- * @param {string} [sha] - Reviewed commit */
+ * @param {string} [sha] - Reviewed commit
+ * @returns {string | undefined} A link to the referenced file and lines at the reviewed revision, if available.
+ */
 export function findingUrl(path, root, sha) {
   const match = /^(.+):(\d+)(?:[-–−](\d+))?$/.exec(path);
   if (!match || !root || !sha || !/^https?:\/\/.+\/commits?\/$/.test(root)) {
@@ -128,7 +142,10 @@ export function findingUrl(path, root, sha) {
   return `${base}${encodeURIComponent(sha)}/${segments.map(encodeURIComponent).join('/')}#${bitbucket ? 'lines-' : 'L'}${start}${range}`;
 }
 
-/** @param {string} text - Strict report */
+/**
+ * @param {string} text - Strict report
+ * @returns {string} The first referenced path with its line number removed, if present.
+ */
 const fileOf = text => parseFinding(text).paths[0]?.replace(/:\d.*$/, '');
 
 /** A blocker can come back with another line or id. The daemon records which
@@ -137,7 +154,9 @@ const fileOf = text => parseFinding(text).paths[0]?.replace(/:\d.*$/, '');
  * @param {any} round - Saved review
  * @param {any} next - Next valid round
  * @param {any} item - Structured finding
- * @param {string} text - Strict report */
+ * @param {string} text - Strict report
+ * @returns {boolean | undefined} Whether the next review reports the same finding.
+ */
 function repeatedIn(round, next, item, text) {
   if (!item?.id) {
     const file = fileOf(text);
@@ -164,7 +183,9 @@ function repeatedIn(round, next, item, text) {
 
 /** @param {any} round - Review
  * @param {boolean} blocker - Severity
- * @param {number} index - Position in severity group */
+ * @param {number} index - Position in severity group
+ * @returns {{id: string, status: string, detail: string} | false | undefined} The recorded response to this blocker, false for a non-blocker, or undefined if unanswered.
+ */
 function responseFor(round, blocker, index) {
   return (
     blocker &&
@@ -176,13 +197,17 @@ function responseFor(round, blocker, index) {
 
 /** @param {any} round - Saved review
  * @param {any} next - Next completed review
- * @param {{item:any,text:string,response:any}} row - Finding and fix report */
+ * @param {{item:any,text:string,response:any}} row - Finding and fix report
+ * @returns {boolean | undefined} Whether the finding was marked fixed and did not recur in the next review.
+ */
 const isFixed = (round, next, { item, text, response }) =>
   response?.status === 'fixed' && next && !repeatedIn(round, next, item, text);
 
 /** @param {any} round - Saved review
  * @param {boolean} blocker - Severity
- * @param {number} index - Position in severity group */
+ * @param {number} index - Position in severity group
+ * @returns {number} The combined finding index, with blockers first.
+ */
 const findingPosition = (round, blocker, index) =>
   blocker ? index : (round.blockers?.length ?? 0) + index;
 
@@ -196,7 +221,9 @@ const followUpOf = (round, item, links) =>
 /** Older rounds filed a follow-up for every non-blocker first, then for any
  * blocker accepted at triage. Keep their unmatched links at round level.
  * @param {any} round - Saved review
- * @param {any} [next] - Next completed review */
+ * @param {any} [next] - Next completed review
+ * @returns {{ rows: { text: any; response: any; followUp: string | undefined; status: string; paths: string[]; path: string; title: string; body: string; blocker: boolean; position: any; item: any }[]; links: any[] }} Findings ordered by severity and the associated follow-up links.
+ */
 export function findingRows(round, next) {
   const links = [...(round.followUpIds ?? [])];
   const rows = [];

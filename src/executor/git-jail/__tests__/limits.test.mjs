@@ -1,3 +1,8 @@
+/** @import { Paths, CommandResult } from '#core/types.d.ts' */
+/** @import { Logger } from 'pino' */
+/** @import { Project, Job } from '#services/models.d.ts' */
+/** @import { WorkspaceManager, Workspace } from '#executor/types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import {
@@ -36,7 +41,10 @@ import { JailError, useJail } from '../index.mjs';
 /** @import {TestContext} from 'node:test' */
 /** @import { FinalizeInput } from '#executor/types.d.ts' */
 
-/** @param {string} path - A file or folder */
+/**
+ * @param {string} path - A file or folder
+ * @returns {Promise<number>}
+ */
 const modeOf = async path => {
   const info = await stat(path);
   return info.mode & 0o7777;
@@ -333,6 +341,7 @@ describe('the settings of a repository', () => {
  * A checkout whose commits are signed.
  *
  * @param {TestContext} t - Cleanup
+ * @returns {Promise<{ h: { home: string; root: string; paths: Paths; deps: { paths: Paths; env: Record<string, string>; log: Logger; isolated: boolean; }; project: Project; manager: WorkspaceManager; prepare: (id: string, fields?: Partial<Job>, auth?: Record<string, string>) => Promise<Workspace>; }; mine: Workspace; common: string; signing: string[][]; options: { cwd: string; env: Record<string, string>; }; commit: (args: string[], input?: string) => Promise<CommandResult>; show: (name?: string) => Promise<string>; } | null>}
  */
 const signer = async t => {
   const h = await jailHome(t);
@@ -363,7 +372,9 @@ VESPIARY_SIGNER_SOCKET='${h.home}/none.sock' exec true
   ];
   const options = { cwd: mine.root, env: pinnedEnv(mine, h.deps.env) };
   /** @param {string[]} args - Arguments of a commit
-   * @param {string} [input] - Its message */
+   * @param {string} [input] - Its message
+   * @returns {Promise<CommandResult>}
+   */
   const commit = (args, input) =>
     runGit(
       [
@@ -377,7 +388,10 @@ VESPIARY_SIGNER_SOCKET='${h.home}/none.sock' exec true
       ],
       { ...options, input }
     );
-  /** @param {string} [name] - A commit */
+  /**
+   * @param {string} [name] - A commit
+   * @returns {Promise<string>}
+   */
   const show = async (name = 'HEAD') => {
     const { stdout } = await runGit(['cat-file', '-p', name], options);
     return stdout;

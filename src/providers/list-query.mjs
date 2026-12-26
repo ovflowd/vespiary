@@ -22,6 +22,7 @@ export const providerListQuery = detectQuery.extend({
 /**
  * @param {ModuleContext} ctx - Daemon services
  * @param {FastifyRequest} request - Provider list request
+ * @returns {Promise<{ refresh: boolean; target?: undefined; } | { refresh: boolean; target: { overrides: Record<string, unknown>; nodeAffinity: string | undefined; }; }>} Refresh options and any project-specific target overrides.
  */
 export const listOptions = async (ctx, request) => {
   const { refresh, project, nodeAffinity } = validate(

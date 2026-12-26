@@ -10,6 +10,7 @@ import { cleanupHarness, dms, pausedAdapter } from './delivery-helpers.mjs';
 import { createHarness } from './fixtures/harness.mjs';
 import { linkChat } from './fixtures/link-chat.mjs';
 
+/** @import { Job } from '../../services/models.d.ts' */
 /** @import { Harness } from './fixtures/harness.mjs' */
 
 /** @type {Harness | null} */
@@ -26,6 +27,7 @@ cleanupHarness(
  * Creates a parked job included in private delivery digests.
  *
  * @param {Harness['services']} services - Test services
+ * @returns {Promise<Job>}
  */
 const createParkedPrivateJob = async services => {
   const project = await createProject(services, 'private');

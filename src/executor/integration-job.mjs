@@ -1,6 +1,9 @@
 /** @import {Job} from '#services/types.d.ts' */
 
-/** @param {Job} job - Candidate for merge queue integration */
+/**
+ * @param {Job} job - Candidate for merge queue integration
+ * @returns {boolean} True for merge-queue work carrying a reviewed head.
+ */
 export function isIntegration(job) {
   return job.createdBy === 'merge-queue' && Boolean(job.metadata?.mergeHead);
 }

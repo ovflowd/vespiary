@@ -170,9 +170,12 @@ it('measures effective approvals per reviewed work item', async t => {
   }
 });
 
-/** Drop the recorded mode, as a chain started before it was recorded.
+/**
+ * Drop the recorded mode, as a chain started before it was recorded.
  * @param {TestServices} t - Review store
- * @param {string} id - Chain root */
+ * @param {string} id - Chain root
+ * @returns {Promise<string | undefined>}
+ */
 async function forgetMode(t, id) {
   const row = await t.store.get('SELECT review_data FROM jobs WHERE id=?', [
     id,

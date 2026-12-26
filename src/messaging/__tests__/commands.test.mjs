@@ -5,6 +5,7 @@ import { createProject, createTestServices } from '#test/services.mjs';
 
 import { dispatchChatCommand } from '../commands.mjs';
 
+/** @import { Job } from '../../services/models.d.ts' */
 /** @import { Person } from '#services/types.d.ts' */
 
 /** @type {Awaited<ReturnType<typeof createTestServices>>} */
@@ -15,6 +16,7 @@ let people;
 /**
  * @param {string} who
  * @param {string} line
+ * @returns {Promise<string | null>}
  */
 const run = (who, line) => {
   const [name = '', ...args] = line.split(/\s+/);
@@ -42,7 +44,10 @@ async function expectReply(who, line, pattern) {
   assert.match(output ?? '', pattern);
 }
 
-/** @param {string} title */
+/**
+ * @param {string} title
+ * @returns {Promise<Job>}
+ */
 const enqueue = title =>
   t.services.queue.enqueue(
     { project: 'demo', title, prompt: 'do it' },

@@ -213,7 +213,12 @@ async function recordOutcomes(ctx, round) {
   }
 }
 
-/** @param {FindingDecision} item - Finding that did not block */
+/**
+ * Picks the findings that belong to the follow-up registry and not to the loop.
+ *
+ * @param {FindingDecision} item - Finding that did not block
+ * @returns {boolean} Whether it is outside the loop
+ */
 const outsideLoop = item =>
   !item.blocks &&
   (item.origin === 'out-of-scope' || item.class === 'failing-check');
@@ -257,9 +262,12 @@ function leftovers(history) {
   return [...left.values()].filter(({ item }) => !outsideLoop(item));
 }
 
-/** A loop ending without a passing review may leave text-only findings,
+/**
+ * A loop ending without a passing review may leave text-only findings,
  * or findings that do not qualify for the follow-up registry.
- * @param {Round[]} history - Reviews after filing */
+ * @param {Round[]} history - Reviews after filing
+ * @returns {boolean} Whether anything is left unfiled
+ */
 export function hasUnfiledFindings(history) {
   const last = history.findLast(round => round.reviewedSha);
   if (last?.blockers.length && !last.findings?.some(item => item.blocks)) {
@@ -311,7 +319,12 @@ export async function fileAfterLoop(deps, work) {
   }
 }
 
-/** @param {{id:string,class:string,location:{file:string,symbol:string},suggestion:string}} item - Finding */
+/**
+ * Writes one finding as a line of a prompt.
+ *
+ * @param {{id:string,class:string,location:{file:string,symbol:string},suggestion:string}} item - Finding
+ * @returns {string} The line
+ */
 const listed = item =>
   `${refOf(item.id)} ${item.class} in ${item.location.file}#${item.location.symbol}: ${cutText(item.suggestion.replaceAll(/\s+/g, ' '), 240, { where: 'followups_list shows more' })}`;
 

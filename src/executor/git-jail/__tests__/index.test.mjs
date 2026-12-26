@@ -27,7 +27,10 @@ import { git } from '#test/executor.mjs';
 import { dropJail, JailError, jailProblem, useJail } from '../index.mjs';
 
 /** @import {AddressInfo} from 'node:net' */
-/** @param {string} text - Output with a name in each line */
+/**
+ * @param {string} text - Output with a name in each line
+ * @returns {string[]}
+ */
 const names = text => text.split('\n').filter(Boolean).toSorted();
 
 describe('what git sees in the jail', () => {

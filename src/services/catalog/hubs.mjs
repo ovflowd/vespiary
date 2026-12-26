@@ -7,11 +7,14 @@ import { inspectIndex, refresh, validateHub } from './hub-index.mjs';
 /** @import {Action, Hub} from './hub-index.mjs' */
 
 /** @param {Pick<Hub,'url'|'ref'>} a - Existing location
- * @param {Pick<Hub,'url'|'ref'>} b - New location */
+ * @param {Pick<Hub,'url'|'ref'>} b - New location
+ * @returns {boolean} Whether both point at the same URL and ref. */
 const sameLocation = (a, b) => a.url === b.url && a.ref === b.ref;
 
 /** Legacy caches lack import metadata. Only an offline cache proves an import.
- * @param {HubPublication|undefined} existing - Cached publication */
+ * @param {HubPublication|undefined} existing - Cached publication
+ * @returns {HubPublication['snapshot']} The imported index to keep, if there is
+ * one. */
 function retainedSnapshot(existing) {
   if (!existing || existing.snapshot === null) {
     return;
@@ -67,7 +70,9 @@ export function updateHub(existing, source) {
 }
 
 /** @param {Catalog} next - Atomic catalog
- * @param {Extract<Action,{action:'import'|'refresh'|'export'}>} input - Mirror action */
+ * @param {Extract<Action,{action:'import'|'refresh'|'export'}>} input - Mirror action
+ * @returns {Promise<{ bundle: string } | undefined>} The bundle for an export;
+ * other actions update the catalog in place. */
 export async function mirror(next, input) {
   const entry = next.hubs[input.name];
   if (!entry) {

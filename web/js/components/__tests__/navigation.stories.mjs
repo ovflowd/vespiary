@@ -10,6 +10,7 @@ import { MergeCount } from '../merge-badge.mjs';
 import { Navigation, navGroups } from '../navigation.mjs';
 import layout from './story-layout.module.css';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 /** Lets the shell's page focus, which a route change defers a frame, land. */
@@ -152,7 +153,10 @@ export const RunnersUnderIntegrations = {
   },
 };
 
-/** Renders the sidebar in the dashboard shell. */
+/**
+ * Renders the sidebar in the dashboard shell.
+ * @returns {VNode} Markup for the shell.
+ */
 const fullSidebar = () =>
   html`<${Shell}><h1 id="page-title" tabindex="-1">Follow-ups</h1><//>`;
 

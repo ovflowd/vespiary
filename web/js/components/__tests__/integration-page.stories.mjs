@@ -214,6 +214,7 @@ const SHARE = {
  *
  * @param {string} id - Its id
  * @param {Record<string, unknown>} fields - What differs
+ * @returns {{ id: string; platform: string; enabled: boolean; progress: boolean; commands: boolean; dm: boolean; status: string; detail: null; reason: null; linked: null; since: number; secrets: { botToken: string; }; options: {}; }} The bot's row.
  */
 const bot = (id, fields) => ({
   id,
@@ -310,6 +311,7 @@ const GITHUB = {
  *
  * @param {string} name - Its name
  * @param {any} [fields] - What differs
+ * @returns {any} The node's row.
  */
 const satellite = (name, fields) => ({
   id: `n_${name}`,
@@ -331,7 +333,10 @@ const LAPTOP = {
   capabilities: ['agents'],
 };
 
-/** What the server holds before a story changes it. */
+/**
+ * What the server holds before a story changes it.
+ * @returns {{ nodes: any[]; integrations: any[]; agents: ({ id: string; provider: string; label: string; authKind: string; enabled: boolean; weight: number; share: number; secret: { set: boolean; fingerprint?: undefined; }; } | { id: string; provider: string; label: string; authKind: string; enabled: boolean; weight: number; share: number; secret: { set: boolean; fingerprint: string; }; })[]; accounts: any[]; remotes: ({ id: string; name: string; kind: string; user: string; host: string; port: null; root: string; share: null; domain: null; protection: string; hostKey: any; auth: string; usedBy: never[]; } | { port: null; root: string; protection: string; hostKey: any; usedBy: never[]; id: string; name: string; kind: string; user: string; host: string; share: string; domain: string; auth: string; })[]; channels: { id: string; platform: string; enabled: boolean; progress: boolean; commands: boolean; dm: boolean; status: string; detail: null; reason: null; linked: null; since: number; secrets: { botToken: string; }; options: {}; }[]; pools: any[]; }} A fresh copy of the server's data.
+ */
 const stored = () => ({
   nodes: /** @type {any[]} */ ([LAPTOP]),
   integrations: /** @type {any[]} */ (INTEGRATIONS),
@@ -350,13 +355,18 @@ const server = stored();
 /** The live events the page follows. */
 const events = Object.assign(new EventTarget(), { close: fn() });
 /** @param {string} type - The event
- * @param {string} [area] - What a `data.changed` says has changed */
+ * @param {string} [area] - What a `data.changed` says has changed
+ * @returns {boolean} Whether a listener took the event.
+ */
 const emit = (type, area) =>
   events.dispatchEvent(
     new MessageEvent(type, { data: JSON.stringify({ type, data: { area } }) })
   );
 
-/** @param {string} path - The path asked for */
+/**
+ * @param {string} path - The path asked for
+ * @returns {Promise<{ integrations: any[]; command?: undefined; flows?: undefined; nodeId?: undefined; nodes?: undefined; accounts?: undefined; remotes?: undefined; channels?: undefined; pools?: undefined; kinds?: undefined; tools?: undefined; limits?: undefined; } | { integrations?: undefined; command: string; flows: { method: string; label: string; command: string; }[]; nodeId?: undefined; nodes?: undefined; accounts?: undefined; remotes?: undefined; channels?: undefined; pools?: undefined; kinds?: undefined; tools?: undefined; limits?: undefined; } | { integrations?: undefined; command?: undefined; flows?: undefined; nodeId: string; nodes: any[]; accounts?: undefined; remotes?: undefined; channels?: undefined; pools?: undefined; kinds?: undefined; tools?: undefined; limits?: undefined; } | { integrations?: undefined; command?: undefined; flows?: undefined; nodeId?: undefined; nodes?: undefined; accounts: any[]; remotes?: undefined; channels?: undefined; pools?: undefined; kinds?: undefined; tools?: undefined; limits?: undefined; } | { integrations?: undefined; command?: undefined; flows?: undefined; nodeId?: undefined; nodes?: undefined; accounts?: undefined; remotes: ({ id: string; name: string; kind: string; user: string; host: string; port: null; root: string; share: null; domain: null; protection: string; hostKey: any; auth: string; usedBy: never[]; } | { port: null; root: string; protection: string; hostKey: any; usedBy: never[]; id: string; name: string; kind: string; user: string; host: string; share: string; domain: string; auth: string; })[]; channels?: undefined; pools?: undefined; kinds?: undefined; tools?: undefined; limits?: undefined; } | { integrations?: undefined; command?: undefined; flows?: undefined; nodeId?: undefined; nodes?: undefined; accounts?: undefined; remotes?: undefined; channels: { id: string; platform: string; enabled: boolean; progress: boolean; commands: boolean; dm: boolean; status: string; detail: null; reason: null; linked: null; since: number; secrets: { botToken: string; }; options: {}; }[]; pools?: undefined; kinds?: undefined; tools?: undefined; limits?: undefined; } | { integrations?: undefined; command?: undefined; flows?: undefined; nodeId?: undefined; nodes?: undefined; accounts?: undefined; remotes?: undefined; channels?: undefined; pools: any[]; kinds: { id: string; enabled: boolean; shape: string; unit: string; work: string; mcp: boolean; liveStates: never[]; endingActions: never[]; restartLabel: string; restartForOptions: boolean; ending: string; secret: null; removal: string; }[]; tools?: undefined; limits?: undefined; } | { integrations?: undefined; command?: undefined; flows?: undefined; nodeId?: undefined; nodes?: undefined; accounts?: undefined; remotes?: undefined; channels?: undefined; pools?: undefined; kinds?: undefined; tools: never[]; limits?: undefined; } | { integrations?: undefined; command?: undefined; flows?: undefined; nodeId?: undefined; nodes?: undefined; accounts?: undefined; remotes?: undefined; channels?: undefined; pools?: undefined; kinds?: undefined; tools?: undefined; limits: never[]; } | { integrations?: undefined; command?: undefined; flows?: undefined; nodeId?: undefined; nodes?: undefined; accounts?: undefined; remotes?: undefined; channels?: undefined; pools?: undefined; kinds?: undefined; tools?: undefined; limits?: undefined; }>} The body the path answers with.
+ */
 const read = async path => {
   const [route, search] = path.split('?');
   const group = new URLSearchParams(search).get('group');
@@ -403,6 +413,7 @@ const read = async path => {
  * @param {any[]} list - The records
  * @param {string | undefined} id - The one to change
  * @param {any} fields - What changes
+ * @returns {any[]} The list with the record changed.
  */
 const changeOne = (list, id, fields) =>
   list.map(entry => (entry.id === id ? { ...entry, ...fields } : entry));
@@ -413,6 +424,7 @@ const changeOne = (list, id, fields) =>
  *
  * @param {string | undefined} id - The remote
  * @param {any} body - The change
+ * @returns {{ id: string; name: string; kind: string; user: string; host: string; port: null; root: string; share: null; domain: null; protection: string; hostKey: any; auth: string; usedBy: never[]; } | { port: null; root: string; protection: string; hostKey: any; usedBy: never[]; id: string; name: string; kind: string; user: string; host: string; share: string; domain: string; auth: string; } | undefined} The changed remote.
  */
 const changeRemote = (id, { password, privateKey, ...fields }) => {
   const remote = server.remotes.find(entry => entry.id === id);
@@ -442,6 +454,7 @@ const changeRemote = (id, { password, privateKey, ...fields }) => {
 /**
  * @param {string | undefined} id - The Git account
  * @param {any} body - The change
+ * @returns {any} The changed account.
  */
 const changeGitAccount = (id, { secret, ...fields }) => {
   const account = server.accounts.find(entry => entry.id === id);
@@ -456,7 +469,9 @@ const changeGitAccount = (id, { secret, ...fields }) => {
 };
 
 /** @param {string} path - The record's path
- * @param {any} input - The change */
+ * @param {any} input - The change
+ * @returns {Promise<any>} The body of the answer.
+ */
 const change = async (path, input) => {
   const id = path.split('/').at(-1);
   // As it arrives: without the fields that are undefined.
@@ -788,6 +803,7 @@ const WAITING = {
  * What a node reports of its login for the account.
  *
  * @param {any} [login] - What differs from a login that works
+ * @returns {{ stats: { logins: any[]; }; }} The login report.
  */
 const report = login => ({
   stats: { logins: [{ id: 'ac_1', signedIn: true, problem: null, ...login }] },
@@ -971,6 +987,7 @@ export const AgentSignedInOnNodes = {
  * What a start answers when something on the node is in its way.
  *
  * @param {string} message - Its words
+ * @returns {Error & { status: number; }} The error with its HTTP status.
  */
 const refusal = message => Object.assign(new Error(message), { status: 409 });
 
@@ -1935,6 +1952,7 @@ export const NotLoaded = {
  *
  * @param {Markup} panel - The section
  * @param {string} id - The entry
+ * @returns {{ render: () => any; beforeEach: () => void; }} The story's render and setup steps.
  */
 const section = (panel, id) => ({
   render: () =>

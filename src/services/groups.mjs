@@ -15,6 +15,7 @@ import { toPeople } from './people-read.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Group, PeopleService, Person, ServiceDeps } from './types.d.ts' */
+/** @import { BoundOperations } from './types.d.ts' */
 
 /** @typedef {ServiceDeps & { people: PeopleService }} GroupsDeps */
 /**
@@ -268,6 +269,7 @@ const remove = (deps, id) =>
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {{ people: PeopleService }} services - Who is told of a change
+ * @returns {BoundOperations<{ list: typeof list, create: typeof create, update: typeof update, remove: typeof remove }>} The group operations bound to these dependencies.
  */
 export const createGroupsService = (deps, { people }) =>
   bindOperations({ ...deps, people }, { list, create, update, remove });

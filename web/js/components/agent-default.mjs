@@ -60,7 +60,10 @@ const defaultEffort = (provider, known) => {
     : `${providerLabel(provider)} chooses`;
 };
 
-/** @param {{provider:string}} props - Provider whose settings the card edits */
+/**
+ * @param {{provider:string}} props - Provider whose settings the card edits
+ * @returns {Markup} Markup for “Loading the default model”.
+ */
 export const AgentDefault = ({ provider }) => {
   const known = useProviderModels(provider);
   const effort =
@@ -75,7 +78,10 @@ export const AgentDefault = ({ provider }) => {
       </p>`;
 };
 
-/** @param {{provider:string,label:string,enabled?:boolean,reload:()=>void,children?:Markup}} props - Provider settings and other gear actions */
+/**
+ * @param {{provider:string,label:string,enabled?:boolean,reload:()=>void,children?:Markup}} props - Provider settings and other gear actions
+ * @returns {Markup} Markup for the model picker.
+ */
 export const AgentSettings = ({
   provider,
   label,
@@ -86,7 +92,10 @@ export const AgentSettings = ({
   const [draft, select] = useState(
     /** @type {Selection} */ ({ model: null, effort: null })
   );
-  /** Reset the editor to the saved choice. */
+  /**
+   * Reset the editor to the saved choice.
+   * @returns {void} No return value.
+   */
   const reset = () => select({ model: null, effort: null });
   /** Change only the runtime switch, keeping the model and server. */
   const toggle = async () => {

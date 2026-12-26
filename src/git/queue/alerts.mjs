@@ -6,7 +6,11 @@ import { group } from './summary.mjs';
  * reports what the queue retired. */
 const unannounced = { resolved: true, notifyChat: false };
 
-/** @param {Entry} e - Terminal failure */
+/**
+ * @param {Entry} e - Terminal failure
+ * @returns {'checks' | 'policy' | 'unknown-outcome' | 'retry-limit' | 'conflict' | 'integration'}
+ * The stored or inferred cause used to classify queue alerts.
+ */
 function causeOf(e) {
   if (e.state === 'unknown: verify') {
     return 'unknown-outcome';
@@ -128,7 +132,10 @@ export async function recordRetirement(ctx, lane, e) {
 }
 
 /** One alert covers an uncertain batch.
- * @param {Entry} e - Changed work */
+ * @param {Entry} e - Changed work
+ * @returns {boolean}
+ * False for superseded work or uncertain entries covered by a leader.
+ */
 const needsAlert = e =>
   e.cause !== 'superseded' &&
   (e.state === 'failed' || (e.state === 'unknown: verify' && !e.leader));
@@ -166,7 +173,10 @@ async function stoppage(ctx, old, { project, name, base, pauseReason }) {
 const integrated = new Set(['needs decision', 'approved', 'landing']);
 
 /** @param {Entry} before - Stored entry
- * @param {Entry} e - Same work now */
+ * @param {Entry} e - Same work now
+ * @returns {boolean | '' | undefined}
+ * True when the old alert no longer applies to the current review or integration.
+ */
 function settled(before, e) {
   return (
     e.cause === 'superseded' ||

@@ -8,7 +8,10 @@ import { z } from 'zod';
 
 import { affected, base, changes, git } from './affected.mjs';
 
-/** @param {string} line - Summary output */
+/**
+ * @param {string} line - Summary output
+ * @returns {boolean} Whether the output can take more.
+ */
 const printLine = line => process.stdout.write(`${line}\n`);
 
 const output = resolve('.build/visual');
@@ -59,6 +62,7 @@ export function select(paths) {
 /**
  * @param {z.infer<typeof report>} data - Vitest's report of one tree
  * @param {string} side - Where a failure happened
+ * @returns {{ stories: Map<string, { file: string; ok: boolean; changed?: boolean; }>; broken: Set<any>; failed: string[]; }} The stories of the run by name.
  */
 function read({ testResults }, side) {
   /** @type {Map<string, { file: string, ok: boolean, changed?: boolean }>} */
@@ -90,6 +94,7 @@ function read({ testResults }, side) {
  * story on the other.
  * @param {ReturnType<typeof read>} side - Stories to list
  * @param {ReturnType<typeof read>} other - Stories to leave out
+ * @returns {string[]} The stories only one side failed.
  */
 const only = (side, other) =>
   [...side.stories]
@@ -103,6 +108,7 @@ const only = (side, other) =>
 /**
  * @param {z.infer<typeof report>} before - Main's stories
  * @param {z.infer<typeof report>} after - The working tree's stories
+ * @returns {{ changed: string[]; added: string[]; removed: string[]; failed: string[]; }} The changed, added, removed and failed stories.
  */
 export function compare(before, after) {
   const main = read(before, 'main');
@@ -121,12 +127,14 @@ export function compare(before, after) {
 /**
  * @param {Omit<ReturnType<typeof compare>, 'failed'>} result - Listed stories
  * @param {(path: string) => boolean} exists - Different sizes have no diff
+ * @returns {string} The page as HTML.
  */
 export function page({ changed, added, removed }, exists) {
   /**
    * @param {string} title - What happened to the story
    * @param {string} image - Story
    * @param {[string, string][]} files - Captions and images
+   * @returns {string} The row as HTML.
    */
   const row = (title, image, files) =>
     `<h2>${title}: ${image}</h2>\n<div>${files
@@ -171,6 +179,7 @@ ${rows.join('\n') || '<p>No differences.</p>'}
  * Unpack main beside the images. It gets this tree's screenshot config, so
  * only the dashboard differs between the two runs.
  * @param {string} commit - Main's commit
+ * @returns {Promise<string>} The folder it was unpacked to.
  */
 async function unpack(commit) {
   const tree = join(output, 'main');
@@ -192,6 +201,7 @@ async function unpack(commit) {
  * @param {string} tree - Checkout to take the screenshots of
  * @param {'all' | 'none'} update - Whether to write or compare main's images
  * @param {string[]} args - Vitest arguments
+ * @returns {Promise<{ ok: boolean; data: { testResults: { name: string; status: string; message: string; assertionResults: { fullName: string; status: string; meta: { visual?: { image: string; changed?: boolean | undefined; } | undefined; }; }[]; }[]; }; }>} Whether the run passed, and its report.
  */
 async function shoot(tree, update, args) {
   const path = join(output, `${update}.json`);
@@ -227,6 +237,7 @@ async function shoot(tree, update, args) {
  * @param {string} commit - Main's commit
  * @param {string[]} files - Story files, or none for all of them
  * @param {string[]} layouts - Vitest projects
+ * @returns {Promise<boolean>} Whether the comparison ran to its end.
  */
 async function run(commit, files, layouts) {
   const args = layouts.map(name => `--project=${name}`);

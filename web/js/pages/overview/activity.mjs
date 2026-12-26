@@ -31,6 +31,8 @@ import {
   unnamedJobs,
 } from './feed.mjs';
 
+/** @import { RefObject } from 'preact' */
+
 /** @import { Feed } from './feed.mjs' */
 
 /**
@@ -147,6 +149,8 @@ const useActivity = (read, listen, state, limit) => {
  * events keep it from asking for more than they need.
  * @param {boolean} loading - Wait until the timeline mounts
  * @param {number} events - How many there are
+ * @returns {{ list: RefObject<HTMLOListElement | null>; rows: number }} The
+ * list ref and number of timeline rows it can show
  */
 const useActivityRows = (loading, events) => {
   const list = useRef(/** @type {HTMLOListElement | null} */ (null));
@@ -177,6 +181,7 @@ const useActivityRows = (loading, events) => {
  * The rows that fit, each job by its title.
  * @param {Feed} feed - Current events
  * @param {number} rows - Complete rows that fit in the card
+ * @returns {TimelineEntry[]} The timeline entries sized to the activity panel
  */
 const useTimeline = ({ events, fresh }, rows) => {
   const unnamed = useMemo(() => unnamedJobs(events, rows), [events, rows]);

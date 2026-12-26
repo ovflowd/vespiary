@@ -46,6 +46,7 @@ export { githubUser, hostName, publicView } from './git-records.mjs';
 
 /** @import { GitMapping } from '#git/types.d.ts' */
 /** @import { SecretsService, ServiceDeps } from './types.d.ts' */
+/** @import { BoundOperations } from './types.d.ts' */
 
 /**
  * What every read of a mapping asks. 0.3 lets owners choose a person's account
@@ -166,6 +167,31 @@ const ACCOUNTS = {
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {{ secrets: SecretsService }} services - Where secrets go
+ * @returns {BoundOperations<{ listAccounts: typeof listAccounts, getAccount:
+ * typeof getAccount, secretSnapshot: typeof secretSnapshot, oauthSnapshot:
+ * typeof oauthSnapshot, createAccount: typeof createAccount, updateAccount:
+ * typeof updateAccount, refreshCliSecret: typeof refreshCliSecret,
+ * recordAccountCheck: typeof recordAccountCheck, listProfiles: typeof
+ * listProfiles, getProfile: typeof getProfile, removeProfile: typeof
+ * removeProfile, listAllAccounts: typeof listAllAccounts, defaultAccount:
+ * typeof defaultAccount, removeAccount: typeof removeAccount, defaultProfile:
+ * typeof defaultProfile, createProfile: typeof createProfile, updateProfile:
+ * typeof updateProfile, recordProfileCheck: typeof recordProfileCheck,
+ * listMappings: typeof listMappings, getMapping: typeof getMapping, setMapping:
+ * typeof setMapping, removeMapping: typeof removeMapping, disconnectedBy:
+ * typeof disconnectedBy, forgetRemoved: typeof forgetRemoved }> & { of:
+ * (personId: string) => BoundOperations<{ listAccounts: typeof listAccounts,
+ * getAccount: typeof getAccount, secretSnapshot: typeof secretSnapshot,
+ * oauthSnapshot: typeof oauthSnapshot, createAccount: typeof createAccount,
+ * updateAccount: typeof updateAccount, refreshCliSecret: typeof
+ * refreshCliSecret, recordAccountCheck: typeof recordAccountCheck,
+ * listProfiles: typeof listProfiles, getProfile: typeof getProfile,
+ * removeProfile: typeof removeProfile, ownAccounts: typeof ownAccounts,
+ * ownNames: typeof ownNames, defaultAccount: typeof ownDefaultAccount,
+ * defaultProfile: typeof ownDefaultProfile, addName: typeof addName,
+ * makeDefault: typeof makeDefault, disconnect: typeof disconnect, passkeyGiven:
+ * typeof passkeyGiven, assertPasskeysSame: typeof assertPasskeysSame }> }} The
+ * account, profile and mapping operations.
  */
 export const createGitService = (deps, { secrets }) => {
   const shared = { ...deps, secretsService: secrets };
@@ -192,6 +218,19 @@ export const createGitService = (deps, { secrets }) => {
      * What a person stored for themselves.
      *
      * @param {string} personId - The person
+     * @returns {BoundOperations<{ listAccounts: typeof listAccounts,
+     * getAccount: typeof getAccount, secretSnapshot: typeof secretSnapshot,
+     * oauthSnapshot: typeof oauthSnapshot, createAccount: typeof createAccount,
+     * updateAccount: typeof updateAccount, refreshCliSecret: typeof
+     * refreshCliSecret, recordAccountCheck: typeof recordAccountCheck,
+     * listProfiles: typeof listProfiles, getProfile: typeof getProfile,
+     * removeProfile: typeof removeProfile, ownAccounts: typeof ownAccounts,
+     * ownNames: typeof ownNames, defaultAccount: typeof ownDefaultAccount,
+     * defaultProfile: typeof ownDefaultProfile, addName: typeof addName,
+     * makeDefault: typeof makeDefault, disconnect: typeof disconnect,
+     * passkeyGiven: typeof passkeyGiven, assertPasskeysSame: typeof
+     * assertPasskeysSame
+     * }>} The operations on that person's accounts and names.
      */
     of: personId => {
       if (!personId) {

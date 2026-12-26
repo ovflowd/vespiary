@@ -73,7 +73,8 @@ const release = row => ({
 });
 
 /** @param {Work} work - Job that fixed it
- * @param {string} evidence - Its reviewer's or its own word */
+ * @param {string} evidence - Its reviewer's or its own word
+ * @returns {string} Note saying which work fixed the record. */
 const fixedBy = (work, evidence) =>
   `Fixed by “${work.title}”. ${evidence}`.trim();
 
@@ -82,7 +83,9 @@ const fixedBy = (work, evidence) =>
 /** Quote the job, unless that would show personal notes on a shared record.
  * @param {Row} row - Claimed record
  * @param {Work} work - The job
- * @param {Answers|undefined} answers - Its report */
+ * @param {Answers|undefined} answers - Its report
+ * @returns {string} What the job reported about the record, empty if it did
+ * not. */
 function quote(row, work, answers) {
   const outcome = answers?.outcomes.get(refOf(row.fingerprint));
   if (!outcome) {
@@ -158,7 +161,9 @@ function misfiled(row) {
 }
 
 /** @param {Row} row - Record nobody works on
- * @param {number} now - Current time */
+ * @param {number} now - Current time
+ * @returns {boolean} True once an expirable record has not been seen for too
+ * long. */
 const expired = (row, now) =>
   now - Number(row.seen_at) >= EXPIRE_MS &&
   (isCheck(row) || mayExpire(findingOf(row)));
@@ -176,7 +181,8 @@ const passesNow = (row, { work, green }) =>
     ? `CI passes on ${green.branch} at ${green.sha.slice(0, 7)}`
     : undefined;
 
-/** @param {Facts} facts - What is known */
+/** @param {Facts} facts - What is known
+ * @returns {boolean} Whether the fix is on the target branch. */
 const hasLanded = ({ work, place }) =>
   work?.state === 'landed' || Boolean(place?.landed);
 
@@ -245,7 +251,8 @@ async function readAnswers({ store }, rows, works) {
 /** Save one decision, unless the record changed since it was read.
  * @param {ServiceDeps} deps - Transaction
  * @param {Row} row - Record as judged
- * @param {Change} change - Decision */
+ * @param {Change} change - Decision
+ * @returns {Promise<boolean>} False when the record changed in between. */
 async function apply({ store, clock }, row, change) {
   const { set, params } = assignments({ checked_at: clock.now(), ...change });
   const result = await store.run(
@@ -386,7 +393,8 @@ async function announce(deps, person) {
 
 /** Nothing would review and land the fixes where review loops are off.
  * @param {Deps} deps - Services
- * @param {string} id - Project */
+ * @param {string} id - Project
+ * @returns {Promise<boolean>} Whether review loops are on and not paused. */
 async function reviewsWork({ projects, settings }, id) {
   const project = await projects.get(id, { idOnly: true });
   const { enabled, paused } = await policyFor(settings, project);
@@ -422,7 +430,9 @@ async function cleanUpDaily(deps, { cleanUp, cleanUps, postpone }) {
 
 /** @param {Deps} deps - Services
  * @param {ReturnType<typeof makeCleanUp>} cleanUps - Clean-up jobs
- * @param {(scope:typeof EVERYTHING)=>Promise<{person:number}>} counts - Open records */
+ * @param {(scope:typeof EVERYTHING)=>Promise<{person:number}>} counts - Open records
+ * @returns {(inspect?: Inspect) => Promise<void>} One upkeep pass over the
+ * follow-ups. */
 export const makeTick =
   (deps, cleanUps, counts) =>
   /** Close what no longer applies, one small batch per call.

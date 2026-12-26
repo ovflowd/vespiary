@@ -90,6 +90,29 @@ export const readManifest = path =>
  * manifest's root.
  *
  * @param {Pick<RunnerManifest, 'root' | 'vespiaryHome'>} manifest - The roots
+ * @returns {{ root: string;
+ * binDir: string;
+ * binary: string;
+ * hooksDir: string;
+ * resetScript: string;
+ * ordersDir: string;
+ * skeleton: string;
+ * orchestratorDir: string;
+ * slotsFile: string;
+ * slotConfig: (n: number) => string;
+ * slotHome: (n: number) => string;
+ * slotWork: (n: number) => string;
+ * secretsDir: string;
+ * secretFile: (kind: string) => string;
+ * logsDir: string;
+ * ciDir: string;
+ * ciBin: string;
+ * ciSkeleton: string;
+ * ciSlot: (n: number) => string;
+ * ciHome: (n: number) => string;
+ * ciState: (n: number) => string;
+ * ciEnv: (n: number) => string;
+ * }} The runner directory layout with helpers for individual slots.
  */
 export const runnerLayout = ({ root, vespiaryHome }) => ({
   root,

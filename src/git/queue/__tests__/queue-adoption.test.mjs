@@ -22,7 +22,9 @@ const contextOf = t =>
   /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
 
 /** @param {TestServices} t - Scratch services
- * @param {Record<string,unknown>} overrides - Queue settings of the project */
+ * @param {Record<string,unknown>} overrides - Queue settings of the project
+ * @returns {Promise<Project>}
+ */
 const projectWith = (t, overrides) =>
   t.services.projects.create({
     name: 'demo',
@@ -35,7 +37,9 @@ const projectWith = (t, overrides) =>
 
 /** The settings that every release counted for a queue.
  * @param {ModuleContext} ctx - Settings
- * @param {Project} p - Project */
+ * @param {Project} p - Project
+ * @returns {Promise<{ policy: { bases: string[]; enabled: boolean; baseBranches: string[]; queueReviewedWork: boolean; approvalMode: 'per-entry' | 'standing'; approvalHours: number; requireSignature: boolean; checks: string[][]; allowBaselineFailures: boolean; mergeMethod: 'squash' | 'rebase' | 'keep'; preparationConcurrency: number; batchSize: number; batchWaitSeconds: number; speculativeGroupSize: number; waitForRequiredCI: boolean; pauseOnRedBase: boolean; requeueOnMovedBase: boolean; maxRetries: number; conflicts: boolean; repairModels: string[]; maxRepairAttempts: number; requireLightweightReview: boolean; gateRepairAttempts: number; autoLandAfterRepair: boolean; regenerate: { paths: string[]; command: string[]; }[]; staleDays: number; failedRetentionHours: number; historyDays: number; queueFixOnFailure: boolean; jobChecks?: string[][] | undefined; }; values: (string | number | boolean | string[][])[]; }>}
+ */
 async function pinned(ctx, p) {
   const policy = await policyFor(ctx, p);
   return {
@@ -59,7 +63,9 @@ async function pinned(ctx, p) {
 
 /** The key that releases up to 0.3.0-rc.5 stored the queue in use under.
  * @param {ModuleContext} ctx - Settings
- * @param {Project} p - Project */
+ * @param {Project} p - Project
+ * @returns {Promise<string>}
+ */
 async function keyOfRc5(ctx, p) {
   const { values } = await pinned(ctx, p);
   return digest(JSON.stringify(values));
@@ -68,7 +74,9 @@ async function keyOfRc5(ctx, p) {
 /** The terms that 0.3.0-rc.7 stored with a queue whose generators are the
  * shipped ones.
  * @param {ModuleContext} ctx - Settings
- * @param {Project} p - Project */
+ * @param {Project} p - Project
+ * @returns {Promise<string>}
+ */
 async function termsOfRc7(ctx, p) {
   const { policy, values } = await pinned(ctx, p);
   /** @type {[string,unknown][]} */
@@ -110,7 +118,9 @@ async function work(t, p) {
 }
 
 /** @param {string} id - Job
- * @param {Record<string,unknown>} extra - State of the entry */
+ * @param {Record<string,unknown>} extra - State of the entry
+ * @returns {{ id: string; author: string; people: never[]; head: string; review: string; priority: number; depends: never[]; }}
+ */
 const entry = (id, extra) => ({
   id,
   author: 'person:someone',
@@ -122,7 +132,10 @@ const entry = (id, extra) => ({
   ...extra,
 });
 
-/** @param {number} now - Current time */
+/**
+ * @param {number} now - Current time
+ * @returns {{ actor: string; since: number; until: number; }}
+ */
 const grantAt = now => ({
   actor: 'person:p_owner',
   since: now - 20 * hour,

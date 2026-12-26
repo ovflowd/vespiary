@@ -18,6 +18,8 @@ export const SYSTEM_POOL = join(ROOT, 'vespiary.slice', POOL_SLICE);
  * Read a cgroup memory counter, preserving unavailable readings.
  * @param {string} dir - Controller directory
  * @param {string} name - Counter
+ * @returns {Promise<number | null>}
+ * Null when the counter is unavailable or invalid.
  */
 export const memoryCounter = async (dir, name) => {
   const value = await readFile(join(dir, name), 'utf8').catch(() => '');
@@ -29,6 +31,8 @@ export const memoryCounter = async (dir, name) => {
  * Anonymous memory excludes file cache and reclaimable kernel objects that
  * can still count toward the host's available memory.
  * @param {string} dir - Controller directory
+ * @returns {Promise<number | null>}
+ * Bytes, or null when the kernel counter is unavailable.
  */
 export const anonymousMemory = async dir => {
   const stat = await readFile(join(dir, 'memory.stat'), 'utf8').catch(() => '');
@@ -40,6 +44,8 @@ export const anonymousMemory = async dir => {
 /**
  * Confirm a PID is in a dedicated unit before using its counters.
  * @param {number} pid - Wrapper PID
+ * @returns {Promise<string | null>}
+ * Null if the PID cannot be tied to a Vespiary job unit.
  */
 export const jobGroup = async pid => {
   const path = await readCgroupPath(pid);
@@ -51,6 +57,8 @@ export const jobGroup = async pid => {
 /**
  * Read cgroup PSI, or host PSI if no slice reading is available.
  * @param {string} path - PSI file
+ * @returns {Promise<number | null>}
+ * The reported stall average, or null when PSI is unavailable.
  */
 export const memoryPressure = async (path = '/proc/pressure/memory') => {
   const value = await readFile(path, 'utf8').catch(() => '');
@@ -62,6 +70,8 @@ export const memoryPressure = async (path = '/proc/pressure/memory') => {
  * Apply the user pool before launching any transient job units.
  * @param {Record<string,string>} env - User manager environment
  * @param {number} max - Requested ceiling
+ * @returns {Promise<string | null>}
+ * The active slice path, or null if the launcher has no usable slice.
  */
 const configureUserPool = async (env, max) => {
   const options = { env, timeoutMs: SYSTEMD_PROBE_TIMEOUT_MS };
@@ -151,6 +161,7 @@ const isolatedControl = (runtime, line) =>
  * @param {ExecutorRuntime} runtime - Local executor
  * @param {number} max - Requested pool ceiling
  * @param {string} launcher - Configured launcher
+ * @returns {Promise<string | null>} Null if no live pool cgroup can be located.
  */
 export const poolGroup = async (runtime, max, launcher) => {
   if (
@@ -192,6 +203,8 @@ export const poolGroup = async (runtime, max, launcher) => {
  * @param {number} pid - Newly verified wrapper PID
  * @param {number} ceiling - Hard limit
  * @param {number} estimate - Soft limit
+ * @returns {Promise<boolean>}
+ * True only after the initial ceiling and soft limit have been applied.
  */
 export const startIsolatedLimits = async (runtime, pid, ceiling, estimate) => {
   const dir = await jobGroup(pid);
@@ -209,6 +222,8 @@ export const startIsolatedLimits = async (runtime, pid, ceiling, estimate) => {
  * @param {ExecutorRuntime} runtime - Local manager environment
  * @param {TrackedJob} item - Local attempt
  * @param {string[]} args - Verb followed by optional property assignments
+ * @returns {Promise<boolean>}
+ * False when the unit is unavailable or the operation is rejected.
  */
 export const controlJob = async (runtime, item, [verb, ...properties]) => {
   if (!verb) {

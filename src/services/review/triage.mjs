@@ -17,7 +17,9 @@ import { save } from './state.mjs';
 /** @import {Job} from '../types.d.ts' */
 
 /** @param {Context} ctx - Locked release decision
- * @param {Job} job - Independent reviewer */
+ * @param {Job} job - Independent reviewer
+ * @returns {Promise<void>} Settles once the triage decision is acted on.
+ */
 export async function finishTriage(ctx, job) {
   if (!triageComplete(job)) {
     return;
@@ -64,7 +66,9 @@ export async function finishTriage(ctx, job) {
 
 /** @param {Context} ctx - Locked decision
  * @param {Job} job - Independent reviewer
- * @param {Round} round - Review being validated */
+ * @param {Round} round - Review being validated
+ * @returns {Promise<void>} Settles once shipped or handed to the owner.
+ */
 async function shipAfterTriage(ctx, job, round) {
   const { data, policy } = ctx;
   if (policy.convergence === 'converge' && policy.autoShipWhenTriaged) {
@@ -81,7 +85,10 @@ async function shipAfterTriage(ctx, job, round) {
   );
 }
 
-/** @param {Job} job - Triage attempt */
+/**
+ * @param {Job} job - Triage attempt
+ * @returns {boolean} Whether the triage job will produce nothing more.
+ */
 function triageComplete(job) {
   return (
     ['succeeded', 'failed', 'cancelled'].includes(job.state) ||
@@ -92,7 +99,10 @@ function triageComplete(job) {
 
 /** @param {Context} ctx - Locked decision
  * @param {Job} job - Triage attempt
- * @param {Round} round - Findings being triaged */
+ * @param {Round} round - Findings being triaged
+ * @returns {Promise<ReturnType<typeof parseTriage> | undefined>} The verdict
+ * per finding; undefined if the evidence is unusable.
+ */
 async function readTriage(ctx, job, round) {
   const { work } = ctx;
   if (

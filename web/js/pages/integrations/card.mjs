@@ -212,6 +212,7 @@ const NextStep = ({ item, onPair }) => {
 
 /**
  * @param {any} item - Current integration
+ * @returns {boolean} Whether installation requires reviewing terms
  */
 export const needsReview = item =>
   !item.acceptance && Object.hasOwn(TERMS, item.kind);

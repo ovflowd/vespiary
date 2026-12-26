@@ -84,13 +84,20 @@ export const decisionAction = z.discriminatedUnion('type', [
 
 /**
  * Whether the choice only counts once an owner finished its own dialog.
- * @param {z.output<typeof decisionAction> | undefined} action - Decision action */
+ * @param {z.output<typeof decisionAction> | undefined} action - Decision action
+ * @returns {boolean} Whether an owner has to finish a dialog first.
+ */
 export const opensOwnerDialog = action =>
   action?.type === 'reauthorize' ||
   action?.type === 'accept_terms' ||
   action?.type === 'connect_channel';
 
-/** @param {z.output<typeof decisionAction> | undefined} action - Decision action */
+/**
+ * Tells whether a choice acts on a review loop.
+ *
+ * @param {z.output<typeof decisionAction> | undefined} action - Decision action
+ * @returns {action is Extract<z.output<typeof decisionAction>, { type: 'cancel_review' | 'extend_review_cap' }>} Whether it does
+ */
 export const isReviewAction = action =>
   action?.type === 'cancel_review' || action?.type === 'extend_review_cap';
 
@@ -125,13 +132,20 @@ export const decisionAnswer = z.strictObject({
 
 export const STALE_DECISION_MS = 60 * 60_000;
 
-/** @param {{kind:string}} approval - Approval category */
+/**
+ * Tells decisions with options apart from other approvals.
+ *
+ * @param {{kind:string}} approval - Approval category
+ * @returns {boolean} Whether it is one
+ */
 export const isDecision = approval => approval.kind === DECISION_KIND;
 
 /**
  * Whether a decision is a proposal of checks. Work goes on without an answer,
  * so nobody is reminded of it and it is never overdue.
- * @param {{kind:string, detail:Record<string,any>}} approval - The approval */
+ * @param {{kind:string, detail:Record<string,any>}} approval - The approval
+ * @returns {boolean} Whether it proposes checks.
+ */
 export const isChecksProposal = ({ kind, detail }) =>
   isDecision({ kind }) &&
   Boolean(
@@ -141,5 +155,10 @@ export const isChecksProposal = ({ kind, detail }) =>
     )
   );
 
-/** @param {{roles:readonly string[]}} actor - Trusted roles */
+/**
+ * Tells whether the actor's roles allow answering decisions.
+ *
+ * @param {{roles:readonly string[]}} actor - Trusted roles
+ * @returns {boolean} Whether they may
+ */
 export const mayChoose = actor => can(actor, 'decision.answer');

@@ -84,6 +84,7 @@ const checkPath = async (path, opened = path) => {
 /** Bound the read even if the file grows after stat.
  * @param {FileHandle} handle - Verified file
  * @param {number} remaining - Unused batch budget
+ * @returns {Promise<Buffer<ArrayBuffer>>} The bytes read within the remaining batch budget.
  */
 const readNote = async (handle, remaining) => {
   const { size } = await handle.stat();
@@ -107,6 +108,7 @@ const readNote = async (handle, remaining) => {
 
 /** Stream entries so even a directory of unrelated files is bounded.
  * @param {string} path - Absolute file or folder
+ * @returns {Promise<{ name: string; text: string; }[]>} Named note contents within the import budget.
  */
 export const readNotes = async path => {
   await checkPath(path);

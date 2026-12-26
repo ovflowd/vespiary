@@ -23,6 +23,8 @@ const ENDING_ROWS = 3;
 /**
  * A resized pane wraps its rows elsewhere, even inside words.
  * @param {string} text - Terminal rows
+ * @returns {string}
+ * Text suitable for comparison across changes in terminal width.
  */
 const unwrapped = text => text.replaceAll(/\s+/gu, '');
 
@@ -43,6 +45,8 @@ const newestTurn = lines =>
  * stands right under that ending, so both scroll out or neither does.
  * @param {string[]} earlier - Transcript before Enter
  * @param {string[]} lines - Later transcript, notices below the turn included
+ * @returns {boolean}
+ * Whether the transcript still contains the earlier turn's ending.
  */
 const sameTurn = (earlier, lines) => {
   const rows = newestTurn(earlier).filter(row => row.trim());
@@ -56,6 +60,8 @@ const sameTurn = (earlier, lines) => {
  * @param {string} pane - Snapshot with a live composer
  * @param {string[]} texts - Ways the message can show
  * @param {PaneHints} hints - Provider markers
+ * @returns {boolean}
+ * Whether the visible input equals one of the known forms of the text.
  */
 const backInBox = (pane, texts, hints) => {
   const lines = pane.split('\n');
@@ -71,6 +77,8 @@ const backInBox = (pane, texts, hints) => {
  * @param {string} after - Later snapshot with a live composer
  * @param {string[]} texts - Ways the message can show
  * @param {PaneHints} hints - Provider markers
+ * @returns {boolean}
+ * Whether the same turn has returned its input to the composer.
  */
 const takenBack = (before, after, texts, hints) =>
   backInBox(after, texts, hints) &&
@@ -130,6 +138,10 @@ export const laterEvidence = (before, after, texts, hints) => {
  * push it out of the capture, to its end.
  * @param {Reader} pane - Terminal
  * @param {{before:string,text:string,chip:string}} input - Expected submission
+ * @returns {{ accepted: boolean;
+ * read(snapshot: string, { busy, ready }: ReturnType<Reader['classify']>):
+ * TurnEvidence;
+ * }} A stateful reader that records acceptance as later captures arrive.
  */
 export const turnWatch = ({ hints }, { before, text, chip }) => {
   const texts = chip ? [text, chip] : [text];

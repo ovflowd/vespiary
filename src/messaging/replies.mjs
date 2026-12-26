@@ -273,6 +273,7 @@ const chatOf = reply => {
 
 /** @param {ChannelRuntime|null} runtime - Channel after terms review
  * @param {number} at - Original reply timestamp
+ * @returns {number} The earliest delivery timestamp to consider.
  */
 const deliveryStart = (runtime, at) => {
   const hold = runtime?.reviewHold;

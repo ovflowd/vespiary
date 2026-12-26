@@ -48,6 +48,8 @@ export async function backfill(db) {
 /**
  * @param {Map<string,Row>} byId - Accounts at upgrade
  * @param {JobLinks|undefined} links - Independent snapshot at enqueue or outcome time
+ * @returns {boolean}
+ * Whether at least one endpoint was attached through the related jobs.
  */
 function bindEndpoints(byId, links) {
   if (!Array.isArray(links?.issues)) {

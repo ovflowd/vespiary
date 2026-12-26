@@ -202,7 +202,9 @@ const exportGit = (scratch, path) => {
     ...REAL_COMMITS_ENV,
   };
   /** @param {string[]} args - Git command
-   * @param {string} [input] - Its stdin */
+   * @param {string} [input] - Its stdin
+   * @returns {Promise<string>} Git stdout with only trailing whitespace removed.
+   */
   return async (args, input) => {
     const git = { command: 'git', args: ['--no-replace-objects', ...args] };
     const boxed = await sandboxedCommand([scratch], git, env);

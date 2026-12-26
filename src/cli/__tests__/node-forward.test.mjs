@@ -25,6 +25,7 @@ import { waitUntil } from '#test/wait.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { FakeMachine } from './fixtures/machine.mjs' */
+/** @import { CliResult } from './fixtures/cli.mjs' */
 
 // The real one may be in use on the machine that runs the tests.
 const PORT = await freePort();
@@ -57,10 +58,14 @@ const skip = await requiresSshd();
  *
  * @param {string} home - Their home
  * @param {string} shell - Which `sh` they have
+ * @returns {{ host: string; run: (command: string, input?: string | Uint8Array) => Promise<{ code: number | null; stdout: string; stderr: string; }>; undo: () => Promise<void>; close: () => Promise<void>; }} The machine's address and command runner.
  */
 const as = (home, shell) => ({
   host: HOST,
-  /** @param {string} command @param {string | Uint8Array} [input] */
+  /**
+   * @param {string} command @param {string | Uint8Array} [input]
+   * @returns {Promise<{ code: number | null; stdout: string; stderr: string; }>} The exit code and output.
+   */
   run: async (command, input) => {
     const result = spawnSync(
       'sh',
@@ -206,6 +211,7 @@ describe(
      * A machine that a person and the primary can open over SSH.
      *
      * @param {string} [more] - More of what the person's SSH config says
+     * @returns {Promise<{ machine: { dir: string; home: string; data: string; bin: string; env: { HOME: string; PATH: string; npm_config_cache: string; npm_config_offline: string; }; installed: string; has: (name: string) => Promise<void>; repair: (name: string) => Promise<void>; record: (name: string) => Promise<string>; files: () => Promise<Record<string, string>>; setUp(config: string, folder?: string): Promise<void>; [Symbol.asyncDispose]: () => Promise<void>; }; server: { dir: string; home: string; installed: boolean; target: { host: string; port: number; user: string; hostKey: string; }; allow: (publicKey: string) => Promise<void>; useKeys: (files: string[]) => Promise<void>; move: (to: number) => Promise<void>; stop: () => Promise<void>; start: () => Promise<void>; freeze(): void; thaw(): void; [Symbol.asyncDispose]: () => Promise<void>; }; at: (port: number) => Promise<void>; hostKey: string; [Symbol.asyncDispose]: () => Promise<void>; }>} The machine and its controls.
      */
     const startMachine = async (more = '') => {
       await using stack = new AsyncDisposableStack();
@@ -234,7 +240,10 @@ describe(
         },
       });
       stack.use(machine);
-      /** @param {number} port - Where the machine answers */
+      /**
+       * @param {number} port - Where the machine answers
+       * @returns {Promise<void>} Settles once the port is forwarded.
+       */
       const at = port =>
         writeFile(
           join(dir, 'ssh_config'),
@@ -274,6 +283,7 @@ describe(
      *
      * @param {FakeMachine} machine - The machine its ssh reaches
      * @param {string[]} [args] - More arguments
+     * @returns {Promise<CliResult>} The command's result.
      */
     const add = (machine, args = []) =>
       cli(['nodes', 'add', 'gpu-box', '--ssh', HOST, ...args], {

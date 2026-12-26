@@ -212,6 +212,7 @@ for (const [platform, path] of /** @type {const} */ ([
        * Simulates the HTTP server with a finite stall so a regression can settle.
        * @param {string | URL} url - HTTP endpoint
        * @param {{signal?: AbortSignal | null}} [init] - HTTP options
+       * @returns {Promise<Response>}
        */
       const respond = async (url, init) => {
         const endpoint = new URL(url).pathname.replace(/^\/api\/v10/, '');

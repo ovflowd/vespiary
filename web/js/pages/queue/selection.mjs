@@ -68,6 +68,8 @@ export const useSelection = deps => {
 
 /** @param {QueueQuery} query - Current filters
  * @param {Selection} selection - Jobs across all pages
+ * @returns {{ busy: boolean; selectAll: () => Promise<void> }} The pending flag
+ * and handler for selecting every matching job
  */
 export const useMatching = (query, selection) => {
   const { view, state, q } = query;

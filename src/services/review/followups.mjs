@@ -19,12 +19,33 @@ export { followupText };
 /** @import {Audience} from './followup-rules.mjs' */
 /** @import {Finding} from '#src/review/contract.mjs' */
 /** @import {Row} from '#store/types.d.ts' */
+/** @import { SqlValue } from '#store/types.d.ts' */
+/** @import { SqlCondition } from '../types.d.ts' */
+/** @typedef {{ items: (Followup & { groupId: any, matches: boolean, recurrence: number, selection: any })[], facets: Record<string, string[]>, counts: Record<string, number>, total: number }} GroupPage */
+/** @typedef {{ items: Followup[], next: SqlValue }} FollowupPage */
 
-/** @param {Row} row - Saved record */
+/**
+ * Tells whether nobody has dismissed, queued or exported the record.
+ *
+ * @param {Row} row - Saved record
+ * @returns {boolean} Whether it is open
+ */
 const isOpen = row =>
   row.dismissed_at === null && row.job_id === null && row.issue_url === null;
 
-/** @param {Row} row - Saved record */
+/**
+ * Maps a stored finding to the shape the API returns.
+ *
+ * @param {Row} row - Saved record
+ * @returns {{ id: string, fingerprint: string, projectId: string, project:
+ * string, workId: string, reviewId: string, finding: Finding, rule: string,
+ * createdAt: number, seenAt: number, reports: number, tries: number, question:
+ * string | null, evidence: string | null, needsPerson: ReturnType<typeof
+ * decisionFor> | null, dismissedAt: number | null, fileUrl: string | null,
+ * workTitle: any, dismissedBy: any, dismissalReason: any, jobId: any,
+ * sourceDigest: string, issueUrl: string | null, privateContext: boolean }} The
+ * record
+ */
 const record = row => ({
   id: String(row.id),
   fingerprint: String(row.fingerprint),
@@ -54,7 +75,12 @@ const record = row => ({
   privateContext: Boolean(row.private_context),
 });
 
-/** @param {Row} row - Finding and its current project source */
+/**
+ * Links to the reported line where the project's host can be browsed.
+ *
+ * @param {Row} row - Finding and its current project source
+ * @returns {string | null} The URL, or null
+ */
 function fileUrl(row) {
   const source = String(row.source);
   if (row.source_kind !== 'git' || digest(source) !== row.source_digest) {
@@ -75,7 +101,12 @@ function fileUrl(row) {
 const select = `SELECT f.*, j.title AS work_title, p.name AS project_name, p.source AS source, p.source_kind AS source_kind FROM review_followups f
   JOIN projects p ON p.id=f.project_id LEFT JOIN jobs j ON j.id=f.work_id AND j.project_id=f.project_id`;
 
-/** @param {Scope} scope - Authorized visibility */
+/**
+ * Limits a query to the projects and privacy the caller may see.
+ *
+ * @param {Scope} scope - Authorized visibility
+ * @returns {SqlCondition[]} The conditions
+ */
 const scoped = scope => [
   inProjects('f.project_id', scope.projects),
   !scope.private && /** @type {const} */ (['f.private_context=0']),
@@ -110,7 +141,12 @@ const makeCounts = deps => async scope => {
   return { person, agents: Number(row?.total ?? 0) - person };
 };
 
-/** @param {ServiceDeps} deps - Services */
+/**
+ * Binds the failed check counter to the services.
+ *
+ * @param {ServiceDeps} deps - Services
+ * @returns {(scope: Scope) => Promise<Map<string, number>>} The counter
+ */
 const makeChecks =
   deps =>
   /** Count the failed checks no reviewed change caused.
@@ -130,12 +166,19 @@ const makeChecks =
     );
   };
 
-/** @param {ServiceDeps} deps - Services
- * @param {(scope: Scope, id: string) => Promise<unknown>} get - Scoped reader */
+/**
+ * Builds the claim that keeps a finding from being exported twice.
+ *
+ * @param {ServiceDeps} deps - Services
+ * @param {(scope: Scope, id: string) => Promise<unknown>} get - Scoped reader
+ * @returns {{ beginExport: (scope: Scope, id: string) => Promise<boolean>,
+ * rejectExport: (id: string) => Promise<void> }} The claim operations
+ */
 const exportClaims = (deps, get) => ({
   /** Only the first caller can create an issue, including across daemons.
    * @param {Scope} scope - Authorized visibility
-   * @param {string} id - Finding record */
+   * @param {string} id - Finding record
+   * @returns {Promise<boolean>} Whether this caller claimed it */
   async beginExport(scope, id) {
     await get(scope, id);
     const claim = await deps.store.run(
@@ -144,7 +187,12 @@ const exportClaims = (deps, get) => ({
     );
     return claim.changes === 1;
   },
-  /** @param {string} id - Export explicitly rejected by the host */
+  /**
+   * Releases the claim so that the export can be tried again.
+   *
+   * @param {string} id - Export explicitly rejected by the host
+   * @returns {Promise<void>}
+   */
   async rejectExport(id) {
     await deps.store.run(
       'UPDATE review_followups SET export_started_at=NULL WHERE id=? AND issue_url IS NULL',
@@ -153,11 +201,22 @@ const exportClaims = (deps, get) => ({
   },
 });
 
-/** @param {ServiceDeps} deps - Services */
+/**
+ * Binds the grouped listing to the services.
+ *
+ * @param {ServiceDeps} deps - Services
+ * @returns {(scope: Scope, options: GroupQuery) => Promise<GroupPage>} The
+ * listing
+ */
 const makeGroups =
   deps =>
-  /** @param {Scope} scope - Authorized visibility
-   * @param {GroupQuery} options - Group page */
+  /**
+   * Reads a page of groups and maps each row to a record.
+   *
+   * @param {Scope} scope - Authorized visibility
+   * @param {GroupQuery} options - Group page
+   * @returns {Promise<GroupPage>} One page of groups
+   */
   async (scope, options) => {
     const result = await groupedRows(
       deps.store,
@@ -178,11 +237,28 @@ const makeGroups =
 
 /** @typedef {ServiceDeps & {projects:ProjectsService,settings:SettingsService}} Deps */
 
-/** @param {Deps} deps - Services
- * @param {QueueService} queue - Job queue */
+/**
+ * Builds the scoped operations on the follow-up registry.
+ *
+ * @param {Deps} deps - Services
+ * @param {QueueService} queue - Job queue
+ * @returns {{ list: ReturnType<typeof makeList>, counts: (scope: Scope) =>
+ * Promise<Record<string, number>>, get: (scope: Scope, id: string) =>
+ * Promise<Followup>, checks: ReturnType<typeof makeChecks>, groups:
+ * ReturnType<typeof makeGroups>, queueJob: ReturnType<typeof makeQueueJob>,
+ * cleanUp: ReturnType<typeof makeCleanUp>['cleanUp'], cleanUps:
+ * ReturnType<typeof makeCleanUp>['cleanUps'], tick: ReturnType<typeof
+ * makeTick>, update: ReturnType<typeof makeUpdate> } & ReturnType<typeof
+ * exportClaims>} The follow-up operations
+ */
 export const createFollowupsService = (deps, queue) => {
-  /** @param {Scope} scope - Authorized visibility
-   * @param {string} id - Finding record */
+  /**
+   * Reads one record the caller may see.
+   *
+   * @param {Scope} scope - Authorized visibility
+   * @param {string} id - Finding record
+   * @returns {Promise<Followup>} The record
+   */
   const get = async (scope, id) => {
     const { where, params } = whereClause([...scoped(scope), ['f.id=?', id]]);
     const row = await deps.store.get(`${select} ${where}`, params);
@@ -191,9 +267,14 @@ export const createFollowupsService = (deps, queue) => {
     }
     return record(row);
   };
-  /** @param {Scope} scope - Authorized visibility
+  /**
+   * Reads the visible records that meet a condition.
+   *
+   * @param {Scope} scope - Authorized visibility
    * @param {string} condition - Records wanted
-   * @param {string[]} values - Its parameters */
+   * @param {string[]} values - Its parameters
+   * @returns {Promise<Followup[]>} The matching records
+   */
   const find = async (scope, condition, values) => {
     const { where, params } = whereClause([
       ...scoped(scope),
@@ -219,11 +300,22 @@ export const createFollowupsService = (deps, queue) => {
   };
 };
 
-/** @param {ServiceDeps} deps - Services */
+/**
+ * Binds the paged listing to the services.
+ *
+ * @param {ServiceDeps} deps - Services
+ * @returns {(scope: Scope, options: { for?: Audience, dismissed?: boolean,
+ * after?: string, limit: number }) => Promise<FollowupPage>} The listing
+ */
 const makeList =
   deps =>
-  /** @param {Scope} scope - Authorized visibility
-   * @param {{for?:Audience,dismissed?:boolean,after?:string,limit:number}} options - Page selection */
+  /**
+   * Reads a page of records and the id to continue after.
+   *
+   * @param {Scope} scope - Authorized visibility
+   * @param {{for?:Audience,dismissed?:boolean,after?:string,limit:number}} options - Page selection
+   * @returns {Promise<FollowupPage>} One page of records
+   */
   async (scope, options) => {
     const { where, params } = whereClause([
       ...listed(deps, scope, options.for),
@@ -240,14 +332,25 @@ const makeList =
     };
   };
 
-/** @param {ServiceDeps} deps - Services
- * @param {(scope:Scope,id:string)=>Promise<Followup>} get - Scoped lookup */
+/**
+ * Binds publishing and dismissal to the services.
+ *
+ * @param {ServiceDeps} deps - Services
+ * @param {(scope:Scope,id:string)=>Promise<Followup>} get - Scoped lookup
+ * @returns {(scope: Scope, id: string, actor: string, options?: { issueUrl?:
+ * string, reason?: string }) => Promise<Followup>} The update
+ */
 const makeUpdate =
   (deps, get) =>
-  /** @param {Scope} scope - Authorized visibility
+  /**
+   * Saves the issue link or dismissal, audits it and announces the change.
+   *
+   * @param {Scope} scope - Authorized visibility
    * @param {string} id - Finding record
    * @param {string} actor - Authenticated principal
-   * @param {{issueUrl?:string,reason?:string}} [options] - Publication or dismissal */
+   * @param {{issueUrl?:string,reason?:string}} [options] - Publication or dismissal
+   * @returns {Promise<Followup>} The updated record
+   */
   (scope, id, actor, { issueUrl, reason } = {}) =>
     deps.tx.run(async () => {
       const item = await get(scope, id);

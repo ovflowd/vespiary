@@ -40,13 +40,35 @@ import {
   loadNodeModels,
 } from './families.mjs';
 import { ModelAction } from './model-action.mjs';
+
+/**
+ * @typedef {{
+ * name: string;
+ * family: string;
+ * runtime: string;
+ * tags: string[];
+ * updatedAt: string;
+ * downloads: number;
+ * description?: string;
+ * variants: {id: string; tags?: string[]; sizeBytes: number;
+ * fits: {nodeId: string; level: string}[]}[]
+ * }} CatalogueModel
+ */
+/** @import { Resource, Markup } from '../../types.d.ts' */
+/**
+ * @typedef {{node: {id: string; name: string}; runtimes: {runtime: string;
+ * supported?: boolean; models: {name: string; loaded?: boolean}[]}[]; pulls:
+ * {runtime: string; model: string; state: string}[]; error?: string}} ModelNode
+ */
+/**
+ * @typedef {{nodes: ModelNode[]}} ModelInventory
+ */
 /**
  * @import {
  *   Choose,
  *   InventoryRow,
  * } from '../../components/model-inventory.mjs'
  */
-/** @import { Markup } from '../../types.d.ts' */
 
 /** How often a node is asked again while it pulls. */
 const PULL_POLL_MS = 1500;
@@ -215,7 +237,9 @@ const NodeSelector = ({ reachable, node, variant }) => {
 /** @param {any} model - Selected model
  * @param {any[]} nodes - Inventory
  * @param {any} node - Selected target
- * @param {URLSearchParams} query - Browse filters */
+ * @param {URLSearchParams} query - Browse filters
+ * @returns {string[]} The eligible model size identifiers
+ */
 function eligibleTags(model, nodes, node, query) {
   const entries = model ? [modelListing(model, nodes, node)] : [];
   return browse(entries, query)[0]?.sizes?.map(size => size.id) ?? [];
@@ -286,7 +310,13 @@ const Catalogue = ({ nodes, reload, name }) => {
     </p> `;
 };
 
-/** Merge in newer reports while transfers are running. */
+/** Merge in newer reports while transfers are running.
+ * @returns {{
+ * answer: ReturnType<typeof useModels>;
+ * nodes: ModelNode[];
+ * fresh: Record<string, PullReport>
+ * }} The inventory resource, node data, refresh function, and pull progress
+ */
 export const useModelInventory = () => {
   const answer = useModels();
   const [fresh, setFresh] = useState(
@@ -343,7 +373,11 @@ export const useModelInventory = () => {
 
   return { answer, nodes, fresh };
 };
-/** @param {{nodes:any[],fresh:Record<string, PullReport>}} props - Pull polling reports */
+/**
+ * @param {{nodes:any[],fresh:Record<string, PullReport>}} props - Pull polling reports
+ * @returns {Markup[]} Error notices for nodes whose pull progress is being
+ * retried
+ */
 const PullErrors = ({ nodes, fresh }) =>
   nodes.map(
     entry =>

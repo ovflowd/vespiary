@@ -57,6 +57,7 @@ const ModelActions = ({ row, admin, choose }) => {
    * @param {string} action - Menu choice
    * @param {string} [icon] - Its icon
    * @param {boolean} [danger] - Whether it deletes
+   * @returns {Markup} Markup for the action button.
    */
   const option = (action, icon, danger) =>
     html`<${ActionButton}

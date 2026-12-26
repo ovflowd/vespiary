@@ -211,7 +211,11 @@ describe('the streams of a page', () => {
     socket().answer({ id: 2, open: true });
     /** @type {{ text: string, next?: number }} */
     let data = { text: '🐝 "quoted"\n', next: 0 };
-    /** Its two halves, cut in the middle of the bee. */
+    /**
+     * Its two halves, cut in the middle of the bee.
+     *
+     * @returns {{ id: number; part: string; last: boolean; }[]} The two frames.
+     */
     const halves = (/** @type {number} */ id) => {
       const whole = JSON.stringify({ id, event: 'chunk', data });
       const cut = whole.indexOf('🐝') + 1;

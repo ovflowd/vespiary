@@ -11,6 +11,7 @@ import * as constants from '../constants.mjs';
 
 /** @import { Executor } from '#executor/types.d.ts' */
 /** @import { ExecutorHarness, TestDaemon } from '#test/types.d.ts' */
+/** @import { Job } from '../../services/models.d.ts' */
 
 // The real one may be in use on the machine that runs the tests.
 const PORT = await freePort();
@@ -123,7 +124,10 @@ describe('a job on a node that cannot open its primary', { skip }, () => {
 
   after(() => resources.disposeAsync());
 
-  /** @param {string} prompt - What the job is to do */
+  /**
+   * @param {string} prompt - What the job is to do
+   * @returns {Promise<Job>} The queued job.
+   */
   const enqueue = prompt =>
     primary.services.queue.enqueue(
       {

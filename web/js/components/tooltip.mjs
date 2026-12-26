@@ -190,6 +190,7 @@ const previewHandlers = (state, anchor, tip) => {
  * @param {{ preview?: string, disabled?: boolean, menu?: boolean }} options - Preview text, disabled state and whether it holds a menu's entries
  * @param {RefObject<HTMLElement | null>} anchor - The trigger
  * @param {RefObject<HTMLElement | null>} tip - The panel
+ * @returns {{ open: boolean; close: () => void; events: { trigger: Omit<ReturnType<typeof triggerHandlers>, "onBlur"> & { onBlur: (event: FocusEvent) => void }; panel: { onPointerEnter: () => void; onPointerLeave: () => void; onFocusIn: () => void; onFocusOut: (event: FocusEvent) => void } } } | { open: boolean; close: () => void; events: { trigger: { onClick: () => void; onBlur: (event: FocusEvent) => void; onKeyDown: (event: KeyboardEvent) => false | void | undefined }; panel: { onClick: (event: MouseEvent) => false | void | undefined; onFocusOut: (event: FocusEvent) => void; onKeyDown: (event: KeyboardEvent) => false | void | undefined } } }} The open, close, state and anchor.
  */
 const useToggletip = ({ preview, disabled, menu }, anchor, tip) => {
   const state = useOpen(anchor, tip, true);
@@ -213,7 +214,10 @@ const useToggletip = ({ preview, disabled, menu }, anchor, tip) => {
   };
   usePlacement(open, close, anchor, tip);
   useDismiss(open, close, anchor, { tip });
-  /** Toggles a panel that opens only on activation. */
+  /**
+   * Toggles a panel that opens only on activation.
+   * @returns {void} No return value.
+   */
   const toggle = () => setActivated(!open);
   /** @param {FocusEvent} event - Focus going to a control behind the panel */
   const leave = event => {
@@ -229,9 +233,15 @@ const useToggletip = ({ preview, disabled, menu }, anchor, tip) => {
   if (preview) {
     return { open, close, events: previewHandlers(state, anchor, tip) };
   }
-  /** @param {KeyboardEvent} event - A key on the menu or its button */
+  /**
+   * @param {KeyboardEvent} event - A key on the menu or its button
+   * @returns {false | void | undefined} False when the menu handled the key, otherwise no value.
+   */
   const onKeyDown = event => menu && open && alongMenu(event, tip.current);
-  /** @param {MouseEvent} event - A click in the panel */
+  /**
+   * @param {MouseEvent} event - A click in the panel
+   * @returns {false | void | undefined} False when the menu handled the click, otherwise no value.
+   */
   const pick = event => menu && picksEntry(event) && close();
   const events = {
     trigger: { onClick: toggle, onBlur: leave, onKeyDown },
@@ -313,7 +323,10 @@ export const Toggletip = ({
  * @returns {()=>void} Stop observing the label
  */
 const observeWidth = (node, report) => {
-  /** Compare the full line with the space left by adjacent icons. */
+  /**
+   * Compare the full line with the space left by adjacent icons.
+   * @returns {void} No return value.
+   */
   const measure = () => report(node.scrollWidth > node.clientWidth);
   measure();
   const observer = new ResizeObserver(measure);
@@ -329,7 +342,10 @@ const observeWidth = (node, report) => {
 export const useTruncated = value => {
   const [clipped, setClipped] = useState(false);
   const ref = useCallback(
-    /** @param {HTMLElement|null} node - Label */ node => {
+    /**
+     * @param {HTMLElement|null} node - Label
+     * @returns {(() => void) | undefined} The cleanup callback when an action is registered.
+     */ node => {
       if (!node) {
         return undefined;
       }

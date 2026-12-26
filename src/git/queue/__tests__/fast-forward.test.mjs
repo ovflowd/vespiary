@@ -62,7 +62,10 @@ it('preserves both SSH signatures and IDs on a direct fast-forward', async () =>
   const key = join(t.paths.home, 'test-key');
   await writeFile(key, privateKey, { mode: 0o600 });
   const tree = await run('rev-parse', `${base}^{tree}`);
-  /** @param {string} parent - Prior commit */
+  /**
+   * @param {string} parent - Prior commit
+   * @returns {Promise<string>}
+   */
   const sign = parent =>
     run(
       '-c',

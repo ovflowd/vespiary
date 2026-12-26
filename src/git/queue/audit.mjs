@@ -48,7 +48,10 @@ export async function saveOutcome(ctx, old, lane, outcome) {
 /** @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Confirmed result
  * @param {Entry} e - Settled entry
- * @param {{operator?:string,observedBase?:string,outcome?:string,batch?:string[]}} context - Reconciler and other members */
+ * @param {{operator?:string,observedBase?:string,outcome?:string,batch?:string[]}} context - Reconciler and other members
+ * @returns {{ actor: string; via: string; action: string; target: string; data: { reason: string | undefined; checks: string[] | undefined; results: string[] | undefined; baseline: string[] | undefined; review: string; repair: { head: string; base: string; parent: string; reason: string; } | undefined; repairOf: string | undefined; batch: string[] | undefined; old: string | undefined; new: string | undefined; observedBase: string | undefined; outcome: string | undefined; base: string; project: string; approver: string | undefined; reconciledBy: string | undefined; confirmedAt: number; }; }}
+ * An audit entry tied to the operator and queue entry where available.
+ */
 function record(
   ctx,
   lane,

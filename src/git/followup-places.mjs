@@ -12,7 +12,10 @@ import { gitSiteGroups } from './site-groups.mjs';
 /** Read the clone the daemon already has. An answer that would need the
  * network, or that git could not give in full, is no answer.
  * @param {ModuleContext} ctx - Daemon
- * @param {string} repo - Shared clone */
+ * @param {string} repo - Shared clone
+ * @returns {(args: string[]) => Promise<{ code: number; out: string; } | null>}
+ * A repository-scoped command reader that rejects unavailable local evidence.
+ */
 export function reader(ctx, repo) {
   const gitDir = join(repo, '.git');
   const env = {

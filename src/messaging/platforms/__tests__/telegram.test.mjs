@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
+/** @import { ScopedKv } from '../../types.d.ts' */
 import { describe, it } from 'node:test';
 import { inspect } from 'node:util';
 
@@ -15,6 +16,7 @@ import { platformOptions, record, tick } from './fixtures/fakes.mjs';
 /** @import { RequestListener } from 'node:http' */
 /** @import { TestContext } from 'node:test' */
 /** @import { AddressInfo } from 'node:net' */
+/** @import { PlatformOptions } from '../../types.d.ts' */
 
 const GROUP = '-1001234567890';
 const BOT = {
@@ -32,7 +34,10 @@ const ALICE = {
 const API_ROOT = 'https://bots.example';
 const API_ROOT_WITH_LOGIN = 'https://bot:hidden@bots.example';
 
-/** @param {{ init?: Promise<void>, initError?: any, pollError?: any, sendError?: any[] }} [options] */
+/**
+ * @param {{ init?: Promise<void>, initError?: any, pollError?: any, sendError?: any[] }} [options]
+ * @returns {{ lib: { Bot: new (...args: never[]) => { init(): Promise<void> }; }; calls: any[]; bot: () => any; }}
+ */
 function fakeGrammy(options = {}) {
   /** @type {any[]} */
   const calls = [];
@@ -50,7 +55,10 @@ function fakeGrammy(options = {}) {
       this.botInfo = /** @type {any} */ (null);
       this.api = {
         config: { use() {} },
-        /** @param {any[]} args */
+        /**
+         * @param {any[]} args
+         * @returns {Promise<{ message_id: number; }>}
+         */
         sendMessage: async (...args) => {
           calls.push(['sendMessage', ...args]);
           const next = options.sendError?.shift();
@@ -59,12 +67,18 @@ function fakeGrammy(options = {}) {
           }
           return { message_id: 100 + calls.length };
         },
-        /** @param {any[]} args */
+        /**
+         * @param {any[]} args
+         * @returns {Promise<boolean>}
+         */
         setMessageReaction: async (...args) => {
           calls.push(['setMessageReaction', ...args]);
           return true;
         },
-        /** @param {string} id */
+        /**
+         * @param {string} id
+         * @returns {Promise<{ file_id: string; file_path: string; }>}
+         */
         getFile: async id => {
           if (id === 'BIG') {
             throw Object.assign(new Error('Bad Request: file is too big'), {
@@ -74,7 +88,10 @@ function fakeGrammy(options = {}) {
           return { file_id: id, file_path: `voice/${id}.oga` };
         },
         getChatAdministrators: async () => [{ user: ALICE }, { user: BOT }],
-        /** @param {string} id */
+        /**
+         * @param {string} id
+         * @returns {Promise<{ id: number; type: string; first_name: string; last_name: string; username: string; }>}
+         */
         getChat: async id => ({
           id: Number(id),
           type: 'private',
@@ -100,7 +117,10 @@ function fakeGrammy(options = {}) {
       }
       this.botInfo = BOT;
     }
-    /** @param {any} opts */
+    /**
+     * @param {any} opts
+     * @returns {Promise<void>}
+     */
     start(opts) {
       calls.push(['start', opts]);
       if (options.pollError) {
@@ -130,11 +150,15 @@ function fakeGrammy(options = {}) {
 /**
  * The real grammY, whose requests stay in this process.
  * @param {(method: string, init: any) => unknown} answer - Result of a call
+ * @returns {{ lib: { Bot: new (token: string, config?: any) => GrammyBot }; urls: string[]; }} A library whose bot records the requested URLs.
  */
 function localGrammy(answer) {
   /** @type {string[]} */
   const urls = [];
-  /** @param {string} url @param {any} init */
+  /**
+   * @param {string} url @param {any} init
+   * @returns {Promise<{ json: () => Promise<{ ok: boolean; result: unknown; }>; }>} A response holding the given result.
+   */
   const fetch = async (url, init) => {
     urls.push(url);
     const result = await answer(url.slice(url.lastIndexOf('/') + 1), init);
@@ -153,6 +177,7 @@ function localGrammy(answer) {
  * A web server on this machine, closed after the test.
  * @param {TestContext} t
  * @param {RequestListener} listener
+ * @returns {Promise<string>} The server's address.
  */
 async function serve(t, listener) {
   const server = createServer(listener).listen(0, '127.0.0.1');
@@ -165,14 +190,20 @@ async function serve(t, listener) {
   return `http://127.0.0.1:${port}`;
 }
 
-/** @param {any} lib @param {Record<string, unknown>} [options] */
+/**
+ * @param {any} lib @param {Record<string, unknown>} [options]
+ * @returns {PlatformOptions} The options of the platform under test.
+ */
 const optionsFor = (lib, options = {}) =>
   platformOptions(
     { platform: 'telegram', group: GROUP, options },
     { secrets: { botToken: '123:abc' }, lib }
   );
 
-/** @param {Parameters<typeof fakeGrammy>[0] & { apiRoot?: string }} [options] */
+/**
+ * @param {Parameters<typeof fakeGrammy>[0] & { apiRoot?: string }} [options]
+ * @returns {Promise<{ fake: ReturnType<typeof fakeGrammy>; platform: ReturnType<typeof createPlatform>; seen: ReturnType<typeof record>; kv: ScopedKv; }>} The fake library, platform and records, after start.
+ */
 async function setup({ apiRoot, ...options } = {}) {
   const fake = fakeGrammy(options);
   const opts = optionsFor(fake.lib, { apiRoot });

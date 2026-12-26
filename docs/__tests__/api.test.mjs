@@ -53,7 +53,11 @@ const curlCommands = markdown =>
  * request
  */
 const requestOf = words => {
-  const flag = /** @param {string[]} names */ names => {
+  /**
+   * @param {string[]} names
+   * @returns {string | undefined}
+   */
+  const flag = names => {
     const index = words.findIndex(word => names.includes(word));
 
     return index === -1 ? undefined : words[index + 1];

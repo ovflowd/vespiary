@@ -30,6 +30,7 @@ const admin = /** @type {const} */ ({
 
 /** Simulate the marketplace probe, local weights and inference.
  * @param {TestContext} t - Test
+ * @returns {string[]}
  */
 const runtime = t => {
   const calls = /** @type {string[]} */ ([]);
@@ -113,7 +114,10 @@ it('limits successful job proposals and keeps scrubbed project notes pending unt
   const calls = runtime(t);
   const s = test.services;
   const project = await createProject(s);
-  /** Complete through the normal lease path. */
+  /**
+   * Complete through the normal lease path.
+   * @returns {Promise<string>}
+   */
   const finish = async (resultText = 'Use Node.') => {
     await s.queue.enqueue(
       { project: project.id, title: 'Build', prompt: 'Build' },

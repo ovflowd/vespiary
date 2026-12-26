@@ -19,6 +19,7 @@ import { keyTools } from './keys.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { Identity } from './host-identity.mjs' */
+/** @import { AccountMethod } from './types.d.ts' */
 /**
  * @import {
  *   GitAccountRecord,
@@ -171,6 +172,7 @@ const othersMayWork = async (services, personId) => {
  *
  * @param {GitAccountRecord} account - The account
  * @param {boolean} isDefault - Whether their jobs use it on its host
+ * @returns {{ id: string; label: string; host: string; hostType: HostType; method: AccountMethod; login: string | null; publicKey: string | null; expiresAt: number | null; check: GitCheck | null; emails: string[]; isDefault: boolean; }} The account without its secret.
  */
 export const ownAccountView = (account, isDefault) => ({
   id: account.id,
@@ -191,6 +193,7 @@ export const ownAccountView = (account, isDefault) => ({
  *
  * @param {Services} services - The accounts and people
  * @param {string} personId - The person
+ * @returns {Promise<{ accounts: { id: string; label: string; host: string; hostType: HostType; method: AccountMethod; login: string | null; publicKey: string | null; expiresAt: number | null; check: GitCheck | null; emails: string[]; isDefault: boolean; }[]; profiles: { id: string; name: string; email: string; account: string | null; onlyOn: string | null; confirmed: boolean; isDefault: boolean; }[]; hosts: { host: string; hostType: HostType; }[]; shared: boolean; }>} The person's accounts and profiles, and the hosts they can connect.
  */
 export const ownGit = async (services, personId) => {
   const git = services.git.of(personId);

@@ -27,7 +27,7 @@ import { structuredVerdict, outcomes } from '../review/reports.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { TestServices } from '#test/types.d.ts' */
-/** @import { ApprovalDecision } from '../types.d.ts' */
+/** @import { ApprovalDecision, Job, Approval } from '../types.d.ts' */
 
 it('requires a single final decision matching checkout and findings', () => {
   for (const text of [
@@ -269,7 +269,9 @@ const landingOverrides = {
 
 /** Prepare a pending landing decision with executor evidence from a Git project.
  * @param {TestServices} t - Test store
- * @param {boolean} pushed - Whether the work was published */
+ * @param {boolean} pushed - Whether the work was published
+ * @returns {Promise<{ job: Job, request: Approval }>}
+ */
 async function prepareLanding(t, pushed) {
   const { reviews, approvals, queue, projects } = t.services;
   const project = await projects.create({

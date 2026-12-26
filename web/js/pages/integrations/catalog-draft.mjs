@@ -3,11 +3,19 @@ import { useLayoutEffect, useState } from 'preact/hooks';
 import { html } from '../../lib/html.mjs';
 import { useDraftForm } from '../../lib/use-draft-form.mjs';
 
-/** @param {unknown} value - Catalog action or declaration field */
+/** @import { Markup } from '../../types.d.ts' */
+
+/**
+ * @param {unknown} value - Catalog action or declaration field
+ * @returns {string | undefined} The JSON value formatted with two-space
+ * indentation
+ */
 const format = value => JSON.stringify(value, null, 2);
 
 /** Keep incomplete JSON editable while other controls save.
- * @param {string} text - Owner's draft */
+ * @param {string} text - Owner's draft
+ * @returns {unknown} The parsed JSON value, or undefined for malformed input
+ */
 function parse(text) {
   try {
     return JSON.parse(text);
@@ -17,16 +25,23 @@ function parse(text) {
 }
 
 /** @typedef {{name:string, description:string, policy?:string}} Tool */
+/** @typedef {{action: string; server: {policy?: string; tools: Tool[]}}} DraftAction */
 
 /** Separate policy edits from edits to the tool declaration.
- * @param {Tool[]} tools - Valid named tools */
+ * @param {Tool[]} tools - Valid named tools
+ * @returns {{ policy: undefined; name: string; description: string }[]} Tool
+ * declarations with local approval policies cleared
+ */
 const declarations = tools =>
   tools.map(tool => ({ ...tool, policy: undefined }));
 
 /** Apply policy-only edits to the other list by tool name.
  * @param {Tool[]} base - Original tools
  * @param {Tool[]} edited - Policy changes
- * @param {Tool[]} current - Other tool changes */
+ * @param {Tool[]} current - Other tool changes
+ * @returns {Tool[] | undefined} The edited tools with current policies
+ * reapplied, or undefined on conflict
+ */
 function replayPolicies(base, edited, current) {
   if (
     ![edited, current].every(
@@ -56,7 +71,11 @@ function replayPolicies(base, edited, current) {
   return [...updated.values()];
 }
 
-/** @param {any} projects - Scope overrides from the JSON editor */
+/**
+ * @param {any} projects - Scope overrides from the JSON editor
+ * @returns {boolean | null | undefined | 0 | ''} Whether the project values
+ * have the expected shape
+ */
 const validProjects = projects =>
   projects &&
   typeof projects === 'object' &&
@@ -64,7 +83,9 @@ const validProjects = projects =>
   Object.values(projects).every(value => typeof value === 'boolean');
 
 /** @param {any} fields - JSON object
- * @param {string} key - Field or project ID */
+ * @param {string} key - Field or project ID
+ * @returns {unknown} The field's own value, or undefined if absent
+ */
 const field = (fields, key) =>
   Object.hasOwn(fields, key) ? fields[key] : undefined;
 
@@ -72,7 +93,10 @@ const field = (fields, key) =>
  * @param {any} base - Fields the owner started editing
  * @param {any} draft - Edited fields
  * @param {any} latest - Saved fields
- * @param {boolean} [server] - Whether to reconcile the tool policy list */
+ * @param {boolean} [server] - Whether to reconcile the tool policy list
+ * @returns {Record<string, unknown> | undefined} Merged field values, or
+ * undefined for overlapping edits
+ */
 function mergeFields(base, draft, latest, server) {
   const merged = Object.assign(Object.create(null), draft);
   const fields = new Set([...Object.keys(base), ...Object.keys(latest)]);
@@ -111,7 +135,10 @@ function mergeFields(base, draft, latest, server) {
 
 /** Keep the edited scope fields if the draft still refers to the same pin.
  * @param {any} base - Reviewed installation
- * @param {any} draft - Edited installation */
+ * @param {any} draft - Edited installation
+ * @returns {{global?: boolean; projects?: Record<string, boolean>} | undefined}
+ * The changed global and project scope settings, if present
+ */
 function editedScope(base, draft) {
   const { global, projects, ...pin } = draft;
   const { global: wasGlobal, projects: wereProjects, ...reviewed } = base;
@@ -132,7 +159,10 @@ function editedScope(base, draft) {
 /** Lift the scope patch from an install draft onto the same installed pin.
  * @param {any} base - Reviewed installation
  * @param {any} draft - Edited installation
- * @param {any} latest - Action for the installed pin */
+ * @param {any} latest - Action for the installed pin
+ * @returns {Record<string, unknown> | undefined} The current installation with
+ * draft scope and policies reapplied, if compatible
+ */
 function reconcileInstall(base, draft, latest) {
   const scope = editedScope(base, draft);
   if (!scope) {
@@ -162,7 +192,10 @@ function reconcileInstall(base, draft, latest) {
 /** Keep compatible edits when another control on the page saves.
  * @param {any} base - Original action
  * @param {any} draft - Edited action
- * @param {any} latest - Current action */
+ * @param {any} latest - Current action
+ * @returns {Record<string, unknown> | undefined} A rebased catalog action, or
+ * undefined if its changes conflict
+ */
 function reconcile(base, draft, latest) {
   if (format(base) === format(draft)) {
     return latest;
@@ -192,7 +225,15 @@ function reconcile(base, draft, latest) {
 
 /** Keep each editor's original revision until its edits are reconciled.
  * @param {any} initial - Latest persisted action
- * @param {string} [entityId] - Marketplace version being edited */
+ * @param {string} [entityId] - Marketplace version being edited
+ * @returns {{
+ * text: string | undefined;
+ * action: DraftAction;
+ * edit: (next: unknown, raw?: string) => void;
+ * editText: (value: string) => void;
+ * conflict: Markup
+ * }} The editor text, parsed action, change handlers, and conflict status
+ */
 export function useCatalogDraft(initial, entityId) {
   const [local, setLocal] = useState({
     base: initial,
@@ -226,9 +267,14 @@ export function useCatalogDraft(initial, entityId) {
   }, [merged]);
 
   /** @param {any} next - Updated action
-   * @param {string} [raw] - Preserve formatting and incomplete JSON */
+   * @param {string} [raw] - Preserve formatting and incomplete JSON
+   * @returns {void} No value
+   */
   const edit = (next, raw) => set({ base, action: next, text: raw });
-  /** @param {string} value - Owner's JSON input */
+  /**
+   * @param {string} value - Owner's JSON input
+   * @returns {void} No value
+   */
   const editText = value => edit(parse(value), value);
   const conflict =
     changed &&

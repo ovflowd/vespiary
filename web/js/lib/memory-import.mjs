@@ -9,6 +9,7 @@ import { memoryKey } from './memory-key.mjs';
 
 /** Recompute ownership in selection order without losing suppressed sections.
  * @param {Row[]} rows - Current selection
+ * @returns {Row[]} Preview rows reconciled with the sections still available to import.
  */
 export const reconcile = rows => {
   const saved = new Set(
@@ -45,12 +46,16 @@ export const reconcile = rows => {
   });
 };
 
-/** @param {Row} row - Previewed note */
+/**
+ * @param {Row} row - Previewed note
+ * @returns {boolean} Whether the row has selected sections and is ready to import.
+ */
 export const ready = row =>
   Boolean(row.sections?.length && !row.ids && !row.error);
 
 /** @param {Row} row - Current preview or result
  * @param {boolean} commit - Only import new sections
+ * @returns {boolean | undefined} Whether the row can participate in the requested preview or import.
  */
 const eligible = (row, commit) =>
   row.note && !row.ids && !row.error && (commit ? ready(row) : !row.preview);
@@ -58,6 +63,7 @@ const eligible = (row, commit) =>
 /** @param {Row} row - Candidate
  * @param {Row} only - Retry target
  * @param {boolean} commit - Retry import or preview
+ * @returns {boolean | undefined} Whether this row is included in the current retry.
  */
 const retrying = (row, only, commit) =>
   row === only || (only.paused && row.paused && !!row.preview === commit);
@@ -67,6 +73,7 @@ const retrying = (row, only, commit) =>
 
 /** Allow room for the JSON envelope within the 1 MiB request limit.
  * @param {Entry[]} queue - Files within the selection's count and byte limits
+ * @returns {Entry[][]} Batches of file entries grouped to fit the request budget.
  */
 const groupFiles = queue => {
   /** @type {Entry[][]} */
@@ -129,6 +136,7 @@ const sendBatch = async (batch, { scope, projectId, commit }, signal, next) => {
  * @param {Operation} options - Operation
  * @param {AbortSignal} signal - Dialog lifetime
  * @param {(message:string)=>void} progress - Current batch
+ * @returns {Promise<Row[]>} The rows updated with the results of the import request.
  */
 export const requestFiles = async (rows, options, signal, progress) => {
   const { commit, only } = options;
@@ -177,6 +185,7 @@ export const requestFiles = async (rows, options, signal, progress) => {
 /** @param {Row} row - Unsuccessful file
  * @param {string} error - Server message
  * @param {boolean} [paused] - Resume remaining batches together
+ * @returns {{ error: string; paused: boolean; skipped: boolean; path: string; file?: File; reason?: string; note?: NoteFile; preview?: Preview; sections?: Section[]; duplicates?: number; ids?: string[] }} The row annotated with its error and whether the import is paused.
  */
 const failed = (row, error, paused = false) => ({
   ...row,

@@ -120,6 +120,57 @@ export const startFakeGithub = async () => {
 
 /**
  * The fake's state and request handler.
+ *
+ * @returns {{ baseUrl: string;
+ * runners: Map<number, FakeRunner>;
+ * nextId: number;
+ * groups: { id: number;
+ * name: string;
+ * allows_public_repositories: boolean;
+ * }[];
+ * repos: Record<string, { private: boolean;
+ * visibility: string;
+ * }>;
+ * forkPrs: boolean;
+ * deleteBusy: boolean;
+ * forced: ForcedAnswer[];
+ * calls: { method: string;
+ * path: string;
+ * auth: string | null;
+ * }[];
+ * jitBodies: {name: string, runner_group_id: number, work_folder: string,
+ * labels: string[]}[];
+ * jitConfigs: string[];
+ * downloads: {os: string, architecture: string, download_url: string,
+ * filename: string, sha256_checksum?: string}[];
+ * archive: Buffer;
+ * deprecatesAt: number | null;
+ * installationTokens: number;
+ * force(answer: ForcedAnswer): void;
+ * count(match: RegExp): number;
+ * handle(request: IncomingMessage, response: ServerResponse): Promise<void>;
+ * route({ method, path, url, body, request, response }: { method: string;
+ * path: string;
+ * url: URL;
+ * body: ReturnType<typeof JSON.parse>;
+ * request: IncomingMessage;
+ * response: ServerResponse;
+ * }): void;
+ * runnerRoutes({ method, path, url, body, request, response }: { method:
+ * string;
+ * path: string;
+ * url: URL;
+ * body: ReturnType<typeof JSON.parse>;
+ * request: IncomingMessage;
+ * response: ServerResponse;
+ * }): void;
+ * mint({ scope, body, response }: RouteInput): void;
+ * registrationToken({ response }: RouteInput): void;
+ * list({ scope, url, request, response }: RouteInput): void;
+ * remove({ rest, response }: RouteInput): void;
+ * listDownloads({ response }: RouteInput): void;
+ * deprecation({ response }: RouteInput): void;
+ * }}
  */
 const fakeGithubState = () => {
   const self = {

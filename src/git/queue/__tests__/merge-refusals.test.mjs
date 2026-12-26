@@ -12,6 +12,8 @@ import { enrollment } from './merge-helpers.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { TestServices } from '#test/types.d.ts' */
+/** @import { Job, Project } from '../../../services/models.d.ts' */
+/** @import { QueueEvidence } from './types.d.ts' */
 
 /** @param {ModuleContext} ctx - Daemon
  * @returns {Promise<any[]>} The queues as owners read them */
@@ -21,31 +23,46 @@ const shown = async ctx => {
 };
 
 /** Reviews one piece of work in any order. Its queue starts out manual.
- * @param {TestServices} t - Services */
+ * @param {TestServices} t - Services
+ * @returns {Promise<{ ctx: ModuleContext; p: Project; work: Job; head: string; input: { project: string; title: string; prompt: string; }; actor: { by: string; }; manual: () => Promise<Job>; finish: (resultSummary: string, metadata: QueueEvidence) => Promise<Job>; act: (action: string, id?: string) => Promise<void | { tip: string; outcome: string; explanation: string; }>; start: (parentId?: string) => Promise<Job>; verdict: (approved: boolean, id?: string) => Promise<Job>; approve: (id?: string) => Promise<Job>; reject: (id?: string) => Promise<Job>; round: () => Promise<string>; edit: (change: (entries: any[]) => void) => Promise<void>; notes: () => Promise<any[]>; }>} The queue context, project, work and its head.
+ */
 async function reviewing(t) {
   const lab = await enrollment(t, false);
   const { ctx, p, work, head, input, actor, finish } = lab;
   const { queue } = t.services;
   const next = 'b'.repeat(40);
   /** @param {string} action - Owner's command
-   * @param {string} [id] - Job or project */
+   * @param {string} [id] - Job or project
+   * @returns {Promise<void | { tip: string; outcome: string; explanation: string; }>} The outcome of the command.
+   */
   const act = (action, id = work.id) =>
     control(ctx, /** @type {any} */ ({ action, id }), 'owner', true);
-  /** @param {string} [parentId] - Round */
+  /**
+   * @param {string} [parentId] - Round
+   * @returns {Promise<Job>} The started job.
+   */
   const start = (parentId = work.id) =>
     queue.enqueue({ ...input, kind: 'review', parentId }, actor);
   /** @param {boolean} approved - Verdict of the running review
-   * @param {string} [id] - Its round */
+   * @param {string} [id] - Its round
+   * @returns {Promise<Job>} The job after the verdict.
+   */
   const verdict = (approved, id = work.id) =>
     finish(approved ? 'APPROVED' : 'CHANGES REQUESTED\nBLOCKER: Broken', {
       baseCommit: id === work.id ? head : next,
     });
-  /** @param {string} [id] - Round */
+  /**
+   * @param {string} [id] - Round
+   * @returns {Promise<Job>} The job after approval.
+   */
   const approve = async (id = work.id) => {
     await start(id);
     return verdict(true, id);
   };
-  /** @param {string} [id] - Round */
+  /**
+   * @param {string} [id] - Round
+   * @returns {Promise<Job>} The job after the answer.
+   */
   const reject = async (id = work.id) => {
     await start(id);
     return verdict(false, id);
@@ -349,7 +366,10 @@ for (const driver of DRIVERS) {
       test.mock.method(
         kv,
         name,
-        /** @param {[string, ...any]} args - Namespace first */
+        /**
+         * @param {[string, ...any]} args - Namespace first
+         * @returns {Promise<any>} What the wrapped call returns.
+         */
         async (...args) => {
           assert.notEqual(args[0], 'merge.refused', name);
           return real(...args);

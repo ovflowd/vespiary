@@ -195,7 +195,10 @@ export const Narrow = {
     html`<div style="width: 22rem"><${SkillBrowser} ...${args} /></div>`,
   play: async ({ canvasElement }) => {
     const page = /** @type {HTMLElement} */ (canvasElement.firstElementChild);
-    /** @param {string} selector - The part to measure */
+    /**
+     * @param {string} selector - The part to measure
+     * @returns {DOMRect} The element's box on screen.
+     */
     const box = selector =>
       /** @type {HTMLElement} */ (
         canvasElement.querySelector(selector)

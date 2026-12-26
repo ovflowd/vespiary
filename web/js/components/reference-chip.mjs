@@ -8,6 +8,7 @@ import { IntegrationIcon } from './integration-icon.mjs';
 import { safeHref } from './markdown/urls.mjs';
 import { useFirstIntersection } from './use-first-intersection.mjs';
 
+/** @import { RefObject } from 'preact' */
 /** @import {Markup} from '../types.d.ts' */
 /** @import {Reference} from '../lib/references.d.ts' */
 
@@ -61,6 +62,7 @@ const Details = ({ item, id }) =>
 /**
  * Resolve visible links and recheck when their hover card opens.
  * @param {{refText:string,project?:string,resolve:typeof resolveReference,enabled:boolean}} input - Reference and activation
+ * @returns {{ ref: string; project?: string; item: Reference | null } | null} Resolve visible links and recheck when their hover card opens.
  */
 const useResolved = ({ refText, project, resolve, enabled }) => {
   const [resolved, setResolved] = useState(
@@ -95,6 +97,7 @@ const useResolved = ({ refText, project, resolve, enabled }) => {
 /**
  * Resolve pasted links as they enter the viewport.
  * @param {boolean} enabled - Whether a link needs an initial lookup
+ * @returns {{ element: RefObject<HTMLSpanElement | null>; visible: boolean }} The element and visible.
  */
 const useVisibleReference = enabled => {
   const element = useRef(/** @type {HTMLSpanElement|null} */ (null));
@@ -105,6 +108,7 @@ const useVisibleReference = enabled => {
 
 /**
  * Keep the hover card open while the pointer traverses or the link has focus.
+ * @returns {{ open: boolean; events: { onFocus: () => void; onBlur: () => void; onMouseEnter: () => void; onMouseLeave: () => void; onKeyDown: (event: KeyboardEvent) => void } }} The preview's open state and its pointer, focus, and keyboard handlers.
  */
 const useHover = () => {
   const [pointed, hover] = useState(false);
@@ -112,13 +116,25 @@ const useHover = () => {
   return {
     open: pointed || focused,
     events: {
-      /** Show details while using the keyboard. */
+      /**
+       * Show details while using the keyboard.
+       * @returns {void} No return value.
+       */
       onFocus: () => focus(true),
-      /** Hide details when keyboard focus leaves. */
+      /**
+       * Hide details when keyboard focus leaves.
+       * @returns {void} No return value.
+       */
       onBlur: () => focus(false),
-      /** Show details when the pointer enters. */
+      /**
+       * Show details when the pointer enters.
+       * @returns {void} No return value.
+       */
       onMouseEnter: () => hover(true),
-      /** Hide details when the pointer leaves. */
+      /**
+       * Hide details when the pointer leaves.
+       * @returns {void} No return value.
+       */
       onMouseLeave: () => hover(false),
       /** @param {KeyboardEvent} event - Allow Escape to dismiss details. */
       onKeyDown: event => {
@@ -134,6 +150,7 @@ const useHover = () => {
 /**
  * Render escaped, authorized metadata in a compact chip.
  * @param {{item:Reference}} props - Authorized metadata
+ * @returns {Markup} Markup for the reference mark, or no content when hidden.
  */
 const ChipLabel = ({ item }) =>
   html`<${ReferenceMark} item=${item} />
@@ -183,6 +200,7 @@ export const ReferenceChip = ({
 /**
  * Render the link and its details after visibility checks have completed.
  * @param {{href:string,item?:Reference|null,id:string,element:{current:HTMLSpanElement|null},events:ReturnType<typeof useHover>['events'],open:boolean,content:Markup}} props - Link display
+ * @returns {Markup} Markup for the chip label, or no content when hidden.
  */
 const ReferenceAnchor = ({
   href,

@@ -12,6 +12,7 @@ export const statuses = [
 
 /** Restore a job context link without forwarding arbitrary filter values.
  * @param {URLSearchParams} [query] - Memory page query
+ * @returns {{ scope: string; status: string; project: string; id: string | undefined; search: string; tags: string[] }} The active memory filters read from the query string.
  */
 export const memoryFilters = (query = new URLSearchParams()) => ({
   scope: scopes.find(s => s.value === query.get('scope'))?.value ?? 'all',
@@ -40,6 +41,7 @@ export const activeFilters = ({ scope, status, project, id, tags }) =>
 /** Any explicit filter change releases the single-note constraint.
  * @param {Filters} current - Current filters
  * @param {Partial<Filters>} patch - Changed fields
+ * @returns {{ id: undefined; scope: string; status: string; project: string; search: string; tags: string[] }} The updated filters with any selected memory cleared.
  */
 export const changeFilters = (current, patch) => ({
   ...current,
@@ -49,6 +51,7 @@ export const changeFilters = (current, patch) => ({
 
 /** Only constrain project notes by the remembered project selection.
  * @param {Filters} filters - Applied controls
+ * @returns {{ action: string; status: string; id: string | undefined; search: string; tags: string[]; scope: string | undefined; projectId: string | undefined }} The request payload for listing memories in the chosen scope.
  */
 export const memoryQuery = ({ scope, status, project, id, search, tags }) => ({
   action: 'list',
@@ -60,7 +63,10 @@ export const memoryQuery = ({ scope, status, project, id, search, tags }) => ({
   projectId: scope === 'project' && project ? project : undefined,
 });
 
-/** @param {Filters} filters - Current filters */
+/**
+ * @param {Filters} filters - Current filters
+ * @returns {boolean} Whether any filter differs from the default active view.
+ */
 export const isFiltered = ({ scope, status, id, search, tags }) =>
   Boolean(
     scope !== 'all' || status !== 'active' || id || search || tags.length
@@ -69,6 +75,7 @@ export const isFiltered = ({ scope, status, id, search, tags }) =>
 /** Count each scope in the current status and suggestions in the current scope.
  * @param {Filters} filters - Applied controls
  * @param {{scope:string,status:string,projectId?:string,count:number}[]} groups - Visible totals
+ * @returns {Record<string, number>} Memory counts keyed by the available scopes.
  */
 export const memoryCounts = ({ scope, status, project }, groups) => {
   const counts = /** @type {Record<string,number>} */ ({
@@ -101,6 +108,7 @@ export const memoryCounts = ({ scope, status, project }, groups) => {
  * @param {string} scope - Selected scope
  * @param {boolean} admin - Can write shared and project notes
  * @param {boolean} personal - Can write personal notes
+ * @returns {"person" | "project" | "shared" | null} The destination scope for saving a memory, or null if unavailable.
  */
 export const writableScope = (scope, admin, personal) => {
   if (scope === 'person' || (scope === 'all' && !admin)) {
@@ -115,6 +123,7 @@ export const writableScope = (scope, admin, personal) => {
 /** What a button on a card sends. A person approves or merges the text shown.
  * @param {string} action - Row operation
  * @param {any} item - Target memory
+ * @returns {{ action: string; id: any; pinned: boolean | undefined; revision: any; into: { id: any; revision: any } | undefined }} The action payload with the fields required by the selected command.
  */
 export const memoryCommand = (action, { id, pinned, revision, repeats }) => ({
   action,

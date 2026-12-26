@@ -6,6 +6,8 @@ import { DRIVERS } from '#test/stores.mjs';
 
 import { JOIN_CODES, TOKEN_BINDINGS } from '../constants.mjs';
 
+/** @import { TokenRole } from '../token-models.d.ts' */
+
 const HOUR_MS = 3_600_000;
 const ENDED = { code: 'E_UNAUTHENTICATED' };
 
@@ -41,7 +43,10 @@ for (const driver of DRIVERS) {
       await Promise.all(Array.from({ length: 8 }, () => s.store.all(wait)));
     };
 
-    /** @param {number | null} [ttl] - How long the node works */
+    /**
+     * @param {number | null} [ttl] - How long the node works
+     * @returns {Promise<{ id: string; token: string; role: TokenRole; label: string; expiresAt: number | null; }>} The new join code.
+     */
     const make = (ttl = null) =>
       s.services.joinCodes.create({ label: 'box', ownerId: 'cli', ttl });
 
@@ -58,7 +63,10 @@ for (const driver of DRIVERS) {
       return token;
     };
 
-    /** @param {{ token: string }} token - A code or node token */
+    /**
+     * @param {{ token: string }} token - A code or node token
+     * @returns {Promise<boolean>} True if the token is accepted.
+     */
     const works = async ({ token }) => {
       const verified = await s.services.tokens.verify(token);
 

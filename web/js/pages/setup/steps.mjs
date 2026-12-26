@@ -75,7 +75,9 @@ export const STEPS = /** @type {StepInfo[]} */ ([
   },
 ]);
 
-/** The instance's skipped steps for this run. */
+/** The instance's skipped steps for this run.
+ * @returns {Set<string>} The IDs of setup steps that were skipped
+ */
 export const skippedSteps = () =>
   new Set(authState.value?.wizard?.skipped ?? []);
 

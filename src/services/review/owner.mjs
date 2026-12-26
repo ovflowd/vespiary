@@ -29,9 +29,14 @@ import { sha } from './verdict.mjs';
 /** @import {Context,Series} from './autopilot.mjs' */
 /** @import {Round} from './prompts.mjs' */
 /** @import {Approval,ApprovalDecision,ApprovalsDeps,Job,ServiceDeps} from '../types.d.ts' */
+/** @import { Row } from '#store/types.d.ts' */
 
-/** Match owner actions to the evidence for the current work.
- * @param {Pick<Context,'work'|'data'|'policy'> & {deps:ServiceDeps}} ctx - Locked work */
+/**
+ * Match owner actions to the evidence for the current work.
+ * @param {Pick<Context,'work'|'data'|'policy'> & {deps:ServiceDeps}} ctx - Locked work
+ * @returns {Promise<{ land?: Job, another?: 'review' | 'fix', sweep?: boolean
+ * }>} The choices open to the owner
+ */
 async function available(ctx) {
   const { work, data, policy } = ctx;
   const head = work.metadata.commit;
@@ -57,8 +62,13 @@ async function available(ctx) {
   };
 }
 
-/** @param {{deps:ServiceDeps,work:Job,data:Series}} ctx - Current work
- * @param {Round|undefined} previous - Last review considered by the series */
+/**
+ * Finds the review that may still approve the current commit.
+ *
+ * @param {{deps:ServiceDeps,work:Job,data:Series}} ctx - Current work
+ * @param {Round|undefined} previous - Last review considered by the series
+ * @returns {Promise<Job | undefined>} The review, or undefined
+ */
 export async function reviewForDecision(ctx, previous) {
   const { work, data } = ctx;
   const head = work.metadata.commit;
@@ -79,9 +89,13 @@ export async function reviewForDecision(ctx, previous) {
   }
 }
 
-/** Lock the series and verify that this is still its pending request.
+/**
+ * Lock the series and verify that this is still its pending request.
  * @param {ApprovalsDeps} deps - Approval services
- * @param {Approval} approval - Owner request */
+ * @param {Approval} approval - Owner request
+ * @returns {Promise<{ root: Row, data: Series }>} The locked root and its
+ * series
+ */
 async function lockOwnerRound(deps, approval) {
   if (!approval.jobId) {
     throw conflict('Review decision has no work item');
@@ -187,10 +201,15 @@ export async function escalate(ctx, reason) {
   }
 }
 
-/** @param {Context} ctx - Locked work
+/**
+ * Creates the approval that asks the owner what the loop does next.
+ *
+ * @param {Context} ctx - Locked work
  * @param {string} reason - Escalation trigger
  * @param {Awaited<ReturnType<typeof available>>} actions - Eligible choices
- * @param {string} [ruleId] - Matching authorization */
+ * @param {string} [ruleId] - Matching authorization
+ * @returns {Promise<Approval>} The pending approval
+ */
 function ownerRequest({ deps, data, work, root }, reason, actions, ruleId) {
   const history = summary(data.history);
   const head = work.metadata.commit;
@@ -311,8 +330,11 @@ export async function approve(ctx, job, owner) {
   await save(ctx, 'approved', `${reason}${status}`);
 }
 
-/** Consume an owner decision once, under the same lock as its next action.
- * @param {Context} ctx - Locked work */
+/**
+ * Consume an owner decision once, under the same lock as its next action.
+ * @param {Context} ctx - Locked work
+ * @returns {Promise<void>}
+ */
 export async function resolveOwner(ctx) {
   const { deps, data, work } = ctx;
   if (!data.approvalId) {
@@ -345,9 +367,14 @@ export async function resolveOwner(ctx) {
   return continueAfterDecision(ctx, actions, approval);
 }
 
-/** @param {Context} ctx - Locked work
+/**
+ * Grants the chosen rounds and queues the next step.
+ *
+ * @param {Context} ctx - Locked work
  * @param {Awaited<ReturnType<typeof available>>} actions - Eligible next actions
- * @param {Approval} approval - Owner's choice */
+ * @param {Approval} approval - Owner's choice
+ * @returns {Promise<void>}
+ */
 function continueAfterDecision(ctx, actions, approval) {
   const { data } = ctx;
   const sweep = approval.detail.choice === 'sweep';

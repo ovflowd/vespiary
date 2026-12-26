@@ -6,6 +6,8 @@
  * @param {string} path - API path
  * @param {unknown} [body] - Request payload
  * @param {string} [method] - HTTP method
+ * @returns {Promise<{status: number, body: ReturnType<typeof JSON.parse> |
+ * null}>}
  */
 export const callUpdatesApi = async (
   daemon,

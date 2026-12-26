@@ -14,7 +14,10 @@ const once =
   'Vespiary runs these commands once on the current code of demo. If all of them pass, every job and every landing has to pass them from then on.';
 const consequence = `${once} The project also keeps the setup command, which then runs before every job, reviews included.`;
 
-/** @param {any} action - What the agent proposes */
+/**
+ * @param {any} action - What the agent proposes
+ * @returns {{ id: string; ref: string; kind: string; state: string; summary: string; requestedBy: string; createdAt: number; expiresAt: number; detail: { context: string; options: ({ label: string; consequence: string; action: any; } | { action?: undefined; label: string; consequence: string; })[]; }; }} A request to add checks.
+ */
 const decision = action => ({
   id: 'ap_checks',
   ref: 'K7Q2',

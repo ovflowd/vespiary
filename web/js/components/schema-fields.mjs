@@ -75,13 +75,19 @@ export const AddButton = ({ children, name, disabled, onClick }) =>
     <${Icon} name="plus" />${children}
   </button>`;
 
-/** @param {FieldProps} props - Key/value settings with multiline values */
+/**
+ * @param {FieldProps} props - Key/value settings with multiline values
+ * @returns {Markup} Markup for “New entry”, or no content when hidden.
+ */
 export const RecordField = ({ label, value, onChange, hint }) => {
   const entry = useContext(DraftFieldScope);
   const items = /** @type {Record<string, string>} */ (value ?? {});
   const [local, setLocal] = useState('');
   const pending = entry ? (entry.form.pending[entry.path]?.text ?? '') : local;
-  /** @param {string} text - Unfinished KEY=value entry */
+  /**
+   * @param {string} text - Unfinished KEY=value entry
+   * @returns {void} No return value.
+   */
   const edit = text =>
     entry ? entry.form.setPending(entry.path, text) : setLocal(text);
   const equals = pending.indexOf('=');
@@ -185,7 +191,10 @@ export const EnumField = ({
  */
 export const ListField = ({ label, schema, value, onChange, hint }) => {
   const numeric = schema.items.type !== 'string';
-  /** @param {string} text - Unfinished list value */
+  /**
+   * @param {string} text - Unfinished list value
+   * @returns {{ value: null; note?: undefined } | { value: string; note?: undefined } | { value: null; note: string }} The parsed list item, or a validation note when the input cannot be added.
+   */
   const parse = text => {
     const item = text.trim();
     if (!item) {
@@ -200,7 +209,10 @@ export const ListField = ({ label, schema, value, onChange, hint }) => {
       ? { value: item }
       : { value: null, note: 'Enter a valid number.' };
   };
-  /** @param {string[]} next - The edited chips */
+  /**
+   * @param {string[]} next - The edited chips
+   * @returns {void} No return value.
+   */
   const update = next => onChange(numeric ? next.map(Number) : next);
 
   return html`<${ChipsField}

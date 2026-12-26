@@ -10,6 +10,7 @@ import { tempDirectory } from '#test/temp.mjs';
 
 import { agentPortCheck } from '../agent-port.mjs';
 
+/** @import { Check } from '../../types.d.ts' */
 /** @import { AddressInfo } from 'node:net' */
 /** @import { BootstrapConfig } from '#config/types.d.ts' */
 
@@ -49,6 +50,7 @@ describe("the daemon's port and jobs", () => {
   /**
    * @param {{ host?: string, port?: number, agentUser?: string | null, agentSocket?: string }} [options]
    * - What differs from a daemon with an agent user
+   * @returns {Promise<Check>}
    */
   const check = (options = {}) => {
     const config = {

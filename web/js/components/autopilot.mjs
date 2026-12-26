@@ -18,13 +18,19 @@ import { Toggletip } from './tooltip.mjs';
 import { Badge } from './ui/badge.mjs';
 import { Card } from './ui/card.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
 /** Accepting the findings ends the loop, but the merge queue still wants an
  * approved review. A blocker then remains in the last round.
- * @param {any} pilot - Review loop */
+ * @param {any} pilot - Review loop
+ * @returns {boolean} Whether the check passes for review loop.
+ */
 const accepted = pilot =>
   pilot.status === 'approved' && pilot.counts?.at(-1) > 0;
 
-/** @param {any} pilot - Review loop */
+/**
+ * @param {any} pilot - Review loop
+ * @returns {string} The result for review loop.
+ */
 export const loopStatus = pilot => {
   const text = [
     pilot.round && `Round ${pilot.round} of ${pilot.limit}`,
@@ -36,18 +42,27 @@ export const loopStatus = pilot => {
   return text.charAt(0).toUpperCase() + text.slice(1);
 };
 
-/** @param {any} pilot - Current review loop */
+/**
+ * @param {any} pilot - Current review loop
+ * @returns {string} The message describing the current stage of the review.
+ */
 export const loopLabel = pilot =>
   `Review loop${pilot.round ? `: round ${pilot.round}/${pilot.limit}` : ''}${pilot.automatic ? ', extended automatically' : ''}${pilot.status ? `, ${statusLabel(pilot)}` : ''}`;
 
-/** @param {{job:any}} props - Work, review or fix */
+/**
+ * @param {{job:any}} props - Work, review or fix
+ * @returns {Markup} Markup for the autopilot badge, or no content when hidden.
+ */
 export const AutopilotBadge = ({ job }) =>
   job.autopilot
     ? html` <${Badge} tone="info" plain=${true}>${loopLabel(job.autopilot)}<//>
         <${ReviewProgress} pilot=${job.autopilot} />`
     : null;
 
-/** @param {{pilot:any}} props - Current round and grants */
+/**
+ * @param {{pilot:any}} props - Current round and grants
+ * @returns {Markup} Markup for the row, or no content when hidden.
+ */
 const Rounds = ({ pilot }) => {
   const { round, limit, extensions, automatic } = pilot;
   if (!limit) {
@@ -63,7 +78,9 @@ const Rounds = ({ pilot }) => {
 };
 
 /** @param {any} job - Job
- * @param {any} pilot - Current status */
+ * @param {any} pilot - Current status
+ * @returns {boolean} Whether can stop.
+ */
 const canStop = (job, pilot) =>
   pilot
     ? [
@@ -82,7 +99,10 @@ const canStop = (job, pilot) =>
       job.mode === 'rw' &&
       ['queued', 'leased', 'running', 'parked'].includes(job.state);
 
-/** @param {{job:any}} props - Only the root job carries the round history. */
+/**
+ * @param {{job:any}} props - Only the root job carries the round history.
+ * @returns {Markup} Markup for the badge, or no content when hidden.
+ */
 export function ReviewChip({ job }) {
   const pilot = job.autopilot;
   if (!pilot?.round && !pilot?.status) {
@@ -105,7 +125,10 @@ export function ReviewChip({ job }) {
   </button>`;
 }
 
-/** @param {{job:any,reload:()=>void}} props - Job and refresh action */
+/**
+ * @param {{job:any,reload:()=>void}} props - Job and refresh action
+ * @returns {Markup} Markup for “Stop review”.
+ */
 export function ReviewActions({ job, reload }) {
   const pilot = job.autopilot;
   const active = canStop(job, pilot) && isAdmin();
@@ -142,7 +165,10 @@ export function ReviewActions({ job, reload }) {
   }`;
 }
 
-/** @param {{job:any,reload:()=>void,approval?:any}} props - Job and refresh action */
+/**
+ * @param {{job:any,reload:()=>void,approval?:any}} props - Job and refresh action
+ * @returns {Markup} Markup for “Review loop”, or no content when hidden.
+ */
 export function ReviewHistory({ job, reload, approval }) {
   if (!job) {
     return html`<${Card} title="Review loop"
@@ -171,7 +197,10 @@ export function ReviewHistory({ job, reload, approval }) {
   />`;
 }
 
-/** @param {{pilot:any,active:boolean,owner:boolean}} props - Current phase */
+/**
+ * @param {{pilot:any,active:boolean,owner:boolean}} props - Current phase
+ * @returns {Markup} Markup for the loop badge.
+ */
 function LoopBadge({ pilot, active, owner }) {
   if (accepted(pilot)) {
     return html`<${Badge} tone="warn">Findings accepted<//>`;
@@ -184,7 +213,10 @@ function LoopBadge({ pilot, active, owner }) {
   >`;
 }
 
-/** @param {{pilot:any}} props - How far the loop got and which way it goes */
+/**
+ * @param {{pilot:any}} props - How far the loop got and which way it goes
+ * @returns {Markup} Markup for the rounds.
+ */
 const LoopMarks = ({ pilot }) =>
   html`<div class="row review-marks">
     <${Rounds} pilot=${pilot} />
@@ -192,7 +224,10 @@ const LoopMarks = ({ pilot }) =>
     <${ReviewProgress} pilot=${pilot} />
   </div>`;
 
-/** @param {{pilot:any,child:boolean,active:boolean,open:boolean,setOpen:(open:boolean)=>void,change:(action:string)=>Promise<void>,owner:boolean,approval:any,reload:()=>void}} props - Header actions */
+/**
+ * @param {{pilot:any,child:boolean,active:boolean,open:boolean,setOpen:(open:boolean)=>void,change:(action:string)=>Promise<void>,owner:boolean,approval:any,reload:()=>void}} props - Header actions
+ * @returns {Markup} Markup for the owner actions.
+ */
 function LoopActions({
   pilot,
   child,
@@ -211,7 +246,10 @@ function LoopActions({
   ${child ? html`<a class="button ghost small" href=${href(`${jobPath(pilot.root)}?rounds`)}>${view}</a><${RelatedRunAgain} id=${pilot.root} />` : html`<button type="button" class="ghost small" aria-controls="review-history" aria-expanded=${open} onClick=${() => setOpen(!open)}>${open ? 'Hide rounds' : view}</button>`}
   ${active && isAdmin() && html`<${Controls} paused=${paused} change=${change} />`}`;
 }
-/** @param {{job:any,pilot:any,reload:()=>void,approval?:any,active:boolean,change:(action:string)=>Promise<void>}} props - Review series */
+/**
+ * @param {{job:any,pilot:any,reload:()=>void,approval?:any,active:boolean,change:(action:string)=>Promise<void>}} props - Review series
+ * @returns {Markup} Markup for the card.
+ */
 function Loop({ job, pilot, active, change, reload, approval }) {
   const child = pilot.root && pilot.root !== job.id;
   const linked = !child && location.value.query.has('rounds');
@@ -265,7 +303,9 @@ function Loop({ job, pilot, active, change, reload, approval }) {
 }
 
 /** @param {any} job - Visible job
- * @param {any} pilot - Current phase */
+ * @param {any} pilot - Current phase
+ * @returns {Markup} Markup for the review commit.
+ */
 function reviewTarget({ state, metadata, id }, pilot) {
   const reviewing = ['queued', 'leased', 'running', 'parked'].includes(state);
   const sha = reviewing ? metadata?.reviewCommit : undefined;
@@ -274,11 +314,16 @@ function reviewTarget({ state, metadata, id }, pilot) {
   return target ? html` on commit <${ReviewCommit} sha=${target} />` : '.';
 }
 
-/** @param {any} pilot - Ended loop */
+/**
+ * @param {any} pilot - Ended loop
+ * @returns {string} The message explaining why the review ended.
+ */
 const stopped = ({ reason = 'The review loop stopped.' }) => reason;
 
 /** @param {any} job - Visible job
- * @param {any} pilot - Current phase */
+ * @param {any} pilot - Current phase
+ * @returns {Markup} Markup for the description.
+ */
 function description(job, pilot) {
   const target = reviewTarget(job, pilot);
   switch (pilot.status) {
@@ -314,7 +359,10 @@ function description(job, pilot) {
   }
 }
 
-/** @param {any} pilot - Review loop */
+/**
+ * @param {any} pilot - Review loop
+ * @returns {string} The result for review loop.
+ */
 function statusLabel(pilot) {
   if (pilot.status === 'approved') {
     return accepted(pilot) ? 'findings accepted' : 'ready to land';
@@ -322,7 +370,10 @@ function statusLabel(pilot) {
   return pilot.status === 'fixing' ? 'awaiting fix' : pilot.status;
 }
 
-/** @param {{paused:boolean,change:(action:string)=>Promise<void>}} props - Loop actions */
+/**
+ * @param {{paused:boolean,change:(action:string)=>Promise<void>}} props - Loop actions
+ * @returns {Markup} Markup for “Cancel loop”.
+ */
 function Controls({ paused, change }) {
   const panel = useRef(/** @type {HTMLDivElement|null} */ (null));
   return html`

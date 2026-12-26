@@ -139,7 +139,10 @@ function outcomeOf(
   { root, data, rounds, since, again },
   { landed, replaced, ended }
 ) {
-  /** @param {Map<string,number>} times - When something happened to a job */
+  /**
+   * @param {Map<string,number>} times - When something happened to a job
+   * @returns {boolean} Whether any round has a time since the cutoff.
+   */
   const later = times =>
     rounds.some(row => (times.get(String(row.id)) ?? 0) >= since);
   const merged = rounds.some(
@@ -176,7 +179,10 @@ function outcomeOf(
   }
 }
 
-/** @param {Row} row - Completed work with no new commit */
+/**
+ * @param {Row} row - Completed work with no new commit
+ * @returns {boolean} Whether the run ended without changing anything.
+ */
 function unchanged(row) {
   const { commit, baseCommit, committed } = fromJson(row.metadata, {});
   return (

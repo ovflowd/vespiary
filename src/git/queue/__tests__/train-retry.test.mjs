@@ -1,3 +1,7 @@
+/** @import { Project, Job } from '#services/models.d.ts' */
+/** @import { QueueJobLinks, QueueEvidence } from './types.d.ts' */
+/** @import { Entry } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -17,7 +21,10 @@ import { addFile, setup } from './train-fixture.mjs';
 /** @import { TestServices } from '#test/types.d.ts' */
 /** @import { Lane } from '../merge.mjs' */
 
-/** @param {TestServices} t - Diverged target fixture */
+/**
+ * @param {TestServices} t - Diverged target fixture
+ * @returns {Promise<{ base: string; original: string; p: Project; add: (commit?: string, branch?: string, baseCommit?: string | null, { parentId, depends }?: QueueJobLinks) => Promise<string>; finish: (resultSummary: string, metadata: QueueEvidence) => Promise<Job>; step: (id?: string) => Promise<Entry>; ctx: ModuleContext; input: { project: string; title: string; prompt: string; }; actor: { by: string; }; source: string; run: (...args: string[]) => Promise<string>; head: string; moved: string; }>}
+ */
 async function diverged(t) {
   const repo = await setup(t);
   const tree = await repo.run('rev-parse', `${repo.base}^{tree}`);

@@ -9,6 +9,8 @@ import { requestId } from './input-schemas.mjs';
 import { authorizeEnqueue } from './queue-authorization.mjs';
 import { clip, result } from './result.mjs';
 
+/** @import { Job } from '../../services/models.d.ts' */
+/** @import { ToolResult } from '../types.d.ts' */
 /** @import { EnqueueInput } from '#services/queue/enqueue.mjs' */
 /** @import { Actor } from '#services/types.d.ts' */
 /** @import {ToolCall} from '../types.d.ts' */
@@ -27,7 +29,9 @@ export const followupTools = [
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
     /** @param {{ for: "agents" | "checks" | "person"; after?: string; limit: number }} args - Part of the list
-     * @param {ToolCall} call - Authenticated caller */
+     * @param {ToolCall} call - Authenticated caller
+     * @returns {Promise<ToolResult>} The requested page of follow-ups.
+     */
     async run(args, call) {
       const scope = await scopeFor(call.services, call.auth);
       const { items, next } = await call.services.followups.list(scope, args);
@@ -65,7 +69,9 @@ export const followupTools = [
     }),
     annotations: { destructiveHint: false, openWorldHint: false },
     /** @param {{ project: string; request_id?: string }} args - Project
-     * @param {ToolCall} call - Authenticated caller */
+     * @param {ToolCall} call - Authenticated caller
+     * @returns {Promise<ToolResult>} The recorded follow-up job result.
+     */
     async run(args, call) {
       const actor = await authorizeEnqueue(call, args);
       const scope = await scopeFor(call.services, call.auth);
@@ -78,7 +84,9 @@ export const followupTools = [
         {
           /** Hold the job while a remote runner's request is open.
            * @param {EnqueueInput} input - The job
-           * @param {Actor} by - Who queues it */
+           * @param {Actor} by - Who queues it
+           * @returns {Promise<Job>} The queued job, including any runner hold.
+           */
           async enqueue(input, by) {
             const { job, approvalRef } = await enqueueWatched(
               call.services,

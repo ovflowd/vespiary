@@ -46,7 +46,9 @@ const replaceTarget = () => {
 
 /** @param {string} head - Reviewed commit
  * @param {string} checkout - Where Git reads
- * @param {string} base - Start of the diff */
+ * @param {string} base - Start of the diff
+ * @returns {string}
+ */
 const review = (head, checkout, base) => {
   const range = ['-C', checkout, 'diff', '--no-ext-diff', '--no-textconv'];
   const files = git(...range, '--name-only', base, head).split('\n');

@@ -239,7 +239,11 @@ const copilot = (run, entries) => {
   }
 };
 
-/** @param {{root:string,servers:{server:Server}[]}} input - Isolated job files */
+/**
+ * @param {{root:string,servers:{server:Server}[]}} input - Isolated job files
+ * @returns {Promise<Record<string, { command: string; args: string[]; }>>}
+ * Checkout paths to track for cleanup.
+ */
 const materialize = async ({ servers, root }) => {
   /** @type {Record<string,{command:string,args:string[]}>} */
   const entries = {};
@@ -262,7 +266,10 @@ const materialize = async ({ servers, root }) => {
 /** Publish only complete skill directories, keeping partial writes out of the agent home.
  * @param {{skill:Skill}[]} skills - Applicable pins
  * @param {string} root - Private staging area
- * @param {string} home - Agent home */
+ * @param {string} home - Agent home
+ * @returns {Promise<{ available: { skill: Skill; }[]; warnings: string[]; }>}
+ * Available skills and sanitized warnings for those that could not be installed.
+ */
 const deliverSkills = async (skills, root, home) => {
   const available = [];
   /** @type {string[]} */
@@ -300,7 +307,9 @@ const deliverSkills = async (skills, root, home) => {
 
 /** Keep private host paths out of the job view.
  * @param {string} name - Skill
- * @param {unknown} error - Filesystem failure */
+ * @param {unknown} error - Filesystem failure
+ * @returns {string} A warning suitable for the job log.
+ */
 const skillWarning = (name, error) => {
   const reason =
     error instanceof Error && 'code' in error

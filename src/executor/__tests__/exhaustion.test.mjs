@@ -1,3 +1,5 @@
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
@@ -18,7 +20,10 @@ beforeEach(async () => {
 });
 afterEach(() => t.cleanup());
 
-/** The parts of the executor runtime the watch reads. */
+/**
+ * The parts of the executor runtime the watch reads.
+ * @returns {ExecutorRuntime}
+ */
 const runtime = () =>
   /** @type {ExecutorRuntime} */ (
     /** @type {unknown} */ ({
@@ -26,7 +31,10 @@ const runtime = () =>
     })
   );
 
-/** @param {string} kind */
+/**
+ * @param {string} kind
+ * @returns {VespiaryEvent[]}
+ */
 const alerts = kind =>
   t.eventsOf('alert').filter(event => event.data.kind === kind);
 

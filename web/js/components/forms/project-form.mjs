@@ -150,6 +150,7 @@ export const PushSelect = ({ kind = 'git', value, onChange }) => {
  * @param {string[]} labels - Placement labels
  * @param {boolean | undefined} push - The requested push behavior
  * @param {ProjectFormProps['accountFor']} accountFor - Account for the source URL
+ * @returns {Promise<{id: string, name: string, warning?: string}>} The project record returned by the create or import endpoint.
  */
 const createProject = (draft, labels, push, accountFor) => {
   const name = draft.name.trim();
@@ -205,7 +206,12 @@ export const ProjectForm = ({ onDone, onCancel, gitFields, accountFor }) => {
   const form = useProjectSubmit(
     () => createProject(draft, draft.labels, draft.push, accountFor),
     async project => {
-      toast(`Project ${project.name} added.`, 'ok');
+      const added = `Project ${project.name} added.`;
+      if (project.warning) {
+        toast(`${added} Warning: ${project.warning}`);
+      } else {
+        toast(added, 'ok');
+      }
       await onDone(project);
     }
   );

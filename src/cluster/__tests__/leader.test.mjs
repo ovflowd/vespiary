@@ -1,3 +1,10 @@
+/** @import { LeaderElector } from '../types.d.ts' */
+/** @import { Store } from '#store/types.d.ts' */
+/** @import { ManualClock } from '#test/types.d.ts' */
+/** @import { createEventBus } from '#core/events.mjs' */
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
+/** @import { createPaths } from '#core/paths.mjs' */
+
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
@@ -19,6 +26,7 @@ const log = createLogger({ level: 'silent' });
  * Two nodes' services over one shared store and one manual clock: the shape of
  * a postgres cluster.
  * @param {'sqlite' | 'postgres'} driver
+ * @returns {Promise<{ a: LeaderElector & { changes: boolean[]; }; b: LeaderElector & { changes: boolean[]; }; other: Services; elector: (nodeId: string, services: Services, mode?: 'standalone' | 'member' | 'satellite') => LeaderElector & { changes: boolean[]; }; services: Services; store: Store; storePath: string | null; clock: ManualClock; events: ReturnType<typeof createEventBus>; recorded: VespiaryEvent[]; paths: ReturnType<typeof createPaths>; nodeId: string; eventsOf(type: string): VespiaryEvent[]; cleanup(): Promise<void>; [Symbol.asyncDispose](): PromiseLike<void>; }>}
  */
 async function twoNodes(driver) {
   const base = await createTestServices({ driver, nodeId: 'n_alpha' });
@@ -35,6 +43,7 @@ async function twoNodes(driver) {
    * @param {string} nodeId
    * @param {Services} services
    * @param {'standalone' | 'member' | 'satellite'} [mode]
+   * @returns {LeaderElector & { changes: boolean[]; }}
    */
   const elector = (nodeId, services, mode = 'member') => {
     const instance = createLeaderElector(

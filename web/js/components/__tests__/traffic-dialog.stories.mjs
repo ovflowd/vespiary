@@ -15,7 +15,10 @@ const empty = {
   calls: {},
   requests: {},
 };
-/** @param {number} n - Scale of this operation */
+/**
+ * @param {number} n - Scale of this operation
+ * @returns {{ series: number[]; total: number; failed: number; timedOut: number; p50Ms: number; p95Ms: number; bytesIn: number; bytesOut: number; lastSeen: number }} The series, a, b and 0.
+ */
 const counts = n => {
   const series = Array.from({ length: 24 }, (_, i) => ((i * n) % 7) + n);
   return {

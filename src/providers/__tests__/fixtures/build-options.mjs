@@ -67,6 +67,7 @@ export const orchestratorOptions = id => {
  * Asserts the MCP token is not on the command line.
  *
  * @param {string[]} args - The invocation's arguments
+ * @returns {void}
  */
 export const noSecretIn = args =>
   assert.ok(

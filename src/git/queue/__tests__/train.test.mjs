@@ -17,6 +17,8 @@ import { summary } from '../summary.mjs';
 import { patches, setup } from './train-fixture.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
+/** @import { Entry } from '../types.d.ts' */
+/** @import { Job } from '../../../services/models.d.ts' */
 
 it('keeps absent patches eligible for integration', async () => {
   for (const scenario of ['whitespace', 'revert', 'ancestor revert']) {
@@ -37,7 +39,9 @@ it('keeps absent patches eligible for integration', async () => {
 });
 
 /** An entry whose integration runs Git hooks.
- * @param {TestServices} t - Fixture */
+ * @param {TestServices} t - Fixture
+ * @returns {Promise<{ step: (id?: string) => Promise<Entry>; integration: Job; refuse: (node: string, offer: { noGitHooks?: boolean; unavailable?: Record<string, string>; }) => Promise<void>; }>} The step function, job and repository of the entry.
+ */
 async function hooked(t) {
   const { add, step, reviewed, different, run } = await patches(t);
   const { jobs, nodes, queue, settings } = t.services;
@@ -127,7 +131,10 @@ it('checks the full reviewed range after a pre-enrollment revert', async () => {
       'undo A'
     );
     const blob = await run('hash-object', '-w', '/dev/null');
-    /** @param {string} parent - Apply B with or without A */
+    /**
+     * @param {string} parent - Apply B with or without A
+     * @returns {Promise<string>}
+     */
     async function append(parent) {
       await run('read-tree', parent);
       await run(

@@ -23,6 +23,9 @@ import { defaults, filterFindings } from './followups/filters.mjs';
 import { FindingGroup, occurrences } from './followups/finding-row.mjs';
 import { FindingFilters, SelectionToolbar } from './followups/toolbar.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
+/** @import { FindingSelection } from './followups/finding-row.mjs' */
+
 const columns = [
   { label: 'Severity', class: 'finding-badge' },
   { label: 'Class', class: 'finding-badge' },
@@ -34,11 +37,16 @@ const columns = [
 ];
 /** A decision needs its question first. The rest is in Details. */
 const decisionColumns = [columns[0], 'Decision', 'Location', ACTIONS_COLUMN];
-/** Link to the daemon review policy, in a sentence. */
+/** Link to the daemon review policy, in a sentence.
+ * @returns {Markup} A link to review settings
+ */
 const settings = () =>
   html`<a href=${href('/settings/swarm/review')}>Settings → Review</a>`;
 
-/** @param {{id?:string}} props - Optional registry record */
+/**
+ * @param {{id?:string}} props - Optional registry record
+ * @returns {Markup} The requested finding or the selected follow-up registry
+ */
 export function FollowupsPage({ id }) {
   const view =
     location.value.query.get('view') === 'agents' ? 'agents' : 'person';
@@ -47,7 +55,10 @@ export function FollowupsPage({ id }) {
     : html`<${Registry} key=${view} view=${view} />`;
 }
 
-/** @param {{view:string,open?:{person:number,agents:number}}} props - Who acts on the follow-ups shown */
+/**
+ * @param {{view:string,open?:{person:number,agents:number}}} props - Who acts on the follow-ups shown
+ * @returns {Markup} Tabs for switching among follow-up views
+ */
 const Views = ({ view, open }) =>
   html`<${Tabs}
     primary
@@ -60,7 +71,16 @@ const Views = ({ view, open }) =>
     ]}
   />`;
 
-/** Keep typed text mounted while the result page changes. */
+/** Keep typed text mounted while the result page changes.
+ * @returns {{
+ * filters: { search: string; project: string; category: string; severity:
+ * string; status: string };
+ * page: number;
+ * size: number;
+ * apply: (values: Partial<typeof defaults>) => void;
+ * change: (target: number, limit: number) => void
+ * }} URL-backed filters, page size, and navigation controls
+ */
 function useQuery() {
   const [filters, setFilters] = useState(defaults);
   const [page, setPage] = useState(1);
@@ -89,13 +109,20 @@ function useClamp({ page, size, change }, total) {
   }, [total, page, size]);
 }
 
-/** @param {URLSearchParams} params - Filters for a compact selection */
+/**
+ * @param {URLSearchParams} params - Filters for a compact selection
+ * @returns {Promise<ReturnType<typeof occurrences>>} The individual finding
+ * occurrences across all pages
+ */
 async function loadSelection(params) {
   const result = await api.get(`/followups?grouped=selection&${params}`);
   return result.items.flatMap(occurrences);
 }
 
-/** @param {{id?:string,reload:()=>void}} props - Registry navigation */
+/**
+ * @param {{id?:string,reload:()=>void}} props - Registry navigation
+ * @returns {Markup} The follow-up heading and contextual actions
+ */
 function Header({ id, reload }) {
   return html`<${PageHeader}
     title="Follow-ups"
@@ -113,7 +140,10 @@ function Header({ id, reload }) {
 
 const events = ['job.review', 'job.updated', 'job.queued', 'settings.changed'];
 
-/** @param {{id:string}} props - One follow-up, with its evidence open */
+/**
+ * @param {{id:string}} props - One follow-up, with its evidence open
+ * @returns {Markup} The selected finding with loading and error feedback
+ */
 function Detail({ id }) {
   const query = useQuery();
   const { data, error, loading, reload } = useResource(
@@ -130,7 +160,9 @@ function Detail({ id }) {
 }
 
 /** Keep the columns while records load.
- * @param {{decide?:boolean}} props - Whether they wait for a person */
+ * @param {{decide?:boolean}} props - Whether they wait for a person
+ * @returns {Markup} An empty findings table with loading state
+ */
 const Placeholder = ({ decide }) =>
   html`<${DataTable}
     caption="Review follow-ups"
@@ -139,7 +171,10 @@ const Placeholder = ({ decide }) =>
     busy
   />`;
 
-/** @param {{count:number}} props - Review decisions outside the registry */
+/**
+ * @param {{count:number}} props - Review decisions outside the registry
+ * @returns {Markup} A link to waiting review loops when their count is positive
+ */
 const WaitingLoops = ({ count }) =>
   count > 0 &&
   html`<p>
@@ -148,7 +183,10 @@ const WaitingLoops = ({ count }) =>
     >
   </p>`;
 
-/** @param {{view:string}} props - Who acts on the follow-ups shown */
+/**
+ * @param {{view:string}} props - Who acts on the follow-ups shown
+ * @returns {Markup} The selected registry with its filters and findings
+ */
 function Registry({ view }) {
   const query = useQuery();
   const { filters, page, size } = query;
@@ -182,13 +220,18 @@ function Registry({ view }) {
 }
 
 /** What a person needs to steer the agents, and to look things up.
- * @param {{query:ReturnType<typeof useQuery>,data:any,empty:boolean,refresh:()=>void}} props - Loaded page */
+ * @param {{query:ReturnType<typeof useQuery>,data:any,empty:boolean,refresh:()=>void}} props - Loaded page
+ * @returns {Markup} Cleanup controls and the notice for waiting reviews
+ */
 const AgentTools = ({ query, data, empty, refresh }) => html`
   ${data?.cleanUps && html`<${CleanUps} items=${data.cleanUps} automatic=${data.review?.autoCleanUp} refresh=${refresh} />`}
   ${!empty && html`<${FindingFilters} ...${query} facets=${data?.facets} counts=${data?.counts ?? {}} />`}
 `;
 
-/** @param {{items:any[],detail?:any,review?:any,refresh:()=>void,admin?:boolean}} props - In-memory registry for previews */
+/**
+ * @param {{items:any[],detail?:any,review?:any,refresh:()=>void,admin?:boolean}} props - In-memory registry for previews
+ * @returns {Markup} The findings table or an empty state for the current view
+ */
 export function FollowupsList({
   items,
   detail,
@@ -233,7 +276,16 @@ export function FollowupsList({
 
 /** @typedef {ReturnType<typeof useQuery> & {items:any[],total:number,detail:boolean,decide?:boolean,admin:boolean,refresh:()=>void,selectAll:()=>any[]|Promise<any[]>}} ResultProps */
 
-/** @param {ResultProps} props - Selection scope */
+/**
+ * @param {ResultProps} props - Selection scope
+ * @returns {{
+ * toolbar: Markup;
+ * selection: (members: FindingSelection[]) => {checked: boolean; partial:
+ * boolean; toggle: (() => void) | null};
+ * selectable: boolean;
+ * finish: () => void
+ * }} The selection toolbar and controls for marking or clearing findings
+ */
 function useSelection(props) {
   const { items, admin, detail, filters, total, size, refresh, selectAll } =
     props;
@@ -242,7 +294,9 @@ function useSelection(props) {
     complete: false,
   });
   /** @param {any[]} next - Chosen findings
-   * @param {boolean} [every] - Whether they are all that match */
+   * @param {boolean} [every] - Whether they are all that match
+   * @returns {void} No value
+   */
   const choose = (next, every = false) =>
     setSelection({ selected: next, complete: every });
   const selectable = admin && !detail && filters.status === 'Open';
@@ -258,7 +312,14 @@ function useSelection(props) {
   };
   const checked = new Set(selected.map(i => i.id));
   const matching = items.filter(i => i.matches !== false).flatMap(occurrences);
-  /** @param {any[]} members - Page, group or single finding */
+  /**
+   * @param {any[]} members - Page, group or single finding
+   * @returns {{
+   * checked: boolean;
+   * partial: boolean;
+   * toggle: (() => void) | null
+   * }} Full or partial selection state and the available toggle
+   */
   function selection(members) {
     const count = members.filter(i => checked.has(i.id)).length;
     const ids = new Set(members.map(i => i.id));
@@ -288,7 +349,11 @@ function useSelection(props) {
   return { toolbar, selection, selectable, finish };
 }
 
-/** @param {ResultProps} props - One group page */
+/**
+ * @param {ResultProps} props - One group page
+ * @returns {Markup} Finding rows with selection controls, or the matching empty
+ * state
+ */
 function Results(props) {
   const { items, total, detail, admin, filters, page, size, change, apply } =
     props;
@@ -322,7 +387,10 @@ function Results(props) {
     <//>`;
 }
 
-/** @param {{review:any,agents?:number,waiting?:number}} props - Daemon defaults, and what agents still have when nothing needs a person */
+/**
+ * @param {{review:any,agents?:number,waiting?:number}} props - Daemon defaults, and what agents still have when nothing needs a person
+ * @returns {Markup} The empty registry message for the selected follow-up view
+ */
 function EmptyRegistry({ review, agents, waiting }) {
   const title = waiting ? 'No follow-up decisions' : 'Nothing needs you';
   const off =

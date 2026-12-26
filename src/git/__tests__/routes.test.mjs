@@ -460,6 +460,7 @@ describe('git routes', () => {
      * @param {string} path - Its route
      * @param {string} kind - The kind of host
      * @param {Record<string, unknown>} input - What the host needs
+     * @returns {Promise<any>} The started sign-in.
      */
     const start = async (path, kind, input) => {
       const terms = await post('/integrations/terms/challenge', { kind });

@@ -17,6 +17,8 @@ const PINNED = [
 /**
  * Read `memory.stat`. A missing file has no counters.
  * @param {string} dir - Controller directory
+ * @returns {Promise<Map<string, number>>}
+ * Parsed byte counters keyed by kernel counter name.
  */
 const readStat = async dir => {
   const stat = await readFile(join(dir, 'memory.stat'), 'utf8').catch(() => '');
@@ -32,6 +34,7 @@ const readStat = async dir => {
  * Add up counters, taking a missing one as zero.
  * @param {Awaited<ReturnType<typeof readStat>>} values - Parsed `memory.stat`
  * @param {string[]} names - Counters to add up
+ * @returns {number} A total in the counter's native units.
  */
 const sum = (values, names) =>
   names.reduce((total, name) => total + (values.get(name) ?? 0), 0);
@@ -39,6 +42,8 @@ const sum = (values, names) =>
 /**
  * File cache charged to a cgroup and everything below it.
  * @param {string} dir - Controller directory
+ * @returns {Promise<number>}
+ * Bytes the cgroup charges for active and inactive file pages.
  */
 export const fileCache = async dir => {
   const values = await readStat(dir);
@@ -52,6 +57,8 @@ export const fileCache = async dir => {
  * @param {string} dir - Controller directory
  * @param {string} [root] - Cgroup mount
  * @param {string} [meminfo] - Host counters
+ * @returns {Promise<number>}
+ * Zero when no swap remains available within the hierarchy.
  */
 export const swapRoom = async (dir, root = ROOT, meminfo = '/proc/meminfo') => {
   const host = await readFile(meminfo, 'utf8').catch(() => '');
@@ -82,6 +89,8 @@ export const swapRoom = async (dir, root = ROOT, meminfo = '/proc/meminfo') => {
  * @param {string} dir - Controller directory
  * @param {string} [root] - Cgroup mount
  * @param {string} [meminfo] - Host counters
+ * @returns {Promise<{ softLimit: number | null; psi: number | null; cache: number; unreclaimable: number | null; }>}
+ * A sample with unavailable readings preserved as null.
  */
 export const readJobMemory = async (dir, root, meminfo) => {
   const [values, softLimit, psi, swap] = await Promise.all([

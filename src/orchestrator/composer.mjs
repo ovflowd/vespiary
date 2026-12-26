@@ -13,6 +13,8 @@ export const CODEX_FRAME = '\0';
 /**
  * @param {RegExp[]} patterns - Provider markers
  * @param {string} line - Terminal row
+ * @returns {boolean}
+ * Whether any provider pattern matches, independent of prior matches.
  */
 export const matchesAny = (patterns, line) =>
   patterns.some(pattern => {
@@ -91,6 +93,8 @@ export const PROMPT_PREFIX = /^[>❯›][ \t\u00a0]?/u;
 
 /**
  * @param {string[]} lines - Rows after a possible Codex prompt
+ * @returns {boolean}
+ * Whether the candidate rows resemble transcript output or a prompt.
  */
 const ambiguousCodexRows = lines => lines.some(line => /^[›•■⚠]/u.test(line));
 
@@ -99,6 +103,12 @@ const ambiguousCodexRows = lines => lines.some(line => /^[›•■⚠]/u.test(l
  * a second footer above the actual shortcut row are still input.
  * @param {string[]} lines - Terminal rows
  * @param {number} start - Codex marker
+ * @returns {{ start: number;
+ * end: number;
+ * framed: boolean;
+ * bare: boolean;
+ * ambiguous: boolean;
+ * }} An unframed composer candidate with its bounds and ambiguity markers.
  */
 const codexBox = (lines, start) => {
   let end = lines.length;
@@ -130,6 +140,7 @@ const codexBox = (lines, start) => {
 /**
  * @param {string[]} lines - Terminal rows
  * @param {number} bottom - Bottom border
+ * @returns {number[]} Candidate upper-border rows in display order.
  */
 const frameTops = (lines, bottom) =>
   lines.slice(0, bottom).flatMap((line, i) => {
@@ -198,6 +209,8 @@ export const inputBox = (lines, provider) => {
  * @param {string[]} lines - Physical terminal rows
  * @param {InputBox} box - Bounds reported by the text parser
  * @param {CursorCapture} [capture] - Cursor from tmux
+ * @returns {number | null}
+ * The verified composer row index, or null when it cannot be located.
  */
 export const bareCodexStart = (lines, box, capture) => {
   if (capture?.cursorColumn !== 2) {
@@ -221,6 +234,8 @@ export const bareCodexStart = (lines, box, capture) => {
  * @param {InputBox} box - Bounds reported by the text parser
  * @param {{rows:string[], firstRow?:number}} verified - Transcript above the verified composer
  * @param {CursorCapture} capture - Current pane position
+ * @returns {string | null}
+ * The captured pane with input framed, or null if the boundary moved.
  */
 export const frameCodexInput = (lines, box, verified, capture) => {
   const { rows: transcript, firstRow } = verified;
@@ -266,6 +281,8 @@ export const frameCodexInput = (lines, box, verified, capture) => {
  * Only a verified Codex frame separates history from editable multiline input.
  * @param {string[]} lines - Terminal rows
  * @param {InputBox | null} box - Apparent composer bounds
+ * @returns {string[]}
+ * Transcript rows with the live input excluded when its boundary is known.
  */
 export const paneHistory = (lines, box) => {
   if (box?.framed) {
@@ -284,6 +301,7 @@ export const paneHistory = (lines, box) => {
 /**
  * @param {string[]} lines - Rows of a captured pane
  * @param {{start:number,end:number}} box - Bounds of its live composer
+ * @returns {string} Editable text with the prompt marker removed.
  */
 export const boxText = (lines, box) => {
   const body = lines.slice(box.start, box.end).join('\n').trimEnd();
@@ -296,6 +314,8 @@ export const boxText = (lines, box) => {
  * @param {string[]} lines - Rows of a captured pane
  * @param {InputBox} box - Live composer
  * @param {PaneHints} [hints] - Provider markers
+ * @returns {boolean}
+ * Whether the provider's queued status corroborates the placeholder.
  */
 export const queuedPlaceholder = (lines, box, hints) =>
   matchesAny(hints?.queuedPrompt ?? [], boxText(lines, box)) &&
@@ -329,6 +349,8 @@ export const withoutCode = lines => {
  * A spinner marks the end of the user turn but may precede a refusal.
  * @param {PaneHints} hints - Provider markers
  * @param {string[]} response - Provider rows up to the next turn
+ * @returns {"answered" | "failed" | "history" | "queued"}
+ * The strongest evidence in the reply so far.
  */
 const replyEvidence = (hints, response) => {
   const first = response.find(line => line.trim()) ?? '';
@@ -360,7 +382,10 @@ const responseRows = lines => {
   return lines.slice(0, next === -1 ? undefined : next);
 };
 
-/** @param {PaneHints} hints - Provider markers */
+/**
+ * @param {PaneHints} hints - Provider markers
+ * @returns {RegExp[]} Patterns that indicate activity after a matching prompt.
+ */
 const activityHints = hints => [
   ...hints.busy,
   ...hints.reply,
@@ -375,6 +400,8 @@ const activityHints = hints => [
  * @param {string} text - Expected user turn
  * @param {PaneHints} hints - Provider markers
  * @param {boolean} hasComposer - A live composer follows the transcript
+ * @returns {("answered" | "failed" | "history" | "queued" | false)[]}
+ * One evidence entry per match, with false for an unfinished match.
  */
 export const recordedTurns = (lines, text, hints, hasComposer) => {
   const activity = activityHints(hints);
@@ -408,6 +435,8 @@ export const recordedTurns = (lines, text, hints, hasComposer) => {
  * The rows above the live composer, or all of them without one.
  * @param {string} pane - Captured turns
  * @param {PaneHints} hints - Provider markers
+ * @returns {{ lines: string[]; hasComposer: boolean; }}
+ * Transcript rows and whether a live composer follows them.
  */
 export const transcriptOf = (pane, hints) => {
   const activity = activityHints(hints);
@@ -436,7 +465,11 @@ export const transcriptOf = (pane, hints) => {
  * @returns {'answered'|'history'|'queued'|'failed'|null} Evidence for this new turn only
  */
 export const turnEvidence = (before, after, text, hints = NO_PANE_HINTS) => {
-  /** @param {string} pane - Captured turns */
+  /**
+   * @param {string} pane - Captured turns
+   * @returns {("answered" | "failed" | "history" | "queued" | false)[]}
+   * Evidence for each occurrence of the submitted text.
+   */
   const turns = pane => {
     const { lines, hasComposer } = transcriptOf(pane, hints);
     return recordedTurns(lines, text, hints, hasComposer);
@@ -454,6 +487,7 @@ export const turnEvidence = (before, after, text, hints = NO_PANE_HINTS) => {
  * @param {string} after - Snapshot following Enter
  * @param {string} text - Submitted message or wake
  * @param {PaneHints} [hints] - Provider markers
+ * @returns {boolean} Whether a new match appeared across the two captures.
  */
 export const submittedLine = (before, after, text, hints) =>
   turnEvidence(before, after, text, hints) !== null;

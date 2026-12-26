@@ -18,6 +18,7 @@ import { fileSettings } from '../settings.mjs';
  *
  * @param {TestContext} t - Cleanup
  * @param {{ home: string }} h - Workspaces
+ * @returns {Promise<string>}
  */
 const besideHome = async (t, { home }) => {
   const dir = `${home}-owner`;

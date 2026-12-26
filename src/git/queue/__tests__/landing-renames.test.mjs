@@ -28,7 +28,9 @@ async function move({ work, commit }) {
 /** The work holds a line that the target took out, and the review starts at a
  * version that already had the line.
  * @param {Lab} repo - Checkout
- * @param {'target'|'work'} by - Who renames the file */
+ * @param {'target'|'work'} by - Who renames the file
+ * @returns {Promise<{ id: string; head: string; }>}
+ */
 async function keepsRemovedLine(repo, by) {
   const { work, commit, publish, submit } = repo;
   const start = await commit('start', { app: page({}) });
@@ -205,7 +207,9 @@ it('never moves a change from one file to a similar one unseen', async () => {
     const repo = await lab(t, { checks, conflicts: false });
     const { work, commit, publish, submit, review, drain, root } = repo;
     /** @param {string} name - Subject
-     * @param {Record<string,string|null>} files - New content, or none */
+     * @param {Record<string,string|null>} files - New content, or none
+     * @returns {Promise<string>}
+     */
     async function change(name, files) {
       /** @type {Record<string,string>} */
       const present = {};

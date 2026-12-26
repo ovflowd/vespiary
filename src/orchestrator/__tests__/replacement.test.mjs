@@ -27,7 +27,10 @@ let first;
 /** @type {Account} */
 let other;
 
-/** @param {string} label */
+/**
+ * @param {string} label
+ * @returns {Promise<Account>}
+ */
 const account = label =>
   reviewedAccount(h.services, {
     provider: 'claude',

@@ -42,6 +42,8 @@ const exposure = async ({ store }, jobId, person) => {
  * built. There is none while memory is off or when it could not be accepted.
  * @param {Deps} deps - Services
  * @param {Job} job - Leased job
+ * @returns {Promise<'project' | 'person' | null>} The allowed scope, or null
+ * when the job may not suggest.
  */
 export const suggestionScope = async (deps, job) => {
   const { memoryTokens } = await deps.settings.get('swarm');

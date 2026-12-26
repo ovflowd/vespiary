@@ -33,6 +33,7 @@ import {
 /**
  * A path check that finds only `present`.
  * @param {string[]} present
+ * @returns {(path: string) => Promise<boolean>}
  */
 const only = present => async (/** @type {string} */ path) =>
   present.includes(path);
@@ -41,6 +42,7 @@ const only = present => async (/** @type {string} */ path) =>
  * A directory holding a fake `docker` that logs its arguments and runs `body`.
  * @param {string} dir
  * @param {string} body
+ * @returns {Promise<string>}
  */
 async function fakeDocker(dir, body) {
   await mkdir(dir, { recursive: true });

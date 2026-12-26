@@ -31,6 +31,8 @@ import { cli, fakeBin } from './fixtures/cli.mjs';
 /** @import { AddressInfo } from 'node:net' */
 /** @import { TestContext } from 'node:test' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
+/** @import { SpawnSyncReturns } from 'child_process' */
+/** @import { CliResult } from './fixtures/cli.mjs' */
 
 /** What AWS takes as user data, the least of the clouds. */
 const USER_DATA_MAX = 16_384;
@@ -62,6 +64,7 @@ const profileRules = text =>
  * @param {TestContext} t - The test, which ends it
  * @param {{ version: string, features: string[], url?: string }} primary - Its
  * info, and the address it gives a join code for
+ * @returns {Promise<{ asked: [string | undefined, any][]; add: (args: string[]) => Promise<CliResult>; }>} The requests asked and the command runner.
  */
 const fakePrimary = async (t, { url = URL, ...info }) => {
   /** @type {[string | undefined, any][]} */
@@ -85,7 +88,10 @@ const fakePrimary = async (t, { url = URL, ...info }) => {
   await once(server, 'listening');
   const { port } = /** @type {AddressInfo} */ (server.address());
 
-  /** @param {string[]} args - What follows `nodes add --script` */
+  /**
+   * @param {string[]} args - What follows `nodes add --script`
+   * @returns {Promise<CliResult>} The command's result.
+   */
   const add = args =>
     cli([
       'nodes',
@@ -109,7 +115,10 @@ describe('vespiary nodes add --script', () => {
 
   after(() => primary.stop());
 
-  /** @param {string[]} args - What follows `nodes add` */
+  /**
+   * @param {string[]} args - What follows `nodes add`
+   * @returns {Promise<CliResult>} The command's result.
+   */
   const add = async args => {
     const result = await cli(['nodes', 'add', ...args], {
       env: { VESPIARY_SOCKET: primary.socket },
@@ -271,6 +280,7 @@ const sha256 = text => createHash('sha256').update(text).digest('hex');
  *
  * @param {{ sums?: string, nodeSums?: string }} [options] - Other
  * checksums than the right ones
+ * @returns {Promise<{ bin: string; code: string; root: string; run: (shell?: string, env?: Record<string, string>) => SpawnSyncReturns<string>; calls: () => Promise<string[]>; stdin: () => Promise<string[]>; path: string; [Symbol.asyncDispose]: () => Promise<void>; }>} The machine's folders and script runner.
  */
 const machine = async (options = {}) => {
   const temp = await tempDirectory('vsp-setup-');
@@ -391,6 +401,7 @@ chmod +x "${root}/usr/local/bin/vespiary"`,
    *
    * @param {string} [shell] - The shell
    * @param {Record<string, string>} [env] - How the fakes behave
+   * @returns {SpawnSyncReturns<string>} The finished process.
    */
   const run = (shell = 'sh', env = {}) =>
     spawnSync(shell, ['-c', script], {
@@ -404,7 +415,10 @@ chmod +x "${root}/usr/local/bin/vespiary"`,
       timeout: 20_000,
     });
 
-  /** @param {string} name - A log of the fakes, empty when none wrote it */
+  /**
+   * @param {string} name - A log of the fakes, empty when none wrote it
+   * @returns {Promise<string[]>} The logged lines.
+   */
   const log = async name => {
     try {
       const lines = await readFile(join(temp.path, name), 'utf8');

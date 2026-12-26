@@ -210,6 +210,8 @@ async function seriesOf(deps, projectId, data, rerunId) {
  * @param {string} projectId - Destination project
  * @param {z.output<typeof enqueueSchema>} data - Validated job
  * @param {{managed:boolean, rerunId?:string, by?:string}} origin - Managed continuation, verified rerun source and creator
+ * @returns {Promise<{ sources: Set<unknown>, reviewSeries: string | null }>}
+ * Jobs this one continues and its review series.
  */
 export const linkWork = async (
   deps,
@@ -263,7 +265,8 @@ export const inheritContext = async ({ store, clock }, id, sources) => {
 
 /** Take locks in the same root, work, review order as the daemon.
  * @param {QueueDeps} deps - Queue services
- * @param {string} id - Job being retried or resumed */
+ * @param {string} id - Job being retried or resumed
+ * @returns {Promise<Row>} The locked job row. */
 export async function lockForResume(deps, id) {
   const { store } = deps;
   const member = await store.get(

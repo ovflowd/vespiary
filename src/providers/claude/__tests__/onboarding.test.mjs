@@ -22,6 +22,11 @@ import { seedClaudeInteractive } from '../onboarding.mjs';
 /**
  * A VESPIARY_HOME with an account home and a separate user HOME.
  * @param {string} root
+ * @returns {Promise<{ vespiaryHome: string;
+ * accountHome: string;
+ * home: string;
+ * cwd: string;
+ * }>}
  */
 const layout = async root => {
   const vespiaryHome = join(root, 'vespiary');
@@ -33,7 +38,13 @@ const layout = async root => {
   return { vespiaryHome, accountHome, home, cwd };
 };
 
-/** @param {string} path */
+/**
+ * @param {string} path
+ * @returns {Promise<{
+ *   projects: Record<string, { hasTrustDialogAccepted?: boolean }>,
+ *   [key: string]: unknown
+ * }>}
+ */
 const readJson = async path => {
   const text = await readFile(path, 'utf8');
   return JSON.parse(text);
@@ -43,6 +54,7 @@ const readJson = async path => {
  * Seeds Claude's first-run files in a fixture account home.
  *
  * @param {Awaited<ReturnType<typeof layout>>} dirs - Fixture directories
+ * @returns {Promise<void>}
  */
 const seedAccountHome = dirs =>
   seedClaudeInteractive({

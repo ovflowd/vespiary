@@ -13,7 +13,12 @@ import { toast } from '../lib/toast.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { useNames } from './security/names.mjs';
 
-/** @import {LiveEvent} from '../types.d.ts' */
+/** @import { Markup, Resource, LiveEvent } from '../types.d.ts' */
+/** @import { Paging } from '../components/paging.mjs' */
+/** @import { Names } from './security/names.mjs' */
+/**
+ * @typedef {{events: LiveEvent[]; next: string}} AlertPage
+ */
 
 /** Pages of open alerts to read: far more than anyone works through. */
 const OPEN_PAGES = 5;
@@ -21,7 +26,10 @@ const OPEN_PAGES = 5;
 /** Read through scoped pages, including pages that contain no visible rows.
  * @param {AbortSignal} signal - Cancellation
  * @param {'open'|'history'} view - Alerts that still hold, or the rest
- * @param {number} pages - Requested depth */
+ * @param {number} pages - Requested depth
+ * @returns {Promise<{ events: LiveEvent[]; next: string }>} The alerts in this
+ * slice and the next cursor
+ */
 async function read(signal, view, pages) {
   /** @type {LiveEvent[]} */
   const events = [];
@@ -58,7 +66,17 @@ const refresh = {
 };
 
 /** The feed with its history, and what to do with it.
- * @param {boolean} full - Include historical records */
+ * @param {boolean} full - Include historical records
+ * @returns {{
+ * open: Resource<AlertPage> & {replace: (value: AlertPage) => void};
+ * history: Resource<AlertPage | undefined> & {replace: (value: AlertPage |
+ * undefined) => void};
+ * events: LiveEvent[];
+ * names: Names;
+ * paging: Paging;
+ * dismiss: (ids: number[]) => Promise<void>
+ * }} Open and historical alerts with paging and dismissal controls
+ */
 function useAlerts(full) {
   const pages = useRef(1);
   // Read apart: a failed or slow history page must not keep stale open rows.
@@ -115,7 +133,10 @@ function useAlerts(full) {
   return { open, history, events, names, paging, dismiss };
 }
 
-/** @param {{full?:boolean}} props - Include historical records */
+/**
+ * @param {{full?:boolean}} props - Include historical records
+ * @returns {Markup} Alert rows, loading or error feedback, and paging controls
+ */
 export const AlertFeed = ({ full = false }) => {
   const { open, history, events, names, paging, dismiss } = useAlerts(full);
   if (open.loading && !open.data) {
@@ -136,6 +157,8 @@ export const AlertFeed = ({ full = false }) => {
     />`;
 };
 
-/** Search and browse the alert history. */
+/** Search and browse the alert history.
+ * @returns {Markup} The full alerts feed under its page header
+ */
 export const AlertsPage = () =>
   html`<${PageHeader} title="Alerts" /><${AlertFeed} full />`;

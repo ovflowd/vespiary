@@ -1,8 +1,11 @@
 import { useDraftValue } from './draft-scope.mjs';
 import { useSubmit } from './use-submit.mjs';
 
+/** @import { Submission } from '../types.d.ts' */
 /** Reset editor history and dirty state only after persistence succeeds.
- * @param {() => Promise<void>} save - Write the document */
+ * @param {() => Promise<void>} save - Write the document
+ * @returns {Submission} The form submission handler and its pending and validation state.
+ */
 export const useDraftSubmit = save => useSubmit(save, { savesDraft: true });
 
 /**

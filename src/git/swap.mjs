@@ -13,6 +13,8 @@ import { parseRemote } from './remote.mjs';
  * @param {GitOptions} options - Isolated repository
  * @param {{source:string,base:string,expected:string,head:string,method?:string,transport?:Transport|null}} target - Verified pair
  * @param {FetchLike} [request] - Host client
+ * @returns {Promise<{ status: string; refused: boolean; confirmed: boolean; }>}
+ * The transport outcome with any confirmed refusal or new tip.
  */
 export async function swap(options, target, request = globalThis.fetch) {
   const { source, base, expected, head, transport, method } = target;
@@ -61,7 +63,10 @@ export async function swap(options, target, request = globalThis.fetch) {
   };
 }
 /** @param {HostResponse} response - GitHub ref update
- * @param {string} head - Candidate commit */
+ * @param {string} head - Candidate commit
+ * @returns {{ status: string; refused: boolean; confirmed: boolean; }}
+ * The observed HTTP outcome and whether it proves refusal or confirms the new tip.
+ */
 function githubResult(response, head) {
   return {
     status: `GitHub HTTP ${response.status}`,
@@ -73,7 +78,10 @@ function githubResult(response, head) {
 }
 
 /** @param {Transport|null|undefined} transport - Scoped grant
- * @param {string|undefined} host - Exact remote host */
+ * @param {string|undefined} host - Exact remote host
+ * @returns {string | null}
+ * Null when the transport credential does not apply to this host.
+ */
 function hostToken(transport, host) {
   return transport?.kind === 'https' && transport.host === host
     ? transport.password
@@ -82,7 +90,10 @@ function hostToken(transport, host) {
 /** A fast-forward pins the old tip only with a single parent and a host
  * policy that forbids both rewinds and deletion, including by admins.
  * @param {FetchLike} request - Host client
- * @param {{host:string,path:string,base:string,method?:string,token:string}} repo - Verified remote */
+ * @param {{host:string,path:string,base:string,method?:string,token:string}} repo - Verified remote
+ * @returns {Promise<boolean>}
+ * False if any required branch-protection setting cannot be verified.
+ */
 async function canFastForward(request, { host, path, base, method, token }) {
   if (host !== 'github.com' || (method ?? 'squash') !== 'squash') {
     return false;

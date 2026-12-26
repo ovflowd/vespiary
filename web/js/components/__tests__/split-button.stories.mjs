@@ -3,10 +3,12 @@ import { expect, fn, userEvent, within } from 'storybook/test';
 import { html } from '../../lib/html.mjs';
 import { SplitButton } from '../split-button.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 /** Renders the example with a fresh menu on each render.
  * @param {Omit<Parameters<typeof SplitButton>[0], 'menu'>} args - Split button props
+ * @returns {VNode} Markup for the split button.
  */
 const Example = args =>
   html`<${SplitButton}

@@ -16,11 +16,15 @@ import { Editor, unsignedWarning } from './hubs.mjs';
 import { removalFor, starters } from './listings.mjs';
 import { Policies } from './policies.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 /**
  * What starts a server: as installed, as its update publishes it, or as the
  * directory lists it.
  * @param {any} item - Selected publication
  * @param {any} initial - Proposed action
+ * @returns {Record<string, unknown> | undefined} The registry reference or
+ * saved server declaration
  */
 export const declaration = (item, initial) =>
   item.registry
@@ -30,13 +34,19 @@ export const declaration = (item, initial) =>
       item.server ??
       initial.server);
 
-/** Moves to the top of the card, to go on with another declaration there. */
+/**
+ * Moves to the top of the card, to go on with another declaration there.
+ *
+ * @returns {void | undefined} Nothing; the field takes focus if it is on the page.
+ */
 export const review = () => document.getElementById('review-pin')?.focus();
 
 /**
  * Where an item is installed, turned on or off, and removed. What it contains
  * is in the tabs below.
  * @param {{item:any,initial:any,apply:(input:any)=>void,changed:boolean,onShow:()=>void}} props - Selected item and its settings, whether another version was saved since, and how to show that one
+ * @returns {Markup} The install or installed-state card with trust and scope
+ * controls
  */
 export const InstallCard = ({ item, initial, apply, changed, onShow }) =>
   html`<${Card}
@@ -74,7 +84,10 @@ const goToTab = tab => {
   });
 };
 
-/** @param {any} item - Selected item */
+/**
+ * @param {any} item - Selected item
+ * @returns {boolean} Whether the installed entry is waiting for approval
+ */
 const awaitsApproval = ({ entry }) =>
   Boolean(entry?.approvalId && !entry.approved);
 
@@ -82,6 +95,7 @@ const awaitsApproval = ({ entry }) =>
  * Says so where nobody vouches for an item, and leads to what to read first,
  * unless an approval shows it in this card.
  * @param {{item:any}} props - Selected item
+ * @returns {Markup} The trust notice when the publisher or source needs review
  */
 const TrustNote = ({ item }) => {
   if (item.status === 'verified') {
@@ -107,6 +121,8 @@ const TrustNote = ({ item }) => {
 /**
  * Approving happens at once, so what is approved stands open above the button.
  * @param {{item:any,initial:any,apply:(input:any)=>void}} props - Owner review
+ * @returns {Markup} The review of untrusted instructions and scope, when
+ * required
  */
 const PinApproval = ({ item, initial, apply }) => {
   if (!awaitsApproval(item)) {
@@ -127,7 +143,10 @@ const PinApproval = ({ item, initial, apply }) => {
     </div>`;
 };
 
-/** @param {{project:string,moves:boolean}} props - Chosen project, and whether a change replaces the installed version */
+/**
+ * @param {{project:string,moves:boolean}} props - Chosen project, and whether a change replaces the installed version
+ * @returns {Markup} The scope explanation or the warning about scope changes
+ */
 const ScopeNote = ({ project, moves }) => {
   const warning =
     moves &&
@@ -152,6 +171,8 @@ const ScopeNote = ({ project, moves }) => {
  * @param {any} initial - Proposed action
  * @param {boolean} active - Whether the item is on there
  * @param {boolean} moves - Whether it replaces the installed version
+ * @returns {string} The action label appropriate to the install and approval
+ * state
  */
 const toggleLabel = (initial, active, moves) => {
   if (initial.server) {
@@ -166,7 +187,10 @@ const toggleLabel = (initial, active, moves) => {
   return active ? 'Turn off' : 'Turn on';
 };
 
-/** @param {{scope?:any,initial:any,pending:boolean,apply:(input:any)=>void}} props - Reviewed pin or server, and whether its approval comes first */
+/**
+ * @param {{scope?:any,initial:any,pending:boolean,apply:(input:any)=>void}} props - Reviewed pin or server, and whether its approval comes first
+ * @returns {Markup} Scope information and the project selector
+ */
 const Scope = ({ scope, initial, pending, apply }) => {
   const { data } = useProjects();
   const [project, set] = useState('');
@@ -209,7 +233,11 @@ const Scope = ({ scope, initial, pending, apply }) => {
     </form>`;
 };
 
-/** @param {{item:any,initial:any,apply:(input:any)=>void}} props - Reviewed settings */
+/**
+ * @param {{item:any,initial:any,apply:(input:any)=>void}} props - Reviewed settings
+ * @returns {Markup} The installation form or saved configuration changes to
+ * review
+ */
 function InstallControls({ item, initial, apply }) {
   const { hub } = item;
   const server = item.category === 'servers';

@@ -15,7 +15,10 @@ const host = '127.0.0.1';
 
 /** @import {ChildProcess} from 'node:child_process' */
 /** @import {AddressInfo, Socket} from 'node:net' */
-/** @param {Server} server - One that listens on TCP */
+/**
+ * @param {Server} server - One that listens on TCP
+ * @returns {number}
+ */
 const portOf = server => /** @type {AddressInfo} */ (server.address()).port;
 
 describe("whether jobs are kept from the daemon's port", () => {
@@ -37,7 +40,10 @@ describe("whether jobs are kept from the daemon's port", () => {
     await temp[Symbol.asyncDispose]();
   });
 
-  /** Who answers at the daemon's address. */
+  /**
+   * Who answers at the daemon's address.
+   * @returns {Promise<string>}
+   */
   const answer = async () => {
     const [text] = await once(connect(port, host).setEncoding('utf8'), 'data');
 
@@ -47,6 +53,7 @@ describe("whether jobs are kept from the daemon's port", () => {
   /**
    * @param {string} name - The socket's name
    * @param {(connection: Socket) => void} serve - Answers
+   * @returns {Promise<{ path: string; [Symbol.dispose]: () => undefined; }>}
    */
   const launcher = async (name, serve) => {
     const path = socketPath(temp.path, `${name}.sock`);

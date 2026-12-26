@@ -375,7 +375,10 @@ for (const conflicts of [true, false]) {
         'start',
         temporary === 'addition' ? {} : { document: '100\n0\n' }
       );
-      /** @param {string} subject - Distinct histories even within one second */
+      /**
+       * @param {string} subject - Distinct histories even within one second
+       * @returns {Promise<string>}
+       */
       async function change(subject) {
         if (temporary === 'removal') {
           await work('rm', '-q', 'document');

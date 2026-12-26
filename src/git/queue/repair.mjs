@@ -132,7 +132,10 @@ export async function retryRepair(request, reason) {
 }
 
 /** @param {Repair} r - Reviewed result
- * @param {{valid:boolean,text:string}} reply - Answer of the reviewer */
+ * @param {{valid:boolean,text:string}} reply - Answer of the reviewer
+ * @returns {string}
+ * Review guidance that names affected files when the verdict is valid.
+ */
 const refusal = ({ report }, { valid, text }) =>
   valid && text.startsWith('BLOCKER')
     ? `The lightweight review rejected the result in ${named(report.files)}. ${newReview}`
@@ -140,7 +143,10 @@ const refusal = ({ report }, { valid, text }) =>
 
 /** @param {RepairRequest} request - Active repair
  * @param {Job} job - Worker result
- * @param {Job} integration - Current replay */
+ * @param {Job} integration - Current replay
+ * @returns {Promise<void | string[]>}
+ * Accepted hunk replacements or no replacements when repair must continue.
+ */
 export async function response(request, job, integration) {
   const { ctx, e } = request;
   const r = e.repair;
@@ -180,7 +186,10 @@ const replayFailure = ({ state, error, metadata }) =>
   metadata.gitError ?? (state === 'failed' ? error : undefined);
 
 /** @param {RepairRequest} request - Active integration
- * @param {Job} job - Executor result */
+ * @param {Job} job - Executor result
+ * @returns {Promise<boolean>}
+ * Whether the candidate can proceed under the applicable review policy.
+ */
 export async function inspectReplay(request, job) {
   const { ctx, e, policy } = request;
   const m = job.metadata;
@@ -274,7 +283,10 @@ export async function verifyRepair(ctx, e) {
 /** @param {RepairRequest} request - Queue context
  * @param {Job} job - Worker
  * @param {Repair} r - Attempt state
- * @param {{valid:boolean,usage:{inputTokens:number,outputTokens:number},text:string}} result - Bounded response */
+ * @param {{valid:boolean,usage:{inputTokens:number,outputTokens:number},text:string}} result - Bounded response
+ * @returns {Promise<void | string[]>}
+ * Valid replacements with any saved prefix, or the result of retrying repair.
+ */
 async function replacements(request, job, r, { valid, usage, text }) {
   const { ctx, e } = request;
   const attempt = r.attempts.at(-1);
@@ -389,7 +401,10 @@ async function generate({ ctx, policy, source, e }, job, r) {
  * them next to those of the target.
  * @param {RepairRequest} request - Current entry
  * @param {Repair} r - Attempt
- * @param {Job} job - Replay */
+ * @param {Job} job - Replay
+ * @returns {Promise<boolean>}
+ * True when the repair has enough review evidence to proceed.
+ */
 async function reviewPatch(request, r, job) {
   const { report } = r;
   const { policy } = request;

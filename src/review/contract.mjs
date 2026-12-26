@@ -75,7 +75,10 @@ export const finding = z.strictObject({
  * with a completed review, because a fix can continue work nobody reviewed yet.
  * Without one, and for a disputed, unchanged checkout, inspect everything since
  * the original branch base.
- * @param {Pick<Job,'metadata'|'createdBy'>} work - Reviewed job */
+ * @param {Pick<Job,'metadata'|'createdBy'>} work - Reviewed job
+ * @returns {string | undefined}
+ * The base commit to compare against, if available.
+ */
 export function reviewBase(work) {
   const { fixCommit, commit, baseCommit, originalBase } = work.metadata;
   if (work.createdBy !== 'review-autopilot' || typeof fixCommit !== 'string') {
@@ -99,7 +102,10 @@ export const inspection = z.strictObject({
     .min(1),
 });
 
-/** @param {boolean} triage - Independent blocker assessment */
+/**
+ * @param {boolean} triage - Independent blocker assessment
+ * @returns {string} The report instructions for the chosen inspection scope.
+ */
 export const inspectionInstructions = triage =>
   `Include inspected: {sha, files, checks}. Use the full reviewed head SHA, distinct repo-relative changed paths actually opened (${triage ? 'at least half, rounded up' : 'open and list every changed file exactly once'}), and one or more {command, result} entries describing actual checks. For compact evidence, files may instead list zero-based indices of opened paths in git diff --no-ext-diff --no-textconv --name-only -z BASE HEAD -- order. If unavailable, mark incomplete.`;
 
@@ -107,7 +113,10 @@ export const inspectionInstructions = triage =>
  * @param {z.infer<typeof inspection>} inspected - Reported inspection
  * @param {unknown} head - Pinned commit
  * @param {unknown} paths - Changed paths from the executor or leader
- * @param {boolean} [triage] - Independent triage permits sampling */
+ * @param {boolean} [triage] - Independent triage permits sampling
+ * @returns {string | undefined}
+ * A rejection reason, or undefined when the inspection agrees.
+ */
 export function inspectionFailure(inspected, head, paths, triage = false) {
   if (inspected.sha !== head) {
     return 'inspected.sha differs from the pinned head.';
@@ -154,14 +163,19 @@ export const contract = z.strictObject({
 /** @typedef {z.infer<typeof finding>} Finding */
 
 /** Identify the same site even after the surrounding lines move.
- * @param {Pick<Finding,'location'|'class'>} item - Finding site */
+ * @param {Pick<Finding,'location'|'class'>} item - Finding site
+ * @returns {string} The stable identifier used to match findings across rounds.
+ */
 export function fingerprint(item) {
   const { file, symbol } = item.location;
   return hash('sha256', JSON.stringify([file, symbol, item.class]));
 }
 
 /** Bound result text without letting a clipped structured report appear terminal.
- * @param {string} text - Full result */
+ * @param {string} text - Full result
+ * @returns {string}
+ * Bounded text with an explicit marker for a clipped structured report.
+ */
 export function boundResultText(text) {
   if (text.length <= RESULT_TEXT_MAX) {
     return text;
@@ -175,7 +189,13 @@ export function boundResultText(text) {
 
 /** Parse one terminal tagged block and ignore any quoted examples in the report.
  * @param {string} report - Reviewer output
- * @param {string} tag - Fence language */
+ * @param {string} tag - Fence language
+ * @returns {{ reason: string;
+ * value?: undefined;
+ * } | { reason?: undefined;
+ * value: unknown;
+ * }} The decoded payload or a reason the terminal block was rejected.
+ */
 export function readBlock(report, tag) {
   if (Buffer.byteLength(report) > RESULT_TEXT_MAX) {
     return { reason: 'Report exceeds the UTF-8 byte limit.' };
@@ -205,7 +225,11 @@ export function readBlock(report, tag) {
 /** @param {string} report - Reviewer output
  * @param {unknown} head - Expected commit
  * @param {unknown} paths - Changed paths from the executor or leader
- * @param {unknown} actual - Executor checkout */
+ * @param {unknown} actual - Executor checkout
+ * @returns {{reason: string, findings?: undefined} | {reason?: undefined,
+ * findings: Finding[]}}
+ * Validated findings or a reason the report cannot be accepted.
+ */
 export function validateFindings(report, head, paths, actual) {
   if (!sha.safeParse(head).success) {
     return { reason: 'Invalid pinned head.' };
@@ -255,12 +279,18 @@ export function validateFindings(report, head, paths, actual) {
 
 /** @param {string} report - Reviewer output
  * @param {unknown} head - Expected commit
- * @param {unknown} paths - Changed paths from the executor or leader */
+ * @param {unknown} paths - Changed paths from the executor or leader
+ * @returns {Finding[] | undefined}
+ * Validated findings, or undefined for a rejected report.
+ */
 export function parseFindings(report, head, paths) {
   return validateFindings(report, head, paths, head).findings;
 }
 
-/** @param {unknown} head - Pinned commit */
+/**
+ * @param {unknown} head - Pinned commit
+ * @returns {string} The expected findings block with the pinned head filled in.
+ */
 export const findingsFormat = head =>
   [
     'Keep the human-readable report. End with a fenced vespiary-review JSON block with exactly these top-level keys:',

@@ -6,6 +6,7 @@ import { compare, page, select } from '../visual.mjs';
 /**
  * @param {string} image - Layout, component and story
  * @param {{ status?: string, changed?: boolean }} [result] - Test result
+ * @returns {{ fullName: string; status: string; meta: { visual: { image: string; changed: boolean | undefined; }; }; }} A test result with that screenshot.
  */
 const story = (image, { status = 'passed', changed } = {}) => ({
   fullName: image,
@@ -13,7 +14,10 @@ const story = (image, { status = 'passed', changed } = {}) => ({
   meta: { visual: { image, changed } },
 });
 
-/** @param {ReturnType<typeof story>[]} assertionResults - Stories of a file */
+/**
+ * @param {ReturnType<typeof story>[]} assertionResults - Stories of a file
+ * @returns {{ testResults: { name: string; status: string; message: string; assertionResults: { fullName: string; status: string; meta: { visual: { image: string; changed: boolean | undefined; }; }; }[]; }[]; }} A test run's report.
+ */
 const report = (...assertionResults) => ({
   testResults: [
     { name: 'a.stories.mjs', status: 'passed', message: '', assertionResults },

@@ -418,7 +418,10 @@ export const byDeadline = approvals =>
  */
 export const approvalPath = ref => `/approvals?ref=${encodeURIComponent(ref)}`;
 
-/** @param {Record<string,unknown>} detail - Declaration or call */
+/**
+ * @param {Record<string,unknown>} detail - Declaration or call
+ * @returns {"Jobs in the selected scope can start this server and call its tools under the listed policies." | "This job can call this tool again with different arguments without another prompt." | "The bridge forwards this call with the arguments shown."} The access summary displayed alongside an MCP permission choice.
+ */
 function mcpEffect(detail) {
   if (!detail.tool) {
     return 'Jobs in the selected scope can start this server and call its tools under the listed policies.';
@@ -428,5 +431,8 @@ function mcpEffect(detail) {
     : 'The bridge forwards this call with the arguments shown.';
 }
 
-/** @param {Record<string,any>} detail - Tool approval */
+/**
+ * @param {Record<string,any>} detail - Tool approval
+ * @returns {string} The name shown for the requested tool, with a fallback for unnamed tools.
+ */
 const toolName = detail => detail.tool ?? 'the tool';

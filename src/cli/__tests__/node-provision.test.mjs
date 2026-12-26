@@ -38,6 +38,7 @@ import {
 /** @import { AddressInfo } from 'node:net' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { FakeMachine } from './fixtures/machine.mjs' */
+/** @import { CliResult } from './fixtures/cli.mjs' */
 
 const HOST = 'me@gpu-box.example';
 
@@ -51,6 +52,7 @@ const KEYGEN = ['-q', '-t', 'ed25519', '-N', '', '-f'];
  *
  * @param {string} primaryUrl - Its primary's address
  * @param {string} [token] - The file with its token
+ * @returns {string} The config as YAML.
  */
 const nodeConfig = (primaryUrl, token = '/nowhere') =>
   `cluster:\n  mode: satellite\n  primaryUrl: ${primaryUrl}\n  nodeToken: file:${token}\n`;
@@ -60,6 +62,7 @@ const nodeConfig = (primaryUrl, token = '/nowhere') =>
  *
  * @param {number} status - How it answers every request
  * @param {string} [body] - With what
+ * @returns {Promise<{ url: string; asked: { request: string; authorization?: string; }[]; [Symbol.dispose]: () => void; }>} The server's URL and the requests it got.
  */
 const otherServer = async (status, body) => {
   /** @type {{ request: string, authorization?: string }[]} */
@@ -84,7 +87,10 @@ const otherServer = async (status, body) => {
   };
 };
 
-/** @param {FakeMachine} machine - The machine */
+/**
+ * @param {FakeMachine} machine - The machine
+ * @returns {Promise<void>} Settles once the daemon has started.
+ */
 const started = machine =>
   waitUntil(
     async () => {
@@ -137,7 +143,11 @@ describe('vespiary nodes add --ssh', () => {
 
   const url = () => ['--join-url', primary.url];
 
-  /** The primary's other address. */
+  /**
+   * The primary's other address.
+   *
+   * @returns {string} The other URL.
+   */
   const moved = () => primary.url.replace('127.0.0.1', 'localhost');
 
   /**
@@ -147,6 +157,7 @@ describe('vespiary nodes add --ssh', () => {
    * @param {string[]} [args] - More arguments
    * @param {Record<string, string>} [env] - The way to the primary
    * @param {string} [name] - The node's name
+   * @returns {Promise<CliResult>} The command's result.
    */
   const add = (machine, args = url(), env = way, name = 'gpu-box') =>
     cli(['nodes', 'add', name, '--ssh', HOST, ...args], {
@@ -643,6 +654,7 @@ describe('vespiary nodes add --ssh', () => {
    *
    * @param {FakeMachine} machine - The machine
    * @param {string[]} args - More arguments
+   * @returns {Promise<string>} What the command printed to stderr.
    */
   const refused = async (machine, args) => {
     const untouched = await machine.files();

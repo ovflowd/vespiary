@@ -18,6 +18,7 @@ import { findCandidates } from './candidates.mjs';
  * @param {QueueDeps} deps - Transaction and settings
  * @param {Row} candidate - Eligible job
  * @param {{nodeId:string,paused:boolean}} scheduling - Node that asks for work, and whether the review scheduler is paused
+ * @returns {Promise<boolean>} Whether the job may be claimed now.
  */
 const canClaim = async (deps, candidate, { nodeId, paused }) => {
   const avoids = await avoidsNode(deps, candidate, nodeId);
@@ -49,6 +50,8 @@ const canClaim = async (deps, candidate, { nodeId, paused }) => {
 /** @param {QueueDeps} deps - Local accounts
  * @param {LeaseRequest} request - Executing node's offer
  * @param {Row} row - Routed job
+ * @returns {Promise<boolean>} Whether the node may use the account under its
+ * terms.
  */
 const termsCheck = async (deps, request, row) => {
   const { provider, account_id: pinned } = row;

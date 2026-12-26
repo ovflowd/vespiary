@@ -53,6 +53,8 @@ const collect = async fetch => {
  * Requests someone other than their writer has to answer.
  * @param {Services} s - Live sources
  * @param {Scope} scope - Caller
+ * @returns {Promise<Awaited<ReturnType<Services['requests']['notices']>>>} The
+ * open requests
  */
 const requestRows = (s, { personId, recipientId, person }) =>
   collect(before =>
@@ -158,6 +160,7 @@ const jobItem = job => {
  * @param {Scope} scope - Inbox identity and query scope
  * @param {string} kind - Notification kind
  * @param {{id:string,name:string}|null} [project] - Source project
+ * @returns {boolean} Whether this caller receives it
  */
 const allows = (scope, kind, project) =>
   !scope.person ||
@@ -174,6 +177,7 @@ const allows = (scope, kind, project) =>
 /**
  * @param {Approval} approval - Pending approval
  * @param {number} now - Snapshot time
+ * @returns {boolean} Whether the decision is overdue.
  */
 const isOverdue = (approval, now) =>
   approval.kind === DECISION_KIND &&
@@ -192,10 +196,13 @@ const isHidden = (approval, person) =>
     : false;
 
 /**
+ * Builds the inbox entries of the pending approvals.
+ *
  * @param {Services} s - Live sources
  * @param {Scope} scope - Inbox identity
  * @param {Awaited<ReturnType<Services['approvals']['list']>>} approvals - Pending approvals
  * @param {number} now - Snapshot time
+ * @returns {Promise<Item[]>} The inbox entries
  */
 const approvalItems = async (s, scope, approvals, now) => {
   /** @type {Item[]} */

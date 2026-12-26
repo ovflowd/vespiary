@@ -65,6 +65,7 @@ export function platformOptions(channel, extra = {}) {
 /**
  * Collects what a platform emits.
  * @param {Platform} platform
+ * @returns {{ messages: any[]; reactions: any[]; statuses: any[]; }}
  */
 export function record(platform) {
   /** @type {any[]} */

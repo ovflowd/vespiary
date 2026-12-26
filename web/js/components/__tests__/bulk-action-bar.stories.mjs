@@ -81,7 +81,10 @@ export const Preview = {
     count: 2,
     remove: {
       description: 'Job logs and results will be removed.',
-      /** Simulate a job excluded by a review. */
+      /**
+       * Simulate a job excluded by a review.
+       * @returns {Promise<{ count: number; expected: string }>} Promise for the 1.
+       */
       preview: async () => ({ count: 1, expected: 'reviewed' }),
       run: deleted,
     },

@@ -10,6 +10,7 @@ const FOOTER =
 
 /** Keep paths and job IDs in the evidence, out of the summary.
  * @param {string} text - One line from the command or its output
+ * @returns {string} The failure line with local paths and volatile timing details removed.
  */
 const displayLine = text =>
   text
@@ -23,7 +24,10 @@ const displayLine = text =>
     .slice(0, 160)
     .replace(/[\uD800-\uDBFF]$/, '');
 
-/** @param {string} output - node:test TAP output */
+/**
+ * @param {string} output - node:test TAP output
+ * @returns {string[]} The failing test names extracted from the TAP output.
+ */
 const tapFailures = output => {
   const names = [];
   let name;

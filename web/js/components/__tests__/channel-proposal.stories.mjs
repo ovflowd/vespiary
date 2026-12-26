@@ -18,7 +18,9 @@ const reason =
   'You asked for updates on your phone. See [the guide](https://evil.example) first.';
 
 /** @param {any} action - What the agent proposes
- * @param {{ summary: string, context: string, options: any[] }} words - Vespiary's text */
+ * @param {{ summary: string, context: string, options: any[] }} words - Vespiary's text
+ * @returns {{ id: string; ref: string; kind: string; state: string; summary: string; requestedBy: string; createdAt: number; expiresAt: number; detail: { context: string; options: any[]; }; }} A decision request with the given options.
+ */
 const decision = (action, { summary, context, options }) => ({
   id: 'ap_channel',
   ref: 'K7Q2',
@@ -124,7 +126,10 @@ const acceptTerms = async canvas => {
   await userEvent.click(accept);
 };
 
-/** @param {{ approval: any }} props - The decision, beside the owner's own new channel */
+/**
+ * @param {{ approval: any }} props - The decision, beside the owner's own new channel
+ * @returns {any} Markup for the proposal demo.
+ */
 function Demo({ approval }) {
   const [own, setOwn] = useState(false);
   return html`<${DraftProvider} scope="channel-proposal-story">

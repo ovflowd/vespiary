@@ -5,7 +5,11 @@ import { invalid } from '#core/errors.mjs';
 import bundle from './bundled-skills.json' with { type: 'json' };
 import { inspectIndex, refresh } from './hub-index.mjs';
 
-/** Verify the shipped snapshot exactly like a remote publication. */
+/**
+ * Verify the shipped snapshot exactly like a remote publication.
+ * @returns {ReturnType<typeof inspectIndex>} The verified entries of the
+ * bundled publication.
+ */
 export const bundledSkills = () =>
   inspectIndex(
     {
@@ -36,7 +40,10 @@ const publication = z.object({
 });
 
 /** Directory metadata must never become an approved launch command.
- * @param {Record<string,boolean>} [sources] - Owner preferences */
+ * @param {Record<string,boolean>} [sources] - Owner preferences
+ * @returns {Promise<z.infer<typeof publication>['server'][]>} The well-formed
+ * servers of the first registry page.
+ */
 export async function registryPage(sources) {
   if (sources?.registry === false) {
     throw invalid('Registry disabled');

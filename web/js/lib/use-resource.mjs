@@ -66,7 +66,11 @@ const onceShown = refresh => {
       void call();
     }
   };
-  /** Stops waiting. */
+  /**
+   * Stops waiting.
+   *
+   * @returns {void} Nothing; the listener is removed.
+   */
   const stop = () => document.removeEventListener('visibilitychange', show);
   document.addEventListener('visibilitychange', show);
 

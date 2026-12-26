@@ -22,6 +22,8 @@ const storeAnswering = answers =>
 
 /**
  * A log that keeps its errors.
+ *
+ * @returns {{ log: Logger; errors: { fields: object; text: string; }[]; }}
  */
 const recordingLog = () => {
   /** @type {{ fields: object, text: string }[]} */
@@ -31,6 +33,7 @@ const recordingLog = () => {
       /**
        * @param {object} fields
        * @param {string} text
+       * @returns {number}
        */
       error: (fields, text) => errors.push({ fields, text }),
     })

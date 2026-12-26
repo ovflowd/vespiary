@@ -5,7 +5,10 @@ import { expectedVersion } from '../revision.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 
-/** @param {string} [value] - If-Match header */
+/**
+ * @param {string} [value] - If-Match header
+ * @returns {FastifyRequest}
+ */
 const request = value =>
   /** @type {FastifyRequest} */ ({ headers: { 'if-match': value } });
 

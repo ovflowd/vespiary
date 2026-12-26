@@ -136,7 +136,11 @@ export const catalogBody = z.discriminatedUnion('action', [
 /** @typedef {z.infer<typeof skillSchema> & {status:string}} Skill */
 /** @typedef {z.infer<typeof hub>} Hub */
 /** @typedef {Skill | (z.infer<typeof serverEntry> & {name:string,status:string})} Preview */
-/** @param {z.infer<typeof skillSchema>} skill - Versioned text bundle */
+/**
+ * @param {z.infer<typeof skillSchema>} skill - Versioned text bundle
+ * @returns {string} The canonical text of the skill that signatures and
+ * checksums cover.
+ */
 export const payload = skill =>
   JSON.stringify([
     skill.name,
@@ -205,6 +209,8 @@ export function checkSkill(skill, key) {
 /**
  * Read only the published index, never clone a working tree or run git hooks.
  * @param {z.infer<typeof hub>} source - Index or GitHub repository
+ * @returns {string} Where to fetch the index; a GitHub ref resolves to its raw
+ * file.
  */
 export function indexUrl(source) {
   if (!source.ref) {
@@ -218,7 +224,10 @@ export function indexUrl(source) {
   return `https://raw.githubusercontent.com/${parts[1]}/${parts[2].replace(/\.git$/, '')}/${source.ref}/index.json`;
 }
 
-/** @param {Hub} source - Owner-selected index or directory */
+/**
+ * @param {Hub} source - Owner-selected index or directory
+ * @returns {Promise<string>} The raw index text, at most about 512 KiB.
+ */
 export async function refresh(source) {
   if (source.url === 'offline') {
     throw invalid('Import a bundle for this hub');
@@ -252,7 +261,10 @@ export async function refresh(source) {
 }
 
 /** @param {Hub} source - Owner trust settings
- * @param {string} index - Complete publication */
+ * @param {string} index - Complete publication
+ * @returns {{ source: Hub, index: string, items: Preview[], signer: string }}
+ * The verified entries and who signed them.
+ */
 export function inspectIndex(source, index) {
   if (Buffer.byteLength(index) > 524288) {
     throw invalid('Index exceeds 512 KiB');
@@ -311,7 +323,10 @@ export function inspectIndex(source, index) {
   return { source, index, items: previews, signer };
 }
 
-/** @param {string} index - Publication text */
+/**
+ * @param {string} index - Publication text
+ * @returns {any} The parsed JSON, not yet validated.
+ */
 function parseIndex(index) {
   try {
     // JSON.parse silently drops repeated keys, including escaped file names.
@@ -356,7 +371,10 @@ export function validateHub(source) {
 
 /** @param {Hub} source - Owner trust
  * @param {string[]} keys - Candidate public keys
- * @param {z.infer<typeof signed>} envelope - Publication */
+ * @param {z.infer<typeof signed>} envelope - Publication
+ * @returns {{ key: string, signer: string }} The trusted key that matched and
+ * its short fingerprint.
+ */
 function verifyPublisher(source, keys, envelope) {
   let key;
   let signer = '';

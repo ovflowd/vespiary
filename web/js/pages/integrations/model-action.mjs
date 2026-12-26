@@ -20,6 +20,9 @@ import { toast } from '../../lib/toast.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import { modelsOn } from './families.mjs';
 
+/** @import { ModelNode } from './models.mjs' */
+/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
+
 /** @import {InventoryRow} from '../../components/model-inventory.mjs' */
 /** @import {Markup} from '../../types.d.ts' */
 
@@ -84,7 +87,10 @@ const Assign = ({ row, project, close }) => {
 /**
  * @typedef {{action:string,row?:InventoryRow,nodes:any[],nodeId:string,close:()=>void,reload:()=>Promise<void>,remove:(entry:any,row:InventoryRow)=>Promise<void>}} ActionProps
  */
-/** @param {ActionProps} props - Requested action */
+/**
+ * @param {ActionProps} props - Requested action
+ * @returns {Markup} The model transfer dialog or node eligibility message
+ */
 export const ModelAction = props => {
   const { row, action, close, nodes } = props;
   const nodeLabel = nodeLabels(nodes);
@@ -113,7 +119,9 @@ export const ModelAction = props => {
 };
 /** @param {any[]} nodes - Node reports
  * @param {string} key - Runtime and model
- * @param {string} action - Transfer operation */
+ * @param {string} action - Transfer operation
+ * @returns {ModelNode[]} Nodes able to perform the requested model action
+ */
 const eligibleNodes = (nodes, key, action) => {
   const removing = action === 'Remove from a node…';
   return nodes.filter(entry => {
@@ -143,7 +151,9 @@ const GONE = 'gone';
  * @param {any} entry - Node report
  * @param {string} runtime - Selected runtime
  * @param {string} model - Requested model
- * @param {boolean} removing - Whether the model leaves the node */
+ * @param {boolean} removing - Whether the model leaves the node
+ * @returns {string} A message explaining why the node cannot perform the action
+ */
 const refusal = (entry, runtime, model, removing) => {
   const { name } = entry.node;
   if (entry.error === GONE) {
@@ -169,7 +179,12 @@ const refusal = (entry, runtime, model, removing) => {
  * @param {any[]} nodes - Node reports
  * @param {any[]} targets - Eligible nodes
  * @param {string} nodeId - Node the page is filtered to
- * @param {string} key - Runtime and model */
+ * @param {string} key - Runtime and model
+ * @returns {{
+ * target: (typeof nodes)[number] | undefined;
+ * select: (id: string) => void
+ * }} The selected target or first eligible node, and its setter
+ */
 const useTarget = (nodes, targets, nodeId, key) => {
   const [picked, pick] = useState(() =>
     targets.find(entry => entry.node.id === nodeId)
@@ -178,13 +193,19 @@ const useTarget = (nodes, targets, nodeId, key) => {
   if (first.current.key !== key || !first.current.entry) {
     first.current = { key, entry: targets[0] };
   }
-  /** @param {string} id - Chosen node */
+  /**
+   * @param {string} id - Chosen node
+   * @returns {void} Nothing; the picked node changes.
+   */
   const select = id => pick(nodes.find(entry => entry.node.id === id));
   const shown = picked ?? first.current.entry;
   const target = nodes.find(entry => entry.node.id === shown?.node.id);
   return { target: target ?? (shown && { ...shown, error: GONE }), select };
 };
-/** @param {ActionProps} props - Selected transfer */
+/**
+ * @param {ActionProps} props - Selected transfer
+ * @returns {Markup} The model and runtime fields with transfer controls
+ */
 const Transfer = ({ action, row, nodes, nodeId, close, reload, remove }) => {
   const [runtime, setRuntime] = useState(row?.runtime ?? 'ollama');
   const [name, setName] = useState(row?.name ?? '');

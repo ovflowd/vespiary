@@ -6,7 +6,14 @@ import {
   signIn,
 } from '../lib/session.mjs';
 
-/** Manages the signed-out passkey prompt and its failure message. */
+/** Manages the signed-out passkey prompt and its failure message.
+ * @returns {{
+ * busy: boolean;
+ * error: string | null;
+ * start: () => Promise<void>;
+ * unsupported: boolean
+ * }} Passkey availability, sign-in state, and the sign-in handler
+ */
 export const usePasskeyLogin = () => {
   const [error, setError] = useState(/** @type {string | null} */ (null));
   const [busy, setBusy] = useState(false);

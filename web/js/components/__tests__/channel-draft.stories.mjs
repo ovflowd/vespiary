@@ -5,6 +5,7 @@ import { html } from '../../lib/html.mjs';
 import { ChannelForm } from '../channels/channel-form.mjs';
 import { DraftProvider } from '../draft-status.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const channel = {
@@ -15,7 +16,10 @@ const channel = {
 };
 const patch = fn();
 
-/** Reopen both forms within the same dashboard session. */
+/**
+ * Reopen both forms within the same dashboard session.
+ * @returns {VNode} Markup for the draft provider.
+ */
 function Demo() {
   const [editing, edit] = useState(false);
   return html`<${DraftProvider} scope="channel-draft-story">

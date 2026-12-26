@@ -29,7 +29,10 @@ export { hasChanges } from './stage-files.mjs';
 /** @typedef {Job & Pick<ExecJob,'checkedLater'>} CheckedJob */
 
 /** Legacy reviews with no recoverable source have no known target.
- * @param {Job} job - Pinned review or writable work */
+ * @param {Job} job - Pinned review or writable work
+ * @returns {string | null | undefined}
+ * Undefined for an unknown target, or null for the repository default.
+ */
 const targetRef = job => {
   if (job.kind !== 'review') {
     return job.baseRef;
@@ -41,7 +44,9 @@ const targetRef = job => {
 /** Return the current target of work that has to follow it.
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Prepared worktree
- * @param {Job} job - Job whose base is tracked */
+ * @param {Job} job - Job whose base is tracked
+ * @returns {Promise<string | null>} Null when no target can be resolved.
+ */
 const currentTarget = async (context, workspace, job) => {
   if (
     !workspace.repoDir ||
@@ -68,7 +73,10 @@ const currentTarget = async (context, workspace, job) => {
 /** Return the current target when the worktree has yet to integrate it.
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Prepared worktree
- * @param {Job} job - Job whose base is tracked */
+ * @param {Job} job - Job whose base is tracked
+ * @returns {Promise<string | null>}
+ * Null when the target is already present or cannot be resolved.
+ */
 const missingFromHead = async (context, workspace, job) => {
   const base = await currentTarget(context, workspace, job);
   if (!base) {
@@ -85,7 +93,10 @@ const missingFromHead = async (context, workspace, job) => {
 /** Accept a pending merge only once the checked files are fully staged.
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Completed worktree
- * @param {Job} job - Job whose base is tracked */
+ * @param {Job} job - Job whose base is tracked
+ * @returns {Promise<string | null>}
+ * The base to integrate, or null when no integration is needed.
+ */
 export async function behindBase(context, workspace, job) {
   const base = await missingFromHead(context, workspace, job);
   if (base && job.mode === 'rw') {
@@ -160,7 +171,10 @@ export async function compareTarget(context, workspace, job, target) {
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Prepared worktree
  * @param {CheckedJob} job - Job about to launch
- * @param {Record<string,string>} [auth] - Transport environment */
+ * @param {Record<string,string>} [auth] - Transport environment
+ * @returns {Promise<Workspace>}
+ * The workspace with the new base and any unresolved merge recorded.
+ */
 export async function integrateBase(context, workspace, job, auth) {
   if (job.kind === 'review') {
     const target = await currentTarget(context, workspace, job);
@@ -224,6 +238,8 @@ export async function integrateBase(context, workspace, job, auth) {
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Job worktree
  * @param {{jobId:string,pending:string|null,base:string,gitDir:string|null}} input - Merge parents and private Git directory
+ * @returns {Promise<{ target: string; conflicts: boolean; }>}
+ * The base actually used, which may be the earlier pending merge parent.
  */
 const prepareMerge = async (
   context,
@@ -334,7 +350,10 @@ const installMerge = async (context, options, gitDir, { merged, resume }) => {
 
 /** @param {string} base - Current target
  * @param {boolean} conflicts - Whether resolution is needed
- * @param {boolean} finished - Whether the conflicts are all that is left to do */
+ * @param {boolean} finished - Whether the conflicts are all that is left to do
+ * @returns {string}
+ * Guidance for the agent about staged changes and remaining checks.
+ */
 const instructions = (base, conflicts, finished) => {
   const next = conflicts
     ? `Resolve conflicts on disk and remove all conflict markers. After resolving ALL binary and structural conflicts (including deletions), confirm the on-disk result with touch "$TMPDIR/${confirmationFile(base)}".`
@@ -354,7 +373,10 @@ const instructions = (base, conflicts, finished) => {
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Retained worktree
  * @param {string|null} gitDir - Private Git directory
- * @param {{jobId:string,pending?:string}} merge - Scratch owner and previous parent */
+ * @param {{jobId:string,pending?:string}} merge - Scratch owner and previous parent
+ * @returns {Promise<string>}
+ * A snapshot that can restore the work if integration fails.
+ */
 export async function retainWork(context, options, gitDir, merge) {
   const { pending } = merge;
   await stageWork(context, options, gitDir, merge);
@@ -407,7 +429,10 @@ export async function stageResolution(context, workspace, jobId) {
 
 /** @param {WorkspaceContext} context - Git runner
  * @param {FinalizeInput} input - Completed job
- * @param {GitOptions} options - Checkout */
+ * @param {GitOptions} options - Checkout
+ * @returns {Promise<boolean>}
+ * False when pending changes cannot be staged safely.
+ */
 export async function stageLeftovers(context, input, options) {
   const changed = await hasChanges(context, options);
   const merge = await context.probe(

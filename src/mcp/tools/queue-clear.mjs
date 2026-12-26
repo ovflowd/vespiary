@@ -113,7 +113,10 @@ export const queueClearTool = defineTool({
 
     return onceApproved(call, approval, {
       tool: 'queue_clear',
-      /** Clears only the approved jobs. */
+      /**
+       * Clears only the approved jobs.
+       * @returns {Promise<ToolResult>} The cancellation result for the approved selection.
+       */
       act: () => clearNow(call, filter, approvedJobs(approval.detail.expected)),
     });
   },

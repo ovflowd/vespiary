@@ -166,7 +166,10 @@ export const HistoryView = ({ state }) => {
   const search = location.value.query.get('q') ?? '';
   const key = JSON.stringify([state, search]);
   /** @param {string|null} before - Last approval on the previous page
-   * @param {AbortSignal} signal - Cancels the request */
+   * @param {AbortSignal} signal - Cancels the request
+   * @returns {ReturnType<typeof fetchPage>} Approval history rows and their
+   * next cursor
+   */
   const read = (before, signal) => fetchPage({ state, search, before }, signal);
   const history = useCursorList(key, read, ['approval.*']);
   const { items, paging } = history;

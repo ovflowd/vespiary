@@ -13,6 +13,8 @@ const typedFrom = `COALESCE(
  * Check when the row was filed as well as when it closed: older generic
  * approvals could still be approved, expire or be cancelled in that window.
  * @param {string} structured - Dialect-specific check for legacy decision detail
+ * @returns {string}
+ * The SQL that restores recoverable answer rows for the wake queue.
  */
 const recover = structured => `
 UPDATE approvals SET kind = 'decision'

@@ -15,7 +15,10 @@ const releaseClasses = new Set([
  * origin alone is not enough: it must stay in the same file and keep either
  * the symbol or the class of a previous blocker.
  * @param {Finding} item - Validated finding
- * @param {readonly Pick<Finding,'id'|'class'|'location'>[]} prior - Previous blockers */
+ * @param {readonly Pick<Finding,'id'|'class'|'location'>[]} prior - Previous blockers
+ * @returns {boolean}
+ * Whether the finding corresponds to a blocker from the prior round.
+ */
 const carried = (item, prior) =>
   prior.some(
     known =>
@@ -37,7 +40,10 @@ const carried = (item, prior) =>
 export function classify(item, first, prior) {
   const { reachable, origin, severity, reproduction } = item;
   /** @param {boolean} blocks - Daemon verdict
-   * @param {string} rule - Stable policy reason */
+   * @param {string} rule - Stable policy reason
+   * @returns {FindingDecision}
+   * The finding annotated with the release decision and its basis.
+   */
   const result = (blocks, rule) => ({ ...item, blocks, rule });
   if (origin === 'out-of-scope') {
     return result(false, 'out-of-scope');
@@ -72,7 +78,9 @@ export function classify(item, first, prior) {
 }
 
 /** @param {number[]} counts - Blockers in completed rounds
- * @param {number} softLimit - Maximum rounds before independent triage */
+ * @param {number} softLimit - Maximum rounds before independent triage
+ * @returns {boolean} Whether the round history calls for an independent triage.
+ */
 export function needsTriage(counts, softLimit) {
   return (
     counts.length >= softLimit ||
@@ -80,12 +88,19 @@ export function needsTriage(counts, softLimit) {
   );
 }
 
-/** @param {Finding} item - Finding with location */
+/**
+ * @param {Finding} item - Finding with location
+ * @returns {string}
+ * The grouping key for findings that share a class and component.
+ */
 const groupKey = item => JSON.stringify([item.class, item.location.component]);
 
 /** Collect all known sites in recurring blocker classes within their component.
  * @param {FindingDecision[][]} rounds - Valid review rounds
- * @param {boolean} [forced] - Owner requested a sweep */
+ * @param {boolean} [forced] - Owner requested a sweep
+ * @returns {FindingDecision[]}
+ * Matching sites, deduplicated across rounds by finding ID.
+ */
 export function sweepSites(rounds, forced = false) {
   const current = rounds.at(-1)?.filter(item => item.blocks) ?? [];
   const selected = new Set(
@@ -109,11 +124,19 @@ export function sweepSites(rounds, forced = false) {
   ];
 }
 
-/** @param {Finding} item - Finding to render */
+/**
+ * @param {Finding} item - Finding to render
+ * @returns {string}
+ * A compact location, suggestion and reproduction for the report.
+ */
 export const describe = item =>
   `${item.class} · ${item.location.file}:${item.location.line} (${item.location.symbol}): ${item.suggestion}\nReproduction: ${item.reproduction ?? 'Unavailable'}`;
 
-/** @param {number[]} counts - Completed rounds */
+/**
+ * @param {number[]} counts - Completed rounds
+ * @returns {"converging" | "diverging" | "flat"}
+ * The direction of the blocker count across the available rounds.
+ */
 export function trend(counts) {
   const change = (counts.at(-1) ?? 0) - (counts[0] ?? 0);
   if (change === 0) {

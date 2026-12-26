@@ -88,8 +88,7 @@ normal attempt. The retry reserves twice the prior estimate, capped at the job c
 The installed system launcher runs separate-user units under the system manager. The system service
 installer writes a root-managed slice and the per-job ceiling from the current settings. Changing
 those settings takes effect through the installed memory controller socket. The controller accepts
-only resource updates within the system job slice. For an older launcher, reinstall the system
-units to enable per-job soft limits and freezing. Detached execution and
+only resource updates within the system job slice. Detached execution and
 environments without memory controller support use conservative scheduler reservations and show the
 kernel limit as **Not enforced**. External processes started by a separate service manager, such as a
 remote Docker daemon, are outside the job's cgroup.

@@ -9,18 +9,24 @@ import {
   resetFailedLogins,
 } from '../login-failures.mjs';
 
+/** @import { FastifyRequest } from 'fastify' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+
+/** @typedef {{ data: { unlogged?: number } }} FailureAuditRow */
+
 /**
  * A context whose audit log keeps what it is given, on a clock the test sets.
+ * @returns {{ ctx: Pick<ModuleContext, 'services' | 'clock'>, rows: FailureAuditRow[], clock: { at: number, now: () => number } }}
  */
 const fakeContext = () => {
-  /** @type {Record<string, any>[]} */
+  /** @type {FailureAuditRow[]} */
   const rows = [];
   const clock = { at: 1_000_000, now: () => clock.at };
   const ctx = /** @type {any} */ ({
     clock,
     services: {
       audit: {
-        /** @param {Record<string, any>} row */
+        /** @param {FailureAuditRow} row */
         record: async row => {
           rows.push(row);
         },
@@ -35,6 +41,7 @@ const fakeContext = () => {
  * A sign-in request from an address.
  *
  * @param {string} ip
+ * @returns {FastifyRequest}
  */
 const from = ip => /** @type {any} */ ({ ip, log: { warn: () => {} } });
 

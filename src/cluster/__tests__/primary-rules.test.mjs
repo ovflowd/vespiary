@@ -33,15 +33,22 @@ import { createSatelliteAgent } from '../satellite.mjs';
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { ExecutorHarness, TestDaemon } from '#test/types.d.ts' */
 /** @import { RemoteQueueClient } from '../types.d.ts' */
+/** @import { Job } from '#services/types.d.ts' */
 
 const HOUR_MS = 3_600_000;
 
 const by = { by: 'test' };
 
-/** @param {string[]} command - A pre-push hook's argv */
+/**
+ * @param {string[]} command - A pre-push hook's argv
+ * @returns {{ command: string[]; }} A hook running the command.
+ */
 const hook = command => ({ command });
 
-/** @param {string[]} command - A pre-push hook's argv, with the defaults */
+/**
+ * @param {string[]} command - A pre-push hook's argv, with the defaults
+ * @returns {{ command: string[]; cwd: string; timeoutSeconds: number; failure: 'block'; }} A stored hook running the command.
+ */
 const storedHook = command => ({
   command,
   cwd: '.',
@@ -49,18 +56,27 @@ const storedHook = command => ({
   failure: /** @type {const} */ ('block'),
 });
 
-/** @param {Record<string, unknown>} providerOverrides - A project's */
+/**
+ * @param {Record<string, unknown>} providerOverrides - A project's
+ * @returns {Project} A project with those overrides.
+ */
 const projectWith = providerOverrides =>
   /** @type {Project} */ (
     /** @type {unknown} */ ({ name: 'demo', providerOverrides })
   );
 
-/** @param {boolean} enabled @param {string} pattern - A command to ask about */
+/**
+ * @param {boolean} enabled @param {string} pattern - A command to ask about
+ * @returns {{ security: { gate: { enabled: boolean; extraAsk: string[]; }; }; }} Settings with that gate.
+ */
 const gate = (enabled, pattern) => ({
   security: { gate: { enabled, extraAsk: [pattern] } },
 });
 
-/** @param {number} timeoutSec - For approvals @param {number} jobTimeoutMin */
+/**
+ * @param {number} timeoutSec - For approvals @param {number} jobTimeoutMin
+ * @returns {{ messaging: { approvals: { timeoutSec: number; }; }; swarm: { jobTimeoutMin: number; }; }} Settings with those timeouts.
+ */
 const times = (timeoutSec, jobTimeoutMin) => ({
   messaging: { approvals: { timeoutSec } },
   swarm: { jobTimeoutMin },
@@ -79,7 +95,10 @@ const resourcesOf = t => {
   return resources;
 };
 
-/** @param {AsyncDisposableStack} resources - Test cleanup */
+/**
+ * @param {AsyncDisposableStack} resources - Test cleanup
+ * @returns {Promise<TestDaemon>} The started daemon.
+ */
 const startPrimary = async resources => {
   const primary = await startTestDaemon({
     modules: [createClusterModule(), createGitModule(), createSecurityModule()],
@@ -95,6 +114,7 @@ const startPrimary = async resources => {
  * @param {TestDaemon} primary - Its primary
  * @param {{ name?: string, agentUser?: string | null }} [options] - Its name
  * and the `executor.agentUser` of its config
+ * @returns {Promise<{ h: ExecutorHarness; agent: { runOnce: () => Promise<boolean>; isJoined: () => boolean; start: () => void; stop: () => Promise<void>; }; client: RemoteQueueClient; }>} The harness, executor and satellite controls.
  */
 const joinSatellite = async (
   resources,
@@ -165,6 +185,7 @@ const running = async (primary, h, id) => {
  * @param {ExecutorHarness} h - The satellite
  * @param {ReturnType<ExecutorHarness['executor']>} executor - Its executor
  * @param {string} id - The job
+ * @returns {Promise<any>} The launch the job got.
  */
 const launchOf = async (primary, h, executor, id) => {
   const launch = await running(primary, h, id);
@@ -184,6 +205,7 @@ const launchOf = async (primary, h, executor, id) => {
  *
  * @param {AsyncDisposableStack} resources - Test cleanup
  * @param {TestDaemon} primary - Its primary
+ * @returns {Promise<TestDaemon>} The started daemon.
  */
 const startSatellite = async (resources, primary) => {
   const { token } = await primary.services.tokens.create({
@@ -206,7 +228,10 @@ const startSatellite = async (resources, primary) => {
   return node;
 };
 
-/** @param {TestDaemon} node - A satellite; its own entry of the cluster */
+/**
+ * @param {TestDaemon} node - A satellite; its own entry of the cluster
+ * @returns {Promise<any>} The node's own entry.
+ */
 const ownEntry = async node => {
   const status = await node.adminFetch('/api/v1/cluster/status');
   const { nodes } = await expectJson(status, 200);
@@ -219,7 +244,10 @@ const beat = async agent => {
   assert.ok(reached, 'the satellite reached its primary');
 };
 
-/** @param {ExecutorHarness} h - The node */
+/**
+ * @param {ExecutorHarness} h - The node
+ * @returns {Promise<any>} The gate's policy file.
+ */
 const gateFile = async h => {
   const text = await readFile(join(h.paths.home, 'gate.json'), 'utf8');
   return JSON.parse(text);
@@ -229,6 +257,7 @@ const gateFile = async h => {
  * @param {TestDaemon} primary - The primary
  * @param {string} [title] - The job
  * @param {Record<string, unknown>} [extra] - More of it
+ * @returns {Promise<Job>} The queued job.
  */
 const enqueue = (primary, title = 'x', extra = {}) =>
   primary.services.queue.enqueue(
@@ -236,7 +265,10 @@ const enqueue = (primary, title = 'x', extra = {}) =>
     by
   );
 
-/** @param {TestDaemon} primary @param {string} source - A repository */
+/**
+ * @param {TestDaemon} primary @param {string} source - A repository
+ * @returns {Promise<Project>} The created project.
+ */
 const createDemo = (primary, source) =>
   primary.services.projects.create({
     name: 'demo',

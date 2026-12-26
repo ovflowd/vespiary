@@ -27,6 +27,7 @@ const FILE = '.credentials.json';
  * Stages a review's login.
  *
  * @param {string} home - Vespiary's home
+ * @returns {Promise<{ lent: string; level: (ended: boolean) => Promise<void>; staged: string; }>}
  */
 const stage = async home => {
   const files = createPaths(home).job('j_review');

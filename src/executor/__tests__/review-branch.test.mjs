@@ -1,3 +1,5 @@
+/** @import { Workspace, FinalizeResult } from '../workspace-types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -21,7 +23,9 @@ const branch = 'vespiary/j_0000000000000000000000';
 
 /** Reviewed work on its remote branch, and the checkout of its fix.
  * @param {TestContext} t - Cleanup scope
- * @param {TestServices} services - Test store */
+ * @param {TestServices} services - Test store
+ * @returns {Promise<{ bare: string; first: Workspace; fixOf: (id: string, from: string) => Promise<{ fixCommit: string; push: (advertised?: (refs: string) => string) => Promise<FinalizeResult>; workspace: Workspace; }>; tip: (name: string) => string; }>}
+ */
 async function setup(t, services) {
   const source = await createSourceRepo();
   t.after(() => rm(source, { recursive: true, force: true }));
@@ -57,7 +61,9 @@ async function setup(t, services) {
   git(first.cwd, ['commit', '--allow-empty', '-m', 'work']);
   git(first.cwd, ['push', 'origin', branch]);
   /** @param {string} id - Fix job
-   * @param {string} from - Branch it continues */
+   * @param {string} from - Branch it continues
+   * @returns {Promise<{ fixCommit: string; push: (advertised?: (refs: string) => string) => Promise<FinalizeResult>; workspace: Workspace; }>}
+   */
   async function fixOf(id, from) {
     const fixCommit = git(bare, ['rev-parse', from]);
     git(source, ['fetch', '--quiet', 'origin']);
@@ -79,7 +85,10 @@ async function setup(t, services) {
       env,
     });
     await writeFile(join(workspace.cwd, 'new'), id);
-    /** @param {(refs:string)=>string} [advertised] - What the remote admits */
+    /**
+     * @param {(refs:string)=>string} [advertised] - What the remote admits
+     * @returns {Promise<FinalizeResult>}
+     */
     const push = (advertised = refs => refs) => {
       const context = createWorkspaceContext(deps);
       const { run } = context;
@@ -100,7 +109,10 @@ async function setup(t, services) {
     };
     return { fixCommit, push, workspace };
   }
-  /** @param {string} name - Remote branch */
+  /**
+   * @param {string} name - Remote branch
+   * @returns {string}
+   */
   const tip = name => git(bare, ['rev-parse', name]);
   return { bare, first, fixOf, tip };
 }

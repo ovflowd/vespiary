@@ -31,7 +31,10 @@ const github = answers =>
     }),
   });
 
-/** @param {string} id - A person who signs in */
+/**
+ * @param {string} id - A person who signs in
+ * @returns {{ key: string; actor: string; personId: string; }} The person's principal.
+ */
 const person = id => ({ key: id, actor: id, personId: id });
 
 describe('git device sign-in', () => {

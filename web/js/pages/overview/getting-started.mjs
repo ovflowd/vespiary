@@ -87,6 +87,8 @@ const Checklist = () => {
   <//>`;
 };
 
-/** Keep the checklist and its requests inside the initial setup period. */
+/** Keep the checklist and its requests inside the initial setup period.
+ * @returns {Markup} The setup checklist while it is open, otherwise null
+ */
 export const GettingStarted = () =>
   wizardOpen() ? html`<${Checklist} />` : null;

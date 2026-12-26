@@ -13,7 +13,10 @@ export const version = 1;
  * @param {Job} work - Pinned checkout
  * @param {Policy} policy - Project guidance
  * @param {Round[]} history - Completed attempts
- * @param {boolean} [repair] - Previous attempt failed contract validation */
+ * @param {boolean} [repair] - Previous attempt failed contract validation
+ * @returns {string}
+ * Reviewer instructions with the appropriate protocol and scope.
+ */
 export function reviewPrompt(work, policy, history, repair = false) {
   const valid = history.filter(round => round.reviewedSha);
   const previous = valid.at(-1);
@@ -48,7 +51,10 @@ export function reviewPrompt(work, policy, history, repair = false) {
 
 /** @param {number} round - Prior completed reviews
  * @param {string} boundary - Previous checkout
- * @param {Policy['convergence']} policy - Selected policy */
+ * @param {Policy['convergence']} policy - Selected policy
+ * @returns {string}
+ * Instructions that bind verification to the prior round and reviewed range.
+ */
 function verification(round, boundary, policy) {
   const scope = `R${String(round).padStart(2, '0')} verification. Verify every previous blocker and review only lines changed since ${boundary}.`;
   return [
@@ -59,7 +65,10 @@ function verification(round, boundary, policy) {
   ].join(' ');
 }
 
-/** @param {unknown} head - Executor checkout */
+/**
+ * @param {unknown} head - Executor checkout
+ * @returns {string} The required ruling format for the pinned commit.
+ */
 export function decisionFormat(head) {
   return [
     'Use a numbered paragraph per finding. Include file:line, a reproduction and a suggested fix. Put Release blocker: yes or Release blocker: no on its own line.',
@@ -68,7 +77,10 @@ export function decisionFormat(head) {
 }
 
 /** @param {Round[]} history - Prior reviews
- * @param {Round['responses']} disputes - Outstanding disputes */
+ * @param {Round['responses']} disputes - Outstanding disputes
+ * @returns {(string | 0 | false | undefined)[]}
+ * Optional history and dispute sections for the next prompt.
+ */
 function previousGuidance(history, disputes) {
   const previous = history.at(-1);
   return [

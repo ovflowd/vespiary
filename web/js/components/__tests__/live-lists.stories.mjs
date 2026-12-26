@@ -98,6 +98,7 @@ let failed = false;
  *
  * @param {string} type - Its type
  * @param {Record<string, unknown>} [data] - What it says
+ * @returns {boolean} Whether a listener took the event.
  */
 const send = (type, data = {}) =>
   events.dispatchEvent(
@@ -108,10 +109,14 @@ const send = (type, data = {}) =>
  * Tells the page that something in an area changed.
  *
  * @param {string} area - What changed
+ * @returns {boolean} Whether a listener took the event.
  */
 const signal = area => send('data.changed', { area });
 
-/** What each project resolves to: the last Git account, or none. */
+/**
+ * What each project resolves to: the last Git account, or none.
+ * @returns {{ projectId: any; project: any; repo: { host: string; path: string; } | null; accountId: any; accountFrom: string; }[]} The mappings of the projects.
+ */
 const mappings = () =>
   projects.map(({ id, name, sourceKind }) => ({
     projectId: id,

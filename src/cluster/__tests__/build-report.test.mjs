@@ -29,7 +29,10 @@ describe('build report', () => {
     await primary.stop();
   });
 
-  /** @param {string} label */
+  /**
+   * @param {string} label
+   * @returns {Promise<string>} The node's token.
+   */
   const nodeToken = async label => {
     const created = await primary.services.tokens.create({
       label,

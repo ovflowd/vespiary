@@ -1,6 +1,6 @@
 # Job MCP servers and skills
 
-Owners curate a catalog of servers, skill hubs and pinned skills. Jobs inherit
+Owners curate a catalog of [servers](../mcp-servers.md), skill hubs and [pinned skills](../skills.md). Jobs inherit
 installation defaults with project overrides and job-specific server choices.
 The marketplace presents declarations and usage alongside installation controls.
 
@@ -21,8 +21,6 @@ produce notices and require a fresh decision.
 
 ## Delivery
 
-1. First build owner management, approval, job delivery, audit and
-   marketplace views. Test provider formats and trust boundaries.
-2. Then verify [signed hubs and offline mirrors](../skills.md), chain
-   installation receipts and enforce [tool policies](../mcp-servers.md)
-   in the daemon. A job socket carries requests for the approved snapshot.
+Installation receipts form a chain. Owners can verify
+[signed hubs and offline mirrors](../skills.md). The daemon enforces
+[tool policies](../mcp-servers.md) and a job socket carries requests for the approved snapshot.

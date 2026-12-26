@@ -2,6 +2,8 @@ import { conflict, unavailable } from '#core/errors.mjs';
 
 import { MAX_FINAL_COMMITS, MAX_SIGN_BYTES } from './constants.mjs';
 
+/** @import { VespiaryError } from '#core/errors.mjs' */
+
 /**
  * Runs Git with bytes in and out, one character each.
  * @typedef {(args: string[], input?: Uint8Array) => Promise<string>} RunGit
@@ -40,16 +42,25 @@ const parse = raw => {
   return { headers, body: raw.slice(end) };
 };
 
-/** @param {string} header - Header of a commit */
+/**
+ * @param {string} header - Header of a commit
+ * @returns {boolean} Whether the header holds a signature.
+ */
 const isSignature = header => /^gpgsig(?:-sha256)? /.test(header);
 
-/** @param {string[]} headers - Headers of a commit */
+/**
+ * @param {string[]} headers - Headers of a commit
+ * @returns {string[]} The parent commits.
+ */
 const parentsOf = headers =>
   headers
     .filter(header => header.startsWith('parent '))
     .map(header => header.slice('parent '.length));
 
-/** @param {string[]} headers - Headers of a commit */
+/**
+ * @param {string[]} headers - Headers of a commit
+ * @returns {{ name: string; date: string; }} The committer's name and date.
+ */
 const committerOf = headers => {
   const line = headers.find(header => header.startsWith('committer ')) ?? '';
   // Old commits can lack the closing bracket.
@@ -92,7 +103,10 @@ const history = async (run, tips, options = []) => {
   );
 };
 
-/** @param {number} limit - The most commits */
+/**
+ * @param {number} limit - The most commits
+ * @returns {VespiaryError} The error for the exceeded limit.
+ */
 const tooMany = limit =>
   conflict(
     `The job added more than ${limit} commits, the most Vespiary writes for one job`

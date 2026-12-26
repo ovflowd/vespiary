@@ -117,7 +117,11 @@ for (const driver of DRIVERS) {
       return answer;
     };
 
-    /** What is left of the account on the node. */
+    /**
+     * What is left of the account on the node.
+     *
+     * @returns {Promise<{ rows: string[]; noted: string[]; receipts: string[]; folder: boolean; }>} The rows, notes, receipts and folders left.
+     */
     const kept = async () => {
       const rows = await t.services.accounts.list();
       const noted = await t.services.kv.keys('primary-accounts');
@@ -127,7 +131,11 @@ for (const driver of DRIVERS) {
       return { rows: rows.map(row => row.id), noted, receipts, folder };
     };
 
-    /** The folder goes right after the state says how it ended. */
+    /**
+     * The folder goes right after the state says how it ended.
+     *
+     * @returns {Promise<void>} Settles once the folder is gone.
+     */
     const cleaned = () =>
       waitUntil(
         async () => {

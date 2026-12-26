@@ -15,6 +15,18 @@ import { EVENT_SCOPE_RECHECK_MS, SSE_KEEPALIVE_MS } from './constants.mjs';
  */
 export const liveCall = new AsyncLocalStorage();
 
+/**
+ * @typedef {{
+ * write: (frame: string) => boolean,
+ * close: () => void,
+ * drain: () => void,
+ * abort: () => void,
+ * closed: () => boolean,
+ * ready: () => boolean,
+ * stop: () => void
+ * }} Transport
+ */
+
 const LINE_BREAKS = /[\r\n]/g;
 
 const SSE_HEADERS = {
@@ -50,6 +62,7 @@ const formatFrame = ({ id, event, data }) => {
  * @param {FastifyReply['raw']} res - Response
  * @param {Options} options - Output bounds
  * @param {{close:()=>void,ended:()=>boolean}} state - Stream lifecycle
+ * @returns {Transport} The writer and lifecycle controls for a single response.
  */
 const transport = (req, res, options, { close, ended }) => {
   /** @type {NodeJS.Timeout | undefined} */
@@ -69,7 +82,10 @@ const transport = (req, res, options, { close, ended }) => {
     close();
   };
 
-  /** Check even if the close event preceded registration. */
+  /**
+   * Check even if the close event preceded registration.
+   * @returns {boolean} True when the connection can no longer accept output.
+   */
   const closed = () => {
     if (req.destroyed || res.destroyed || res.writableEnded) {
       close();
@@ -77,7 +93,10 @@ const transport = (req, res, options, { close, ended }) => {
     return ended();
   };
 
-  /** Bound the time spent waiting for a slow client. */
+  /**
+   * Bound the time spent waiting for a slow client.
+   * @returns {false} Signals backpressure to the producer.
+   */
   const blocked = () => {
     if (!stall) {
       stall = setTimeout(abort, options.stallMs ?? 30_000);
@@ -86,7 +105,10 @@ const transport = (req, res, options, { close, ended }) => {
     return false;
   };
 
-  /** @param {string} frame - Complete wire frame */
+  /**
+   * @param {string} frame - Complete wire frame
+   * @returns {boolean} True if the producer can continue writing.
+   */
   const write = frame => {
     if (closed() || stall || res.writableNeedDrain) {
       return ended() ? false : blocked();
@@ -112,7 +134,10 @@ const transport = (req, res, options, { close, ended }) => {
     drain,
     abort,
     closed,
-    /** Whether the previous frame drained. */
+    /**
+     * Check backpressure before writing another frame.
+     * @returns {boolean} True while the connection can accept another frame.
+     */
     ready: () => !closed() && !stall && !res.writableNeedDrain,
     /** Release timers and queued callbacks. */
     stop() {
@@ -162,9 +187,16 @@ const responseOutput = (req, res, options, lifecycle) => {
     closed: io.closed,
     ready: io.ready,
     stop: io.stop,
-    /** Sends the headers. */
+    /**
+     * Sends the headers.
+     *
+     * @returns {void} Nothing; the response is opened.
+     */
     start: () => connect(req, res, io),
-    /** @param {SseEvent} event - The event to write */
+    /**
+     * @param {SseEvent} event - The event to write
+     * @returns {boolean} Whether the event was taken.
+     */
     send(event) {
       if (!io.ready()) {
         // Ordered event feeds must reconnect and resume instead of losing data.
@@ -173,7 +205,10 @@ const responseOutput = (req, res, options, lifecycle) => {
       }
       return io.write(formatFrame(event));
     },
-    /** @param {string} text - The comment to write */
+    /**
+     * @param {string} text - The comment to write
+     * @returns {undefined} Nothing; the comment is written.
+     */
     comment: text =>
       void io.write(`: ${text.replaceAll(LINE_BREAKS, ' ')}\n\n`),
   };
@@ -197,7 +232,10 @@ export const openSse = (request, reply, options = {}) => {
   /** @type {(() => void)[]} */
   const closers = [];
   let done = false;
-  /** Whether cleanup ran. */
+  /**
+   * Check the lifecycle flag without inspecting the socket.
+   * @returns {boolean} True after the stream's lifecycle has ended.
+   */
   const ended = () => done;
   /** @type {SseStream} */
   const stream = {
@@ -264,7 +302,10 @@ export const openSse = (request, reply, options = {}) => {
      * @returns {boolean} True once closed
      */
     closed: () => io.closed(),
-    /** Whether another frame fits. */
+    /**
+     * Check backpressure before resuming the producer.
+     * @returns {boolean} True while the stream can accept another frame.
+     */
     ready: () => io.ready(),
   };
 

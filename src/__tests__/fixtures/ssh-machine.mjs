@@ -62,13 +62,21 @@ const startSshd = async dir => {
     const child = spawn(path, ['-D', '-e', '-f', join(dir, 'sshd_config')], {
       stdio: ['ignore', 'ignore', 'pipe'],
     });
-    /** The first thing it says. */
+    /**
+     * The first thing it says.
+     *
+     * @returns {Promise<string>} The first line of the output.
+     */
     const said = async () => {
       const [text] = await once(child.stderr, 'data');
 
       return String(text);
     };
-    /** Nothing, when it cannot be run at all. */
+    /**
+     * Nothing, when it cannot be run at all.
+     *
+     * @returns {Promise<string>} An empty string if it cannot run.
+     */
     const failed = async () => {
       await once(child, 'error');
 
@@ -109,6 +117,7 @@ const descendants = async pid => {
 /**
  * A machine the primary can open over SSH: a real sshd on loopback that runs
  * as the current user, behind a line that can freeze without closing.
+ * @returns {Promise<{ dir: string; home: string; installed: boolean; target: { host: string; port: number; user: string; hostKey: string; }; allow: (publicKey: string) => Promise<void>; useKeys: (files: string[]) => Promise<void>; move: (to: number) => Promise<void>; stop: () => Promise<void>; start: () => Promise<void>; freeze(): void; thaw(): void; [Symbol.asyncDispose]: () => Promise<void>; }>} The machine's folders and SSH target.
  */
 export const startSshMachine = async () => {
   await using resources = new AsyncDisposableStack();
@@ -121,7 +130,10 @@ export const startSshMachine = async () => {
   const hostKey = await sshKey(join(dir, 'host'));
   const keys = join(dir, 'authorized_keys');
   await writeFile(keys, '');
-  /** @param {string[]} files - Where it looks for keys */
+  /**
+   * @param {string[]} files - Where it looks for keys
+   * @returns {Promise<void>} Settles once the server runs with the files.
+   */
   const configure = files =>
     writeFile(
       join(dir, 'sshd_config'),

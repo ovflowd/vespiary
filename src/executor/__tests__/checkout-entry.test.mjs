@@ -1,3 +1,8 @@
+/** @import { Project } from '#services/types.d.ts' */
+/** @import { Workspace, WorkspaceManager } from '../workspace-types.d.ts' */
+/** @import { Paths } from '#core/types.d.ts' */
+/** @import { Logger } from 'pino' */
+
 import assert from 'node:assert/strict';
 import {
   existsSync,
@@ -45,6 +50,7 @@ const FILES = Array.from({ length: 400 }, (_, i) => `file-${i}`);
  *
  * @param {TestContext} t - Cleanup
  * @param {(typeof KINDS)[number]} kind - Where the repository is
+ * @returns {Promise<{ project: Project; prepare: (id: string, fields?: Partial<Job>) => Promise<Workspace>; common: string; list: string; made: string; home: string; root: string; paths: Paths; deps: { paths: Paths; env: Record<string, string>; log: Logger; isolated: boolean; }; manager: WorkspaceManager; } | null>}
  */
 const projectOf = async (t, kind) => {
   const h = await jailHome(t);
@@ -72,7 +78,9 @@ const projectOf = async (t, kind) => {
           source: h.root,
         });
   /** @param {string} id - Job
-   * @param {Partial<Job>} [fields] - More of it */
+   * @param {Partial<Job>} [fields] - More of it
+   * @returns {Promise<Workspace>}
+   */
   const prepare = (id, fields) =>
     h.manager.prepare(jailJob(id, fields), project);
   const first = await prepare('j_first');
@@ -200,6 +208,7 @@ const LINKED = ['HEAD', 'ORIG_HEAD', 'commondir', 'index'];
  * @param {string} list - The list of checkouts
  * @param {string} target - The file
  * @param {boolean} late - Whether each link waits until a file is there
+ * @returns {Promise<() => void>}
  */
 const placeFolder = async (t, list, target, late) => {
   const own = join(list, 'own');

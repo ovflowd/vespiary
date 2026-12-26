@@ -11,11 +11,15 @@ import { accountsAnswer } from '../login-protocol.mjs';
 import { accountsToSend } from '../node-accounts.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
+/** @import { Account } from '../../services/models.d.ts' */
 
 const secrets = createSecrets(TEST_KEY);
 const primary = secrets.primaryId;
 
-/** @param {string[]} ids - The accounts a node has */
+/**
+ * @param {string[]} ids - The accounts a node has
+ * @returns {{ id: string; signedIn: boolean; problem: string; }[]} The login report of each account.
+ */
 const report = ids =>
   ids.map(id => ({ id, signedIn: true, problem: 'anything a node says' }));
 
@@ -32,6 +36,7 @@ for (const driver of DRIVERS) {
     /**
      * @param {string} label - Its label
      * @param {'cli_login' | 'api_key'} [authKind] - What it signs in with
+     * @returns {Promise<Account>} The created account.
      */
     const account = (label, authKind = 'cli_login') =>
       reviewedAccount(t.services, {

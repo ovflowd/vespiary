@@ -14,6 +14,9 @@ import { Icon } from './icons.mjs';
 import { Markdown } from './markdown.mjs';
 import { Badge } from './ui/badge.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
+/** @import { NoteFile } from '../lib/memory-import.mjs' */
+/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
 /** @import {Candidate, Limits} from '../lib/file-selection.mjs' */
 /** @import {Project} from './project-link.mjs' */
 /** @typedef {{scope:string,projectId?:string,admin:boolean, personal:boolean, projects:Project[], done:(scope:string,project:string)=>void}} Destination */
@@ -21,6 +24,7 @@ import { Badge } from './ui/badge.mjs';
 
 /** Preview selected browser files before creating pending notes.
  * @param {Destination & {destination:string,status:string,importOnly?:boolean}} props - Destination and refresh
+ * @returns {Markup} Markup for “Import Markdown”, or no content when hidden.
  */
 export const MemoryFiles = ({
   scope,
@@ -62,13 +66,17 @@ const limits = {
   maxFiles: 500,
   maxBytes: 800000,
   maxDepth: 12,
-  /** @param {File} file - Browser file */
+  /**
+   * @param {File} file - Browser file
+   * @returns {boolean} Whether the check passes for browser file.
+   */
   accept: file =>
     /\.(md|markdown|txt)$/i.test(file.name) || file.type === 'text/plain',
 };
 
 /** Preserve the previewed text across destination changes.
  * @param {Row} row - Selected file
+ * @returns {Promise<Row>} Preserve the previewed text across destination changes.
  */
 const readNote = async row => {
   if (row.note || !row.file || row.reason) {
@@ -86,7 +94,10 @@ const readNote = async row => {
   }
 };
 
-/** @param {(rows:Row[])=>void} setRows - Publish completed requests */
+/**
+ * @param {(rows:Row[])=>void} setRows - Publish completed requests
+ * @returns {{ run: (files: Row[], target: string, id: string, { commit, only }?: { commit?: boolean; only?: Row }) => Promise<void>; progress: string; saving: boolean }} The run, progress and saving.
+ */
 const useRequests = setRows => {
   const [progress, setProgress] = useState('');
   const [saving, setSaving] = useState(false);
@@ -122,7 +133,10 @@ const useRequests = setRows => {
   return { run, progress, saving };
 };
 
-/** @param {Row} row - Drop destination-specific results */
+/**
+ * @param {Row} row - Drop destination-specific results
+ * @returns {{ file: File | undefined; path: string; note: NoteFile | undefined; reason: string | undefined }} The file, path, note and reason.
+ */
 const resetPreview = ({ file, path, note, reason }) => ({
   file,
   path,
@@ -132,12 +146,16 @@ const resetPreview = ({ file, path, note, reason }) => ({
 
 /** Validate files separately so one rejected note cannot block the rest.
  * @param {Destination & {cancel:()=>void}} props - Permissions and callbacks
+ * @returns {{ scope: string; project: string; rows: Row[]; setRows: (selection: Row[]) => void; change: (target: string, id?: string) => void; add: (added: Candidate[]) => Promise<void>; retry: (failed: Row) => void; close: () => void; reading: boolean; setReading: Dispatch<StateUpdater<boolean>>; saving: boolean; busy: boolean; saved: boolean; progress: string; disabled: boolean; save: () => void }} The scope, project, rows and set rows.
  */
 const useImport = ({ scope: initial, projectId, done, cancel }) => {
   const [scope, setScope] = useState(initial);
   const [project, setProject] = useState(projectId ?? '');
   const [rows, updateRows] = useState(/** @type {Row[]} */ ([]));
-  /** @param {Row[]} selection - Previewed files or remaining rows after removal */
+  /**
+   * @param {Row[]} selection - Previewed files or remaining rows after removal
+   * @returns {void} No return value.
+   */
   const setRows = selection => updateRows(reconcile(selection));
   const [reading, setReading] = useState(false);
   const { run, progress, saving } = useRequests(setRows);
@@ -202,7 +220,10 @@ const useImport = ({ scope: initial, projectId, done, cancel }) => {
   };
 };
 
-/** @param {{row:Row,state:ReturnType<typeof useImport>,label:string}} props - Server preview or result */
+/**
+ * @param {{row:Row,state:ReturnType<typeof useImport>,label:string}} props - Server preview or result
+ * @returns {Markup} Markup for the small, or no content when hidden.
+ */
 const NotePreview = ({ row, state, label }) => {
   const { scope, project, busy, retry } = state;
   if (!row.note) {
@@ -241,7 +262,10 @@ const NotePreview = ({ row, state, label }) => {
     }`;
 };
 
-/** @param {Destination & {cancel:()=>void}} props - Destination choices */
+/**
+ * @param {Destination & {cancel:()=>void}} props - Destination choices
+ * @returns {Markup} Markup for “Import Markdown”, or no content when hidden.
+ */
 const ImportDialog = props => {
   const state = useImport(props);
   const { scope, project, change, busy, saved, rows } = state;

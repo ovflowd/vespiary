@@ -10,7 +10,11 @@ import { useResource } from '../../lib/use-resource.mjs';
 
 export const LANE_TABS = ['Active', 'Waiting', 'Landing', 'Failed', 'History'];
 
-/** @param {string|null|undefined} name - Entry category, or a tab in an older link */
+/**
+ * @param {string|null|undefined} name - Entry category, or a tab in an older link
+ * @returns {string | undefined} The canonical tab name, or undefined for an
+ * unrecognized name
+ */
 const tabOf = name =>
   /^retired$/i.test(name ?? '')
     ? 'History'

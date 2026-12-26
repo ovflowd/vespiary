@@ -28,7 +28,10 @@ describe('memory policy', () => {
     max: 12 * gib,
     selfInflicted: false,
   };
-  /** @param {number} available - Host bytes */
+  /**
+   * @param {number} available - Host bytes
+   * @returns {{ total: number; available: number; }}
+   */
   const host = available => ({ total: 16 * gib, available });
   for (const [name, fields, expected] of /** @type {const} */ ([
     ['is quiet', {}, 'ok'],

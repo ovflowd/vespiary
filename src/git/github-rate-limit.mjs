@@ -9,7 +9,10 @@ export const hasRateLimitMessage = body =>
   /rate[- ]limit|abuse detection/i.test(body.message);
 
 /** Retain only classification flags from a GitHub refusal.
- * @param {{message?:unknown}|null} body - Parsed error */
+ * @param {{message?:unknown}|null} body - Parsed error
+ * @returns {{ rateLimitMessage: boolean; denied: boolean; }}
+ * Rate-limit and access-denial signals without retaining the response body.
+ */
 export function refusal(body) {
   return {
     rateLimitMessage: hasRateLimitMessage(body),

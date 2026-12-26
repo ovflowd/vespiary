@@ -15,6 +15,9 @@ import { waitUntil } from '#test/wait.mjs';
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { StoreDriver, TestServices } from '#test/types.d.ts' */
 /** @import { Project } from '../types.d.ts' */
+/** @import { Job, LeasedJob } from '../models.d.ts' */
+/** @import { RunResult } from '../../store/types.d.ts' */
+/** @import { Landing } from '../issues/types.d.ts' */
 
 const by = { by: 'cli' };
 const active = { state: 'in-progress', landed: null };
@@ -29,6 +32,7 @@ const approved = { state: 'succeeded', review_status: 'approved' };
  * `account.id` names.
  *
  * @param {StoreDriver} [driver] - The database
+ * @returns {Promise<TestServices & { account: { id: string; }; }>} The services and the account.
  */
 const open = async driver => {
   const account = { id: 'account-1' };
@@ -52,6 +56,7 @@ const open = async driver => {
  * @param {string} name - Its name, and its repository's
  * @param {Parameters<TestServices['services']['projects']['create']>[0]['providerOverrides']} [overrides]
  * - Its own settings
+ * @returns {Promise<Project>} The created project.
  */
 const repository = (t, name, overrides = {}) =>
   t.services.projects.create({
@@ -72,6 +77,7 @@ const queued = { mergeQueue: { enabled: true } };
  * @param {Project} project - Its project
  * @param {string[]} issues - The references
  * @param {Record<string, any>} [input] - Other options of the job
+ * @returns {Promise<Job>} The queued job.
  */
 const linked = (t, project, issues, input = {}) =>
   t.services.queue.enqueue(
@@ -91,6 +97,7 @@ const linked = (t, project, issues, input = {}) =>
  * @param {TestServices} t - The services
  * @param {string} id - The job
  * @param {Record<string, any>} columns - The values
+ * @returns {Promise<RunResult>} The result of the write.
  */
 const set = (t, id, columns) =>
   t.store.run(
@@ -105,6 +112,7 @@ const set = (t, id, columns) =>
  *
  * @param {TestServices} t - The services
  * @param {string} id - The job
+ * @returns {Promise<RunResult>} The result of the write.
  */
 const publish = (t, id) =>
   set(t, id, {
@@ -130,6 +138,7 @@ const enroll = async (t, project, entries, base) => {
  * The tasks by issue number, each cut to what most tests compare.
  *
  * @param {TestServices} t - The services
+ * @returns {Promise<{ [k: string]: { state: "finished" | "in-progress" | "needs-attention"; landed: boolean | null; }; }>} The compared fields by issue number.
  */
 const outcomes = async t => {
   const { tasks } = await t.services.issues.tasks({ scope: null, limit: 100 });
@@ -394,7 +403,9 @@ for (const driver of DRIVERS) {
       ]);
 
       /** @param {string} issue - What it works on
-       * @param {string} [parentId] - The job whose branch it continues */
+       * @param {string} [parentId] - The job whose branch it continues
+       * @returns {Promise<string>} The job's id.
+       */
       const work = async (issue, parentId) => {
         const { id } = await linked(t, project, [issue], {
           mode: 'rw',
@@ -473,7 +484,11 @@ for (const driver of DRIVERS) {
       await using t = await open(driver);
       const { queue } = t.services;
       const project = await repository(t, 'demo', queued);
-      /** Starts the next job in the queue. */
+      /**
+       * Starts the next job in the queue.
+       *
+       * @returns {Promise<LeasedJob>} The leased job.
+       */
       const begin = async () => {
         const job = await queue.lease({ nodeId: 'node' });
         assert.ok(job);
@@ -682,7 +697,10 @@ for (const driver of DRIVERS) {
         }
       }
       await enroll(t, project, entries);
-      /** The place of each issue's job. */
+      /**
+       * The place of each issue's job.
+       * @returns {Promise<{ [k: string]: Landing | null; }>} The place of each job by issue.
+       */
       const landings = async () => {
         const { tasks } = await t.services.issues.tasks({
           scope: null,
@@ -722,7 +740,10 @@ for (const driver of DRIVERS) {
         await set(t, job.id, { state: 'succeeded' });
         jobs.unshift(job.id);
       }
-      /** The jobs the task names. */
+      /**
+       * The jobs the task names.
+       * @returns {Promise<string[]>} The names of the task's jobs.
+       */
       const named = async () => {
         const { tasks } = await t.services.issues.tasks({ scope: null });
 
@@ -948,7 +969,10 @@ for (const driver of DRIVERS) {
         await set(t, job.id, { state });
       }
       const { issues } = t.services;
-      /** @param {Record<string, any>} query */
+      /**
+       * @param {Record<string, any>} query
+       * @returns {Promise<(number | string[])[]>} The keys of the listed tasks.
+       */
       const keys = async query => {
         const page = await issues.tasks({ scope: null, ...query });
 
@@ -1006,7 +1030,9 @@ for (const driver of DRIVERS) {
       const newest = await linked(t, project, ['#2']);
       /** @param {number} count - Copies of the newest job
        * @param {string} prefix - Sorts them after it
-       * @param {string} links - Their issue links */
+       * @param {string} links - Their issue links
+       * @returns {Promise<void>} Settles once the copies are written.
+       */
       const copies = (count, prefix, links) =>
         t.store.tx(async () => {
           for (let i = 0; i < count; i++) {

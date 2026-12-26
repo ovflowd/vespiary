@@ -1,3 +1,5 @@
+/** @import { Workspace } from '../workspace-types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { rm } from 'node:fs/promises';
 import { it } from 'node:test';
@@ -22,6 +24,7 @@ import { createWorkspaceManager } from '../workspace.mjs';
  *
  * @param {TestContext} t - Test
  * @param {boolean} [isolated] - Whether jobs have a user of their own
+ * @returns {Promise<{ host: string; project: Project; env: Record<string, string>; prepare: (id: string, fields?: Partial<Job>) => Promise<Workspace>; cwd: string; } | null>}
  */
 async function site(t, isolated = false) {
   const host = await createSourceRepo();
@@ -57,7 +60,9 @@ async function site(t, isolated = false) {
     defaultBranch: 'main',
   });
   /** @param {string} id - Job
-   * @param {Partial<Job>} [fields] - More of it */
+   * @param {Partial<Job>} [fields] - More of it
+   * @returns {Promise<Workspace>}
+   */
   const prepare = (id, fields) =>
     manager.prepare(
       /** @type {Job} */ ({

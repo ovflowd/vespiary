@@ -166,7 +166,10 @@ export const Live = {
 };
 /** @type {EventTarget & { readyState: number }} */
 let connection;
-/** @param {string} line - The whole screen */
+/**
+ * @param {string} line - The whole screen
+ * @returns {boolean} What writing the line returned.
+ */
 const show = line =>
   connection.dispatchEvent(
     new MessageEvent('message', {
@@ -361,7 +364,10 @@ const STATES = {
   night: 'stopped',
 };
 const names = Object.keys(STATES);
-/** @param {boolean} expanded - Render all five disclosures open */
+/**
+ * @param {boolean} expanded - Render all five disclosures open
+ * @returns {{ beforeEach: () => () => void; render: () => any }} A terminal-card story with fixture setup, cleanup, and the requested disclosure state.
+ */
 const cards = expanded => ({
   beforeEach: () => {
     const real = api.stream;

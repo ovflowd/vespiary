@@ -42,6 +42,9 @@ export const issuePatch = z.strictObject({
 /**
  * Read a shorthand reference without interpreting its repository as a URL.
  * @param {string} text - Reference
+ * @returns {{ host: 'github' | 'gitlab' | 'gitea' | undefined, repo: string,
+ * kind: 'issue' | 'pull', number: string } | null} The parts of the reference,
+ * or null when the text is none.
  */
 export const parseRef = text => {
   const match = reference.exec(text);
@@ -63,6 +66,7 @@ export const parseRef = text => {
 /**
  * Accept only path segments that are safe to interpolate into forge endpoints.
  * @param {string} path - Configured repository path
+ * @returns {boolean} False for malformed paths and dot segments.
  */
 export const validRepo = path =>
   new RegExp(`^${repoPath}$`).test(path) &&
@@ -114,6 +118,7 @@ export const urlItem = (value, repo) => {
 /**
  * Find local closing references in a bounded portion of job-authored Git text.
  * @param {string} text - Branch name, commit message or PR text
+ * @returns {string[]} The referenced issue numbers without duplicates.
  */
 export const closingRefs = text =>
   [
@@ -131,6 +136,7 @@ export const closingRefs = text =>
 /**
  * Frame remote issue data as escaped JSON on a single line.
  * @param {IssueItem[]} items - Fresh issue details
+ * @returns {string} A prompt section marked as untrusted, or an empty string.
  */
 export const issueContext = items => {
   if (items.length === 0) {

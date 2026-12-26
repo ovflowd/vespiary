@@ -10,11 +10,14 @@ import { ChannelSet } from '../channels.mjs';
 import { PlatformBase } from '../platforms/base.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
-/** @import { ChannelConfig, HubOptions, PlatformOptions } from '../types.d.ts' */
+/** @import { ChannelConfig, HubOptions, Platform, PlatformOptions } from '../types.d.ts' */
 
 const DISCONNECTED = 'disconnected by an admin';
 
-/** A step of a start or stop that waits until the test lets it go on. */
+/**
+ * A step of a start or stop that waits until the test lets it go on.
+ * @returns {{ pass: () => Promise<unknown>; reached: () => boolean; open: () => void; }}
+ */
 const gate = () => {
   const { promise, resolve } = Promise.withResolvers();
   let reached = false;
@@ -28,7 +31,10 @@ const gate = () => {
   };
 };
 
-/** @param {string} group @param {Partial<ChannelConfig>} [extra] */
+/**
+ * @param {string} group @param {Partial<ChannelConfig>} [extra]
+ * @returns {ChannelConfig}
+ */
 const channelOf = (group, extra) =>
   /** @type {ChannelConfig} */ (
     /** @type {unknown} */ ({
@@ -48,6 +54,7 @@ const channelOf = (group, extra) =>
  * @param {TestServices} t
  * @param {HubOptions} options
  * @param {() => Promise<string>} resolve - Answers every secret
+ * @returns {Promise<ChannelSet>}
  */
 const createChannels = async (t, options, resolve) => {
   for (const id of ['tg', 'other']) {
@@ -113,7 +120,10 @@ describe('a channel stopped or changed while it starts', () => {
     failure = null;
     gates = { secrets: gate(), library: gate(), stopping: gate() };
     const factories = {
-      /** @param {PlatformOptions} options */
+      /**
+       * @param {PlatformOptions} options
+       * @returns {Platform}
+       */
       telegram: options => /** @type {any} */ (new SlowPlatform(options)),
     };
     channels = await createChannels(t, { factories }, async () => {

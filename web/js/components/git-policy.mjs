@@ -11,6 +11,7 @@ import { TextField } from './fields/text-field.mjs';
 import { PolicyGroups, replacePolicyLists } from './policy-fields.mjs';
 import { SettingsCard } from './settings-card.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
 /** @import {DraftForm} from './draft-status.mjs' */
 /** @import {Patch,Issue} from '../lib/policy-draft.mjs' */
 /** @typedef {{value:string,onInput:(text:string)=>void,schema:any,draftForm?:DraftForm}} PolicyEditor */
@@ -48,7 +49,10 @@ const gitColumns = [
 const policyPaths = Object.values(gitGroups).flat();
 const applyPrefix = 'apply:';
 
-/** @param {Patch} patch - Lists override as a whole, nested objects by field */
+/**
+ * @param {Patch} patch - Lists override as a whole, nested objects by field
+ * @returns {number} The number of matching items.
+ */
 function overrideCount(patch) {
   return policyPaths.filter(path => {
     const [parent, child] = path.split('.');
@@ -74,7 +78,10 @@ function replacedLists(before, after) {
     .map(path => `policy.${path}`);
 }
 
-/** @param {{name:string,reason:string,commit?:{sha:string}}[]} branches - Preview decisions */
+/**
+ * @param {{name:string,reason:string,commit?:{sha:string}}[]} branches - Preview decisions
+ * @returns {Markup[]} Branch lists grouped by the reason each branch appears in the preview.
+ */
 function decisions(branches) {
   return Object.entries(Object.groupBy(branches, b => b.reason)).map(
     ([reason, rows]) =>
@@ -86,7 +93,9 @@ function decisions(branches) {
 }
 
 /** @param {{remove:{length:number},paused:boolean}} plan - Preview
- * @param {()=>Promise<void>} confirm - Apply the displayed digest */
+ * @param {()=>Promise<void>} confirm - Apply the displayed digest
+ * @returns {Markup} Markup for the action button.
+ */
 function cleanupAction(plan, confirm) {
   if (plan.remove.length) {
     return html`<${ActionButton} class="danger" onClick=${confirm}
@@ -102,6 +111,7 @@ function cleanupAction(plan, confirm) {
 /**
  * Confirm only the digest returned by the preview on screen.
  * @param {{project:string}} props - Saved project id
+ * @returns {Markup} Markup for the action button, or no content when hidden.
  */
 const Cleanup = ({ project }) => {
   const [plan, setPlan] = useState(/** @type {any} */ (null));
@@ -158,7 +168,10 @@ const Cleanup = ({ project }) => {
   </div>`;
 };
 
-/** @param {{value:string,issues:Issue[],discard?:()=>void,apply?:()=>void,input:(text:string)=>void}} props - Advanced editor */
+/**
+ * @param {{value:string,issues:Issue[],discard?:()=>void,apply?:()=>void,input:(text:string)=>void}} props - Advanced editor
+ * @returns {Markup} Markup for “Git policy overrides”, or no content when hidden.
+ */
 const Advanced = ({ value, issues, input, discard, apply }) =>
   html` <details class="settings-foot">
     <summary>Edit as JSON</summary>
@@ -202,7 +215,10 @@ function readPolicy(text, schema) {
   }
 }
 
-/** @param {DraftForm} [draftForm] - Project draft shared with the structured editor */
+/**
+ * @param {DraftForm} [draftForm] - Project draft shared with the structured editor
+ * @returns {{ raw: string | null; setRaw: (text: string | null, requireApply?: boolean) => void; manual: boolean }} The raw, set raw and manual.
+ */
 function usePolicyText(draftForm) {
   const [local, setLocal] = useState(/** @type {string|null} */ (null));
   const stored = draftForm ? draftForm.pending['policy.json']?.text : local;
@@ -222,14 +238,19 @@ function usePolicyText(draftForm) {
   return { raw, setRaw, manual };
 }
 
-/** @param {PolicyEditor} props - Structured overrides and their raw draft */
+/**
+ * @param {PolicyEditor} props - Structured overrides and their raw draft
+ * @returns {{ raw: string | null; setRaw: (text: string | null, requireApply?: boolean) => void; patch: any; issues: Issue[]; jsonIssues: Issue[]; replacePolicy: (next: Patch, text: string) => Promise<boolean>; input: (text: string, explicit?: boolean) => Promise<void>; edit: (next: Patch) => void }} The raw, set raw, patch and issues.
+ */
 function usePolicyEditor({ value, onInput, schema, draftForm }) {
   const { raw, setRaw, manual } = usePolicyText(draftForm);
   const patch = JSON.parse(value);
   const issues = policyIssues(schema, patch);
   const jsonIssues = raw === null ? issues : readPolicy(raw, schema).issues;
   /** @param {Patch} next - Valid replacement overrides
-   * @param {string} text - Full replacement for the policy section */
+   * @param {string} text - Full replacement for the policy section
+   * @returns {Promise<boolean>} Whether the check passes for full replacement for the policy section.
+   */
   const replacePolicy = (next, text) =>
     replacePolicyLists(draftForm, replacedLists(patch, next), () => {
       setRaw(null);
@@ -261,6 +282,7 @@ function usePolicyEditor({ value, onInput, schema, draftForm }) {
 /**
  * Edit the sparse JSON draft saved with the rest of the project.
  * @param {PolicyEditor & {project:string,defaults:Patch,onInvalid:(invalid:boolean)=>void}} props - Project, draft and global settings
+ * @returns {Markup} Markup for “Git policy”, or no content when hidden.
  */
 export const GitPolicy = ({ project, defaults, onInvalid, ...editor }) => {
   const { value, schema, draftForm } = editor;

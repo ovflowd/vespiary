@@ -12,17 +12,24 @@ import { createRemoteQueueClient } from '../remote-queue.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { JoinInfo } from '../types.d.ts' */
+/** @import { ApiToken } from '../../services/token-models.d.ts' */
+/** @import { RemoteQueueClient } from '../types.d.ts' */
+/** @import { NodeCapability } from '../../services/models.d.ts' */
 
 const HOUR_MS = 3_600_000;
 const SWAP = '/api/v1/cluster/node-token';
 
-/** @param {Promise<unknown>} call - A call with a token that ended */
+/**
+ * @param {Promise<unknown>} call - A call with a token that ended
+ * @returns {Promise<void>} Settles once the call is refused.
+ */
 const refusesToken = call =>
   assert.rejects(call, { code: 'E_UNAUTHENTICATED' });
 
 /**
  * @param {string} nodeId - The machine's node id
  * @param {Partial<JoinInfo>} [more] - What else it reports
+ * @returns {{ nameFromHost?: boolean; labels?: string[]; capacity?: number | null; address?: string | null; platform?: string | null; capabilities?: NodeCapability[] | null; nodeId: string; name: string; version: string; }} The join body of the node.
  */
 const machine = (nodeId, more) => ({
   nodeId,
@@ -83,11 +90,17 @@ describe('the code `nodes add` gives out', () => {
     return plan.cluster.nodeToken;
   };
 
-  /** @param {string} token - What the machine's config holds */
+  /**
+   * @param {string} token - What the machine's config holds
+   * @returns {RemoteQueueClient} A queue client using the token.
+   */
   const daemon = token =>
     createRemoteQueueClient({ primaryUrl: primary.url, token });
 
-  /** @param {string} token - Any token */
+  /**
+   * @param {string} token - Any token
+   * @returns {Promise<Response>} The response to the swap.
+   */
   const swap = token =>
     primary.httpFetch(SWAP, {
       method: 'POST',
@@ -96,7 +109,10 @@ describe('the code `nodes add` gives out', () => {
       body: '{}',
     });
 
-  /** @param {string} token - A code or node token */
+  /**
+   * @param {string} token - A code or node token
+   * @returns {Promise<ApiToken>} The stored token.
+   */
   const stored = async token => {
     const id = token.split('_').slice(1, 3).join('_');
     const row = await primary.services.tokens.get(id);

@@ -59,7 +59,10 @@ CREATE TABLE review_followups_next (
 /** Repeats of a place can differ in severity. The most severe one stays, since
  * the daemon closes minor ones. Among equals an owner's decision outranks a
  * newer report.
- * @param {string} json - The finding as JSON */
+ * @param {string} json - The finding as JSON
+ * @returns {string}
+ * The SQL for merging duplicate follow-ups into one retained record.
+ */
 const merge = json => `
 INSERT INTO review_followups_next (${kept}, created_at, seen_at, reports, works, duplicate)
 SELECT ${kept},

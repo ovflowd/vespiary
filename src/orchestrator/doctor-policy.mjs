@@ -60,6 +60,8 @@ export const observeDoctor = (previous, pending, lastStatusAt, now) => {
  * @param {DoctorState} state - Episode
  * @param {number} now - Current time
  * @param {boolean} safe - Ready, idle and visibly empty
+ * @returns {"alert" | "blocked" | "hold" | "recover" | "wake" | "watch"}
+ * The guard action permitted by the current phase and prompt state.
  */
 export const doctorAction = (state, now, safe) => {
   if (!Object.keys(state.waiting).length) {
@@ -86,6 +88,9 @@ export const doctorAction = (state, now, safe) => {
 /**
  * Keep private work keys and terminal receipts out of public status.
  * @param {DoctorState | undefined} state - Saved episode
+ * @returns {Pick<DoctorState, 'phase' | 'since' | 'lastStatusAt' | 'blocked' |
+ * 'blockedReason'> | null}
+ * The visible episode state, or null when there is no episode.
  */
 export const doctorSummary = state =>
   state

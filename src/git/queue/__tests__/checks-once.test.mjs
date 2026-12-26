@@ -1,3 +1,9 @@
+/** @import { Project, Job } from '#services/models.d.ts' */
+/** @import { ModuleContext } from '../../../types.d.ts' */
+/** @import { Entry as EntryType } from '../types.d.ts' */
+/** @import { QueueHooks } from './types.d.ts' */
+/** @import { QueueService, JobsService } from '#services/types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
@@ -25,7 +31,9 @@ const other = `1-${'c'.repeat(64)}`;
 /** A queue whose checks fail on commits that hold certain files.
  * @param {TestServices} t - Scratch home
  * @param {object} [policy] - Queue settings
- * @param {Record<string,string>} [failures] - Result by file */
+ * @param {Record<string,string>} [failures] - Result by file
+ * @returns {Promise<{ repo: { t: TestServices; p: Project; ctx: ModuleContext; run: (...args: string[]) => Promise<string>; work: (...args: string[]) => Promise<string>; commit: (name: string, files: Record<string, string>) => Promise<string>; submit: (baseCommit: string, parentId?: string) => Promise<{ id: string; head: string; }>; review: ({ id, head }: { id: string; head: string; }, verdict?: string) => Promise<void>; publish: (name: string) => Promise<string>; drain: (id: string, replies?: { answers?: string[][]; verdict?: string; authorize?: () => Promise<void>; }) => Promise<{ entry: EntryType; reviews: number; }>; serve: (reply?: (job: Job) => Promise<string | undefined>, hold?: (job: Job) => boolean) => Promise<void>; release: () => Promise<void>; hooks: QueueHooks; queue: QueueService; source: string; root: string; history: () => Promise<string>; jobs: JobsService; }; tested: string[]; }>}
+ */
 async function scripted(t, policy = {}, failures = {}) {
   const repo = await lab(t, { checks, ...policy });
   /** @type {string[]} */

@@ -55,6 +55,7 @@ const known = { label: 'team', weight: 1, enabled: true, terms };
  *
  * @param {TestServices} t - Its services
  * @param {ModuleContext} [base] - Its context, if it runs jobs
+ * @returns {Promise<{ ctx: ModuleContext; warnings: string[]; beatRaw: (answer: unknown, asked?: unknown) => Promise<any>; beat: (byId: Record<string, unknown>, primary?: string) => Promise<any>; refused(): Promise<void>; }>} The satellite's context, warnings and heartbeat.
  */
 const satellite = async (t, base) => {
   await t.services.nodes.register({
@@ -148,6 +149,7 @@ const satellite = async (t, base) => {
      *
      * @param {Record<string, unknown>} byId - What the primary says
      * @param {string} [primary] - Which one
+     * @returns {Promise<any>} The outcome of the heartbeat.
      */
     beat: (byId, primary = PRIMARY) => beatRaw({ primary, byId }),
     /** One round of a node its primary removed. */
@@ -166,6 +168,7 @@ const satellite = async (t, base) => {
  * @param {TestServices} t - The node's services
  * @param {{ id?: string, label?: string, provider?: 'claude' | 'codex', login?: string, primary?: string }} [options]
  * - Which one, its login file and the primary it came from
+ * @returns {Promise<string>} The account's id.
  */
 const signedIn = async (t, options = {}) => {
   const { id = ID, label = 'team', provider = 'codex' } = options;
@@ -192,7 +195,10 @@ const signedIn = async (t, options = {}) => {
   return join(home, file);
 };
 
-/** @param {TestServices} t - The node's services @param {string} [id] */
+/**
+ * @param {TestServices} t - The node's services @param {string} [id]
+ * @returns {Promise<{ row: boolean; noted: boolean; folder: boolean; }>} What is left of the account.
+ */
 const kept = async (t, id = ID) => {
   const rows = await t.services.accounts.list();
   const noted = await t.services.kv.keys('primary-accounts');
@@ -593,7 +599,11 @@ for (const driver of DRIVERS) {
         state,
         JSON.stringify({ job: {}, phase: 'launched', accountId: third })
       );
-      /** Labels by id. */
+      /**
+       * Labels by id.
+       *
+       * @returns {Promise<{ [k: string]: string; }>} The label of each account by id.
+       */
       const labels = async () => {
         const rows = await t.services.accounts.list();
 

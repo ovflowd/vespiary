@@ -13,6 +13,7 @@ const MAX_AGE = 30 * 24 * 60 * 60 * 1000;
 /**
  * Key observations by the target actually selected for the attempt.
  * @param {Row} row - Job row
+ * @returns {string} A key shared by comparable jobs.
  */
 const profile = row => {
   const hint = fromJson(row.metadata, {}).memoryKind;
@@ -31,6 +32,8 @@ const profile = row => {
  * @param {Row} row - Candidate after provider routing
  * @param {NonNullable<LeaseRequest['memory']>} offer - Node headroom
  * @param {Map<string, number>} [learned] - What this lease has read already
+ * @returns {Promise<number>} Expected memory use, capped by what the node can
+ * offer.
  */
 export const estimateMemory = async (
   { store, clock },
@@ -75,6 +78,8 @@ const lockHistory = async store => {
  * @param {ServiceDeps} deps - Queue storage inside a transaction
  * @param {Row} row - Held job
  * @param {JobResult['memory']} sample - Measured attempt outcome
+ * @returns {Promise<number | undefined>} The reservation for a first OOM retry,
+ * if one is due.
  */
 export const recordMemory = async ({ store, clock }, row, sample) => {
   if (!sample) {
@@ -118,6 +123,8 @@ export const recordMemory = async ({ store, clock }, row, sample) => {
 /**
  * Report stale profiles for the local administrator.
  * @param {ServiceDeps} deps - Queue storage
+ * @returns {Promise<{ profiles: number, stale: number }>} How many profiles
+ * exist and how many have expired.
  */
 export const memoryHistoryStatus = async ({ store, clock }) => {
   const rows = await store.all(
@@ -133,6 +140,7 @@ export const memoryHistoryStatus = async ({ store, clock }) => {
 /**
  * Discard learned samples while preserving the bounded OOM retry allowance.
  * @param {ServiceDeps} deps - Queue storage
+ * @returns {Promise<{ removed: number }>} How many samples were deleted.
  */
 export const resetMemoryHistory = ({ store, tx }) =>
   tx.run(async () => {

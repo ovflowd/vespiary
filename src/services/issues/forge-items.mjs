@@ -23,6 +23,7 @@ const plural = { issue: 'issues', pull: 'pulls', commit: 'commits', repo: '' };
  * @param {IssueRepository} repo - Authorized source
  * @param {ItemKind} kind - Resource type
  * @param {string} key - Validated number or commit
+ * @returns {string} The web address of the resource.
  */
 export const urlFor = (repo, kind, key) => {
   const base = `https://${repo.domain}/${repo.webPath ?? repo.path}`;
@@ -88,6 +89,8 @@ const normalize = ({ repo, now }, { kind, key }, data) => {
 /**
  * Translate common field names across all three forges.
  * @param {any} data - Host response
+ * @returns {{ content: any, title: any, assignee: any }} The host fields under
+ * common names.
  */
 const textFields = data => {
   const content =
@@ -104,6 +107,7 @@ const textFields = data => {
 /**
  * Normalize label names without exposing the rest of the host objects.
  * @param {unknown} labels - Host labels
+ * @returns {string[]} Up to 30 masked label names.
  */
 const labelsOf = labels =>
   Array.isArray(labels)
@@ -119,6 +123,7 @@ const labelsOf = labels =>
  * @param {IssueRepository} repo - Authorized source
  * @param {ItemKind} kind - Resource type
  * @param {string} key - Validated identifier
+ * @returns {string} The API path, empty for the repository itself.
  */
 const pathFor = (repo, kind, key) => {
   if (kind === 'repo') {
@@ -141,6 +146,8 @@ const pathFor = (repo, kind, key) => {
  * @param {ItemKind} kind - Resource type
  * @param {string} key - Validated identifier
  * @param {boolean} [comments] - Include issue discussion
+ * @returns {Promise<IssueItem | null>} The normalized item, or null when the
+ * reply is unusable.
  */
 const read = async (adapter, kind, key, comments = false) => {
   const { repo, request } = adapter;
@@ -158,6 +165,7 @@ const read = async (adapter, kind, key, comments = false) => {
  * @param {Adapter} adapter - Repository context
  * @param {string} path - Scoped issue endpoint
  * @param {unknown} total - Optional comment count from issue data
+ * @returns {Promise<string[]>} The most recent comments.
  */
 async function fetchComments({ repo, request }, path, total) {
   if (repo.host === 'gitlab') {
@@ -185,6 +193,7 @@ async function fetchComments({ repo, request }, path, total) {
 /**
  * Keep recent ordinary notes and drop confidential and system replies.
  * @param {any} rows - Host reply
+ * @returns {string[]} At most three masked comments.
  */
 const recentComments = rows =>
   Array.isArray(rows)
@@ -206,6 +215,7 @@ const recentComments = rows =>
  * @param {Adapter} adapter - Repository context
  * @param {string} query - Search text
  * @param {'issue'|'pull'} [kind] - Restrict result kind
+ * @returns {Promise<IssueItem[]>} Matches of the requested kinds.
  */
 const search = async (adapter, query, kind) => {
   const { repo, request } = adapter;
@@ -256,6 +266,8 @@ const search = async (adapter, query, kind) => {
  * @param {Adapter} adapter - Repository context
  * @param {string} query - Plain search terms
  * @param {'issue'|'pull'} [kind] - Restrict result kind
+ * @returns {Promise<IssueItem[]>} Matching items; none when the query has no
+ * searchable text.
  */
 async function githubSearch(adapter, query, kind) {
   const { request, repo } = adapter;
@@ -372,6 +384,7 @@ async function assertIssue(adapter, key) {
  * @param {Adapter} adapter - Repository context
  * @param {string} key - Issue number
  * @param {string} body - Stable job and commit message
+ * @returns {Promise<boolean>} Whether the exact comment is already there.
  */
 async function hasComment(adapter, key, body) {
   await assertIssue(adapter, key);

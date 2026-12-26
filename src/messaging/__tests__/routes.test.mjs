@@ -32,6 +32,7 @@ describe('messaging routes', () => {
   /**
    * @param {string} path
    * @param {{ method?: string, body?: unknown }} [init]
+   * @returns {Promise<{ status: number; body: any; }>}
    */
   const call = async (path, init = {}) => {
     const response = await d.adminFetch(`${API}${path}`, init);
@@ -44,7 +45,10 @@ describe('messaging routes', () => {
     await waitUntil(() => module.hub()?.runtime(id)?.status.status === status);
   };
 
-  /** @param {PlatformOptions} options */
+  /**
+   * @param {PlatformOptions} options
+   * @returns {MemoryPlatform}
+   */
   const factory = options => {
     const platform = createMemoryPlatform(options);
     platforms.set(options.channel.id, platform);
@@ -290,7 +294,10 @@ describe('messaging routes', () => {
       credentialId: 'cred-linker',
       ttlMs: 3_600_000,
     });
-    /** Reads the code as the dashboard does while it waits for the phone. */
+    /**
+     * Reads the code as the dashboard does while it waits for the phone.
+     * @returns {Promise<{ status: number; body: any; }>} The status and body of the answer.
+     */
     const read = async () => {
       const response = await d.httpFetch(`${API}/channels/wa/qr`, {
         headers: { cookie: `${SESSION_COOKIE_INSECURE}=${session.sessionId}` },
@@ -533,6 +540,7 @@ describe('messaging routes', () => {
  * `data`.
  *
  * @param {Record<string, unknown>} data
+ * @returns {Parameters<typeof describeChannel>[0]}
  */
 const reported = data =>
   /** @type {any} */ ({
@@ -610,7 +618,10 @@ describe('messaging routes with channels of a newer version', () => {
       modules: [createMessagingModule()],
     });
     const { settings } = d.services;
-    /** @param {string} method @param {string} path @param {unknown} [body] */
+    /**
+     * @param {string} method @param {string} path @param {unknown} [body]
+     * @returns {Promise<{ status: number; body: any; }>}
+     */
     const send = async (method, path, body) => {
       const entry = await settings.entry('messaging');
       const response = await d.adminFetch(`/api/v1${path}`, {

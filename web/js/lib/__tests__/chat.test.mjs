@@ -218,7 +218,10 @@ describe('chat copy', () => {
   });
 });
 
-/** @param {Partial<DataTransfer>} data - Available clipboard formats */
+/**
+ * @param {Partial<DataTransfer>} data - Available clipboard formats
+ * @returns {{ files: File[]; snippet?: string }} The pasted files and optional text snippet.
+ */
 const paste = data => chatPaste(/** @type {DataTransfer} */ (data));
 
 describe('chatPaste', () => {

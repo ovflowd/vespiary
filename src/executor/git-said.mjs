@@ -127,10 +127,16 @@ const SIGNER = [
 const named = (words, said, other) =>
   words.find(word => said.toLowerCase().includes(word)) ?? other;
 
-/** @param {string} said - What Git wrote */
+/**
+ * @param {string} said - What Git wrote
+ * @returns {string} A connection failure label suitable for the job result.
+ */
 const reach = said => named(REACH, said, 'no answer');
 
-/** @param {string} said - What Git wrote */
+/**
+ * @param {string} said - What Git wrote
+ * @returns {string} A signing failure label suitable for the job result.
+ */
 const signer = said => named(SIGNER, said, 'the signer failed');
 
 /**

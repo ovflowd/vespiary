@@ -1,3 +1,5 @@
+/** @import { Job } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe } from 'node:test';
 
@@ -36,6 +38,7 @@ function queueSuite(register, ready) {
       /**
        * @param {string} title
        * @param {Record<string, unknown>} [extra]
+       * @returns {Promise<Job>}
        */
       const enqueue = (title, extra = {}) =>
         t.services.queue.enqueue(

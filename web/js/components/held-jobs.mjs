@@ -26,7 +26,9 @@ const release = async id => {
 };
 
 /** Nobody here knows the accounts of another node, and adding one twice fails.
- * @param {string} provider - Provider that is signed out there */
+ * @param {string} provider - Provider that is signed out there
+ * @returns {{ note: string; command: string }[]} Nobody here knows the accounts of another node, and adding one twice fails.
+ */
 const signInCommands = provider => [
   {
     note: 'If its account is signed out',
@@ -86,6 +88,7 @@ const SignIn = ({ held: { waiting, reasons } }) =>
 
 /**
  * @param {{held?: Status['held'], admin?:boolean}} props - Visible holds and setting access
+ * @returns {Markup} Markup for the notice, or no content when hidden.
  */
 export const HeldJobs = ({
   held = status.value?.held,

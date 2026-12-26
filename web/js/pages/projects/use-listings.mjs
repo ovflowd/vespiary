@@ -322,10 +322,15 @@ const useListings = (accounts, query) => {
     store.search(large, settled);
   }, [settled, large.map(account => account.id).join(',')]);
 
-  /** Has the daemon ask every host again. */
+  /** Has the daemon ask every host again.
+   * @returns {void} No value
+   */
   const refresh = () => setVersion(version + 1);
 
-  /** @param {any} account - The account to list or search again */
+  /**
+   * @param {any} account - The account to list or search again
+   * @returns {void} No value
+   */
   const retry = account => store.retry(account);
 
   return { listings, retry, refresh, more: store.more.bind(store) };

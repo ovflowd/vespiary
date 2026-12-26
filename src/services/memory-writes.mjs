@@ -16,12 +16,16 @@ import {
 
 /** @import {Principal,Deps} from './memory-access.mjs' */
 /** @import {Input,Memory} from './memory-content.mjs' */
+/** @import { Row } from '#store/types.d.ts' */
 /** @typedef {Pick<Memory,"scope"|"projectId"|"status"|"author">} Target */
 
-/** Resolve immutable scope keys on updates and check write permissions.
+/**
+ * Resolve immutable scope keys on updates and check write permissions.
  * @param {Principal} p - Caller
  * @param {Input} q - Command
  * @param {Target|undefined} old - Previous row
+ * @returns {{ kind: Memory['scope'], project: Memory['projectId'] | undefined
+ * }} The scope and its project
  */
 export const destination = (p, q, old) => {
   const kind = old?.scope ?? q.scope;
@@ -77,10 +81,12 @@ const checkRevision = ({ action, revision }, old) => {
   }
 };
 
-/** Choose status independently of any client-supplied value on updates.
+/**
+ * Choose status independently of any client-supplied value on updates.
  * @param {Principal} p - Caller
  * @param {Input} q - Command
  * @param {Memory|undefined} old - Previous row
+ * @returns {Memory['status']} The status to store
  */
 const review = (p, q, old) => {
   if (
@@ -101,10 +107,12 @@ const review = (p, q, old) => {
   return q.action === 'import' ? (q.status ?? 'active') : 'active';
 };
 
-/** Preserve pin state across agent edits.
+/**
+ * Preserve pin state across agent edits.
  * @param {Principal} p - Caller
  * @param {Input} q - Command
  * @param {Memory|undefined} old - Existing memory
+ * @returns {boolean | undefined} The pin to store
  */
 const pinValue = (p, q, old) =>
   p.proposal ? old?.pinned : (q.pinned ?? (q.action === 'pin' || old?.pinned));
@@ -177,10 +185,13 @@ const save = async (deps, p, q, { old, id }) => {
   );
 };
 
-/** Find the note a command names.
+/**
+ * Find the note a command names.
  * @param {Deps} deps - Services
  * @param {Principal} p - Resolved caller
  * @param {Input} q - Command
+ * @returns {Promise<{ row: Row, target: Target }>} The row and what permissions
+ * are checked against
  */
 const find = async (deps, p, { action, id }) => {
   if (!id) {
@@ -199,11 +210,14 @@ const find = async (deps, p, { action, id }) => {
   return { row, target };
 };
 
-/** Show earlier texts to whoever may edit the note. A reader could otherwise
+/**
+ * Show earlier texts to whoever may edit the note. A reader could otherwise
  * see what an edit took out.
  * @param {Deps} deps - Services
  * @param {Principal} p - Resolved caller
  * @param {Input} q - Command
+ * @returns {Promise<{ versions: Awaited<ReturnType<typeof listVersions>> }>}
+ * The earlier texts
  */
 export const history = async (deps, p, q) => {
   if (p.proposal) {
@@ -215,11 +229,13 @@ export const history = async (deps, p, q) => {
   return { versions };
 };
 
-/** Fold a note into the one it repeats, and archive it. The card showed its text
+/**
+ * Fold a note into the one it repeats, and archive it. The card showed its text
  * and named the other, so neither may have changed since.
  * @param {Deps} deps - Services
  * @param {Principal} p - Resolved caller
  * @param {Input} q - Command
+ * @returns {Promise<string>} The id of the archived note
  */
 const merge = async (deps, p, q) => {
   if (p.proposal) {
@@ -298,10 +314,12 @@ const apply = async (deps, p, q) => {
   return id;
 };
 
-/** Write one item in the caller's transaction.
+/**
+ * Write one item in the caller's transaction.
  * @param {Deps} deps - Services
  * @param {Principal} p - Resolved caller
  * @param {Input} q - Command
+ * @returns {Promise<string>} The id of the written note
  */
 export const write = async (deps, p, q) => {
   const id = await apply(deps, p, q);

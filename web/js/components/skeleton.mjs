@@ -9,6 +9,7 @@ import { classes, html } from '../lib/html.mjs';
 /**
  * Keep a visual copy out of layout while Preact swaps in the real content.
  * @param {HTMLElement} element - The outgoing placeholder
+ * @returns {() => void} Callback that runs the deferred operation.
  */
 export const crossfade = element => () => {
   const parent = element.parentElement;
@@ -57,6 +58,7 @@ let speaker = null;
  * deferred. The first placeholder on screen speaks for those that join it, or
  * a page with twenty of them would say "Loading" twenty times.
  * @param {{label:string}} props - What is loading
+ * @returns {Markup} Markup for the sr only.
  */
 export const LoadingStatus = ({ label }) => {
   const own = useRef(/** @type {HTMLElement | null} */ (null));
@@ -75,14 +77,20 @@ export const LoadingStatus = ({ label }) => {
   );
 };
 
-/** @param {Placeholder} props - Lines of text in an otherwise available section */
+/**
+ * @param {Placeholder} props - Lines of text in an otherwise available section
+ * @returns {Markup} Markup for the loading status.
+ */
 export const SkeletonText = ({ count = 3, label = 'Loading' }) =>
   html`<${LoadingStatus} label=${label} />
     <span ref=${crossfade} class="sk-text" aria-busy="true">
       ${Array.from({ length: count }, () => html`<span class="sk-line"></span>`)}
     </span>`;
 
-/** @param {Placeholder & {columns?:number,detail?:boolean}} props - List items or cells in a busy table body */
+/**
+ * @param {Placeholder & {columns?:number,detail?:boolean}} props - List items or cells in a busy table body
+ * @returns {Markup} Markup for the loading status, or no content when hidden.
+ */
 export const SkeletonRow = ({
   count = 4,
   columns,
@@ -119,7 +127,10 @@ export const SkeletonCard = ({
   detail,
   label = 'Loading',
 }) => {
-  /** Keep table rows in a real table even before its headers are known. */
+  /**
+   * Keep table rows in a real table even before its headers are known.
+   * @returns {Markup} Markup for the skeleton row.
+   */
   const content = () => {
     if (shape === 'table') {
       return html`<table aria-hidden="true">

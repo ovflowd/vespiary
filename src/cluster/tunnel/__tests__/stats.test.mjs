@@ -43,6 +43,7 @@ const silent = createLogger({ level: 'silent' });
  * A clock the test moves by hand.
  *
  * @param {number} [start]
+ * @returns {{ now: () => number; advance: (ms: number) => void; }}
  */
 const manualClock = (start = 1_000_000) => {
   let now = start;

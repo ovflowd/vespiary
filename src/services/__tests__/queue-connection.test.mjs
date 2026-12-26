@@ -1,8 +1,12 @@
+/** @import { Job } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
+/** @import { LeasedJob } from '../models.js' */
+/** @import { NodeInfo } from '../models.js' */
 
 const by = { by: 'tester' };
 const LEASE_MS = 60_000;
@@ -25,14 +29,20 @@ for (const driver of DRIVERS) {
     });
     afterEach(() => t.cleanup());
 
-    /** @param {Record<string, unknown>} [extra] */
+    /**
+     * @param {Record<string, unknown>} [extra]
+     * @returns {Promise<Job>}
+     */
     const enqueue = (extra = {}) =>
       t.services.queue.enqueue(
         { project, title: 'Build', prompt: 'Build', maxAttempts: 1, ...extra },
         by
       );
 
-    /** @param {string} nodeId - Node that asks for work */
+    /**
+     * @param {string} nodeId - Node that asks for work
+     * @returns {Promise<LeasedJob>}
+     */
     const start = async nodeId => {
       const leased = await t.services.queue.lease({ nodeId });
       assert.ok(leased, `${nodeId} gets the job`);
@@ -42,7 +52,10 @@ for (const driver of DRIVERS) {
       return leased;
     };
 
-    /** @param {string} nodeId - Node that takes the job and goes away */
+    /**
+     * @param {string} nodeId - Node that takes the job and goes away
+     * @returns {Promise<Job>}
+     */
     const lose = async nodeId => {
       const { id } = await start(nodeId);
       t.clock.advance(LEASE_MS + 1);
@@ -53,6 +66,7 @@ for (const driver of DRIVERS) {
     /**
      * @param {string} id - Node
      * @param {string[]} [labels] - Its labels
+     * @returns {Promise<NodeInfo>}
      */
     const register = (id, labels) =>
       t.services.nodes.register({

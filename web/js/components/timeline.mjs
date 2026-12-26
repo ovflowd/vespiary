@@ -182,7 +182,10 @@ const TimelineItem = ({ entry }) => {
   </li>`;
 };
 
-/** @param {{entry:TimelineEntry}} props - Standard event text and details */
+/**
+ * @param {{entry:TimelineEntry}} props - Standard event text and details
+ * @returns {Markup} Markup for the progression, or no content when hidden.
+ */
 function EventSummary({ entry }) {
   const steps = entry.steps ?? [];
   const folded = steps.length > 1;

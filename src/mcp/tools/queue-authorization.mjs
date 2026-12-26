@@ -7,12 +7,30 @@ import {
   assertNoUnauthorizedAsk,
 } from './request-checks.mjs';
 
+/** @import { HumanRequest } from '../../services/request-types.d.ts' */
 /** @import {ToolCall} from '../types.d.ts' */
 
 /**
  * Check request permissions and attribute personal context to the requester.
  * @param {ToolCall} call - Authenticated MCP caller
  * @param {{project:string,request_id?:string,links?:{issues:string[]}}} args - Job request
+ * @returns
+ * {Promise<{ personId: string;
+ * tokenId: undefined;
+ * referenceScope: string[] | null;
+ * issueRequestId: string;
+ * authorizeIssueDelivery: boolean;
+ * by: string;
+ * principal?: string;
+ * } | { personId: string | null | undefined;
+ * tokenId: string | undefined;
+ * askedFor: string | undefined;
+ * issueRequestId: string | undefined;
+ * authorizeIssueDelivery: boolean;
+ * by: string;
+ * principal?: string;
+ * }>}
+ * The queue actor and any issue scope inherited from the request.
  */
 export async function authorizeEnqueue(call, args) {
   const { project, request_id: id } = args;
@@ -67,6 +85,7 @@ export async function authorizeEnqueue(call, args) {
  * Attribute ordinary jobs for orchestrators with a registered identity.
  * @param {ToolCall} call - Authenticated MCP caller
  * @param {string|undefined} id - Request ID
+ * @returns {Promise<HumanRequest | null>} The attributed request, when one is available.
  */
 async function enqueueRequest(call, id) {
   if (!id || call.auth.role !== 'orchestrator') {

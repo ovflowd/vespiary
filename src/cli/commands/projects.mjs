@@ -127,6 +127,10 @@ const addProject = async (ctx, name) => {
   ctx.out.result(project, () => {
     ctx.out.success(`added project ${project.name} (${project.source})`);
 
+    if (project.warning) {
+      ctx.out.warn(project.warning);
+    }
+
     if (project.sourceKind === 'path') {
       ctx.out.info(
         'Use your own folder only for jobs you trust; --git <url> is safer, as jobs then work in a clone.'

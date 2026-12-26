@@ -9,9 +9,14 @@ import { selectionCheckbox } from '../../lib/selection-checkbox.mjs';
 import { FindingActions } from './actions.mjs';
 import { classLabel, statuses, statusLabel } from './filters.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 /** @import { defaults } from './filters.mjs' */
 
-/** @param {{scope:{checked:boolean,partial:boolean,toggle:(()=>void)|null},selected:any[],everything?:()=>Promise<void>,clear:()=>void,finish:()=>void}} props - The page's checkbox, what is selected and what it can do */
+/**
+ * @param {{scope:{checked:boolean,partial:boolean,toggle:(()=>void)|null},selected:any[],everything?:()=>Promise<void>,clear:()=>void,finish:()=>void}} props - The page's checkbox, what is selected and what it can do
+ * @returns {Markup} Selection counts and available bulk actions
+ */
 export const SelectionToolbar = ({
   scope,
   selected,
@@ -37,11 +42,16 @@ export const SelectionToolbar = ({
   </div>
 `;
 
-/** @param {{facets?:Record<string,string[]>, filters:typeof defaults,counts:Record<string,number>,apply:(changes:Partial<typeof defaults>)=>void}} props - Registry facets */
+/**
+ * @param {{facets?:Record<string,string[]>, filters:typeof defaults,counts:Record<string,number>,apply:(changes:Partial<typeof defaults>)=>void}} props - Registry facets
+ * @returns {Markup} Controls for filtering by status and project facets
+ */
 export function FindingFilters({ facets, filters, counts, apply }) {
   /** @param {'project'|'severity'|'category'} key - Facet
    * @param {string} label - Its name
-   * @param {(value:string)=>string} [name] - How a value reads */
+   * @param {(value:string)=>string} [name] - How a value reads
+   * @returns {Markup} A select field tied to one filter facet
+   */
   const facet = (key, label, name = value => value) =>
     html`<${SelectField}
       label=${label}

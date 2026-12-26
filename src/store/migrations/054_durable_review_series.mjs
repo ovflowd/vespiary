@@ -8,6 +8,8 @@ export const id = '054_durable_review_series';
  * expression in full again for each job of the recursive step.
  * @param {string} rerunOf - Source in legacy job metadata
  * @param {string} eventProject - Project in a retained enqueue event
+ * @returns {string}
+ * The SQL that resolves durable series IDs from surviving lineage.
  */
 const lineage = (rerunOf, eventProject) => `
 CREATE TEMP TABLE legacy_review_links AS
@@ -80,6 +82,7 @@ DROP TABLE legacy_review_links;
 /**
  * Bind review options so that their job can be deleted before a decision.
  * @param {string} options - Table of review options and their action types
+ * @returns {string} The SQL that adds and fills the durable approval binding.
  */
 const bindApprovals = options => `
 ALTER TABLE approvals ADD COLUMN review_series_id TEXT;
@@ -98,6 +101,8 @@ WHERE a.id IN (SELECT approval_id FROM legacy_review_options)
  * the latest recorded action to distinguish an extension from an
  * older stop on a sibling. A newer stop timestamp survives event retention.
  * @param {string} choice - Selected label in a decided approval
+ * @returns {string}
+ * The SQL that reconciles grants with retained approval actions.
  */
 const mergeGrants = choice => `
 CREATE TABLE durable_review_extensions (
@@ -146,6 +151,7 @@ DROP TABLE legacy_review_options;
  * @param {string} eventProject - Project in a retained enqueue event
  * @param {string} options - Table of review options and their action types
  * @param {string} choice - Selected label in a decided approval
+ * @returns {string} The ordered SQL for the complete durable-series migration.
  */
 const durable = (rerunOf, eventProject, options, choice) =>
   lineage(rerunOf, eventProject) +
@@ -156,6 +162,8 @@ const durable = (rerunOf, eventProject, options, choice) =>
 /** Approved extensions that already have a durable series binding.
  * @param {string} options - Saved option labels and action types
  * @param {string} choice - Selected label
+ * @returns {string}
+ * The query that extracts approved extensions already bound to a series.
  */
 const retainedExtensions = (options, choice) => `
 WITH options AS (${options}), retained AS (

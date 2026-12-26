@@ -19,6 +19,7 @@ import { ChatDock } from '../chat/panel.mjs';
 import { expectAttached } from './attached-pager.mjs';
 import styles from './requests.module.css';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const now = Date.now();
@@ -45,6 +46,7 @@ const items = ['blocker', 'approval', 'question', 'info'].map((kind, i) => ({
  * @param {any[]} requests - Rows returned by the daemon
  * @param {string} group - Queue selected on entry
  * @param {number} [behind] - Requests that survived a wake
+ * @returns {() => () => void} A story setup callback that supplies the retained requests and returns cleanup.
  */
 const fixtures =
   (requests, group = 'waiting', behind = 0) =>
@@ -396,7 +398,10 @@ export const Behind = {
   },
 };
 
-/** Renders the reply editor only while there is a verified dashboard session. */
+/**
+ * Renders the reply editor only while there is a verified dashboard session.
+ * @returns {VNode} Markup for the reply form.
+ */
 const SessionReply = () => {
   const state = authState.value;
   return state?.authenticated
@@ -437,7 +442,10 @@ export const ExpiredReplySession = {
           return originalFetch(input, init);
       }
     };
-    /** Find the editor after the auth screen remounts it. */
+    /**
+     * Find the editor after the auth screen remounts it.
+     * @returns {Promise<HTMLElement>} Promise for the matching control once it appears in the story.
+     */
     const editor = () => canvas.findByRole('textbox', { name: 'Reply' });
     /** Submit the open reply. */
     const send = async () => {
@@ -659,7 +667,10 @@ export const ReplySavedForReload = {
   },
 };
 
-/** Start on the leader with chat disabled and a saved request. */
+/**
+ * Start on the leader with chat disabled and a saved request.
+ * @returns {() => void} Callback that runs the deferred operation.
+ */
 const chatDisabled = () => {
   const cleanup = fixtures([])();
   status.value = /** @type {any} */ ({

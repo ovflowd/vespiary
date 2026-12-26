@@ -182,7 +182,10 @@ const GIVES = [
   ({ group, permissions }) => group !== null || permissions.includes('ask'),
   ...PERSON_ACTIONS.map(
     action =>
-      /** @param {Membership} grant - The membership */
+      /**
+       * @param {Membership} grant - The membership
+       * @returns {boolean} Whether the permissions hold one of them.
+       */
       ({ permissions }) =>
         permissions.includes(action)
   ),

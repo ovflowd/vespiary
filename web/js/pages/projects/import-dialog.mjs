@@ -119,6 +119,16 @@ const BrowseRemote = ({ remote, onPick, onBack }) => {
 /**
  * @param {any} remote - The selected remote
  * @param {string} path - The selected folder
+ * @returns {{
+ * name: string;
+ * setupCommand: string;
+ * exclude: string;
+ * maxAgeMin: string;
+ * maxBytes: string;
+ * maxFiles: string;
+ * timeoutSec: string;
+ * labels: string[]
+ * }} Initial file import values for the chosen remote and path
  */
 const fileProjectDraft = (remote, path) => ({
   name: projectNameFrom(path || remote.name),
@@ -263,7 +273,9 @@ export const ImportProject = ({ onDone, onCancel }) => {
   );
   const [manual, setManual] = useDraftValue('manual', false);
   const sources = useImportSources(query);
-  /** Back to the search, as it was. */
+  /** Back to the search, as it was.
+   * @returns {void} No value
+   */
   const back = () => setPicked(null);
 
   if (manual) {

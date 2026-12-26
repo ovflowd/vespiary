@@ -272,7 +272,10 @@ const TELEGRAM_BOT = /\/bot\d+:[\w-]+/g;
 /** Token formats known by their prefix: GitHub, Anthropic, OpenAI, Slack, JWTs. */
 const KNOWN_TOKENS =
   /\b(?:(?:gh[pousr]_|github_pat_)\w+|sk-[\w-]{16,}|xox[abposr]-[\w-]+|xapp-[\w-]+|eyJ[\w-]+\.[\w-]+\.[\w-]+)/g;
-/** @param {string} text */
+/**
+ * @param {string} text
+ * @returns {string}
+ */
 const legacy = text =>
   text
     .replaceAll(URL_USERINFO, '$1')
@@ -336,7 +339,10 @@ it('masks quoted assignments and split authorization in both fallback renderers'
   }
 });
 
-/** @param {string} input */
+/**
+ * @param {string} input
+ * @returns {string[]}
+ */
 const renderAll = input => {
   let cli = '';
   prettyLogs('codex', chunk => {

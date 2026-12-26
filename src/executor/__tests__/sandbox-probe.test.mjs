@@ -1,3 +1,5 @@
+/** @import { Server } from 'net' */
+
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import {
@@ -29,6 +31,7 @@ import {
  * A directory holding a fake `bwrap` that logs its arguments and runs `body`.
  * @param {string} dir
  * @param {string} body
+ * @returns {Promise<string>}
  */
 async function fakeBwrap(dir, body) {
   await mkdir(dir, { recursive: true });
@@ -46,6 +49,7 @@ async function fakeBwrap(dir, body) {
  * @param {string} socket
  * @param {string} path
  * @param {string} [home]
+ * @returns {Promise<Server>}
  */
 async function startLauncher(socket, path, home = tmpdir()) {
   const server = createServer(connection => {

@@ -1,3 +1,5 @@
+/** @import { State, Run as RunType } from './types.d.ts' */
+
 import { HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 import { every } from '#core/schedule.mjs';
 import { settingsFor, fingerprint, stale } from '#services/ci.mjs';
@@ -34,7 +36,9 @@ const detailOf = error =>
 /** @param {Context} ctx - Daemon
  * @param {Watch} watch - Target
  * @param {string} reason - What failed
- * @param {string} [message] - Which work it stopped */
+ * @param {string} [message] - Which work it stopped
+ * @returns {void | undefined}
+ */
 const report = (
   ctx,
   watch,
@@ -101,15 +105,23 @@ const failuresInRow = ({ problem, retries = 0 }, limited) =>
   problem?.startsWith(LIMITED) === limited ? retries + 1 : 1;
 
 /** A part is missing that a later read can bring.
- * @param {Snapshot} s - Current observation */
+ * @param {Snapshot} s - Current observation
+ * @returns {boolean} True only for a retryable gap.
+ */
 const incomplete = s => s.current?.gap?.denied === false;
 
-/** @param {Snapshot} s - Current observation */
+/**
+ * @param {Snapshot} s - Current observation
+ * @returns {boolean} True while the current run is queued or executing.
+ */
 const active = s =>
   s.current?.state === 'queued' || s.current?.state === 'running';
 
 /** GitHub can register the runs of a new branch tip after the first read.
- * @param {Snapshot} s - Current observation */
+ * @param {Snapshot} s - Current observation
+ * @returns {boolean}
+ * True only during the registration window for an observed branch tip.
+ */
 const registering = ({ branch, current, observedAt, started }) =>
   branch !== undefined &&
   current?.state === 'none' &&
@@ -118,7 +130,10 @@ const registering = ({ branch, current, observedAt, started }) =>
   observedAt - started < CI_REGISTRATION_MS;
 
 /** @param {Snapshot} old - Matching history
- * @param {number} now - Clock */
+ * @param {number} now - Clock
+ * @returns {boolean}
+ * True after the current observation has crossed the CI deadline.
+ */
 const overdue = ({ current, started }, now) =>
   current !== undefined &&
   started !== undefined &&
@@ -190,7 +205,10 @@ const observe = async (ctx, project, watch, { old, workflows }) => {
 /** @param {Watch} watch - Due target
  * @param {Snapshot} old - Matching history
  * @param {Result} result - Observed commit
- * @param {{now:number,same:boolean,tip:{sha:string,branch?:string}}} timing - Branch and clock */
+ * @param {{now:number,same:boolean,tip:{sha:string,branch?:string}}} timing - Branch and clock
+ * @returns {{ next: { branch: string | undefined; retries?: number; current?: Result; source?: string; config?: string; problem?: string; observedAt?: number; last?: { sha: string; state: State; at?: number; }; history?: (RunType & { sha: string; })[]; red?: { sha: string; since: string; at: number; url?: string; detail: string; }; green?: string; started?: number; polls?: number; }; due: number | null; }}
+ * The updated observation and its next poll timestamp.
+ */
 function advance(watch, old, result, { now, same, tip }) {
   const previous =
     old.branch === tip.branch
@@ -325,7 +343,10 @@ export async function poll(ctx, scan = false, started = false) {
   }
 }
 
-/** @param {Context & Pick<ModuleContext,'log'|'isLeader'>} ctx - Leader */
+/**
+ * @param {Context & Pick<ModuleContext,'log'|'isLeader'>} ctx - Leader
+ * @returns {NodeJS.Timeout} A handle that stops the periodic CI observer.
+ */
 export function startObserver(ctx) {
   let next = 0;
 
@@ -376,7 +397,9 @@ async function backfill(ctx, watch, { host, next, workflows }) {
 }
 
 /** @param {Snapshot} previous - Last successful read
- * @param {boolean} expired - Run deadline passed */
+ * @param {boolean} expired - Run deadline passed
+ * @returns {boolean} True when polling can end without missing a retryable gap.
+ */
 function stopped(previous, expired) {
   return (
     !incomplete(previous) &&

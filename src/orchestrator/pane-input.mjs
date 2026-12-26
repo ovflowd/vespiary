@@ -19,6 +19,7 @@ import { limitNotice } from './pane-capture.mjs';
 import { namedPrompt, selectPrompt, setupScreen } from './pane-options.mjs';
 import { showsSignedOut } from './signed-out.mjs';
 
+/** @import { CursorCapture } from './tmux/types.d.ts' */
 /** @import { PaneHints } from '#providers/types.d.ts' */
 /** @import { PaneView, Tmux } from './types.d.ts' */
 
@@ -26,6 +27,8 @@ import { showsSignedOut } from './signed-out.mjs';
  * @param {PaneHints} hints - Provider markers
  * @param {string} tail - Visible controls
  * @param {ReturnType<typeof inputBox>} box - Apparent composer bounds
+ * @returns {boolean}
+ * Whether the provider's ready marker identifies a usable input box.
  */
 const readyComposer = (hints, tail, box) =>
   matchesAny(hints.ready, tail) &&
@@ -125,6 +128,7 @@ export const typeableLine = (text, max = MAX_LINE) =>
  * The terminal decoder maps bright black to #999999 and indexed and true
  * colour greys to RGB. Keep light foregrounds used for ordinary text.
  * @param {string | undefined} fg - Decoded foreground
+ * @returns {boolean} Whether the foreground color can mark placeholder text.
  */
 const mutedGrey = fg => {
   if (fg === '#999999') {
@@ -137,6 +141,7 @@ const mutedGrey = fg => {
 /**
  * @param {ReturnType<typeof terminalRows>} rows - Candidate prompt rows
  * @param {number} width - Width of the prompt marker
+ * @returns {boolean} Whether the rows show a visible inline suggestion.
  */
 const suggestion = (rows, width) => {
   let skip = width;
@@ -201,6 +206,8 @@ export const inputPane = (capture, hints) => {
 /**
  * @param {Tmux} tmux - Live terminal
  * @param {PaneHints} hints - Provider patterns
+ * @returns {Promise<CursorCapture>}
+ * Styled text with cursor coordinates, or -1 coordinates if unavailable.
  */
 const captureForInput = async (tmux, hints) => {
   if (hints.composer === 'codex' && tmux.captureWithCursor) {
@@ -215,12 +222,16 @@ const captureForInput = async (tmux, hints) => {
  * composer while the retained transcript uniquely identifies its boundary.
  * A pasted second marker must never move this boundary.
  * @param {Tmux} tmux - Live terminal
+ * @returns {(hints: PaneHints) => Promise<string>}
+ * A reader that retains the last verified boundary between captures.
  */
 export const inputReader = tmux => {
   /** @type {{rows:string[], firstRow?:number} | null} */
   let transcript = null;
   /**
    * @param {PaneHints} hints - Provider patterns
+   * @returns {Promise<string>}
+   * A styled capture with any retained composer boundary restored.
    */
   return async hints => {
     const positioned = await captureForInput(tmux, hints);
@@ -265,6 +276,7 @@ export const promptInput = (pane, hints) => {
 /**
  * @param {string} pane - Snapshot including the input box
  * @param {PaneHints} [hints] - Active provider
+ * @returns {boolean} Whether the input is visible and blank.
  */
 export const emptyPrompt = (pane, hints) => promptInput(pane, hints) === '';
 
@@ -272,6 +284,7 @@ export const emptyPrompt = (pane, hints) => promptInput(pane, hints) === '';
  * @param {string} pane - Captured terminal
  * @param {string} text - Literal line just typed
  * @param {PaneHints} [hints] - Active provider
+ * @returns {boolean} Whether the prompt still contains the expected text.
  */
 export const typedLine = (pane, text, hints) =>
   matchesTurn(promptInput(pane, hints) ?? '', text);
@@ -280,6 +293,8 @@ export const typedLine = (pane, text, hints) =>
  * A bracketed paste may be collapsed to a single provider chip.
  * @param {string} input - Complete composer contents
  * @param {string} text - Payload sent through the paste buffer
+ * @returns {boolean}
+ * Whether the compact indicator could represent the expected paste.
  */
 export const pasteChip = (input, text) => {
   const chars = /^\[Pasted Content (\d+) chars\]$/u.exec(input);

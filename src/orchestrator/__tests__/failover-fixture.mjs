@@ -9,6 +9,9 @@ import { USUAL_FALLBACKS } from '#web/lib/orchestrator-fallbacks.mjs';
 
 import { createFakeProvider, createHarness } from './fixtures/fakes.mjs';
 
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
+/** @import { OrchestratorState, Session, SessionMode } from '../types.d.ts' */
+/** @import { SettingsEntry } from '#services/types.d.ts' */
 /** @import { ProviderAdapter } from '#providers/types.d.ts' */
 
 /** @typedef {'claude' | 'grok' | 'codex' | 'ollama'} Id */
@@ -38,6 +41,7 @@ const OUTAGE = `process.stderr.write('API Error: 500'); process.exitCode = 1;`;
  * @param {ProviderAdapter} real - Whose pane
  * patterns it has
  * @param {string} [headlessScript] - What a turn does, when not to answer
+ * @returns {ReturnType<typeof createFakeProvider>}
  */
 const fake = (id, real, headlessScript) => {
   const provider = createFakeProvider({ headlessScript });
@@ -50,6 +54,7 @@ const fake = (id, real, headlessScript) => {
 /**
  * @param {Id} provider - Provider
  * @param {{ label?: string, weight?: number }} [options] - Which account
+ * @returns {Promise<string>}
  */
 const login = async (provider, { label = provider, weight = 1 } = {}) => {
   const { id } = await reviewedAccount(h.services, {
@@ -66,7 +71,10 @@ const login = async (provider, { label = provider, weight = 1 } = {}) => {
   return id;
 };
 
-/** @param {string} id - Account that hits its limit for a day */
+/**
+ * @param {string} id - Account that hits its limit for a day
+ * @returns {Promise<void>}
+ */
 const limit = id =>
   h.services.accounts.setCooldown(id, {
     until: h.clock.now() + 24 * HOUR,
@@ -82,7 +90,10 @@ const recover = async id => {
   await h.services.accounts.setError(id, null);
 };
 
-/** @param {Record<string, unknown>} patch - Orchestrator settings */
+/**
+ * @param {Record<string, unknown>} patch - Orchestrator settings
+ * @returns {Promise<SettingsEntry>}
+ */
 const configure = patch => h.services.settings.update('orchestrator', patch);
 
 /** One guard pass, and the headless turn it may start. */
@@ -93,7 +104,14 @@ const tick = async () => {
   });
 };
 
-/** What runs now, and what the owner is told. */
+/**
+ * What runs now, and what the owner is told.
+ *
+ * @returns {Promise<{provider: Session['provider'] | undefined, accountId:
+ * string | null | undefined, mode: SessionMode | undefined, from: string |
+ * undefined, reason: string | undefined, error: string | null, state:
+ * OrchestratorState}>}
+ */
 const running = async () => {
   const { session, failover, error, state } = await h.orchestrator.status();
   return {
@@ -107,13 +125,21 @@ const running = async () => {
   };
 };
 
-/** The provider that runs now. */
+/**
+ * The provider that runs now.
+ *
+ * @returns {Promise<Session['provider'] | undefined>}
+ */
 const provider = async () => {
   const now = await running();
   return now.provider;
 };
 
-/** The alerts about moves. */
+/**
+ * The alerts about moves.
+ *
+ * @returns {VespiaryEvent[]}
+ */
 const moveAlerts = () =>
   h.recorded.filter(({ data }) => data?.kind === 'orchestrator.moved');
 

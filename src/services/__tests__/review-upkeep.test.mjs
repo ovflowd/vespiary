@@ -1,3 +1,5 @@
+/** @import { Job } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
@@ -18,6 +20,9 @@ import { DRIVERS } from '#test/stores.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @import {Site} from '../review/loop-upkeep.mjs' */
+/** @import { Autopilot } from '../review/autopilot.mjs' */
+/** @import { LeasedJob } from '../types.d.ts' */
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
 
 /** @param {TestServices} t - Services
  * @returns {Promise<{open:string[],reasons:string[]}>} Texts of the open review alerts, and why the others closed */
@@ -36,7 +41,8 @@ async function alerts(t) {
 }
 
 /** @param {TestServices} t - Services
- * @param {string} id - Root of a loop */
+ * @param {string} id - Root of a loop
+ * @returns {Promise<Autopilot>} */
 async function loopOf(t, id) {
   const { autopilot } = await t.services.jobs.get(id);
   assert.ok(autopilot);
@@ -44,15 +50,20 @@ async function loopOf(t, id) {
 }
 
 /** @param {TestServices} t - Services
- * @param {(sites:Site[])=>Set<string>} [found] - What Git finds on the target */
+ * @param {(sites:Site[])=>Set<string>} [found] - What Git finds on the target
+ * @returns {Promise<void>}
+ */
 const upkeep = (t, found = () => new Set()) =>
   t.services.reviews.endFinished(async sites => found(sites));
 
-/** @param {Site[]} sites - Work found on the target branch */
+/** @param {Site[]} sites - Work found on the target branch
+ * @returns {Set<string>} */
 const allLanded = sites => new Set(sites.map(site => site.id));
 
 /** @param {TestServices} t - Services
- * @param {Record<string,unknown>} [options] - Project review options */
+ * @param {Record<string,unknown>} [options] - Project review options
+ * @returns {Promise<Job>}
+ */
 async function approvedWork(t, options) {
   const root = await setup(t, options);
   const { reviews } = t.services;
@@ -63,7 +74,9 @@ async function approvedWork(t, options) {
 }
 
 /** @param {TestServices} t - Services
- * @param {{id:string,projectId:string}} root - Work to review again */
+ * @param {{id:string,projectId:string}} root - Work to review again
+ * @returns {Promise<Job>}
+ */
 const reviewAgain = (t, root) =>
   t.services.queue.enqueue(
     {
@@ -78,7 +91,8 @@ const reviewAgain = (t, root) =>
   );
 
 /** @param {TestServices} t - Services
- * @param {{id:string}} root - Work ready for review */
+ * @param {{id:string}} root - Work ready for review
+ * @returns {Promise<LeasedJob>} */
 async function failFix(t, root) {
   const { reviews, queue } = t.services;
   await reviews.tick();
@@ -97,7 +111,8 @@ async function failFix(t, root) {
 }
 
 /** A loop that waits for the owner.
- * @param {TestServices} t - Services */
+ * @param {TestServices} t - Services
+ * @returns {Promise<{ root: Job, approvalId: string }>} */
 async function asking(t) {
   const { reviews } = t.services;
   const root = await setup(t, { maxRounds: 1, autoFix: false });
@@ -130,7 +145,8 @@ const endings = {
 };
 
 /** Let the question of a loop expire, which ends the loop with an alert.
- * @param {TestServices} t - Services */
+ * @param {TestServices} t - Services
+ * @returns {Promise<{ root: Job, approvalId: string }>} */
 async function expired(t) {
   const { reviews, approvals } = t.services;
   const loop = await asking(t);
@@ -146,7 +162,8 @@ async function expired(t) {
 
 /** @param {TestServices} t - Services
  * @param {string} id - Loop
- * @param {string} text - What an earlier release said when the loop stopped */
+ * @param {string} text - What an earlier release said when the loop stopped
+ * @returns {Promise<VespiaryEvent>} */
 const formerAlert = (t, id, text) =>
   t.services.eventsLog.append('alert', {
     subject: { kind: 'job', id },
@@ -161,7 +178,9 @@ const formerAlert = (t, id, text) =>
   });
 
 /** @param {TestServices} t - Services
- * @param {string} target - Job the merge queue landed */
+ * @param {string} target - Job the merge queue landed
+ * @returns {Promise<string>}
+ */
 const land = (t, target) =>
   t.services.audit.record({
     actor: 'merge-queue',
@@ -442,7 +461,10 @@ for (const driver of DRIVERS) {
     const { root } = await asking(t);
     t.clock.advance(HOUR_MS);
     const entry = { id: root.id, state: 'landed-equivalent', reviewedAt };
-    /** @param {object} times - What the first pass of an update adds */
+    /**
+     * @param {object} times - What the first pass of an update adds
+     * @returns {Promise<void>}
+     */
     const store = times =>
       t.services.kv.set('merge.queue', 'lane', {
         project: root.projectId,

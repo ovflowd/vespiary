@@ -305,7 +305,11 @@ export const AccountForm = ({
   <//>`;
 };
 
-/** @param {string} hostType - Default Git host type */
+/**
+ * @param {string} hostType - Default Git host type
+ * @returns {ReturnType<typeof useDraftForm>} The editable account fields and
+ * draft lifecycle controls
+ */
 function useGitAccountDraft(hostType) {
   const initial = {
     label: '',

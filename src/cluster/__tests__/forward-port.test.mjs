@@ -35,6 +35,7 @@ const THEM = 1001;
  * @param {string} local - The local address
  * @param {number} uid - Whose socket it is
  * @param {string} [state] - Its state, listening by default
+ * @returns {string} The formatted line.
  */
 const row = (local, uid, state = '0A') =>
   `   0: ${local} 00000000:0000 ${state} 00000000:00000000 00:00000000 00000000  ${uid}        0 1740202 2 0000000000000000 100 0 0 10 0`;

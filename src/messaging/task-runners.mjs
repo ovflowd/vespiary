@@ -143,7 +143,10 @@ export const createSharedRunner = run => {
   };
 
   return {
-    /** Starts or joins the current pass. */
+    /**
+     * Starts or joins the current pass.
+     * @returns {Promise<void>}
+     */
     run() {
       inFlight ??= once();
       return inFlight;

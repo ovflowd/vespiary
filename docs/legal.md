@@ -1,6 +1,6 @@
 # Licenses and credits
 
-Vespiary is distributed under the [Business Source License 1.1](../LICENSE), as declared in package.json.
+Vespiary is source-available under the [Business Source License 1.1](../LICENSE) (`BUSL-1.1`).
 This page describes engineering safeguards. It is not legal advice. Ask a lawyer to review
 the release, distribution rights and integration flows before wide promotion.
 

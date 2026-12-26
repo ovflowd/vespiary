@@ -180,7 +180,10 @@ export const ActiveSection = {
 export const IntegrationsGroup = {
   play: async ({ canvasElement }) => {
     const menu = canvasElement.querySelector('.vertical-tabs select');
-    /** @param {string} selector - Options of the narrow menu */
+    /**
+     * @param {string} selector - Options of the narrow menu
+     * @returns {string[]} The option labels.
+     */
     const options = selector =>
       [...(menu?.querySelectorAll(selector) ?? [])].map(
         option => option.textContent

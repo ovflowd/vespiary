@@ -3,7 +3,9 @@
 /** Preview the same declaration the owner will be asked to approve.
  * @param {any} installed - Current catalog entry
  * @param {string} hub - Selected publisher index
- * @param {any} publication - Verified server declaration */
+ * @param {any} publication - Verified server declaration
+ * @returns {{ changes: string[]; server: any }} The updated server record and the descriptions of its changed settings.
+ */
 export function serverUpdate(installed, hub, publication) {
   const prior = installed.server;
   const changes = [];

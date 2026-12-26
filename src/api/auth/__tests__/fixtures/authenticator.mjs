@@ -12,6 +12,12 @@ import {
  * runs unmodified in tests.
  */
 
+/** @import { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server' */
+/** @import { PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/server' */
+
+/** @typedef {(options: PublicKeyCredentialCreationOptionsJSON, origin: string) => RegistrationResponseJSON} RegisterCredential */
+/** @typedef {(options: PublicKeyCredentialRequestOptionsJSON, origin: string) => AuthenticationResponseJSON} AssertCredential */
+
 const FLAG_UP = 0x01;
 const FLAG_UV = 0x04;
 const FLAG_AT = 0x40;
@@ -19,6 +25,7 @@ const FLAG_AT = 0x40;
 /**
  * @param {number} major
  * @param {number} value
+ * @returns {Buffer<ArrayBuffer>}
  */
 function head(major, value) {
   if (value < 24) {
@@ -70,13 +77,20 @@ export function cbor(value) {
   throw new TypeError(`cannot CBOR-encode ${typeof value}`);
 }
 
-/** @param {Buffer | Uint8Array | string} value */
+/**
+ * @param {Buffer | Uint8Array | string} value
+ * @returns {string}
+ */
 const b64url = value => Buffer.from(value).toString('base64url');
-/** @param {Buffer | string} value */
+/**
+ * @param {Buffer | string} value
+ * @returns {Buffer<ArrayBuffer>}
+ */
 const sha256 = value => createHash('sha256').update(value).digest();
 
 /**
  * @param {number} counter
+ * @returns {Buffer<ArrayBuffer>}
  */
 const counterBytes = counter => {
   const out = Buffer.alloc(4);
@@ -86,6 +100,7 @@ const counterBytes = counter => {
 
 /**
  * @param {{ userVerification?: boolean }} [options]
+ * @returns {{ id: string, rewind: () => void, register: RegisterCredential, assert: AssertCredential }}
  */
 export function createAuthenticator(options = {}) {
   const { privateKey, publicKey } = generateKeyPairSync('ec', {
@@ -111,6 +126,7 @@ export function createAuthenticator(options = {}) {
      * @param {any} creationOptions PublicKeyCredentialCreationOptionsJSON from
      * the server
      * @param {string} origin origin the browser reports in clientDataJSON
+     * @returns {RegistrationResponseJSON}
      */
     register(creationOptions, origin) {
       const clientDataJSON = Buffer.from(
@@ -170,6 +186,7 @@ export function createAuthenticator(options = {}) {
      * @param {any} requestOptions PublicKeyCredentialRequestOptionsJSON from
      * the server
      * @param {string} origin
+     * @returns {AuthenticationResponseJSON}
      */
     assert(requestOptions, origin) {
       const clientDataJSON = Buffer.from(

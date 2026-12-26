@@ -11,14 +11,20 @@ let confirmed = false;
 /** @type {{ method: string, body: any }[]} */
 let sent = [];
 
-/** @param {string} sentence - What the server says would happen */
+/**
+ * @param {string} sentence - What the server says would happen
+ * @returns {Response} A response refusing with the sentence.
+ */
 const refusal = sentence =>
   Response.json(
     { error: { code: 'E_CONFIRM', message: sentence } },
     { status: 403 }
   );
 
-/** Lets the refused requests reach the prompt. */
+/**
+ * Lets the refused requests reach the prompt.
+ * @returns {Promise<any>} Settles after the wait.
+ */
 const settled = () => new Promise(resolve => setTimeout(resolve, 5));
 
 beforeEach(t => {

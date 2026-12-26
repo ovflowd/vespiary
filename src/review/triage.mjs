@@ -32,7 +32,9 @@ const response = z.strictObject({
 /** @typedef {{jobId:string,provider:string,model:string|null,accountId:string|null,answers?:z.infer<typeof answer>[]}} TriageEvidence */
 
 /** @param {Round[]} history - Complete finding history
- * @param {unknown} base - Comparison commit */
+ * @param {unknown} base - Comparison commit
+ * @returns {string} Triage instructions scoped to the remaining blockers.
+ */
 export function triagePrompt(history, base) {
   const rounds = history.filter(round => round.reviewedSha);
   const last = rounds.at(-1);
@@ -55,7 +57,11 @@ export function triagePrompt(history, base) {
 /** @param {string} text - Independent report
  * @param {unknown} head - Checked-out commit
  * @param {string[]} ids - Remaining blockers
- * @param {unknown} paths - Executor diff */
+ * @param {unknown} paths - Executor diff
+ * @returns {z.infer<typeof answer>[] | undefined}
+ * Rulings for exactly the requested findings, or undefined on validation
+ * failure.
+ */
 export function parseTriage(text, head, ids, paths) {
   const parsed = response.safeParse(readBlock(text, 'vespiary-triage').value);
   if (

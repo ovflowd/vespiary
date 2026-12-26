@@ -54,6 +54,7 @@ const ACCOUNT_ID = 'acc_1';
  * @param {string} [input.provider] - Its provider
  * @param {string} [input.file] - Its login file
  * @param {string} [input.text] - What the jobs were given
+ * @returns {Promise<{ runtime: ExecutorRuntime; daemon: () => ExecutorRuntime; own: string; first: { item: TrackedJob; path: string; }; second: { item: TrackedJob; path: string; }; logged: string[]; home: string; }>}
  */
 const lend = async (
   t,
@@ -70,10 +71,16 @@ const lend = async (
   await writeFile(own, text);
   /** @type {string[]} */
   const logged = [];
-  /** @param {unknown} data @param {string} message */
+  /**
+   * @param {unknown} data @param {string} message
+   * @returns {number}
+   */
   const log = (data, message) =>
     logged.push(`${message} ${JSON.stringify(data)}`);
-  /** A daemon with no job yet, as after a restart. */
+  /**
+   * A daemon with no job yet, as after a restart.
+   * @returns {ExecutorRuntime}
+   */
   const daemon = () =>
     /** @type {ExecutorRuntime} */ (
       /** @type {unknown} */ ({
@@ -88,7 +95,10 @@ const lend = async (
     );
   const runtime = daemon();
   const login = parseLogin(text, getProvider(provider).storedLogin);
-  /** @param {string} id - The job */
+  /**
+   * @param {string} id - The job
+   * @returns {Promise<{ item: TrackedJob; path: string; }>}
+   */
   const start = async id => {
     const dir = join(home, 'jobs', id, ACCOUNT_DIR);
     await mkdir(dir, { recursive: true });
@@ -136,6 +146,7 @@ const RESERVED = {
  *
  * @param {Awaited<ReturnType<typeof lend>>} lent - An account and its jobs
  * @param {string} target - Where they are, from a job's directory
+ * @returns {Promise<{ plant: () => void; assertUntouched: () => Promise<void>; }>}
  */
 const reserved = async ({ first }, target) => {
   const account = dirname(first.path);
@@ -150,7 +161,10 @@ const reserved = async ({ first }, target) => {
   }
 
   return {
-    /** What any job can do once the daemon deleted the first job's home. */
+    /**
+     * What any job can do once the daemon deleted the first job's home.
+     * @returns {void}
+     */
     plant: () => symlinkSync(target, account),
     assertUntouched: async () => {
       for (const [name, text] of Object.entries(files)) {

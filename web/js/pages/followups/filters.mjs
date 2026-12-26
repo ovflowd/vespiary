@@ -25,7 +25,9 @@ export const siteOf = ({ finding: { location } }) =>
 
 export const statuses = ['Open', 'Job queued', 'Exported', 'Dismissed'];
 /** The daemon closes most of these by itself.
- * @param {string} status - Stored state */
+ * @param {string} status - Stored state
+ * @returns {string} The user-facing label for the finding status
+ */
 export const statusLabel = status =>
   status === 'Dismissed' ? 'Closed' : status;
 export const defaults = {
@@ -36,7 +38,11 @@ export const defaults = {
   status: 'Open',
 };
 
-/** @param {any} item - Registry entry */
+/**
+ * @param {any} item - Registry entry
+ * @returns {"Open" | "Dismissed" | "Exported" | "Job queued"} The status
+ * implied by the finding's disposition and job
+ */
 export function statusOf(item) {
   if (item.dismissedAt) {
     return 'Dismissed';
@@ -48,7 +54,10 @@ export function statusOf(item) {
 }
 
 /** @param {any[]} items - Visible registry
- * @param {typeof defaults} filters - Active controls */
+ * @param {typeof defaults} filters - Active controls
+ * @returns {{rows: typeof items; counts: Record<string, number>}} Matching rows
+ * and counts by status
+ */
 export function filterFindings(items, filters) {
   const term = filters.search.trim().toLowerCase();
   const counts = Object.fromEntries(statuses.map(status => [status, 0]));
@@ -86,7 +95,10 @@ export function filterFindings(items, filters) {
 }
 
 /** @param {any[]} page - Current filtered page
- * @param {string[]} ids - Checked records */
+ * @param {string[]} ids - Checked records
+ * @returns {{selected: typeof page; queueable: boolean; exportable: boolean}}
+ * Selected findings and flags for allowed bulk operations
+ */
 export function bulkScope(page, ids) {
   const checked = new Set(ids);
   const selected = page.filter(

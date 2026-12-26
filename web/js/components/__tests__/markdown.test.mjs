@@ -21,12 +21,16 @@ import { inlineReferences } from '../reference-inline.mjs';
 /** @param {Node[]} nodes - Markdown AST
  * @returns {Node[]} Flattened tree */
 const walk = nodes => nodes.flatMap(node => [node, ...walk(node.children)]);
-/** @param {string} source - Markdown document */
+/**
+ * @param {string} source - Markdown document
+ * @returns {string[]} The kinds of Markdown nodes visited in document order.
+ */
 const kinds = source => walk(parseMarkdown(source)).map(node => node.kind);
 /**
  * Renders a Markdown sample with the specified surface settings.
  * @param {string} source - Markdown document
  * @param {MarkdownProps} [props] - Surface settings
+ * @returns {ReturnType<typeof renderNodes>} The rendered Markdown blocks with the requested surface settings.
  */
 const rendered = (source, props = {}) =>
   renderNodes(parseMarkdown(source), {
@@ -564,7 +568,10 @@ describe('Markdown trust boundaries', () => {
   ]) {
     it(`sets the draft-friendly link target for ${href}`, () => {
       const source = `[Read more](${href})`;
-      /** @param {boolean} openRouteLinksInNewTab - Whether the surface has a draft */
+      /**
+       * @param {boolean} openRouteLinksInNewTab - Whether the surface has a draft
+       * @returns {{ target?: string, rel?: string }} The rendered anchor attributes under the selected route-link policy.
+       */
       const getLink = openRouteLinksInNewTab =>
         rendered(source, { openRouteLinksInNewTab })[0].props.children[0].props
           .children.props;

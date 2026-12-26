@@ -6,6 +6,13 @@ import { waitUntil } from '#test/wait.mjs';
 
 /** @import { MemoryPlatform } from '../platforms/memory.mjs' */
 /** @import { Harness } from './fixtures/harness.mjs' */
+/** @import { SettingsEntry } from '../../services/settings-types.d.ts' */
+/** @import { Hub } from '../hub.mjs' */
+/** @import { SentItem } from '../platforms/memory.mjs' */
+/** @import { Services } from '../../services/types.d.ts' */
+/** @import { Store } from '../../store/types.d.ts' */
+/** @import { ManualClock, TestServices } from '../../__tests__/fixtures/types.d.ts' */
+/** @import { Paths, VespiaryEvent } from '../../core/types.d.ts' */
 
 const constants = await import('../constants.mjs');
 
@@ -78,7 +85,10 @@ const held = () => {
   return promise;
 };
 
-/** @param {Record<string, unknown>} [extra] */
+/**
+ * @param {Record<string, unknown>} [extra]
+ * @returns {{ id: string; platform: string; group: string; secrets: { botToken: string; }; }[]} The channel settings.
+ */
 const channels = (extra = {}) => [
   {
     id: 'tg',
@@ -89,7 +99,11 @@ const channels = (extra = {}) => [
   },
 ];
 
-/** A hub with one bot, connected. */
+/**
+ * A hub with one bot, connected.
+ *
+ * @returns {Promise<{ hub: Hub; instances: Map<string, MemoryPlatform>; platform: (id?: string) => MemoryPlatform; setLeader(value: boolean): void; sent: (id?: string) => SentItem[]; receive(message: Parameters<MemoryPlatform["memory"]["receive"]>[0], id?: string): Promise<void>; react(reaction: Parameters<MemoryPlatform["memory"]["reactTo"]>[0], id?: string): Promise<void>; settle(): Promise<void>; stop(): Promise<void>; services: Services; store: Store; storePath: string | null; clock: ManualClock; events: TestServices['events']; recorded: VespiaryEvent[]; paths: Paths; nodeId: string; eventsOf(type: string): VespiaryEvent[]; cleanup(): Promise<void>; [Symbol.asyncDispose](): PromiseLike<void>; change: (extra: Record<string, unknown>) => Promise<SettingsEntry>; hang(): Promise<void>; stopping: () => Promise<void>; settlesAs(status: string): Promise<void>; }>} The hub and its test controls.
+ */
 const start = async () => {
   h = await createHarness({
     people: false,
@@ -101,7 +115,10 @@ const start = async () => {
   const { hub, services } = harness;
   await waitUntil(() => hub.describe('tg').status === 'connected');
 
-  /** @param {Record<string, unknown>} extra  Saved; the hub hears of it by itself */
+  /**
+   * @param {Record<string, unknown>} extra  Saved; the hub hears of it by itself
+   * @returns {Promise<SettingsEntry>} The saved setting.
+   */
   const change = extra =>
     services.settings.update('messaging', { channels: channels(extra) });
 
@@ -115,7 +132,11 @@ const start = async () => {
       await waitUntil(() => bots.length === 2, { what: 'the next bot' });
       connecting = Promise.resolve();
     },
-    /** Waits until the hub has told the bot to stop. */
+    /**
+     * Waits until the hub has told the bot to stop.
+     *
+     * @returns {Promise<void>} Settles once the bot is told to stop.
+     */
     stopping: () => waitUntil(() => hub.runtime('tg')?.platform === null),
     /**
      * Waits for a status, then checks that it was recorded and that no bot runs

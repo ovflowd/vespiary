@@ -1,3 +1,5 @@
+/** @import { ManualClock } from '#test/types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -342,6 +344,7 @@ describe('what the processes of a job did', () => {
  *
  * @param {{ stallTimeoutMin?: number, home?: string, waits?: () => Promise<{ subJobs: number, approvals: number } | null> }} [options]
  * - The swarm's limit and what the queue says the job waits for
+ * @returns {{ runtime: ExecutorRuntime; clock: ManualClock; failed: { id: string; token: string; failure: any; }[]; stopped: string[]; activity: { cpuUsec: number; ioBytes: number; }; }}
  */
 const fakeRuntime = (options = {}) => {
   const clock = createManualClock();

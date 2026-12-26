@@ -192,7 +192,11 @@ describe('a provider outage', () => {
   it('waits less and less eagerly for a CLI that keeps failing', async () => {
     await login('codex');
     const { clock, tmux } = h;
-    /** Claude Code exits right after each start, until Codex takes over. */
+    /**
+     * Claude Code exits right after each start, until Codex takes over.
+     *
+     * @returns {Promise<number>}
+     */
     const fail = async () => {
       for (let pass = 0; pass < 9; pass++) {
         const id = await provider();
@@ -446,7 +450,11 @@ describe('a provider outage', () => {
     const spare = await login('grok', { label: 'spare', weight: 0 });
     await tick();
     const start = h.clock.now();
-    /** @param {string} id @param {number} hours */
+    /**
+     * @param {string} id
+     * @param {number} hours
+     * @returns {Promise<void>}
+     */
     const limitFor = (id, hours) =>
       h.services.accounts.setCooldown(id, {
         until: start + hours * HOUR,

@@ -198,6 +198,8 @@ export const withServiceRefresh = (details, { container, onlyRefresh }) => {
  * @param {string} base - The release download URL
  * @param {string} tarball - The expected release asset name
  * @param {string} sums - The downloaded checksum manifest
+ * @returns {string[]}
+ * Shell commands for downloading the release and checking its checksum.
  */
 export const tarballDownloadSteps = (base, tarball, sums) => [
   'work=$(mktemp -d)',

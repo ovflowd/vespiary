@@ -9,6 +9,7 @@ import { createProject } from '#test/services.mjs';
 import { call, connect } from './fixtures/mcp-client.mjs';
 import { finding, finish, head, report } from './fixtures/review.mjs';
 
+/** @import { Project } from '#services/models.d.ts' */
 /**
  * @import {
  *   AdminRequestInit,
@@ -19,7 +20,9 @@ import { finding, finish, head, report } from './fixtures/review.mjs';
 /** @import {Finding} from '#src/review/contract.mjs' */
 
 /** @param {string} symbol - Place
- * @param {Partial<Finding>} [values] - Differences */
+ * @param {Partial<Finding>} [values] - Differences
+ * @returns {Finding}
+ */
 const outside = (symbol, values) => {
   const item = finding({
     class: 'logic',
@@ -32,7 +35,10 @@ const outside = (symbol, values) => {
   return { ...item, id: fingerprint(item) };
 };
 
-/** @param {TestDaemon} d - Daemon with one reviewed project */
+/**
+ * @param {TestDaemon} d - Daemon with one reviewed project
+ * @returns {Promise<Project>}
+ */
 async function review(d) {
   const { projects, queue, reviews } = d.services;
   const t = /** @type {TestServices} */ (
@@ -66,7 +72,9 @@ it('counts only what needs a person and serves each part of the list', async () 
   await using d = await startTestDaemon();
   const project = await review(d);
   /** @param {string} path - API route
-   * @param {AdminRequestInit} [init] - Request */
+   * @param {AdminRequestInit} [init] - Request
+   * @returns {ReturnType<typeof expectJson>}
+   */
   const api = async (path, init) => {
     const response = await d.adminFetch(`/api/v1${path}`, init);
     return expectJson(response, 200);
@@ -135,7 +143,9 @@ it('lets the orchestrator start a clean-up, held while a runner asks for work', 
     instances: 1,
   });
   /** @param {'orchestrator'|'runner'} role - Caller
-   * @param {string} [scope] - Its slot */
+   * @param {string} [scope] - Its slot
+   * @returns {ReturnType<typeof connect>}
+   */
   const client = async (role, scope) => {
     const created = await tokens.create({ label: role, role, scope });
     return connect(d.url, created.token);
@@ -181,7 +191,10 @@ it('lists and dismisses pending loops while review autopilot is paused', async (
   await using d = await startTestDaemon();
   const { queue, settings, reviews, jobs, tokens } = d.services;
   const project = await createProject(d.services);
-  /** @param {string} branch - Separate work to review */
+  /**
+   * @param {string} branch - Separate work to review
+   * @returns {Promise<string>}
+   */
   async function complete(branch) {
     const job = await queue.enqueue(
       { project: project.id, title: branch, prompt: 'edit', branch },
@@ -212,7 +225,10 @@ it('lists and dismisses pending loops while review autopilot is paused', async (
     [first, second, third].toSorted()
   );
 
-  /** @param {string} id - Original job */
+  /**
+   * @param {string} id - Original job
+   * @returns {Promise<Response>}
+   */
   const dismiss = id =>
     d.adminFetch(`/api/v1/jobs/${id}/review-loop`, {
       method: 'POST',

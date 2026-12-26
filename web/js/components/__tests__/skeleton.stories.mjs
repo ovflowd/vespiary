@@ -14,6 +14,7 @@ import {
   LoadingStatus,
 } from '../skeleton.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { StoryObj } from '@storybook/preact-vite' */
 
 export default {
@@ -79,7 +80,10 @@ export const SeveralAtOnce = {
   },
 };
 
-/** A page that opens while another still loads says so itself. */
+/**
+ * A page that opens while another still loads says so itself.
+ * @returns {VNode} Markup for the skeleton card.
+ */
 const NextPage = () => {
   const [page, setPage] = useState('queue');
   return html`<button type="button" onClick=${() => setPage('requests')}>
@@ -120,7 +124,10 @@ export const ErrorRow = {
   render: () => html`<${PagingFooter} paging=${{ failed: true }} />`,
 };
 
-/** A short list whose sentinel is already in the viewport. */
+/**
+ * A short list whose sentinel is already in the viewport.
+ * @returns {VNode} Markup for the paging footer.
+ */
 const Example = () => {
   const [filter, setFilter] = useState(false);
   const [attempts, setAttempts] = useState(0);

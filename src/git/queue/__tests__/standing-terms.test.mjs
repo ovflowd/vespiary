@@ -5,6 +5,7 @@ import { swarmSchema } from '#config/sections/agents.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { reviewPolicy } from '#services/review/policy.mjs';
 
+import { turnedDownBy } from '../approvals.mjs';
 import { laneFor } from '../policy.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
@@ -468,4 +469,33 @@ it('reads the neutral values as 0.3.0 ships them', () => {
     [7, 4, null]
   );
   assert.equal(swarmSchema.parse({}).provider, 'codex');
+});
+
+it('reads an answered request without options as turned down, unless it expired', async () => {
+  for (const [state, held] of /** @type {const} */ ([
+    ['denied', true],
+    ['approved', true],
+    ['expired', false],
+  ])) {
+    const entry = { id: 'j_1', actor: 'pe_owner', candidate: 'abc' };
+    const request = {
+      state,
+      detail: { landing: { base: 'main' } },
+      deciderPersonId: 'pe_owner',
+      decidedAt: 1,
+    };
+    const ctx = { services: { approvals: { list: async () => [request] } } };
+    const { all } = await turnedDownBy(
+      /** @type {Parameters<typeof turnedDownBy>[0]} */ (
+        /** @type {unknown} */ (ctx)
+      ),
+      /** @type {Parameters<typeof turnedDownBy>[1]} */ (
+        /** @type {unknown} */ ({ base: 'main', entries: [entry] })
+      ),
+      /** @type {Parameters<typeof turnedDownBy>[2]} */ (
+        /** @type {unknown} */ (entry)
+      )
+    );
+    assert.equal(all.length > 0, held, state);
+  }
 });

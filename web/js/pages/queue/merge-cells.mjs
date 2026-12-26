@@ -36,7 +36,10 @@ import { RepairDetails } from './repair-details.mjs';
 /** @import { Markup } from '../../types.d.ts' */
 /** @import { RowProps } from './types.d.ts' */
 
-/** @param {RowProps} props - Work, relation and place in the queue */
+/**
+ * @param {RowProps} props - Work, relation and place in the queue
+ * @returns {Markup} The work title cell with its drag handle and source details
+ */
 export function workCell(props) {
   const { e, index, project, history } = props;
   return html`<th scope="row" class="merge-work">
@@ -103,7 +106,9 @@ function details(e) {
 }
 
 /** The job that works on an entry, or did so last.
- * @param {{work:{job:string,failed?:boolean,text:string,since?:number,note?:string}}} props - Its state as stored */
+ * @param {{work:{job:string,failed?:boolean,text:string,since?:number,note?:string}}} props - Its state as stored
+ * @returns {Markup} The linked job and its work status
+ */
 function Work({ work }) {
   useTick();
   return html`<div class="merge-job small" data-failed=${work.failed}>
@@ -114,7 +119,9 @@ function Work({ work }) {
 
 /** Long reasons end after three lines and continue in a tooltip, but not what a
  * person has to do.
- * @param {{text:string,whole?:boolean}} props - Plain reason */
+ * @param {{text:string,whole?:boolean}} props - Plain reason
+ * @returns {Markup} The reason text with a tooltip when clipped
+ */
 function Reason({ text, whole }) {
   const box = useRef(/** @type {HTMLDivElement|null} */ (null));
   const [cut, setCut] = useState(false);
@@ -123,7 +130,9 @@ function Reason({ text, whole }) {
     if (!node) {
       return undefined;
     }
-    /** Recheck after a resize or a live update. */
+    /** Recheck after a resize or a live update.
+     * @returns {void} No value
+     */
     const measure = () => setCut(node.scrollHeight > node.clientHeight + 1);
     const observer = new ResizeObserver(measure);
     observer.observe(node);
@@ -148,7 +157,10 @@ const tones = /** @type {Record<string,string>} */ ({
   approved: 'ok',
 });
 
-/** @param {RowProps & {active:boolean}} props - Entry and whether it runs now */
+/**
+ * @param {RowProps & {active:boolean}} props - Entry and whether it runs now
+ * @returns {Markup} The merge state cell with its badge and details
+ */
 export function statusCell({ e, active, byId }) {
   const blocked =
     needsReconciliation(e) ||
@@ -176,7 +188,10 @@ export function statusCell({ e, active, byId }) {
   </td>`;
 }
 
-/** @param {RowProps} props - Replaced entry */
+/**
+ * @param {RowProps} props - Replaced entry
+ * @returns {Markup} A link to the entry or job that superseded this work
+ */
 function replacement({ e, byId }) {
   const next = byId.get(e.supersededBy);
   const title = next?.title ?? e.supersededBy;
@@ -188,7 +203,10 @@ function replacement({ e, byId }) {
   >`;
 }
 
-/** @param {RowProps} props - Retired entry and its audit record */
+/**
+ * @param {RowProps} props - Retired entry and its audit record
+ * @returns {Markup} The retirement status and details for the entry
+ */
 export function retiredCell(props) {
   const { e, records, recorded } = props;
   const { label, tone, why } = retirement(e);
@@ -214,7 +232,10 @@ export function retiredCell(props) {
   </td>`;
 }
 
-/** @param {RowProps} props - Reviewed or landed commit, and the review of open work */
+/**
+ * @param {RowProps} props - Reviewed or landed commit, and the review of open work
+ * @returns {Markup} The landing commit and any linked history
+ */
 export function commitCell({ e, lane, history }) {
   const landed = history && e.state.startsWith('landed') && e.candidate;
   const short = e.candidate?.slice(0, 7);

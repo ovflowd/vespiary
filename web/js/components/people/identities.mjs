@@ -43,7 +43,10 @@ const MissingIdentity = ({ platform, onEdit }) =>
     </button>
   </li>`;
 
-/** @param {{platform:string,id:string,names:any,unlink?:(platform:string,id:string)=>Promise<void>}} props - A linked account and what unlinks it */
+/**
+ * @param {{platform:string,id:string,names:any,unlink?:(platform:string,id:string)=>Promise<void>}} props - A linked account and what unlinks it
+ * @returns {Markup} Markup for the identity.
+ */
 const LinkedIdentity = ({ platform, id, names, unlink }) =>
   html`<li class="chip">
     <${Identity} platform=${platform} id=${id} names=${names} />

@@ -34,6 +34,7 @@ import {
 import { getProvider } from '../registry.mjs';
 import { createAccountTester } from '../testers.mjs';
 
+/** @import { LoginSessions } from '../login-sessions.mjs' */
 /** @import { LoginTerminalFactory } from '../types.d.ts' */
 /** @import { Account } from '#services/types.d.ts' */
 /**
@@ -94,7 +95,20 @@ const makeAccount = async (fields, behaviour = {}) => {
   return account;
 };
 
-/** The `providers` settings: every CLI is the fake. */
+/**
+ * The `providers` settings: every CLI is the fake.
+ *
+ * @returns {Promise<{ claude: { command: string;
+ * };
+ * codex: { command: string;
+ * };
+ * grok: { command: string;
+ * via: string;
+ * };
+ * copilot: { command: string;
+ * };
+ * }>}
+ */
 const providers = async () => ({
   claude: { command: FAKE_LOGIN },
   codex: { command: FAKE_LOGIN },
@@ -108,6 +122,10 @@ const providers = async () => ({
  *
  * @param {{ timeoutMs?: number, terminals?: LoginTerminalFactory }} [options] - Timings and
  * the terminal
+ * @returns {{logins: LoginSessions, audits: any[], updates: {id: string,
+ * secret: string}[], finished: string[], signedIn: string[], start: (account:
+ * Account, method?: string) => Promise<LoginSessionView>, until: (id: string,
+ * states: string[]) => Promise<LoginSessionView>}}
  */
 const setup = (options = {}) => {
   /** @type {any[]} */
@@ -839,6 +857,7 @@ const scriptedTerminals = script => {
  *
  * @param {ReturnType<typeof scriptedTerminals>} terminals - The terminals
  * @param {NodeJS.ProcessEnv} [env] - The daemon's environment
+ * @returns {{logins: LoginSessions, updates: {id: string, secret: string}[]}}
  */
 const scripted = (terminals, env) => {
   /** @type {any[]} */

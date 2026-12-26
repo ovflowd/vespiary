@@ -13,7 +13,10 @@ const FIELDS = [
   ['dm', 'Direct messages'],
 ];
 
-/** @param {string|boolean} value - A label or a switch */
+/**
+ * @param {string|boolean} value - A label or a switch
+ * @returns {string} The value as shown in the comparison.
+ */
 const shown = value => {
   if (typeof value === 'boolean') {
     return value ? 'On' : 'Off';

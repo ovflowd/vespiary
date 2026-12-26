@@ -5,7 +5,11 @@ import { recordProgress } from './gate-progress.mjs';
 
 /** @import { TestEvent } from 'node:test/reporters' */
 
-/** @param {string|boolean} skip - Reason supplied to the Node test runner */
+/**
+ * @param {string|boolean} skip - Reason supplied to the Node test runner
+ * @returns {string}
+ * The recorded skip reason, with a fallback for older records.
+ */
 const reasonFor = skip =>
   typeof skip === 'string' ? skip : 'no reason supplied';
 

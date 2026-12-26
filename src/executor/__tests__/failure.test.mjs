@@ -68,7 +68,10 @@ describe('describeFailure', () => {
       }),
     });
     const stopped = { signal: 'SIGTERM', exitCode: null };
-    /** @param {Partial<JobStatus>} ended - How the wrapper saw it end */
+    /**
+     * @param {Partial<JobStatus>} ended - How the wrapper saw it end
+     * @returns {string} The message for how it ended.
+     */
     const say = ended =>
       describeFailure(checking, status({ ...stopped, ...ended }), '');
     // Only the wrapper times checks, so nothing marks the job as stopping.

@@ -15,6 +15,7 @@ import { acknowledge, reviewedAccount } from '#test/terms.mjs';
 
 import { createIntegrationsModule } from '../index.mjs';
 
+/** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 /** @type {TestDaemon} */
@@ -29,7 +30,10 @@ let leading = true;
 
 /** A hub that records test messages, as the leader's would send them. */
 const hub = {
-  /** @param {string} id */
+  /**
+   * @param {string} id
+   * @returns {Promise<{ ok: boolean; messageId: string; }>}
+   */
   async test(id) {
     sent.push(id);
 
@@ -593,6 +597,7 @@ describe('integrations', () => {
      * @param {string} id - The channel
      * @param {string} status - Its state
      * @param {string | null} [detail] - Its detail
+     * @returns {Promise<VespiaryEvent>}
      */
     const report = (id, status, detail = null) =>
       d.services.eventsLog.append('messaging.status', {
@@ -730,7 +735,11 @@ it('keeps grandfathered accounts usable and asks again after the terms version c
     authKind: 'cli_login',
   });
   const id = `agent:${account.id}`;
-  /** The bell uses the same receipt as the integration card. */
+  /**
+   * The bell uses the same receipt as the integration card.
+   *
+   * @returns {Promise<boolean>}
+   */
   const pending = async () => {
     const response = await d.adminFetch('/api/v1/notifications?limit=1');
     const page = await expectJson(response, 200);

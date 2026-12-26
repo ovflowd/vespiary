@@ -139,7 +139,10 @@ const generatedOutputs = async ({ run, generated, report }, start) => {
 
 /** @param {WorkspaceContext} context - Git runner
  * @param {FinalizeInput} input - Signed job
- * @param {GitOptions} options - Checkout */
+ * @param {GitOptions} options - Checkout
+ * @returns {Promise<ReplayReport>}
+ * The candidate outcome and evidence for the queue's landing decision.
+ */
 export async function replay(context, input, options) {
   const { metadata: m } = input.job;
   const start = sha.parse(input.workspace.baseCommit);
@@ -244,7 +247,10 @@ export async function applyApproved(context, input, options) {
  * @param {WorkspaceContext} context - Worktree Git access
  * @param {FinalizeInput} input - Commit identity and job
  * @param {GitOptions} options - Worktree options
- * @param {(ctx:WorkspaceContext,input:FinalizeInput,options:GitOptions)=>Promise<boolean>} commitLeftovers - Signed commit */
+ * @param {(ctx:WorkspaceContext,input:FinalizeInput,options:GitOptions)=>Promise<boolean>} commitLeftovers - Signed commit
+ * @returns {Promise<boolean>}
+ * The signed commit outcome used for a squash landing.
+ */
 export async function squash(context, input, options, commitLeftovers) {
   const head = sha.parse(input.job.metadata.mergeHead);
   const fork = sha.parse(input.job.metadata.reviewedBase);
@@ -306,7 +312,9 @@ export async function repairCommit(context, input, options) {
 
 /** @param {WorkspaceContext} context - Git runner
  * @param {FinalizeInput} input - Signer
- * @param {GitOptions} options - Checkout */
+ * @param {GitOptions} options - Checkout
+ * @returns {Run} A Git runner bound to this checkout and environment.
+ */
 const runner = (context, input, options) => {
   const config = [
     ...committerSettings(input.gitUser),
@@ -337,7 +345,10 @@ const runner = (context, input, options) => {
 /** @param {Run} run - Protected Git
  * @param {boolean} linear - Keep individual commits
  * @param {string} head - Approved head
- * @param {string} shared - Last version both sides know */
+ * @param {string} shared - Last version both sides know
+ * @returns {Promise<string[]>}
+ * Ordered source commits for a linear replay, or one aggregate commit.
+ */
 const replayCommits = async (run, linear, head, shared) => {
   const history = await run([
     'rev-list',

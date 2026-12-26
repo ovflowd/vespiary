@@ -47,7 +47,11 @@ export async function backfill(db) {
   }
 }
 
-/** @param {any} value - SQLite text or PostgreSQL JSON */
+/**
+ * @param {any} value - SQLite text or PostgreSQL JSON
+ * @returns {ReturnType<typeof JSON.parse> | null}
+ * Decoded legacy data, or null when a JSON string is malformed.
+ */
 function decode(value) {
   try {
     return typeof value === 'string' ? JSON.parse(value) : value;
@@ -107,7 +111,10 @@ async function restoreApprovals(db) {
 
 /** @param {any} data - Persisted series
  * @param {any} round - Final decision
- * @param {any} head - Approved revision */
+ * @param {any} head - Approved revision
+ * @returns {boolean}
+ * Whether the event and review round refer to the same pinned revision.
+ */
 function matches(data, round, head) {
   return (
     typeof head === 'string' &&
@@ -121,7 +128,10 @@ function matches(data, round, head) {
   );
 }
 
-/** @param {any} round - Final decision */
+/**
+ * @param {any} round - Final decision
+ * @returns {boolean} Whether the round records an uncontested approval.
+ */
 function approved(round) {
   return (
     round.policy === 'converge' &&

@@ -6,6 +6,7 @@ import { approveMemory } from '#test/memories.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
+/** @import { Job } from '../types.d.ts' */
 
 const owner = /** @type {const} */ ({
   actor: 'cli',
@@ -37,7 +38,9 @@ const notes = {
 
 /** @param {TestServices['services']} s - Services
  * @param {Parameters<typeof memoryCommand>[1]} caller - Author
- * @param {Record<string,unknown>} note - Text and place */
+ * @param {Record<string,unknown>} note - Text and place
+ * @returns {Promise<string>}
+ */
 const add = async (s, caller, note) => {
   const made = await memoryCommand(s, caller, {
     action: 'create',
@@ -50,7 +53,9 @@ const add = async (s, caller, note) => {
 
 /** @param {TestServices['services']} s - Services
  * @param {Record<string,unknown>} [query] - Filters
- * @param {Parameters<typeof memoryCommand>[1]} [caller] - Reader */
+ * @param {Parameters<typeof memoryCommand>[1]} [caller] - Reader
+ * @returns {Promise<Extract<Awaited<ReturnType<typeof memoryCommand>>,
+ * { total: number }>['items']>} */
 const list = async (s, query = {}, caller = owner) => {
   const found = await memoryCommand(s, caller, { action: 'list', ...query });
   assert.ok('total' in found);
@@ -58,7 +63,9 @@ const list = async (s, query = {}, caller = owner) => {
 };
 
 /** @param {TestServices} t - Services
- * @param {string} name - Project of the job */
+ * @param {string} name - Project of the job
+ * @returns {Promise<{ projectId: string, job: Job,
+ * worker: { actor: string, role: "agent", via: "token", scope: `job:${string}`, tokenId: string } }>} */
 const setup = async (t, name) => {
   const { services: s } = t;
   const project = await createProject(s, name);

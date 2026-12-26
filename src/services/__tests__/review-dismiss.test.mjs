@@ -1,3 +1,5 @@
+/** @import { Job } from '../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
@@ -7,9 +9,12 @@ import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
+/** @import { RunResult } from '#store/types.d.ts' */
 
 /** A loop whose first review asked for changes, before anything follows.
- * @param {TestServices} t - Services */
+ * @param {TestServices} t - Services
+ * @returns {Promise<Job>}
+ */
 async function reviewedOnce(t) {
   const root = await setup(t);
   await t.services.reviews.tick();
@@ -19,7 +24,9 @@ async function reviewedOnce(t) {
 
 /** @param {TestServices} t - Services
  * @param {string} id - Root of a loop
- * @param {number|null} cutoff - Since when manual reviews count */
+ * @param {number|null} cutoff - Since when manual reviews count
+ * @returns {Promise<RunResult>}
+ */
 const stuck = (t, id, cutoff) =>
   t.store.run(
     "UPDATE jobs SET review_status='stuck', review_cutoff_at=?, updated_at=? WHERE id=?",

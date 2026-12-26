@@ -16,6 +16,7 @@ import {
   HEADLESS_SCRIPT,
 } from './fixtures/fakes.mjs';
 
+/** @import { AccountFailure } from '#services/types.d.ts' */
 /** @import { TestContext } from 'node:test' */
 
 const FILE = '.credentials.json';
@@ -28,6 +29,9 @@ const REFUSAL =
  * @param {TestContext} t - Cleans up after itself
  * @param {Partial<ReturnType<typeof createFakeProvider>>} [parser] - Another
  * way to read the turns
+ * @returns {Promise<{turn: (next: string) => Promise<{lastError: string | null,
+ * lastErrorClass: AccountFailure | null}>, refused: (text?: string) =>
+ * string}>}
  */
 const start = async (t, parser) => {
   const provider = createFakeProvider({ interactive: false });
@@ -56,7 +60,12 @@ const start = async (t, parser) => {
   await writeFile(own, claudeLogin('first'));
   await h.orchestrator.start();
 
-  /** @param {string} next - What the CLI does in the next turn */
+  /**
+   * @param {string} next - What the CLI does in the next turn
+   * @returns {Promise<{ lastError: string | null;
+   * lastErrorClass: AccountFailure | null;
+   * }>}
+   */
   const turn = async next => {
     script = next;
     const count = provider.turns.length + 1;
@@ -83,7 +92,10 @@ const start = async (t, parser) => {
     return { lastError, lastErrorClass };
   };
 
-  /** @param {string} [text] - What the login file holds when the CLI gives up */
+  /**
+   * @param {string} [text] - What the login file holds when the CLI gives up
+   * @returns {string}
+   */
   const refused = text => `
     if (${Boolean(text)}) {
       fs.writeFileSync(${JSON.stringify(own)}, ${JSON.stringify(text ?? '')});
@@ -98,7 +110,10 @@ const TRUSTED = { lastError: null, lastErrorClass: null };
 
 const { parseOutputLine } = createClaudeAdapter();
 
-/** @param {object} event - How Claude Code ends the turn */
+/**
+ * @param {object} event - How Claude Code ends the turn
+ * @returns {string}
+ */
 const ends = event => `
   console.log(${JSON.stringify(JSON.stringify(event))});
   process.exitCode = 1;`;

@@ -10,6 +10,7 @@ import { waitUntil } from '#test/wait.mjs';
  * Waits for the primary to see the satellite tunnel.
  * @param {TestDaemon} primary - Tunnel hub host
  * @param {string} nodeId - Satellite node ID
+ * @returns {Promise<void>}
  */
 export const waitForNodeTunnel = (primary, nodeId) => {
   const hub = getTunnelHub(primary.daemon.ctx);

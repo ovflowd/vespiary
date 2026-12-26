@@ -26,7 +26,10 @@ const running = async marker => {
   return lines.filter(line => line.includes(marker));
 };
 
-/** @param {string} marker - See `running` */
+/**
+ * @param {string} marker - See `running`
+ * @returns {Promise<void>} Settles once no marked process is left.
+ */
 const allGone = marker =>
   waitUntil(
     async () => {

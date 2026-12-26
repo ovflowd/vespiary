@@ -13,15 +13,25 @@ import { pasteableText, typeableLine } from './pane-input.mjs';
 
 /** @import { GuardState, PendingWork } from './types.d.ts' */
 
-/** @param {string} id - Generated request or job identifier */
+/**
+ * @param {string} id - Generated request or job identifier
+ * @returns {string} The trusted ID, or a placeholder for invalid input.
+ */
 export const wakeId = id =>
   /^[rj]_[0-9a-hjkmnp-tv-z]{22}$/u.test(id) ? id : '(unknown id)';
 
-/** @param {string} ref - Generated approval reference */
+/**
+ * @param {string} ref - Generated approval reference
+ * @returns {boolean}
+ * Whether the reference is safe to include in a wake message.
+ */
 export const validRef = ref =>
   /^(?:[A-HJKMNP-TV-Z2-9]{4}|[A-HJKMNP-TV-Z2-9]{6})$/u.test(ref);
 
-/** @param {{ref:string,state:string}} approval - Decision to announce */
+/**
+ * @param {{ref:string,state:string}} approval - Decision to announce
+ * @returns {boolean} Whether the item has a deliverable terminal decision.
+ */
 export const validDecision = approval =>
   validRef(approval.ref) &&
   ['approved', 'denied', 'expired', 'cancelled'].includes(approval.state);
@@ -31,6 +41,8 @@ export const validDecision = approval =>
  * wake gives the orchestrator a chance to act on it.
  * @param {PendingWork} pending - Work available for delivery
  * @param {GuardState} state - Confirmed receipts
+ * @returns {PendingWork}
+ * Pending work with only previously delivered decisions eligible for timeout.
  */
 export const workForTimeouts = (pending, state) => ({
   ...pending,
@@ -66,19 +78,26 @@ const requestActions =
 
 /** Format queue context using only trusted identifiers and elapsed time.
  * @param {PendingWork['requests']} requests - Assigned queue
+ * @returns {string}
+ * A request summary, empty when the queue has no open requests.
  */
 const requestLine = requests =>
   requests.length
     ? `${requests.length} open request(s) without a reply (${listed(requests.map(request => `${wakeId(request.id)} [${agoInWords(request.ageMs ?? 0)}]`))})`
     : '';
 
-/** @param {PendingWork['requests']} requests - Assigned queue */
+/**
+ * @param {PendingWork['requests']} requests - Assigned queue
+ * @returns {string} The queue summary and instructions, or an empty string.
+ */
 const requestWake = requests =>
   requests.length ? `${requestLine(requests)}. ${requestActions}` : '';
 
 /** Prepend the queue to a direct message without truncating the message.
  * @param {PendingWork['requests']} requests - Assigned queue
  * @param {string} text - Owner or admin message
+ * @returns {string}
+ * Direct-message text with queue context when open requests exist.
  */
 export const withRequestWake = (requests, text) =>
   [requestWake(requests), text].filter(Boolean).join('\n\n');

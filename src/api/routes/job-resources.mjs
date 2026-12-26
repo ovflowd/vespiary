@@ -8,6 +8,27 @@ import { liveCapacity } from '#executor/pool/index.mjs';
 /** @import { Job, Sample } from '#services/types.d.ts' */
 
 /**
+ * @typedef {{
+ * memoryBytes: number | null,
+ * tasks: unknown,
+ * memoryMax: unknown,
+ * tasksMax: unknown,
+ * cpuQuota: string | null,
+ * limitState: z.output<typeof launchLimits>['state'] | 'unknown',
+ * detached: boolean
+ * }} ResourceUsage
+ */
+
+/**
+ * @typedef {{
+ * memoryPeak: number | null,
+ * memoryEstimate: unknown,
+ * pausedForMemory: boolean,
+ * heldByMemoryLimit: boolean
+ * }} MemoryUsage
+ */
+
+/**
  * Memory is the blocker only when every matching online node is waiting.
  *
  * @param {RouteContext} ctx - The route context
@@ -42,6 +63,8 @@ const memoryWait = async (ctx, job) => {
  * Preserve an explicit null (unlimited) even when a finite ceiling was requested.
  * @param {Record<string,unknown>|undefined} data - Normalized counters
  * @param {z.output<typeof launchLimits>|undefined} limits - Launch snapshot
+ * @returns {{ memoryMax: unknown, tasksMax: unknown }}
+ * An observed ceiling takes precedence over the requested ceiling.
  */
 const sampledCeilings = (data = {}, limits) => ({
   memoryMax: Object.hasOwn(data, 'memoryMax')
@@ -55,6 +78,8 @@ const sampledCeilings = (data = {}, limits) => ({
 /**
  * @param {Sample|null} last - Executing node sample
  * @param {z.output<typeof launchLimits>|undefined} limits - Launch snapshot
+ * @returns {ResourceUsage}
+ * Counters and ceilings, with the provenance of the configured limits.
  */
 const usageFields = (last, limits) => ({
   memoryBytes: last?.rssBytes ?? null,
@@ -71,6 +96,8 @@ const usageFields = (last, limits) => ({
  * @param {Job} job - Requested job
  * @param {Sample|null} last - Executing node sample
  * @param {ReturnType<typeof usageFields>} fields - Resource limits and sample
+ * @returns {ResourceUsage & MemoryUsage}
+ * The best available counters, peak and scheduler estimate for the job.
  */
 const resourceMemory = (ctx, job, last, fields) => {
   const live = liveCapacity
@@ -93,6 +120,8 @@ const resourceMemory = (ctx, job, last, fields) => {
 /**
  * @param {RouteContext} ctx - Services
  * @param {Job} job - Requested job
+ * @returns {Promise<ResourceUsage & MemoryUsage & { waitingForMemory: boolean }>}
+ * Only running jobs can be paused or held by a memory limit.
  */
 export const jobResources = async (ctx, job) => {
   const { id } = job;

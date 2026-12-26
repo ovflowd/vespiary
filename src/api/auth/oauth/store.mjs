@@ -11,7 +11,7 @@ import {
 } from './constants.mjs';
 
 /** @import { Clock } from '#core/types.d.ts' */
-/** @import { Services } from '#services/types.d.ts' */
+/** @import { BoundOperations, Services } from '#services/types.d.ts' */
 /**
  * @import {
  *   CodeRecord,
@@ -23,7 +23,6 @@ import {
  */
 
 /** @typedef {{ services: Services, clock: Clock }} StoreDeps */
-/** @typedef {ReturnType<typeof createOAuthStore>} OAuthStore */
 
 /**
  * The key a secret value (code, refresh token) is stored under: its SHA-256,
@@ -393,12 +392,39 @@ const findUsed = async ({ services }, kind, value) => {
 };
 
 /**
+ * @typedef {BoundOperations<{
+ * prune: typeof prune,
+ * listClients: typeof listClients,
+ * pruneClients: typeof pruneClients,
+ * removeClient: typeof removeClient,
+ * grantsOf: typeof grantsOf,
+ * grantsApprovedBy: typeof grantsApprovedBy,
+ * getClient: typeof getClient,
+ * saveClient: typeof saveClient,
+ * touchClient: typeof touchClient,
+ * putRequest: typeof putRequest,
+ * takeRequest: typeof takeRequest,
+ * putCode: typeof putCode,
+ * takeCode: typeof takeCode,
+ * putRefresh: typeof putRefresh,
+ * takeRefresh: typeof takeRefresh,
+ * findRefresh: typeof findRefresh,
+ * deleteRefresh: typeof deleteRefresh,
+ * dropGrant: typeof dropGrant,
+ * putUsed: typeof putUsed,
+ * findUsed: typeof findUsed,
+ * sweep: typeof sweep
+ * }>} OAuthStore
+ */
+
+/**
  * Clients, pending consent requests, codes, refresh tokens and the codes and
  * refresh tokens already used, in the shared `kv` table so any node of a
  * cluster can answer any step. Codes, requests and refresh tokens are taken
  * once.
  *
  * @param {StoreDeps} deps - The services and clock
+ * @returns {OAuthStore} Operations bound to the instance's services and clock.
  */
 export const createOAuthStore = deps =>
   bindOperations(deps, {

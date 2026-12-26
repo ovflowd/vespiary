@@ -214,7 +214,13 @@ describe('native pull delivery', () => {
     for (const kind of /** @type {const} */ (['gitlab', 'gitea'])) {
       const client = /** @type {Parameters<typeof deliverNativePull>[0]} */ ({
         kind,
-        /** @param {string} path - Repository resource */
+        /**
+         * @param {string} path - Repository resource
+         * @returns {Promise<{ status: number;
+         * headers: Headers;
+         * body: unknown;
+         * }>}
+         */
         request: async path => {
           /** @type {unknown} */
           let body = [rows[kind]];

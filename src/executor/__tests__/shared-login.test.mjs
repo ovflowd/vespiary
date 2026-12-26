@@ -1,3 +1,7 @@
+/** @import { ExecutorHarness } from '#test/types.d.ts' */
+/** @import { Executor } from '../types.d.ts' */
+/** @import { Account, Job } from '#services/models.d.ts' */
+
 import assert from 'node:assert/strict';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -30,6 +34,7 @@ const CLEARED = '{"claudeAiOauth":{"accessToken":"","refreshToken":""}}';
  * account's own home and is refused its login.
  *
  * @param {TestContext} t - Cleans up after itself
+ * @returns {Promise<{ h: ExecutorHarness; executor: Executor; account: Account; own: string; login: (name: string, at?: number) => string; job: Job; refusals: { error: string; signedOut: boolean; }[]; refuse: (env: Record<string, string>) => Promise<void>; laterRuns: Record<string, string>[]; }>}
  */
 const refusedJob = async t => {
   const h = await createExecutorHarness();
@@ -45,7 +50,10 @@ const refusedJob = async t => {
   });
   const own = join(accountHome(h.paths.home, account.id), FILE);
   await mkdir(dirname(own), { recursive: true, mode: 0o700 });
-  /** @param {string} name @param {number} [at] */
+  /**
+   * @param {string} name @param {number} [at]
+   * @returns {string}
+   */
   const login = (name, at) => claudeLogin(name, { at, now: h.clock.now() });
   await writeFile(own, login('first'));
 
@@ -54,7 +62,10 @@ const refusedJob = async t => {
     'Failed to authenticate: OAuth session expired and could not be refreshed';
   const refusal = { type: 'result', is_error: true, result };
   await writeFile(lines, `${JSON.stringify(refusal)}\n`);
-  /** @param {Record<string, string>} env - What else its CLI does */
+  /**
+   * @param {Record<string, string>} env - What else its CLI does
+   * @returns {Promise<void>}
+   */
   const refuse = env =>
     h.agentEnv({ FAKE_AGENT_LINES_FILE: lines, FAKE_AGENT_EXIT: '1', ...env });
   /** @type {Record<string, string>[]} */
@@ -96,6 +107,7 @@ const refusedJob = async t => {
  *
  * @param {Awaited<ReturnType<typeof refusedJob>>} setup - The account
  * @param {string} renewed - What the review's copy holds
+ * @returns {Promise<() => Promise<void>>}
  */
 const tickWithReview = async ({ h, account, own }, renewed) => {
   const text = await readFile(own, 'utf8');

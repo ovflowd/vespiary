@@ -7,14 +7,17 @@ import { reviewGrants } from '../decisions.mjs';
 /** @param {ServiceDeps} deps - Jobs and review grants
  * @param {string} kind - Kind of job
  * @param {string|null|undefined} work - Job or its parent before enqueue
- * @param {boolean|'try'} [lock] - Serialize the write with a review decision */
+ * @param {boolean|'try'} [lock] - Serialize the write with a review decision
+ * @returns {ReturnType<typeof reviewGrants> | null} Grants of the series, or
+ * null for anything but a review. */
 const grantsForReview = (deps, kind, work, lock) =>
   kind === 'review' && work ? reviewGrants(deps, work, lock) : null;
 
 /** @param {ServiceDeps} deps - Jobs and review grants
  * @param {string} kind - Kind of job
  * @param {string|null|undefined} work - Job to check
- * @param {boolean|'try'} [lock] - Serialize the write with a review decision */
+ * @param {boolean|'try'} [lock] - Serialize the write with a review decision
+ * @returns {Promise<boolean>} Whether the owner stopped this series. */
 export const reviewStopped = async (deps, kind, work, lock) => {
   const grants = await grantsForReview(deps, kind, work, lock);
   return grants?.cancelled ?? false;
@@ -22,7 +25,9 @@ export const reviewStopped = async (deps, kind, work, lock) => {
 
 /** @param {ServiceDeps} deps - Jobs and review grants
  * @param {string} kind - Kind of job
- * @param {string|null|undefined} work - Job or its parent before enqueue */
+ * @param {string|null|undefined} work - Job or its parent before enqueue
+ * @returns {Promise<string | null>} Locked series root, or null when the job is
+ * no review. */
 export const assertReviewActive = async (deps, kind, work) => {
   const grants = await grantsForReview(deps, kind, work, true);
   if (grants?.cancelled) {

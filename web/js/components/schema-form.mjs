@@ -31,6 +31,7 @@ import {
   UnsupportedField,
 } from './schema-fields.mjs';
 
+/** @import { FieldProps } from './schema-fields.mjs' */
 /** @import { DraftForm } from './draft-status.mjs' */
 /** @import { Markup } from '../types.d.ts' */
 
@@ -183,7 +184,10 @@ export const swarmPatch = draft => {
 const Fallbacks = ({ value, onChange }) => {
   /** @type {FallbackRow[]} */
   const rows = value.fallbackRows ?? rowsOfFallbacks(value);
-  /** @param {FallbackRow[]} fallbackRows - Updated targets */
+  /**
+   * @param {FallbackRow[]} fallbackRows - Updated targets
+   * @returns {void} No return value.
+   */
   const edit = fallbackRows => onChange({ ...value, fallbackRows });
   return html`<${Fieldset} legend="Fallbacks">
     ${rows.map(
@@ -241,7 +245,10 @@ const PropertyFields = ({ path, schema, value, onChange }) =>
       if (key === 'instances') {
         return value.instances?.map(
           (/** @type {any} */ item, /** @type {number} */ index) => {
-            /** @param {any} next - Edited orchestrator */
+            /**
+             * @param {any} next - Edited orchestrator
+             * @returns {void} No return value.
+             */
             const change = next =>
               onChange({
                 ...value,
@@ -375,12 +382,18 @@ export const SchemaForm = ({
       /></div
   ><//>`;
 
-/** @param {{label:Markup,value:string[][],onChange:(next:string[][])=>void,hint:any}} props - Ordered argument vectors */
+/**
+ * @param {{label:Markup,value:string[][],onChange:(next:string[][])=>void,hint:any}} props - Ordered argument vectors
+ * @returns {Markup} Markup for the muted.
+ */
 function Commands({ label, value = [], onChange, hint }) {
   return html`<${Fieldset} legend=${label}
     ><p class="muted small">${hint}</p>
     ${value.map((args, i) => {
-      /** @param {string[]} argv - Replacement command */
+      /**
+       * @param {string[]} argv - Replacement command
+       * @returns {void} No return value.
+       */
       const replace = argv => onChange(value.with(i, argv));
       return html`<div class="stack">
         ${args.map(
@@ -406,7 +419,10 @@ function Commands({ label, value = [], onChange, hint }) {
   >`;
 }
 
-/** @param {any} schema - List item schema */
+/**
+ * @param {any} schema - List item schema
+ * @returns {(({ label, value, onChange, hint }: { label: Markup; value: string[][]; onChange: (next: string[][]) => void; hint: any }) => any) | (({ label, schema, value, onChange, hint }: FieldProps) => Markup)} The component that edits the schema's array item type.
+ */
 function arrayField(schema) {
   if (schema.items?.type === 'array' && schema.items.items?.type === 'string') {
     return Commands;

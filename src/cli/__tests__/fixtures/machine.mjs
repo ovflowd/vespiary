@@ -49,6 +49,7 @@ const SYSTEM_TOOLS = [
  * ends as npm does, with 255, which is ssh's own code too.
  *
  * @param {string} dir - The machine's folder
+ * @returns {string} The script's source.
  */
 const npm = dir => `
 [ "$1" != --version ] || { echo 11.0.0; exit; }
@@ -66,6 +67,7 @@ ln -sf "$to/bin/vespiary.mjs" "$4/bin/vespiary"`;
  * The machine's service manager, which really starts the daemon.
  *
  * @param {string} dir - The machine's folder
+ * @returns {string} The script's source.
  */
 const systemctl = dir => `
 case "$*" in
@@ -87,7 +89,10 @@ fi
 node "$HOME/.local/bin/vespiary" daemon </dev/null >> ${dir}/daemon.log 2>&1 &
 echo $! > ${dir}/pid`;
 
-/** @param {string} dir - The machine's folder */
+/**
+ * @param {string} dir - The machine's folder
+ * @returns {string} The script's source.
+ */
 const loginctl = dir => `
 case "$1" in
   show-user) if [ -e ${dir}/linger ]; then echo yes; else echo no; fi ;;
@@ -103,6 +108,7 @@ esac
  * of the caller's environment.
  *
  * @param {string} dir - The machine's folder
+ * @returns {string} The script's source.
  */
 export const session = dir => `
 cd ${dir}/home
@@ -114,6 +120,7 @@ exec env -i HOME=${dir}/home PATH=${dir}/bin TMPDIR=${dir}/tmp VESPIARY_LISTEN_P
  * fast that sending the probe fails first and hides why.
  *
  * @param {string} dir - The machine's folder
+ * @returns {string} The script's source.
  */
 const fakeSsh = dir => `
 echo "ssh $*" >> ${dir}/ps
@@ -150,6 +157,7 @@ const readOr = async path => {
  * @param {{ ssh?: (dir: string) => Promise<string>, tarball?: string }} [options]
  * - Makes the terminal's ssh script from the machine's folder, and what its
  * `npm pack` gives, to save the seconds a real one takes
+ * @returns {Promise<{ dir: string; home: string; data: string; bin: string; env: { HOME: string; PATH: string; npm_config_cache: string; npm_config_offline: string; }; installed: string; has: (name: string) => Promise<void>; repair: (name: string) => Promise<void>; record: (name: string) => Promise<string>; files: () => Promise<Record<string, string>>; setUp(config: string, folder?: string): Promise<void>; [Symbol.asyncDispose]: () => Promise<void>; }>} The machine's folders, environment and controls.
  */
 export const newMachine = async ({ ssh, tarball } = {}) => {
   await using resources = new AsyncDisposableStack();
@@ -202,13 +210,26 @@ export const newMachine = async ({ ssh, tarball } = {}) => {
       npm_config_offline: 'true',
     },
     installed: join(home, '.local/lib/node_modules/vespiary'),
-    /** @param {string} name - Something wrong with the machine */
+    /**
+     * @param {string} name - Something wrong with the machine
+     * @returns {Promise<void>} Settles once the file is written.
+     */
     has: name => writeFile(join(dir, name), ''),
-    /** @param {string} name - What was wrong */
+    /**
+     * @param {string} name - What was wrong
+     * @returns {Promise<void>} Settles once the file is removed.
+     */
     repair: name => rm(join(dir, name)),
-    /** @param {string} name - A record of the fakes */
+    /**
+     * @param {string} name - A record of the fakes
+     * @returns {Promise<string>} The recorded text.
+     */
     record: name => readOr(join(dir, name)),
-    /** Every file in its home, with its text. */
+    /**
+     * Every file in its home, with its text.
+     *
+     * @returns {Promise<Record<string, string>>} The text of each file by path.
+     */
     files: async () => {
       const entries = await readdir(home, {
         recursive: true,
@@ -240,7 +261,10 @@ export const newMachine = async ({ ssh, tarball } = {}) => {
   };
 };
 
-/** @param {number} pid - A process */
+/**
+ * @param {number} pid - A process
+ * @returns {boolean} Whether the process is alive.
+ */
 const running = pid => {
   try {
     process.kill(pid, 0);

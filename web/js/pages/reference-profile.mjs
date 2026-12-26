@@ -9,9 +9,12 @@ import { PageHeader } from '../components/ui/page-header.mjs';
 import { html } from '../lib/html.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
+
 /**
  * Public mention profile, limited to the directory fields.
  * @param {{id:string}} props - Server-issued mention ID
+ * @returns {Markup} The reference profile, loading state, or fetch error
  */
 export const ReferenceProfile = ({ id }) => {
   const resource = useResource(

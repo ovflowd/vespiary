@@ -98,7 +98,10 @@ export const assertStands = async (ctx, lane, entry, policy) => {
 };
 
 /** What the audit log keeps of an approval of one's own work.
- * @param {boolean} [own] - Whether the person had a part in it */
+ * @param {boolean} [own] - Whether the person had a part in it
+ * @returns {{ selfApproved: boolean; } | { selfApproved?: undefined; }}
+ * Empty metadata unless the person approved work they had a part in.
+ */
 export const ownApproval = own => (own ? { selfApproved: true } : {});
 
 const open = new Set(['needs decision', 'approved', 'landing', 'checking']);

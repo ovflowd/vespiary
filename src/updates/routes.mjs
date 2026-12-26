@@ -29,6 +29,7 @@ import {
 } from './state.mjs';
 import { settleApproval } from './system-approval.mjs';
 
+/** @import { Plan } from './rollout/plan.mjs' */
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -270,6 +271,8 @@ export const registerUpdatesRoutes = (app, ctx, runner) => {
        * Controls the primary's rollout.
        * @param {ModuleContext} context - Primary
        * @param {FastifyRequest} request - Control
+       * @returns {Promise<Plan>}
+       * The plan returned after applying the requested action.
        */
       handler: async (context, request) => {
         assertNotSatellite(context);

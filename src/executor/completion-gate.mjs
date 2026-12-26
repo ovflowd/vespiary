@@ -84,7 +84,10 @@ export function requirements(item, workspace, all) {
  * @param {string[][]} commands - Project checks
  * @param {string[]} continuation - Provider continuation template
  * @param {NodeJS.ProcessEnv} env - Executor environment
- * @param {string} root - Trusted worktree root */
+ * @param {string} root - Trusted worktree root
+ * @returns {{ commands: string[][]; root: string; resumeArgs: string[]; env: string[]; }}
+ * The commands, continuation arguments, and allowed environment keys.
+ */
 export function gateSpec(commands, continuation, env, root) {
   return {
     commands,
@@ -96,7 +99,9 @@ export function gateSpec(commands, continuation, env, root) {
 
 /** Avoid treating a session identifier as a command-line option.
  * @param {string[]} args - Provider continuation template
- * @param {string|null} session - Provider session identifier */
+ * @param {string|null} session - Provider session identifier
+ * @returns {string[] | null} Null when no session identifier can be used.
+ */
 export function resumeArgs(args, session) {
   if (
     !session ||
@@ -115,6 +120,8 @@ export function resumeArgs(args, session) {
  * shorter list of checks if it may run that
  * @param {ResolvedJob} resolved - Checkout and backend
  * @param {Settings} all - Instance defaults
+ * @returns {Promise<{ instructionCwd: string; review: boolean; checkCommands: string[] | undefined; }>}
+ * What the launch permissions depend on.
  */
 export async function invocationPermissions(
   job,

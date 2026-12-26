@@ -25,7 +25,15 @@ const channels = {
 };
 
 /** Serialize writes and restore the last confirmed draft on failure.
- * @param {Stored|null} [delivery] - Existing personal settings */
+ * @param {Stored|null} [delivery] - Existing personal settings
+ * @returns {{
+ * draft: Preferences;
+ * status: string;
+ * toggle: (field: "channels" | "kinds" | "onlyCritical", key: string) => ()
+ * => void;
+ * edit: (patch: Partial<Preferences>) => void
+ * }} The delivery preferences draft, status, and editing controls
+ */
 const usePreferences = delivery => {
   const [draft, setDraft] = useState(() => localDelivery(delivery));
   const [status, setStatus] = useState('');
@@ -66,7 +74,9 @@ const usePreferences = delivery => {
   };
 
   /** @param {'channels'|'kinds'|'onlyCritical'} field - List
-   * @param {string} key - Choice */
+   * @param {string} key - Choice
+   * @returns {() => void} A handler that toggles the given preference value
+   */
   const toggle = (field, key) => () => {
     const values = latest.current[field];
     edit({

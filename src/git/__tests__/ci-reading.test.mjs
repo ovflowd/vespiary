@@ -1,3 +1,8 @@
+/** @import { Services } from '#services/types.d.ts' */
+/** @import { HostDeps } from '../types.d.ts' */
+/** @import { Snapshot } from '../ci/types.d.ts' */
+/** @import { Project } from '#services/models.d.ts' */
+
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { it, mock } from 'node:test';
@@ -24,7 +29,9 @@ mock.module('node:https', {
     /** GitHub behind the socket the daemon opens.
      * @param {URL} url - Endpoint
      * @param {{headers:Record<string,string>}} options - Request options
-     * @param {(response:object)=>void} done - Response handler */
+     * @param {(response:object)=>void} done - Response handler
+     * @returns {EventEmitter<[never]> & { end: () => Promise<void>; }}
+     */
     request: (url, { headers }, done) =>
       Object.assign(new EventEmitter(), {
         end: async () => {
@@ -49,7 +56,10 @@ const { poll } = await import('../ci/observer.mjs');
 const { hostDeps } = await import('../host-deps.mjs');
 const { passing } = await import('#services/ci.mjs');
 
-/** @param {string} url - Request */
+/**
+ * @param {string} url - Request
+ * @returns {string}
+ */
 const kindOf = url => {
   const [kind] =
     /** @type {[string,RegExp][]} */ ([
@@ -62,7 +72,10 @@ const kindOf = url => {
   assert.ok(kind, url);
   return kind;
 };
-/** GitHub as one commit's workflow run, its check and the branch history. */
+/**
+ * GitHub as one commit's workflow run, its check and the branch history.
+ * @returns {{ state: { sha: string; status: string; conclusion: string; broken: Record<string, (() => Response) | undefined>; asked: string[]; }; answer: (url: string) => Response; }}
+ */
 function repository() {
   const state = {
     sha: a,
@@ -73,7 +86,10 @@ function repository() {
     /** @type {string[]} */
     asked: [],
   };
-  /** @param {number} id @param {string} name @param {string} conclusion */
+  /**
+   * @param {number} id @param {string} name @param {string} conclusion
+   * @returns {{ id: number; name: string; conclusion: string; status: string; head_sha: string; run_started_at: string; }}
+   */
   const row = (id, name, conclusion) => ({
     id,
     name,
@@ -103,7 +119,10 @@ function repository() {
       jobs: [{ id: 7, name: 'Linux', conclusion: state.conclusion }],
     }),
   };
-  /** @param {string} url - Request */
+  /**
+   * @param {string} url - Request
+   * @returns {Response}
+   */
   const answer = url => {
     const kind = kindOf(url);
     state.asked.push(kind);
@@ -113,7 +132,9 @@ function repository() {
 }
 
 /** @param {TestServices} t - Store
- * @param {FetchLike} [fetch] - GitHub, or the daemon's own fetch */
+ * @param {FetchLike} [fetch] - GitHub, or the daemon's own fetch
+ * @returns {Promise<{ ctx: { services: Services; log: { warn: (fields: any, text?: string) => void; }; host: HostDeps; }; logged: { fields: any; text: string; }[]; main: () => Promise<Snapshot>; project: Project; }>}
+ */
 async function setup(t, fetch) {
   const { services } = t;
   await services.git.createAccount({
@@ -139,7 +160,10 @@ async function setup(t, fetch) {
     },
   };
   const ctx = { services, log, host: hostDeps(t, { fetch }) };
-  /** The project's stored observation. */
+  /**
+   * The project's stored observation.
+   * @returns {Promise<Snapshot>}
+   */
   const main = async () => {
     const mains = await services.ci.mains(project.id);
     const snapshot = mains.get(project.id);

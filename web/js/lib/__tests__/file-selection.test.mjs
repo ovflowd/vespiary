@@ -5,14 +5,21 @@ import { droppedFiles, filterFiles, walkFiles } from '../file-selection.mjs';
 
 /** @param {string} name - Folder name
  * @param {any[][]} batches - Directory reader pages
+ * @returns {{ name: string; isDirectory: boolean; isFile: boolean; createReader: () => { readEntries: (resolve: (batch: any[]) => void) => void } }} The name and void.
  */
 const folder = (name, ...batches) => ({
   name,
   isDirectory: true,
   isFile: false,
-  /** Create a paged browser cursor. */
+  /**
+   * Create a paged browser cursor.
+   * @returns {{ readEntries: (resolve: (batch: any[]) => void) => void }} A test double that delivers successive batches of directory entries.
+   */
   createReader: () => ({
-    /** @param {(batch:any[])=>void} resolve - Next batch */
+    /**
+     * @param {(batch:any[])=>void} resolve - Next batch
+     * @returns {void} No return value.
+     */
     readEntries: resolve => resolve(batches.shift() ?? []),
   }),
 });
@@ -27,7 +34,10 @@ it('captures mixed drops and walks all batches with relative paths', async () =>
           name: 'a.md',
           isFile: true,
           isDirectory: false,
-          /** @param {(file:File)=>void} resolve - Read file */
+          /**
+           * @param {(file:File)=>void} resolve - Read file
+           * @returns {void} No return value.
+           */
           file: resolve => resolve(note),
         },
       ]),
@@ -82,7 +92,10 @@ it('applies count and byte limits across additions without charging skipped entr
     maxFiles: 2,
     maxDepth: 1,
     maxBytes: 5,
-    /** @param {File} file - Candidate */
+    /**
+     * @param {File} file - Candidate
+     * @returns {boolean} Whether the check passes for candidate.
+     */
     accept: file => file.name.endsWith('.md'),
   });
   assert.deepEqual(

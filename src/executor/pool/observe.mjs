@@ -20,6 +20,8 @@ import { growing, rampingUp } from './model.mjs';
  * A reused wrapper PID must not credit another job's cgroup usage. The group of
  * an isolated job is known, also once only processes the wrapper left run in it.
  * @param {TrackedJob} item - Local attempt
+ * @returns {Promise<string | null>}
+ * Null when the wrapper can no longer be verified.
  */
 const attemptGroup = async ({ pid, state }) => {
   if (state.wrapper) {
@@ -38,6 +40,8 @@ const attemptGroup = async ({ pid, state }) => {
  * @param {{current:number|null,estimate:number,ceiling:number}} usage - Usage and reservation
  * @param {Awaited<ReturnType<typeof readJobMemory>>|null} memory - Cgroup reading
  * @param {SampleContext} context - Shared by every job of this sample
+ * @returns {{ cache: number; paused: boolean; growth: number; held: boolean; stalled: boolean; softLimit: number | null; unreclaimable: number | null; growing: boolean; granted: number; current: number | null; estimate: number; ceiling: number; }}
+ * The observed counters and the attempt's remaining growth reservation.
  */
 export const jobLimit = (item, usage, memory, { now, threshold }) => {
   const { softLimit, unreclaimable, cache, psi } = memory ?? {
@@ -82,6 +86,8 @@ const starting = (item, current, now) =>
  * Sample a lease, leaving its ceiling reserved when the sampler fails.
  * @param {TrackedJob} item - Local attempt
  * @param {SampleContext} context - Shared by every job of this sample
+ * @returns {Promise<{ id: string; projectId: string; title: string; provider: string; model: string | null; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null | undefined; accountId: string | null; leaseNode: string | null; startedAt: number | null; anonymous: number | null; peak: number; ramping: boolean; progress: number | null; priority: number; cache: number; paused: boolean; growth: number; held: boolean; stalled: boolean; softLimit: number | null; unreclaimable: number | null; growing: boolean; granted: number; current: number | null; estimate: number; ceiling: number; }>}
+ * A scheduler entry with lease identity and any available measurements.
  */
 const observeJob = async (item, context) => {
   const { ceiling, now } = context;
@@ -126,6 +132,8 @@ const observeJob = async (item, context) => {
  * Account for local leases that are waiting for an earlier lease to stop.
  * @param {ExecutorRuntime} runtime - Local leases
  * @param {SampleContext} context - Shared by every job of this sample
+ * @returns {Promise<{ id: string; projectId: string; title: string; provider: string; model: string | null; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null | undefined; accountId: string | null; leaseNode: string | null; startedAt: number | null; anonymous: number | null; peak: number; ramping: boolean; progress: number | null; priority: number; cache: number; paused: boolean; growth: number; held: boolean; stalled: boolean; softLimit: number | null; unreclaimable: number | null; growing: boolean; granted: number; current: number | null; estimate: number; ceiling: number; }[]>}
+ * Entries that consume local capacity, including deferred leases.
  */
 export const observeJobs = async (runtime, context) => {
   const { ceiling } = context;
@@ -170,6 +178,8 @@ export const observeJobs = async (runtime, context) => {
 /**
  * Keep host accounting details out of the public job snapshot.
  * @param {Awaited<ReturnType<typeof observeJob>>} observation - Local sample
+ * @returns {{ id: string; projectId: string; title: string; provider: string; model: string | null; effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null | undefined; accountId: string | null; leaseNode: string | null; startedAt: number | null; peak: number; ramping: boolean; progress: number | null; priority: number; paused: boolean; growth: number; held: boolean; stalled: boolean; softLimit: number | null; unreclaimable: number | null; current: number | null; estimate: number; ceiling: number; }}
+ * The fields safe to expose on the public node snapshot.
  */
 export const publicJob = ({
   anonymous: _anonymous,

@@ -1,3 +1,5 @@
+/** @import { Workspace } from '../workspace-types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -87,7 +89,9 @@ for (const reviewBaseRef of ['maintenance', null]) {
 }
 
 /** @param {string} dir - Checkout
- * @param {Record<string,string>} files - Content by path */
+ * @param {Record<string,string>} files - Content by path
+ * @returns {Promise<string>}
+ */
 const commit = async (dir, files) => {
   for (const [path, text] of Object.entries(files)) {
     await writeFile(join(dir, path), text);
@@ -112,7 +116,9 @@ for (const conflict of [false, true]) {
     const head = await commit(root, { feature: 'fixed\n' });
 
     /** @param {string} reviewBase - Start of the review
-     * @param {string} id - Review */
+     * @param {string} id - Review
+     * @returns {Promise<Workspace>}
+     */
     const check = (reviewBase, id) =>
       manager.prepare(
         job(id, {
@@ -155,7 +161,9 @@ it('reviews the whole work when a fix only took in the target, and work that lan
   git(root, ['merge', '--no-edit', target]);
   const head = git(root, ['rev-parse', 'HEAD']);
   /** @param {string} id - Review
-   * @param {string} reviewBase - Start of the review */
+   * @param {string} reviewBase - Start of the review
+   * @returns {Promise<Workspace>}
+   */
   const check = (id, reviewBase) =>
     manager.prepare(
       job(id, {

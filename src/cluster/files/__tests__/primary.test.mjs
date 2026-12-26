@@ -1,3 +1,6 @@
+/** @import { NodeInfo } from '#services/models.d.ts' */
+/** @import { PrimaryInfo } from '../../types.d.ts' */
+
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
@@ -471,7 +474,10 @@ describe('node files on the primary', () => {
         summary: 'my own words',
         requestedBy: 'orchestrator',
       }),
-      /** @param {any} error */ error => error.code === 'E_INVALID'
+      /**
+       * @param {any} error
+       * @returns {boolean}
+       */ error => error.code === 'E_INVALID'
     );
   });
 
@@ -523,7 +529,10 @@ describe('node files over the tunnel', () => {
 
     await assert.rejects(
       files.look('laptop', 'files.ls', { root: 'outbox' }),
-      /** @param {any} error */ error => error.code === 'E_FORBIDDEN'
+      /**
+       * @param {any} error
+       * @returns {boolean}
+       */ error => error.code === 'E_FORBIDDEN'
     );
 
     await enableNodeFiles(primary, satellite, nodeId);
@@ -586,6 +595,7 @@ describe('node files over the tunnel', () => {
      * Joins the primary as a satellite that shares files.
      *
      * @param {string} nodeId - Sorts before a new daemon's id
+     * @returns {Promise<(name: string) => Promise<{ node: NodeInfo; primary: PrimaryInfo; }>>}
      */
     const joiner = async nodeId => {
       const { token } = await primary.services.tokens.create({

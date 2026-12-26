@@ -113,7 +113,10 @@ const pidFile = async t => {
 const stubborn = file =>
   `(trap '' TERM; exec sleep 60) & echo $$ $! > '${file}'; wait`;
 
-/** @param {number[]} pids - Processes that have to end */
+/**
+ * @param {number[]} pids - Processes that have to end
+ * @returns {Promise<void>} Settles once every process is gone.
+ */
 const gone = pids =>
   waitUntil(() => !pids.some(isRunning), {
     what: 'the processes to end',
@@ -266,7 +269,10 @@ const runIn = async (t, { script, options = {}, after = '', platform }) => {
   return { child, started };
 };
 
-/** @param {string} file - Where its id goes */
+/**
+ * @param {string} file - Where its id goes
+ * @returns {string} The shell script.
+ */
 const patient = file => `echo $$ > '${file}'; exec sleep 60`;
 
 describe(

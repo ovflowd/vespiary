@@ -24,7 +24,10 @@ import { expectOk, hostError, hostRequest } from './http.mjs';
  */
 
 /** Identify even default installations without exposing the configured address.
- * @param {string} api - Normalized API base */
+ * @param {string} api - Normalized API base
+ * @returns {string}
+ * A stable identifier suitable for logs without exposing the endpoint.
+ */
 export const apiIdentity = api => hash('sha256', api, 'hex');
 
 /**
@@ -419,7 +422,10 @@ export const whoami = async (deps, account, token) => {
 };
 
 /** Describe a failed access probe without interpreting provider permissions.
- * @param {HostResponse} response - Non-200 host reply */
+ * @param {HostResponse} response - Non-200 host reply
+ * @returns {{ ok: boolean; detail: string; }}
+ * An access probe result with the status or sanitized host diagnostic.
+ */
 const failedAccess = response => ({
   ok: false,
   detail:

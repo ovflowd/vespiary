@@ -39,7 +39,11 @@ const request = {
 it('tells open pages about each write that changed something', async () => {
   await using t = await createTestServices();
   const { services } = t;
-  /** Counts the signals since the last call. */
+  /**
+   * Counts the signals since the last call.
+   *
+   * @returns {number} The signals counted since the last call.
+   */
   const signals = () => {
     const { length } = t.eventsOf('data.changed');
     t.recorded.length = 0;

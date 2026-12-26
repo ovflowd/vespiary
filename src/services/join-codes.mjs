@@ -10,6 +10,7 @@ import { create as createToken, revokeAudited } from './tokens.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { NewForward, ServiceDeps } from './types.d.ts' */
+/** @import { BoundOperations } from './types.d.ts' */
 
 /**
  * Creates a node token that ends at a time. A token is made with how long it
@@ -260,6 +261,7 @@ const bind = (deps, id, nodeId) =>
  * shells and templates kept of it, opens nothing once the machine joined.
  *
  * @param {ServiceDeps} deps - The store, transactor, clock and event bus
+ * @returns {BoundOperations<{ create: typeof create, swap: typeof swap, bind: typeof bind }>} The join code operations bound to these dependencies.
  */
 export const createJoinCodesService = deps =>
   bindOperations(deps, { create, swap, bind });

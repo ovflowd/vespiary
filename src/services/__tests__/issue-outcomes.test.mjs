@@ -40,7 +40,9 @@ it('sends draft searches only to a uniquely selected repository', async () => {
   }
 });
 
-/** @param {'lost'|'comment'|'update'} failure - First attempt failure */
+/** @param {'lost'|'comment'|'update'} failure - First attempt failure
+ * @returns {Promise<{ writes: string[], recover: () => void,
+ * [Symbol.asyncDispose]: () => PromiseLike<void> } & Record<string, any>>} */
 async function outcomeFixture(failure) {
   /** @type {string[]} */
   const writes = [];

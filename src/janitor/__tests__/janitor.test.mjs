@@ -23,7 +23,13 @@ import { swapFolders } from '#test/swapped-folders.mjs';
 import { newestMtime, safeRemoveTree, treeSize } from '../files.mjs';
 import { createCommandRunner, pressureLevel, runJanitor } from '../janitor.mjs';
 
-/** @import { JanitorDeps, JanitorReport } from '../types.d.ts' */
+/**
+ * @import {
+ * JanitorAction,
+ * JanitorDeps,
+ * JanitorReport,
+ * } from '../types.d.ts'
+ */
 
 const execFileAsync = promisify(execFile);
 const HOUR = 3_600_000;
@@ -37,7 +43,11 @@ const GIT_ENV = {
   HOME: '/nonexistent',
 };
 
-/** @param {string[]} args @param {{ cwd?: string, input?: string }} [options] */
+/**
+ * @param {string[]} args
+ * @param {{ cwd?: string, input?: string }} [options]
+ * @returns {Promise<string>}
+ */
 async function git(args, options = {}) {
   const child = execFileAsync('git', args, { cwd: options.cwd, env: GIT_ENV });
   if (options.input !== undefined) {
@@ -53,6 +63,7 @@ async function git(args, options = {}) {
  * @param {string} repo
  * @param {string} message
  * @param {string} [parent]
+ * @returns {Promise<string>}
  */
 async function makeCommit(repo, message, parent) {
   const tree = await git(['-C', repo, 'mktree'], { input: '' });
@@ -85,7 +96,10 @@ async function age(path, at) {
   await utimes(path, at / 1000, at / 1000);
 }
 
-/** @param {string} path */
+/**
+ * @param {string} path
+ * @returns {Promise<boolean>}
+ */
 async function exists(path) {
   try {
     await lstat(path);
@@ -98,6 +112,7 @@ async function exists(path) {
 /**
  * @param {JanitorReport} report
  * @param {string} path
+ * @returns {JanitorAction | undefined}
  */
 const actionFor = (report, path) =>
   report.actions.find(action => action.path === path);
@@ -113,7 +128,11 @@ describe('janitor', () => {
   /** @type {string[][]} */
   let dockerCalls;
 
-  /** @param {string} state @param {number} [finishedAt] */
+  /**
+   * @param {string} state
+   * @param {number} [finishedAt]
+   * @returns {Promise<string>}
+   */
   const addJob = async (state, finishedAt = now - 2 * DAY) => {
     const job = await t.services.queue.enqueue(
       { project: 'demo', title: state, prompt: 'p' },
@@ -126,14 +145,22 @@ describe('janitor', () => {
     return job.id;
   };
 
-  /** @param {string} jobId @param {string} branch @param {string} [ref] */
+  /**
+   * @param {string} jobId
+   * @param {string} branch
+   * @param {string} [ref]
+   * @returns {Promise<string>}
+   */
   const addWorktree = async (jobId, branch, ref = 'main') => {
     const dir = t.paths.worktree('demo', jobId);
     await git(['-C', repo, 'worktree', 'add', '-q', '-b', branch, dir, ref]);
     return dir;
   };
 
-  /** @param {Partial<JanitorDeps> & { usedPct?: number }} [overrides] */
+  /**
+   * @param {Partial<JanitorDeps> & { usedPct?: number }} [overrides]
+   * @returns {JanitorDeps}
+   */
   const deps = (overrides = {}) => ({
     git: createCommandRunner('git', GIT_ENV),
     docker: async (/** @type {string[]} */ args) => {
@@ -224,7 +251,10 @@ describe('janitor', () => {
     await t.cleanup();
   });
 
-  /** @param {Partial<Parameters<typeof runJanitor>[0]>} [options] */
+  /**
+   * @param {Partial<Parameters<typeof runJanitor>[0]>} [options]
+   * @returns {Promise<JanitorReport>}
+   */
   const run = (options = {}) =>
     runJanitor({
       services: t.services,

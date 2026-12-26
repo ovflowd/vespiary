@@ -15,6 +15,31 @@ import { mountRoutes } from '../mount-routes.mjs';
 /** @import {JobCapacity} from '#executor/types.d.ts' */
 /** @import {RouteContext, RouteSpec} from '../types.d.ts' */
 
+/** @import { PoolSnapshot } from '#executor/pool/index.mjs' */
+
+/**
+ * @typedef {{
+ * name: string,
+ * offline: boolean,
+ * draining: boolean,
+ * running: number,
+ * limit: number | null,
+ * limitReason: LimitReason,
+ * agents: boolean,
+ * pool: ReturnType<typeof recentPool>,
+ * jobs: PoolSnapshot['jobs'] | Awaited<ReturnType<RouteContext['services']['samples']['runningMemory']>>
+ * }} NodeCapacityView
+ */
+
+/**
+ * @typedef {{
+ * nodeId: string,
+ * pool: PoolSnapshot | null,
+ * nodes: NodeCapacityView[],
+ * history: Awaited<ReturnType<RouteContext['services']['queue']['memoryHistoryStatus']>>
+ * }} CapacityView
+ */
+
 /** @param {JobCapacity} capacity - A node's job limit
  * @returns {LimitReason} Why it is zero, if it is and agents run there */
 const limitReason = capacity => {
@@ -28,6 +53,8 @@ const limitReason = capacity => {
  * Filter identifiable job segments using the same scope as job detail.
  * @param {RouteContext} ctx - Daemon services
  * @param {FastifyRequest} request - Authenticated caller
+ * @returns {Promise<CapacityView>}
+ * The local snapshot and per-node readings, with offline nodes carrying no readings.
  */
 const capacity = async (ctx, request) => {
   const snapshot = liveCapacity.get(ctx.services);
@@ -83,6 +110,8 @@ const capacity = async (ctx, request) => {
  * Clear estimates and audit the owner action.
  * @param {RouteContext} ctx - Daemon services
  * @param {FastifyRequest} request - Authenticated owner
+ * @returns {ReturnType<RouteContext['services']['queue']['resetMemoryHistory']>}
+ * The number of historical estimates removed.
  */
 const reset = async (ctx, request) => {
   const result = await ctx.services.queue.resetMemoryHistory();

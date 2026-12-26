@@ -19,7 +19,7 @@ import { toast } from '../../lib/toast.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { useSubmit } from '../../lib/use-submit.mjs';
 
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { Submission, Markup } from '../../types.d.ts' */
 
 /**
  * Offers to restart an orchestrator after its settings were saved.
@@ -100,7 +100,9 @@ export const SwitchForm = ({ id, status, onSaved }) => {
   }
 
   /** @param {string} key - Field name
-   * @param {unknown} value - Its new value */
+   * @param {unknown} value - Its new value
+   * @returns {void} No value
+   */
   const set = (key, value) => edits.set(key)(value);
 
   return html`<form class="form orchestrator-switch" onSubmit=${form.onSubmit}>
@@ -145,7 +147,10 @@ export const SwitchForm = ({ id, status, onSaved }) => {
 
 /** @param {string} id - Edited orchestrator
  * @param {ReturnType<typeof useDraftForm>} edits - Target and mode
- * @param {() => void} onSaved - Refresh the live fleet */
+ * @param {() => void} onSaved - Refresh the live fleet
+ * @returns {Submission} Submission state and handlers for saving the
+ * orchestrator settings
+ */
 function useOrchestratorSave(id, edits, onSaved) {
   return useSubmit(async () => {
     let restart = false;
@@ -202,7 +207,19 @@ function useOrchestratorSave(id, edits, onSaved) {
   });
 }
 
-/** @param {any} status - Live or stopped orchestrator */
+/**
+ * @param {any} status - Live or stopped orchestrator
+ * @returns {{
+ * account: string | null;
+ * accountFailover: boolean;
+ * fallbacks: object | null;
+ * provider: string;
+ * effort: string | null;
+ * model: string | null;
+ * mode: string;
+ * enabled: boolean
+ * }} Editable values for the configured orchestrator target
+ */
 function configured(status) {
   const current = status?.configured ?? status ?? {};
   return {

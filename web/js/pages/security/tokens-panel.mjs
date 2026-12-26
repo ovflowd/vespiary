@@ -40,7 +40,21 @@ import { useRecords } from '../../lib/use-pagination.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import { scopeId, useNames } from './names.mjs';
 
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { Resource, Markup } from '../../types.d.ts' */
+/**
+ * @typedef {{
+ * id: string;
+ * label: string;
+ * role: string;
+ * scope: string | null;
+ * createdAt: number;
+ * lastUsedAt: number | null;
+ * expiresAt: number | null;
+ * revoked: boolean;
+ * job?: {id: string; title: string; state: string};
+ * createdBy?: string | null
+ * }} ApiToken
+ */
 
 const SECONDS_PER_DAY = 86400;
 
@@ -385,7 +399,13 @@ const revokeToken = async token => {
 };
 
 /** @param {boolean} all - Whether to list those that no longer work too
- * @param {string} [personId] - Whose own tokens, for a profile */
+ * @param {string} [personId] - Whose own tokens, for a profile
+ * @returns {{
+ * tokens: Resource<{tokens: ApiToken[]}> & {replace: (value: {tokens:
+ * ApiToken[]}) => void};
+ * list: (ApiToken & {scope: string})[]
+ * }} The token resource and entries visible under the current filter
+ */
 const useTokens = (all, personId) => {
   const tokens = useResource(
     signal =>

@@ -88,7 +88,9 @@ export function requeue({ lane, entry: e }, policy, now, candidate = false) {
 /** @param {Lane} lane - Current queue
  * @param {Entry} e - Failed work
  * @param {string} reason - Scrubbed error
- * @param {number} now - Leader time */
+ * @param {number} now - Leader time
+ * @returns {boolean} True when a credential retry has been scheduled.
+ */
 function retryLogin(lane, e, reason, now) {
   const node = reason.match(login)?.[1]?.trim();
   if (!node) {
@@ -140,7 +142,11 @@ export const transient = error => {
 const settled =
   /^(?:\w*Error: )*(?:Conflicts with |Reviewed changes conflict with target|What would land differs|The result needs another review|The lightweight review rejected|Cannot establish the reviewed range|Keeping both parents|Rebase requires linear|Applying the reviewed range changes nothing|Unsupported deletion|Unsupported conflict|Ambiguous nested|Binary conflict|Unsafe conflict|Conflict exceeds)/;
 
-/** @param {Policy} policy - Queue settings */
+/**
+ * @param {Policy} policy - Queue settings
+ * @returns {string}
+ * A digest that changes when the effective lane policy changes.
+ */
 const version = policy => digest(JSON.stringify(policy));
 
 /** @param {string} reason - Scrubbed failure
@@ -162,7 +168,9 @@ export const unchanged = (e, policy) =>
  * @param {Lane} lane - Current queue
  * @param {Entry} e - Active work
  * @param {unknown} error - Failure
- * @param {number} now - Leader time */
+ * @param {number} now - Leader time
+ * @returns {boolean} True when a retry was recorded for this failure.
+ */
 export function retryTransient(lane, e, error, now) {
   const reason = failureText(error);
   if (login.test(reason)) {

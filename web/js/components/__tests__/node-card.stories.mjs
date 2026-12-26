@@ -555,7 +555,10 @@ export const OtherBuild = {
   },
 };
 
-/** @param {Record<string, unknown>} stats - What a satellite reports */
+/**
+ * @param {Record<string, unknown>} stats - What a satellite reports
+ * @returns {any} The satellite's row.
+ */
 const satellite = stats => {
   const base = node({ role: 'satellite', leader: false });
 

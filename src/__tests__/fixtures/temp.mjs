@@ -53,6 +53,7 @@ export const socketDirectory = async (prefix, name) => {
  * Keep the owner's descriptor open while descendants use its short path.
  * @param {string} path - Private scratch directory
  * @param {AsyncDisposableStack} resources - Owner of the directory handle
+ * @returns {Promise<string>}
  */
 export async function shortDirectory(path, resources) {
   if (process.platform !== 'linux' || Buffer.byteLength(path) <= 32) {

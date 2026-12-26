@@ -2,7 +2,14 @@ import { bytes } from '../../lib/format.mjs';
 import { parseChangelog } from '../../lib/release-notes.mjs';
 
 /** @param {any} value - Declaration
- * @param {any} data - Catalogue */
+ * @param {any} data - Catalogue
+ * @returns {{
+ * updatedAt: string | undefined;
+ * mirror: string | null;
+ * hubSigner: string | undefined;
+ * size: number | undefined
+ * }} The publication date, mirror, signer, and size when available
+ */
 export function publicationInfo(value, data) {
   const { hub } = value;
   const notes = value.changelog ?? value.files?.['CHANGELOG.md'] ?? '';

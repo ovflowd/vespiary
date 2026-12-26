@@ -28,6 +28,11 @@ const release = z.object({
  * Read public releases only from the fixed upstream repositories.
  * @param {UpdatesDeps} deps - Credential-free fetcher
  * @param {keyof typeof repositories} component - Dashboard selection
+ * @returns {Promise<{ version: string;
+ * url: string;
+ * date: string | null;
+ * notes: string;
+ * }[]>} Validated releases with normalized version tags.
  */
 const history = async (deps, component) => {
   const repo = repositories[component];
@@ -54,11 +59,17 @@ const history = async (deps, component) => {
 /**
  * Share requests across nodes and readers to conserve GitHub's anonymous quota.
  * @param {UpdatesDeps} deps - Lookup dependencies
+ * @returns {(component: keyof typeof repositories) => ReturnType<typeof
+ * history>} A lookup that reuses the per-component release cache.
  */
 export const releaseFeed = deps => {
   /** @type {Map<string, {until:number, result:ReturnType<typeof history>}>} */
   const cache = new Map();
-  /** @param {keyof typeof repositories} component - Selected feed */
+  /**
+   * @param {keyof typeof repositories} component - Selected feed
+   * @returns {ReturnType<typeof history>}
+   * The cached or fetched history, possibly empty after a failed lookup.
+   */
   return async component => {
     const cached = cache.get(component);
     const now = Date.now();

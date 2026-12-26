@@ -121,7 +121,10 @@ describe('settings for owners', () => {
     const before = {
       claude: { enabled: true, command: 'claude', env: { A: '1' } },
     };
-    /** @param {any} after - The new providers */
+    /**
+     * @param {any} after - The new providers
+     * @returns {string[]} What the change loosens.
+     */
     const changed = after =>
       protectedSettings('providers', before, after).map(path => path.join('.'));
     assert.deepEqual(changed(structuredClone(before)), []);
@@ -147,7 +150,10 @@ describe('settings for owners', () => {
         { id: 'b', options: { phone: '1' } },
       ],
     };
-    /** @param {any[]} channels - The new channels */
+    /**
+     * @param {any[]} channels - The new channels
+     * @returns {string[][]} What each change loosens.
+     */
     const changed = channels =>
       protectedSettings('messaging', before, { channels });
     assert.deepEqual(changed(before.channels.toReversed()), []);

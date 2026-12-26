@@ -22,6 +22,7 @@ const ACCOUNT = { id: 'ac_1', provider: 'codex', authKind: 'cli_login' };
  *
  * @param {string} name - Its name
  * @param {Record<string, unknown>} [fields] - What differs
+ * @returns {{ id: string; name: string; role: string; version: string; platform: string; capabilities: string[]; tunnel: { connected: boolean; ops: readonly ["account.login"]; }; }} The satellite's row.
  */
 const satellite = (name, fields) => ({
   id: `n_${name}`,

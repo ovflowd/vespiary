@@ -7,7 +7,11 @@ import { confirmAction } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 import { Toggletip } from './tooltip.mjs';
 
-/** @param {{rows:any[],reload:()=>void|Promise<void>}} props - All matching jobs across pages */
+/** @import { Markup } from '../types.d.ts' */
+/**
+ * @param {{rows:any[],reload:()=>void|Promise<void>}} props - All matching jobs across pages
+ * @returns {Markup} Markup for “Sub-job actions”, or no content when hidden.
+ */
 export const ChildActions = ({ rows, reload }) => {
   if (!isAdmin()) {
     return null;

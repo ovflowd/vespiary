@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+/** @import { Output } from '../types.d.ts' */
 import { execFileSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -175,7 +176,11 @@ describe('secret and value arguments', () => {
     await temp.cleanup();
   });
 
-  /** @param {string} [stdin] @param {Record<string, string>} [env] */
+  /**
+   * @param {string} [stdin] @param {Record<string, string>} [env]
+   * @returns
+   * {{ io: { stdin: Readable & { isTTY: boolean; }; stdout: Writable; stderr: Writable; env: Record<string, string>; cwd: string; interactive: boolean; }; out: Output; err: string[]; }}
+   */
   const setup = (stdin, env = {}) => {
     /** @type {string[]} */
     const err = [];

@@ -338,8 +338,11 @@ export const readResult = async (deps, id, aggregate = false) => {
   return report + suffix || null;
 };
 
-/** Keep child output in literal Markdown blocks.
- * @param {Job} job - Parent */
+/**
+ * Keep child output in literal Markdown blocks.
+ * @param {Job} job - Parent
+ * @returns {string} The Markdown section, empty without sub-jobs
+ */
 function childResults(job) {
   if (!job.children?.length) {
     return '';

@@ -16,6 +16,8 @@ import { UsagePage } from '../../pages/usage.mjs';
 import { entry, lane } from './merge-fixtures.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+/** @import { StoryAnnotations } from 'storybook/internal/csf' */
+/** @import { PreactRenderer } from '@storybook/preact' */
 
 const node = {
   id: 'n_desk',
@@ -96,6 +98,7 @@ const skill = {
  * @param {{ id: string, name: string }} on - The node
  * @param {string[]} names - What it has
  * @param {any[]} [pulls] - What it pulls
+ * @returns {{ node: { id: string; name: string; role: string; }; error: null; pulls: any[]; runtimes: { runtime: string; supported: boolean; running: boolean; error: null; models: { name: string; sizeBytes: number; detail: string; modifiedAt: number; lastUsedAt: null; }[]; }[]; }} The node with its models and downloads.
  */
 const holding = (on, names, pulls = []) => ({
   node: { id: on.id, name: on.name, role: 'standalone' },
@@ -122,6 +125,7 @@ const holding = (on, names, pulls = []) => ({
  * An account's limits as last reported.
  *
  * @param {number} usedPercent - How full its session is
+ * @returns {{ limits: { provider: string; accountId: string; label: string; windows: { kind: string; usedPercent: number; resetsAt: number; windowMinutes: number; observedAt: number; }[]; }[]; }} The limits of the account.
  */
 const limitsAt = usedPercent => ({
   limits: [
@@ -157,6 +161,7 @@ let timers = [];
  *
  * @param {string} type - Its type
  * @param {Record<string, unknown>} [data] - What it says
+ * @returns {boolean} Whether a listener took the event.
  */
 const send = (type, data = {}) =>
   events.dispatchEvent(
@@ -167,10 +172,14 @@ const send = (type, data = {}) =>
  * Tells the page that something in an area changed.
  *
  * @param {string} area - What changed
+ * @returns {boolean} Whether a listener took the event.
  */
 const signal = area => send('data.changed', { area });
 
-/** Waits longer than a page does before it reloads after a signal. */
+/**
+ * Waits longer than a page does before it reloads after a signal.
+ * @returns {Promise<any>} Settles after the wait.
+ */
 const quiet = () => new Promise(resolve => setTimeout(resolve, 600));
 
 /** What the chart on Usage asks for. */
@@ -180,6 +189,7 @@ const PER_DAY = '/usage?by=day&since=7d';
  * Two days of usage.
  *
  * @param {number} inputTokens - What each day used
+ * @returns {{ rows: { outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; reasoningTokens: number; costUsd: number; records: number; key: string; inputTokens: number; }[]; }} The usage rows.
  */
 const daily = inputTokens => ({
   rows: ['2026-12-22', '2026-12-23'].map(key => ({
@@ -189,7 +199,10 @@ const daily = inputTokens => ({
   })),
 });
 
-/** The answers the stories start from. */
+/**
+ * The answers the stories start from.
+ * @returns {{ '/merge-queue': any[]; '/projects': { projects: never[]; }; '/usage': { totals: { key: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; reasoningTokens: number; costUsd: number; records: number; }; rows: { key: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; reasoningTokens: number; costUsd: number; records: number; }[]; }; '/usage/limits': { limits: { provider: string; accountId: string; label: string; windows: { kind: string; usedPercent: number; resetsAt: number; windowMinutes: number; observedAt: number; }[]; }[]; }; '/updates': { nodes: { id: string; name: string; role: string; version: string; self: boolean; jobs: { running: number; }; capabilities: string[]; labels: never[]; draining: boolean; request: any; report: { checkedAt: number; items: any[]; last: null; system: null; advisories: { enabled: boolean; checkedAt: number; error: null; }; }; }[]; }; '/updates/cluster': { version: string; status: string; primary: string; nodes: { id: string; name: string; from: string; state: string; channel: string; steps: never[]; }[]; }; '/cluster/status': { nodes: { id: string; name: string; role: string; version: string; self: boolean; jobs: { running: number; }; capabilities: string[]; labels: never[]; }[]; nodeId: string; mode: string; }; '/settings/swarm': { value: {}; version: number; }; '/integrations': { integrations: { id: string; ref: string; group: string; kind: string; name: string; detail: string; status: string; users: never[]; usedBy: number; checkedAt: null; signIn: boolean; removable: boolean; acceptance: { person: string; at: number; }; }[]; }; '/integrations/kinds': { kinds: never[]; }; '/mcp-servers': {}; '/models': { nodes: { node: { id: string; name: string; role: string; }; error: null; pulls: any[]; runtimes: { runtime: string; supported: boolean; running: boolean; error: null; models: { name: string; sizeBytes: number; detail: string; modifiedAt: number; lastUsedAt: null; }[]; }[]; }[]; }; '/models/catalogue': { models: never[]; }; '/runners': { pools: never[]; kinds: never[]; }; }} The answer of each path the dashboard reads.
+ */
 const initial = () => ({
   '/merge-queue': [lane([entry('j_docs', 'waiting')])],
   '/projects': { projects: [] },
@@ -212,6 +225,7 @@ const initial = () => ({
  *
  * @param {any} item - Its one component
  * @param {any} [request] - Its pending update
+ * @returns {{ id: string; name: string; role: string; version: string; self: boolean; jobs: { running: number; }; capabilities: string[]; labels: never[]; draining: boolean; request: any; report: { checkedAt: number; items: any[]; last: null; system: null; advisories: { enabled: boolean; checkedAt: number; error: null; }; }; }} The node's update row.
  */
 const updatesOf = (item, request = null) => ({
   ...node,
@@ -245,7 +259,10 @@ export default {
         return setInterval(step, ms);
       }
     );
-    /** @param {string} url - What the page asks for */
+    /**
+     * @param {string} url - What the page asks for
+     * @returns {Promise<any>} The response for the request.
+     */
     const answer = async url => {
       const [path, query] = String(url).split('?');
       const only = new URLSearchParams(query).get('node');
@@ -316,7 +333,11 @@ const follows = (render, { path, before, change, after }) => ({
   },
 });
 
-/** The merge queue with the snapshot the whole dashboard shares. */
+/**
+ * The merge queue with the snapshot the whole dashboard shares.
+ *
+ * @returns {any} Markup for the merge page.
+ */
 const Merges = () => {
   const merges = useMergeResource();
 
@@ -329,6 +350,7 @@ const Merges = () => {
  * @param {Record<string, unknown>} fields - What changed about its entry
  * @param {() => void} tell - Sends the event
  * @param {string | RegExp} after - What it shows then
+ * @returns {StoryAnnotations<PreactRenderer, {}, {}>} The story that makes the change and checks the page.
  */
 const merge = (fields, tell, after) =>
   follows(() => html`<${Merges} />`, {
@@ -548,7 +570,10 @@ export const NodeVersions = follows(
   }
 );
 
-/** The Integrations page on one of its tabs. */
+/**
+ * The Integrations page on one of its tabs.
+ * @returns {() => any} A renderer of the tab.
+ */
 const integrations = (/** @type {string} */ section) => () =>
   html`<${IntegrationsPage} section=${section} />`;
 
@@ -624,6 +649,7 @@ export const MarketplaceSkill = follows(integrations('marketplace'), {
  *
  * @param {string} command - What it runs
  * @param {Record<string, unknown>} state - Its revision and its approval
+ * @returns {{ servers: { tickets: { hub: string; approved: boolean; server: { name: string; description: string; publisher: string; version: string; transport: string; command: string; args: never[]; env: {}; tools: { name: string; description: string; }[]; tags: string[]; global: boolean; projects: {}; jobs: {}; }; }; }; }} The catalog with the saved server.
  */
 const saved = (command, state) => ({
   servers: {
@@ -656,6 +682,7 @@ const reviewed = { revision: 'r1', approvalId: 'a_old' };
  *
  * @param {string} command - What the installed one runs
  * @param {Record<string, unknown>} state - Its revision
+ * @returns {{ servers: { tickets: { hub: string; approved: boolean; server: { name: string; description: string; publisher: string; version: string; transport: string; command: string; args: never[]; env: {}; tools: { name: string; description: string; }[]; tags: string[]; global: boolean; projects: {}; jobs: {}; }; }; }; hubs: { team: { source: { name: string; url: string; }; items: { name: string; checksum: string; server: { name: string; description: string; publisher: string; version: string; transport: string; args: never[]; env: {}; tools: { name: string; description: string; }[]; tags: string[]; global: boolean; projects: {}; jobs: {}; command: string; }; }[]; }; }; }} The catalog with the offered server.
  */
 const offered = (command, state) => {
   const { servers } = saved(command, { hub: 'team', checksum: 'v1', ...state });
@@ -672,7 +699,11 @@ const offered = (command, state) => {
   };
 };
 
-/** The page on which the owner reviews that server. */
+/**
+ * The page on which the owner reviews that server.
+ *
+ * @returns {any} Markup for the review page.
+ */
 const reviewPage = () => html`<${CatalogPanel} id="servers__tickets_" />`;
 
 /** @type {StoryObj} */
@@ -821,6 +852,7 @@ export const InstalledServerChangedInReview = {
  * A hub as the catalog lists it.
  *
  * @param {Record<string, unknown>} fields - Its address and its trust
+ * @returns {{ hubs: { team: { source: { name: string; }; items: never[]; }; }; }} The catalog with the hub.
  */
 const hubbed = fields => ({
   hubs: { team: { source: { name: 'team', ...fields }, items: [] } },

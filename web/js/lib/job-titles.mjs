@@ -59,6 +59,7 @@ const request = id => {
  *
  * @param {AuthState} viewer - Signed-in session
  * @param {string} id - Validated job id
+ * @returns {Promise<string | undefined>} The resolved job title, or undefined when the lookup cannot find one.
  */
 const titleOf = async (viewer, id) => {
   const known = cache.get(viewer) ?? new Map();

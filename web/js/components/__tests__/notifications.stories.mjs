@@ -603,7 +603,10 @@ const layoutStory = width => ({
 export const NarrowSheet = layoutStory('narrow');
 export const WideSheet = layoutStory('wide');
 
-/** @param {HTMLElement} element - Story canvas */
+/**
+ * @param {HTMLElement} element - Story canvas
+ * @returns {Promise<ReturnType<typeof within>>} Scoped queries for the rendered story controls.
+ */
 async function openSheet(element) {
   const canvas = within(element);
   const bell = await canvas.findByRole('button', {
@@ -618,7 +621,10 @@ async function openSheet(element) {
   return canvas;
 }
 
-/** @param {HTMLElement} element - Story canvas */
+/**
+ * @param {HTMLElement} element - Story canvas
+ * @returns {Promise<ReturnType<typeof within>>} Scoped queries for the rendered story controls.
+ */
 async function selectSheet(element) {
   const canvas = await openSheet(element);
   await userEvent.click(canvas.getByRole('button', { name: 'Select' }));

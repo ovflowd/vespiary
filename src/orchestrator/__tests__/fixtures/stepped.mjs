@@ -28,6 +28,7 @@ setTimeout(() => process.exit(), 30_000);
  * print something.
  *
  * @param {object[][][]} scripts - The steps of each turn, in order
+ * @returns {{ turns: { spoke: Promise<unknown>; next: () => void; }[]; spawn: Spawner; }} The turns so far and the spawner that runs them.
  */
 export const steppedTurns = scripts => {
   /** @type {{ spoke: Promise<unknown>, next: () => void }[]} */

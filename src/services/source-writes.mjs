@@ -17,6 +17,7 @@ import { clampLimit } from './pagination.mjs';
  * } from '#sources/types.d.ts'
  */
 /** @import { ServiceDeps } from './types.d.ts' */
+/** @import { BoundOperations } from './types.d.ts' */
 
 /**
  * Maps a `source_writes` row.
@@ -192,6 +193,8 @@ const transition = async (deps, id, change) => {
  * by the node holding the project's snapshot.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
+ * @returns {BoundOperations<{ get: typeof get, create: typeof create, list:
+ * typeof list, transition: typeof transition }>} The write-back operations.
  */
 export const createSourceWritesService = deps =>
   bindOperations(deps, { get, create, list, transition });

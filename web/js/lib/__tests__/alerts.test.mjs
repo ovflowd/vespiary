@@ -4,7 +4,9 @@ import { it } from 'node:test';
 import { groupAlerts, needsAction, plain } from '../alerts.mjs';
 
 /** @param {number} id - Sequence
- * @param {Record<string,unknown>} data - Alert fields */
+ * @param {Record<string,unknown>} data - Alert fields
+ * @returns {{ id: number; at: number; type: string; subject: { kind: string; id: string }; nodeId: string; data: Record<string, unknown> }} The id, 1000 and data.
+ */
 const event = (id, data) => ({
   id,
   at: id * 1000,
@@ -113,7 +115,10 @@ it('counts only fresh open problems someone here can solve', () => {
     event(2, { ...base, dedupeKey: 'ask', cta: 'Decide' }),
     event(1, { ...base, dedupeKey: 'wake', cta: 'Wake' }),
   ];
-  /** @param {string[]} rights - What the viewer may do */
+  /**
+   * @param {string[]} rights - What the viewer may do
+   * @returns {number[][]} Permission combinations drawn from the supplied rights.
+   */
   const waiting = rights =>
     groupAlerts(events, new Map(), '', right => rights.includes(right))
       .filter(needsAction)

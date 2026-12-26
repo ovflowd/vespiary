@@ -174,6 +174,8 @@ const recordMetadata = (item, status, metadata) => {
 /** Preserve the highest measurement from the wrapper and the monitor.
  * @param {TrackedJob} item - Monitored job
  * @param {JobStatus} status - Successful wrapper result
+ * @returns {{ peak: number; oom: boolean; }}
+ * The peak for a completed run with its OOM flag cleared.
  */
 const completedMemory = (item, status) => ({
   peak: Math.max(status.memoryPeak ?? 0, item.memoryPeak ?? 0),
@@ -425,7 +427,10 @@ export const finish = async (runtime, item) => {
 };
 
 /** @param {TrackedJob} item - Completed executor work
- * @param {Record<string, unknown>} metadata - Git outcome */
+ * @param {Record<string, unknown>} metadata - Git outcome
+ * @returns {string | undefined}
+ * The integration status used by the merge queue to classify the result.
+ */
 const integrationResult = (item, metadata) => {
   const { job } = item.state;
   if (job.createdBy === 'merge-queue' && job.metadata.deterministic === true) {

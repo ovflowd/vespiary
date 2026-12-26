@@ -40,6 +40,8 @@ const ASSETS = [
     /**
      * The file, or its folder when a test builds the name.
      * @param {string} path - Changed file
+     * @returns {RegExp}
+     * Pattern matching the file's basename and its qualifying directory.
      */
     names: path =>
       new RegExp(
@@ -53,39 +55,67 @@ const ASSETS = [
   },
   {
     files: /^web\/css\/[\w./-]+\.css$/,
-    /** What a reader of any such file says. */
+    /**
+     * What a reader of any such file says.
+     *
+     * @returns {RegExp} Pattern for stylesheet references in a test.
+     */
     names: () => /\.css\b|['"`/]css\b/,
     tests: ['web/__tests__/'],
     stories: true,
   },
   {
     files: /^\.github\/[\w./-]+\.(yml|yaml|md)$/,
-    /** What a reader of any such file says. */
+    /**
+     * What a reader of any such file says.
+     *
+     * @returns {RegExp} Pattern for tests that inspect workflow files.
+     */
     names: () => /\.github\b|workflows/,
     tests: ['.github/'],
   },
   {
     files: /^(src|web)\/[\w./-]+\.d\.ts$/,
-    /** @param {string} path - Changed file */
+    /**
+     * @param {string} path - Changed file
+     * @returns {RegExp} Pattern matching the literal policy filename.
+     */
     names: path => new RegExp(literal(basename(path))),
     tests: [],
   },
 ];
 
-/** @param {string} text - Text to match as it is */
+/**
+ * @param {string} text - Text to match as it is
+ * @returns {string} Text escaped for use inside a regular expression.
+ */
 const literal = text => text.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** @param {string} path - Repository-relative file */
+/**
+ * @param {string} path - Repository-relative file
+ * @returns {{ files: RegExp;
+ * names: (path: string) => RegExp;
+ * tests: string[];
+ * stories?: true;
+ * } | undefined} The first matching asset entry, or undefined for source files.
+ */
 const assetOf = path => ASSETS.find(({ files }) => files.test(path));
 
 /** Comments and web addresses name files without reading them. */
 const MENTIONS =
   /^[ \t]*(\/\/|\/\*\*|\*).*$|\/\*\*.*?\*\/|https?:\/\/[^\s'"`]+/gm;
 
-/** @param {string} path - Changed module */
+/**
+ * @param {string} path - Changed module
+ * @returns {string[]}
+ * Discovery patterns for the top-level directory, possibly empty.
+ */
 const scansOf = path => SCANS[path.split('/')[0] ?? ''] ?? [];
 
-/** @param {string[]} args - Read history from the checkout backing a review export. */
+/**
+ * @param {string[]} args - Read history from the checkout backing a review export.
+ * @returns {string} Git's UTF-8 stdout.
+ */
 export function git(...args) {
   return execFileSync('git', args, {
     cwd: process.env.VESPIARY_GATE_REPO || process.cwd(),
@@ -95,7 +125,11 @@ export function git(...args) {
   });
 }
 
-/** Changes on main after this branch left it are not this branch's. */
+/**
+ * Changes on main after this branch left it are not this branch's.
+ *
+ * @returns {string} The commit where this branch left it.
+ */
 export const base = () =>
   git(
     'merge-base',
@@ -107,6 +141,7 @@ export const base = () =>
 /**
  * Include staged, unstaged and newly created files.
  * @param {string} commit - Commit to compare the working tree with
+ * @returns {string[]} Repository-relative paths from the working tree and index.
  */
 export function changes(commit) {
   const tracked = git(
@@ -121,7 +156,10 @@ export function changes(commit) {
   return (tracked + added).split('\0').filter(Boolean);
 }
 
-/** @param {string} path - Absolute or native path */
+/**
+ * @param {string} path - Absolute or native path
+ * @returns {string} A path relative to the checkout, using forward slashes.
+ */
 const local = path => relative(process.cwd(), path).split(sep).join('/');
 
 /**
@@ -129,6 +167,7 @@ const local = path => relative(process.cwd(), path).split(sep).join('/');
  * @param {Map<string,string[]>} parents - Reverse import graph
  * @param {Set<string>} changed - Seeds for the traversal
  * @param {string[]} paths - Changed modules
+ * @returns {boolean} Whether dependency traversal can safely continue.
  */
 function connect(modules, parents, changed, paths) {
   for (const file of modules) {
@@ -197,6 +236,8 @@ function spread(changed, parents) {
  * @param {string[]} assets - Changed files that no import shows
  * @param {Set<string>} modules - Every module of the graph
  * @param {string[]} tests - Every Node test
+ * @returns {string[]}
+ * Tests that may read the changed assets without importing them.
  */
 function readers(assets, modules, tests) {
   const found = [];
@@ -226,6 +267,8 @@ function readers(assets, modules, tests) {
  * Walk from every runner entry point, then propagate changes back through
  * importers. A visited set in each direction handles circular imports.
  * @param {string[]} paths - Repository-relative changed files
+ * @returns {{ test: string[]; 'test:storybook': string[]; } | null}
+ * Affected files by runner, or null when selection would be unsafe.
  */
 export function affected(paths) {
   const assets = paths.filter(assetOf);
@@ -285,7 +328,12 @@ export function affected(paths) {
   };
 }
 
-/** Fall back to the original commands on missing history or graph errors. */
+/**
+ * Fall back to the original commands on missing history or graph errors.
+ *
+ * @returns {{ test: string[]; 'test:storybook': string[]; } | null}
+ * Affected files by runner, or null to run both original commands.
+ */
 export function selection() {
   // The merge queue and anyone who wants the whole suite set this.
   if (process.env.VESPIARY_TEST_FULL) {
@@ -313,6 +361,8 @@ const NODE_TEST = [
 /**
  * @param {string} step - Gate script
  * @param {ReturnType<typeof selection>} selected - Null runs the full suites
+ * @returns {string[]}
+ * Arguments to Node, or an empty list when the runner has no affected files.
  */
 export function command(step, selected) {
   if (!selected || (step !== 'test' && step !== 'test:storybook')) {

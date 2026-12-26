@@ -29,7 +29,7 @@ import { changed as writeChanged } from './source-writes.mjs';
 
 /** @import { ProjectDeps as ImportedProjectDeps } from './push-default.mjs' */
 /** @import { SqlValue } from '#store/types.d.ts' */
-/** @import { ConfirmLoosening, Project, ProjectsService, ServiceDeps, SettingsService } from './types.d.ts' */
+/** @import { ConfirmLoosening, Project, ProjectsService, ServiceDeps, SettingsService, BoundOperations } from './types.d.ts' */
 /** @typedef {ImportedProjectDeps & {settings: SettingsService}} ProjectDeps */
 
 export const PROJECT_NAME = /^[a-z0-9][a-z0-9._-]{0,62}$/;
@@ -493,6 +493,10 @@ const remove = (deps, id) =>
  * The repositories and directories jobs run in.
  *
  * @param {ProjectDeps} deps - Project and Git services
+ * @returns {BoundOperations<{ credentialProjects: typeof credentialProjects,
+ * invalidSettings: typeof invalidSettings, list: typeof list, get: typeof get,
+ * find: typeof find, create: typeof create, update: typeof update, remove:
+ * typeof remove }>} The project operations bound to these dependencies.
  */
 export const createProjectsService = deps =>
   bindOperations(deps, {

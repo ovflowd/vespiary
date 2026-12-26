@@ -49,6 +49,7 @@ const round = {
     '1. **MINOR — `src/store.mjs:98–101` — Clarify `save()`.**\n- Reopen settings\nRelease blocker: no',
   ],
 };
+/** @import { VNode } from 'preact' */
 /** @import {StoryObj} from '@storybook/preact-vite' */
 /** @type {StoryObj} */
 export const NeedsOwner = {
@@ -93,7 +94,10 @@ export const Automatic = {
     </div>`,
 };
 
-/** A project inheriting the instance defaults. */
+/**
+ * A project inheriting the instance defaults.
+ * @returns {VNode} Markup for the review settings.
+ */
 const Editor = () => {
   const [values, set] = useState({});
   return html`<${ReviewSettings} values=${values} onChange=${set} />`;
@@ -167,7 +171,9 @@ export const Done = {
 };
 
 /** @param {string} status - Loop phase
- * @param {object} [extra] - Progress overrides */
+ * @param {object} [extra] - Progress overrides
+ * @returns {VNode} Markup for the review history.
+ */
 const loop = (status, extra = {}) =>
   html`<${ReviewHistory}
     job=${{ id: 'j_work', commitRoot: 'https://example.org/commit/', metadata: { commit: head }, autopilot: { policy: 'converge', root: 'j_work', workId: 'j_work', round: 3, limit: 3, status, counts: [4, 2], trend: 'converging', history: [round], ...extra } }}

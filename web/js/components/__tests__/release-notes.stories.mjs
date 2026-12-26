@@ -74,7 +74,10 @@ export const NoNotes = {
   args: { releases: [{ version: '1.2.0' }], searchable: false },
 };
 
-/** @param {any[]} releases - Mock upstream response */
+/**
+ * @param {any[]} releases - Mock upstream response
+ * @returns {{ beforeEach: () => () => void; render: () => any; play: ({ canvasElement }: { canvasElement: HTMLElement }) => Promise<void> }} The api and releases.
+ */
 const updateStory = releases => ({
   beforeEach: () => {
     const get = spyOn(api, 'get').mockResolvedValue({ releases });
@@ -229,7 +232,10 @@ export const NoNotesAvailable = {
   },
 };
 
-/** @param {HTMLElement} element - Rendered story */
+/**
+ * @param {HTMLElement} element - Rendered story
+ * @returns {Promise<HTMLElement>} Promise for the matching control once it appears in the story.
+ */
 const awaitedHeading = element =>
   within(element).findByText(/What's new since your version/);
 

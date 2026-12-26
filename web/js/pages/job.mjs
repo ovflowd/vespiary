@@ -166,7 +166,11 @@ const JobFiles = ({ job, tab, setTab }) => {
   <//>`;
 };
 
-/** @param {{job: any}} props - The job with a failed attempt */
+/**
+ * @param {{job: any}} props - The job with a failed attempt
+ * @returns {Markup} The job's last error and details, or null when there is no
+ * error
+ */
 export const JobError = ({ job }) => {
   const [open, setOpen] = useState(false);
   if (!job.error) {
@@ -315,7 +319,10 @@ export const JobPage = ({ id }) => {
   />`;
 };
 
-/** @param {{job:any}} props - Reviewed work and eligible branches */
+/**
+ * @param {{job:any}} props - Reviewed work and eligible branches
+ * @returns {Markup} The merge request control, or null when it is unavailable
+ */
 function MergeAction({ job }) {
   const [target, setTarget] = useState('');
   if (
@@ -345,7 +352,10 @@ function MergeAction({ job }) {
     >`;
 }
 
-/** @param {{reason?:string}} props - Why the merge queue did not take approved work */
+/**
+ * @param {{reason?:string}} props - Why the merge queue did not take approved work
+ * @returns {any} Markup for the notice, or nothing.
+ */
 const RefusalNotice = ({ reason }) =>
   reason
     ? html`<${Notice} tone="warn" role="status">
@@ -353,7 +363,10 @@ const RefusalNotice = ({ reason }) =>
       <//>`
     : null;
 
-/** @param {{catalog:{warnings?:string[],servers:{name:string,tools:string[],used?:string[]}[],skills:{name:string,version:string}[]}}} props - Attempt snapshot */
+/**
+ * @param {{catalog:{warnings?:string[],servers:{name:string,tools:string[],used?:string[]}[],skills:{name:string,version:string}[]}}} props - Attempt snapshot
+ * @returns {Markup} The job's catalog warnings and assigned tools and skills
+ */
 export const JobCatalog = ({ catalog }) =>
   html`<${Card} title="Tools & skills">
     ${catalog.warnings?.map(warning => html`<strong>${warning}</strong>`)}
@@ -373,7 +386,10 @@ export const JobCatalog = ({ catalog }) =>
     }
   <//>`;
 
-/** @param {string} value - Selected job section */
+/**
+ * @param {string} value - Selected job section
+ * @returns {void} No value
+ */
 const selectSection = value =>
   setQuery({ section: value === 'overview' ? null : value });
 
@@ -388,7 +404,9 @@ const sectionsOf = job => [
   },
 ];
 
-/** @param {{sections:{id:string,label:string}[],section:string}} props - Sections and the current one */
+/** @param {{sections:{id:string,label:string}[],section:string}} props - Sections and the current one
+ * @returns {Markup} Tabs for switching among job sections
+ */
 function JobTabs({ sections, section }) {
   return html`
     <${Tabs}

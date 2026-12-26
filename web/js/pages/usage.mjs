@@ -111,7 +111,10 @@ const PerDay = ({ since }) => {
     freshness(since)
   );
   const [hidden, setHidden] = useState([CACHE]);
-  /** @param {string} name - Line of the legend */
+  /**
+   * @param {string} name - Line of the legend
+   * @returns {void} No value
+   */
   const toggle = name =>
     setHidden(
       hidden.includes(name)

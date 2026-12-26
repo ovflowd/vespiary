@@ -26,9 +26,12 @@ export const routing = row => ({
 });
 
 /**
+ * Returns the thread if it can still take this reply.
+ *
  * @param {Row|undefined} row - Locked thread
  * @param {string} id - Thread
  * @param {{resolution?:string,agentOnly?:boolean}} options - Reply restrictions
+ * @returns {Row} The locked thread
  */
 const replyTarget = (row, id, options) => {
   if (!row) {
@@ -53,6 +56,7 @@ const replyTarget = (row, id, options) => {
  * @param {ServiceDeps['store']} store - Transaction store
  * @param {Row} row - Locked request
  * @param {string} [projectId] - Explicit reply project
+ * @returns {Promise<any>} The reply's project
  */
 const replyProject = async (store, row, projectId) => {
   let jobId = row.job_id;

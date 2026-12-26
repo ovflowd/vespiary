@@ -801,7 +801,10 @@ describe('OAuth for /mcp', () => {
     const fresh = await fetch(url, { headers: { cookie } });
     const html = await fresh.text();
     const id = /name="request" value="([^"]+)"/.exec(html)?.[1] ?? '';
-    /** @param {string} decision - What the person answers */
+    /**
+     * @param {string} decision - What the person answers
+     * @returns {Promise<Response>} The response to the decision.
+     */
     const answer = decision =>
       d.httpFetch('/oauth/authorize', {
         method: 'POST',
@@ -1198,7 +1201,10 @@ describe('OAuth for /mcp', () => {
     // went on: the gap a mark written after the take left open.
     const paused = {
       ...store,
-      /** @param {string} value */
+      /**
+       * @param {string} value
+       * @returns {ReturnType<typeof store.takeRefresh>}
+       */
       takeRefresh: async value => {
         const taken = await store.takeRefresh(value);
         replay = presentAgain();

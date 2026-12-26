@@ -127,6 +127,7 @@ export const secretPaths = (section, value) => {
 /** @param {SettingsSection} section - Section being updated
  * @param {any} current - Stored settings
  * @param {unknown} patch - User edits
+ * @returns {unknown} The section value after applying the schema-aware patch.
  */
 export function mergeSection(section, current, patch) {
   const schema = SECTION_SCHEMAS[section];
@@ -160,6 +161,8 @@ export function mergeSection(section, current, patch) {
 /** Keep an existing retry list in step with edits to a local default.
  * @param {Settings['providers']} current - Saved providers
  * @param {Record<string, unknown>} patch - Provider changes
+ * @returns {unknown}
+ * Provider settings with inherited retry commands synchronized.
  */
 function mergeProviders(current, patch) {
   const changes = { ...patch };

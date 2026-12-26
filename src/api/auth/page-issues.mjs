@@ -8,7 +8,11 @@ import {
 /** @import { Job, Services } from '#services/types.d.ts' */
 /** @import {IssueSummary} from '#services/issues/types.d.ts' */
 
-/** @param {IssueSummary} item - Stored association without job-specific permissions */
+/**
+ * @param {IssueSummary} item - Stored association without job-specific permissions
+ * @returns {string}
+ * A key shared by references to the same issue on the same host and repository.
+ */
 export const issueKey = item =>
   JSON.stringify([
     item.projectId,
@@ -26,6 +30,8 @@ export const issueKey = item =>
  * The page's issues the caller may see, once each.
  * @param {Pick<Job,'links'>[]} jobs - Current page
  * @param {readonly string[]|null} scope - Readable projects
+ * @returns {{ pending: Map<string,IssueSummary>, fresh: Map<string,IssueSummary|null> }}
+ * The issues to read, and the answers so far.
  */
 const readableIssues = (jobs, scope) => {
   /** @type {Map<string,IssueSummary>} */

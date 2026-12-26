@@ -150,6 +150,7 @@ const useSectionLink = (ref, section) => {
  * @param {string} source - Current document revision
  * @param {number | undefined} maxLength - Surface cap
  * @param {boolean} fullSource - Show the whole source without a character batch
+ * @returns {{ shown: { source: string; truncated: boolean }; hard: { source: string; truncated: boolean }; blocks: number; reveal: (count: number, visibleBlocks: number) => void }} The shown, hard, blocks and reveal.
  */
 const useBudget = (source, maxLength, fullSource) => {
   const [limit, setLimit] = useState(
@@ -208,6 +209,7 @@ const markdownControls = ({
  * @param {MarkdownProps} props - Source and per-surface display behavior
  * @param {string} anchorPrefix - Stable or generated document namespace
  * @param {string} prefix - Element ID namespace
+ * @returns {{ ref: RefObject<HTMLElement | null>; ready: boolean; shown: { source: string; truncated: boolean }; hard: { source: string; truncated: boolean }; nodes: Node[]; pending: boolean; failed: boolean | undefined; rendered: boolean; visibleBlocks: number; reveal: (count: number, visibleBlocks: number) => void }} The ref, ready, shown and hard.
  */
 const useDocument = (props, anchorPrefix, prefix) => {
   const { source = '', mode = 'block', maxLength, lazy = false } = props;

@@ -290,6 +290,7 @@ const resolveSecrets = async (services, config) => {
 /** Keep the runtime registered while the owner's review holds delivery.
  * @param {Services} services - Receipts
  * @param {ChannelRuntime} runtime - Connecting channel
+ * @returns {Promise<boolean>} Whether the channel may deliver messages.
  */
 const channelReady = async ({ kv }, runtime) => {
   const { platform, id } = runtime.config;

@@ -22,6 +22,7 @@ import { advanceThenTick, holdEnter } from './delivery-helpers.mjs';
 import { createFakeProvider, createHarness } from './fixtures/fakes.mjs';
 import { paneFixture as fixture } from './fixtures/pane-fixture.mjs';
 
+/** @import { OrchestratorRuntime } from '../runtime.mjs' */
 /** @import { Harness } from './delivery-fixture.mjs' */
 
 describe('durable headless delivery', () => {
@@ -116,7 +117,10 @@ describe('durable headless delivery', () => {
     });
   }
 
-  /** @param {string} work - Delivery awaiting a provider response */
+  /**
+   * @param {string} work - Delivery awaiting a provider response
+   * @returns {Promise<OrchestratorRuntime>}
+   */
   const switchToClaude = async work => {
     const { runtime } = h.orchestrator;
     h.orchestrator.headless.wakeDebounceMs = MIN;

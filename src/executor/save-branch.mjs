@@ -109,7 +109,10 @@ const commitSetup = async (runtime, item, grant, { legacy, fetched }) => {
       throw conflict(`job ${item.id} ${why}`);
     }
   };
-  /** @param {string} commit - The newest final commit */
+  /**
+   * @param {string} commit - The newest final commit
+   * @returns {Promise<void>} Settles once the commit is recorded.
+   */
   const record = commit => recordFinal(runtime, item, { commit });
   return {
     signing: sign ? UNSIGNED : null,
@@ -195,6 +198,8 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
  * @param {TrackedJob} item - The job
  * @param {string|null} gitError - Scrubbed diagnostic
  * @param {boolean|undefined} security - Whether verification failed
+ * @returns {Promise<string | undefined>}
+ * The branch-delivery failure recorded in the result metadata.
  */
 const reportBranchError = async (runtime, item, gitError, security) => {
   if (security && gitError) {

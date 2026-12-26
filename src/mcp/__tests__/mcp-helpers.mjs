@@ -25,12 +25,17 @@ export const picked = orchestrator => ({
  * The lines of an answer that match, however a reader breaks them.
  * @param {string} text
  * @param {RegExp} pattern
+ * @returns {number}
  */
 export const count = (text, pattern) =>
   text.split(/[\n\r\u2028\u2029]/u).filter(line => pattern.test(line)).length;
 
 /** Register a daemon and role clients for one MCP suite.
- * @param {(daemon: TestDaemon) => void} setDaemon - Receive the started daemon */
+ * @param {(daemon: TestDaemon) => void} setDaemon - Receive the started daemon
+ * @returns
+ * {{ tokens: Record<'admin' | 'orchestrator' | 'agent' | 'observer' | 'operator' | 'node', string>;
+ *   clients: Record<'admin' | 'orchestrator' | 'agent' | 'observer' | 'operator', Client> }}
+ */
 export const setupMcp = setDaemon => {
   /** @type {TestDaemon} */
   let d;

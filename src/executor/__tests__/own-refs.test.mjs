@@ -1,3 +1,8 @@
+/** @import { Job, Project } from '#services/models.d.ts' */
+/** @import { Workspace, WorkspaceManager } from '../workspace-types.d.ts' */
+/** @import { Paths } from '#core/types.d.ts' */
+/** @import { Logger } from 'pino' */
+
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -19,6 +24,7 @@ import { jailHome, jailJob } from './fixtures/jail-home.mjs';
  *
  * @param {TestContext} t - Cleanup
  * @param {string} ref - The tag or the branch
+ * @returns {Promise<{ job: Job; prepare: () => Promise<Workspace>; workspace: Workspace; context: WorkspaceContext; written: string[]; refs: () => string; home: string; root: string; paths: Paths; deps: { paths: Paths; env: Record<string, string>; log: Logger; isolated: boolean; }; project: Project; manager: WorkspaceManager; } | null>}
  */
 const jobIn = async (t, ref) => {
   const h = await jailHome(t);
@@ -35,7 +41,10 @@ const jobIn = async (t, ref) => {
     source: h.root,
   });
   const job = jailJob('j_work', { kind: 'agent', baseRef: 'main' });
-  /** Starts the job, or starts it again. */
+  /**
+   * Starts the job, or starts it again.
+   * @returns {Promise<Workspace>}
+   */
   const prepare = () => h.manager.prepare(job, project);
   const workspace = await prepare();
   const real = createWorkspaceContext(h.deps);

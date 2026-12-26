@@ -22,6 +22,8 @@ import { IntegrationIcon } from './integration-icon.mjs';
 import { ModelPicker } from './model-popover.mjs';
 import { Tooltip } from './tooltip.mjs';
 
+/** @import { Resource } from '../types.d.ts' */
+/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
 /** @import { DefaultsOf } from '../lib/default-model.mjs' */
 
 export { ModelPicker };
@@ -88,6 +90,7 @@ export const saveProjectModel = (project, provider, next) => {
  * Applying no change must not give a queued job the newer defaults.
  * @param {Selection|null} draft - The change, if any
  * @param {(next:Selection)=>Promise<void>} save - Writes it
+ * @returns {() => Promise<void>} Callback that runs the deferred operation.
  */
 const applyDraft = (draft, save) => async () => {
   if (draft) {
@@ -98,6 +101,7 @@ const applyDraft = (draft, save) => async () => {
 /**
  * @param {any} job - Queued job
  * @param {(()=>void)|undefined} reload - Refresh the queue after a write
+ * @returns {{ current: any; provider: any; project: boolean; defaults: Resource<any> & { replace: (value: any) => void }; target: Selection; defaultsOf: DefaultsOf; apply: Dispatch<StateUpdater<Selection | null>> | ((next: Selection) => Promise<void>); confirm: (() => Promise<void>) | undefined; switchProvider: (id: string) => void; scope: Dispatch<StateUpdater<boolean>>; reset: () => void }} The current, provider, project and defaults.
  */
 const useJobTarget = (job, reload) => {
   const [committed, remember] = useState(/** @type {any} */ (null));
@@ -178,6 +182,7 @@ const jobRestriction = job => {
 };
 
 /** @param {any} job - Configured or reported model
+ * @returns {{ content: any; label: string; detail: string }} The content, label and detail.
  */
 const useJobLabel = job => {
   const finished = FINISHED_STATES.includes(job.state);

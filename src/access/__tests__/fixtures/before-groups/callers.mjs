@@ -160,6 +160,7 @@ export const mayApprove = person => can(person, 'job.approve');
 /** @param {Person} person - Current recipient
  * @param {NotificationVisibility} visibility - Required grants
  * @param {boolean} deferred - Whether the reply answers a request
+ * @returns {boolean} Whether the person may see it.
  */
 export const canReceiveReply = (person, visibility, deferred) => {
   const { ownerOnly, requiredRoles, requiredPermission } = visibility;

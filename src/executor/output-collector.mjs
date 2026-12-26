@@ -1,3 +1,5 @@
+/** @import { UsageEntry } from '#providers/types.d.ts' */
+
 import { newestWindows, observed } from '#providers/usage-windows.mjs';
 import { createUsageAccumulator } from '#providers/usage.mjs';
 
@@ -59,6 +61,8 @@ const newTurn = () => ({
  * Cuts output into lines. It stays bytes, so the log can store what came.
  *
  * @param {(line: Buffer) => void} take - Gets each line with its line break
+ * @returns {{ push(chunk: Buffer): void; flush(): void; }}
+ * Push and flush handlers that preserve the original output bytes.
  */
 const createLineSplitter = take => {
   /** @type {Buffer[]} */
@@ -177,7 +181,11 @@ export const createOutputCollector = parseOutputLine => {
       Object.assign(collected, newTurn(), { sessionId: collected.sessionId });
     },
 
-    /** Snapshot of the current turn and cumulative job usage. */
+    /**
+     * Snapshot of the current turn and cumulative job usage.
+     * @returns {{ sessionId: string | null; finalText: string; lastText: string; lastError: string | null; isError: boolean; usage: UsageEntry[]; windows: ObservedWindow[]; }}
+     * Final text prefers the provider's result over its streamed fallback.
+     */
     result() {
       return {
         sessionId: collected.sessionId,

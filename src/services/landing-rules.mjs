@@ -48,7 +48,9 @@ const isLooser = (key, a, b) =>
   /** @type {(a: any, b: any) => boolean} */ (looser[key])(a, b);
 
 /** @param {Rules} before - As they are
- * @param {Rules} after - As they would be */
+ * @param {Rules} after - As they would be
+ * @returns {boolean} Whether the change loosens them.
+ */
 export const loosensDefaults = (before, after) =>
   KEYS.some(key => isLooser(key, after[key], before[key]));
 
@@ -56,7 +58,9 @@ export const loosensDefaults = (before, after) =>
  * later, so setting any but the strictest counts as loosening.
  * @param {Rules} defaults - Rules of all projects
  * @param {OwnRules} [before] - What the project set
- * @param {OwnRules} [after] - What it would set */
+ * @param {OwnRules} [after] - What it would set
+ * @returns {boolean} Whether the project's values loosen the rules.
+ */
 export const loosensProject = (defaults, before = {}, after = {}) =>
   KEYS.some(key => {
     const old = before[key] ?? defaults[key];
@@ -93,7 +97,10 @@ const assertEnough = async (deps, wanted) => {
   }
 };
 
-/** @param {Rules} rules - As they would be */
+/**
+ * @param {Rules} rules - As they would be
+ * @returns {string} The rules as a phrase.
+ */
 const inWords = ({ minApprovals, countOwnApprovals }) =>
   `${minApprovals} ${minApprovals === 1 ? 'approval' : 'approvals'} needed, approvals of people who had a part ${countOwnApprovals ? 'count' : 'do not count'}`;
 

@@ -13,6 +13,11 @@ import { QUEUE_HEAD, UNACKED_SHOWN } from '../constants.mjs';
 import { jobLine, jobSummary, WHOLE_JOB } from './job-view.mjs';
 import { clip, isoTime } from './result.mjs';
 
+/** @import { Approval, Board } from '../../services/models.d.ts' */
+/** @import { JobCapacity } from '../../executor/types.d.ts' */
+/** @import { UsageLimited } from '../../orchestrator/types.d.ts' */
+/** @import { LeaderInfo, NodeHealth, NodeView } from '../../cluster/types.d.ts' */
+/** @import { ObservedWindow } from '../../providers/types.d.ts' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Job, UsageTotals } from '#services/types.d.ts' */
 /** @import { ToolCall } from '../types.d.ts' */
@@ -69,6 +74,26 @@ const latestProgress = async (services, active) => {
  * Reads everything a snapshot shows from the store.
  *
  * @param {ToolCall} call - The caller, its context and the services
+ * @returns
+ * {Promise<{
+ * now: number,
+ * doctor: ReturnType<typeof doctorSummary> | null,
+ * counts: Awaited<ReturnType<ToolCall['services']['jobs']['counts']>>,
+ * active: Awaited<ReturnType<ToolCall['services']['queue']['list']>>,
+ * queued: Awaited<ReturnType<ToolCall['services']['queue']['list']>>,
+ * parked: Awaited<ReturnType<ToolCall['services']['queue']['list']>>,
+ * approvals: Approval[],
+ * openRequests: number,
+ * unacked: Job[],
+ * usageToday: UsageTotals,
+ * orchestrator: VespiaryEvent | null,
+ * usageLimited: UsageLimited | null,
+ * usageWindows: ObservedWindow[],
+ * cluster: Awaited<ReturnType<typeof clusterView>>,
+ * board: Board,
+ * progress: Record<string, string>
+ * }>}
+ * Store data and the observation time used to assemble the snapshot.
  */
 const readParts = async ({ services, ctx }) => {
   const now = ctx.clock.now();
@@ -142,6 +167,32 @@ const orchestratorSummary = event => {
  * the store.
  *
  * @param {ToolCall} call - The caller, its context and the services
+ * @returns
+ * {Promise<{
+ * now: number,
+ * node: { id: string, mode: NodeView['role'], leader: boolean },
+ * leader: LeaderInfo | null,
+ * orchestrator: ReturnType<typeof orchestratorSummary> & {
+ * doctor: ReturnType<typeof doctorSummary> | null,
+ * usageLimited: UsageLimited | null,
+ * usageWindows: ObservedWindow[]
+ * },
+ * jobs: Awaited<ReturnType<ToolCall['services']['jobs']['counts']>>,
+ * running: (ReturnType<typeof jobSummary> & { progress: string | null })[],
+ * queueHead: ReturnType<typeof jobSummary>[],
+ * parked: ReturnType<typeof jobSummary>[],
+ * unacked: Pick<Job, 'id' | 'title' | 'state' | 'finishedAt' | 'pushError' | 'pushSkipped'>[],
+ * approvals: Pick<Approval, 'ref' | 'kind' | 'summary' | 'expiresAt'>[],
+ * requests: { open: number },
+ * usageToday: UsageTotals,
+ * nodes: {
+ * id: string, name: string, role: NodeView['role'], health: NodeHealth | 'draining',
+ * leader: boolean, lastSeenAt: number, capacity: number | null, jobCapacity: JobCapacity,
+ * capabilities: ('runners' | 'files' | 'agents')[]
+ * }[],
+ * board: { updatedAt: number | null, updatedBy: string | null }
+ * }>}
+ * The presentation data shared by live status consumers.
  */
 export const liveSnapshot = async call => {
   const { ctx } = call;

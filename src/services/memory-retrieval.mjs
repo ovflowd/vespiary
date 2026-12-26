@@ -12,6 +12,8 @@ import { similarities } from './memory-embeddings.mjs';
  * @param {Principal} p - Job requester restricted to one project
  * @param {string} query - Task description
  * @param {number} budget - Configured memory allowance
+ * @returns {Promise<{ text: string, matches: Memory[] }>} The context block and
+ * the notes it contains.
  */
 export const retrieve = async (deps, p, query, budget) => {
   const rows = await read(
@@ -29,6 +31,8 @@ export const retrieve = async (deps, p, query, budget) => {
  * @param {Memory} item - Caller-visible note
  * @param {string} project - Simulated job project
  * @param {number} now - Current time
+ * @returns {'Wrong scope' | 'Archived' | 'Awaiting review' | 'Expired' | null}
+ * Why the note is left out, or null when eligible.
  */
 const exclusion = (item, project, now) => {
   if (item.scope === 'project' && item.projectId !== project) {
@@ -50,6 +54,11 @@ const exclusion = (item, project, now) => {
  * @param {Deps} deps - Services
  * @param {Principal} p - Verified caller
  * @param {Input} q - Project and task
+ * @returns {Promise<{ matches: (Memory & Omit<ReturnType<typeof
+ * rankContext>['included'][number], 'item'>)[], excluded: (ReturnType<typeof
+ * rankContext>['excluded'][number] | { id: string, title: string, reason:
+ * string })[], tokens: number, budget: number }>} What a job would receive and
+ * what it would not.
  */
 export const previewRetrieval = async (deps, p, q) => {
   if (

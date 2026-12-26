@@ -17,6 +17,8 @@ import { createServices } from '../index.mjs';
 
 /** @import { Services } from '../types.d.ts' */
 /** @import { TestServices } from '#test/types.d.ts' */
+/** @import { VespiaryEvent } from '../../core/types.d.ts' */
+/** @import { Account, UsageWindowsRecord } from '../models.d.ts' */
 
 const SIGNAL = 'data.changed';
 
@@ -37,6 +39,7 @@ const change = (services, action = 'account.update') =>
  * Adds an account the daemon may test.
  *
  * @param {Services} services - The services to add it with
+ * @returns {Promise<Account>} The created account.
  */
 const addAccount = services =>
   reviewedAccount(services, {
@@ -50,6 +53,7 @@ const addAccount = services =>
  * The areas signalled so far, in order.
  *
  * @param {TestServices} t - The services and their recorder
+ * @returns {unknown[]} The areas of the signals.
  */
 const areasOf = t => t.eventsOf(SIGNAL).map(({ data }) => data.area);
 
@@ -192,7 +196,10 @@ for (const driver of DRIVERS) {
         { by: 'test' }
       );
       t.recorded.length = 0;
-      /** @param {string} leaseToken - The lease it claims */
+      /**
+       * @param {string} leaseToken - The lease it claims
+       * @returns {Promise<string>} The id of the saved snapshot.
+       */
       const snapshot = leaseToken =>
         usage.recordFromSatellite(
           {
@@ -220,7 +227,10 @@ for (const driver of DRIVERS) {
         windowMinutes: 300,
         observedAt: t.clock.now(),
       };
-      /** @param {Partial<typeof window>} [seen] - What the CLI says now */
+      /**
+       * @param {Partial<typeof window>} [seen] - What the CLI says now
+       * @returns {Promise<UsageWindowsRecord>} The recorded usage windows.
+       */
       const report = seen =>
         usageWindows.record({
           provider: 'claude',
@@ -373,7 +383,10 @@ for (const driver of DRIVERS) {
         await marked.promise;
 
         const run = mock.method(t.store, 'run');
-        /** @param {string} text - What the event says */
+        /**
+         * @param {string} text - What the event says
+         * @returns {Promise<VespiaryEvent>} The appended event.
+         */
         const append = text =>
           t.services.eventsLog.append('alert', { data: { text } });
         /** @type {Promise<unknown>[]} */

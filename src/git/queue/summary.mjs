@@ -1,3 +1,8 @@
+/** @import { Repair } from './types.d.ts' */
+/** @import { Batch } from './batch.mjs' */
+/** @import { Gate } from './gate-repair.mjs' */
+/** @import { Coverage } from './containment.mjs' */
+
 import { scrubText } from '#core/scrub.mjs';
 import { cutText } from '#core/text.mjs';
 
@@ -13,20 +18,29 @@ export const unconfirmed =
   'Applying the reviewed range changes nothing, but the queue cannot confirm that the target contains it. Inspect the target, then retry or remove the entry';
 
 /** Earlier releases stored the error class and the executor's raw report.
- * @param {string} reason - Stored failure */
+ * @param {string} reason - Stored failure
+ * @returns {string} A user-facing explanation with legacy prefixes removed.
+ */
 export const readable = reason => {
   const text = reason.replace(/^(?:\w*Error:\s*)+/, '');
   return rawReport.test(text) ? unconfirmed : text;
 };
 
-/** @param {unknown} error - Failure to store on an entry */
+/**
+ * @param {unknown} error - Failure to store on an entry
+ * @returns {string} A scrubbed explanation capped at the queue's storage limit.
+ */
 export const failureText = error =>
   cutText(
     readable(scrubText(error instanceof Error ? error.message : String(error))),
     500
   );
 
-/** @param {Entry} entry - Persisted queue row */
+/**
+ * @param {Entry} entry - Persisted queue row
+ * @returns {'Retired' | 'Failed' | 'Waiting' | 'Landing'}
+ * The presentation category independent of the entry's internal state name.
+ */
 export function group({ state, stackedOn, leader }) {
   if (
     [
@@ -50,7 +64,10 @@ export function group({ state, stackedOn, leader }) {
 }
 
 /** @param {Lane} lane - Ordered queue
- * @param {number} now - Leader time */
+ * @param {number} now - Leader time
+ * @returns {{ category: string; batchWith: string[]; status: string; queuedBehind: number; reason?: string; id: string; head: string; reviewedAt: number; review: string; priority: number; depends: string[]; state: string; base?: string; integration?: string; baseline?: string[]; checks?: string[]; candidate?: string; observedBase?: string; branch?: string; checkedHead?: string; checkedBase?: string; results?: string[]; author?: string; inFlight?: string; requester?: string; people?: string[]; approved?: string; approvedBase?: string; approvedHead?: string; actor?: string; decisionRef?: string; retries?: number; fix?: string; sourceBranch?: string; reviewedBase?: string; inspected?: string; settled?: string; rebases?: number; started?: number; transportRetries?: number; credentials?: number; retryAt?: number; attempt?: number; limit?: number; account?: string; alerted?: boolean | string; cause?: string; series?: string; supersededBy?: string; history?: string[]; direct?: boolean; stackedOn?: string; repair?: Repair; range?: { bases: string[]; base?: string; }; unverified?: string; netRange?: boolean; reworked?: boolean; deferred?: string; repairs?: string[]; batch?: Batch; leader?: string; solo?: boolean; unproven?: string; checksWait?: { candidate: string; since: number; }; gate?: Gate; comparedAt?: number; overlap?: Coverage; needsPerson?: boolean; failedAt?: number; leftAt?: number; finishedAt?: number; }[]}
+ * Queue rows enriched with their display status and position.
+ */
 export function summary(lane, now) {
   const landed = new Set(
     lane.entries
@@ -113,7 +130,10 @@ function describe(e, { category, missing, together, now, lane }) {
 }
 
 /** @param {Entry} e - Active entry
- * @param {string[]} batch - Members that land together */
+ * @param {string[]} batch - Members that land together
+ * @returns {string}
+ * A short status that includes a repair stage or batch position when relevant.
+ */
 function progress({ id, state, gate }, batch) {
   if (state === 'repairing') {
     return `${gate?.stage === 'reviewing' ? 'reviewing' : 'preparing'} a check repair`;
@@ -134,7 +154,10 @@ const mostly = ({ overlap }, category, base) =>
 
 /** @param {Entry} entry - Current job
  * @param {number} ahead - Earlier candidates
- * @param {string} status - Details for blocked and running jobs */
+ * @param {string} status - Details for blocked and running jobs
+ * @returns {string}
+ * The row status with its queue position when there is work ahead.
+ */
 function position(entry, ahead, status) {
   if (entry.state === 'landing') {
     return `landing: ${entry.id}`;

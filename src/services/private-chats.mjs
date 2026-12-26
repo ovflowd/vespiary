@@ -29,6 +29,11 @@ export const forgetRemoved = async (deps, person, next) => {
  * Keep link redemption and private chat confirmation in one transaction.
  * @param {(deps:ServiceDeps,id:string)=>Promise<Person>} get - Resolve a person
  * @param {(deps:ServiceDeps,id:string,platform:Platform,user:string)=>Promise<Person>} link - Claim an identity
+ * @returns {{ createLinkCode: (deps: ServiceDeps, idOrName: string, options?: {
+ * ttlMs?: number }) => Promise<{ code: string, expiresAt: number, personId:
+ * string }>, redeemLinkCode: (deps: ServiceDeps, code: string, platform:
+ * Platform, sender: string | { id: string, channelId: string, chatId: string })
+ * => Promise<Person | null> }} The two halves of the linking flow.
  */
 export const linkCodes = (get, link) => {
   /**
@@ -111,6 +116,8 @@ export const linkCodes = (get, link) => {
  * @param {Person} person - Recipient
  * @param {'telegram'|'discord'} platform - External platform
  * @param {{channelId:string,id:string|null}} destination - Bot and destination user
+ * @returns {Promise<boolean>} Whether the destination matches the confirmed
+ * private chat.
  */
 export const verifiedDm = async (deps, person, platform, { channelId, id }) => {
   if (!id || !/^[1-9]\d*$/.test(id)) {

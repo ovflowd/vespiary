@@ -33,7 +33,10 @@ export const createAuthContext = ctx => {
    */
   const dashboardSettings = () => services.settings.get('dashboard');
 
-  /** Read the session lifetime under the current dashboard policy. */
+  /**
+   * Read the session lifetime under the current dashboard policy.
+   * @returns {Promise<number>} Lifetime in milliseconds.
+   */
   const sessionTtlMs = () => dashboardSessionTtlMs(services.settings);
 
   /**

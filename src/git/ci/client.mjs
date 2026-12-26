@@ -1,3 +1,5 @@
+/** @import { HostDeps } from '../types.d.ts' */
+
 import { stripVTControlCharacters } from 'node:util';
 
 import { z } from 'zod';
@@ -58,7 +60,10 @@ const cache = new Map();
 
 /** @param {Answer} response - GitHub API
  * @param {number} now - Wall time
- * @param {boolean} limited - Message indicates throttling */
+ * @param {boolean} limited - Message indicates throttling
+ * @returns {number}
+ * A retry timestamp in epoch milliseconds, or zero when there is no cooldown.
+ */
 function cooldown(response, now, limited) {
   const h = response.headers;
   const retry = h.get('retry-after');
@@ -81,7 +86,10 @@ function cooldown(response, now, limited) {
 
 /** Refuse oversized diagnostics before parsing or scrubbing.
  * @param {Response} response - Host response
- * @param {number} limit - Byte limit */
+ * @param {number} limit - Byte limit
+ * @returns {Promise<string>}
+ * Text from a response within the configured byte limit.
+ */
 const bounded = async (response, limit) => {
   const chunks = [];
   let size = 0;
@@ -99,7 +107,10 @@ const bounded = async (response, limit) => {
 
 /** Download only the signed artifact, without the API bearer.
  * @param {Context} ctx - Daemon
- * @param {Response} response - GitHub redirect */
+ * @param {Response} response - GitHub redirect
+ * @returns {Promise<Response>}
+ * The artifact response after validating any download redirect.
+ */
 const download = async (ctx, response) => {
   if (response.status !== 302) {
     return response;
@@ -129,7 +140,9 @@ const download = async (ctx, response) => {
 /** Scrub the entire diagnostic before selecting lines in the failed step.
  * @param {string} raw - Plain job log
  * @param {Failure} failure - Step boundaries
- * @param {string} token - Daemon credential */
+ * @param {string} token - Daemon credential
+ * @returns {string} A bounded excerpt from the relevant failed step.
+ */
 export function excerpt(raw, failure, token) {
   const text = scrubText(stripVTControlCharacters(raw), Infinity, token);
   const step = failure.steps[0];
@@ -182,7 +195,9 @@ export async function checkResponse(ctx, id, response, failure) {
 }
 
 /** @param {string} value - Text of the host
- * @param {string} token - Daemon credential */
+ * @param {string} token - Daemon credential
+ * @returns {string} A sanitized display value of at most 200 characters.
+ */
 const cleanText = (value, token) =>
   scrubText(collapseWhitespace(stripVTControlCharacters(value)), 200, token);
 
@@ -208,7 +223,10 @@ const refused = async (response, token) => {
 };
 
 /** @param {Context} ctx - Daemon
- * @param {Project} project - Saved GitHub remote */
+ * @param {Project} project - Saved GitHub remote
+ * @returns {Promise<{ id: string; path: string; token: string; expiresAt: number | null; minted: boolean; workflows?: boolean; refreshDetail?: string; apiHost: HostDeps; checkCurrent?: () => Promise<void>; }>}
+ * Credentials scoped to the selected account and repository path.
+ */
 async function credential(ctx, project) {
   const { account, repo } = await resolveProject(ctx.services, project);
   if (
@@ -239,11 +257,17 @@ async function credential(ctx, project) {
 }
 
 /** @param {Context} ctx - Daemon
- * @param {Project} project - GitHub project */
+ * @param {Project} project - GitHub project
+ * @returns {Promise<{ path: string; clean: (value: string) => string; get<T>(suffix: string, schema: z.ZodType<T>): Promise<T>; log(failure: Failure): Promise<string>; diff(from: string, to: string): Promise<string>; }>}
+ * An authenticated client scoped to this repository.
+ */
 export async function connect(ctx, project) {
   const { id, path, token, checkCurrent } = await credential(ctx, project);
   /** @param {string} suffix - Relative API endpoint
-   * @param {string} [tag] - Conditional read */
+   * @param {string} [tag] - Conditional read
+   * @returns {Promise<Response>}
+   * An accepted API response with its original body.
+   */
   async function request(suffix, tag) {
     await checkLimit(ctx, id);
     await checkCurrent?.();
@@ -273,15 +297,24 @@ export async function connect(ctx, project) {
 
 /** Cache only parsed, allowlisted fields. No log or diff enters the cache.
  * @param {Context} ctx - Daemon
- * @param {{id:string,path:string,token:string,request:(suffix:string,tag?:string)=>Promise<Response>}} client - Repository */
+ * @param {{id:string,path:string,token:string,request:(suffix:string,tag?:string)=>Promise<Response>}} client - Repository
+ * @returns {{ path: string; clean: (value: string) => string; get<T>(suffix: string, schema: z.ZodType<T>): Promise<T>; log(failure: Failure): Promise<string>; diff(from: string, to: string): Promise<string>; }}
+ * Read operations scoped to the account and repository.
+ */
 function readers(ctx, { id, path, token, request }) {
   return {
     path,
-    /** @param {string} value - Display name */
+    /**
+     * @param {string} value - Display name
+     * @returns {string} A display value safe to include in CI summaries.
+     */
     clean: value => cleanText(value, token),
     /** @template T
      * @param {string} suffix - List endpoint
-     * @param {z.ZodType<T>} schema - Allowed fields */
+     * @param {z.ZodType<T>} schema - Allowed fields
+     * @returns {Promise<T>}
+     * Cached or newly fetched data in the caller's parsed result type.
+     */
     async get(suffix, schema) {
       const key = JSON.stringify([id, path, suffix]);
       const old = cache.get(key);
@@ -302,7 +335,10 @@ function readers(ctx, { id, path, token, request }) {
       }
       return data;
     },
-    /** @param {Failure} failure - First failing job */
+    /**
+     * @param {Failure} failure - First failing job
+     * @returns {Promise<string>} A masked excerpt of the selected check failure.
+     */
     async log(failure) {
       const res = await request(`/actions/jobs/${failure.id}/logs`);
       const body = await download(ctx, res);
@@ -311,7 +347,10 @@ function readers(ctx, { id, path, token, request }) {
       return excerpt(raw, failure, token);
     },
     /** @param {string} from - Last green
-     * @param {string} to - Failed commit */
+     * @param {string} to - Failed commit
+     * @returns {Promise<string>}
+     * A bounded patch with controls and secrets removed.
+     */
     async diff(from, to) {
       const res = await request(`/compare/${from}...${to}?per_page=1`);
       const text = await bounded(res, 8 * 1024 * 1024);

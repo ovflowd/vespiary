@@ -168,7 +168,9 @@ const losses = /** @type {[string,(t:TestServices)=>Promise<unknown>][]} */ ([
 
 /** A GitHub repository whose branch rule and check results a test sets, read by
  * the real reader. The queue's own remote stays a folder.
- * @param {Lab} repo - Fixture */
+ * @param {Lab} repo - Fixture
+ * @returns {Promise<{ answer: { total: number | undefined; status: number; checks: { context: string; app_id: null; }[]; conclusion: string | null | undefined; }; asked: () => string[]; }>}
+ */
 const github = async repo => {
   const { projects, git } = repo.t.services;
   const project = await projects.create({

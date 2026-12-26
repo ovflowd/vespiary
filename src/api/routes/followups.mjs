@@ -15,6 +15,29 @@ import { queuerOf } from './queue-links.mjs';
 /** @import { Followup } from '#services/review/followups.mjs' */
 /** @import {RouteContext,Auth} from '../types.d.ts' */
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
+/** @typedef {RouteContext['services']['followups']} FollowupService */
+/** @typedef {Followup & { canExport: boolean }} ExportableFollowup */
+/** @typedef {Awaited<ReturnType<RouteContext['services']['reviews']['metrics']>>} ReviewMetrics */
+
+/**
+ * @typedef {{
+ * items: ExportableFollowup[],
+ * review: {
+ * enabled: boolean, paused: boolean, convergence: 'converge' | 'strict', autoCleanUp: boolean
+ * },
+ * open: Awaited<ReturnType<FollowupService['counts']>>,
+ * waitingLoops: number,
+ * cleanUps: Omit<Awaited<ReturnType<FollowupService['cleanUps']>>[number], 'due'>[]
+ * }} FollowupPageFields
+ */
+
+/**
+ * @typedef {FollowupPageFields & (
+ * Omit<Awaited<ReturnType<FollowupService['groups']>>, 'items'> |
+ * Omit<Awaited<ReturnType<FollowupService['list']>>, 'items'>
+ * )} FollowupPage
+ */
+
 const audience = z
   .enum(['person', 'agents', 'checks'])
   .describe(
@@ -64,16 +87,24 @@ export const exportInput = z.strictObject({
     ),
 });
 
-/** Only an administrator of every project reads follow-ups from private work.
+/**
+ * Only an administrator of every project reads follow-ups from private work.
  * @param {Auth} auth - Requester
- * @param {string[]|null} projects - Their projects */
+ * @param {string[]|null} projects - Their projects
+ * @returns {{ projects: string[] | null, private: boolean }}
+ * A null project list represents access across projects.
+ */
 export const followupScope = (auth, projects) => ({
   projects,
   private: auth.role === 'admin' && projects === null,
 });
 
-/** @param {RouteContext['services']} services - Current access grants
- * @param {Auth} auth - Requester */
+/**
+ * @param {RouteContext['services']} services - Current access grants
+ * @param {Auth} auth - Requester
+ * @returns {Promise<ReturnType<typeof followupScope>>}
+ * The caller's current project scope and access to private follow-ups.
+ */
 export async function scopeFor(services, auth) {
   const projects = await readScope(services, auth);
   return followupScope(auth, projects);
@@ -97,8 +128,12 @@ export async function registerFollowupRoutes(app, ctx) {
       method: 'POST',
       url: '/followups/:id/dismiss',
       preHandler: requireAdmin(),
-      /** @param {RouteContext} context - Services
-       * @param {FastifyRequest} request - HTTP request */
+      /**
+       * @param {RouteContext} context - Services
+       * @param {FastifyRequest} request - HTTP request
+       * @returns {ReturnType<RouteContext['services']['followups']['update']>}
+       * The updated finding, including dismissal details.
+       */
       async handler(context, request) {
         const auth = authOf(request);
         const scope = await scopeFor(context.services, auth);
@@ -120,8 +155,12 @@ const metricsRoute = {
   method: 'GET',
   url: '/review/metrics',
   preHandler: requireRead(),
-  /** @param {RouteContext} context - Services
-   * @param {FastifyRequest} request - HTTP request */
+  /**
+   * @param {RouteContext} context - Services
+   * @param {FastifyRequest} request - HTTP request
+   * @returns {Promise<ReviewMetrics & { followUpCount: number }>}
+   * The follow-up count includes only findings awaiting a person.
+   */
   async handler(context, request) {
     const scope = await scopeFor(context.services, authOf(request));
     const metrics = await context.services.reviews.metrics(scope.projects);
@@ -136,8 +175,13 @@ const registryRoutes = [
     method: 'GET',
     url: '/followups',
     preHandler: requireRead(),
-    /** @param {RouteContext} context - Services
-     * @param {FastifyRequest} request - HTTP request */
+    /**
+     * @param {RouteContext} context - Services
+     * @param {FastifyRequest} request - HTTP request
+     * @returns {Promise<FollowupPage>}
+     * Grouped results include facets and counts. Ungrouped results include a
+     * cursor.
+     */
     async handler(context, request) {
       const scope = await scopeFor(context.services, authOf(request));
       const options = validate(followupQuery, request.query);
@@ -170,8 +214,12 @@ const registryRoutes = [
     method: 'GET',
     url: '/followups/:id',
     preHandler: requireRead(),
-    /** @param {RouteContext} context - Services
-     * @param {FastifyRequest} request - HTTP request */
+    /**
+     * @param {RouteContext} context - Services
+     * @param {FastifyRequest} request - HTTP request
+     * @returns {Promise<ExportableFollowup>}
+     * The visible finding and its current export eligibility.
+     */
     async handler(context, request) {
       const scope = await scopeFor(context.services, authOf(request));
       const item = await context.services.followups.get(
@@ -190,8 +238,12 @@ const registryRoutes = [
     method: 'POST',
     url: '/followups/job',
     preHandler: requireAdmin(),
-    /** @param {RouteContext} context - Services
-     * @param {FastifyRequest} request - HTTP request */
+    /**
+     * @param {RouteContext} context - Services
+     * @param {FastifyRequest} request - HTTP request
+     * @returns {Promise<{ jobId: string, count: number }>}
+     * The queued job and the number of findings assigned to it.
+     */
     async handler(context, request) {
       const auth = authOf(request);
       const scope = await scopeFor(context.services, auth);
@@ -206,8 +258,12 @@ const registryRoutes = [
     method: 'POST',
     url: '/followups/clean-up',
     preHandler: requireAdmin(),
-    /** @param {RouteContext} context - Services
-     * @param {FastifyRequest} request - HTTP request */
+    /**
+     * @param {RouteContext} context - Services
+     * @param {FastifyRequest} request - HTTP request
+     * @returns {Promise<{ jobId: string, count: number }>}
+     * The cleanup job and the number of findings it covers.
+     */
     async handler(context, request) {
       const auth = authOf(request);
       const scope = await scopeFor(context.services, auth);
@@ -227,8 +283,12 @@ const exportRoute = {
   method: 'POST',
   url: '/followups/:id/export',
   preHandler: requireAdmin(),
-  /** @param {RouteContext} context - Services
-   * @param {FastifyRequest} request - HTTP request */
+  /**
+   * @param {RouteContext} context - Services
+   * @param {FastifyRequest} request - HTTP request
+   * @returns {Promise<Followup | { markdown: string }>}
+   * The updated finding after issue export, or its Markdown preview.
+   */
   async handler(context, request) {
     const auth = authOf(request);
     const scope = await scopeFor(context.services, auth);
@@ -245,9 +305,13 @@ const exportRoute = {
   },
 };
 
-/** @param {RouteContext} context - Daemon
+/**
+ * @param {RouteContext} context - Daemon
  * @param {boolean} admin - Can publish
- * @param {Followup[]} items - Visible findings */
+ * @param {Followup[]} items - Visible findings
+ * @returns {Promise<ExportableFollowup[]>}
+ * Findings in input order with publication eligibility.
+ */
 async function withExport(context, admin, items) {
   const connected = new Set();
   if (admin) {

@@ -118,6 +118,8 @@ export const drainOutcomes = async (deps, completed, discover) => {
  * @param {IssueDeps} deps - Issue services
  * @param {OutcomeJob} job - Associations at the time of the outcome
  * @param {'finish'|'landing'} when - Confirmed operation
+ * @returns {Promise<boolean>} True when verifying the endpoint would let an
+ * update be sent.
  */
 async function hasUnverified({ projects, provider }, job, when) {
   const items = (job.links?.issues ?? []).filter(

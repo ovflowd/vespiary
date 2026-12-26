@@ -171,7 +171,11 @@ export const SessionState = class SessionState {
     this.route = route ?? directRoute();
   }
 
-  /** CLIs and their logins are the node's own, and so is the choice. */
+  /**
+   * CLIs and their logins are the node's own, and so is the choice.
+   *
+   * @returns {string} The persisted route key scoped to this node.
+   */
   get #routeKey() {
     return `route:${this.nodeId}`;
   }

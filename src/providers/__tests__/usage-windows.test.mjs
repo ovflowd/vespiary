@@ -306,6 +306,12 @@ describe('Codex usage windows', () => {
  * @param {string} kind
  * @param {number | null} usedPercent
  * @param {number} observedAt
+ * @returns {{ kind: string;
+ * usedPercent: number | null;
+ * resetsAt: null;
+ * windowMinutes: null;
+ * observedAt: number;
+ * }}
  */
 const window = (kind, usedPercent, observedAt) => ({
   kind,

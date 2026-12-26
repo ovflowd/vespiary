@@ -160,6 +160,7 @@ describe('security module', () => {
     /**
      * @param {unknown} body
      * @param {string} bearer
+     * @returns {Promise<Response>}
      */
     const report = (body, bearer) =>
       daemon.httpFetch('/api/v1/security/gate/audit', {

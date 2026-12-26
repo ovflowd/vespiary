@@ -196,7 +196,10 @@ export const TERMS = {
   },
 };
 
-/** @param {string} kind - Integration kind */
+/**
+ * @param {string} kind - Integration kind
+ * @returns {Terms} The policy text, version, and links for this integration kind.
+ */
 export const termsFor = kind => {
   if (!Object.hasOwn(TERMS, kind)) {
     throw new Error('Unknown integration terms');
@@ -204,7 +207,10 @@ export const termsFor = kind => {
   return TERMS[kind];
 };
 
-/** @param {Terms} policy - Service terms */
+/**
+ * @param {Terms} policy - Service terms
+ * @returns {string} The consent statement shown to the person reviewing the policy.
+ */
 export const statement = policy =>
   `I have read and will follow ${policy.name}'s terms and usage policies and I am responsible for how I use it with Vespiary`;
 
@@ -245,7 +251,10 @@ export const connectionKind = (path, body) => {
   }
 };
 
-/** @param {any} settings - Local runtime settings, including older dashboard writes */
+/**
+ * @param {any} settings - Local runtime settings, including older dashboard writes
+ * @returns {string | undefined} The first preferred model, falling back to the configured model.
+ */
 export const localDefault = settings =>
   settings?.preferredModels?.[0] ?? settings?.model;
 
@@ -270,7 +279,10 @@ export const settingsConnections = (settings = {}) => {
   return entries;
 };
 
-/** @param {any} settings - Settings or a patch */
+/**
+ * @param {any} settings - Settings or a patch
+ * @returns {({provider?: string, model?: string, preferredModels?: string[]} | undefined)[]} The orchestrator, swarm, reviewer, and instance settings that can select local models.
+ */
 const localRoles = settings => {
   const roles = [
     settings?.orchestrator,
@@ -285,6 +297,7 @@ const localRoles = settings => {
 
 /** Keep each review tied to its service when one patch connects several kinds.
  * @param {Map<string,{accepted:boolean,termsVersion:string}>} reviews - Acknowledgements
+ * @returns {{ accepted: boolean; termsVersion: string } | { termsByKind: { [k: string]: { accepted: boolean; termsVersion: string } } } | undefined} The receipt payload required to save settings, if there are reviewed terms.
  */
 export const settingsTerms = reviews => {
   if (reviews.size === 1) {
@@ -295,7 +308,10 @@ export const settingsTerms = reviews => {
     : undefined;
 };
 
-/** @param {any} body - Owner action */
+/**
+ * @param {any} body - Owner action
+ * @returns {"mcp" | "skill" | "marketplace" | null} The terms category for a catalog entry, or null for an unrecognized source.
+ */
 function catalogKind(body) {
   if (body?.action === 'save' || body?.action === 'sync') {
     return 'mcp';
@@ -309,6 +325,7 @@ function catalogKind(body) {
 /** Recognize older launch errors, including the CLI notice on its own.
  * @param {string} error - Start failure
  * @param {string} [provider] - Configured provider
+ * @returns {{ kind: string | undefined; name: string } | null} The integration kind and display name from a terms error, or null for another error.
  */
 export const termsFailure = (error, provider) => {
   if (

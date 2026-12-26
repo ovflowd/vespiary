@@ -41,6 +41,7 @@ const SHARED = {
   /**
    * @param {string} id - The sign-in
    * @param {AbortSignal} signal - Cancels the request
+   * @returns {Promise<any>} The state of the sign-in.
    */
   poll: (id, signal) =>
     api.post(`/git/device/${encodeURIComponent(id)}/poll`, undefined, {
@@ -49,10 +50,14 @@ const SHARED = {
   /**
    * @param {string} id - The sign-in
    * @param {AbortSignal} signal - Cancels the request
+   * @returns {Promise<any>} The QR code of the sign-in.
    */
   qr: (id, signal) =>
     api.get(`/git/device/${encodeURIComponent(id)}/qr?format=svg`, { signal }),
-  /** @param {string} id - The sign-in */
+  /**
+   * @param {string} id - The sign-in
+   * @returns {Promise<any>} Settles once the sign-in is cancelled.
+   */
   cancel: id => api.del(`/git/device/${encodeURIComponent(id)}`),
 };
 

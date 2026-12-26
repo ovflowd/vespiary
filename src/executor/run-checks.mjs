@@ -10,7 +10,10 @@ import { metFullDisk } from './failure-kind.mjs';
 /** Runs checks with setup privileges and without a provider process.
  * @param {WrapperRun} run - Launch
  * @param {Supervisor} supervisor - Child controls
- * @param {Pick<AgentIo,'output'|'collector'>} io - Job log, and where the wrapper notes its errors */
+ * @param {Pick<AgentIo,'output'|'collector'>} io - Job log, and where the wrapper notes its errors
+ * @returns {Promise<ChildExit>}
+ * The failed command outcome, or a successful empty outcome with no checks.
+ */
 export async function runChecks(run, supervisor, { output, collector }) {
   const { spec } = run;
   if (spec.queueIntegration) {

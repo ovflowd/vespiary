@@ -13,7 +13,11 @@ import { pickedKey, preferredKey } from '../../lib/project-sources.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { Resource, Markup } from '../../types.d.ts' */
+/**
+ * @typedef {{type: string; fingerprint: string}} HostKey
+ */
+/** @typedef {{keys: HostKey[]; pinned?: HostKey}} HostKeyScan */
 
 /**
  * The scanned keys as radio buttons.
@@ -41,7 +45,11 @@ const KeyChoices = ({ host, keys, selected, onChoose }) =>
     )}
   </fieldset>`;
 
-/** @param {string} id - Encoded remote ID */
+/**
+ * @param {string} id - Encoded remote ID
+ * @returns {Resource<HostKeyScan> & {replace: (value: HostKeyScan) => void}}
+ * The server's offered SSH host keys and the currently pinned key
+ */
 const useScan = id =>
   useResource(
     signal => api.post(`/sources/remotes/${id}/scan`, {}, { signal }),

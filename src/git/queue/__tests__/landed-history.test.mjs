@@ -19,7 +19,9 @@ const repairs = {
 };
 
 /** Work whose two commits both conflict with the target.
- * @param {Awaited<ReturnType<typeof lab>>} repo - Checkout */
+ * @param {Awaited<ReturnType<typeof lab>>} repo - Checkout
+ * @returns {Promise<{ id: string; head: string; }>}
+ */
 async function conflicting({ commit, work, publish, submit, review }) {
   const start = await commit('start', { file: 'top\nmid\nend\n' });
   await publish('HEAD');
@@ -186,7 +188,10 @@ it('lands merged work after the target changed the same file again', async () =>
   const repo = await lab(t, {});
   const { commit, work, publish, submit, review, drain } = repo;
   const lines = Array.from({ length: 30 }, (_, i) => `line ${i}`);
-  /** @param {Record<number,string>} edits - Replaced lines */
+  /**
+   * @param {Record<number,string>} edits - Replaced lines
+   * @returns {string}
+   */
   const text = edits => `${lines.map((s, i) => edits[i] ?? s).join('\n')}\n`;
   const start = await commit('start', { file: text({}) });
   await commit('other', { file: text({ 2: 'other' }) });

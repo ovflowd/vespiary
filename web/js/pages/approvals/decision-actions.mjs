@@ -32,13 +32,20 @@ import { SignIn } from '../accounts/sign-in/dialog.mjs';
 /** @typedef {{account:any,resolve:(answer:boolean)=>void}} CredentialRequest */
 /** @typedef {{action:NonNullable<DecisionOption['action']>,channels:any[],resolve:(answer:boolean)=>void}} ChannelRequest */
 
-/** @param {{dialog:CredentialRequest, done:(answer:boolean)=>void}} props - Human-only credential workflow */
+/**
+ * @param {{dialog:CredentialRequest, done:(answer:boolean)=>void}} props - Human-only credential workflow
+ * @returns {Markup} The dialog for renewing the account's credentials
+ */
 const CredentialDialog = ({ dialog, done }) => {
   const { account } = dialog;
   const login = account.authKind === 'cli_login' && canSignIn(account);
-  /** Handle the owner's cancellation. */
+  /** Handle the owner's cancellation.
+   * @returns {void} No value
+   */
   const cancel = () => done(false);
-  /** Handle the owner's credential update. */
+  /** Handle the owner's credential update.
+   * @returns {void} No value
+   */
   const saved = () => done(true);
 
   return html`<${Modal}
@@ -67,7 +74,10 @@ const CredentialDialog = ({ dialog, done }) => {
  * never saved, as the decision may never be opened again. */
 const proposalDraft = { scope: 'channel-proposal', store: fallbackStore };
 
-/** @param {{dialog:ChannelRequest, done:(answer:boolean)=>void}} props - The channel form as an agent filled it in */
+/**
+ * @param {{dialog:ChannelRequest, done:(answer:boolean)=>void}} props - The channel form as an agent filled it in
+ * @returns {any} Markup for the channel dialog.
+ */
 const ChannelDialog = ({ dialog, done }) => {
   const { action } = dialog;
   const live = useResource(
@@ -83,9 +93,17 @@ const ChannelDialog = ({ dialog, done }) => {
   const title = channel
     ? `Change ${channel.label || channel.id}`
     : `Connect ${platformLabel(action.platform ?? '')}`;
-  /** Leave the decision open. */
+  /**
+   * Leave the decision open.
+   *
+   * @returns {void} Nothing; the dialog reports that it was left.
+   */
   const cancel = () => done(false);
-  /** Answer the decision once the channel is saved. */
+  /**
+   * Answer the decision once the channel is saved.
+   *
+   * @returns {void} Nothing; the dialog reports that it was saved.
+   */
   const saved = () => done(true);
 
   return html`<${Modal}
@@ -150,7 +168,9 @@ const confirmBody = (approval, action, text) => {
 
 /** @param {any} approval - The decision
  * @param {DecisionOption} option - Selected option
- * @param {string} note - Note sent with the choice */
+ * @param {string} note - Note sent with the choice
+ * @returns {Markup} Whether the reviewer confirmed the choice
+ */
 const confirmNoteAndChoice = (approval, option, note) => {
   const { action } = option;
   const effect = actionDescription(action) || option.consequence;
@@ -177,7 +197,10 @@ const currentChannels = async changed => {
 };
 
 /** @param {{approval:any,option:DecisionOption,note:string,saved:boolean}} answer - Decision, the owner's choice, their note and whether they already completed its dialog
- * @param {(dialog:CredentialRequest|ChannelRequest)=>void} open - Open the owner's dialog */
+ * @param {(dialog:CredentialRequest|ChannelRequest)=>void} open - Open the owner's dialog
+ * @returns {Promise<boolean>} Whether the choice passed confirmation and any
+ * required reauthorization
+ */
 const confirmChoice = async ({ approval, option, note, saved }, open) => {
   const { action } = option;
   if (!opensOwnerDialog(action) || note.trim()) {
@@ -205,7 +228,10 @@ const confirmChoice = async ({ approval, option, note, saved }, open) => {
   return true;
 };
 
-/** @param {{approval:any, check?:Markup, onDone:()=>Promise<void>, list?:OpenOne, startOpen?:boolean}} props - Decision, refresh callback and where it stands */
+/**
+ * @param {{approval:any, check?:Markup, onDone:()=>Promise<void>, list?:OpenOne, startOpen?:boolean}} props - Decision, refresh callback and where it stands
+ * @returns {Markup} A decision card wired to submit the chosen option
+ */
 export const ChooseDecision = ({
   approval,
   check,
@@ -220,7 +246,9 @@ export const ChooseDecision = ({
   const saved = useRef(false);
 
   /** @param {DecisionOption} option - Selected option
-   * @param {string} note - Owner's note */
+   * @param {string} note - Owner's note
+   * @returns {Promise<boolean>} Whether the selected decision was accepted
+   */
   const choose = async (option, note) => {
     const accepted = await confirmChoice(
       { approval, option, note, saved: saved.current },

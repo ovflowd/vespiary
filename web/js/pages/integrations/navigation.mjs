@@ -5,9 +5,13 @@ import { html } from '../../lib/html.mjs';
 import { needsReview } from './card.mjs';
 import { SECTIONS } from './sections.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 /** Count each affected connection once, plus nodes lacking a configured CLI.
  * @param {any[]} items - Integration summaries
  * @param {any[]} nodes - Node update reports
+ * @returns {Record<string, number>} Counts of entries needing attention, keyed
+ * by group
  */
 export function attentionCounts(items, nodes) {
   const counts = /** @type {Record<string,number>} */ ({});
@@ -43,6 +47,8 @@ export function attentionCounts(items, nodes) {
 
 /** @param {Record<string,number>} counts - Items needing attention per group
  * @param {boolean} failed - Whether health data is unavailable
+ * @returns {{id: string; text: string; label: Markup}[]} Tab IDs, plain labels,
+ * and labels with attention indicators
  */
 export const integrationTabs = (counts, failed) =>
   SECTIONS.map(({ id, group, label, icon }) => {

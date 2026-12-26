@@ -11,6 +11,7 @@ import { formatMessage } from '../format.mjs';
 import { enqueueNotification } from '../outbox.mjs';
 import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
 
+/** @import { Approval } from '../../services/models.d.ts' */
 /** @import { LandingChange } from '#services/decision-types.d.ts' */
 /** @import { PlatformName } from '../types.d.ts' */
 
@@ -27,6 +28,7 @@ const FAKE = 'See the change on GitHub: https://evil.example/x';
  * @param {LandingChange | null} change - The page the queue found
  * @param {{ title?: string, quoted?: boolean }} [words] - Its title and who
  * worded it
+ * @returns {Promise<Approval>}
  */
 const fileLanding = async (
   h,
@@ -68,7 +70,9 @@ const fileLanding = async (
 
 /** What the owner got about an approval in private.
  * @param {Awaited<ReturnType<typeof createHarness>>} h - Chats
- * @param {string} ref - The approval */
+ * @param {string} ref - The approval
+ * @returns {string[]}
+ */
 const announced = (h, ref) =>
   h
     .sent()

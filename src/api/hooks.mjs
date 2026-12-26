@@ -101,7 +101,10 @@ export const registerGuards = app => {
  * @returns {void}
  */
 export const registerRequestHooks = (app, services) => {
-  /** Read the session lifetime under the current dashboard policy. */
+  /**
+   * Read the session lifetime under the current dashboard policy.
+   * @returns {Promise<number>} Lifetime in milliseconds.
+   */
   const sessionTtlMs = () => dashboardSessionTtlMs(services.settings);
 
   app.addHook('onRequest', async (request, reply) => {

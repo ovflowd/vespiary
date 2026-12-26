@@ -248,6 +248,8 @@ export const wipeLeftoverEnvFiles = async (runDir, before) => {
 /** A hook refresh must not destroy an adopted Codex draft.
  * @param {TmuxDriver} driver - Persistent terminal
  * @param {Session} session - Running session
+ * @returns {Promise<"keep" | "restart" | "wait">}
+ * Whether to keep the session, wait for a draft, or restart with new hooks.
  */
 export const hookRefresh = async (driver, session) => {
   const security = await driver.runtime.services.settings.get('security');

@@ -17,6 +17,7 @@ import { RowAction, RowActions } from './row-actions.mjs';
 import { SplitButton } from './split-button.mjs';
 import { Toggletip } from './tooltip.mjs';
 
+/** @import { ComponentChildren } from 'preact' */
 /** @import { Change, Entry } from './notifications.mjs' */
 /** @import { Project } from './project-link.mjs' */
 /** @import { RefObject } from 'preact' */
@@ -162,7 +163,10 @@ const Moves = ({ job, reload, denied }) => {
       </div>`;
 };
 
-/** @param {QueuedProps} props - Job and whether it may be parked */
+/**
+ * @param {QueuedProps} props - Job and whether it may be parked
+ * @returns {Markup} Markup for “Park”.
+ */
 const Park = ({ job, reload, labelled, denied }) =>
   html`<${RowAction}
     labelled=${labelled}
@@ -177,6 +181,7 @@ const Park = ({ job, reload, labelled, denied }) =>
  * two entries in a menu.
  * @param {{label: string, labelled: JobActionsProps['labelled'], run: (sameCommit: boolean) => Promise<void>}} props
  * - Accessible name, whether to show the text and what reruns the job
+ * @returns {Markup} Markup for “Run again”, or no content when hidden.
  */
 const RerunChoice = ({ label, labelled, run }) => {
   const sameCommit = html`<${RowAction}
@@ -225,7 +230,10 @@ const rerunMessage = (mode, next) => {
   return `${messages.get(mode) ?? 'Job queued again.'}${note}`;
 };
 
-/** @param {any} job - Job that may wait for a runner approval */
+/**
+ * @param {any} job - Job that may wait for a runner approval
+ * @returns {boolean | undefined} Whether the job has a runner approval hold that has yet to be released.
+ */
 const isHeld = job =>
   job.metadata?.runnerHold && !job.metadata.runnerHold.released;
 
@@ -313,6 +321,7 @@ export const runAgainAction = ({ job, project, reload, onRerun, labelled }) => {
 
 /** Look up the current state and permissions for a linked job.
  * @param {{id:string}} props - Related job
+ * @returns {ComponentChildren} Look up the current state and permissions for a linked job.
  */
 export const RelatedRunAgain = ({ id }) => {
   const { data, reload } = useResource(
@@ -427,7 +436,10 @@ export const JobActions = ({
     ${waiting ? html`<${PriorityDialog} key=${`priority-${job.id}`} job=${job} reload=${reload} showRef=${priority} />` : null}`;
 };
 
-/** @param {{title:string,row:Entry,project?:Project,change:Change}} props - Job notice */
+/**
+ * @param {{title:string,row:Entry,project?:Project,change:Change}} props - Job notice
+ * @returns {Markup} Markup for the related run again, or no content when hidden.
+ */
 export const JobNoticeAction = ({ row, project, change, title }) => {
   if (row.kind !== 'job') {
     return null;
@@ -436,7 +448,10 @@ export const JobNoticeAction = ({ row, project, change, title }) => {
   if (row.state === 'parked') {
     return html`<${RelatedRunAgain} id=${id} />`;
   }
-  /** Mark the original notice read after the action succeeds. */
+  /**
+   * Mark the original notice read after the action succeeds.
+   * @returns {unknown} Mark the original notice read after the action succeeds.
+   */
   const reload = () => change('read', row.key);
   return runAgainAction({
     job: {

@@ -15,6 +15,8 @@ import {
 import { retireInput } from '../wake.mjs';
 import { confirmation, followTurn } from './receipt.mjs';
 
+/** @import { PanePrompt, Tmux } from './types.d.ts' */
+/** @import { OrchestratorRuntime } from '../runtime.mjs' */
 /**
  * @import {
  *   GuardState,
@@ -25,7 +27,14 @@ import { confirmation, followTurn } from './receipt.mjs';
  * } from '../types.d.ts'
  */
 /** @import { TmuxDriver } from './driver.mjs' */
-/** @import { PaneHints, ProviderAdapter } from '#providers/types.d.ts' */
+/**
+ * @import {
+ * PaneHints,
+ * ProviderAdapter,
+ * SetupScreen,
+ * UsageLimit,
+ * } from '#providers/types.d.ts'
+ */
 
 /**
  * @param {TmuxDriver} driver - Interactive session
@@ -59,6 +68,8 @@ export const typeNudge = async (driver, line, requests, onReply) => {
  * @param {GuardState} guard - Current session
  * @param {string} pane - Captured terminal
  * @param {PaneHints} hints - Active provider
+ * @returns {string | null}
+ * Observed text, or null when the pane does not expose it.
  */
 export const observeInput = (guard, pane, hints) => {
   const input = promptInput(pane, hints);
@@ -151,19 +162,41 @@ export const readForGuard = async (driver, provider, activity) => {
  * @param {TmuxDriver} driver - Interactive session
  * @param {PaneHints} hints - Provider patterns
  * @param {boolean} usageRetry - May type over a previous limit notice
+ * @returns {{ runtime: OrchestratorRuntime;
+ * tmux: Tmux;
+ * capture: (before?: string) => Promise<string>;
+ * refused: (view: ReturnType<(pane: string) => PaneView>) => boolean |
+ * PanePrompt | UsageLimit | SetupScreen | null;
+ * classify: (pane: string) => PaneView;
+ * idle: (pane: string) => boolean;
+ * unchanged: (pane: string, input: string) => boolean;
+ * hints: PaneHints;
+ * driver: TmuxDriver;
+ * leading: () => boolean;
+ * blocked: (view: ReturnType<(pane: string) => PaneView>) => boolean;
+ * usageRetry: boolean;
+ * observe: (snapshot: string) => string | null;
+ * }} Pane operations bound to the current hints and leadership term.
  */
 const reader = (driver, hints, usageRetry) => {
   const { runtime, tmux } = driver;
   // The store check yields, as does the final capture. Fence the actual
   // keypress synchronously so neither an edit nor a new term slips through.
   const epoch = runtime.ctx.leaderEpoch();
-  /** Is this still the term in which the submission began? */
+  /**
+   * Is this still the term in which the submission began?
+   *
+   * @returns {boolean}
+   * Whether the runtime can still send input under the original leader epoch.
+   */
   const leading = () =>
     runtime.active &&
     runtime.ctx.isLeader() &&
     runtime.ctx.leaderEpoch() === epoch;
   /**
    * @param {string} [before] - Previous display when waiting for the first echo
+   * @returns {Promise<string>}
+   * A capture with another read allowed when the pane has not redrawn.
    */
   const capture = async before => {
     let pane = await driver.captureInput(hints);
@@ -184,15 +217,28 @@ const reader = (driver, hints, usageRetry) => {
     observeInput(runtime.guard, pane, hints);
     return pane;
   };
-  /** @param {string} pane - Captured terminal */
+  /**
+   * @param {string} pane - Captured terminal
+   * @returns {PaneView} The pane state using this session's provider hints.
+   */
   const classify = pane => classifyPane(pane, hints, runtime.clock.now());
-  /** @param {ReturnType<typeof classify>} view - Controls after Enter */
+  /**
+   * @param {ReturnType<typeof classify>} view - Controls after Enter
+   * @returns {boolean | PanePrompt | UsageLimit | SetupScreen | null}
+   * The first refusal signal, with usage limits ignored during a usage retry.
+   */
   const refused = view =>
     view.dialog || view.screen || view.prompt || (!usageRetry && view.limited);
-  /** @param {ReturnType<typeof classify>} view - Current controls */
+  /**
+   * @param {ReturnType<typeof classify>} view - Current controls
+   * @returns {boolean} Whether typing must wait for the pane to clear.
+   */
   const blocked = view =>
     blocksTyping(view) || (!usageRetry && view.limited !== null);
-  /** @param {string} pane - Captured terminal */
+  /**
+   * @param {string} pane - Captured terminal
+   * @returns {boolean} Whether a verified blank prompt is ready for new input.
+   */
   const idle = pane => {
     const view = classify(pane);
     return view.ready && !blocked(view) && emptyPrompt(pane, hints);
@@ -200,10 +246,15 @@ const reader = (driver, hints, usageRetry) => {
   /**
    * @param {string} pane - Snapshot
    * @param {string} input - Expected composer
+   * @returns {boolean}
+   * Whether the live prompt still contains the owned text and can be submitted.
    */
   const unchanged = (pane, input) =>
     !blocked(classify(pane)) && promptInput(pane, hints) === input;
-  /** @param {string} snapshot - Observed terminal before a retry */
+  /**
+   * @param {string} snapshot - Observed terminal before a retry
+   * @returns {string | null} Visible input, or null when it cannot be observed.
+   */
   const observe = snapshot => observeInput(runtime.guard, snapshot, hints);
   return {
     runtime,
@@ -229,6 +280,8 @@ const reader = (driver, hints, usageRetry) => {
  * @param {Reader} pane - Terminal
  * @param {string} before - Display before typing
  * @param {boolean} paste - Whether the text went through the paste buffer
+ * @returns {Promise<string>}
+ * The latest capture after giving the echo a chance to appear.
  */
 const captureEcho = async ({ driver, capture, hints }, before, paste) => {
   let echo = await capture(before);
@@ -303,7 +356,11 @@ const prepare = async (
   { runtime, tmux, capture, unchanged, idle, driver, leading },
   recover
 ) => {
-  /** @param {string} pane - Captured terminal */
+  /**
+   * @param {string} pane - Captured terminal
+   * @returns {boolean}
+   * Whether the pane is ready for new text or still owns the recovered draft.
+   */
   const safe = pane =>
     recover
       ? runtime.guard.outstanding?.input === recover && unchanged(pane, recover)
@@ -435,6 +492,7 @@ export const submitLine = async (
   /**
    * @param {Reader} terminal - Terminal
    * @param {string} input - Verified input
+   * @returns {Promise<boolean>} Whether Enter was sent for the prepared input.
    */
   const pressEnter = (terminal, input) => submitEnter(terminal, input, wake);
   let typed = null;

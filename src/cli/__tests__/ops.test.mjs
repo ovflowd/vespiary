@@ -43,7 +43,10 @@ async function json(args) {
   return result.json();
 }
 
-/** Routes of modules that would spawn or sample when started. */
+/**
+ * Routes of modules that would spawn or sample when started.
+ * @returns {Pick<Module, 'name' | 'routes' | 'rootRoutes'>}
+ */
 const routesOnly = (/** @type {Module} */ module) => ({
   name: module.name,
   routes: module.routes,

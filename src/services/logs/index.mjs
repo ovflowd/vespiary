@@ -9,6 +9,7 @@ import { safeLogData } from './redaction.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { LogEntry, LogQuery, ServiceDeps, Subject } from '../types.d.ts' */
+/** @import { BoundOperations } from '../types.d.ts' */
 
 /** The entries one page holds by default, and at most. */
 export const LOG_PAGE = 50;
@@ -83,5 +84,7 @@ const list = async (deps, query = {}) => {
  * for it alone.
  *
  * @param {ServiceDeps} deps - The store and transactor
+ * @returns {BoundOperations<{ list: typeof list, record: typeof record }>} The
+ * bound log operations
  */
 export const createLogsService = deps => bindOperations(deps, { list, record });

@@ -6,6 +6,8 @@ import { PageHeader } from '../components/ui/page-header.mjs';
 import { html } from '../lib/html.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
+
 /**
  * The part of the guide for people who write: the page has a title of its own,
  * and how to extend the renderer is for the docs.
@@ -32,7 +34,9 @@ const guide = async signal => {
   return forWriters(source);
 };
 
-/** Shows the same guide shipped with the standalone documentation. */
+/** Shows the same guide shipped with the standalone documentation.
+ * @returns {Markup} The Markdown guide with loading and fetch error states
+ */
 export const MarkdownHelpPage = () => {
   const resource = useResource(guide, []);
   return html`<${PageHeader} title="Markdown guide" />

@@ -15,6 +15,7 @@ import { PolicyField, PolicyGroups } from '../policy-fields.mjs';
 import { PolicyList } from '../policy-list.mjs';
 import { InheritedField, SettingRow, SettingsCard } from '../settings-card.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
 const defaults = mergeQueueSchema.parse({ enabled: true });
@@ -22,7 +23,10 @@ const schema = z.toJSONSchema(mergeQueueSchema, { io: 'input' });
 
 const saved = fn();
 
-/** @param {{initial?:Record<string,any>,off?:boolean,onPatch?:(patch:any)=>void}} props - Interactive sparse draft, and whether the global queue is off */
+/**
+ * @param {{initial?:Record<string,any>,off?:boolean,onPatch?:(patch:any)=>void}} props - Interactive sparse draft, and whether the global queue is off
+ * @returns {VNode} Markup for the project policy.
+ */
 const Queue = ({ initial = {}, off, onPatch }) => {
   const [patch, setPatch] = useState(initial);
   /** @param {any} next - Edited overrides */
@@ -213,7 +217,10 @@ const rowCases = {
   },
 };
 
-/** @param {{name:keyof typeof rowCases}} props - Policy list under test */
+/**
+ * @param {{name:keyof typeof rowCases}} props - Policy list under test
+ * @returns {VNode} Markup for the policy list.
+ */
 function DraftList({ name }) {
   const { schema: listSchema, items } = rowCases[name];
   const initial = { policy: { [name]: items } };
@@ -253,7 +260,10 @@ function unfinishedRow(name) {
         ><${DraftList} name=${name}
       /><//>`,
     play: async ({ canvas }) => {
-      /** @param {number} index - Row position */
+      /**
+       * @param {number} index - Row position
+       * @returns {HTMLElement} The row element at the requested position.
+       */
       const input = index =>
         name === 'checks'
           ? canvas.getByRole('textbox', { name: `check ${index}` })

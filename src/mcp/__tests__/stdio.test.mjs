@@ -23,6 +23,7 @@ import { serveStdio } from '../stdio.mjs';
  * Runs the proxy over in-memory pipes and collects warnings for assertions.
  * @param {string} socket - Daemon socket or intentionally missing path
  * @param {string | null} role - Requested socket role
+ * @returns {{ stdin: PassThrough; stdout: PassThrough; warnings: string[]; done: Promise<void>; }}
  */
 const proxyStreams = (socket, role) => {
   const stdin = new PassThrough();

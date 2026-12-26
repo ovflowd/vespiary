@@ -21,7 +21,7 @@ import { readFrom } from '../file-follow.mjs';
 import { readTail, readTailOrGzipped } from '../file-tail.mjs';
 import { readJson } from '../fs.mjs';
 
-/** @import { FileHandle } from 'node:fs/promises' */
+/** @import { FileHandle, FileReadResult } from 'node:fs/promises' */
 
 const dir = await mkdtemp(join(tmpdir(), 'vespiary-fs-'));
 after(() => rm(dir, { recursive: true, force: true }));
@@ -92,6 +92,7 @@ describe('fs helpers', () => {
        * @param {number} offset
        * @param {number} length
        * @param {number} position
+       * @returns {Promise<FileReadResult<NodeJS.ArrayBufferView>>}
        */
       async function (buffer, offset, length, position) {
         await handle.truncate(4);
