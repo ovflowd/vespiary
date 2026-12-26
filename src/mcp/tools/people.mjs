@@ -5,6 +5,7 @@ import { redactUrl } from '#core/url.mjs';
 import { enqueueNotification } from '#messaging/outbox.mjs';
 import { channelsWithWeb } from '#messaging/web-chat.mjs';
 import { clarify } from '#orchestrator/decisions.mjs';
+import { projectJobBranches } from '#services/job-branch.mjs';
 
 import { audit } from './audit.mjs';
 import { defineTool } from './definition.mjs';
@@ -62,12 +63,13 @@ export const peopleTools = [
         source: redactUrl(project.source),
         defaultBranch: project.defaultBranch,
         pushBranches: project.pushBranches,
+        jobBranchPatterns: projectJobBranches(project),
         labels: project.labels,
       }));
       const lines = view.map(
         project =>
           `- ${project.name} (${project.sourceKind} ${project.source}, branch ${project.defaultBranch ?? 'default'}` +
-          `${project.pushBranches ? ', pushes branches' : ''})`
+          `${project.pushBranches ? ', pushes branches' : ''}, custom job branches: ${project.jobBranchPatterns.join(', ') || 'none'})`
       );
 
       return result(lines.join('\n') || 'No projects registered.', {

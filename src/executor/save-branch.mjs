@@ -2,7 +2,7 @@ import { join } from 'node:path';
 
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
-import { watchPush } from '#git/branches/ownership.mjs';
+import { jobBranchOwner, watchPush } from '#git/branches/ownership.mjs';
 import { deliver, SHORT_CHECKS_ONLY } from '#git/delivery.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { prepareTransport } from '#git/transport.mjs';
@@ -148,6 +148,7 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
     const result = await runtime.workspaces.finalize({
       workspace: /** @type {Workspace} */ (workspace),
       project: grant.pushProject,
+      owner: jobBranchOwner(runtime.ctx.services.kv, job.projectId, item.id),
       observe:
         runtime.ctx.config.cluster.mode === 'satellite'
           ? undefined

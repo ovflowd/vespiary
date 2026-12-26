@@ -4,8 +4,16 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+### Added
+
+- Owners can allow [custom job branch names](docs/git.md#job-branch-names) per project.
+  Existing projects keep their current behavior. Update the primary first, then all satellites
+  before enabling patterns. Older nodes refuse custom pushes.
+
 ### Changed
 
+- Pre-push hooks can run with an empty `/proc` when the host refuses a private procfs mount.
+  The executor excludes resource events from a launcher unit shared with a job.
 - `vespiary doctor` now warns about programs and settings of the daemon's user that belong to another
   user, as the log does at each start, and names their paths.
 - One passkey confirmation now covers every sensitive action for ten minutes in that browser

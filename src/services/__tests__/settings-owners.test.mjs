@@ -236,6 +236,7 @@ describe('fields of a project for owners', () => {
           mergeQueue: { enabled: true },
           land: { checks: [] },
           protectedBranches: ['next'],
+          jobBranchPatterns: ['feat/*'],
           review: { enabled: false },
           brandNew: 'x',
         },
@@ -245,6 +246,7 @@ describe('fields of a project for owners', () => {
         'providerOverrides.mergeQueue.enabled',
         'providerOverrides.land.checks',
         'providerOverrides.protectedBranches',
+        'providerOverrides.jobBranchPatterns',
         'providerOverrides.review.enabled',
         'providerOverrides.brandNew',
       ]

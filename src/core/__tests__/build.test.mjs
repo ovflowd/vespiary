@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
+import { packedFilename } from '#test/pack.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
 import { computeBuild, ownBuild } from '../build.mjs';
@@ -109,7 +110,7 @@ describe('build id', () => {
         maxBuffer: 16 * 1024 * 1024,
       }
     );
-    const [{ filename }] = JSON.parse(packed.stdout);
+    const filename = packedFilename(packed.stdout);
     await execFileAsync('tar', ['-xzf', filename], { cwd: dir.path });
 
     const installed = await computeBuild(join(dir.path, 'package'));

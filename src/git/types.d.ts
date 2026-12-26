@@ -6,6 +6,7 @@ export type PushProject = Pick<
   Project,
   'sourceKind' | 'source' | 'defaultBranch'
 > & {
+  jobBranchPatterns?: string[];
   protection?: {
     type: HostType;
     api: string | null;

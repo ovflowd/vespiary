@@ -2,7 +2,9 @@ import { realpath } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 
 import { REAL_COMMITS_ENV } from '#core/constants.mjs';
+import { runCommand } from '#core/process.mjs';
 
+import { COMMAND_PROBE_TIMEOUT_MS } from './constants.mjs';
 import { gitConfigEnv } from './git.mjs';
 
 /** @import {FileHandle} from 'node:fs/promises' */
@@ -30,8 +32,6 @@ const baseSandbox = [
     dir,
     dir,
   ]),
-  '--proc',
-  '/proc',
   '--dev',
   '/dev',
   '--tmpfs',
@@ -41,6 +41,34 @@ const baseSandbox = [
   '--dir',
   '/run/scratch',
 ];
+
+/**
+ * Probe with a fixed command before any hook runs. Some outer sandboxes
+ * permit a private PID namespace but deny mounting its procfs. Leave /proc
+ * empty there. Never bind the host's /proc or replay a hook on failure.
+ * @param {typeof runCommand} [run] - Probe runner
+ * @returns {Promise<string[]>} Bubblewrap arguments for the hook
+ */
+export async function hookSandboxArgs(run = runCommand) {
+  const sandbox = [...baseSandbox, '--proc', '/proc'];
+  const probe = await run(
+    '/usr/bin/bwrap',
+    [...sandbox, '--', '/usr/bin/true'],
+    {
+      env: {},
+      cwd: '/',
+      timeoutMs: COMMAND_PROBE_TIMEOUT_MS,
+    }
+  );
+  return probe.code === 1 && /Can't mount proc on \/proc:/i.test(probe.stderr)
+    ? [...baseSandbox, '--dir', '/proc']
+    : sandbox;
+}
+
+// A wrapper may run the hooks again after a repair. Keep only the fixed
+// arguments here, never a worktree path or a network permission.
+/** @type {Promise<string[]> | undefined} */
+let profileArgs;
 
 /** Mount only the toolchain, worktree and read-only Git data.
  * @param {LaunchSpec} spec - Daemon-selected paths
@@ -53,6 +81,8 @@ const hookSandbox = async (spec, path) => {
     root: spec.cwd,
     commonDir: null,
   };
+  profileArgs ??= hookSandboxArgs();
+  const base = await profileArgs;
   const actualRoot = await realpath(root).catch(() => null);
   let actualCommon = null;
   if (commonDir) {
@@ -61,7 +91,7 @@ const hookSandbox = async (spec, path) => {
   if (actualRoot !== root || actualCommon !== commonDir) {
     return null;
   }
-  const sandbox = [...baseSandbox, '--bind', root, root];
+  const sandbox = [...base, '--bind', root, root];
   if (commonDir) {
     sandbox.push(
       '--ro-bind',

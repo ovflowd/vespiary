@@ -466,6 +466,14 @@ vespiary projects branches work octo/site
 vespiary projects import git:work octo/site --branch main --push --profile bot
 ```
 
+An owner can allow [custom job branches](git.md#job-branch-names) on one project.
+The command keeps other overrides. A job can then request e.g. `--branch feat/ui-tabs`.
+
+```sh
+vespiary projects set web jobBranchPatterns 'feat/ui-*,fix/api-*'
+vespiary projects set web jobBranchPatterns null  # disable custom pushes
+```
+
 For trusted Git or Git-backed path projects, `vespiary projects set web reviewInstall true`
 enables [npm setup for read-only reviews](design/project-sources.md#security).
 Use `false` to restore the default. An explicit setup command takes precedence.

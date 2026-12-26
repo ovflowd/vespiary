@@ -99,7 +99,7 @@ const queueEnqueueInput = z.strictObject({
     'branch, tag or commit to start from'
   ),
   branch: enqueueSchema.shape.branch.describe(
-    'work branch name (default vespiary/<job id>)'
+    'work branch name (default vespiary/<job id>). For custom pushes choose a fresh name matching jobBranchPatterns from list_projects.'
   ),
   labels: enqueueSchema.shape.labels.describe('node labels the job needs'),
   gpu: enqueueSchema.shape.gpu.describe(

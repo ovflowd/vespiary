@@ -146,7 +146,7 @@ For each job, the executor:
 2. Asks for the job's [git grant](design/git-profiles.md#grants) (its project's account and
    profile, from the primary on a satellite) and, with its credential, fetches the project into a
    blobless clone in `repos/<project>`, shared by its jobs, and creates
-   a worktree in `worktrees/<project>/<job>` on the branch `vespiary/<job-id>`, from the job's base
+   a worktree in `worktrees/<project>/<job>` on `vespiary/<job-id>` or a [requested branch](git.md#job-branch-names), from the job's base
    ref, with a scratch folder as `TMPDIR`. The files of the commits the job starts from, merges,
    lands or is compared with are fetched first. An agent has no Git login, so in a private project
    it may not be able to read other versions of a file, as `git blame` does. A `path` project that

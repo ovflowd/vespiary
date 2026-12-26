@@ -46,6 +46,14 @@ describe('projects, people and accounts', () => {
     await ok(['projects', 'set', 'web', 'push', 'off']);
     const shown = await json(['projects', 'show', 'web']);
     assert.equal(shown.pushBranches, false);
+    const patterns = ['projects', 'set', 'web', 'jobBranchPatterns'];
+    const named = await json([...patterns, 'feat/ui-*, fix/api-*']);
+    assert.deepEqual(named.providerOverrides.jobBranchPatterns, [
+      'feat/ui-*',
+      'fix/api-*',
+    ]);
+    const cleared = await json([...patterns, 'null']);
+    assert.deepEqual(cleared.providerOverrides.jobBranchPatterns, []);
     const badKey = await fails(['projects', 'set', 'web', 'colour', 'blue']);
     assert.match(badKey, /colour/);
     const list = await ok(['projects', 'ls']);

@@ -7,7 +7,7 @@ import { gitPolicySchema } from '#config/sections/git-policy.mjs';
 import { instanceSchema } from '#config/sections/system.mjs';
 import { invalid } from '#core/errors.mjs';
 import { runCommand } from '#core/process.mjs';
-import { runGitHooks } from '#executor/git-hooks.mjs';
+import { hookSandboxArgs, runGitHooks } from '#executor/git-hooks.mjs';
 import { checkProtection } from '#executor/push.mjs';
 import { deliverBranch } from '#executor/save-branch.mjs';
 import { createSupervisor } from '#executor/supervisor.mjs';
@@ -175,6 +175,34 @@ it('scrubs dashboard credentials while preserving the job route', () => {
   assert.match(text, /example.com\/#\/jobs\/j_1/);
 });
 
+it('uses an empty proc directory only for denied proc mounts and keeps all namespaces private', async () => {
+  const standard = await hookSandboxArgs(async () => ({
+    code: 0,
+    stdout: '',
+    stderr: '',
+  }));
+  const denied = await hookSandboxArgs(async (binary, args, options) => {
+    assert.equal(binary, '/usr/bin/bwrap');
+    assert.deepEqual(args, [...standard, '--', '/usr/bin/true']);
+    assert.deepEqual(options?.env, {});
+    return {
+      code: 1,
+      stdout: '',
+      stderr: "bwrap: Can't mount proc on /proc: Operation not permitted",
+    };
+  });
+  const unrelated = await hookSandboxArgs(async () => ({
+    code: 1,
+    stdout: '',
+    stderr: 'unshare failed',
+  }));
+  assert.deepEqual(unrelated, standard);
+  assert.ok(standard.includes('--unshare-all'));
+  assert.deepEqual(standard.slice(-2), ['--proc', '/proc']);
+  assert.deepEqual(denied, [...standard.slice(0, -2), '--dir', '/proc']);
+  assert.equal(denied.filter(arg => arg === '/proc').length, 1);
+});
+
 it('runs argv hooks in order, strips secrets, warns and blocks', async test => {
   await using t = await createTestServices();
   const cwd = join(t.paths.home, 'tree');
@@ -225,23 +253,24 @@ it('runs argv hooks in order, strips secrets, warns and blocks', async test => {
   assert.equal(options.env?.SECRET, undefined);
   assert.equal(options.env?.HOME, '/run/home');
   const text = await readFile(file, 'utf8');
+  // Check the mount mode the hook actually used. Neither mode exposes
+  // host procfs, even on a runner which denies fresh proc mounts.
+  const proc = argv[argv.indexOf('/proc') - 1];
+  assert.ok(proc === '--proc' || proc === '--dir');
+  assert.equal(argv.filter(arg => arg === '/proc').length, 1);
   const probe = await runCommand(
     '/usr/bin/bwrap',
     [
       '--unshare-all',
-      '--proc',
-      '/proc',
       '--ro-bind',
       '/usr',
       '/usr',
-      '--ro-bind-try',
-      '/lib',
-      '/lib',
-      '--ro-bind-try',
-      '/lib64',
-      '/lib64',
-      // A nested sandbox can permit namespaces but refuse the hook's proc mount.
-      '--proc',
+      ...['/lib', '/lib64', '/bin', '/sbin'].flatMap(dir => [
+        '--ro-bind-try',
+        dir,
+        dir,
+      ]),
+      proc,
       '/proc',
       '/usr/bin/true',
     ],

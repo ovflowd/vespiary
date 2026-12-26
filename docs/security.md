@@ -2300,6 +2300,16 @@ the sandbox. No server executable is installed or verified by Vespiary.
 
 ## Git policy
 
+[Custom job branch names](git.md#job-branch-names) let a project's jobs create remote
+branches outside the usual namespace. Only owners can enable them. The executor checks the
+recorded name against a fresh push grant. Default, landing and protected branches remain
+off limits. The executing daemon records the project, repository fingerprint, branch, job and tip
+after Git confirms creation and the protected refs pass verification. An existing custom
+branch requires that job's receipt at the exact advertised tip and a fast-forward.
+An interrupted push can leave a branch without proof. A satellite keeps its receipts locally,
+so another node cannot use them. Use fresh names and keep host rules
+in place, since Git cannot distinguish deletion and recreation at the same commit.
+
 Only admins may change [Git policy](git.md) or confirm manual cleanup. Keep host-side
 branch protection enabled and deny bypass to the project account. Cleanup checks live
 protection and uses a lease on the exact tip. A lease cannot lock host settings or

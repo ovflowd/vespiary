@@ -17,6 +17,7 @@ import { delegated, installedLimits, protectsWrappers } from '../controls.mjs';
 import { launchWrapper } from '../launcher.mjs';
 import { memoryBytes, unitLimits } from '../limits.mjs';
 import {
+  attemptGroup,
   causedExit,
   namesVictim,
   resourceFailure,
@@ -244,6 +245,25 @@ describe('job limits', () => {
       memoryMax: 2097152,
       cpuUsec: 56,
     });
+  });
+
+  it('attributes counters only to a separate wrapper unit', async () => {
+    const outer = '/sys/fs/cgroup/vespiary-agent@1.service';
+    const inner = '/sys/fs/cgroup/vespiary-agent@2.service';
+    const groups = new Map([
+      [1, outer],
+      [2, outer],
+      [3, inner],
+    ]);
+    /** @param {number} pid - Process in the simulated hierarchy
+     * @returns {Promise<string|null>} Its unit */
+    const lookup = async pid => groups.get(pid) ?? null;
+    const shared = await attemptGroup(2, 1, lookup);
+    const separate = await attemptGroup(3, 1, lookup);
+    const missing = await attemptGroup(4, 1, lookup);
+    assert.equal(shared, null);
+    assert.equal(separate, inner);
+    assert.equal(missing, null);
   });
 
   it('distinguishes OOM kills and denied forks from reclaim pressure', async t => {

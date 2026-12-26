@@ -20,6 +20,7 @@ import { computeBuild, ownBuild } from '#core/build.mjs';
 import { DAY_MS } from '#core/constants.mjs';
 import { runCommand } from '#core/process.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { packedFilename } from '#test/pack.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -122,7 +123,7 @@ describe('vespiary nodes add --ssh', () => {
         stdio: ['ignore', 'pipe', 'ignore'],
       }
     );
-    tarball = join(dir, JSON.parse(packed)[0].filename);
+    tarball = join(dir, packedFilename(packed));
     primary = await startTestDaemon({ modules: [createClusterModule()] });
     const { token } = await primary.services.tokens.create({
       label: 'me',

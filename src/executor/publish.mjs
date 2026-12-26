@@ -6,14 +6,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { parseRemote, safeSource } from '#git/remote.mjs';
-import {
-  DEFAULT_BRANCH_PREFIX,
-  FALLBACK_BRANCH_PREFIX,
-} from '#services/constants.mjs';
 import { ownBranch } from '#services/job-branch.mjs';
 
 import { GIT_TIMEOUTS, HARDENED_GIT } from './constants.mjs';
 import { commitById, git, gitConfigEnv, gitEnv, gitTry } from './git.mjs';
+import { publicationBranch, checkOwner } from './publication-branch.mjs';
 import {
   checkProtection,
   inspectBranch,
@@ -126,21 +123,8 @@ const objectPath = options =>
  */
 export const publish = async input => {
   const { project, account, identity, options, env, observe } = input;
-  const { id, recordedBranch, branch, commit } = input;
-  const fix =
-    branch &&
-    branch === recordedBranch &&
-    /^vespiary\/j_[a-z0-9]{22}-r[1-9]\d*$/.test(branch);
-  if (
-    !branch ||
-    (!fix &&
-      ![DEFAULT_BRANCH_PREFIX + id, FALLBACK_BRANCH_PREFIX + id].includes(
-        branch
-      )) ||
-    branch === project.defaultBranch
-  ) {
-    throw conflict('push refused: protected or non-job branch');
-  }
+  const { commit } = input;
+  const { branch, custom } = publicationBranch(input);
   const current = await destination(project, options);
   if (!current || current.identity !== identity) {
     throw conflict(
@@ -171,6 +155,9 @@ export const publish = async input => {
     await writeFile(join(cwd, 'objects/info/alternates'), objects);
     const created = await updateRemote(transport, {
       url,
+      custom: custom
+        ? { identity: current.identity, owner: input.owner }
+        : undefined,
       createOnly: input.createOnly,
       start: input.start,
       commit,
@@ -366,7 +353,8 @@ const updateRemote = async (transport, target) => {
     throw conflict(`push refused: ${inspected}`);
   }
   const old = inspected.expected;
-  if (old === commit) {
+  const record = await checkOwner(target, old);
+  if (!target.custom && old === commit) {
     return false;
   }
   if (old) {
@@ -378,6 +366,9 @@ const updateRemote = async (transport, target) => {
     exists: Boolean(old),
     observe: target.observe,
   });
+  if (old === commit) {
+    return false;
+  }
   const since = Date.now();
   const push = context.run(
     [
@@ -395,15 +386,17 @@ const updateRemote = async (transport, target) => {
     transport
   );
   if (old) {
-    await push;
+    const status = await push;
+    await record?.(status);
     await target.observe?.(target.destination.branch, commit);
     return false;
   }
-  await push.catch(async error => {
+  const status = await push.catch(async error => {
     await verifyCreation(inspected, commit, false);
     throw error;
   });
   await verifyCreation(inspected, commit, true);
+  await record?.(status);
   await target.observe?.(target.destination.branch, commit, since);
   return true;
 };

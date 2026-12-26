@@ -170,6 +170,10 @@ seed:
     - { provider: codex, label: me, authKind: cli_login }
 ```
 
+For [custom job branches](git.md#job-branch-names), an owner can add
+`providerOverrides: { jobBranchPatterns: ["feat/ui-*", "fix/api-*"] }` to a project in
+`seed.projects`. Leaving it out allows only the standard Vespiary names for pushes.
+
 Secrets in a seed (account secrets, channel secrets, the voice API key) take `env:NAME` or
 `file:/path`. `vespiary config export` prints the current state in this shape. Each secret becomes
 an `env:VESPIARY_...` placeholder, so the file imports on another instance. `--with-secret-refs`

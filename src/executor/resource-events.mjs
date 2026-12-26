@@ -57,6 +57,24 @@ export const resourceFailure = async dir => {
 };
 
 /**
+ * A nested launcher can inherit a Vespiary unit. Its counters include every
+ * earlier attempt and other processes still in the unit. Only attribute
+ * them to a wrapper in a separate group.
+ * @param {number} pid - Wrapper
+ * @param {number} launcher - Process outside the attempt
+ * @param {typeof jobGroup} [lookup] - Kernel membership lookup
+ * @returns {Promise<string|null>} Dedicated job unit, if identified
+ */
+export async function attemptGroup(pid, launcher, lookup = jobGroup) {
+  const group = await lookup(pid);
+  if (!group) {
+    return null;
+  }
+  const inherited = await lookup(launcher);
+  return group === inherited ? null : group;
+}
+
+/**
  * Capture events before systemd removes the cgroup, even when the kernel
  * kills the wrapper itself and it cannot leave a status.
  *
@@ -66,7 +84,7 @@ export const watchResources = async item => {
   if (!item.pid || item.state.launcher === 'detached') {
     return;
   }
-  const dir = await jobGroup(item.pid.pid);
+  const dir = await attemptGroup(item.pid.pid, process.pid);
   if (!dir || item.finishing) {
     return;
   }
@@ -117,7 +135,7 @@ export const watchResources = async item => {
  * @returns {Promise<{resourceError?:string,memoryPeak?:number}>} Final counters
  */
 export const wrapperFailure = async ({ jobId, shared, attempt }) => {
-  const dir = await jobGroup(process.pid);
+  const dir = await attemptGroup(process.pid, process.ppid);
   if (
     !dir ||
     (!shared && basename(dir) !== `${unitName(`${jobId}-${attempt}`)}.service`)

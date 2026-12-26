@@ -17,6 +17,24 @@ With a project, `--set` replaces its policy overrides. Without one it patches th
 defaults. Review the [configuration reference](configuration.md#gitpolicy) before enabling
 delivery. Policy never turns on branch pushing.
 
+## Job branch names
+
+By default, leave out `--branch` for `vespiary/<job-id>`. To publish names such as
+`feat/ui-tabs`, an owner can edit **Job branch patterns** in **Projects** or run
+`vespiary projects set demo jobBranchPatterns 'feat/ui-*,fix/api-*'`. Configure the default
+branch first. This setting leaves the project's push switch and delivery policy alone.
+
+In a project configuration, set `providerOverrides.jobBranchPatterns` to an array of up to
+256 names or prefixes. Matching is case-sensitive. A single final `*` after a nonempty prefix
+matches any suffix, including slashes. Use letters and digits from ASCII, underscores, dots,
+hyphens and slashes, up to 200 characters. Git branch rules still apply. The names
+`vespiary`, `vespiary/*` and `vespiary-*` stay reserved. An empty list turns custom pushes off.
+
+Anyone who can queue writable work can now choose matching names. A new branch may start CI
+or a deployment that trusts its name. Use narrow prefixes, protect deployment branches on
+the host and check [executor protections](security.md#git-policy). Custom branches stay out
+of automatic cleanup. The orchestrator can see each project's list with `list_projects`.
+
 ## Delivery
 
 Before an automatic push or retry to a network remote, Vespiary needs a GitHub or GitLab
@@ -107,6 +125,8 @@ with hooks wait for one, and the primary's hooks hold
 [on its satellites](cluster.md#rules-from-the-primary) too. A merge queue entry waits as well while
 such a node is busy, draining or offline. If no registered node has an agent user, it fails and says
 so. Remove a node that is gone for good.
+Hooks run in a private PID namespace. If the host denies a fresh procfs mount, the hook
+gets an empty `/proc` directory. Commands that need procfs may fail on these nodes.
 Use `warn` to continue on failure. Repository hook mode invokes Git's pre-push hook
 without a ref update stream. Manual retry pushes are blocked when hooks require a new isolated job.
 

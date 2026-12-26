@@ -101,6 +101,9 @@ const partialSave = recovery => ({
         'ga_work'
       );
       if (recovery === 'retry') {
+        fireEvent.input(canvas.getByLabelText('Job branch patterns'), {
+          target: { value: 'feat/ui-*, fix/api-*' },
+        });
         fireEvent.input(policy, { target: { value: '{"retentionDays":30}' } });
       }
       await click('Save');
@@ -111,7 +114,11 @@ const partialSave = recovery => ({
       if (recovery === 'retry') {
         await expect(project.providerOverrides).toEqual({
           ...originalOverrides,
+          jobBranchPatterns: ['feat/ui-*', 'fix/api-*'],
           gitPolicy: { retentionDays: 30 },
+        });
+        fireEvent.input(canvas.getByLabelText('Job branch patterns'), {
+          target: { value: '' },
         });
         fireEvent.input(policy, { target: { value: '{}' } });
       } else {

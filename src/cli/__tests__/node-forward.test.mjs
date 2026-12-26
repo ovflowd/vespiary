@@ -14,6 +14,7 @@ import { after, before, describe, it, mock } from 'node:test';
 
 import * as constants from '#cluster/constants.mjs';
 import { shellQuote } from '#core/shell.mjs';
+import { packedFilename } from '#test/pack.mjs';
 import {
   freePort,
   requiresSshd,
@@ -191,7 +192,7 @@ describe(
           stdio: ['ignore', 'pipe', 'ignore'],
         }
       );
-      tarball = join(dir, JSON.parse(packed)[0].filename);
+      tarball = join(dir, packedFilename(packed));
       primary = await startTestDaemon({
         modules: [createClusterModule(), createForwardsModule()],
       });

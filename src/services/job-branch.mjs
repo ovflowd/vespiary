@@ -10,6 +10,48 @@ import { DEFAULT_BRANCH_PREFIX } from './constants.mjs';
 
 export const patterns = z.array(z.string().regex(/^[\w./-]+\*?$/)).max(256);
 
+// A literal name or a nonempty prefix with one trailing star. Validate the
+// prefix by substituting a valid suffix, including after a slash.
+export const jobBranchPatterns = patterns.refine(values =>
+  values.every(value => {
+    const name = value.replace(/\*$/, 'x');
+    return (
+      name.length <= 200 &&
+      !/^(?:[-/]|refs\/|origin\/|HEAD$)/i.test(name) &&
+      !name.includes('..') &&
+      !name.endsWith('.') &&
+      name
+        .split('/')
+        .every(part => part && !part.startsWith('.') && !part.endsWith('.lock'))
+    );
+  })
+);
+
+/** @param {Project} project - Current project
+ * @returns {string[]} Allowed custom names, none for a missing or invalid policy
+ */
+export const projectJobBranches = project =>
+  jobBranchPatterns.safeParse(project.providerOverrides.jobBranchPatterns)
+    .data ?? [];
+
+/** @param {string} branch - Recorded work branch
+ * @param {unknown} allowed - Owner's current list
+ * @returns {boolean} Whether a custom name matches a project rule
+ */
+export const allowsJobBranch = (branch, allowed) => {
+  const rules = jobBranchPatterns.safeParse(allowed);
+  return (
+    rules.success &&
+    !/^vespiary(?:[/-]|$)/i.test(branch) &&
+    branch !== 'HEAD' &&
+    rules.data.some(rule =>
+      rule.endsWith('*')
+        ? branch.startsWith(rule.slice(0, -1))
+        : branch === rule
+    )
+  );
+};
+
 /** Where a fix goes when the branch of its series cannot take it. The name does
  * not prove who pushed it, since **Queue fix** names branches after the job it
  * fixes. A remote with a branch named `vespiary` refuses it.

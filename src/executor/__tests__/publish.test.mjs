@@ -3,8 +3,10 @@ import { rm } from 'node:fs/promises';
 import { it } from 'node:test';
 
 import { VespiaryError } from '#core/errors.mjs';
+import { jobBranchOwner } from '#git/branches/ownership.mjs';
 import { scrubText } from '#services/logs/redaction.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
+import { createTestServices } from '#test/services.mjs';
 
 import { git as run, gitEnvironmentFrom } from '../git.mjs';
 import {
@@ -131,4 +133,136 @@ it('repeats a push after a network error that quotes the server', async t => {
   await publishFinalCommit({ ...input, context }, true);
   assert.equal(pushes, 2);
   assert.equal(git(remote, ['rev-parse', input.branch]), input.commit);
+});
+
+it('publishes only matching recorded custom names under current protections', async t => {
+  const { input, remote } = await fixture(t);
+  const branch = 'feat/ui-tabs';
+  const project = { ...input.project, jobBranchPatterns: ['feat/ui-*'] };
+  const named = {
+    ...input,
+    project,
+    branch,
+    recordedBranch: branch,
+    branchRules: [],
+  };
+  for (const change of [
+    { project: input.project },
+    { project: { ...project, jobBranchPatterns: [] } },
+    { project: { ...project, defaultBranch: null } },
+    { project: { ...project, defaultBranch: branch } },
+    { recordedBranch: 'feat/ui-other' },
+    { branchRules: undefined },
+    { project: { ...project, jobBranchPatterns: ['feat/UI-*'] } },
+    { project: { ...project, jobBranchPatterns: ['feat/ui'] } },
+    { project: { ...project, jobBranchPatterns: ['feat/*', '*'] } },
+  ]) {
+    await assert.rejects(publish({ ...named, ...change }), /non-job/);
+  }
+  await assert.rejects(
+    publish({ ...named, branchRules: ['FEAT/*'] }),
+    /protected/
+  );
+  for (const name of [
+    'main',
+    'MASTER',
+    'release/v1',
+    'vespiary/another',
+    'vespiary-other',
+    'origin/topic',
+    'refs/heads/topic',
+  ]) {
+    await assert.rejects(
+      publish({
+        ...named,
+        branch: name,
+        recordedBranch: name,
+        project: { ...project, jobBranchPatterns: [`${name[0]}*`] },
+      }),
+      /protected|non-job/
+    );
+  }
+  git(remote, ['branch', branch]);
+  await assert.rejects(publish(named), /shares a protected/);
+  git(remote, ['symbolic-ref', 'HEAD', `refs/heads/${branch}`]);
+  await assert.rejects(publish(named), /default remote/);
+});
+
+it('requires a receipt for the job, project, repository, branch and exact previous tip', async t => {
+  await using test = await createTestServices();
+  const { input, remote } = await fixture(t);
+  const { kv } = test.services;
+  const branch = 'feat/ui-tabs';
+  const project = { ...input.project, jobBranchPatterns: [branch, 'fix/*'] };
+  const owner = jobBranchOwner(kv, 'demo', input.id);
+  const named = {
+    ...input,
+    project,
+    branch,
+    recordedBranch: branch,
+    branchRules: [],
+    owner,
+  };
+  const created = await publish(named);
+  assert.equal(created, true);
+  const retried = await publish(named);
+  assert.equal(retried, false);
+  for (const other of [
+    undefined,
+    jobBranchOwner(kv, 'demo', 'other'),
+    jobBranchOwner(kv, 'other', input.id),
+  ]) {
+    await assert.rejects(publish({ ...named, owner: other }), /own/);
+  }
+  const otherRepo = jobBranchOwner(kv, 'demo', input.id);
+  await assert.rejects(
+    otherRepo('different repository', branch, input.commit),
+    /own/
+  );
+  const { cwd } = input.options;
+  git(cwd, ['commit', '--allow-empty', '-m', 'second']);
+  const commit = git(cwd, ['rev-parse', 'HEAD']);
+  git(remote, ['branch', 'fix/other', branch]);
+  await assert.rejects(
+    publish({
+      ...named,
+      branch: 'fix/other',
+      recordedBranch: 'fix/other',
+      commit,
+    }),
+    /own/
+  );
+  await publish({ ...named, commit });
+  assert.equal(git(remote, ['rev-parse', branch]), commit);
+  await assert.rejects(publish(named), /fast-forward/);
+  git(remote, ['branch', '-f', branch, input.commit]);
+  await assert.rejects(publish({ ...named, commit }), /own/);
+  git(remote, ['branch', '-f', branch, commit]);
+  await assert.rejects(publish({ ...named, commit }), /own/);
+});
+
+it('does not adopt a custom branch created between discovery and receive-pack', async t => {
+  await using test = await createTestServices();
+  const { input, remote } = await fixture(t);
+  const branch = 'feat/race';
+  const named = {
+    ...input,
+    project: { ...input.project, jobBranchPatterns: ['feat/*'] },
+    branch,
+    recordedBranch: branch,
+    branchRules: [],
+    owner: jobBranchOwner(test.services.kv, 'demo', input.id),
+  };
+  await publish(input);
+  const context = {
+    /** @type {typeof run} */
+    run: async (args, options) => {
+      if (args.includes('push')) {
+        git(remote, ['branch', branch, input.commit]);
+      }
+      return run(args, options);
+    },
+  };
+  await assert.rejects(publish({ ...named, context }), /refused|failed/);
+  await assert.rejects(publish(named), /own/);
 });

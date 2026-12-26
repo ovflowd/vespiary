@@ -38,6 +38,12 @@ const projectValue = (key, raw) => {
     return parseBoolean(raw);
   }
 
+  if (key === 'jobBranchPatterns') {
+    return ['null', ''].includes(raw)
+      ? []
+      : raw.split(',').map(value => value.trim());
+  }
+
   if (key === 'labels') {
     return raw
       .split(',')
@@ -159,6 +165,17 @@ const setProject = async (ctx, name, keyArg, raw) => {
 
   const client = await ctx.client();
   let body = { [key]: projectValue(key, raw) };
+
+  if (key === 'jobBranchPatterns') {
+    const current = await client.get(`/projects/${enc(name)}`);
+    body = {
+      expectedVersion: current.version,
+      providerOverrides: {
+        ...current.providerOverrides,
+        jobBranchPatterns: body[key],
+      },
+    };
+  }
 
   // One sync field: the others are kept, since PATCH replaces `sync`.
   if (key.startsWith(SYNC_PREFIX)) {
@@ -307,7 +324,7 @@ export const registerProjectCommands = (io, program) => {
     .argument('<key>', Object.keys(PROJECT_KEYS).join('|'))
     .argument(
       '<value>',
-      'booleans on/off, labels and exclude a,b, providerOverrides and sync JSON, null clears'
+      'booleans on/off, labels, jobBranchPatterns and exclude a,b, providerOverrides and sync JSON, null clears'
     )
     .description('change one project field');
 
