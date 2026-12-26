@@ -5,6 +5,7 @@ import { isInside } from '#cluster/files/guard.mjs';
 import { invalid } from '#core/errors.mjs';
 import { isNotFound } from '#core/file-entry.mjs';
 
+/** @import { Project } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 
 /**
@@ -84,6 +85,8 @@ export async function assertSeparateFolder(config, source) {
  * Return warnings only to the admin adding the project, never on later reads.
  * @param {ModuleContext} ctx - The daemon
  * @param {Parameters<ModuleContext['services']['projects']['create']>[0]} input - Project details
+ * @returns {Promise<Project & { warning?: string }>} The project, with a warning
+ * when its folder overlaps another's
  */
 export async function registerProject(ctx, input) {
   const { projects } = ctx.services;

@@ -334,6 +334,7 @@ export const api = {
 
 /** @param {string} path - API path
  * @param {unknown} body - Settings or unrelated request
+ * @returns {Promise<unknown>} The response body with the applicable terms receipts attached to settings updates.
  */
 async function reviewedSettings(path, body) {
   const [route] = path.split('?');

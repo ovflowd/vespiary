@@ -46,7 +46,10 @@ export const useTick = (ms = TICK_MS) => {
       clocks.set(ms, clock);
     }
     const { listeners, timer } = clock;
-    /** Refresh this subscriber on the shared interval. */
+    /**
+     * Refresh this subscriber on the shared interval.
+     * @returns {void} No return value.
+     */
     const update = () => setTick(value => value + 1);
     listeners.add(update);
     return () => {

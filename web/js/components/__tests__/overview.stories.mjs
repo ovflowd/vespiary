@@ -60,7 +60,9 @@ const usageWindows = ['session', 'weekly', 'weekly_opus'].map((kind, i) => ({
 
 /**
  * @param {Record<string, any>} parameters - The story's review state
- * @param {number} count - How many review loops to show */
+ * @param {number} count - How many review loops to show
+ * @returns {{ paused: boolean; items: any[]; followUpCount: number; stuck: any; converging: number; roundsToApproval: number[]; approvalRate: number }} A synthetic review queue snapshot with aggregate review statistics.
+ */
 function reviewMetrics(parameters, count) {
   const { idle, paused, dismiss, long, decisions = 1 } = parameters;
   let statuses = ['needs owner', 'fixing', 'pending'];

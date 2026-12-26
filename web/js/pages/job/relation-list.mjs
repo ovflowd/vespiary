@@ -9,6 +9,8 @@ import { html } from '../../lib/html.mjs';
 import { queueJob } from '../../lib/queue-titles.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 /** @import { Name } from '../../components/relation-names.mjs' */
 
 /** @type {Record<string, [string, string]>} */
@@ -22,7 +24,10 @@ const MARKS = {
   parked: ['pause', 'warn'],
 };
 
-/** @param {{state:string}} props - Job state */
+/**
+ * @param {{state:string}} props - Job state
+ * @returns {Markup} A state indicator with its accessible label
+ */
 const StateMark = ({ state }) => {
   const [icon, tone] = MARKS[state] ?? ['minus', 'neutral'];
   const label = sentenceCase(state);
@@ -62,7 +67,10 @@ export function commonModel(rows) {
   return new Set(models).size === 1 ? models[0] : shared(models).value;
 }
 
-/** @param {{row:any,named:Name,model?:string}} props - Linked job, its name and the model most of the list share */
+/**
+ * @param {{row:any,named:Name,model?:string}} props - Linked job, its name and the model most of the list share
+ * @returns {Markup} A related job link with its relationship and model details
+ */
 const RelationRow = ({ row, named, model }) => {
   const { name, original, commit, tried } = named;
   const state = row.state ?? 'unknown';
@@ -95,6 +103,7 @@ const RelationRow = ({ row, named, model }) => {
  * it apart.
  *
  * @param {{rows:any[],model?:string}} props - Linked jobs and the model most of them share
+ * @returns {Markup} An ordered list of related jobs
  */
 export const RelationList = ({ rows, model }) => {
   const names = namesOf(rows);

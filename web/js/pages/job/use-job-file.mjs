@@ -2,6 +2,8 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
 
+/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
+
 /** @import { FollowOptions, JobFile, JobFileOptions } from './file-types.d.ts' */
 
 /**
@@ -69,7 +71,9 @@ const followTail = ({ jobId, kind, onChunk, onStreaming, onResume }) => {
       onStreaming(false);
     }
   });
-  /** Closes the stream as the page goes into the cache. */
+  /** Closes the stream as the page goes into the cache.
+   * @returns {void} No value
+   */
   const hide = () => stream.close();
   /** @param {PageTransitionEvent} event - The page coming back */
   const show = event => {
@@ -93,6 +97,13 @@ const followTail = ({ jobId, kind, onChunk, onStreaming, onResume }) => {
  * Returns what is known so far, and whether a finished job's file has loaded.
  *
  * @param {JobFileOptions} options - The job, file and whether the job is active
+ * @returns {{
+ * file: { text: string; error: Error | null; streaming: boolean; loaded:
+ * boolean; cursor: string | null; unavailable: boolean; resumed: number };
+ * setUnavailable: Dispatch<StateUpdater<boolean>>;
+ * setText: Dispatch<StateUpdater<string>>;
+ * setCursor: Dispatch<StateUpdater<string | null>>
+ * }} File contents and stream status with setters for cached state
  */
 export const useJobFile = ({ jobId, kind, active }) => {
   const [unavailable, setUnavailable] = useState(false);
@@ -103,7 +114,9 @@ export const useJobFile = ({ jobId, kind, active }) => {
   const [loaded, setLoaded] = useState(false);
   const [resumed, setResumed] = useState(0);
 
-  /** Follows an active file or loads one snapshot, restarting on resume. */
+  /** Follows an active file or loads one snapshot, restarting on resume.
+   * @returns {() => void} A function that stops the active file subscription
+   */
   const followJobFile = () => {
     setText('');
     setCursor(null);
@@ -132,7 +145,9 @@ export const useJobFile = ({ jobId, kind, active }) => {
         kind,
         onChunk,
         onStreaming: setStreaming,
-        /** Reconnects after a cached page is restored. */
+        /** Reconnects after a cached page is restored.
+         * @returns {void} No value
+         */
         onResume: () => setResumed(count => count + 1),
       });
     }

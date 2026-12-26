@@ -232,7 +232,10 @@ const WRITES = [
   },
 ];
 
-/** Serves both tables of the page. */
+/**
+ * Serves both tables of the page.
+ * @returns {() => void} Callback that runs the deferred operation.
+ */
 const serveTables = () => {
   const real = globalThis.fetch;
   globalThis.fetch = async input => {

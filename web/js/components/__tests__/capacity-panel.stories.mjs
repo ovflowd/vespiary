@@ -297,7 +297,10 @@ export const LongTitles = {
   },
 };
 
-/** @param {number} count - Cluster size */
+/**
+ * @param {number} count - Cluster size
+ * @returns {{ name: string; agents: boolean; offline: boolean; draining: boolean; running: number; limit: number; limitReason: "paused" | null; pool: { used: number; enforcedMax: number | null; at: number; max: number; reserved: number; reserve: number; hostFree: number; slots: { memory: number; cpu: number; limit: number }; reason: null; jobs: ({ id: string; provider: string; model: string; effort: string; accountId: string; leaseNode: string; startedAt: number; title: string; current: number; estimate: number; peak: number; paused: boolean } | { id: string; provider: string; startedAt: number; title: string; current: number; estimate: number; peak: number; paused: boolean; model?: undefined; effort?: undefined; accountId?: undefined; leaseNode?: undefined })[] } | null; jobs: ({ id: string; provider: string; model: string; effort: string; accountId: string; leaseNode: string; startedAt: number; title: string; current: number; estimate: number; peak: number; paused: boolean } | { id: string; provider: string; startedAt: number; title: string; current: number; estimate: number; peak: number; paused: boolean; model?: undefined; effort?: undefined; accountId?: undefined; leaseNode?: undefined })[] }[]} The result for cluster size.
+ */
 const cluster = count =>
   Array.from({ length: count }, (_, i) => ({
     name: ['Primary', 'Builder', 'Runner', 'Archive'][i] ?? `Worker ${i + 1}`,

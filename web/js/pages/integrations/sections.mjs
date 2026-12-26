@@ -72,6 +72,7 @@ export const usersText = users =>
  * @param {string|undefined} section - Path segment
  * @param {string|null} saved - Last view in this browser
  * @param {URLSearchParams} query - Current filters
+ * @returns {string} The integration tab ID for the current route and saved view
  */
 export function integrationView(section, saved, query) {
   const view = section ?? (query.size ? 'installed' : saved);

@@ -34,7 +34,10 @@ const weekly = {
   windowMinutes: 10_080,
 };
 
-/** @param {ReturnType<typeof within>} canvas - The story */
+/**
+ * @param {ReturnType<typeof within>} canvas - The story
+ * @returns {HTMLElement} The menu trigger for the Work account.
+ */
 const more = canvas =>
   canvas.getByRole('button', { name: 'More actions for Work' });
 

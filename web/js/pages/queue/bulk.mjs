@@ -12,11 +12,22 @@ import { toast, toastError } from '../../lib/toast.mjs';
 import { deleteJobs, deletionScope, previewJobs } from './history.mjs';
 import { useMatching } from './selection.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 /** @import {QueueQuery} from './query.mjs' */
 /** @import {Selection} from './selection.mjs' */
 /** @import {BulkAction} from '../../components/bulk-action-bar.mjs' */
 
-/** @param {any[]} jobs - Selected active jobs */
+/**
+ * @param {any[]} jobs - Selected active jobs
+ * @returns {{
+ * label: string;
+ * icon: string;
+ * path: string;
+ * valid: boolean;
+ * reason: string
+ * }[]} The candidate commands and their availability for all selected jobs
+ */
 export function activeCommands(jobs) {
   const waiting = jobs.every(j => ['queued', 'parked'].includes(j.state));
   return [
@@ -49,7 +60,9 @@ export function activeCommands(jobs) {
 /** @param {string} raw - Job
  * @param {string} path - Command
  * @param {ReturnType<typeof batchOptions>} options - Audit correlation
- * @param {number} [priority] - New or restored priority */
+ * @param {number} [priority] - New or restored priority
+ * @returns {Promise<unknown>} The response to the selected job command
+ */
 function post(raw, path, options, priority) {
   const id = encodeURIComponent(raw);
   switch (path) {
@@ -120,7 +133,16 @@ async function execute({ ids, picked, selection, reload, priority }, path) {
     await reload();
   }
 }
-/** @param {{query:QueueQuery,project:string,ids:string[],clear:()=>void,reload:()=>Promise<void>}} scope - Filtered history */
+/**
+ * @param {{query:QueueQuery,project:string,ids:string[],clear:()=>void,reload:()=>Promise<void>}} scope - Filtered history
+ * @returns {{
+ * description: string;
+ * selectedReason: string | undefined;
+ * allReason: string | undefined;
+ * preview: (all: boolean) => ReturnType<typeof previewJobs>;
+ * run: (all: boolean, expected?: string) => Promise<void>
+ * } | undefined} Deletion controls and eligibility reasons for the history view
+ */
 export function removal({ query, project, ids, clear, reload }) {
   return query.view === 'history' && isAdmin() && (!query.project || project)
     ? {
@@ -134,7 +156,11 @@ export function removal({ query, project, ids, clear, reload }) {
         allReason: query.relation
           ? 'Clear the Relation filter to delete all matching jobs.'
           : undefined,
-        /** @param {boolean} all - Filter scope */
+        /**
+         * @param {boolean} all - Filter scope
+         * @returns {ReturnType<typeof previewJobs>} The matching jobs and
+         * confirmation details for the chosen scope
+         */
         preview: all =>
           previewJobs(deletionScope(ids, { ...query, project }, all)),
         /** @param {boolean} all - Filter scope
@@ -150,7 +176,10 @@ export function removal({ query, project, ids, clear, reload }) {
       }
     : undefined;
 }
-/** @param {{saving:boolean,save:(busy:boolean)=>void,edit:(open:boolean)=>void,run:(path:string)=>Promise<void>,set:(value:string)=>void,priority:string,disabled:boolean}} props - Priority editor */
+/**
+ * @param {{saving:boolean,save:(busy:boolean)=>void,edit:(open:boolean)=>void,run:(path:string)=>Promise<void>,set:(value:string)=>void,priority:string,disabled:boolean}} props - Priority editor
+ * @returns {Markup} The priority editor modal and its save controls
+ */
 function Priority({ saving, save, edit, run, set, priority, disabled }) {
   return html`<${Modal}
     open
@@ -181,7 +210,10 @@ function Priority({ saving, save, edit, run, set, priority, disabled }) {
     <button type="submit" disabled=${disabled}>Apply priority</button><//
   >`;
 }
-/** @param {{query:QueueQuery,list:any[],total:number,selection:Selection,reload:()=>Promise<void>}} props - Current queue view */
+/**
+ * @param {{query:QueueQuery,list:any[],total:number,selection:Selection,reload:()=>Promise<void>}} props - Current queue view
+ * @returns {Markup} The actions available for the selected jobs
+ */
 export function JobBulk({ query, list, total, selection, reload }) {
   const active = query.view === 'active';
   const { busy, selectAll } = useMatching(query, selection);
@@ -196,9 +228,15 @@ export function JobBulk({ query, list, total, selection, reload }) {
     picked
       .map(job => deniedReason('queue', { id: job.projectId }))
       .find(Boolean);
-  /** Clears all pages. */
+  /** Clears all pages.
+   * @returns {void} No value
+   */
   const clear = () => selection.pickAll([...selection.ids], false);
-  /** @param {string} path - Validated command */
+  /**
+   * @param {string} path - Validated command
+   * @returns {Promise<void>} A promise that settles when the chosen bulk
+   * command finishes
+   */
   const run = path =>
     execute({ ids, picked, selection, reload, priority }, path);
   /** @type {BulkAction[]} */
@@ -206,7 +244,10 @@ export function JobBulk({ query, list, total, selection, reload }) {
     ? activeCommands(picked).map(c => ({
         ...c,
         reason: denied || (!c.valid ? c.reason : null),
-        /** Run menu command. */
+        /** Run menu command.
+         * @returns {void | Promise<void>} A completion promise for a command,
+         * or void when opening the editor
+         */
         run: () => (c.path === 'priority' ? edit(true) : run(c.path)),
       }))
     : [
@@ -214,7 +255,10 @@ export function JobBulk({ query, list, total, selection, reload }) {
           label: 'Re-run',
           icon: 'rerun',
           reason: denied,
-          /** Run menu command. */
+          /** Run menu command.
+           * @returns {Promise<void>} A promise that settles when the selected
+           * reruns finish
+           */
           run: () => run('rerun'),
         },
       ];

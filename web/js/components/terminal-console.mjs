@@ -129,6 +129,7 @@ const useFit = (box, size, report, revision) => {
 /**
  * @param {boolean|undefined} full - Full screen requested by the header
  * @param {((value:boolean)=>void)|undefined} onFull - Notify the header
+ * @returns {{ expanded: boolean; setFull: (value: boolean) => void }} The expanded and set full.
  */
 const useFullscreen = (full, onFull) => {
   const [local, setLocal] = useState(false);

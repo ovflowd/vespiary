@@ -3,6 +3,8 @@ import { TextField } from '../../components/fields/text-field.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
 import { html } from '../../lib/html.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 /** @import { useProjectSubmit } from '../../components/dialog.mjs' */
 
 /**
@@ -10,6 +12,7 @@ import { html } from '../../lib/html.mjs';
  * @param {string} name - Draft name
  * @param {(value:string)=>void} setName - Updates the draft
  * @param {string} [error] - Validation for the name field
+ * @returns {Markup} The name field with validation feedback
  */
 export const importName = (name, setName, error) =>
   html`<${TextField}
@@ -25,6 +28,7 @@ export const importName = (name, setName, error) =>
  * @param {string[]} labels - Draft labels
  * @param {(value:string[])=>void} setLabels - Updates the draft
  * @param {ReturnType<typeof useProjectSubmit>['labelDraft']} pending - Unfinished label
+ * @returns {Markup} The label editor and its pending state
  */
 export const importLabels = (labels, setLabels, pending) =>
   html`<${ChipsField}
@@ -38,6 +42,7 @@ export const importLabels = (labels, setLabels, pending) =>
  * Submits the import or goes back to the previous step.
  * @param {ReturnType<typeof useProjectSubmit>} form - The submission
  * @param {()=>void} cancel - The Back action
+ * @returns {Markup} The import and back controls for the current step
  */
 export const importFooter = (form, cancel) =>
   html`<${FormFooter}

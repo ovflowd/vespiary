@@ -18,8 +18,13 @@ import { href } from '../../lib/router.mjs';
 import { useSubmit } from '../../lib/use-submit.mjs';
 import { bulkScope, siteOf } from './filters.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 /** Match the open group partition in followup-groups.mjs across member changes.
- * @param {any} item - Full representative, including for compact groups */
+ * @param {any} item - Full representative, including for compact groups
+ * @returns {string} The draft identity shared by occurrences at the same
+ * location
+ */
 function groupDraftKey(item) {
   const { location, class: category } = item.finding;
   return `group:${JSON.stringify([
@@ -50,7 +55,9 @@ const exportDenied = items => {
 };
 
 /** One finding exports from its menu, several from a button.
- * @param {{items:any[],refresh:()=>void,bulk?:boolean,labelled?:boolean,name?:string,group?:any}} props - Open findings, whether the main action shows its name, and which finding the buttons name */
+ * @param {{items:any[],refresh:()=>void,bulk?:boolean,labelled?:boolean,name?:string,group?:any}} props - Open findings, whether the main action shows its name, and which finding the buttons name
+ * @returns {Markup} Controls for fixing, exporting, or dismissing a finding
+ */
 export function FindingActions({
   items,
   refresh,
@@ -107,7 +114,9 @@ export function FindingActions({
 
 /** Leaving the panel with the keyboard closes it, so it never covers the rows
  * below while the focus is on one of them.
- * @param {{count:number,reason:string,setReason:(text:string)=>void,dismiss:()=>Promise<void>,close:()=>void}} props - Findings when there are several, the note and what closes the panel */
+ * @param {{count:number,reason:string,setReason:(text:string)=>void,dismiss:()=>Promise<void>,close:()=>void}} props - Findings when there are several, the note and what closes the panel
+ * @returns {Markup} The dismissal reason field and confirmation controls
+ */
 const DismissPanel = ({ count, reason, setReason, dismiss, close }) => {
   /** @param {FocusEvent} event - Focus moving on */
   const leave = event => {
@@ -134,7 +143,10 @@ const DismissPanel = ({ count, reason, setReason, dismiss, close }) => {
   </div>`;
 };
 
-/** @param {{item:any,refresh?:()=>void}} props - Finding links, clipboard and, for an open one, its export */
+/**
+ * @param {{item:any,refresh?:()=>void}} props - Finding links, clipboard and, for an open one, its export
+ * @returns {Markup} Secondary controls for the finding
+ */
 export const MoreActions = ({ item, refresh }) =>
   html`<${Toggletip}
     label=${`More actions for ${siteOf(item)}`}
@@ -163,7 +175,10 @@ export const MoreActions = ({ item, refresh }) =>
     </div>
   <//>`;
 
-/** @param {{items:any[],close:()=>void,refresh:()=>void}} props - Selection captured when opening the job form */
+/**
+ * @param {{items:any[],close:()=>void,refresh:()=>void}} props - Selection captured when opening the job form
+ * @returns {Markup} The confirmation form for requesting an agent fix
+ */
 function JobRequest({ items, close, refresh }) {
   const ids = items.map(item => item.id);
   const [note, setNote] = useDraftValue(
@@ -176,7 +191,9 @@ function JobRequest({ items, close, refresh }) {
       await api.post('/followups/job', { ids, ...(note && { note }) });
     },
     {
-      /** Clear only the submitted draft, even if the row has unmounted. */
+      /** Clear only the submitted draft, even if the row has unmounted.
+       * @returns {void} No value
+       */
       onSaved: () => setNote(current => (current === note ? '' : current)),
       /** Refresh the selection after the job is queued. */
       onSuccess: () => {

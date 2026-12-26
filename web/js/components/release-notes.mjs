@@ -12,6 +12,7 @@ import { imageTarget } from './markdown/urls.mjs';
 import { Badge } from './ui/badge.mjs';
 import { Time } from './ui/time.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
 /** @import { Release, Section } from '../lib/release-notes.mjs' */
 /** @import { Reference } from './markdown/types.d.ts' */
 /** @import { Tone } from '../types.d.ts' */
@@ -28,6 +29,7 @@ const labels = {
  * Resolve references only against a known repository or an explicit link.
  * @param {Reference} ref - Markdown reference
  * @param {string} [repo] - GitHub owner and repository
+ * @returns {{ href: string; label: string } | { href: string; label?: undefined } | null} Resolve references only against a known repository or an explicit link.
  */
 const reference = ({ kind, value }, repo) => {
   if (kind === 'url') {
@@ -56,6 +58,7 @@ const reference = ({ kind, value }, repo) => {
 /**
  * A version and its publication date, when the source provides one.
  * @param {{release:Release, installed?:string|null, fresh:boolean}} props - Version metadata
+ * @returns {Markup} Markup for the row, or no content when hidden.
  */
 const Version = ({ release, installed, fresh }) => {
   const url = imageTarget(release.url ?? '');
@@ -79,6 +82,7 @@ const Version = ({ release, installed, fresh }) => {
 
 /**
  * @param {{section:Section,repo?:string}} props - One group of changes
+ * @returns {Markup} Markup for the release section, or no content when hidden.
  */
 const Changes = ({ section, repo }) => {
   const style = labels[section.label.toLowerCase()];
@@ -97,6 +101,7 @@ const Changes = ({ section, repo }) => {
  * @param {string} query - Search text
  * @param {boolean} security - Security entries only
  * @param {string|null} [since] - Comparison version
+ * @returns {{ release: Release; sections: Section[]; fresh: boolean }[]} Release notes with sections and an indicator for versions newer than the comparison version.
  */
 const matching = (releases, query, security, since) =>
   releases.flatMap(release => {
@@ -107,7 +112,10 @@ const matching = (releases, query, security, since) =>
       : [{ release, sections, fresh }];
   });
 
-/** @param {{query:string,setQuery:(value:string)=>void,security:boolean,setSecurity:(value:boolean)=>void}} props - What narrows the notes */
+/**
+ * @param {{query:string,setQuery:(value:string)=>void,security:boolean,setSecurity:(value:boolean)=>void}} props - What narrows the notes
+ * @returns {Markup} Markup for “Search release notes”.
+ */
 const NoteFilters = ({ query, setQuery, security, setSecurity }) =>
   html`<div class="row">
     <${SearchField}
@@ -123,7 +131,10 @@ const NoteFilters = ({ query, setQuery, security, setSecurity }) =>
     />
   </div>`;
 
-/** @param {{filtering:boolean,reset:()=>void}} props - Whether a filter hides the notes */
+/**
+ * @param {{filtering:boolean,reset:()=>void}} props - Whether a filter hides the notes
+ * @returns {Markup} Markup for “No matching changes”.
+ */
 const NoNotes = ({ filtering, reset }) =>
   filtering
     ? html`<${FilteredEmpty} title="No matching changes" onReset=${reset} />`
@@ -133,6 +144,7 @@ const NoNotes = ({ filtering, reset }) =>
  * A newest-first timeline. The previous installation can differ from the
  * running version when showing the dialog immediately after an upgrade.
  * @param {{releases:Release[],installed?:string|null,since?:string|null,repo?:string,searchable?:boolean}} props - History and comparison
+ * @returns {Markup} Markup for the note filters, or no content when hidden.
  */
 export const ReleaseNotes = ({
   releases,

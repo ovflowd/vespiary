@@ -8,11 +8,15 @@ import {
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { accountOnHost, saveAccount } from './project-git.mjs';
 
+/** @import { Values } from '../../lib/draft-store.mjs' */
+
 /** @import { ProjectGit } from './project-git.mjs' */
 
 /** @param {any} project - Saved project
  * @param {Record<string, any>} patch - Changed fields
- * @param {Record<string, any>} values - Captured form */
+ * @param {Record<string, any>} values - Captured form
+ * @returns {Record<string, unknown>} The fields to send in the update request
+ */
 const patchBody = (project, patch, values) => {
   const result = Object.fromEntries(
     Object.entries(patch).filter(([key]) =>
@@ -60,7 +64,9 @@ const patchBody = (project, patch, values) => {
 };
 
 /** @param {any} project - Saved project
- * @param {string} account - Selected account */
+ * @param {string} account - Selected account
+ * @returns {Values} Values for editing the project and its source
+ */
 const projectDraft = (project, account) => ({
   account,
   preferences: Object.fromEntries(
@@ -80,7 +86,10 @@ const projectDraft = (project, account) => ({
 
 /** @param {any} project - Saved project
  * @param {string} account - Current Git mapping
- * @param {string[]} [only] - Fields shown in this view */
+ * @param {string[]} [only] - Fields shown in this view
+ * @returns {ReturnType<typeof useDraftForm>} The editable project draft and its
+ * lifecycle controls
+ */
 export function useProjectDraft(project, account, only) {
   const values = project ? projectDraft(project, account) : {};
   return useDraftForm({
@@ -101,7 +110,9 @@ export function useProjectDraft(project, account, only) {
 /** @param {ReturnType<typeof useProjectDraft>} form - Project draft
  * @param {any} project - Stored project
  * @param {string[]} [only] - Fields owned by the action
- * @param {(project:any)=>void} [onPatched] - Refresh project list */
+ * @param {(project:any)=>void} [onPatched] - Refresh project list
+ * @returns {Promise<boolean>} Whether the selected fields were saved
+ */
 export async function saveProjectFields(form, project, only, onPatched) {
   try {
     const result = await form.save(
@@ -145,7 +156,10 @@ export async function saveProjectFields(form, project, only, onPatched) {
 }
 
 /** @param {ReturnType<typeof useDraftForm>} form - Project draft
- * @param {ProjectGit} git - Loaded mappings and accounts */
+ * @param {ProjectGit} git - Loaded mappings and accounts
+ * @returns {string | null | undefined} The account ID to use on the selected
+ * source host
+ */
 function selectedAccount(form, git) {
   const { source, account } = form.values;
   if (
@@ -159,7 +173,10 @@ function selectedAccount(form, git) {
 
 /** @param {ReturnType<typeof useDraftForm>} form - Project draft
  * @param {any} project - Server project
- * @param {{git:ProjectGit,onPatched?:(project:any)=>void}} options - Mapping and project list update */
+ * @param {{git:ProjectGit,onPatched?:(project:any)=>void}} options - Mapping and project list update
+ * @returns {Promise<string[]>} Validation or save errors, with an empty list on
+ * success
+ */
 export async function saveProject(form, project, { git, onPatched }) {
   const { source, account: picked } = form.values;
   const ready = project.sourceKind === 'git' && git.accountReady;

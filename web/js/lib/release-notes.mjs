@@ -14,6 +14,7 @@ const securityEntry =
  * Split only at headings outside fenced examples, retaining all other Markdown.
  * @param {string} source - Changelog or individual release
  * @param {RegExp} heading - Section delimiter
+ * @returns {{ name: string; date: string; lines: string[] }[]} Release entries grouped under their associated date and heading.
  */
 const split = (source, heading) => {
   const groups = [{ name: '', date: '', lines: /** @type {string[]} */ ([]) }];
@@ -62,6 +63,7 @@ export const parseChangelog = source => {
  * Unknown marketplace labels can match exactly but never imply an upgrade.
  * @param {string} version - Candidate
  * @param {string} installed - Baseline
+ * @returns {number} The comparison result for ordering a release relative to the installed version.
  */
 export const releaseOrder = (version, installed) => {
   const pattern = /^v?\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/;
@@ -76,6 +78,7 @@ export const releaseOrder = (version, installed) => {
  * its distribution adds.
  * @param {{install?:string}} item - Component
  * @param {string|null} [version] - Reported version, such as `1:1.9.0-1.fc41`
+ * @returns {string | null | undefined} The upstream release version with package-specific suffixes removed.
  */
 export const upstreamVersion = ({ install }, version) =>
   install === 'package'
@@ -122,6 +125,7 @@ export const sectionsFor = (release, query, security) => {
  * @param {Release[]} rows - Published releases followed by bundled history
  * @param {string|null} [installed] - Running version, if any
  * @param {string|null} [latest] - Target version, if known
+ * @returns {Release[]} The deduplicated releases ordered from newest to oldest.
  */
 export const updateReleases = (rows, installed, latest) => {
   /** @type {Map<string,Release>} */

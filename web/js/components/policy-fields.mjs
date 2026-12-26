@@ -30,7 +30,10 @@ const help = {
   'gitPolicy.landing.baseBranches': 'Jobs never push to these.',
 };
 
-/** @param {Control} props - Enumerated setting */
+/**
+ * @param {Control} props - Enumerated setting
+ * @returns {Markup} Markup for the policy segments.
+ */
 const Choice = ({ label, value, schema, name, path, onChange }) => {
   const choices = /** @type {string[]} */ (schema.enum);
   if (name === 'approvalMode') {
@@ -57,7 +60,10 @@ const Choice = ({ label, value, schema, name, path, onChange }) => {
   </select>`;
 };
 
-/** @param {Control} props - Numeric limit or duration */
+/**
+ * @param {Control} props - Numeric limit or duration
+ * @returns {Markup} Markup for the policy quantity.
+ */
 const Quantity = ({ label, value, schema, onChange }) => {
   /** @param {Event} event - A blank input stays invalid, even when zero is allowed */
   const input = event => {
@@ -75,7 +81,10 @@ const Quantity = ({ label, value, schema, onChange }) => {
   />`;
 };
 
-/** @param {Control} props - Non-boolean setting */
+/**
+ * @param {Control} props - Non-boolean setting
+ * @returns {Markup} Markup for the choice.
+ */
 const Editor = props => {
   const { schema, name, label, value, onChange } = props;
   if (schema.enum) {
@@ -178,7 +187,9 @@ function rowErrors(issues, path) {
 }
 
 /** @param {ContextType<typeof DraftFieldScope>} parent - Project draft scope
- * @param {string} path - Leaf path */
+ * @param {string} path - Leaf path
+ * @returns {{ path: string; form: DraftForm; secret?: boolean } | null} The draft binding for the leaf field, or null without a matching field.
+ */
 function fieldScope(parent, path) {
   return parent && { ...parent, path: `${parent.path}.${path}` };
 }
@@ -235,7 +246,10 @@ const useRowFocus = local => {
   return { row, leave };
 };
 
-/** @param {{label:string,checked:boolean,onChange:(checked:boolean)=>void}} props - Switch of a yes or no setting */
+/**
+ * @param {{label:string,checked:boolean,onChange:(checked:boolean)=>void}} props - Switch of a yes or no setting
+ * @returns {Markup} Markup for the policy toggle.
+ */
 const Toggle = ({ label, checked, onChange }) =>
   html`<button
     type="button"
@@ -266,7 +280,10 @@ function resolve({ schema, defaults, patch }, path) {
       };
 }
 
-/** @param {Control & {scope:ReturnType<typeof fieldScope>}} props - A project's own value and where its unfinished text is kept */
+/**
+ * @param {Control & {scope:ReturnType<typeof fieldScope>}} props - A project's own value and where its unfinished text is kept
+ * @returns {Markup} Markup for the editor.
+ */
 const ScopedEditor = ({ scope, ...control }) =>
   html`<div class="setting-editor">
     <${DraftFieldScope.Provider} value=${scope}><${Editor} ...${control} /><//>
@@ -275,6 +292,7 @@ const ScopedEditor = ({ scope, ...control }) =>
 /**
  * Resolve a sparse override and its reset source, including legacy queue values.
  * @param {Policy & {path:string}} props - Section and leaf
+ * @returns {Markup} Markup for the setting row.
  */
 export const PolicyField = ({ path, edit, issues, legacy, ...policy }) => {
   const draft = useContext(DraftFieldScope);
@@ -284,7 +302,10 @@ export const PolicyField = ({ path, edit, issues, legacy, ...policy }) => {
   const { row, leave } = useRowFocus(local);
   const key = `${policy.section}.${path}`;
   const label = settingName(key);
-  /** @param {any} next - Undefined restores inheritance */
+  /**
+   * @param {any} next - Undefined restores inheritance
+   * @returns {void} No return value.
+   */
   const change = next => edit(changeSetting(policy.patch, path, next));
   const toggle =
     field.type === 'boolean' &&
@@ -346,9 +367,13 @@ const adjustable = (schema, path) => {
  * Titled groups of settings, in columns that keep their own height. A group in
  * no column takes the full width below them.
  * @param {Policy & {groups:Record<string,string[]>,columns:string[][]}} props - Ordered sections and their relative keys
+ * @returns {Markup} Markup for the settings column.
  */
 export const PolicyGroups = ({ groups, columns, ...policy }) => {
-  /** @param {string} title - Group to render */
+  /**
+   * @param {string} title - Group to render
+   * @returns {Markup} Markup for the policy field.
+   */
   const group = title =>
     html`<section
       key=${title}

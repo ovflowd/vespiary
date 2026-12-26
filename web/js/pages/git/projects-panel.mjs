@@ -33,7 +33,7 @@ import {
 } from './job-tools.mjs';
 import { choices } from './shared.mjs';
 
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { Submission, Markup } from '../../types.d.ts' */
 
 /** Why an account or profile applies, as people read it. */
 const FROM_TEXT = /** @type {Record<string, string>} */ ({
@@ -82,7 +82,10 @@ const MappingForm = ({ row, data, onDone }) => {
     accountFor(data.accounts, row.repo, draft.account),
     row.repo
   );
-  /** @param {string} value - The account picked, '' for the host's default */
+  /**
+   * @param {string} value - The account picked, '' for the host's default
+   * @returns {void} No value
+   */
   const pickAccount = value =>
     form.replace(
       withAccount(draft, value, { repo: row.repo, accounts: data.accounts })
@@ -245,7 +248,10 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
 
 /** @param {ReturnType<typeof useDraftForm>} form - Mapping draft
  * @param {string} id - Project id
- * @param {() => void} onDone - Close and reload */
+ * @param {() => void} onDone - Close and reload
+ * @returns {Submission} Submission state and handlers for saving the account
+ * mapping
+ */
 function useMappingSubmit(form, id, onDone) {
   return useDialogSubmit(
     () =>

@@ -7,9 +7,13 @@ import { TextField } from '../fields/text-field.mjs';
 import { FormFooter } from '../forms/form-footer.mjs';
 import { SubmitForm } from '../forms/submit-form.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
-/** A form whose save settles when its Finish button is pressed. */
+/**
+ * A form whose save settles when its Finish button is pressed.
+ * @returns {VNode} Markup for “Name”.
+ */
 const Form = () => {
   const [gate] = useState(() => Promise.withResolvers());
   const form = useSubmit(() => gate.promise);

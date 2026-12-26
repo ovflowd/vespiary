@@ -21,6 +21,7 @@ import { Card } from './ui/card.mjs';
 import { StateBadge } from './ui/state-badge.mjs';
 import { UserLink } from './user-link.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
 /** @type {Record<string,string>} */
 export const names = {
   parent: 'Sub-job',
@@ -43,7 +44,10 @@ const icons = {
   references: 'search',
   dependsOn: 'queue',
 };
-/** @param {{edge:any,source?:any,label?:string,compact?:boolean}} props - Outgoing or incoming link */
+/**
+ * @param {{edge:any,source?:any,label?:string,compact?:boolean}} props - Outgoing or incoming link
+ * @returns {Markup} Markup for the tooltip.
+ */
 export function RelationBadge({ edge, source, label, compact }) {
   const parent = source ?? edge;
   const nameOf = useActorText([edge.actor]);
@@ -59,7 +63,10 @@ export function RelationBadge({ edge, source, label, compact }) {
   >`;
 }
 
-/** @param {{job:any}} props - Current job */
+/**
+ * @param {{job:any}} props - Current job
+ * @returns {Markup} Markup for the relation badge.
+ */
 export function Lineage({ job }) {
   return job.relations?.map(
     (/** @type {any} */ edge) =>
@@ -72,7 +79,10 @@ export function Lineage({ job }) {
   );
 }
 
-/** @param {{job:any,sub?:boolean,finding?:string,findingKey?:string,label?:string}} props - Source and optional review evidence */
+/**
+ * @param {{job:any,sub?:boolean,finding?:string,findingKey?:string,label?:string}} props - Source and optional review evidence
+ * @returns {Markup} Markup for the primary, or no content when hidden.
+ */
 export function SpawnAction({ job, sub, finding, findingKey, label }) {
   const [open, set] = useState(false);
   const [title, setTitle] = useState(
@@ -119,7 +129,10 @@ ${open && html`<${AccountChoice} inherit target=${choice} onChange=${choose} />`
 <${FormActions}><${CancelButton} onCancel=${() => set(false)}>Cancel<//><${ActionButton} class="primary" disabled=${!title.trim() || !prompt.trim()} onClick=${save}>${sub ? 'Queue sub-jobs' : 'Queue job'}<//><//><//>`;
 }
 
-/** @param {{job:any}} props - Connected work */
+/**
+ * @param {{job:any}} props - Connected work
+ * @returns {Markup} Markup for the state badge.
+ */
 export function Stack({ job }) {
   let review = 0,
     fix = 0;
@@ -163,7 +176,10 @@ export function Stack({ job }) {
   </div>`;
 }
 
-/** @param {{job:any}} props - Aggregate */
+/**
+ * @param {{job:any}} props - Aggregate
+ * @returns {Markup} Markup for “Sub-jobs complete”, or no content when hidden.
+ */
 export function Progress({ job }) {
   const a = job.aggregate;
   return a?.total
@@ -181,7 +197,10 @@ export function Progress({ job }) {
     : null;
 }
 
-/** @param {{job:any}} props - Overview */
+/**
+ * @param {{job:any}} props - Overview
+ * @returns {Markup} Markup for “Relations”.
+ */
 export function Relations({ job }) {
   const rows = job.relatedJobs ?? [];
   const preview = rows.slice(0, 5);
@@ -241,7 +260,10 @@ function deed(row, sent) {
   return sent ? `created this job as a ${name} of` : `created a ${name}`;
 }
 
-/** @param {{job:any, events?:any[]}} props - The job and visible relations */
+/**
+ * @param {{job:any, events?:any[]}} props - The job and visible relations
+ * @returns {Markup} Markup for the user link, or no content when hidden.
+ */
 export function RelationEvents({
   job,
   events = [...(job.relations ?? []), ...(job.relatedJobs ?? [])],
@@ -288,7 +310,9 @@ export function RelationEvents({
 }
 
 /** What a job in a stack, or one taken out of it, can do about that.
- * @param {{job:any}} props - Current job */
+ * @param {{job:any}} props - Current job
+ * @returns {Markup} Markup for “Stack actions”, or no content when hidden.
+ */
 function StackMenu({ job }) {
   const current = job.stack?.find((/** @type {any} */ r) => r.id === job.id);
   if (!current?.relatedId && !current?.detached) {

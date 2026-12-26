@@ -22,7 +22,13 @@ const INITIAL = {
   mode: 'tmux',
 };
 
-/** @param {any} draft - The form's values, empty where nothing was chosen */
+/**
+ * @param {any} draft - The form's values, empty where nothing was chosen
+ * @returns {Omit<typeof INITIAL, 'account' | 'effort' | 'model' | 'fallbacks'> & {
+ * account: string | null; effort: string | null; model: string | null;
+ * fallbacks: object | null
+ * }} The creation payload with blank target fields converted to null
+ */
 const orchestratorOf = ({ account, effort, model, ...draft }) => ({
   ...draft,
   account: account || null,

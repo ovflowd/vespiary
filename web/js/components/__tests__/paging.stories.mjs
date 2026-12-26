@@ -24,6 +24,7 @@ import { SkeletonText } from '../skeleton.mjs';
 import { TreeView } from '../tree-view.mjs';
 import { DataTable } from '../ui/data-table.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { StoryObj } from '@storybook/preact-vite' */
 /** @import { ComponentChildren } from 'preact' */
 
@@ -101,7 +102,10 @@ const states = (rows, up = false) => ({
       })}
     </div>`,
 });
-/** @param {(index:number)=>any} rows - Example records */
+/**
+ * @param {(index:number)=>any} rows - Example records
+ * @returns {{ render: () => any }} A story rendering the pagination controls with a populated result set.
+ */
 const records = rows => ({
   render: () =>
     html`${rows(0)}<${Pagination}
@@ -330,7 +334,10 @@ export const SparseLogs = {
   },
 };
 
-/** Hold the response until both observer and keyboard have requested it. */
+/**
+ * Hold the response until both observer and keyboard have requested it.
+ * @returns {VNode} Markup for “Queue”.
+ */
 const PrefetchExample = () => {
   const [requests, setRequests] = useState(0);
   const [gate] = useState(() => Promise.withResolvers());

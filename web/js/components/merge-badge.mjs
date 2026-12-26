@@ -7,7 +7,10 @@ import { Badge } from './ui/badge.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
-/** @param {{job:any}} props - Work with its queue entry */
+/**
+ * @param {{job:any}} props - Work with its queue entry
+ * @returns {Markup} Markup for the tooltip, or no content when hidden.
+ */
 export const MergeBadge = ({ job }) => {
   const badge = job.state === 'succeeded' && mergeBadge(job.merge);
   return badge

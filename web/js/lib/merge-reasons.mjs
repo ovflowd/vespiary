@@ -342,7 +342,10 @@ export const retirements = (audit, lane) => {
  * @param {ReturnType<typeof retirements>} records - When they retired
  * @returns {any[]} Sorted copy */
 export const newestFirst = (entries, records) => {
-  /** @param {any} e - Retired entry */
+  /**
+   * @param {any} e - Retired entry
+   * @returns {number} The saved timestamp for an entry, falling back to zero.
+   */
   const at = e => records.get(e.id)?.at ?? e.leftAt ?? e.reviewedAt ?? 0;
   return entries.toSorted((a, b) => at(b) - at(a));
 };

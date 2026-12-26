@@ -32,7 +32,10 @@ const side = (label, text) =>
     ><code>${text || 'Nothing here'}</code></pre>
   </div>`;
 
-/** @param {{path:string,hunks:any[],open:boolean}} props - Conflicts of one file */
+/**
+ * @param {{path:string,hunks:any[],open:boolean}} props - Conflicts of one file
+ * @returns {Markup} An expandable file with its conflicting hunks
+ */
 const FileConflicts = ({ path, hunks, open }) =>
   html`<${Disclosure}
     open=${open}
@@ -47,7 +50,10 @@ const FileConflicts = ({ path, hunks, open }) =>
     )}
   <//>`;
 
-/** @param {{repair:any}} props - Stored repair evidence of a queue entry */
+/**
+ * @param {{repair:any}} props - Stored repair evidence of a queue entry
+ * @returns {Markup} A button and dialog for inspecting repair conflicts
+ */
 export const RepairDetails = ({ repair }) => {
   const [open, setOpen] = useState(false);
   const { report, attempts, stage } = repair;

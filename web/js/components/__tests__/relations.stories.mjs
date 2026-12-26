@@ -49,7 +49,11 @@ const types = [
   'retryOf',
   'rerunOf',
 ];
-/** @param {number} count - Child count */
+/** @import { VNode } from 'preact' */
+/**
+ * @param {number} count - Child count
+ * @returns {{ id: string; title: string; state: string; type: string; relatedId: string; provider: string; createdBy: string; createdAt: number; actor: string; reason: string; branch: string }[]} The result for child count.
+ */
 const parts = count =>
   Array.from({ length: count }, (_, i) => ({
     ...root,
@@ -178,7 +182,10 @@ export const Many = {
       reload=${() => {}}
     />`,
 };
-/** @param {number} index - Step */
+/**
+ * @param {number} index - Step
+ * @returns {"Approved" | "Changes requested"} The visible decision label for this review step.
+ */
 function verdict(index) {
   return index === 8 ? 'Approved' : 'Changes requested';
 }
@@ -298,7 +305,10 @@ export const FilteredActions = {
   },
 };
 
-/** Drop everything that is no longer failed, as a live update would. */
+/**
+ * Drop everything that is no longer failed, as a live update would.
+ * @returns {VNode} Markup for the child list.
+ */
 function LiveChildren() {
   const [rows, setRows] = useState(parts(3));
   return html`<${ChildList}

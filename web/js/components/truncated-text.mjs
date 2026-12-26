@@ -58,7 +58,10 @@ export const TruncatedText = ({
     const parts = composite
       ? Array.from(trigger.querySelectorAll('.truncate'))
       : [trigger];
-    /** Recheck after a column resize or a live update. */
+    /**
+     * Recheck after a column resize or a live update.
+     * @returns {void} No return value.
+     */
     const measure = () => setCut(parts.some(part => isCut(part, multiline)));
     const observer = new ResizeObserver(measure);
     parts.forEach(part => observer.observe(part));

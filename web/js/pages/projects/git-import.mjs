@@ -175,6 +175,15 @@ const SetupAndProfile = ({ draft, set }) =>
 
 /**
  * @param {string} path - Repository path
+ * @returns {{
+ * name: string;
+ * branch: string;
+ * setupCommand: string;
+ * profile: string;
+ * labels: string[];
+ * push: boolean | undefined;
+ * tools: boolean
+ * }} Initial repository import values for the selected path
  */
 const gitProjectDraft = path => ({
   name: projectNameFrom(path),

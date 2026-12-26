@@ -14,11 +14,17 @@ import { Badge } from './ui/badge.mjs';
 /** @import {Candidate,Limits} from '../lib/file-selection.mjs' */
 /** @import {Markup} from '../types.d.ts' */
 
-/** @param {number} size - Bytes */
+/**
+ * @param {number} size - Bytes
+ * @returns {string} The human-readable file size.
+ */
 const sizeLabel = size =>
   size < 1000 ? `${size} B` : `${+(size / 1000).toFixed(1)} KB`;
 
-/** @param {{label:string,accept:string,locked:boolean,add:(files:File[])=>Promise<void>}} props - Native picker activation */
+/**
+ * @param {{label:string,accept:string,locked:boolean,add:(files:File[])=>Promise<void>}} props - Native picker activation
+ * @returns {Markup} Markup for “Choose files”.
+ */
 const Picker = ({ label, accept, locked, add }) => {
   /** @param {Event} event - Native picker change */
   const pick = event => {
@@ -82,6 +88,7 @@ const Picker = ({ label, accept, locked, add }) => {
 
 /** @template {Candidate} T
  * @param {{rows:T[],render:(row:T)=>Markup,onChange:(rows:T[])=>void,locked:boolean}} props - Selected files
+ * @returns {Markup} Markup for the file summary, or no content when hidden.
  */
 const Summary = ({ rows, render, onChange, locked }) => html`
   ${
@@ -109,7 +116,10 @@ const Summary = ({ rows, render, onChange, locked }) => html`
   }
 `;
 
-/** @param {{rows:Candidate[],reading:boolean,locked:boolean,more:boolean,setMore:(value:boolean)=>void,clear:()=>void}} props - Selection controls */
+/**
+ * @param {{rows:Candidate[],reading:boolean,locked:boolean,more:boolean,setMore:(value:boolean)=>void,clear:()=>void}} props - Selection controls
+ * @returns {Markup} Markup for the row, or no content when hidden.
+ */
 const Controls = ({ rows, reading, locked, more, setMore, clear }) => {
   const kept = rows.filter(row => !row.reason && !row.skipped);
   const size = kept.reduce((sum, row) => sum + (row.file?.size ?? 0), 0);
@@ -150,6 +160,7 @@ const Controls = ({ rows, reading, locked, more, setMore, clear }) => {
 /** Keep picking and dropping on the same path, including subsequent additions.
  * @template {Candidate} T
  * @param {{label:string,accept:string,limits:Limits,rows:T[],onAdd:(files:Candidate[])=>Promise<void>,onChange:(files:T[])=>void,render:(row:T)=>Markup,disabled?:boolean,reading:boolean,setReading:(busy:boolean)=>void}} props - Selection and importer-specific details
+ * @returns {Markup} Markup for the picker, or no content when hidden.
  */
 export const FileDropZone = props => {
   const { rows, limits, onAdd, onChange, reading, setReading } = props;

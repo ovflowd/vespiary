@@ -226,7 +226,10 @@ it('gives no advice beside a fix, and none beyond what a person has to do', () =
     state: 'failed',
     reason: 'Reviewed changes conflict with target in src/a.mjs, b.md',
   };
-  /** @param {string} state - Of the fix job */
+  /**
+   * @param {string} state - Of the fix job
+   * @returns {string} The display message for the fix job in this state.
+   */
   const fixed = state =>
     statusReason({ ...conflict, work: { kind: 'fix', state } });
   for (const state of ['queued', 'running', 'succeeded', 'failed']) {
@@ -290,7 +293,9 @@ it('says what to do once the Git host failed too often', () => {
 });
 
 /** @param {string} kind - Job
- * @param {string} state - Its state */
+ * @param {string} state - Its state
+ * @returns {boolean} Whether the check passes for its state.
+ */
 const blocked = (kind, state) => beingFixed({ work: { kind, state } });
 
 it('offers another try only while no fix stands in its way', () => {
@@ -339,7 +344,9 @@ it('names every way to leave the queue', () => {
 /** @param {string} action - Audit action
  * @param {string} target - Entry
  * @param {number} at - Time
- * @param {object} [data] - Details */
+ * @param {object} [data] - Details
+ * @returns {{ action: string; target: string; at: number; actor: string; data: object }} The action, target, at and data.
+ */
 const row = (action, target, at, data = { base: 'main' }) => ({
   action,
   target,

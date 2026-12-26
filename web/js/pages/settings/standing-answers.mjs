@@ -15,12 +15,22 @@ import { patchSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { Resource, SettingsEntry, Markup } from '../../types.d.ts' */
+
 /** @typedef {{question:string,answer:string}} Rule */
 
 const section = 'requests';
 
-/** Load versioned standing answers and save changes without discarding failed edits. */
+/**
+ * Load versioned standing answers and save changes without discarding failed edits.
+ * @returns {{
+ * busy: boolean;
+ * rules: Rule[];
+ * save: (next: Rule[]) => Promise<boolean>;
+ * settings: Resource<SettingsEntry> & {replace: (value: SettingsEntry) =>
+ * void
+ * }}} Standing answers, save state, and the settings resource
+ */
 const useAnswers = () => {
   const [busy, setBusy] = useState(false);
   const settings = useResource(
@@ -31,7 +41,10 @@ const useAnswers = () => {
   /** @type {Rule[]} */
   const rules = settings.data?.value.standingAnswers ?? [];
 
-  /** @param {Rule[]} next - New rules in match order */
+  /**
+   * @param {Rule[]} next - New rules in match order
+   * @returns {Promise<boolean>} Whether the updated standing answers were saved
+   */
   const save = async next => {
     setBusy(true);
     try {
@@ -54,7 +67,10 @@ const useAnswers = () => {
   return { busy, rules, save, settings };
 };
 
-/** @param {Pick<ReturnType<typeof useAnswers>, 'busy'|'rules'|'save'>} props - Stored rules and writer */
+/**
+ * @param {Pick<ReturnType<typeof useAnswers>, 'busy'|'rules'|'save'>} props - Stored rules and writer
+ * @returns {Markup} The saved answers and removal actions, or an empty message
+ */
 const AnswerList = ({ busy, rules, save }) =>
   rules.length
     ? html`<ol class="setting-list">
@@ -106,7 +122,10 @@ export const StandingAnswers = () => {
   <//>`;
 };
 
-/** @param {Pick<ReturnType<typeof useAnswers>, 'rules'|'save'> & {disabled:boolean}} props - Add controls */
+/**
+ * @param {Pick<ReturnType<typeof useAnswers>, 'rules'|'save'> & {disabled:boolean}} props - Add controls
+ * @returns {Markup} The fields for adding a question and its standing answer
+ */
 const AnswerForm = ({ save, rules, disabled }) => {
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState('');

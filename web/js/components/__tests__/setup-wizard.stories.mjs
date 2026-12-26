@@ -24,6 +24,7 @@ import { DraftProvider } from '../draft-status.mjs';
 import { Shell } from '../layout.mjs';
 import { Toasts } from '../toasts.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const OWNER = {
@@ -966,10 +967,16 @@ const projectDraftNavigation = flow => {
   const failure = 'Project save temporarily unavailable';
   const source = 'https://github.com/acme/draft.git';
 
-  /** Restores the form's route, as Back or Forward would. */
+  /**
+   * Restores the form's route, as Back or Forward would.
+   * @returns {void} No return value.
+   */
   const backToForm = () => navigate(route, { replace: true });
 
-  /** Renders the project form through the dashboard's hash router. */
+  /**
+   * Renders the project form through the dashboard's hash router.
+   * @returns {VNode} Markup for the setup page.
+   */
   const RoutedProject = () => {
     const { path } = location.value;
     if (path === '/setup/project') {

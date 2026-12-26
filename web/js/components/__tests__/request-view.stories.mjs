@@ -66,7 +66,10 @@ const checkSpacing = async root => {
   const rem = Number.parseFloat(
     getComputedStyle(document.documentElement).fontSize
   );
-  /** @param {string} selector - Part of the request */
+  /**
+   * @param {string} selector - Part of the request
+   * @returns {DOMRect} The bounding box of the requested part of the request card.
+   */
   const box = selector =>
     /** @type {HTMLElement} */ (
       root.querySelector(selector)

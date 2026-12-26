@@ -7,9 +7,14 @@ import { ModelPicker } from '../../components/model-picker.mjs';
 import { queueDefaults } from '../../lib/default-model.mjs';
 import { html } from '../../lib/html.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 /** @import { Selection } from '../../components/model-popover.mjs' */
 
-/** @param {{label:string,value:any,change:(value:any)=>void}} props - Override one role */
+/**
+ * @param {{label:string,value:any,change:(value:any)=>void}} props - Override one role
+ * @returns {Markup} The model and effort fields for a review target
+ */
 const Target = ({ label, value = {}, change }) =>
   html`<fieldset class="form">
     <legend>${label}</legend>
@@ -29,10 +34,17 @@ const Target = ({ label, value = {}, change }) =>
     ${value.provider && html`<${AccountChoice} inherit target=${{ provider: value.provider, account: value.accountId, accountFailover: value.accountFailover }} onChange=${(/** @type {any} */ next) => change({ ...value, accountId: next.account, accountFailover: next.accountFailover })} />`}
   </fieldset>`;
 
-/** @param {{values:any,onChange:(values:any)=>void}} props - Project overrides */
+/**
+ * @param {{values:any,onChange:(values:any)=>void}} props - Project overrides
+ * @returns {Markup} Project-level review policy and guidance fields
+ */
 export function ReviewSettings({ values, onChange }) {
   const review = values.review ?? {};
-  /** @param {string} key - Policy field */
+  /**
+   * @param {string} key - Policy field
+   * @returns {(value: unknown) => void} A setter that changes one review
+   * setting
+   */
   const set = key => (/** @type {unknown} */ value) =>
     onChange({ ...values, review: { ...review, [key]: value } });
   return html`<details>
@@ -84,7 +96,10 @@ export function ReviewSettings({ values, onChange }) {
   </details>`;
 }
 
-/** @param {{review:any,set:(key:string)=>(value:unknown)=>void}} props - Project prompt overrides */
+/**
+ * @param {{review:any,set:(key:string)=>(value:unknown)=>void}} props - Project prompt overrides
+ * @returns {Markup[]} The fields for review, triage, and fix-check guidance
+ */
 const Guidance = ({ review, set }) =>
   [
     ['template', 'Additional review guidance'],
@@ -101,7 +116,10 @@ const Guidance = ({ review, set }) =>
       />`
   );
 
-/** @param {{review:any,set:(key:string)=>(value:unknown)=>void}} props - Project convergence policy */
+/**
+ * @param {{review:any,set:(key:string)=>(value:unknown)=>void}} props - Project convergence policy
+ * @returns {Markup} Fields for the project's review convergence policy
+ */
 const ConvergenceSettings = ({ review, set }) => html`
   <${SelectField}
     label="Convergence policy"

@@ -36,9 +36,15 @@ const CHAT_SETUP_PATH = '/integrations/chat';
  * @returns {IdentityPlatform[]} The platforms, in that order
  */
 export const identityPlatforms = (configured, saved, draft) => {
-  /** @param {string} id - Platform id */
+  /**
+   * @param {string} id - Platform id
+   * @returns {boolean} Whether has channel.
+   */
   const hasChannel = id => !configured || configured.includes(id);
-  /** @param {string} id - Platform id */
+  /**
+   * @param {string} id - Platform id
+   * @returns {boolean} Whether the check passes for platform id.
+   */
   const held = id => Boolean(saved[id]?.length || draft[id]?.length);
 
   return [

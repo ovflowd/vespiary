@@ -47,6 +47,11 @@ import {
   useNames,
 } from './names.mjs';
 
+/**
+ * @typedef {{id: string; at: number; actor: string; action: string;
+ * target: string | null; data: Record<string, unknown>}} AuditRow
+ */
+
 /** @import { Paging } from '../../components/paging.mjs' */
 /** @import { Names } from './names.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
@@ -297,7 +302,9 @@ const actionsWith = applied =>
  * @returns {(value:string)=>void} Its change handler */
 const set = name => value => setQuery({ [name]: value || null });
 
-/** Clears the audit filters and keeps the current security tab. */
+/** Clears the audit filters and keeps the current security tab.
+ * @returns {void} No value
+ */
 const resetAuditFilters = () =>
   setQuery(Object.fromEntries(FIELDS.map(name => [name, null])));
 
@@ -385,6 +392,8 @@ const AuditHistory = ({ query: key, restart }) => {
    * Reads a page using the last visible id: the matching records and cursor.
    * @param {string} before - Cursor, empty initially
    * @param {AbortSignal} signal - Request lifetime
+   * @returns {Promise<{items: AuditRow[]; next: string | null}>} Audit rows and
+   * their next cursor
    */
   const read = async (before, signal) => {
     const params = new URLSearchParams(key);

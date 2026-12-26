@@ -10,10 +10,12 @@ import { Card } from './ui/card.mjs';
 import { ErrorNotice } from './ui/error-notice.mjs';
 import { Time } from './ui/time.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
 /** @typedef {{version:number,title:string,body:string,tags:string[],actor:string,replacedAt:number}} Version */
 
 /** Compare earlier texts of a memory and put one back.
  * @param {{item:{id:string,title:string},close:()=>void,done:()=>unknown}} props - Memory, dismissal and what follows a restore
+ * @returns {Markup} Markup for “Memory history”, or no content when hidden.
  */
 export const MemoryHistory = ({ item, close, done }) => {
   const list = useResource(

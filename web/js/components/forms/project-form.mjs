@@ -150,6 +150,7 @@ export const PushSelect = ({ kind = 'git', value, onChange }) => {
  * @param {string[]} labels - Placement labels
  * @param {boolean | undefined} push - The requested push behavior
  * @param {ProjectFormProps['accountFor']} accountFor - Account for the source URL
+ * @returns {Promise<{id: string, name: string, warning?: string}>} The project record returned by the create or import endpoint.
  */
 const createProject = (draft, labels, push, accountFor) => {
   const name = draft.name.trim();

@@ -5,6 +5,8 @@ import { dateTime, providerLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 /**
  * Reads an account.
  *
@@ -43,7 +45,11 @@ const accountName = (id, accounts, lastUsed) => {
     : `${account.label} · ${providerLabel(account.provider)}`;
 };
 
-/** @param {{job:any,accounts?:any[],reload?:()=>void}} props - Policy and last attempt */
+/**
+ * @param {{job:any,accounts?:any[],reload?:()=>void}} props - Policy and last attempt
+ * @returns {Markup} The assigned account or automatic selection, with any
+ * account changes
+ */
 export const JobAccount = ({ job, accounts, reload }) => html`
   <${Entry} term="Account"
     >${job.accountId ? accountName(job.accountId, accounts) : 'Automatic'}${job.metadata?.accountFailover ? ' (failover allowed)' : ''}

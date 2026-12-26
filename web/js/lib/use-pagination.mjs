@@ -10,6 +10,7 @@ import { writePreference } from './storage.mjs';
  * @param {number|undefined} total - Matching rows
  * @param {string} [prefix] - Query key prefix
  * @param {string} [label] - Accessible name of the pager
+ * @returns {{ offset: number; size: number; anchor: any; footer: any }} The page offset, page size, focus anchor, and pagination controls.
  */
 export const usePagination = (
   total,
@@ -70,6 +71,7 @@ export const usePagination = (
  * @param {string} [prefix] - Query key prefix
  * @param {boolean} [loading] - Awaiting data
  * @param {string} [label] - Accessible name of the pager
+ * @returns {{ items: T[]; offset: number; size: number; anchor: any; footer: any }} The current slice of records and its pagination controls.
  */
 export const useRecords = (rows, prefix = '', loading = false, label) => {
   const controls = usePagination(

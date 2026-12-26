@@ -18,6 +18,8 @@ import { ProviderChips } from './provider-chips.mjs';
 import { LoadingStatus } from './skeleton.mjs';
 import { usePlacement, Tooltip } from './tooltip.mjs';
 
+/** @import { RefObject } from 'preact' */
+/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
 /** @import {Markup} from '../types.d.ts' */
 /** @import {Catalogue} from '../lib/model-choices.mjs' */
 /** @import {DefaultsOf} from '../lib/default-model.mjs' */
@@ -68,6 +70,7 @@ const statusText = (busy, loading) =>
 /**
  * @param {boolean} open - Is the panel active
  * @param {()=>void} dismiss - Clear transient state
+ * @returns {{ anchor: RefObject<HTMLButtonElement | null>; panel: RefObject<HTMLDivElement | null>; modelButton: RefObject<HTMLButtonElement | null>; dropdown: RefObject<HTMLDivElement | null>; menu: string | null; showMenu: Dispatch<StateUpdater<string | null>>; close: () => void }} The anchor, panel, model button and dropdown.
  */
 const usePanel = (open, dismiss) => {
   const anchor = useRef(/** @type {HTMLButtonElement|null} */ (null));
@@ -154,6 +157,7 @@ const saveSelection = async (
  * Serialize immediate writes and discard previews when a change fails.
  * @param {PickerProps} props - Selected target
  * @param {()=>void} finish - Close the menu and restore keyboard focus
+ * @returns {{ run: (action: () => void | Promise<void>, message?: string) => Promise<void>; busy: boolean; notice: string; preview: string | null; previewLevel: Dispatch<StateUpdater<string | null>>; clear: () => void; change: (model: string, next: string) => Promise<void>; select: (id: string, needsModel?: boolean) => Promise<void> }} The run, busy, notice and preview.
  */
 const useSave = (props, finish) => {
   const [notice, explain] = useState('');
@@ -187,6 +191,7 @@ const useSave = (props, finish) => {
   /**
    * @param {string} model - Selected id
    * @param {string} next - Selected effort
+   * @returns {Promise<void>} Resolves when the requested effort change has been saved.
    */
   const change = (model, next) => {
     const adjusted =
@@ -197,7 +202,9 @@ const useSave = (props, finish) => {
     return run(() => saveSelection(props, model, next), message);
   };
   /** @param {string} id - New provider
-   * @param {boolean} [needsModel] - Select a model before saving */
+   * @param {boolean} [needsModel] - Select a model before saving
+   * @returns {Promise<void>} Resolves when validation or saving completes.
+   */
   const select = (id, needsModel) =>
     run(() => props.onProvider?.(id, needsModel));
   return { run, busy, notice, preview, previewLevel, clear, change, select };
@@ -206,6 +213,7 @@ const useSave = (props, finish) => {
 /**
  * Bind the popover to an immediate save or a parent form draft.
  * @param {PickerProps} props - Selected target
+ * @returns {{ id: string; open: boolean; toggle: Dispatch<StateUpdater<boolean>>; reload: Dispatch<StateUpdater<number>>; refresh: number; listing: { levels: string[]; disabled: Record<string, string>; defaultLevel: string; chosen: boolean; index: number } & { named: string } & { list?: Catalogue; loading: boolean; given: ReturnType<DefaultsOf>; stands: string }; unset: { label: string; short: string; hint: string }; anchor: RefObject<HTMLButtonElement | null>; panel: RefObject<HTMLDivElement | null>; modelButton: RefObject<HTMLButtonElement | null>; dropdown: RefObject<HTMLDivElement | null>; menu: string | null; showMenu: Dispatch<StateUpdater<string | null>>; close: () => void; run: (action: () => void | Promise<void>, message?: string) => Promise<void>; busy: boolean; notice: string; preview: string | null; previewLevel: Dispatch<StateUpdater<string | null>>; clear: () => void; change: (model: string, next: string) => Promise<void>; select: (id: string, needsModel?: boolean) => Promise<void> }} The save, bindings, open and toggle.
  */
 const usePicker = props => {
   const [open, toggle] = useState(false);
@@ -233,6 +241,7 @@ const usePicker = props => {
        * Which model an empty choice comes to, as its label names it.
        * @param {Catalogue|null|undefined} catalogue - Models and last runs
        * @param {ReturnType<DefaultsOf>} defaults - What the settings give
+       * @returns {string} Which model an empty choice comes to, as its label names it.
        */
       (catalogue, defaults) => emptyModel(catalogue, { defaults, accountId }),
   });
@@ -290,7 +299,10 @@ const trigger = (props, picker) => {
       <span class="model-text">${name}</span>
       ${effort && html`<span class="effort-chip"> ${levelName(effort)}</span>`}
       <${Icon} name="expandModel" />`;
-  /** @param {Record<string,any>} wiring - Field label and error bindings */
+  /**
+   * @param {Record<string,any>} wiring - Field label and error bindings
+   * @returns {Markup} Markup for the tooltip.
+   */
   const button = (wiring = {}) =>
     html`<${Tooltip}
       content=${!open && (props.detail || denied || title)}
@@ -325,6 +337,7 @@ const trigger = (props, picker) => {
 /**
  * @param {PickerProps} props - Field configuration
  * @param {Picker} picker - Active chooser
+ * @returns {Markup} Markup for “Reset to default”.
  */
 const modelControls = (props, picker) => {
   const { pending, onProvider } = props;

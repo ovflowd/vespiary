@@ -4,6 +4,7 @@ import { expect, waitFor } from 'storybook/test';
 import { html } from '../../lib/html.mjs';
 import { BoardCard } from '../../pages/orchestrator/board-card.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const TITLES = ['Running', 'Waiting for a person', 'Next', 'Landed'];
@@ -93,7 +94,10 @@ export const Long = {
   },
 };
 
-/** A board that gets a new item while somebody reads it. */
+/**
+ * A board that gets a new item while somebody reads it.
+ * @returns {VNode} Markup for the board card.
+ */
 const Live = () => {
   const [text, setText] = useState(LONG);
   return html`<${BoardCard} id="main" board=${loaded(text)} />

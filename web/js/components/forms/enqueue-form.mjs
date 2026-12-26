@@ -30,6 +30,8 @@ import { StartFailure } from '../terms.mjs';
 import { FormFooter } from './form-footer.mjs';
 import { JobLinkFields, linkFields } from './job-links.mjs';
 
+/** @import { ProviderRole, ProviderList } from '../../lib/provider-hosts.mjs' */
+/** @import { Resource } from '../../types.d.ts' */
 /** @import { Markup } from '../../types.d.ts' */
 
 /** Longest title derived from a prompt, as `vespiary queue add` cuts it. */
@@ -56,6 +58,7 @@ const titleFromPrompt = prompt =>
  * @param {ReturnType<typeof useNodes>} nodes - The nodes
  * @param {string[]} labels - Required placement labels
  * @param {string} pin - Selected node
+ * @returns {{ options: { value: string; label: string }[]; error: null } | { options: { value: string; label: string }[]; error: string }} The options and options.
  */
 const placement = (nodes, labels, pin) => {
   const eligible =
@@ -194,6 +197,7 @@ const JobBasics = ({ projects, draft, set, errors }) =>
 /**
  * What was not chosen is left out, for the settings to give.
  * @param {Record<string, string>} draft - Job fields
+ * @returns {{ effort?: string | undefined; model?: string | undefined }} The id and effort.
  */
 const jobModel = ({ model, effort }) => {
   const id = model?.trim();
@@ -252,6 +256,7 @@ const JOB_DEFAULTS = {
  * @param {ReturnType<typeof useNodes>} nodes - Executors
  * @param {string[]} labels - Placement requirements
  * @param {string|null} placementError - Why no node can run the job
+ * @returns {{ role: ProviderRole; resource: Resource<ProviderList | undefined> & { replace: (value: ProviderList | undefined) => void }; error: string | null; pending: boolean; blocked: boolean }} The role, resource, error and pending.
  */
 const useJobModel = (draft, nodes, labels, placementError) => {
   // The role and placement can change after the picker closes.
@@ -285,6 +290,7 @@ const useJobModel = (draft, nodes, labels, placementError) => {
 /**
  * Show the queue placement controls reserved for owners.
  * @param {{edits: ReturnType<typeof useDraftForm>}} props - Job draft
+ * @returns {Markup} Markup for “Labels”.
  */
 const NodeFields = ({ edits }) =>
   isAdmin() &&
@@ -371,7 +377,9 @@ export const EnqueueForm = ({ projects, onDone, onCancel }) => {
 /** @param {ReturnType<typeof useDraftForm>} edits - Job draft
  * @param {(job: any) => void} onDone - Queued callback
  * @param {any[]} projects - Available projects
- * @param {boolean} blocked - Placement or model problem */
+ * @param {boolean} blocked - Placement or model problem
+ * @returns {{ issues: any; setIssues: (value: any) => void; busy: boolean; errors: Record<string, string>; error: string | null; onSubmit: (event: SubmitEvent) => Promise<void>; run: (action: () => Promise<unknown>) => Promise<void> }} The submit and issues.
+ */
 function useEnqueueSubmit(edits, onDone, projects, blocked) {
   const submit = useSubmit(async () => {
     if (blocked) {
@@ -404,7 +412,10 @@ function useEnqueueSubmit(edits, onDone, projects, blocked) {
   };
 }
 
-/** @param {any[]} projects - Available projects */
+/**
+ * @param {any[]} projects - Available projects
+ * @returns {ReturnType<typeof useDraftForm>} The enqueue draft and its edit controls, initialized from the available projects.
+ */
 function useJobDraft(projects) {
   const initial = {
     project: projects[0]?.name ?? '',
@@ -421,7 +432,10 @@ function useJobDraft(projects) {
   });
 }
 
-/** @param {{draft:Record<string,string>,set:(key:string)=>(value:string)=>void}} props - New job */
+/**
+ * @param {{draft:Record<string,string>,set:(key:string)=>(value:string)=>void}} props - New job
+ * @returns {Markup} Markup for the account choice, or no content when hidden.
+ */
 const JobAccount = ({ draft, set }) => html`
   ${
     isAdmin() &&

@@ -43,7 +43,9 @@ import {
 import { RemotesPanel } from './projects/remotes-panel.mjs';
 import { WritesPanel } from './projects/writes-panel.mjs';
 
-/** @import { Markup } from '../types.d.ts' */
+/** @import { Resource, Markup } from '../types.d.ts' */
+/** @import { Project } from '../components/project-link.mjs' */
+
 /** @import { ProjectGit } from './projects/project-git.mjs' */
 
 const TABS = [
@@ -286,7 +288,10 @@ const useProjectDialogs = (list, reload) => {
   return { target, setEditing, close, saved };
 };
 
-/** Refresh projects when a CI observation changes. */
+/** Refresh projects when a CI observation changes.
+ * @returns {Resource<{projects: Project[]}> & {replace: (value: {projects: Project[]}) => void}}
+ * The project list resource with refresh and replacement controls
+ */
 const useProjects = () =>
   useResource(signal => api.get('/projects', { signal }), [], {
     events: ['ci.updated'],
@@ -301,7 +306,10 @@ const useProjects = () =>
 const ProjectsPanel = () => {
   const projects = useProjects();
   const git = useProjectGit();
-  /** @param {any} project - A project */
+  /**
+   * @param {any} project - A project
+   * @returns {string} The icon key for the project's source
+   */
   const iconOf = project => sourceIcon(project, git.accounts);
   // At `?import=1`, so a link from elsewhere can open it.
   const adding = isAdmin() && location.value.query.get('import') === '1';
@@ -410,7 +418,9 @@ export const ProjectsPage = () => {
 };
 
 /** The runs or the known problems of one project, by the page's address.
- * @param {{list:any[]}} props - Visible projects */
+ * @param {{list:any[]}} props - Visible projects
+ * @returns {Markup} The dialogs for CI runs and checks
+ */
 function CiDialogs({ list }) {
   const { query } = location.value;
   const runs = list.find(p => p.ci && p.id === query.get('ci'));

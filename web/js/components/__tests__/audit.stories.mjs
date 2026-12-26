@@ -23,6 +23,7 @@ let url = '';
 
 /** Send a matching audit frame from the fake endpoint.
  * @param {string} id - Audit cursor
+ * @returns {boolean} Whether the check passes for audit cursor.
  */
 const send = id =>
   stream.dispatchEvent(

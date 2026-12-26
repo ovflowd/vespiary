@@ -10,6 +10,7 @@ import { reconcile, requestFiles, ready } from '../memory-import.mjs';
 /** @import {Row} from '../memory-import.mjs' */
 /** @param {string} text - Source
  * @param {number} i - File number
+ * @returns {{ path: string; note: { name: string; text: string } }} The i, i and text.
  */
 const file = (text, i) => ({
   path: `${i}.md`,
@@ -19,6 +20,7 @@ const file = (text, i) => ({
 /** @param {Row[]} rows - Selection
  * @param {boolean} [commit] - Import previewed notes
  * @param {Row} [only] - Retry target
+ * @returns {Promise<Row[]>} The import rows after the requested retry completes.
  */
 const run = async (rows, commit = false, only) => {
   const result = await requestFiles(

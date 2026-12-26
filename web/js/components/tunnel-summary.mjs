@@ -21,6 +21,7 @@ import { PageHeader } from './ui/page-header.mjs';
 import { Stat } from './ui/stat.mjs';
 import { Time } from './ui/time.mjs';
 
+/** @import { Resource } from '../types.d.ts' */
 /** @import { Markup } from '../types.d.ts' */
 
 /** Link straight to the timings on either end of the tunnel.
@@ -262,6 +263,7 @@ const Results = ({ page, nodes, all }) => {
 
 /** Refresh the selected history page when a satellite changes.
  * @param {{node:string,hours:string,all:boolean,limit:number,offset:number}} query - Filters and pagination
+ * @returns {Resource<any> & { replace: (value: any) => void }} Refresh the selected history page when a satellite changes.
  */
 const useHistory = ({ node, hours, all, limit, offset }) => {
   const params = new URLSearchParams({

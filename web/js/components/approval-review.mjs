@@ -10,8 +10,11 @@ import { LogBox } from './log-box.mjs';
 import { Markdown } from './markdown.mjs';
 import { Badge } from './ui/badge.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
 /** Keep the complete revision available without putting it in the layout.
- * @param {{head:string}} props - Commit hash */
+ * @param {{head:string}} props - Commit hash
+ * @returns {Markup} Markup for the copy button.
+ */
 export const CommitChip = ({ head }) =>
   html`<span class="approval-commit"
     ><code>${head.slice(0, 7)}</code
@@ -55,7 +58,10 @@ const findings = ({ result, blockers, minors }) =>
     .filter(Boolean)
     .join(', ') || (/failed/i.test(result) ? DASH : 'None');
 
-/** @param {{detail:any}} props - Review evidence */
+/**
+ * @param {{detail:any}} props - Review evidence
+ * @returns {Markup} Markup for the commit chip.
+ */
 function RoundTable({ detail }) {
   const rounds = reviewRounds(detail);
   const complete =
@@ -91,7 +97,10 @@ function RoundTable({ detail }) {
     }`;
 }
 
-/** @param {{detail:any}} props - Review evidence */
+/**
+ * @param {{detail:any}} props - Review evidence
+ * @returns {Markup} Markup for “Latest report”.
+ */
 export function ReviewDetails({ detail }) {
   return html`<${RoundTable} detail=${detail} /> ${
       detail.rootCauses?.length > 0 &&
@@ -117,7 +126,10 @@ export function ReviewDetails({ detail }) {
     }`;
 }
 
-/** @param {{approval:any}} props - Raw evidence */
+/**
+ * @param {{approval:any}} props - Raw evidence
+ * @returns {Markup} Markup for “Copy JSON”.
+ */
 const RawDetail = ({ approval }) => {
   const [open, setOpen] = useState(false);
   const text = open ? JSON.stringify(approval.detail, null, 2) : '';
@@ -131,7 +143,10 @@ const RawDetail = ({ approval }) => {
     ${open && html`<${Modal} open title=${`Raw details · ${approval.ref}`} onClose=${() => setOpen(false)} actions=${html`<${CopyButton} text=${text} label="Copy JSON" />`}><${LogBox} label="Approval JSON" text=${text} /><//>`}`;
 };
 
-/** @param {{approval:any}} props - Command or tool inputs, and underlying request data */
+/**
+ * @param {{approval:any}} props - Command or tool inputs, and underlying request data
+ * @returns {Markup} Markup for “Command”, or no content when hidden.
+ */
 export function Evidence({ approval: a }) {
   return html`
     ${

@@ -30,6 +30,7 @@ import { ErrorNotice } from './ui/error-notice.mjs';
 import { Loaded } from './ui/loaded.mjs';
 import { PageHeader } from './ui/page-header.mjs';
 
+/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
 /** @import { Markup } from '../types.d.ts' */
 /** @import { AccessDialog, LinkCode } from './people/dialogs.mjs' */
 /** @import { Access } from './people/passkeys.mjs' */
@@ -292,9 +293,11 @@ const PeopleHeader = ({ compact, selected, admin, invite, add }) => {
 };
 
 /**
- * @param {any[]} all - People in directory order
+ * @template {{id: string, name: string, aliases?: string[]}} T
+ * @param {T[]} all - People in directory order
  * @param {string} term - Normalized search text
  * @param {string | null} [selected] - Person id for a profile
+ * @returns {T[]} The selected person or entries whose name or aliases match the search.
  */
 export const filterPeople = (all, term, selected) =>
   selected
@@ -312,7 +315,10 @@ const onlyOwner = (all, person) =>
   person.roles.includes('owner') &&
   !all.some(other => other !== person && other.roles.includes('owner'));
 
-/** @param {string} term - Applied search */
+/**
+ * @param {string} term - Applied search
+ * @returns {Markup} Markup for “No matching people”, or no content when hidden.
+ */
 const emptyPeople = term =>
   term
     ? html`<${Card}
@@ -392,7 +398,10 @@ const PeopleList = ({
     <//>`;
 };
 
-/** @param {() => Promise<void>} reload - Refresh people and access after edits */
+/**
+ * @param {() => Promise<void>} reload - Refresh people and access after edits
+ * @returns {{ actions: CardActions; invite: () => void; add: () => void; forms: { adding: boolean; editing: any; linkCode: LinkCode | null; close: () => void; saved: () => void }; dialogs: { dialog: { kind: "invite"; person?: any } | { kind: "link"; invite: any } | { kind: "passkey"; passkey: any } | null; show: Dispatch<StateUpdater<{ kind: "invite"; person?: any } | { kind: "link"; invite: any } | { kind: "passkey"; passkey: any } | null>>; close: () => void; saved: () => void } }} The actions, invite, add and adding.
+ */
 const usePeopleDialogs = reload => {
   const [editing, setEditing] = useState(/** @type {any} */ (null));
   const [adding, setAdding] = useState(false);
@@ -419,16 +428,28 @@ const usePeopleDialogs = reload => {
     reload,
     onEdit: setEditing,
     onLinkCode: setLinkCode,
-    /** @param {any} person - The person to invite */
+    /**
+     * @param {any} person - The person to invite
+     * @returns {void} No return value.
+     */
     onInvite: person => setDialog({ kind: 'invite', person }),
-    /** @param {any} passkey - The passkey to edit */
+    /**
+     * @param {any} passkey - The passkey to edit
+     * @returns {void} No return value.
+     */
     onEditPasskey: passkey => setDialog({ kind: 'passkey', passkey }),
   };
 
-  /** Opens a dashboard invitation for a new or existing person. */
+  /**
+   * Opens a dashboard invitation for a new or existing person.
+   * @returns {void} No return value.
+   */
   const invite = () => setDialog({ kind: 'invite' });
 
-  /** Opens the new person form. */
+  /**
+   * Opens the new person form.
+   * @returns {void} No return value.
+   */
   const add = () => setAdding(true);
   return {
     actions,

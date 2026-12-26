@@ -16,6 +16,7 @@ import { checkProjectFolder } from '../project-folders.mjs';
  * @param {string} name - Project
  * @param {string} source - Local path
  * @param {number} status - Expected response
+ * @returns {Promise<any>} The response body
  */
 async function add(d, name, source, status = 201) {
   const response = await d.adminFetch('/api/v1/projects', {

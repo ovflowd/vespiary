@@ -7,6 +7,8 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { confirmRemovals, Mirror, download, sourceLink } from './hubs.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 const defaults = [
   ['ollama', 'Models · Ollama Library', 'https://ollama.com/library'],
   [
@@ -21,7 +23,10 @@ const defaults = [
   ],
 ];
 
-/** @param {{apply:(input:any)=>void}} props - Owner action */
+/**
+ * @param {{apply:(input:any)=>void}} props - Owner action
+ * @returns {Markup} The form for adding a catalog hub
+ */
 const HubForm = ({ apply }) => {
   const [kind, select] = useState('mixed');
   /** @param {Event} event - New source */
@@ -72,7 +77,10 @@ const HubForm = ({ apply }) => {
   </form>`;
 };
 
-/** @param {{data:any,reload:()=>Promise<void>,visible?:boolean}} props - Catalog and refresh */
+/**
+ * @param {{data:any,reload:()=>Promise<void>,visible?:boolean}} props - Catalog and refresh
+ * @returns {Markup} Source management controls and the selected source content
+ */
 export const Sources = ({ data, reload, visible = true }) => {
   const [open, set] = useState('');
   const [message, report] = useState('');
@@ -137,7 +145,10 @@ export const Sources = ({ data, reload, visible = true }) => {
     <//>`;
 };
 
-/** @param {{data:any,apply:(input:any)=>void}} props - Configured hubs and controls */
+/**
+ * @param {{data:any,apply:(input:any)=>void}} props - Configured hubs and controls
+ * @returns {Markup} Default hub settings and mirror controls
+ */
 const HubSettings = ({ data, apply }) =>
   html`<div class="stack">
     <h3>Default hubs</h3>

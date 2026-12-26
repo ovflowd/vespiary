@@ -3,6 +3,7 @@ import { Icon } from './icons.mjs';
 import { Tooltip } from './tooltip.mjs';
 
 /** @import { MarkdownFieldProps } from './markdown-field.mjs' */
+/** @import { VNode } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
 
 const GUIDE =
@@ -10,7 +11,10 @@ const GUIDE =
 const HELP =
   "Opens GitHub's Markdown guide in a new tab; Vespiary supports GitHub Flavored Markdown and Mermaid diagrams. GitHub Flavored Markdown spec: https://github.github.com/gfm/";
 
-/** Keep the draft open when following the formatting guide. */
+/**
+ * Keep the draft open when following the formatting guide.
+ * @returns {VNode<{children: VNode<{href: string, target: string, rel: string}>}>} The guide link wrapped in a tooltip.
+ */
 export const MarkdownHelpLink = () =>
   html`<${Tooltip} content=${HELP} toggleOnClick=${false}>
     <a class="md-help" href=${GUIDE} target="_blank" rel="noopener noreferrer"
@@ -18,7 +22,10 @@ export const MarkdownHelpLink = () =>
     /></a>
   <//>`;
 
-/** @param {Pick<MarkdownFieldProps, 'value'|'limit'>} props - Document and optional character limit */
+/**
+ * @param {Pick<MarkdownFieldProps, 'value'|'limit'>} props - Document and optional character limit
+ * @returns {Markup} Markup for the markdown help link.
+ */
 export const EditorFooter = ({ value, limit }) => {
   const count = limit ? `${value.length} / ${limit}` : value.length;
   const estimate = value

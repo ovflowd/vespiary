@@ -82,7 +82,10 @@ const failingState = (account, guided) => {
   };
 };
 
-/** @param {any} account - A provider account or integration health summary */
+/**
+ * @param {any} account - A provider account or integration health summary
+ * @returns {boolean} Whether the check passes for a provider account or integration health summary.
+ */
 export const accountDisabled = account =>
   account.enabled === false || account.status === 'disabled';
 
@@ -246,7 +249,10 @@ export const AccountStatus = ({ account }) => {
     }
   </div>`;
 };
-/** @param {{target:any,onChange:(value:any)=>void,inherit?:boolean}} props - Same-provider selection */
+/**
+ * @param {{target:any,onChange:(value:any)=>void,inherit?:boolean}} props - Same-provider selection
+ * @returns {Markup} Markup for “Account”, or no content when hidden.
+ */
 export function AccountChoice({ target, onChange, inherit }) {
   const accounts = useResource(signal => api.get('/accounts', { signal }), []);
   const swarm = useResource(
@@ -290,7 +296,10 @@ export function AccountChoice({ target, onChange, inherit }) {
     />
     ${target.account && html`<${CheckField} label="Allow failover to another account of this provider" checked=${Boolean(target.accountFailover)} onChange=${(/** @type {boolean} */ accountFailover) => onChange({ ...target, accountFailover })} />`} `;
 }
-/** @param {{job:any,choice:any}} props - Run-again override */
+/**
+ * @param {{job:any,choice:any}} props - Run-again override
+ * @returns {Markup} Markup for the account choice.
+ */
 export function RepeatAccount({ job, choice }) {
   const [target, set] = useState({
     provider: job.provider,

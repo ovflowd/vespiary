@@ -113,7 +113,9 @@ export const browse = (items, query) => {
   return rank(matches, sort);
 };
 /** @param {{item:Listing,minimum:number}[]} matches - Eligible items
- * @param {string} sort - Ranking */
+ * @param {string} sort - Ranking
+ * @returns {Listing[]} Catalog listings ordered by the selected sort.
+ */
 function rank(matches, sort) {
   return matches
     .toSorted((a, b) => {
@@ -145,11 +147,16 @@ export const detailTabs = [
 ];
 
 /** @param {URLSearchParams} query - Detail route
- * @param {typeof detailTabs} [tabs] - Available panels for this item */
+ * @param {typeof detailTabs} [tabs] - Available panels for this item
+ * @returns {string} The requested detail tab, defaulting to Overview.
+ */
 export const detailTab = (query, tabs = detailTabs) =>
   tabs.find(tab => tab.id === query.get('tab'))?.id ?? 'overview';
 
-/** @param {URLSearchParams} query - Preserve pagination and filters when leaving a detail. */
+/**
+ * @param {URLSearchParams} query - Preserve pagination and filters when leaving a detail.
+ * @returns {URLSearchParams} The query parameters for the updated catalog filters.
+ */
 export function browseParams(query) {
   const next = new URLSearchParams(query);
   next.delete('tab');
@@ -158,7 +165,9 @@ export function browseParams(query) {
 }
 
 /** @param {any} variant - Model download
- * @param {any} entry - Node inventory */
+ * @param {any} entry - Node inventory
+ * @returns {{ denied: string | null; message: string }} The reason this node is blocked and the placement details shown to the user.
+ */
 export function nodeRequirements(variant, entry) {
   const fit = variant.fits?.find(
     (/** @type {any} */ row) => row.nodeId === entry.node.id
@@ -199,6 +208,7 @@ const fitOrder = [...usable, 'none', 'unsupported', 'unavailable', 'unknown'];
  * Include nodes omitted by the runtime and exclude blocked installs from the count.
  * @param {{fits?:NodeFit[],sizeBytes:number}} variant - Catalogue size
  * @param {any[]} inventory - Node reports
+ * @returns {{ fits: NodeFit[]; count: number }} The node fit results and the number of usable nodes.
  */
 export function summarizeFits(variant, inventory) {
   const byId = new Map((variant.fits ?? []).map(fit => [fit.nodeId, fit]));

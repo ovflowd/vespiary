@@ -22,7 +22,10 @@ import { PushBadge } from './push-badge.mjs';
 /** @import { Project } from '../../components/project-link.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
 
-/** @param {any} job - Current work */
+/**
+ * @param {any} job - Current work
+ * @returns {Markup} Relationship badges or legacy review labels, when present
+ */
 const jobRelations = job => {
   const relations = [
     ...new Map(
@@ -43,7 +46,10 @@ const jobRelations = job => {
     return null;
   }
   const round = job.metadata?.reviewRound;
-  /** @param {any} edge - Relation from this job */
+  /**
+   * @param {any} edge - Relation from this job
+   * @returns {string} The relation label with its review round where applicable
+   */
   const label = edge =>
     `${names[edge.type]}${round > 0 && ['fixOf', 'reviewOf'].includes(edge.type) ? ` round ${round}` : ''}`;
 
@@ -68,7 +74,10 @@ const jobRelations = job => {
   }`;
 };
 
-/** @param {{job:any}} props - Current work */
+/**
+ * @param {{job:any}} props - Current work
+ * @returns {Markup} The job title, relationship, and priority indicators
+ */
 const JobLine = ({ job }) => {
   const relations = jobRelations(job);
   const attempt = STOPPED_STATES.includes(job.state)
@@ -144,6 +153,7 @@ export const JobRow = ({
               /**
                * Update selection for this job.
                * @param {Event & {currentTarget: HTMLInputElement}} event - Native change event
+               * @returns {void} No value
                */
               onChange: event => onSelect(job.id, event.currentTarget.checked),
             })}
@@ -180,7 +190,11 @@ export const JobRow = ({
     </td>
   </tr>`;
 
-/** @param {any} job - Job from an older server */
+/**
+ * @param {any} job - Job from an older server
+ * @returns {{ relation: string; review: boolean }} Legacy relationship and
+ * review indicators derived from the title
+ */
 function legacyLabels(job) {
   const child = job.parentId && job.kind !== 'review' ? 'child' : '';
   const legacy = job.metadata?.rerunOf ? 'rerun' : child;

@@ -23,6 +23,8 @@ import { offerRestart } from '../orchestrator/switch-form.mjs';
 import { draftValue, sectionPatch, useSectionDraft } from './section-draft.mjs';
 import { SectionFields } from './section-tabs.mjs';
 
+/** @import { Values } from '../../lib/draft-store.mjs' */
+
 /** @import { useSectionTabs } from './section-tabs.mjs' */
 
 export { useSectionTabs } from './section-tabs.mjs';
@@ -266,7 +268,10 @@ export const SectionEditor = ({ section, tabs, matches, entry }) => {
   }
 
   const stored = entry.data;
-  /** Resets the section, then reloads it. */
+  /** Resets the section, then reloads it.
+   * @returns {Promise<void>} A promise that settles after resetting and
+   * refreshing the settings
+   */
   const reset = () =>
     form.run(async () => {
       const done = await resetSection(section, stored);
@@ -298,7 +303,9 @@ export const SectionEditor = ({ section, tabs, matches, entry }) => {
 /** @param {string} section - Edited section
  * @param {Record<string,any>} patch - Changes
  * @param {Record<string,any>} previous - Stored values
- * @param {any} schema - Settings schema */
+ * @param {any} schema - Settings schema
+ * @returns {Values} The settings changes serialized for the update request
+ */
 function preparePatch(section, patch, previous, schema) {
   const changes = sectionPatch(patch, previous, schema);
   return section === 'swarm' && patch.fallbackRows

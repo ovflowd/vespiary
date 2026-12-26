@@ -23,7 +23,8 @@ import { saveProject, useProjectDraft } from './project-draft.mjs';
 import { EditAccountField } from './project-git.mjs';
 import { ReviewSettings } from './review-settings.mjs';
 
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { Submission, Markup } from '../../types.d.ts' */
+
 /** @import { ProjectGit } from './project-git.mjs' */
 
 /** The label of a project's source field, per kind. */
@@ -121,6 +122,7 @@ const SourceHeading = ({ project, icon }) =>
 /**
  * Show the source and the account that applies to its current host.
  * @param {{project:any, icon:string, git:ProjectGit, draft:ReturnType<typeof useProjectDraft>['values'], set:(key:any)=>(text:string)=>void}} props - Project form
+ * @returns {Markup} The source-specific repository and account fields
  */
 const SourceFields = ({ project, icon, git, draft, set }) => html`
   <${SourceHeading} project=${project} icon=${icon} />
@@ -214,6 +216,8 @@ export const EditProject = ({
  * Keep project overrides separate from model preferences and block invalid drafts.
  * @param {any} project - Saved project
  * @param {ReturnType<typeof useProjectDraft>} form - Project fields
+ * @returns {{invalid: boolean; panes: Markup}} The policy panes and whether
+ * their edits are invalid
  */
 function useProjectPolicies(project, form) {
   const { values: draft, set } = form;
@@ -234,7 +238,10 @@ function useProjectPolicies(project, form) {
 }
 
 /** @param {ReturnType<typeof useProjectDraft>} form - Editable values
- * @param {Pick<Parameters<typeof EditProject>[0], 'project'|'git'|'onPatched'|'onDone'> & {invalid:boolean}} props - Project and callbacks */
+ * @param {Pick<Parameters<typeof EditProject>[0], 'project'|'git'|'onPatched'|'onDone'> & {invalid:boolean}} props - Project and callbacks
+ * @returns {{ notice: string; submit: Submission }} The save handler and notice
+ * about changes requiring attention
+ */
 function useProjectSave(form, { project, git, onPatched, onDone, invalid }) {
   const [notice, setNotice] = useDraftValue('project-notice', '');
   const submit = useDialogSubmit(

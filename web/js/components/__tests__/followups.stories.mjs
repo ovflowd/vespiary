@@ -9,6 +9,7 @@ import { ConfirmHost } from '../dialog.mjs';
 import { expectAttached } from './attached-pager.mjs';
 import { restoreSpies } from './restore-spies.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { StoryObj } from '@storybook/preact-vite' */
 
 export default {
@@ -110,7 +111,10 @@ export const RouteNavigation = {
   },
 };
 
-/** @param {any[]} items - Example findings */
+/**
+ * @param {any[]} items - Example findings
+ * @returns {VNode} Markup for the followups list.
+ */
 const list = items =>
   html`<${FollowupsList}
     items=${items}
@@ -596,7 +600,9 @@ const cleanUps = [
 
 /** Serve the page as the daemon does.
  * @param {any[]} items - Records of the view
- * @param {{waitingLoops?:number,open?:{person:number,agents:number},automatic?:boolean,cleanUps?:any[]}} [options] - Page data */
+ * @param {{waitingLoops?:number,open?:{person:number,agents:number},automatic?:boolean,cleanUps?:any[]}} [options] - Page data
+ * @returns {() => void} Cleanup callback that restores the original test state.
+ */
 const serve = (items, options = {}) => {
   const get = spyOn(api, 'get').mockResolvedValue({
     items,

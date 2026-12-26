@@ -24,12 +24,15 @@ import { actionFor, listings } from './listings.mjs';
 import { policyText } from './policies.mjs';
 import { publicationInfo } from './publication-info.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 const path = '/integrations/marketplace';
 
 export { actionFor, listings };
 /**
  * Keep notes and installation markers scoped to the same publisher.
  * @param {{item:any}} props - Selected publication and related pins
+ * @returns {Markup} Release notes with the installed version identified
  */
 const Versions = ({ item }) => {
   const rows = [item, ...(item.related ?? [])];
@@ -54,7 +57,10 @@ const Versions = ({ item }) => {
   />`;
 };
 
-/** @param {{item:any}} props - Published tools and inherited approval policy */
+/**
+ * @param {{item:any}} props - Published tools and inherited approval policy
+ * @returns {Markup} A note on the access that installation can grant
+ */
 function ToolAccess({ item }) {
   const server = item.category === 'servers';
   const declared = item.update?.server ?? item.server ?? item;
@@ -82,7 +88,11 @@ function ToolAccess({ item }) {
     }`;
 }
 
-/** @param {{item:any,apply:(input:any)=>void}} props - Selected item */
+/**
+ * @param {{item:any,apply:(input:any)=>void}} props - Selected item
+ * @returns {Markup} The listing's metadata, version history, and installation
+ * controls
+ */
 const Detail = ({ item, apply }) => {
   const server = item.category === 'servers';
   const initial = actionFor(item);
@@ -118,13 +128,23 @@ const Detail = ({ item, apply }) => {
   /> `;
 };
 
-/** @param {{id?:string}} props - Optional detail */
+/**
+ * @param {{id?:string}} props - Optional detail
+ * @returns {Markup} The marketplace or its owner-access message
+ */
 export const CatalogPanel = ({ id }) =>
   isAdmin()
     ? html`<${Catalog} id=${id} key=${id} />`
     : html`Owner access required.`;
 
-/** @param {()=>Promise<void>} reload - Refresh declarations after a write */
+/**
+ * @param {()=>Promise<void>} reload - Refresh declarations after a write
+ * @returns {{
+ * message: string;
+ * pending: string;
+ * apply: (input: unknown) => Promise<void>
+ * }} The feedback, pending action, and confirmed submission handler
+ */
 function useCatalogAction(reload) {
   const [message, set] = useState('');
   const [pending, setPending] = useState('');
@@ -159,7 +179,11 @@ function useCatalogAction(reload) {
   return { message, pending, apply: confirmRemovals(apply) };
 }
 
-/** @param {{id?:string}} props - Optional detail */
+/**
+ * @param {{id?:string}} props - Optional detail
+ * @returns {Markup} The marketplace result or listing detail with loading and
+ * error feedback
+ */
 const Catalog = ({ id }) => {
   const resource = useResource(
     signal => api.get('/mcp-servers', { signal }),
@@ -201,7 +225,9 @@ const Catalog = ({ id }) => {
   </div>`;
 };
 
-/** New hub versions are informational until explicitly installed. */
+/** New hub versions are informational until explicitly installed.
+ * @returns {Markup} Links to other installed skill versions when available
+ */
 export const SkillUpdates = () => {
   const { data } = useResource(
     signal => api.get('/mcp-servers', { signal }),
@@ -221,7 +247,10 @@ export const SkillUpdates = () => {
     : null;
 };
 
-/** @param {{item:any}} props - Source and recent usage */
+/**
+ * @param {{item:any}} props - Source and recent usage
+ * @returns {Markup} The listing's origin, signature, and source link
+ */
 function Facts({ item }) {
   const { hub, entry } = item;
   return html`<p>${hub ? `Hub · ${hub}` : 'Defined on this installation'}</p>

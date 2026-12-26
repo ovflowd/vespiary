@@ -36,10 +36,44 @@ import { useResource } from '../lib/use-resource.mjs';
 import { confirmChange, Editor, ProjectPicker } from './memory/dialogs.mjs';
 import { Retrieval } from './memory/retrieval.mjs';
 
+/** @import { Markup, Resource } from '../types.d.ts' */
+/**
+ * @typedef {{
+ * id?: string;
+ * scope: string;
+ * projectId?: string;
+ * title?: string;
+ * body?: string;
+ * tags?: string[]
+ * }} MemoryItem
+ */
+/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
+/**
+ * @typedef {{scope: string; status: string; projectId?: string; count: number}}
+ * MemoryCount
+ */
+/**
+ * @typedef {{total: number; admin: boolean; personal: boolean; facets?:
+ * {counts: MemoryCount[]; tags: string[]}}} MemorySummary
+ */
+
 /** @import {Filters} from '../lib/memory-filters.mjs' */
 /** @import {Project} from '../components/project-link.mjs' */
 
-/** @param {Filters} filters - Applied query */
+/**
+ * @param {Filters} filters - Applied query
+ * @returns {{
+ * query: ReturnType<typeof memoryQuery>;
+ * summary: Resource<MemorySummary>;
+ * admin: boolean;
+ * personal: boolean;
+ * groups: MemoryCount[];
+ * tags: string[];
+ * counts: Record<string, number>;
+ * projects: Project[];
+ * list: ReturnType<typeof useCursorList>
+ * }} Filtered memories, facet counts, and their data resources
+ */
 const useMemoryData = filters => {
   const summary = useResource(
     signal =>
@@ -80,7 +114,21 @@ const useMemoryData = filters => {
   };
 };
 
-/** Keep counts and autocomplete independent of the current page and search. */
+/** Keep counts and autocomplete independent of the current page and search.
+ * @returns {ReturnType<typeof useMemoryData> & {
+ * filters: Filters;
+ * update: (patch: Partial<Filters>) => void;
+ * clear: () => void;
+ * change: (action: string, item: MemoryItem) => Promise<void>;
+ * editing: MemoryItem | null;
+ * setEditing: Dispatch<StateUpdater<MemoryItem | null>>;
+ * history: MemoryItem | null;
+ * setHistory: Dispatch<StateUpdater<MemoryItem | null>>;
+ * revision: number;
+ * reveal: (scope: string, project: string, status: string) => void;
+ * refresh: () => Promise<void>
+ * }} Memory data, filters, and controls for editing and viewing history
+ */
 const useMemoryPage = () => {
   const [filters, setFilters] = useState(() =>
     memoryFilters(location.value.query)
@@ -90,7 +138,10 @@ const useMemoryPage = () => {
   const [revision, setRevision] = useState(0);
   const data = useMemoryData(filters);
   const { summary, list, query } = data;
-  /** @param {Partial<Filters>} patch - Explicit changes also clear the job link */
+  /**
+   * @param {Partial<Filters>} patch - Explicit changes also clear the job link
+   * @returns {void} No value
+   */
   const update = patch => setFilters(current => changeFilters(current, patch));
   /** Refresh visible rows even when the changed note is beyond page one. */
   const refresh = async () => {
@@ -128,7 +179,9 @@ const useMemoryPage = () => {
   return {
     filters,
     update,
-    /** Restore the default view. */
+    /** Restore the default view.
+     * @returns {void} No value
+     */
     clear: () => setFilters(memoryFilters()),
     ...data,
     change,
@@ -144,7 +197,10 @@ const useMemoryPage = () => {
 
 /** @typedef {ReturnType<typeof useMemoryPage>} Page */
 
-/** @param {{page:Page}} props - Shared filter state */
+/**
+ * @param {{page:Page}} props - Shared filter state
+ * @returns {Markup} Memory scope choices and search controls
+ */
 const Toolbar = ({ page }) => {
   const { filters, update, counts } = page;
   const scopeOptions = scopes.map(s => ({
@@ -199,6 +255,7 @@ const Toolbar = ({ page }) => {
 
 /** Bind file operations to one writable destination, even in All.
  * @param {{page:Page,empty?:boolean}} props - Page actions
+ * @returns {Markup} Creation and file import controls when available
  */
 const CreateActions = ({ page, empty }) => {
   const { admin, personal, filters, projects } = page;
@@ -236,7 +293,11 @@ const CreateActions = ({ page, empty }) => {
   return empty ? html`${create}${files}` : html`${files}${create}`;
 };
 
-/** @param {{page:Page}} props - Filtered results and creation permissions */
+/**
+ * @param {{page:Page}} props - Filtered results and creation permissions
+ * @returns {Markup} An empty view with actions appropriate to the missing
+ * results
+ */
 const NoResults = ({ page }) => {
   const filtered = isFiltered(page.filters);
   if (!filtered && page.summary.data?.total) {
@@ -272,7 +333,11 @@ const NoResults = ({ page }) => {
   <//>`;
 };
 
-/** @param {{page:Page}} props - Current page */
+/**
+ * @param {{page:Page}} props - Current page
+ * @returns {Markup} Memory results or their loading, empty, or hidden error
+ * state
+ */
 const Results = ({ page }) => {
   const { list, projects, admin, personal, setEditing } = page;
   if (list.loading) {
@@ -311,7 +376,9 @@ const Results = ({ page }) => {
   />`;
 };
 
-/** Browse all readable memories, checking edit permissions per row. */
+/** Browse all readable memories, checking edit permissions per row.
+ * @returns {Markup} The memory registry, editor, and retrieval controls
+ */
 export const MemoryPage = () => {
   const page = useMemoryPage();
   const { editing, setEditing, list, admin, personal, projects, summary } =
@@ -360,6 +427,7 @@ export const MemoryPage = () => {
 
 /** Show only references visible to this viewer.
  * @param {{job:any}} props - Current job
+ * @returns {Markup} Links to the memory context attached to the job
  */
 export const MemoryLinks = ({ job }) => {
   const list = useResource(

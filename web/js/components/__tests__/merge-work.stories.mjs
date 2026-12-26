@@ -15,6 +15,7 @@ import {
   openQueue,
 } from './merge-fixtures.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const MINUTE = 60000;
@@ -23,7 +24,9 @@ const now = Date.now();
 /** @param {string} kind - Part of the queue's work
  * @param {string} state - Of its job
  * @param {string} text - As the server words it
- * @param {object} [extra] - Start and note */
+ * @param {object} [extra] - Start and note
+ * @returns {{ kind: string; job: string; state: string; text: string; failed: boolean }} The kind, kind, state and text.
+ */
 const work = (kind, state, text, extra) => ({
   kind,
   job: `j_${kind}`,
@@ -163,7 +166,10 @@ const moving = [
 ];
 const all = [...moving, ...fixes, ...stuck];
 
-/** @param {{entries:any[],extra?:object}} props - Queue that answers its switch */
+/**
+ * @param {{entries:any[],extra?:object}} props - Queue that answers its switch
+ * @returns {VNode} Markup for the merge list.
+ */
 function Queue({ entries, extra }) {
   const [automatic, setAutomatic] = useState(true);
   return html`<${MergeList}

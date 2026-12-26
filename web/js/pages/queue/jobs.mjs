@@ -5,6 +5,12 @@ import { usePagination } from '../../lib/use-pagination.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import { jobsParams } from './query.mjs';
 
+/** @import { Resource } from '../../types.d.ts' */
+/**
+ * @typedef {{id: string; title: string; state: string; projectId: string;
+ * [field: string]: unknown}} QueueJob
+ */
+
 /** @import { QueueQuery } from './query.mjs' */
 
 /** Jobs per request while every match is collected, few enough to be quick. */
@@ -13,6 +19,8 @@ const IDS_PER_REQUEST = 500;
 /**
  * @param {URLSearchParams} params - Queue filters
  * @param {AbortSignal} signal - Cancellation signal
+ * @returns {Promise<{jobs: QueueJob[]; next: string | null; total: number}>}
+ * The first active-jobs response with all fetched items combined
  */
 export const activeJobs = async (params, signal) => {
   params.set('limit', '5000');
@@ -31,6 +39,8 @@ export const activeJobs = async (params, signal) => {
 /**
  * @param {QueueQuery} query - Applied filters
  * @param {AbortSignal} signal - Cancellation signal
+ * @returns {Promise<string[]>} The IDs from all pages matching the queue
+ * filters
  */
 export const matchingIds = async (query, signal) => {
   const ids = [];
@@ -51,6 +61,12 @@ export const matchingIds = async (query, signal) => {
 /**
  * @param {QueueQuery} query - Applied filters
  * @param {boolean} [merging] - The Merge queue tab is open, which shows no jobs
+ * @returns {{
+ * key: string;
+ * jobs: Resource<{jobs: QueueJob[]; total: number
+ * }> & ReturnType<typeof usePagination> & {replace: (value: {jobs: QueueJob[];
+ * total: number} | undefined) => void}}} The current filter key and paginated
+ * job resource
  */
 export const useJobs = (query, merging = false) => {
   const { view, project, state, q } = query;

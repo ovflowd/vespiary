@@ -17,14 +17,16 @@ import { scopes } from '../../lib/memory-filters.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { useSubmit } from '../../lib/use-submit.mjs';
 
+/** @import { Submission, Markup } from '../../types.d.ts' */
+
 /** @import { TagGroup } from '../../components/tag-input.mjs' */
 /** @import {Project} from '../../components/project-link.mjs' */
-/** @import {Markup} from '../../types.d.ts' */
 
 /**
  * What a suggestion says, for the dialog that asks before it is put to use.
  *
  * @param {{item:any,children:Markup}} props - Suggestion and what the change does
+ * @returns {Markup} The suggested title and exact reference text
  */
 const Suggested = ({ item, children }) =>
   html`<p><strong class="break-anywhere">${item.title}</strong></p>
@@ -77,7 +79,10 @@ export const confirmChange = async (action, item) => {
   return true;
 };
 
-/** @param {{projects:Project[],value:string,onChange:(v:string)=>void,filter?:boolean,label?:string}} props - Visible destinations */
+/**
+ * @param {{projects:Project[],value:string,onChange:(v:string)=>void,filter?:boolean,label?:string}} props - Visible destinations
+ * @returns {Markup} The project field with a scope-appropriate empty choice
+ */
 export const ProjectPicker = ({
   projects,
   value,
@@ -96,7 +101,11 @@ export const ProjectPicker = ({
     ]}
   />`;
 
-/** @param {any} item - Existing memory or creation defaults */
+/**
+ * @param {any} item - Existing memory or creation defaults
+ * @returns {ReturnType<typeof useDraftForm>} The editable memory fields and
+ * draft lifecycle controls
+ */
 function useMemoryDraft(item) {
   const initial = {
     scope: item.scope,
@@ -138,6 +147,22 @@ const invalidMemory = ({ scope, project, title, body }, tagError) =>
 
 /** Scope and project are fixed once the record has been created.
  * @param {{item:any,projects:Project[],suggestions:string[],groups?:TagGroup[],admin:boolean,personal:boolean,done:(scope:string,project:string)=>void,refresh:()=>Promise<void>,close:()=>void}} props - Destination and permissions
+ * @returns {{
+ * scope: string;
+ * setScope: (value: string) => void;
+ * project: string;
+ * setProject: (value: string) => void;
+ * title: string;
+ * setTitle: (value: string) => void;
+ * body: string;
+ * setBody: (value: string | ((current: string) => string)) => void;
+ * tags: string[];
+ * setTags: (value: string[]) => void;
+ * draft: ReturnType<typeof useDraftForm>;
+ * options: {value: string; label: string}[];
+ * submit: Submission;
+ * invalid: boolean
+ * }} Memory fields, change handlers, scope choices, and submission state
  */
 const useEditor = ({ item, admin, personal, done, refresh }) => {
   const active = useRef(true);
@@ -200,7 +225,10 @@ const useEditor = ({ item, admin, personal, done, refresh }) => {
   };
 };
 
-/** @param {{editor:ReturnType<typeof useEditor>,item:any,projects:Project[]}} props - Writable destinations */
+/**
+ * @param {{editor:ReturnType<typeof useEditor>,item:any,projects:Project[]}} props - Writable destinations
+ * @returns {Markup} The selected scope and project or their editable controls
+ */
 const Destination = ({ editor, item, projects }) => {
   const { scope, setScope, project, setProject, options } = editor;
   return item.id
@@ -221,7 +249,10 @@ const Destination = ({ editor, item, projects }) => {
       `;
 };
 
-/** @param {{body:string,setBody:ReturnType<typeof useEditor>['setBody'],busy:boolean}} props - Draft text and save state */
+/**
+ * @param {{body:string,setBody:ReturnType<typeof useEditor>['setBody'],busy:boolean}} props - Draft text and save state
+ * @returns {Markup} The editor for the body of a memory
+ */
 const ReferenceField = ({ body, setBody, busy }) => {
   return html`<${MarkdownField}
     label="Reference text"
@@ -237,7 +268,10 @@ const ReferenceField = ({ body, setBody, busy }) => {
   />`;
 };
 
-/** @param {Parameters<typeof useEditor>[0]} props - Memory editor */
+/**
+ * @param {Parameters<typeof useEditor>[0]} props - Memory editor
+ * @returns {Markup} The create or edit dialog for a memory
+ */
 export const Editor = props => {
   const { projects, close, item, suggestions } = props;
   const editor = useEditor(props);
@@ -296,7 +330,11 @@ export const Editor = props => {
   <//> `;
 };
 
-/** @param {ReturnType<typeof useMemoryDraft>} draft - Latest memory fields */
+/**
+ * @param {ReturnType<typeof useMemoryDraft>} draft - Latest memory fields
+ * @returns {(value: string | ((current: string) => string)) => void} A setter
+ * that accepts text or a function of the latest text
+ */
 const bodySetter =
   draft => (/** @type {string|((current:string)=>string)} */ value) =>
     draft.set('body')(

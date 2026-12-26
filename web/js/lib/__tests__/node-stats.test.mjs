@@ -8,6 +8,7 @@ import { cpuScale, jobLimitText, jobsText } from '../node-stats.mjs';
  *
  * @param {{ node?: number | null } & Record<string, unknown>} jobCapacity -
  * Its `jobCapacity`
+ * @returns {{ capacity: number | null; jobCapacity: { node: number | null; settings: number; runnerSlots: number } }} A node capacity fixture with the configured runner and job slot limits.
  */
 const node = jobCapacity => ({
   capacity: jobCapacity.node ?? null,

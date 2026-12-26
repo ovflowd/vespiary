@@ -13,11 +13,33 @@ import { location, navigate, setQuery } from '../../lib/router.mjs';
 import { IntegrationsList } from './overview.mjs';
 import { CATEGORIES, GROUP_TITLES } from './sections.mjs';
 
+/** @import { ModelNode } from './models.mjs' */
+/** @import { Markup } from '../../types.d.ts' */
+/**
+ * @typedef {{id: string; name: string; icon: string; category: string; node:
+ * string; place: string; status: string; update: boolean; version: string;
+ * latest?: string; tags: string[]}} AgentInventoryRow
+ */
+/**
+ * @typedef {{id: string; name: string; icon: string; category: string; node:
+ * string; place: string; status: string; tags: string[]; loaded: boolean;
+ * description: string; destination: string}} ModelInventoryRow
+ */
+/**
+ * @typedef {{node?: string; nodeId?: string; category?: string; group?: string;
+ * status?: string; update?: boolean; name?: string; kind?: string; detail?:
+ * string; description?: string; place?: string; version?: string; meta?:
+ * string; lines?: string[]; tags?: string[]; publisher?: string}}
+ * InventoryFilterRow
+ */
+
 /** @import { Listing } from '../../lib/marketplace.mjs' */
 
 export const path = '/integrations/marketplace';
 /** One row per program and node, as the node filter needs them.
- * @param {any[]} reports - Update reports from every node */
+ * @param {any[]} reports - Update reports from every node
+ * @returns {AgentInventoryRow[]} Installed agent reports with their node labels
+ */
 export function installedAgents(reports) {
   return reports.flatMap(node =>
     (node.report?.items ?? [])
@@ -84,7 +106,10 @@ export const programCards = rows =>
 
 /** GitHub pools already have full integration cards.
  * @param {any[]} pools - Configured runner pools
- * @param {any[]} [nodes] - Nodes with their names */
+ * @param {any[]} [nodes] - Nodes with their names
+ * @returns {Omit<Listing, 'count' | 'recent'>[]} Inventory cards for runner
+ * pools with local workers
+ */
 export function runnerCards(pools, nodes = []) {
   const names = new Map(nodes.map(({ node }) => [node.id, node.name]));
   return pools
@@ -104,7 +129,10 @@ export function runnerCards(pools, nodes = []) {
 }
 
 /** @param {any[]} nodes - Runtime nodes
- * @param {any[]} reports - Update nodes */
+ * @param {any[]} reports - Update nodes
+ * @returns {(ModelNode | {node: ModelNode['node']})[]} Unique inventory nodes indexed from cluster and report
+ * data
+ */
 export function inventoryNodes(nodes, reports) {
   const all = new Map(reports.map(node => [node.id, { node }]));
   for (const entry of nodes) {
@@ -113,13 +141,21 @@ export function inventoryNodes(nodes, reports) {
   return [...all.values()];
 }
 
-/** @param {URLSearchParams} query - Current inventory filters */
+/**
+ * @param {URLSearchParams} query - Current inventory filters
+ * @returns {(row: InventoryFilterRow) => boolean | undefined} A predicate for
+ * rows that match the inventory filters
+ */
 function installedFilter(query) {
   const status = query.get('status');
   const node = query.get('node');
   const category = query.get('category');
   const words = (query.get('q') ?? '').trim().toLowerCase().split(/\s+/);
-  /** @param {any} row - Connection or pin */
+  /**
+   * @param {any} row - Connection or pin
+   * @returns {boolean | undefined} Whether the row matches the selected node,
+   * category, and status
+   */
   return row =>
     (!node || (row.node ?? row.nodeId ?? 'global') === node) &&
     (!category || category === (row.category ?? row.group)) &&
@@ -143,7 +179,11 @@ function installedFilter(query) {
     );
 }
 
-/** @param {any[]} nodes - Runtime inventory */
+/**
+ * @param {any[]} nodes - Runtime inventory
+ * @returns {ModelInventoryRow[]} Model inventory rows across all reporting
+ * runtimes
+ */
 function inventory(nodes) {
   return nodes.flatMap(({ node, runtimes }) =>
     runtimes.flatMap((/** @type {any} */ runtime) =>
@@ -165,7 +205,11 @@ function inventory(nodes) {
 }
 
 /** One card per model, with the nodes that have it.
- * @param {ReturnType<typeof inventory>} rows - A model on a node each */
+ * @param {ReturnType<typeof inventory>} rows - A model on a node each
+ * @returns {(Omit<ModelInventoryRow, 'description'> & {
+ * description: undefined; lines: string[]; meta: string
+ * })[]} Model cards grouped across nodes with the same model
+ */
 const modelCards = rows =>
   Object.values(
     Object.groupBy(rows, (/** @type {any} */ row) => `${row.icon} ${row.id}`)
@@ -196,6 +240,7 @@ const SECTION_TITLES = /** @type {Record<string, string>} */ ({
  * The cards of one section.
  * @param {string} key - Its category
  * @param {any[]} rows - What the filters leave
+ * @returns {typeof rows} Cards prepared for the requested inventory section
  */
 const sectionCards = (key, rows) => {
   if (key === 'agent') {
@@ -204,7 +249,11 @@ const sectionCards = (key, rows) => {
   return key === 'models' ? modelCards(rows) : rows;
 };
 
-/** @param {{rows:any[],query:URLSearchParams}} props - What the filters leave and the filters */
+/**
+ * @param {{rows:any[],query:URLSearchParams}} props - What the filters leave and the filters
+ * @returns {Markup[]} The nonempty inventory sections and placeholders for
+ * empty ones
+ */
 const Sections = ({ rows, query }) =>
   Object.entries(SECTION_TITLES).map(([key, title]) => {
     const own = rows.filter(row => row.category === key);
@@ -224,7 +273,10 @@ const Sections = ({ rows, query }) =>
       : null;
   });
 
-/** @param {{nodes:any[],pins:any[],list:any,items:any[],tools?:any[],loading?:boolean,failed?:boolean}} props - Installed data */
+/**
+ * @param {{nodes:any[],pins:any[],list:any,items:any[],tools?:any[],loading?:boolean,failed?:boolean}} props - Installed data
+ * @returns {Markup} Installed entries, unreachable nodes, and search feedback
+ */
 export function Installed({
   nodes,
   pins,
@@ -273,7 +325,11 @@ export function Installed({
   </div>`;
 }
 
-/** @param {any[]} pins - Publications */
+/**
+ * @param {any[]} pins - Publications
+ * @returns {(Listing & {update?: Listing; status: string})[]} Installed catalog
+ * entries with their matching updates
+ */
 function installedPins(pins) {
   return pins
     .filter(row => row.entry)
@@ -303,7 +359,9 @@ function installedPins(pins) {
 
 /** Nodes whose models are unknown, so an empty result proves nothing.
  * @param {any[]} nodes - Runtime inventory
- * @param {URLSearchParams} query - Inventory filters */
+ * @param {URLSearchParams} query - Inventory filters
+ * @returns {ModelNode[]} Unreachable nodes matching the current inventory scope
+ */
 const unreachableNodes = (nodes, query) =>
   nodes.filter(
     entry =>
@@ -316,13 +374,18 @@ const unreachableNodes = (nodes, query) =>
  * from every node.
  * @param {string} group - Integration group without connections
  * @param {any[]} extra - Installed models, tools and publications
- * @param {any[]} unreachable - Nodes that gave no answer */
+ * @param {any[]} unreachable - Nodes that gave no answer
+ * @returns {boolean} Whether the group has neither extra rows nor relevant
+ * unreachable nodes
+ */
 const isEmptyGroup = (group, extra, unreachable) =>
   !(group === 'agent' && unreachable.length) &&
   !extra.some(row => row.category === group);
 
 /** @param {any[]} nodes - Live model transfers
- * @param {URLSearchParams} query - Inventory filters */
+ * @param {URLSearchParams} query - Inventory filters
+ * @returns {Markup[]} Current model transfers for the selected node
+ */
 function modelTransfers(nodes, query) {
   const category = query.get('category');
   const nodeId = query.get('node');

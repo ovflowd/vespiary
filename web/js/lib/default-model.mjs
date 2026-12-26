@@ -170,7 +170,10 @@ export const jobDefaults = (job, swarm, overrides) => known => {
       ],
       { model: job.model || modelOn(row)?.value, own: Boolean(job.model) }
     );
-  /** @param {(row?: any) => Preset | null} on - What a node gets */
+  /**
+   * @param {(row?: any) => Preset | null} on - What a node gets
+   * @returns {Preset | null} The node-specific preset or the preset shared by all eligible nodes.
+   */
   const resolve = on =>
     job.nodeAffinity
       ? on(nodes[0])

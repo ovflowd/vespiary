@@ -53,7 +53,10 @@ export default {
   },
 };
 
-/** @param {string} kind - Kind to connect */
+/**
+ * @param {string} kind - Kind to connect
+ * @returns {{ beforeEach: () => () => void }} Story setup that installs the terms response for this integration and returns cleanup.
+ */
 const review = kind => ({
   beforeEach: () => {
     const post = spyOn(api, 'post').mockResolvedValue({ challengeId: 'story' });
@@ -108,7 +111,10 @@ const reviews = ['Day', 'Night', 'Lab'].map((name, index) => ({
   id: `agent:${index}`,
 }));
 
-/** Reset the one-time reminder for each viewport. */
+/**
+ * Reset the one-time reminder for each viewport.
+ * @returns {() => void} Cleanup callback that restores the original test state.
+ */
 const prepare = () => {
   const key = 'vespiary.terms.seen.person_story';
   localStorage.removeItem(key);

@@ -15,7 +15,9 @@ export default {
 };
 
 /** @param {string} key - Group
- * @param {number} scale - How much of it */
+ * @param {number} scale - How much of it
+ * @returns {{ key: string; inputTokens: number; outputTokens: number; reasoningTokens: number; cacheReadTokens: number; cacheWriteTokens: number; records: number; subscriptionRecords: number; estimatedCostUsd: number }} The key, scale, scale and scale.
+ */
 const row = (key, scale) => ({
   key,
   inputTokens: 400_000 * scale,
@@ -76,7 +78,9 @@ export const SmallLaptop = {
 
 const HOUR = 3_600_000;
 /** @param {string} label - Account
- * @param {string} provider - Its provider */
+ * @param {string} provider - Its provider
+ * @returns {{ label: string; provider: string; windows: { kind: string; windowMinutes: number; usedPercent: number; resetsAt: number; observedAt: number }[] }} The label, provider, kind and kind.
+ */
 const limit = (label, provider) => ({
   label,
   provider,

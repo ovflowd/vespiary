@@ -32,7 +32,10 @@ const useBeforeUnload = store => {
   }, [store]);
 };
 
-/** @param {{scope: string, children: Markup}} props - Signed-in identity and its dashboard */
+/**
+ * @param {{scope: string, children: Markup}} props - Signed-in identity and its dashboard
+ * @returns {Markup} Markup for the draft provider.
+ */
 export function DraftProvider({ scope, children }) {
   const store = useMemo(() => createDraftStore(scope), [scope]);
   useBeforeUnload(store);
@@ -51,13 +54,19 @@ const useDraftTitle = title => {
   }, [title, suffix]);
 };
 
-/** @param {{title: string}} props - Title for the current route */
+/**
+ * @param {{title: string}} props - Title for the current route
+ * @returns {null} No rendered content.
+ */
 export function DraftTitle({ title }) {
   useDraftTitle(title);
   return null;
 }
 
-/** @param {{form: DraftForm, path: string, label?: string, secret?: boolean}} props - Conflicted field */
+/**
+ * @param {{form: DraftForm, path: string, label?: string, secret?: boolean}} props - Conflicted field
+ * @returns {Markup} Markup for the stack, or no content when hidden.
+ */
 export function DraftConflict({ form, path, label, secret }) {
   if (!form.conflicts.includes(path)) {
     return null;
@@ -79,7 +88,10 @@ export function DraftConflict({ form, path, label, secret }) {
   </div>`;
 }
 
-/** @param {{form: DraftForm, conflicts?: boolean}} props - Form-level save feedback */
+/**
+ * @param {{form: DraftForm, conflicts?: boolean}} props - Form-level save feedback
+ * @returns {Markup} Markup for the draft conflict, or no content when hidden.
+ */
 export function DraftStatus({ form, conflicts = true }) {
   const unfinished = Object.keys(form.pending);
   // Dialogs skip their discard prompt for drafts kept across closing.

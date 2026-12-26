@@ -19,6 +19,9 @@ import { toast } from '../../lib/toast.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import { modelsOn } from './families.mjs';
 
+/** @import { ModelNode } from './models.mjs' */
+/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
+
 /** @import {InventoryRow} from '../../components/model-inventory.mjs' */
 /** @import {Markup} from '../../types.d.ts' */
 
@@ -83,7 +86,10 @@ const Assign = ({ row, project, close }) => {
 /**
  * @typedef {{action:string,row?:InventoryRow,nodes:any[],nodeId:string,close:()=>void,reload:()=>Promise<void>,remove:(entry:any,row:InventoryRow)=>Promise<void>}} ActionProps
  */
-/** @param {ActionProps} props - Requested action */
+/**
+ * @param {ActionProps} props - Requested action
+ * @returns {Markup} The model transfer dialog or node eligibility message
+ */
 export const ModelAction = props => {
   const { row, action, close, nodes } = props;
   const nodeLabel = nodeLabels(nodes);
@@ -112,7 +118,9 @@ export const ModelAction = props => {
 };
 /** @param {any[]} nodes - Node reports
  * @param {string} key - Runtime and model
- * @param {string} action - Transfer operation */
+ * @param {string} action - Transfer operation
+ * @returns {ModelNode[]} Nodes able to perform the requested model action
+ */
 const eligibleNodes = (nodes, key, action) => {
   const removing = action === 'Remove from a node…';
   return nodes.filter(entry => {
@@ -139,7 +147,9 @@ const eligibleNodes = (nodes, key, action) => {
 /** Say why the picked node cannot take the model typed since.
  * @param {any} entry - Node report
  * @param {string} runtime - Selected runtime
- * @param {string} model - Requested model */
+ * @param {string} model - Requested model
+ * @returns {string} A message explaining why the node cannot perform the action
+ */
 const refusal = (entry, runtime, model) => {
   const { installed, pulling } = modelsOn(entry);
   const key = `${runtime}:${model}`;
@@ -155,7 +165,12 @@ const refusal = (entry, runtime, model) => {
  * @param {any[]} targets - Eligible nodes
  * @param {string} nodeId - Node the page is filtered to
  * @param {boolean} typed - Whether the model can still change, which must not
- * send the download to another node than the picked one */
+ * send the download to another node than the picked one
+ * @returns {{
+ * target: (typeof nodes)[number] | undefined;
+ * select: Dispatch<StateUpdater<string>>
+ * }} The selected target or first eligible node, and its setter
+ */
 const useTarget = (nodes, targets, nodeId, typed) => {
   const [selected, select] = useState(
     targets.some(entry => entry.node.id === nodeId) ? nodeId : ''
@@ -165,7 +180,10 @@ const useTarget = (nodes, targets, nodeId, typed) => {
   );
   return { target: target ?? targets[0], select };
 };
-/** @param {ActionProps} props - Selected transfer */
+/**
+ * @param {ActionProps} props - Selected transfer
+ * @returns {Markup} The model and runtime fields with transfer controls
+ */
 const Transfer = ({ action, row, nodes, nodeId, close, reload, remove }) => {
   const [runtime, setRuntime] = useState(row?.runtime ?? 'ollama');
   const [name, setName] = useState(row?.name ?? '');

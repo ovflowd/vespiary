@@ -35,7 +35,10 @@ export default {
   component: Notifications,
   parameters: { layout: 'fullscreen' },
   render: () => html`<${Bell} /><${Notifications} />`,
-  /** @param {{canvasElement: HTMLElement}} context - Story canvas */
+  /**
+   * @param {{canvasElement: HTMLElement}} context - Story canvas
+   * @returns {() => Promise<void>} Callback that runs the deferred operation.
+   */
   beforeEach: context => {
     const unmount = notificationCanvas(context);
     remaining = [group, single];
@@ -62,7 +65,10 @@ export default {
   },
 };
 
-/** @param {HTMLElement} element - Canvas */
+/**
+ * @param {HTMLElement} element - Canvas
+ * @returns {Promise<{ canvas: ReturnType<typeof within>, attention: (count: number) => Promise<HTMLElement> }>} Promise for the canvas and attention.
+ */
 const start = async element => {
   const canvas = within(element);
   const bell = await canvas.findByRole('button', {
@@ -75,7 +81,10 @@ const start = async element => {
   await canvas.findByText('Build failed');
   // Opening the inbox changes the tooltip around the bell. Query the live
   // button on each retry, after the feed and its subscriber both render.
-  /** @param {number} count - Expected outstanding actions */
+  /**
+   * @param {number} count - Expected outstanding actions
+   * @returns {Promise<HTMLElement>} Promise for the matching control once it appears in the story.
+   */
   const attention = count =>
     canvas.findByRole('button', {
       name: `Notifications, ${count} need attention`,
@@ -96,7 +105,9 @@ const refresh = async () => {
 };
 
 /** @param {HTMLElement} element - Canvas
- * @param {typeof group} row - Notification to mark read */
+ * @param {typeof group} row - Notification to mark read
+ * @returns {Promise<{ canvas: ReturnType<typeof within>, attention: (count: number) => Promise<HTMLElement>, pending: PromiseWithResolvers<unknown> }>} Promise for the canvas, attention and pending.
+ */
 const markRead = async (element, row) => {
   const { canvas, attention } = await start(element);
   const pending = Promise.withResolvers();

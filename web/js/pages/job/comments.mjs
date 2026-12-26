@@ -14,11 +14,13 @@ import { deniedReason } from '../../lib/rights.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import { useSubmit } from '../../lib/use-submit.mjs';
 
-/** @import { Submission } from '../../types.d.ts' */
+/** @import { Markup, Submission } from '../../types.d.ts' */
 
 /**
  * Job discussion. Uses the same composer suggestions and Markdown as chat.
  * @param {{job:{id:string,projectId:string}}} props - Readable job
+ * @returns {Markup} Comments with loading feedback and a control for older
+ * entries
  */
 export const JobComments = ({ job }) => {
   const id = encodeURIComponent(job.id);
@@ -79,7 +81,10 @@ export const JobComments = ({ job }) => {
   <//>`;
 };
 
-/** @param {{load:Submission}} props - Next page */
+/**
+ * @param {{load:Submission}} props - Next page
+ * @returns {Markup} The form for loading earlier comments
+ */
 const OlderComments = ({ load }) =>
   html`<form class="row" onSubmit=${load.onSubmit}>
     <button type="submit" class="secondary" disabled=${load.busy}>
@@ -91,6 +96,7 @@ const OlderComments = ({ load }) =>
 /**
  * Show discussion using the escaped Markdown renderer.
  * @param {{rows:Array<{id:string,author:string,text:string,createdAt:number}>}} props - Stored comments
+ * @returns {Markup} Comment entries with authors and formatted text
  */
 export const CommentList = ({ rows }) =>
   html` <ul class="reference-comments">
@@ -108,6 +114,7 @@ export const CommentList = ({ rows }) =>
  * Keep one copy of each comment after a live refresh overlaps pagination.
  * @param {any[]} recent - Newest window
  * @param {any[]} older - Previously loaded comments
+ * @returns {typeof recent} One comment per ID across the recent and older pages
  */
 const uniqueComments = (recent, older) => [
   ...new Map([...recent, ...older].map(item => [item.id, item])).values(),

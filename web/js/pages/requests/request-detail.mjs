@@ -88,6 +88,11 @@ const sendReply = async (id, { text, close }) => {
 /**
  * Share an editor with later visits to the same request in this session.
  * @param {string} id - Request id
+ * @returns {{
+ * draft: Signal<ReplyDraft>;
+ * update: (changes: Partial<ReplyDraft>) => { text: string; close: boolean;
+ * busy: boolean; pendingClose?: boolean
+ * } }} The saved reply draft signal and its update function
  */
 const replyDraft = id => {
   const owner = draftOwner.value;
@@ -105,7 +110,10 @@ const replyDraft = id => {
     );
     drafts.set(id, draft);
   }
-  /** @param {Partial<ReplyDraft>} changes - Edits or submission state */
+  /**
+   * @param {Partial<ReplyDraft>} changes - Edits or submission state
+   * @returns {ReplyDraft} The reply draft after applying the supplied changes
+   */
   const update = changes => {
     const previous = draft.peek();
     const next = { ...previous, ...changes };
@@ -147,7 +155,9 @@ const UnsentReply = ({ text, discard }) =>
 export const ReplyForm = ({ id, readOnly, onSent }) => {
   const { draft, update } = replyDraft(id);
   const { text, close, busy, pendingClose } = draft.value;
-  /** Clears the stored reply. */
+  /** Clears the stored reply.
+   * @returns {ReplyDraft} The draft with its text and close selection cleared
+   */
   const discard = () => update({ text: '', close: false });
 
   if (readOnly) {
@@ -230,7 +240,10 @@ const Origin = ({ data }) =>
     ${data.priority > 0 && html`<${Badge} tone="warn" plain>Priority ${data.priority}<//>`}
   </p>`;
 
-/** @param {any} data - Request with its resolution */
+/**
+ * @param {any} data - Request with its resolution
+ * @returns {boolean} Whether the request permits an owner edit
+ */
 const canEdit = data =>
   isAdmin() &&
   !data.approvalRef &&

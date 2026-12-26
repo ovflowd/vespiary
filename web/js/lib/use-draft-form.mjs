@@ -38,13 +38,17 @@ export const DraftSession = createContext({
 /** @typedef {{server: () => Snapshot, publish: () => void, only?: string[]}} DraftView */
 
 /** @param {string} path - Field or pending input path
- * @param {string} root - Parent field path */
+ * @param {string} root - Parent field path
+ * @returns {boolean} Whether the path is the field itself or one of its descendants.
+ */
 export const withinField = (path, root) =>
   path === root || path.startsWith(`${root}.`);
 
 /** @template T
  * @param {Record<string, T>} entries - Edits or unfinished inputs
- * @param {string[]} [only] - Visible fields */
+ * @param {string[]} [only] - Visible fields
+ * @returns {Record<string, T>} The entries belonging to the requested field roots.
+ */
 const selectFields = (entries, only) =>
   only
     ? Object.fromEntries(
@@ -55,21 +59,27 @@ const selectFields = (entries, only) =>
     : entries;
 
 /** @param {Changes} changes - Local edits and unfinished inputs
- * @param {string[]} [only] - Visible fields */
+ * @param {string[]} [only] - Visible fields
+ * @returns {{ fields: Record<string, Edit>; pending: Record<string, { text: string; secret?: boolean }> }} The captured edits and pending input for the requested fields.
+ */
 const selectChanges = (changes, only) => ({
   fields: selectFields(changes.fields, only),
   pending: selectFields(changes.pending, only),
 });
 
 /** @param {Record<string, Field>} fields - Declared editable fields
- * @param {string} path - Field or unfinished input */
+ * @param {string} path - Field or unfinished input
+ * @returns {boolean} Whether the path belongs to a field marked as secret.
+ */
 const secretField = (fields, path) =>
   Object.entries(fields).some(
     ([root, field]) => field.secret && withinField(path, root)
   );
 
 /** @param {Values} initial - Creation form defaults
- * @param {string[]} [secrets] - Fields permitted to hold credentials */
+ * @param {string[]} [secrets] - Fields permitted to hold credentials
+ * @returns {{ [k: string]: { secret: boolean } }} Field metadata keyed by the initial setting names, including which values are secret.
+ */
 export const draftFields = (initial, secrets = []) =>
   Object.fromEntries(
     Object.keys(initial).map(key => [
@@ -82,6 +92,7 @@ export const draftFields = (initial, secrets = []) =>
  * Tracks editable leaves over the current server state and acknowledges only
  * the edits included in each request.
  * @param {DraftOptions} options - Form identity, current server state and editable fields
+ * @returns {{ values: Values; latest: () => Values; latestRevision: () => Revision; valueOf: (path: string) => any; secret: (path: string) => boolean; pending: Record<string, { text: string; secret?: boolean }>; listKeys: Map<string, string[]>; warn: boolean; isDirty: () => boolean; dirty: boolean; busy: boolean; conflicts: string[]; serverValue: Values; save: (write: Save, options?: { only?: string[]; reset?: boolean; unchanged?: boolean; reloadConflict?: boolean }) => Promise<boolean>; receive: (current: Snapshot) => void; setPending: (path: string, text: string, secret?: boolean) => void; clearPending: (root: string) => void; useTheirs: (path: string) => void; keepMine: (path: string) => void; discard: () => void; set: (path: string) => (value: any) => void; replace: (next: Values) => void }} The current form values, edit controls, conflict state, and save handlers.
  */
 export const useDraftForm = options => {
   const context = useContext(DraftSession);
@@ -100,7 +111,9 @@ export const useDraftForm = options => {
 };
 
 /** @param {{scope:string, store:typeof fallbackStore}} session - Isolated draft registry
- * @param {DraftOptions} options - Latest server snapshot and form fields */
+ * @param {DraftOptions} options - Latest server snapshot and form fields
+ * @returns {{ values: Values; latest: () => Values; latestRevision: () => Revision; valueOf: (path: string) => any; secret: (path: string) => boolean; pending: Record<string, { text: string; secret?: boolean }>; listKeys: Map<string, string[]>; warn: boolean; isDirty: () => boolean; dirty: boolean; busy: boolean; conflicts: string[]; serverValue: Values; save: (write: Save, options?: { only?: string[]; reset?: boolean; unchanged?: boolean; reloadConflict?: boolean }) => Promise<boolean>; receive: (current: Snapshot) => void; setPending: (path: string, text: string, secret?: boolean) => void; clearPending: (root: string) => void; useTheirs: (path: string) => void; keepMine: (path: string) => void; discard: () => void; set: (path: string) => (value: any) => void; replace: (next: Values) => void }} The editor state and save controls for the selected draft.
+ */
 export function bindDraftForm(
   { scope, store },
   { key, entityId, serverValue, revision, fields, only, retainDefault }
@@ -121,7 +134,10 @@ export function bindDraftForm(
         }
       : serverValue;
   const incoming = { value, revision };
-  /** Reads the latest acknowledged server snapshot. */
+  /**
+   * Reads the latest acknowledged server snapshot.
+   * @returns {Snapshot} Reads the latest acknowledged server snapshot.
+   */
   const server = () => currentSnapshot(draft, incoming);
   /** Persists edits immediately, including when leaving via a link. */
   const publish = () => {
@@ -141,15 +157,30 @@ export function bindDraftForm(
     .filter(([path, item]) => fieldConflict(latest, path, item))
     .map(([path]) => path);
 
-  /** Reads the acknowledged server revision. */
+  /**
+   * Reads the acknowledged server revision.
+   * @returns {Revision} Reads the acknowledged server revision.
+   */
   const latestRevision = () => server().revision;
-  /** Reads the latest server values, including acknowledged saves. */
+  /**
+   * Reads the latest server values, including acknowledged saves.
+   * @returns {Values} Reads the latest server values, including acknowledged saves.
+   */
   const latestValues = () => server().value;
-  /** @param {string} path - Field to inspect in the current draft */
+  /**
+   * @param {string} path - Field to inspect in the current draft
+   * @returns {ReturnType<typeof fieldValue>} The current value at the requested draft field path.
+   */
   const valueOf = path => fieldValue(editor.values(), path);
-  /** @param {string} path - Field that may contain credentials */
+  /**
+   * @param {string} path - Field that may contain credentials
+   * @returns {boolean} Whether the field is configured to hold credentials.
+   */
   const secret = path => secretField(fields, path);
-  /** Whether any input is still unsaved, including after a response. */
+  /**
+   * Whether any input is still unsaved, including after a response.
+   * @returns {boolean} Whether any input is still unsaved, including after a response.
+   */
   const dirty = () => isDirty(selectChanges(changes, only));
   return {
     ...editor,
@@ -172,7 +203,9 @@ export function bindDraftForm(
 
 /** @param {Draft} draft - Shared form
  * @param {Record<string, Field>} fields - Editable fields
- * @param {DraftView} view - Current server state and visible fields */
+ * @param {DraftView} view - Current server state and visible fields
+ * @returns {{ setPending: (path: string, text: string, secret?: boolean) => void; clearPending: (root: string) => void; useTheirs: (path: string) => void; keepMine: (path: string) => void; discard: () => void; set: (path: string) => (value: any) => void; replace: (next: Values) => void; values: () => Values }} Callbacks for editing, replacing, and reading draft values.
+ */
 function draftEditor(draft, fields, view) {
   const { server, publish, only } = view;
   const { changes } = draft;
@@ -195,9 +228,15 @@ function draftEditor(draft, fields, view) {
     }
     publish();
   };
-  /** @param {string} path - Declared field name */
+  /**
+   * @param {string} path - Declared field name
+   * @returns {(value: any) => void} A setter bound to the requested field path.
+   */
   const set = path => (/** @type {any} */ value) => edit(path, value);
-  /** Builds the form values from the latest server and the local fields. */
+  /**
+   * Builds the form values from the latest server and the local fields.
+   * @returns {Values} Builds the form values from the latest server and the local fields.
+   */
   const values = () =>
     applyEdits(server().value, selectFields(changes.fields, only));
   /** @param {Values} next - Updated values from a grouped editor */
@@ -215,7 +254,9 @@ function draftEditor(draft, fields, view) {
 
 /** @param {Draft} draft - Shared form
  * @param {Record<string, Field>} fields - Editable fields
- * @param {DraftView} view - Current server state and visible fields */
+ * @param {DraftView} view - Current server state and visible fields
+ * @returns {{ setPending: (path: string, text: string, secret?: boolean) => void; clearPending: (root: string) => void; useTheirs: (path: string) => void; keepMine: (path: string) => void; discard: () => void }} Controls for retaining incomplete input, resolving conflicts, and discarding edits.
+ */
 function draftControls(draft, fields, { server, publish, only }) {
   const { changes } = draft;
   /** @param {string} path - Stable identifier for an entry control
@@ -251,7 +292,10 @@ function draftControls(draft, fields, { server, publish, only }) {
     }
     publishPending();
   };
-  /** @param {string} root - Removed editor or row */
+  /**
+   * @param {string} root - Removed editor or row
+   * @returns {void} No return value.
+   */
   const clearPending = root => dropPending([root]);
   /** @param {string} path - Field to restore */
   const useTheirs = path => {
@@ -279,7 +323,9 @@ function draftControls(draft, fields, { server, publish, only }) {
 }
 
 /** @param {Draft} draft - Shared form
- * @param {DraftView} view - Current server state and visible fields */
+ * @param {DraftView} view - Current server state and visible fields
+ * @returns {{ save: (write: Save, options?: { only?: string[]; reset?: boolean; unchanged?: boolean; reloadConflict?: boolean }) => Promise<boolean>; receive: (current: Snapshot) => void }} Handlers for submitting captured edits and receiving a fresh server snapshot.
+ */
 function draftSaver(draft, { server, publish, only }) {
   const { changes } = draft;
   /** @param {Snapshot} current - Current server value from a conflict */
@@ -288,7 +334,9 @@ function draftSaver(draft, { server, publish, only }) {
     publish();
   };
   /** @param {Save} write - Sends the captured values and returns the saved snapshot
-   * @param {{ only?: string[], reset?: boolean, unchanged?: boolean, reloadConflict?: boolean }} [options] - Section selection and creation behavior */
+   * @param {{ only?: string[], reset?: boolean, unchanged?: boolean, reloadConflict?: boolean }} [options] - Section selection and creation behavior
+   * @returns {Promise<boolean>} Whether the selected edits were accepted and acknowledged.
+   */
   const save = async (write, options = {}) => {
     if (draft.saving) {
       return false;
@@ -348,7 +396,9 @@ function draftSaver(draft, { server, publish, only }) {
 
 /** @param {Values} values - Captured full form
  * @param {Snapshot} before - Original server values
- * @param {Record<string, Edit>} sent - Submitted edits */
+ * @param {Record<string, Edit>} sent - Submitted edits
+ * @returns {Record<string, Edit>} Submitted edits plus captured defaults, with their original server values.
+ */
 function includeDefaults(values, before, sent) {
   const clean = Object.entries(values).map(([path, value]) => [
     path,
@@ -359,7 +409,9 @@ function includeDefaults(values, before, sent) {
 
 /** @param {Record<string, Edit>} fields - Local edits
  * @param {Snapshot} before - Current server state
- * @param {boolean} [unchanged] - Allow submitting with no edits */
+ * @param {boolean} [unchanged] - Allow submitting with no edits
+ * @returns {{ [k: string]: Edit } | null} The submitted edits, or null when no submission is needed.
+ */
 function submissionFields(fields, before, unchanged) {
   const selected = Object.entries(fields);
   if (
@@ -372,7 +424,9 @@ function submissionFields(fields, before, unchanged) {
 }
 
 /** @param {Values} base - Server values or empty patch
- * @param {Record<string, Edit>} fields - Local edits */
+ * @param {Record<string, Edit>} fields - Local edits
+ * @returns {Values} The server values with the captured draft edits applied.
+ */
 function applyEdits(base, fields) {
   return Object.entries(fields).reduce(
     (out, [path, item]) => putField(out, path, item.value),
@@ -382,19 +436,25 @@ function applyEdits(base, fields) {
 
 /** @param {Values} stored - Latest server values
  * @param {string} path - Field name
- * @param {Edit} edit - Local edit */
+ * @param {Edit} edit - Local edit
+ * @returns {boolean} Whether the server changed a field to a value different from both the base and the local edit.
+ */
 function fieldConflict(stored, path, edit) {
   const current = fieldValue(stored, path);
   return !sameValue(edit.base, current) && !sameValue(edit.value, current);
 }
 
 /** Settings and other tab bars can mark edited forms while they are unmounted.
- * @param {string} key - Form key */
+ * @param {string} key - Form key
+ * @returns {(entity: string, entry?: string) => boolean} A predicate that marks tabs with any retained edits or incomplete text.
+ */
 export function useDraftBadges(key) {
   const { scope, store } = useContext(DraftSession);
   void store.changed.value;
   /** @param {string} entity - Form entity
-   * @param {string} [entry] - Prefix of a group of fields */
+   * @param {string} [entry] - Prefix of a group of fields
+   * @returns {boolean} Whether any retained change belongs to the requested tab entry.
+   */
   return (entity, entry) => {
     const found = store.drafts.get(JSON.stringify([scope, key, entity]));
     if (!found) {
@@ -409,7 +469,10 @@ export function useDraftBadges(key) {
 
 /** Sends one creation request and clears only the captured edits.
  * @param {ReturnType<typeof useDraftForm>} form - Creation form
- * @param {(values: Values) => Promise<any>} create - Sends the captured values */
+ * @template T
+ * @param {(values: Values) => Promise<T>} create - Sends the captured values
+ * @returns {Promise<T | null>} The created record, or null when saving the draft did not complete.
+ */
 export async function createWithDraft(form, create) {
   /** @type {any} */
   let result;

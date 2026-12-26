@@ -17,13 +17,17 @@ import { Badge } from './ui/badge.mjs';
 import { Time } from './ui/time.mjs';
 import { UserLink } from './user-link.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
 /** @typedef {{id:string,kind:string,name?:string,version?:string}} Target */
 /** @typedef {Target & {key:string}} Pending */
 /** @typedef {{targets:Target[], resolve:(answer:boolean)=>void}} Review */
 export const pendingReviews = signal(/** @type {Pending[]} */ ([]));
 const request = signal(/** @type {Review|null} */ (null));
 
-/** @param {Target[]} targets - One deliberate decision per connection */
+/**
+ * @param {Target[]} targets - One deliberate decision per connection
+ * @returns {Promise<boolean>} Whether the check passes for one deliberate decision per connection.
+ */
 const confirmReviews = targets => {
   const { promise, resolve } = /** @type {PromiseWithResolvers<boolean>} */ (
     Promise.withResolvers()
@@ -33,7 +37,10 @@ const confirmReviews = targets => {
   return promise;
 };
 
-/** @param {string} kind - Provider whose version the user will see */
+/**
+ * @param {string} kind - Provider whose version the user will see
+ * @returns {Promise<{ challengeId: any; termsVersion: string }>} Promise for the challenge id and version.
+ */
 const challenge = async kind => {
   const policy = termsFor(kind);
   const { challengeId, termsVersion } = await api.post(
@@ -48,7 +55,10 @@ const challenge = async kind => {
   return { challengeId, termsVersion: policy.version };
 };
 
-/** @param {string} kind - Service being connected */
+/**
+ * @param {string} kind - Service being connected
+ * @returns {Promise<{ accepted: true; challengeId: any; termsVersion: string }>} Promise for the receipt and accepted.
+ */
 export const reviewTerms = async kind => {
   const receipt = await challenge(kind);
   const accepted = await confirmReviews([{ kind, id: kind }]);
@@ -60,6 +70,7 @@ export const reviewTerms = async kind => {
 
 /** @param {Target[]} targets - Existing integrations, even when several share a kind
  * @param {()=>void} [reload] - Refresh a local card after saving
+ * @returns {Promise<boolean>} Whether the check passes for refresh a local card after saving.
  */
 export const reviewExisting = async (targets, reload) => {
   const receipts = await Promise.all(
@@ -85,7 +96,10 @@ export const reviewExisting = async (targets, reload) => {
   return true;
 };
 
-/** @param {string} kind - Integration to summarize */
+/**
+ * @param {string} kind - Integration to summarize
+ * @returns {string[]} The account or capability labels displayed for the integration.
+ */
 const summary = kind => {
   if (kind === 'claude') {
     return [
@@ -122,7 +136,10 @@ const summary = kind => {
   ];
 };
 
-/** @param {{target:Target}} props - Service and connection label */
+/**
+ * @param {{target:Target}} props - Service and connection label
+ * @returns {Markup} Markup for the integration icon, or no content when hidden.
+ */
 const Heading = ({ target }) => {
   const policy = termsFor(target.kind);
   return html`<span class="terms-heading">
@@ -137,7 +154,10 @@ const Heading = ({ target }) => {
   </span>`;
 };
 
-/** @param {{target:Target, multiple:boolean, checked:boolean, toggle:()=>void}} props - One acknowledgement */
+/**
+ * @param {{target:Target, multiple:boolean, checked:boolean, toggle:()=>void}} props - One acknowledgement
+ * @returns {Markup} Markup for the heading, or no content when hidden.
+ */
 const Notice = ({ target, multiple, checked, toggle }) => {
   const policy = termsFor(target.kind);
   const links = [
@@ -172,7 +192,10 @@ export const cancelReview = () => {
   request.value = null;
 };
 
-/** Keep decisions scoped to the current request, including after cancellation. */
+/**
+ * Keep decisions scoped to the current request, including after cancellation.
+ * @returns {Markup} Markup for “Accept and continue”.
+ */
 export const TermsHost = () => {
   const review = request.value;
   /** A native close event may arrive after a new review has opened. */
@@ -231,7 +254,10 @@ export const TermsHost = () => {
   <//>`;
 };
 
-/** @param {{item:Target & {acceptance?:{person:string,personId?:string,at:number,version:string}|null},reload:()=>void}} props - Integration and refresh */
+/**
+ * @param {{item:Target & {acceptance?:{person:string,personId?:string,at:number,version:string}|null},reload:()=>void}} props - Integration and refresh
+ * @returns {Markup} Markup for the user link, or no content when hidden.
+ */
 export const TermsStatus = ({ item, reload }) => {
   if (item.acceptance) {
     const { person, personId, at, version } = item.acceptance;
@@ -261,6 +287,7 @@ export const TermsStatus = ({ item, reload }) => {
 
 /** Show newly pending versions on the first dashboard visit, even if setup was hidden.
  * @param {{reviews:Pending[]}} props - All pending targets, independent of inbox filters
+ * @returns {Markup} Markup for “Dismiss terms reminder”, or no content when hidden.
  */
 export const TermsBanner = ({ reviews }) => {
   const owner = authState.value?.user?.person?.id ?? 'local';
@@ -299,6 +326,7 @@ export const TermsBanner = ({ reviews }) => {
 
 /** Translate provider launch failures without showing CLI flags in the dashboard.
  * @param {{source:{error:string,provider?:string,accountId?:string}}} props - Failed job or orchestrator
+ * @returns {Markup} Markup for the action button.
  */
 export const StartFailure = ({ source }) => {
   const { error, provider, accountId } = source;

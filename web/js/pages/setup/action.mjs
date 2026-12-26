@@ -7,13 +7,18 @@ import { isAdmin } from '../../lib/rights.mjs';
 import { navigate } from '../../lib/router.mjs';
 import { authState } from '../../lib/session.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 const labels = {
   skip: 'Skip setup',
   finish: 'Finish setup',
   restart: 'Run setup again',
 };
 
-/** @param {{action:keyof typeof labels}} props - Owner action */
+/**
+ * @param {{action:keyof typeof labels}} props - Owner action
+ * @returns {Markup} The finish, skip, or restart control for setup
+ */
 export const WizardAction = ({ action }) => {
   const label = labels[action];
   const restart = action === 'restart';
@@ -48,7 +53,10 @@ export const WizardAction = ({ action }) => {
   >`;
 };
 
-/** Show the restart action only to owners of a completed instance. */
+/** Show the restart action only to owners of a completed instance.
+ * @returns {Markup} The setup restart option for an owner after setup is
+ * complete
+ */
 export const SetupAdvanced = () =>
   isAdmin() && typeof authState.value?.wizard?.completedAt === 'number'
     ? html`<${Disclosure} card label="Advanced"

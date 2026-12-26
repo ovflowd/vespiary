@@ -114,7 +114,10 @@ const showMore = limit => event => {
 };
 
 /** @typedef {Pick<BrowseProps,'categories'|'path'|'compact'> & {categoryLabel:string,filters:NonNullable<BrowseProps['filters']>,query:URLSearchParams,count:string}} Controls */
-/** @param {Controls} props - Search and dropdown choices */
+/**
+ * @param {Controls} props - Search and dropdown choices
+ * @returns {Markup} Markup for the filter bar.
+ */
 const BrowseControls = ({ query, filters, compact, count }) => html`
   <${FilterBar}
     active=${Object.keys(filters).filter(key => query.get(key)).length}
@@ -151,7 +154,10 @@ const BrowseControls = ({ query, filters, compact, count }) => html`
     })}
   <//>
 `;
-/** @param {Controls & {showClear:boolean}} props - Applied choices */
+/**
+ * @param {Controls & {showClear:boolean}} props - Applied choices
+ * @returns {Markup} Markup for the row.
+ */
 const ActiveFilters = ({
   query,
   filters,
@@ -198,7 +204,9 @@ const defaultFilters = {
 };
 
 /** @param {URLSearchParams} query - Validated catalogue query
- * @param {string} path - Unfiltered catalogue */
+ * @param {string} path - Unfiltered catalogue
+ * @returns {Markup} Markup for “No matches”.
+ */
 const browseEmpty = (query, path) =>
   [...query.keys()].some(
     key => !['sort', 'limit', 'page', 'rows'].includes(key) && query.get(key)
@@ -267,7 +275,10 @@ export const Marketplace = ({
   </div>`;
 };
 
-/** @param {{models?:boolean}} props - Standalone model browser or marketplace */
+/**
+ * @param {{models?:boolean}} props - Standalone model browser or marketplace
+ * @returns {Markup} Markup for the market back.
+ */
 export const MarketBack = ({ models }) => {
   const { query } = location.value;
   const standalone = models && query.get('from') !== 'marketplace';
@@ -290,7 +301,10 @@ const clearModelPanelFocus = event => {
   }
 };
 
-/** @param {{item:any,action?:Markup,metadata?:Markup,children?:Markup,versions?:Markup,requirements?:Markup,permissions?:Markup,releases?:Markup,history?:Markup,review?:Markup}} props - Shared item detail and publication-specific content */
+/**
+ * @param {{item:any,action?:Markup,metadata?:Markup,children?:Markup,versions?:Markup,requirements?:Markup,permissions?:Markup,releases?:Markup,history?:Markup,review?:Markup}} props - Shared item detail and publication-specific content
+ * @returns {Markup} Markup for “Item details”.
+ */
 export function MarketplaceDetail({
   item,
   action,
@@ -352,7 +366,10 @@ export function MarketplaceDetail({
     </div>`;
 }
 
-/** @param {{item:any,metadata?:Markup}} props - Shared publication facts */
+/**
+ * @param {{item:any,metadata?:Markup}} props - Shared publication facts
+ * @returns {Markup} Markup for “About”, or no content when hidden.
+ */
 const About = ({ item, metadata }) =>
   html`<${Card} title="About" class="market-about">
     <div class="stack small">
@@ -366,7 +383,10 @@ const About = ({ item, metadata }) =>
     </div><//
   >`;
 
-/** @param {{item:any,action?:Markup,summary?:string}} props - Identity, trust, install target and what the overview does not say itself */
+/**
+ * @param {{item:any,action?:Markup,summary?:string}} props - Identity, trust, install target and what the overview does not say itself
+ * @returns {Markup} Markup for the integration icon, or no content when hidden.
+ */
 function ItemHeader({ item, action, summary }) {
   return html`<header class="market-hero stack">
     <div class="row between">

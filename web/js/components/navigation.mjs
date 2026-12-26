@@ -262,7 +262,10 @@ const NavLink = ({ item, compact }) => {
  * @returns {() => void} Stops watching it
  */
 const followPages = nav => {
-  /** Marks the ends it scrolls past now. */
+  /**
+   * Marks the ends it scrolls past now.
+   * @returns {void} No return value.
+   */
   const mark = () => markOverflow(nav, true);
   const resized = new ResizeObserver(mark);
   for (const part of [nav, ...nav.children]) {

@@ -8,6 +8,8 @@ export const PAGE = 50;
  * Starts with the most urgent approvals, breaking tied deadlines by id.
  * Returns pending cards and their continuation.
  * @param {string} [jobId] - Limit the notice to one job
+ * @returns {ReturnType<typeof useCursorList>} The paged pending approvals and
+ * their loading controls
  */
 export const usePending = (jobId = '') =>
   useCursorList(

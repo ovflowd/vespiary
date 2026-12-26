@@ -8,10 +8,13 @@ import { Alerts } from '../alerts.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { NudgeDialog } from '../nudge-dialog.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
 /** @param {number} id - Example number
- * @param {Record<string,unknown>} data - Alert fields */
+ * @param {Record<string,unknown>} data - Alert fields
+ * @returns {{ type: string; subject: { kind: string; id: string }; nodeId: string; id: number; at: number; data: { subjectTitle: string } }} The id, id and 60000.
+ */
 const occurrence = (id, data) => ({
   type: 'alert',
   subject: { kind: 'job', id: `job${id}` },
@@ -199,7 +202,9 @@ export const Dismiss = {
 };
 
 /** The orchestrator recovers as soon as someone starts typing to it.
- * @param {{full:boolean}} props - Alerts or Overview */
+ * @param {{full:boolean}} props - Alerts or Overview
+ * @returns {VNode} Markup for the alerts.
+ */
 function RecoveringFeed({ full }) {
   const [resolved, recover] = useState(false);
   const stale = occurrence(1, {

@@ -12,6 +12,7 @@ const choices =
 
 /** Inspect both native markup and the shared native select wrapper.
  * @param {string} source - Dashboard module
+ * @returns {string[]} Inspect both native markup and the shared native select wrapper.
  */
 const violations = source =>
   Array.from(source.matchAll(controls), match => match[0]).filter(

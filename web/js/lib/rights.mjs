@@ -164,6 +164,9 @@ export const deniedReason = (right, project, current = rights.value) => {
   return null;
 };
 
-/** Only an owner with a pending first run can enter setup. */
+/**
+ * Only an owner with a pending first run can enter setup.
+ * @returns {boolean} Whether the viewer is an administrator and setup is still incomplete.
+ */
 export const wizardOpen = () =>
   isAdmin() && authState.value?.wizard?.completedAt === null;

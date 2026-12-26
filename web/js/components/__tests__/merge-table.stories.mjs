@@ -20,6 +20,7 @@ import {
   retired,
 } from './merge-fixtures.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const waiting = Array.from({ length: 4 }, (_, i) =>
@@ -102,7 +103,10 @@ const wide = [
 ];
 const all = [...landing, ...waiting, ...failed, ...outcomes, ...wide];
 
-/** @param {any[]} lanes - Queues on the page */
+/**
+ * @param {any[]} lanes - Queues on the page
+ * @returns {VNode} Markup for the merge list.
+ */
 const page = lanes =>
   html`<${MergeList}
       projects=${[{ id: 'project', name: 'Dashboard', sourceKind: 'git', source: 'https://github.com/example/dashboard' }]}
@@ -119,7 +123,10 @@ export default {
   render: (_, { parameters }) => page([lane(parameters.entries ?? all)]),
 };
 
-/** @param {HTMLElement} root - Story canvas */
+/**
+ * @param {HTMLElement} root - Story canvas
+ * @returns {Promise<void>} Resolves when the story content has finished loading.
+ */
 const loaded = root =>
   waitFor(() =>
     expect(root.querySelector('tbody tr:not(.sk-row)')).not.toBeNull()

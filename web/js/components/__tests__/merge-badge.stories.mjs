@@ -14,6 +14,7 @@ import { expectHeaderAlignment } from './header-alignment.mjs';
 import { openQueue } from './merge-fixtures.mjs';
 import { policySettings } from './policy-settings.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { StoryObj } from '@storybook/preact-vite' */
 
 export default {
@@ -103,7 +104,10 @@ const lane = {
   requireSignature: true,
 };
 
-/** @param {typeof lane & {paused?:boolean,pauseReason?:string}} queue - Sample project */
+/**
+ * @param {typeof lane & {paused?:boolean,pauseReason?:string}} queue - Sample project
+ * @returns {VNode} Markup for “Queue views”.
+ */
 function panel(queue) {
   return html`<${Tabs}
       label="Queue views"
@@ -462,7 +466,10 @@ export const ConcurrentPolicies = {
   },
 };
 
-/** A refreshed queue without the removed entry. */
+/**
+ * A refreshed queue without the removed entry.
+ * @returns {VNode} Markup for the merge list.
+ */
 function LongQueue() {
   const [rows, setRows] = useState(() =>
     Array.from({ length: 36 }, (_, i) => ({

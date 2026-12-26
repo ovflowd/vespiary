@@ -23,6 +23,8 @@ import {
 import { deniedReason, isAdmin } from '../../lib/rights.mjs';
 import { signIn } from '../../lib/session.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 /** @import { DecisionOption } from '../../components/decision-card.mjs' */
 /** @typedef {{label:string,action:'approve'|'deny'|'cancel'|'review'|'choose',reviewChoice?:string,option?:string,type?:string,count?:number}} Command */
 /** @typedef {{ref:string, reason?:string}} Result */
@@ -139,7 +141,9 @@ function commands(rows) {
 }
 
 /** @param {any} row - Confirmed approval
- * @param {Command} command - Shared decision */
+ * @param {Command} command - Shared decision
+ * @returns {string} The selected decision's consequence or the row's summary
+ */
 function effect(row, command) {
   const choice = options(row).find(o => o.label === command.option);
   if (choice) {
@@ -151,7 +155,10 @@ function effect(row, command) {
   return row.summary;
 }
 
-/** @param {{draft:string, required:boolean}} props - Where the shared note is kept and whether it must be filled */
+/**
+ * @param {{draft:string, required:boolean}} props - Where the shared note is kept and whether it must be filled
+ * @returns {Markup} The batch note field with its required or optional label
+ */
 const BatchNote = ({ draft, required }) => {
   const [text, setText] = useState(() => requestDraft(draft).text);
   return html`<label
@@ -175,7 +182,13 @@ const BatchNote = ({ draft, required }) => {
 };
 
 /** @param {Command} command - Shared decision
- * @param {any[]} rows - Eligible for submission */
+ * @param {any[]} rows - Eligible for submission
+ * @returns {Promise<(
+ * {approved: string[]; decided?: never} |
+ * {approved?: never; decided: string[]}
+ * ) & {skipped: {id: string; reason: string}[]} | null>}
+ * The bulk approval result, or null when no decision was sent
+ */
 async function submit(command, rows) {
   const { action, reviewChoice, option, type, label } = command;
   const passkey = action === 'approve' || type === 'land';
@@ -219,7 +232,13 @@ async function submit(command, rows) {
 
 /** @param {{selected:any[],clear:()=>void}} bulk - Pending selection
  * @param {()=>Promise<void>} reload - Refresh approvals
- * @param {()=>void} focus - Restore keyboard focus */
+ * @param {()=>void} focus - Restore keyboard focus
+ * @returns {{
+ * actions: {label: string; icon: string; count: number | undefined; run: ()
+ * => Promise<void>}[];
+ * report: Markup
+ * }} Bulk decision actions and their latest submission report
+ */
 export function useApprovalBatch(bulk, reload, focus) {
   const [results, setResults] = useState(/** @type {Result[]} */ ([]));
   const { selected } = bulk;
@@ -262,7 +281,10 @@ export function useApprovalBatch(bulk, reload, focus) {
     label: command.label,
     icon: ['deny', 'cancel'].includes(command.action) ? 'close' : 'check',
     count: command.count,
-    /** Confirm and submit this decision. */
+    /** Confirm and submit this decision.
+     * @returns {Promise<void>} A promise that settles when the selected bulk
+     * action finishes
+     */
     run: () => run(command),
   }));
   const report =

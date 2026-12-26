@@ -13,7 +13,10 @@ const { ApprovalKind } = await import('../../../components/approval-card.mjs');
 
 const expandKind = renderer(type => type === ApprovalKind);
 
-/** @param {any} node - The notice whose approval kind is rendered */
+/**
+ * @param {any} node - The notice whose approval kind is rendered
+ * @returns {string} The visible text of the rendered approval notice
+ */
 const text = node => joinedText(expandKind(node));
 
 /**

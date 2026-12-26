@@ -10,6 +10,7 @@ import {
 import { IconButton } from '../buttons/icon-button.mjs';
 import { SkeletonText } from '../skeleton.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
 /** @param {KeyboardEvent} event - Navigate visible controls without changing the page */
 const moveFocus = event => {
   const group = /** @type {HTMLElement} */ (event.currentTarget);
@@ -30,6 +31,7 @@ const moveFocus = event => {
 /**
  * A numbered page or a directional control in the same button group.
  * @param {{target:number,page:number,last:number,icon?:string,name?:string,onClick:()=>void}} props - Destination, navigation state and action
+ * @returns {Markup} Markup for the icon button.
  */
 const pageButton = ({ target, page, last, icon, name, onClick }) => {
   if (icon && name) {
@@ -59,6 +61,7 @@ const pageButton = ({ target, page, last, icon, name, onClick }) => {
 
 /**
  * @param {{page:number,size:number,total:number,change:(page:number,size:number)=>void,loading?:boolean,label?:string,resized?:boolean}} props - Page state and navigation
+ * @returns {Markup} Markup for “Rows per page”, or no content when hidden.
  */
 export const Pagination = ({
   page,
@@ -82,7 +85,9 @@ export const Pagination = ({
   const offset = (page - 1) * size;
   /** @param {number} target - Destination page
    * @param {string} [icon] - Direction
-   * @param {string} [name] - Accessible label */
+   * @param {string} [name] - Accessible label
+   * @returns {Markup} Markup for the button.
+   */
   const button = (target, icon, name) =>
     pageButton({
       target,
@@ -90,7 +95,10 @@ export const Pagination = ({
       name,
       page,
       last,
-      /** Changes the page at the current page size. */
+      /**
+       * Changes the page at the current page size.
+       * @returns {void} No return value.
+       */
       onClick: () => change(target, size),
     });
   /** @param {Event} event - Rows per page selection */

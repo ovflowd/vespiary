@@ -38,7 +38,10 @@ it('polls in one loop when the status changes while it asks', async t => {
     show: () => {},
     fail: assert.ifError,
   });
-  /** The QR code of the open request changes the channel's status. */
+  /**
+   * The QR code of the open request changes the channel's status.
+   * @returns {void} No return value.
+   */
   const changed = () =>
     listeners[0]({
       data: { channelId: 'team', status: 'needs_pairing' },

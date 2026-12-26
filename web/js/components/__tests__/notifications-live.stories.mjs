@@ -31,7 +31,10 @@ export default {
   subcomponents: { Bell, Notifications, SideSheet },
 };
 
-/** @param {typeof items} initial - Initial inbox */
+/**
+ * @param {typeof items} initial - Initial inbox
+ * @returns {{ refresh(next: typeof items): void; cleanup(): void }} Controls to update the mock inbox and restore the original transport.
+ */
 const liveFeed = initial => {
   let rows = initial;
   const { get, post, stream } = api;

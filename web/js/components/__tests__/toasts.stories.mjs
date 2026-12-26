@@ -79,7 +79,10 @@ export const OverDialog = {
       ><${Toasts} /><${ConfirmHost} />`,
   play: async ({ canvas }) => {
     const button = canvas.getByRole('button', { name: 'Undo' });
-    /** Whether a click at the button reaches it. */
+    /**
+     * Whether a click at the button reaches it.
+     * @returns {boolean} Whether a click at the button reaches it.
+     */
     const reachable = () => {
       const { x, y, width, height } = button.getBoundingClientRect();
       const top = document.elementFromPoint(x + width / 2, y + height / 2);

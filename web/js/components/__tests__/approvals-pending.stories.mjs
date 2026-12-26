@@ -16,6 +16,7 @@ const ownWork = 'You queued this work, so another person has to approve it.';
  *
  * @param {Record<string, any>} parameters - Story parameters
  * @param {number} i - Position in the list
+ * @returns {{ detail: { context: string; options: ({ label: string; consequence: string; action: { type: string; workItem: string; sha: string } } | { label: string; consequence: string; action?: undefined })[]; landing: { key: string; base: string; change: null; quoted: boolean }; choices?: undefined }; landingDenied?: string | undefined; kind: string; requesterPersonId?: undefined } | { kind: string; detail: { context?: undefined; options?: undefined; landing?: undefined; choices?: undefined }; requesterPersonId: string } | { kind: string; detail: { context: string; options: ({ label: string; consequence: string; action: { type: string } } | { label: string; consequence: string; action?: undefined })[]; landing?: undefined; choices?: undefined }; requesterPersonId?: undefined } | { kind: string; detail: { choices: string[]; context?: undefined; options?: undefined; landing?: undefined }; requesterPersonId?: undefined } | { kind: string; detail: { context?: undefined; options?: undefined; landing?: undefined; choices?: undefined }; requesterPersonId?: undefined }} The own work.
  */
 const approvalShape = ({ review, questions, upgrades, landings }, i) => {
   if (landings) {
@@ -353,7 +354,10 @@ export const KeepsNoteAfterFailure = {
       );
       await userEvent.click(box);
     }
-    /** Open the shared question again for the same selection. */
+    /**
+     * Open the shared question again for the same selection.
+     * @returns {Promise<ReturnType<typeof within>>} Scoped queries for the rendered story controls.
+     */
     const ask = async () => {
       await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
       await userEvent.click(canvas.getByRole('menuitem', { name: /Ask/ }));

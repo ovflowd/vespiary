@@ -105,7 +105,9 @@ export const PriorityDialog = ({ job, reload, showRef }) => {
 };
 
 /** @param {ReturnType<typeof useDraftForm>} draft - Edited priority
- * @param {{job:any,priority:number,reload:()=>void,close:()=>void}} options - Dialog callbacks */
+ * @param {{job:any,priority:number,reload:()=>void,close:()=>void}} options - Dialog callbacks
+ * @returns {() => Promise<void>} Callback that runs the deferred operation.
+ */
 function savePriority(draft, { job, priority, reload, close }) {
   /** Saves the priority and keeps the editor open for any later edits. */
   return async () => {

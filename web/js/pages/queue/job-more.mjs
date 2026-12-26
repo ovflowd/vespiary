@@ -2,6 +2,8 @@ import { loopStatus } from '../../components/autopilot.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 /** @type {Record<string,string>} */
 const words = {
   parent: 'Part of',
@@ -18,11 +20,16 @@ const words = {
 const trends = { converging: 'going down', diverging: 'going up' };
 
 /** Review and fix jobs repeat the title of the work they belong to.
- * @param {string} title - Job title */
+ * @param {string} title - Job title
+ * @returns {string} The subject with review and fix prefixes removed
+ */
 const subject = title =>
   title.replace(/^(?:(?:Fix|Review|Refresh base for)(?: round \d+)?:? )+/, '');
 
-/** @param {{job:any,edge:any}} props - Current work and one relation */
+/**
+ * @param {{job:any,edge:any}} props - Current work and one relation
+ * @returns {Markup} A link to the related job with its title or short ID
+ */
 const Target = ({ job, edge }) => {
   const same = subject(edge.title ?? '') === subject(job.title);
   return html`<a href=${href(jobPath(edge.id))}
@@ -33,6 +40,7 @@ const Target = ({ job, edge }) => {
 /**
  * What a job row has no room for, one line each.
  * @param {{job:any,relations:any[]}} props - Current work and its relations
+ * @returns {Markup} The relationship list with links to related jobs
  */
 export const JobMore = ({ job, relations }) => {
   const pilot = job.autopilot;

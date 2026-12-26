@@ -19,6 +19,7 @@ import { MarkdownField } from '../markdown-field.mjs';
 import { FormFooter } from './form-footer.mjs';
 import { IdentitiesField } from './identities-field.mjs';
 
+/** @import { Submission } from '../../types.d.ts' */
 /** @import { Markup } from '../../types.d.ts' */
 
 const ROLE_HINTS = /** @type {Record<string, string>} */ ({
@@ -335,7 +336,10 @@ export const PersonForm = ({
   </form>`;
 };
 
-/** @param {any} person - Current person or a new entry */
+/**
+ * @param {any} person - Current person or a new entry
+ * @returns {ReturnType<typeof useDraftForm>} The editable person fields and save controls for the current member or a new entry.
+ */
 function usePersonDraft(person) {
   const initial = initialDraft(person);
   return useDraftForm({
@@ -348,7 +352,9 @@ function usePersonDraft(person) {
 
 /** @param {ReturnType<typeof useDraftForm>} edits - Person draft
  * @param {any} person - Current person
- * @param {(person: any) => void} onDone - Saved callback */
+ * @param {(person: any) => void} onDone - Saved callback
+ * @returns {Submission} Submission state and handlers that invoke the callback after saving.
+ */
 function usePersonSubmit(edits, person, onDone) {
   return useSubmit(
     async () => {

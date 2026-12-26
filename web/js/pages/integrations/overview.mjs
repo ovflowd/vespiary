@@ -233,9 +233,15 @@ const NotConnected = ({ groups, onConnect }) =>
 export const IntegrationsList = ({ groups, onConnect, list, items }) => {
   const [signing, setSigning] = useState(/** @type {any} */ (null));
   const [pairing, setPairing] = useState(/** @type {any} */ (null));
-  /** Reloads the list. */
+  /** Reloads the list.
+   * @returns {void} Undefined after starting the reload
+   */
   const reload = () => void list.reload();
-  /** @param {string} group - The group */
+  /**
+   * @param {string} group - The group
+   * @returns {typeof items} Installed entries in the requested integration
+   * group
+   */
   const of = group => items.filter(item => item.group === group);
   const connected = groups.filter(group => of(group).length > 0);
   const missing = groups.filter(group => of(group).length === 0);

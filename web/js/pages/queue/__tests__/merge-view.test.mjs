@@ -14,7 +14,10 @@ const lane = {
 };
 
 /** @param {string} query - URL query
- * @param {string} [prefix] - Query key prefix */
+ * @param {string} [prefix] - Query key prefix
+ * @returns {{ tab: string; target: string | null }} The lane tab and entry
+ * selected by the test query
+ */
 const view = (query, prefix = '') =>
   laneView(new URLSearchParams(query), lane, prefix);
 

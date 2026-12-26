@@ -33,7 +33,10 @@ const schema = {
   },
 };
 
-/** Serves versioned settings and dispatches the same live events as a save. */
+/**
+ * Serves versioned settings and dispatches the same live events as a save.
+ * @returns {{ restore(): void; saved: () => { value: { maxAttempts: number; maxConcurrentJobs: number; memory: { maxTotal: string; reserveForHost: string; auto: boolean; pressureAvg10: number; loadPerCpu: number } }; version: number; swarmRead: number } }} Serves versioned settings and dispatches the same live events as a save.
+ */
 const mockSettings = () => {
   const realFetch = globalThis.fetch;
   const RealEventSource = globalThis.EventSource;
@@ -101,7 +104,10 @@ const mockSettings = () => {
       globalThis.fetch = realFetch;
       globalThis.EventSource = RealEventSource;
     },
-    /** Read current saved settings and the version loaded by the UI. */
+    /**
+     * Read current saved settings and the version loaded by the UI.
+     * @returns {{ value: { maxAttempts: number; maxConcurrentJobs: number; memory: { maxTotal: string; reserveForHost: string; auto: boolean; pressureAvg10: number; loadPerCpu: number } }; version: number; swarmRead: number }} The value, version and swarm read.
+     */
     saved: () => ({ value, version, swarmRead }),
   };
 };

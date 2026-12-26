@@ -223,7 +223,10 @@ const STATES = {
   night: 'stopped',
 };
 const names = Object.keys(STATES);
-/** @param {boolean} expanded - Render all five disclosures open */
+/**
+ * @param {boolean} expanded - Render all five disclosures open
+ * @returns {{ beforeEach: () => () => void; render: () => any }} A terminal-card story with fixture setup, cleanup, and the requested disclosure state.
+ */
 const cards = expanded => ({
   beforeEach: () => {
     const real = api.stream;

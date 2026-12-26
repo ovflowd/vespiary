@@ -6,7 +6,12 @@ import { Card } from '../../components/ui/card.mjs';
 import { downloadBlob } from '../../lib/download.mjs';
 import { html } from '../../lib/html.mjs';
 import { useCatalogDraft } from './catalog-draft.mjs';
-/** @param {{rows:any[]}} props - Verified chain */
+
+/** @import { Markup } from '../../types.d.ts' */
+/**
+ * @param {{rows:any[]}} props - Verified chain
+ * @returns {Markup} Installation records with expandable details
+ */
 export const History = ({ rows }) =>
   html`<${Card} title="Installation history">
     ${
@@ -61,7 +66,10 @@ export const confirmRemovals = apply => async input => {
   await apply(input);
 };
 
-/** @param {{initial:any,entityId?:string,apply:(input:any)=>void}} props - Owner action */
+/**
+ * @param {{initial:any,entityId?:string,apply:(input:any)=>void}} props - Owner action
+ * @returns {Markup} The JSON editor with its conflict notice and apply control
+ */
 export const Editor = ({ initial, apply, entityId }) => {
   const { text, action, editText, conflict } = useCatalogDraft(
     initial,
@@ -96,6 +104,7 @@ export const unsignedWarning =
  * Keep the current editor open while inspecting a source.
  * @param {string | undefined} url - Published source
  * @param {string} label - Link text
+ * @returns {Markup} An HTTPS link to the source, or null
  */
 export function sourceLink(url, label) {
   const href = url && safeHref(url);
@@ -106,7 +115,10 @@ export function sourceLink(url, label) {
     : null;
 }
 
-/** @param {{hub:any,apply:(input:any)=>void}} props - Owner-selected source */
+/**
+ * @param {{hub:any,apply:(input:any)=>void}} props - Owner-selected source
+ * @returns {Markup} Mirror details and management controls
+ */
 export const Mirror = ({ hub, apply }) => {
   const { name, url } = hub.source;
   const [error, set] = useState('');

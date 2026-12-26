@@ -19,11 +19,20 @@ export const categories = {
 /** @typedef {{channels:string[],kinds:string[],onlyCritical?:string[],allowCritical?:boolean,start:number,end:number,startMinute?:number,endMinute?:number}} Stored */
 
 const day = 1440;
-/** @param {number} minutes - Time since midnight */
+/**
+ * @param {number} minutes - Time since midnight
+ * @returns {number} The minute of day after wrapping across midnight.
+ */
 const wrap = minutes => (minutes + day) % day;
-/** @param {number} value - Hour or minute */
+/**
+ * @param {number} value - Hour or minute
+ * @returns {string} A two-digit time component.
+ */
 const pad = value => String(value).padStart(2, '0');
-/** @param {number} minutes - Local minute of day */
+/**
+ * @param {number} minutes - Local minute of day
+ * @returns {string} The time of day in hours and minutes.
+ */
 const time = minutes => `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 
 /** @param {Stored|null} [stored] - Legacy or current UTC settings
@@ -53,9 +62,14 @@ export const localDelivery = (
 };
 
 /** @param {Preferences} draft - Valid local settings
- * @param {number} [offset] - Minutes from local time to UTC */
+ * @param {number} [offset] - Minutes from local time to UTC
+ * @returns {{ action: string; channels: string[]; kinds: string[]; onlyCritical: string[]; allowCritical: boolean; start: number; end: number; startMinute: number; endMinute: number }} The delivery preference payload with quiet hours converted to UTC.
+ */
 export const utcDelivery = (draft, offset = new Date().getTimezoneOffset()) => {
-  /** @param {string} local - Local time picker value */
+  /**
+   * @param {string} local - Local time picker value
+   * @returns {number} The UTC minute of day, or zero when quiet hours are disabled.
+   */
   const utc = local => {
     const [hour, minute] = local.split(':').map(Number);
     return draft.quiet ? wrap(hour * 60 + minute + offset) : 0;

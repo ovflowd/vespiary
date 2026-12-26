@@ -29,7 +29,10 @@ export const ProviderFallback = ({ target, onChange }) => {
       ? ' Those providers run risky commands without asking first.'
       : '';
 
-  /** @param {boolean} on - Whether it may move */
+  /**
+   * @param {boolean} on - Whether it may move
+   * @returns {void} No return value.
+   */
   const change = on =>
     onChange({ ...target, fallbacks: on ? USUAL_FALLBACKS : null });
 

@@ -10,6 +10,7 @@ const TOKEN_PLATFORMS = ['telegram', 'discord', 'slack'];
  *
  * @param {Record<string, unknown>} fields - What differs from an enabled,
  * connected WhatsApp channel with a phone linked and no group
+ * @returns {{ id: string; platform: string; enabled: boolean; status: string; group: null; reason: null; linked: boolean }} A channel as GET /messaging/channels lists it.
  */
 const channel = fields => ({
   id: 'team',

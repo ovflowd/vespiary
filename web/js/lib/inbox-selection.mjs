@@ -5,12 +5,15 @@ import { useBulk } from './bulk.mjs';
 import { html } from './html.mjs';
 import { toast, toastError } from './toast.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
 /** @import { Change, Entry } from '../components/notifications.mjs' */
 
 /** @param {Entry[]} filtered - Visible notices
  * @param {Change} change - Personal state writer
  * @param {(row:Entry)=>string} noticeTitle - Display label
- * @param {boolean} selecting - Show selection controls */
+ * @param {boolean} selecting - Show selection controls
+ * @returns {{ check: (row: Entry) => Markup; bar: Markup }} The row checkbox renderer and bulk controls for the inbox.
+ */
 export function useInboxSelection(filtered, change, noticeTitle, selecting) {
   const rows = filtered.filter(row => !row.review);
   const bulk = useBulk('notifications', rows, row => row.key, noticeTitle);
@@ -52,7 +55,10 @@ export function useInboxSelection(filtered, change, noticeTitle, selecting) {
   }
 
   return {
-    /** @param {Entry} row - Visible notice */
+    /**
+     * @param {Entry} row - Visible notice
+     * @returns {Markup} A row checkbox when selection is enabled and the notice is selectable.
+     */
     check: row => selecting && !row.review && bulk.check(row),
     bar:
       selecting &&
@@ -87,7 +93,10 @@ function keepSheetOpen(event) {
   }
 }
 
-/** @param {{busy:boolean,count:number,total:number,unread:number,run:(action:string)=>Promise<void>,clear:()=>void,selectAll:()=>Promise<void>}} options - Selection controls */
+/**
+ * @param {{busy:boolean,count:number,total:number,unread:number,run:(action:string)=>Promise<void>,clear:()=>void,selectAll:()=>Promise<void>}} options - Selection controls
+ * @returns {Markup} Markup for “Selection”.
+ */
 function selectionBar(options) {
   const { busy, count, total, unread } = options;
   const { run, clear, selectAll } = options;
@@ -127,7 +136,10 @@ function selectionBar(options) {
   </div>`;
 }
 
-/** @param {{disabled:boolean,run:(action:string)=>Promise<void>}} props - Snooze durations for the selection */
+/**
+ * @param {{disabled:boolean,run:(action:string)=>Promise<void>}} props - Snooze durations for the selection
+ * @returns {Markup} Markup for “Snooze”.
+ */
 function SnoozeControl({ disabled, run }) {
   const snoozeId = useId();
   return html`

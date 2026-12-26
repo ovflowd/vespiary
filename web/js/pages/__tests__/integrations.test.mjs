@@ -331,6 +331,7 @@ describe('Add integration', () => {
 const { activityRow, mergeActivity } =
   await import('../integrations/activity.mjs');
 it('joins legacy receipts and distinguishes rollbacks and failed pulls', () => {
+  /** @type {{action: 'mcp-server.install'; target: string; data: {checksum: string; kind?: never}}} */
   const row = {
     action: 'mcp-server.install',
     target: 'guide',
@@ -411,7 +412,10 @@ it('says in the history what happened to what, without ids or raw words', async 
     [account, 'Work'],
     [node, 'mac'],
   ]);
-  /** @param {any} entry - Audit entry */
+  /**
+   * @param {any} entry - Audit entry
+   * @returns {string[]} The event, description, category, node, and level cells
+   */
   const line = entry => {
     const row = toLogRow(activityRow({ at: 1, data: {}, ...entry }, []), names);
     return [row.event, row.description, row.category, row.node, row.level];

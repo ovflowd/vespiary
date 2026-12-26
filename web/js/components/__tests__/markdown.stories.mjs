@@ -15,6 +15,7 @@ import { MemoryFiles } from '../memory-files.mjs';
 import { Inbox } from '../notifications.mjs';
 import { findRenderedMarkdown } from './markdown-rendered.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const TEXT = `# Deployment report
@@ -174,7 +175,10 @@ export const Inline = {
 const QUEUE_LINK = '[Open queue](#/queue)';
 const PROJECT = { id: 'p_app', name: 'Dashboard', sourceKind: 'git' };
 
-/** Mounts the three Markdown previews with drafts on their current page. */
+/**
+ * Mounts the three Markdown previews with drafts on their current page.
+ * @returns {VNode} Markup for the memory files.
+ */
 const DraftPreviews = () => {
   const [editing, setEditing] = useState(false);
   return html`<${MemoryFiles}
@@ -253,7 +257,10 @@ export const DraftPreviewRouteLinks = {
   },
 };
 
-/** A controlled Markdown editor preview. */
+/**
+ * A controlled Markdown editor preview.
+ * @returns {VNode} Markup for the markdown.
+ */
 const Tasks = () => {
   const [source, setSource] = useState('- [ ] Update the lockfile');
   return html`<${Markdown} source=${source} onTaskToggle=${setSource} />`;

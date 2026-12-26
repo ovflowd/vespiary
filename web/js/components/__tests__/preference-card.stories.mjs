@@ -8,6 +8,7 @@ import { ProfilePage } from '../../pages/profile.mjs';
 import { DeliverySettings } from '../../pages/profile/delivery.mjs';
 import { PreferenceCard, PreferenceRow } from '../preference-card.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import {StoryObj} from '@storybook/preact-vite' */
 export default {
   title: 'Profile/Notifications',
@@ -123,7 +124,10 @@ export const MemberProfile = {
   },
 };
 
-/** Render each Profile tab with the same signed-in member. */
+/**
+ * Render each Profile tab with the same signed-in member.
+ * @returns {VNode} Markup for the profile page.
+ */
 const MemberRecordsDemo = () => {
   const [sessions, showSessions] = useState(false);
   return html`<button onClick=${() => showSessions(true)}>Show sessions</button>

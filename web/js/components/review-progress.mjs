@@ -2,6 +2,7 @@ import { html } from '../lib/html.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { Badge } from './ui/badge.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
 /** @import { Tone } from '../types.d.ts' */
 
 /** @type {Record<string,[string,Tone]>} */
@@ -28,7 +29,9 @@ const linePoints = counts => {
 };
 
 /** One round has no trend yet.
- * @param {{pilot:any}} props - Completed reviews */
+ * @param {{pilot:any}} props - Completed reviews
+ * @returns {Markup} Markup for the row, or no content when hidden.
+ */
 export const ReviewProgress = ({ pilot }) => {
   const counts = /** @type {number[]} */ (pilot.counts ?? []);
   if (counts.length < 2) {

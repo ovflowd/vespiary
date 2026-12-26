@@ -23,13 +23,20 @@ import { SignIn } from '../accounts/sign-in/dialog.mjs';
 /** @import { DecisionOption } from '../../components/decision-card.mjs' */
 /** @typedef {{account:any,resolve:(answer:boolean)=>void}} CredentialRequest */
 
-/** @param {{dialog:CredentialRequest, done:(answer:boolean)=>void}} props - Human-only credential workflow */
+/**
+ * @param {{dialog:CredentialRequest, done:(answer:boolean)=>void}} props - Human-only credential workflow
+ * @returns {Markup} The dialog for renewing the account's credentials
+ */
 const CredentialDialog = ({ dialog, done }) => {
   const { account } = dialog;
   const login = account.authKind === 'cli_login' && canSignIn(account);
-  /** Handle the owner's cancellation. */
+  /** Handle the owner's cancellation.
+   * @returns {void} No value
+   */
   const cancel = () => done(false);
-  /** Handle the owner's credential update. */
+  /** Handle the owner's credential update.
+   * @returns {void} No value
+   */
   const saved = () => done(true);
 
   return html`<${Modal}
@@ -55,7 +62,9 @@ const CredentialDialog = ({ dialog, done }) => {
 
 /** @param {any} approval - The decision
  * @param {DecisionOption} option - Selected option
- * @param {string} note - Note sent with the choice */
+ * @param {string} note - Note sent with the choice
+ * @returns {Markup} Whether the reviewer confirmed the choice
+ */
 const confirmNoteAndChoice = (approval, option, note) => {
   const { action } = option;
   const landing = action?.type === 'land';
@@ -78,7 +87,10 @@ const confirmNoteAndChoice = (approval, option, note) => {
 };
 
 /** @param {{approval:any,option:DecisionOption,note:string}} answer - Decision, the owner's choice and their note
- * @param {(dialog:CredentialRequest)=>void} open - Open the credential dialog */
+ * @param {(dialog:CredentialRequest)=>void} open - Open the credential dialog
+ * @returns {Promise<boolean>} Whether the choice passed confirmation and any
+ * required reauthorization
+ */
 const confirmChoice = async ({ approval, option, note }, open) => {
   const { action } = option;
   const landing = action?.type === 'land';
@@ -108,7 +120,10 @@ const confirmChoice = async ({ approval, option, note }, open) => {
   return true;
 };
 
-/** @param {{approval:any, check?:Markup, onDone:()=>Promise<void>, list?:OpenOne, startOpen?:boolean}} props - Decision, refresh callback and where it stands */
+/**
+ * @param {{approval:any, check?:Markup, onDone:()=>Promise<void>, list?:OpenOne, startOpen?:boolean}} props - Decision, refresh callback and where it stands
+ * @returns {Markup} A decision card wired to submit the chosen option
+ */
 export const ChooseDecision = ({
   approval,
   check,
@@ -121,7 +136,9 @@ export const ChooseDecision = ({
   );
 
   /** @param {DecisionOption} option - Selected option
-   * @param {string} note - Owner's note */
+   * @param {string} note - Owner's note
+   * @returns {Promise<boolean>} Whether the selected decision was accepted
+   */
   const choose = async (option, note) => {
     const accepted = await confirmChoice({ approval, option, note }, setDialog);
     if (accepted) {

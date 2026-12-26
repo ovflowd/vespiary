@@ -8,15 +8,23 @@ import { href, jobPath } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { mergeEntryName } from './merge-entry-name.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 /** @import { Selection } from './selection.mjs' */
 /** @import { RowProps, TableProps } from './types.d.ts' */
 
-/** @param {{state:string}} entry - Landing outcome */
+/**
+ * @param {{state:string}} entry - Landing outcome
+ * @returns {boolean} Whether the remote outcome needs to be verified
+ */
 export function needsReconciliation(entry) {
   return ['unknown: verify', 'needs verification'].includes(entry.state);
 }
 
-/** @param {any} e - Queue entry */
+/**
+ * @param {any} e - Queue entry
+ * @returns {boolean} Whether this entry can be removed from its lane
+ */
 export const removable = e =>
   !needsReconciliation(e) &&
   e.category !== 'Retired' &&
@@ -24,7 +32,9 @@ export const removable = e =>
 
 /** @param {string} url - Destination
  * @param {string} icon - Action icon
- * @param {string} label - Accessible name */
+ * @param {string} label - Accessible name
+ * @returns {Markup} An accessible icon link with a tooltip
+ */
 export function iconLink(url, icon, label) {
   return html`<${Tooltip} content=${label}
     ><a class="button icon small ghost" aria-label=${label} href=${url}
@@ -34,7 +44,9 @@ export function iconLink(url, icon, label) {
 
 /** @param {string} id - Job
  * @param {string} icon - Menu icon
- * @param {string} label - Menu text */
+ * @param {string} label - Menu text
+ * @returns {Markup} A link to the job with its icon and label
+ */
 const jobLink = (id, icon, label) =>
   html`<a class="button small" href=${href(jobPath(id))}
     ><${Icon} name=${icon} />${label}</a
@@ -42,7 +54,10 @@ const jobLink = (id, icon, label) =>
 
 /** The row's own buttons say whose they are. The menu does so in its name.
  * @param {RowProps} props - Entry and lane commands
- * @param {boolean} [labelled] - Show the text, for a menu */
+ * @param {boolean} [labelled] - Show the text, for a menu
+ * @returns {(action: string, icon: string, label: string, extra?: object) => Markup}
+ * A factory for buttons that run entry commands
+ */
 const commander =
   ({ e, run }, labelled) =>
   (
@@ -60,7 +75,10 @@ const commander =
       onClick=${() => run(action, [e], extra)}
     />`;
 
-/** @param {RowProps} props - Waiting entry and its place among all of them */
+/**
+ * @param {RowProps} props - Waiting entry and its place among all of them
+ * @returns {Markup} The reorder and priority controls allowed for the entry
+ */
 function orderItems(props) {
   const { e, index, count } = props;
   const item = commander(props, true);
@@ -71,7 +89,9 @@ function orderItems(props) {
 }
 
 /** Trying again helps only if something changed since the last failure.
- * @param {RowProps} props - Failed entry and lane commands */
+ * @param {RowProps} props - Failed entry and lane commands
+ * @returns {Markup} The retry or fix action available for the failed step
+ */
 function failedStep(props) {
   const { e } = props;
   if (beingFixed(e)) {
@@ -83,7 +103,10 @@ function failedStep(props) {
   return !e.fix && commander(props)('fix', 'wrench', 'Queue fix');
 }
 
-/** @param {RowProps} props - Failed entry and lane commands */
+/**
+ * @param {RowProps} props - Failed entry and lane commands
+ * @returns {Markup} The fix action when the entry can be repaired
+ */
 function fixItem(props) {
   const { e } = props;
   return (
@@ -94,7 +117,9 @@ function fixItem(props) {
 }
 
 /** The next step stays visible. Everything else sits in the menu.
- * @param {RowProps} props - Entry and lane commands */
+ * @param {RowProps} props - Entry and lane commands
+ * @returns {Markup} The cell with the available actions for a merge entry
+ */
 export function rowActions(props) {
   const { e, index } = props;
   const button = commander(props);
@@ -125,12 +150,15 @@ export function rowActions(props) {
  * @param {Pick<TableProps,'run'|'lane'>} props - Lane commands
  * @param {any[]} eligible - Removable entries of the tab
  * @param {Selection} selection - Lane selection
+ * @returns {Markup} Selection counts and actions for eligible merge entries
  */
 export function bulkActions(selected, { run, lane }, eligible, selection) {
   const raise = selected.filter(
     e => e.state === 'waiting' && e.priority < 1000
   );
-  /** Clears this lane. */
+  /** Clears this lane.
+   * @returns {void} No value
+   */
   const clear = () => selection.pickAll([...selection.ids], false);
   /** Raises only waiting entries below the maximum. */
   async function increase() {

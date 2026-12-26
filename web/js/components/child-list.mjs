@@ -14,7 +14,11 @@ import { StateBadge } from './ui/state-badge.mjs';
 import { Time } from './ui/time.mjs';
 import { UserLink } from './user-link.mjs';
 
-/** @param {{job:any,row:any}} props - Source job and related job */
+/** @import { Markup } from '../types.d.ts' */
+/**
+ * @param {{job:any,row:any}} props - Source job and related job
+ * @returns {Markup} Markup for the relation badge.
+ */
 function ChildRow({ job, row: r }) {
   return html`<tr class="job-row">
     <td class="job-title">
@@ -43,7 +47,10 @@ function ChildRow({ job, row: r }) {
 /** Jobs on one page of the list. */
 const PAGE = 20;
 
-/** @param {{start:number,total:number,move:(page:number)=>void}} props - First row shown, all rows and the page to show */
+/**
+ * @param {{start:number,total:number,move:(page:number)=>void}} props - First row shown, all rows and the page to show
+ * @returns {Markup} Markup for the row.
+ */
 const Pages = ({ start, total, move }) =>
   html`<div class="row control-row">
     <button disabled=${!start} onClick=${() => move(start / PAGE - 1)}>
@@ -57,7 +64,10 @@ const Pages = ({ start, total, move }) =>
     </button>
   </div>`;
 
-/** @param {{job:any,rows:any[],title:string|false}} props - Source job, jobs of one kind and their name where there are several kinds */
+/**
+ * @param {{job:any,rows:any[],title:string|false}} props - Source job, jobs of one kind and their name where there are several kinds
+ * @returns {Markup} Markup for the data table.
+ */
 const JobGroup = ({ job, rows, title }) =>
   html`${title && html`<h3>${title}</h3>`}
     <${DataTable}
@@ -68,7 +78,10 @@ const JobGroup = ({ job, rows, title }) =>
       ${rows.map(r => html`<${ChildRow} key=${r.id} job=${job} row=${r} />`)}
     <//>`;
 
-/** @param {{job:any,reload:()=>void|Promise<void>}} props - Filterable child list */
+/**
+ * @param {{job:any,reload:()=>void|Promise<void>}} props - Filterable child list
+ * @returns {Markup} Markup for “Sub-job filters”.
+ */
 export function ChildList({ job, reload }) {
   const [type, setType] = useState('');
   const [state, setState] = useState('');
@@ -87,7 +100,9 @@ export function ChildList({ job, reload }) {
   const groups = Map.groupBy(rows.slice(start, start + PAGE), r => r.type);
   /** @param {string} key - Filter
    * @param {string} value - Selection
-   * @param {(v:string)=>void} set - Setter */
+   * @param {(v:string)=>void} set - Setter
+   * @returns {Markup} Markup for the select field.
+   */
   const filter = (key, value, set) =>
     html`<${SelectField}
       label=${sentenceCase(key)}

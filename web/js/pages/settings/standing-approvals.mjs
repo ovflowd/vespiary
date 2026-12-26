@@ -17,6 +17,9 @@ import { html } from '../../lib/html.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import { useSubmit } from '../../lib/use-submit.mjs';
 
+/** @import { Markup, Submission } from '../../types.d.ts' */
+/** @import { RefObject } from 'preact' */
+
 const kinds = [
   {
     value: 'reviewer-failed',
@@ -36,7 +39,9 @@ const kinds = [
 /** @typedef {{id:string,name:string}} Project */
 
 /** Format a timestamp for the browser’s local date/time control.
- * @param {number} timestamp - Expiration in milliseconds */
+ * @param {number} timestamp - Expiration in milliseconds
+ * @returns {string} The local date and time in datetime-local field format
+ */
 const localDateTime = timestamp => {
   const offset = new Date(timestamp).getTimezoneOffset() * 60000;
   return new Date(timestamp - offset).toISOString().slice(0, 16);
@@ -47,7 +52,15 @@ const localDateTime = timestamp => {
  * @param {Rule|null} rule - Rule to edit, or null for a new one
  * @param {Project[]} projects - Those that exist
  * @param {()=>void} onEdit - Called with every edit
- * @param {()=>Promise<void>} done - Called once it is saved */
+ * @param {()=>Promise<void>} done - Called once it is saved
+ * @returns {{
+ * draft: { kind: string; projectIds: string[]; maxRounds: string; expiresAt:
+ * string };
+ * edit: (change: Partial<{ kind: string; projectIds: string[]; maxRounds:
+ * string; expiresAt: string }>) => void;
+ * submission: Submission
+ * }} The editable rule fields, patch handler, and submission controls
+ */
 function useRuleDraft(rule, projects, onEdit, done) {
   const [draft, setDraft] = useState({
     kind: rule?.kind ?? kinds[0].value,
@@ -81,7 +94,10 @@ function useRuleDraft(rule, projects, onEdit, done) {
   return { draft, edit, submission };
 }
 
-/** @param {{rule:Rule|null,projects:Project[],onEdit:()=>void,onCancel?:()=>void,done:()=>Promise<void>}} props - Draft source, what an edit and Cancel do, and the finish handler */
+/**
+ * @param {{rule:Rule|null,projects:Project[],onEdit:()=>void,onCancel?:()=>void,done:()=>Promise<void>}} props - Draft source, what an edit and Cancel do, and the finish handler
+ * @returns {Markup} The form for creating or updating a standing approval
+ */
 function RuleForm({ rule, projects, onEdit, onCancel, done }) {
   const { draft, edit, submission } = useRuleDraft(
     rule,
@@ -132,7 +148,10 @@ function RuleForm({ rule, projects, onEdit, onCancel, done }) {
   <//>`;
 }
 
-/** @param {{projects:Project[],chosen:string[],onChange:(ids:string[])=>void}} props - Projects the rule covers */
+/**
+ * @param {{projects:Project[],chosen:string[],onChange:(ids:string[])=>void}} props - Projects the rule covers
+ * @returns {Markup} Project checkboxes with the rule's current selection
+ */
 const ProjectChecks = ({ projects, chosen, onChange }) =>
   html`<${Fieldset} legend="Projects" grid>
     ${projects.map(
@@ -155,7 +174,10 @@ function dateLabel(rule) {
   return rule.expiresAt <= Date.now() ? 'expired' : 'expires';
 }
 
-/** @param {{rule:Rule,projects:Project[],edit:()=>void,revoke:()=>Promise<void>}} props - Rule summary and actions */
+/**
+ * @param {{rule:Rule,projects:Project[],edit:()=>void,revoke:()=>Promise<void>}} props - Rule summary and actions
+ * @returns {Markup} The rule's scope, conditions, and management actions
+ */
 const RuleRow = ({ rule, projects, edit, revoke }) => {
   const label = kinds.find(item => item.value === rule.kind)?.label;
   const names = rule.projectIds.map(
@@ -194,7 +216,11 @@ const RuleRow = ({ rule, projects, edit, revoke }) => {
   </li>`;
 };
 
-/** @param {AbortSignal} signal - Cancel the settings load */
+/**
+ * @param {AbortSignal} signal - Cancel the settings load
+ * @returns {Promise<{ rules: Rule[]; projects: Project[] }>} Standing approval
+ * rules and projects available for their scope
+ */
 async function loadRules(signal) {
   const [rules, projects] = await Promise.all([
     api.get('/standing-approvals', { signal }),
@@ -222,7 +248,17 @@ async function revokeRule(rule, discard, done) {
   }
 }
 
-/** @param {()=>Promise<void>} reload - Refresh the rule list independently of the editor */
+/**
+ * @param {()=>Promise<void>} reload - Refresh the rule list independently of the editor
+ * @returns {{
+ * edit: Rule | null;
+ * version: number;
+ * dirty: RefObject<boolean>;
+ * done: () => Promise<void>;
+ * select: (rule: Rule | null) => Promise<void>;
+ * revoke: (rule: Rule) => Promise<void>
+ * }} The selected rule and controls for saving, switching, and revoking it
+ */
 function useRuleEditor(reload) {
   const [edit, setEdit] = useState(/** @type {Rule|null} */ (null));
   const dirty = useRef(false);
@@ -260,7 +296,11 @@ function useRuleEditor(reload) {
     bump(n => n + 1);
   }
 
-  /** @param {Rule} rule - The rule being revoked */
+  /**
+   * @param {Rule} rule - The rule being revoked
+   * @returns {Promise<void>} A promise that settles after the revocation flow
+   * completes
+   */
   function revoke(rule) {
     const current = rule.id === edit?.id;
     return revokeRule(rule, current && dirty.current, current ? done : reload);
@@ -269,7 +309,9 @@ function useRuleEditor(reload) {
   return { edit, version, dirty, done, select, revoke };
 }
 
-/** Manage the owner’s standing review approvals. */
+/** Manage the owner’s standing review approvals.
+ * @returns {Markup} The rule registry and editing form for standing approvals
+ */
 export function StandingApprovals() {
   const resource = useResource(loadRules, []);
   const { edit, version, dirty, done, select, revoke } = useRuleEditor(

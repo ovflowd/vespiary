@@ -168,7 +168,10 @@ const Facts = ({ approval, facts }) => {
   <//>`;
 };
 
-/** @param {{approval:any}} props - The deadline and its effect */
+/**
+ * @param {{approval:any}} props - The deadline and its effect
+ * @returns {Markup} Markup for the expiry.
+ */
 const Expiry = ({ approval }) => {
   const left = approval.expiresAt - Date.now();
   const expired = left <= 0 || approval.state === 'expired';
@@ -183,7 +186,9 @@ const Expiry = ({ approval }) => {
 };
 
 /** The answer to a review loop, or how any other approval ended.
- * @param {{approval:any}} props - Decision record */
+ * @param {{approval:any}} props - Decision record
+ * @returns {Markup} Markup for the result.
+ */
 const Result = ({ approval: a }) => {
   const { choice } = a.detail ?? {};
   const label =
@@ -195,7 +200,10 @@ const Result = ({ approval: a }) => {
     : html`<${ApprovalState} state=${a.state} />`;
 };
 
-/** @param {{approval:any}} props - Decision record */
+/**
+ * @param {{approval:any}} props - Decision record
+ * @returns {Markup} Markup for the user link.
+ */
 const Outcome = ({ approval: a }) =>
   html`<div class="approval-meta muted small">
     <span>
@@ -218,7 +226,10 @@ const ANSWER_LOOKS = {
   land: 'danger',
 };
 
-/** @param {ApprovalCardProps & {effect:string,main:boolean}} props - Available decisions, and whether the request is open */
+/**
+ * @param {ApprovalCardProps & {effect:string,main:boolean}} props - Available decisions, and whether the request is open
+ * @returns {Markup} Markup for the row.
+ */
 const Decisions = ({
   approval: a,
   main,
@@ -233,7 +244,9 @@ const Decisions = ({
   /** @param {Decision} decision - Command
    * @param {string} label - Button label
    * @param {string} help - Effect
-   * @param {string} [icon] - Compact review action */
+   * @param {string} [icon] - Compact review action
+   * @returns {Markup} Markup for the action button.
+   */
   const action = (decision, label, help, icon) => {
     const reason = decision === 'cancel' ? undefined : denied;
     return html`<${ActionButton}
@@ -269,7 +282,10 @@ const Decisions = ({
   </div>`;
 };
 
-/** @param {{approval:any}} props - Any request. Only one that lands work has a change to look at */
+/**
+ * @param {{approval:any}} props - Any request. Only one that lands work has a change to look at
+ * @returns {Markup} Markup for the landing change.
+ */
 const Landing = ({ approval: a }) =>
   html`<${LandingChange}
     change=${changeOf(a)}
@@ -278,7 +294,9 @@ const Landing = ({ approval: a }) =>
   />`;
 
 /** Who asked, for what kind of action when the title does not say it, and when.
- * @param {{id:string,approval:any,titled:boolean}} props - Request and where its requester shows */
+ * @param {{id:string,approval:any,titled:boolean}} props - Request and where its requester shows
+ * @returns {Markup} Markup for the approval meta.
+ */
 const Meta = ({ id, approval: a, titled }) =>
   html`<div class="approval-meta muted small">
     <span id=${id}>
@@ -299,7 +317,9 @@ const Meta = ({ id, approval: a, titled }) =>
 /** The start of a request whose kind is all its requester called it, so
  * the row says what one approves. The words stand in a block of their own
  * under their label, which no text of theirs can close or leave.
- * @param {{approval:any}} props - Request without a title */
+ * @param {{approval:any}} props - Request without a title
+ * @returns {Markup} Markup for the approval quote.
+ */
 const Quote = ({ approval: a }) =>
   !vespiaryWorded(a.kind) &&
   a.summary &&
@@ -308,7 +328,10 @@ const Quote = ({ approval: a }) =>
     <blockquote>${excerpt(a.summary)}</blockquote>
   </div>`;
 
-/** @param {{approval:any,check?:Markup,title?:string,actions:Markup,reason?:string,children:Markup,tone?:string,expanded:boolean,onToggle:()=>void}} props - Request, evidence, why an action is missing, whether it is open and what turns that */
+/**
+ * @param {{approval:any,check?:Markup,title?:string,actions:Markup,reason?:string,children:Markup,tone?:string,expanded:boolean,onToggle:()=>void}} props - Request, evidence, why an action is missing, whether it is open and what turns that
+ * @returns {Markup} Markup for the truncated text.
+ */
 export function ApprovalRow({
   approval: a,
   check,
@@ -362,7 +385,10 @@ export function ApprovalRow({
   </article>`;
 }
 
-/** @param {ApprovalCardProps & {open:boolean,main:boolean,effect:string}} props - Current decision or available actions */
+/**
+ * @param {ApprovalCardProps & {open:boolean,main:boolean,effect:string}} props - Current decision or available actions
+ * @returns {Markup} Markup for the outcome.
+ */
 function Actions(props) {
   const { approval: a, open, main, onDecide, withdraw, denied, effect } = props;
   if (!open || !onDecide) {
@@ -397,7 +423,10 @@ function hasApprovalAction(approval) {
   );
 }
 
-/** @param {ApprovalCardProps} props - Request, facts and commands */
+/**
+ * @param {ApprovalCardProps} props - Request, facts and commands
+ * @returns {Markup} Markup for “If you approve”.
+ */
 export const ApprovalCard = ({
   approval: listed,
   check,

@@ -7,6 +7,8 @@ import { useDebounced } from '../lib/use-poll.mjs';
 import { IconButton } from './buttons/icon-button.mjs';
 import { Icon } from './icons.mjs';
 import { Tooltip } from './tooltip.mjs';
+/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
+/** @import { RefObject } from 'preact' */
 /** @import {Markup} from '../types.d.ts' */
 /** @typedef {(action:string,key?:string)=>void} Change */
 /** @type {Record<string,string>} */
@@ -39,7 +41,10 @@ export const DeliveryLink = () =>
       <${Icon} name="settings" /></a
   ><//>`;
 
-/** Filter values and controls */
+/**
+ * Filter values and controls
+ * @returns {{ selecting: boolean; setSelecting: Dispatch<StateUpdater<boolean>>; filters: string; kind: string; setKind: Dispatch<StateUpdater<string>>; severity: string; setSeverity: Dispatch<StateUpdater<string>>; actions: boolean; setActions: Dispatch<StateUpdater<boolean>>; unread: boolean; setUnread: Dispatch<StateUpdater<boolean>>; query: string; search: Dispatch<StateUpdater<string>>; searching: boolean; setSearching: Dispatch<StateUpdater<boolean>> }} The selecting, set selecting, filters and kind.
+ */
 export const useFilters = () => {
   const [selecting, setSelecting] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -148,7 +153,10 @@ const Tabs = ({ controls }) => {
   `;
 };
 
-/** Keep the filter disclosure inside the sheet's keyboard handling. */
+/**
+ * Keep the filter disclosure inside the sheet's keyboard handling.
+ * @returns {{ shown: boolean; show: Dispatch<StateUpdater<boolean>>; trigger: RefObject<HTMLButtonElement | null>; panel: RefObject<HTMLDivElement | null> }} The shown, show, trigger and panel.
+ */
 const useFilterPanel = () => {
   const [shown, show] = useState(false);
   const trigger = useRef(/** @type {HTMLButtonElement|null} */ (null));

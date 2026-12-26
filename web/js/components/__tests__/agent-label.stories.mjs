@@ -6,6 +6,7 @@ import { html } from '../../lib/html.mjs';
 import { JobsTable } from '../../pages/queue.mjs';
 import { AgentLabel } from '../agent-label.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
 const agent = {
@@ -287,7 +288,10 @@ export const JobRowDetails = {
   },
 };
 
-/** A different job takes the same row without the pointer moving. */
+/**
+ * A different job takes the same row without the pointer moving.
+ * @returns {VNode} Markup for the agent label.
+ */
 const RefreshingRow = () => {
   const [id, setId] = useState('j_first');
   return html`<div class="row">

@@ -93,7 +93,11 @@ export const AccountsPanel = ({ data, loading, reload }) => {
     setQuery({ reauthorize: null });
     void reload();
   };
-  /** @param {any} account - The account to remove, once confirmed */
+  /**
+   * @param {any} account - The account to remove, once confirmed
+   * @returns {Promise<void>} A promise that settles after removal and reload
+   * finish
+   */
   const remove = account => removeAndReload(account, reload);
 
   return html`<div class="stack">

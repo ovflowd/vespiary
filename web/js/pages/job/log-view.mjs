@@ -10,6 +10,10 @@ import { html } from '../../lib/html.mjs';
 import { transcriptRows } from '../../lib/transcript.mjs';
 import { requestTail, useJobFile } from './use-job-file.mjs';
 
+/** @import { Paging } from '../../components/paging.mjs' */
+/** @import { RefObject } from 'preact' */
+/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
+
 /** @import { JobFile } from './file-types.d.ts' */
 /** @import { Entry } from '../../lib/transcript.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
@@ -17,6 +21,17 @@ import { requestTail, useJobFile } from './use-job-file.mjs';
 /**
  * Holds the scroll anchor while paging back through a live or finished file.
  * @param {{jobId:string,kind:JobFile,active:boolean}} options - Stream identity
+ * @returns {{
+ * text: string;
+ * error: Error | null;
+ * streaming: boolean;
+ * loaded: boolean;
+ * unavailable: boolean;
+ * paging: Paging;
+ * box: RefObject<HTMLPreElement | null>;
+ * autoscroll: boolean;
+ * setAutoscroll: Dispatch<StateUpdater<boolean>>
+ * }} Transcript content, feed status, paging, and scroll controls
  */
 const useTranscript = options => {
   const { jobId, kind, active } = options;

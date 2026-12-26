@@ -96,6 +96,7 @@ const SelectAll = ({ list, selection }) => {
     /**
      * Pick or clear the jobs shown on this page.
      * @param {Event & {currentTarget: HTMLInputElement}} event - Native change event
+     * @returns {void} No value
      */
     onChange: event =>
       selection.pickAll(
@@ -387,7 +388,9 @@ const ClearQueueAction = ({ query, projects, jobs, selection }) => {
 
 /** @param {boolean} merging - Merge tab selected
  * @param {string} view - Current queue view
- * @param {any[]|undefined} lanes - Merge lanes */
+ * @param {any[]|undefined} lanes - Merge lanes
+ * @returns {Markup} Tabs for switching queue views
+ */
 function queueTabs(merging, view, lanes) {
   return html`<${Tabs}
     label="Queue views"

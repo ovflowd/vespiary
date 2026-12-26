@@ -18,7 +18,7 @@ import { html } from '../../lib/html.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { PublicKey } from './shared.mjs';
 
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { Submission, Markup } from '../../types.d.ts' */
 
 const SIGNING = [
   { value: 'none', label: 'Unsigned' },
@@ -304,7 +304,9 @@ export const ProfileForm = ({ profile: source, accounts, onDone }) => {
 };
 
 /** @param {ReturnType<typeof useDraftForm>} edits - Signing profile draft
- * @param {{initial:any,onDone:()=>void,setCreated:(profile:any)=>void}} options - Profile and completion */
+ * @param {{initial:any,onDone:()=>void,setCreated:(profile:any)=>void}} options - Profile and completion
+ * @returns {Submission} Submission state and handlers for saving a Git profile
+ */
 function useProfileSubmit(edits, { initial, onDone, setCreated }) {
   return useDialogSubmit(
     async () => {

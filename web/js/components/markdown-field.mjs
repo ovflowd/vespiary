@@ -16,6 +16,9 @@ import { MarkdownToolbar, command } from './markdown-toolbar.mjs';
 import { Markdown } from './markdown.mjs';
 import { Tabs } from './tabs.mjs';
 
+/** @import { VNode, RefObject } from 'preact' */
+/** @import { Snapshot } from '../lib/editor.mjs' */
+/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
 /** @import { Markup } from '../types.d.ts' */
 /** @import { MarkdownProps } from './markdown/types.d.ts' */
 /** @import { TextFieldProps } from './fields/types.d.ts' */
@@ -34,6 +37,7 @@ export { MarkdownHelpLink } from './markdown-editor-parts.mjs';
 /**
  * Mount with the current draft and suspend task edits during the debounce.
  * @param {MarkdownFieldProps} props - Draft and display options
+ * @returns {VNode} Markup for the markdown.
  */
 const Preview = ({ value, onTaskToggle, softBreaks, compact }) => {
   const source = useDebounced(value, 150);
@@ -49,7 +53,9 @@ const Preview = ({ value, onTaskToggle, softBreaks, compact }) => {
 };
 
 /** @param {MarkdownFieldProps} props - Controlled draft
- * @param {{current:HTMLTextAreaElement|null}} inputRef - Persistent textarea */
+ * @param {{current:HTMLTextAreaElement|null}} inputRef - Persistent textarea
+ * @returns {{ history: { readonly undo: boolean; readonly redo: boolean; record(before: Snapshot, after: Snapshot, typing?: boolean, now?: number): void; move(current: Snapshot, redo: boolean): Snapshot | undefined }; current: RefObject<string>; before: RefObject<{ value: string; selectionStart: number; selectionEnd: number } | null> }} The history, current and before.
+ */
 const useHistoryState = (props, inputRef) => {
   const current = useRef(props.value);
   const before = useRef(/** @type {ReturnType<typeof snapshot>|null} */ (null));
@@ -71,7 +77,10 @@ const useHistoryState = (props, inputRef) => {
   }, [props.value]);
   useLayoutEffect(() => {
     const form = inputRef.current?.form;
-    /** Clear undo on saves that leave the form mounted. */
+    /**
+     * Clear undo on saves that leave the form mounted.
+     * @returns {void} No return value.
+     */
     const reset = () => setHistory(editorHistory());
     form?.addEventListener('draftsaved', reset);
     return () => form?.removeEventListener('draftsaved', reset);
@@ -80,7 +89,9 @@ const useHistoryState = (props, inputRef) => {
 };
 
 /** @param {MarkdownFieldProps} props - Controlled draft
- * @param {{current:HTMLTextAreaElement|null}} inputRef - Persistent textarea */
+ * @param {{current:HTMLTextAreaElement|null}} inputRef - Persistent textarea
+ * @returns {{ history: { readonly undo: boolean; readonly redo: boolean; record(before: Snapshot, after: Snapshot, typing?: boolean, now?: number): void; move(current: Snapshot, redo: boolean): Snapshot | undefined }; move: (redo: boolean) => void; writeEdit: (next: ReturnType<typeof snapshot> | undefined, moving?: boolean) => void; capture: (event: InputEvent) => void; input: (event: InputEvent) => void }} The history, move, write edit and capture.
+ */
 const useHistory = (props, inputRef) => {
   const { history, current, before } = useHistoryState(props, inputRef);
   /** @param {ReturnType<typeof snapshot>|undefined} next - Replacement
@@ -141,7 +152,10 @@ const useHistory = (props, inputRef) => {
   return { history, move, writeEdit, capture, input };
 };
 
-/** @param {MarkdownFieldProps} props - Controlled draft and preferred height */
+/**
+ * @param {MarkdownFieldProps} props - Controlled draft and preferred height
+ * @returns {{ inputRef: { current: HTMLTextAreaElement | null }; write: string; preview: string; writing: boolean; active: string; setActive: Dispatch<StateUpdater<string>> }} The input ref, write, preview and writing.
+ */
 const useTabs = props => {
   const local = useRef(/** @type {HTMLTextAreaElement|null} */ (null));
   const { inputRef = local, value, rows = 4 } = props;
@@ -164,7 +178,10 @@ const useTabs = props => {
   return { inputRef, write, preview, writing, active, setActive };
 };
 
-/** @param {MarkdownFieldProps} props - Draft */
+/**
+ * @param {MarkdownFieldProps} props - Draft
+ * @returns {{ menu: string; setMenu: Dispatch<StateUpdater<string>>; choose: (name: string) => void; apply: (action: string, arg?: string) => void; close: () => void; history: { readonly undo: boolean; readonly redo: boolean; record(before: Snapshot, after: Snapshot, typing?: boolean, now?: number): void; move(current: Snapshot, redo: boolean): Snapshot | undefined }; move: (redo: boolean) => void; writeEdit: (next: ReturnType<typeof snapshot> | undefined, moving?: boolean) => void; capture: (event: InputEvent) => void; input: (event: InputEvent) => void; inputRef: { current: HTMLTextAreaElement | null }; write: string; preview: string; writing: boolean; active: string; setActive: Dispatch<StateUpdater<string>> }} The tabs, edits, menu and set menu.
+ */
 const useCommands = props => {
   const tabs = useTabs(props);
   const { inputRef, writing, setActive, preview, write } = tabs;
@@ -225,7 +242,10 @@ const useCommands = props => {
   return { ...tabs, ...edits, menu, setMenu, choose, apply, close };
 };
 
-/** @param {MarkdownFieldProps} props - Draft */
+/**
+ * @param {MarkdownFieldProps} props - Draft
+ * @returns {{ shortcut: (event: KeyboardEvent) => void; paste: (event: ClipboardEvent) => void; menu: string; setMenu: Dispatch<StateUpdater<string>>; choose: (name: string) => void; apply: (action: string, arg?: string) => void; close: () => void; history: { readonly undo: boolean; readonly redo: boolean; record(before: Snapshot, after: Snapshot, typing?: boolean, now?: number): void; move(current: Snapshot, redo: boolean): Snapshot | undefined }; move: (redo: boolean) => void; writeEdit: (next: ReturnType<typeof snapshot> | undefined, moving?: boolean) => void; capture: (event: InputEvent) => void; input: (event: InputEvent) => void; inputRef: { current: HTMLTextAreaElement | null }; write: string; preview: string; writing: boolean; active: string; setActive: Dispatch<StateUpdater<string>> }} The edits, shortcut and paste.
+ */
 const useEditor = props => {
   const edits = useCommands(props);
   const { menu, close, inputRef, choose, apply } = edits;
@@ -277,7 +297,10 @@ const useEditor = props => {
   };
   return { ...edits, shortcut, paste };
 };
-/** @param {{props:MarkdownFieldProps & {wiring:Record<string,any>},editor:ReturnType<typeof useEditor>}} state - Persistent writing surface */
+/**
+ * @param {{props:MarkdownFieldProps & {wiring:Record<string,any>},editor:ReturnType<typeof useEditor>}} state - Persistent writing surface
+ * @returns {VNode} Markup for the write panel.
+ */
 const WritePanel = ({ props, editor }) => {
   const { inputRef, write, writing, setActive } = editor;
   const { value, rows = 4, wiring } = props;
@@ -311,6 +334,7 @@ const WritePanel = ({ props, editor }) => {
 };
 /**
  * @param {MarkdownFieldProps & {wiring:Record<string,any>}} props - Control and accessible label wiring
+ * @returns {VNode} Markup for “Markdown editor”, or no content when hidden.
  */
 const Editor = props => {
   const editor = useEditor(props);
@@ -366,6 +390,7 @@ const Editor = props => {
 /**
  * Keep the controlled textarea mounted so switching tabs preserves selections.
  * @param {MarkdownFieldProps} props - Draft, label and validation
+ * @returns {VNode} Markup for the field.
  */
 export const MarkdownField = props =>
   html`<${Field}

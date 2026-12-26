@@ -3,7 +3,11 @@ import { html } from '../lib/html.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { decideApproval } from './decide-approval.mjs';
 
-/** @param {{approval:any,reload:()=>void}} props - Allowed owner decisions */
+/** @import { Markup } from '../types.d.ts' */
+/**
+ * @param {{approval:any,reload:()=>void}} props - Allowed owner decisions
+ * @returns {Markup} Markup for the action button.
+ */
 export function OwnerActions({ approval, reload }) {
   const choices = approval?.detail?.choices ?? [];
   /** @param {'approve'|'land'} decision - Owner choice */
@@ -17,7 +21,10 @@ export function OwnerActions({ approval, reload }) {
   ${choices.includes('land') && html`<${ActionButton} class="small" opensDialog onClick=${() => decide('land')}>Accept findings<//>`}`;
 }
 
-/** @param {{id:string,reload:()=>void}} props - Last review of the accepted commit */
+/**
+ * @param {{id:string,reload:()=>void}} props - Last review of the accepted commit
+ * @returns {Markup} Markup for the action button.
+ */
 export function FreshReview({ id, reload }) {
   return html`<${ActionButton}
     class="small primary"

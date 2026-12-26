@@ -16,7 +16,7 @@ import { isAdmin } from '../../lib/rights.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 
-/** @import { Resource, Tone } from '../../types.d.ts' */
+/** @import { Markup, Resource, Tone } from '../../types.d.ts' */
 
 /** @type {Record<string,Tone>} */
 const tones = {
@@ -39,7 +39,10 @@ const PREVIEWS = 5;
 /** @typedef {{items:ReviewLoop[],paused?:boolean,stuck:number,followUpCount:number,approvalRate:number|null,roundsToApproval:number[]}} ReviewMetrics */
 /** @typedef {{items:ReviewLoop[],reload:()=>Promise<void>,all?:boolean}} Selection */
 
-/** @param {Selection} props - The loops the administrator is confirming */
+/**
+ * @param {Selection} props - The loops the administrator is confirming
+ * @returns {Markup} A control for dismissing one or more review loops
+ */
 function Dismiss({ items, reload, all }) {
   const single = items.length === 1;
   const label = single
@@ -98,7 +101,10 @@ const guidance = {
   stuck: 'Check the last review',
 };
 
-/** @param {{item:ReviewLoop,held?:boolean}} props - Current state of one loop */
+/**
+ * @param {{item:ReviewLoop,held?:boolean}} props - Current state of one loop
+ * @returns {Markup} The next review step or completion status, when available
+ */
 function LoopStatus({ item, held }) {
   if (item.needsAction) {
     const next = item.unpublished
@@ -118,7 +124,10 @@ function LoopStatus({ item, held }) {
     ${item.round ? html`<${Badge} plain>Round ${item.round}<//>` : null}`;
 }
 
-/** @param {Selection & {paused?:boolean}} props - Work and current loop state */
+/**
+ * @param {Selection & {paused?:boolean}} props - Work and current loop state
+ * @returns {Markup} The review loop rows and available bulk controls
+ */
 function Chains({ items, reload, all, paused }) {
   const admin = isAdmin();
   const selected = admin ? items.filter(item => item.dismissible) : [];
@@ -152,13 +161,18 @@ function useReviewLoops() {
   });
 }
 
-/** @param {{data:ReviewMetrics}} props - Why reviews are waiting */
+/**
+ * @param {{data:ReviewMetrics}} props - Why reviews are waiting
+ * @returns {Markup} Current blockers and the review autopilot status
+ */
 function WaitingSummary({ data }) {
   return html` ${data.paused && html`<p class="small">Review autopilot is paused. Pending reviews wait until you resume it.</p>`}
   ${data.stuck > 0 && html`<p class="small">${plural(data.stuck, 'review loop')} waiting for a decision</p>`}`;
 }
 
-/** Summarize active review work and link to the full list. */
+/** Summarize active review work and link to the full list.
+ * @returns {Markup} The overview of waiting review loops, or null when hidden
+ */
 export function ReviewOverview() {
   const { data, reload } = useReviewLoops();
   if (!data) {
@@ -183,7 +197,9 @@ export function ReviewOverview() {
   <//>`;
 }
 
-/** List all review loops, including those held by the global pause. */
+/** List all review loops, including those held by the global pause.
+ * @returns {Markup} The review loop registry with its status and actions
+ */
 export function ReviewLoopsPage() {
   const { data, loading, error, reload } = useReviewLoops();
   const followUps = data?.followUpCount ?? 0;

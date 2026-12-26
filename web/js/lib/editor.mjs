@@ -1,13 +1,19 @@
 /** @typedef {{value:string,selectionStart:number,selectionEnd:number}} Snapshot */
 
-/** @param {Snapshot} box - Copy values before the browser mutates the field */
+/**
+ * @param {Snapshot} box - Copy values before the browser mutates the field
+ * @returns {{ value: string; selectionStart: number; selectionEnd: number }} The current editor text and selection bounds.
+ */
 export const snapshot = ({ value, selectionStart, selectionEnd }) => ({
   value,
   selectionStart,
   selectionEnd,
 });
 
-/** Keep the two sides of each edit, including cursor moves between edits. */
+/**
+ * Keep the two sides of each edit, including cursor moves between edits.
+ * @returns {{ readonly undo: boolean; readonly redo: boolean; record(before: Snapshot, after: Snapshot, typing?: boolean, now?: number): void; move(current: Snapshot, redo: boolean): Snapshot | undefined }} Undo and redo availability and the operations that update the edit history.
+ */
 export const editorHistory = () => {
   /** @type {Snapshot[]} */
   const past = [];
@@ -16,11 +22,17 @@ export const editorHistory = () => {
   let time = -Infinity;
   let cursor = -1;
   return {
-    /** Earlier edits available. */
+    /**
+     * Earlier edits available.
+     * @returns {boolean} Whether an older edit can be restored.
+     */
     get undo() {
       return past.length > 0;
     },
-    /** Later edits available. */
+    /**
+     * Later edits available.
+     * @returns {boolean} Whether an undone edit can be reapplied.
+     */
     get redo() {
       return future.length > 0;
     },
@@ -48,7 +60,9 @@ export const editorHistory = () => {
       time = typing ? now : -Infinity;
     },
     /** @param {Snapshot} current - Current selection
-     * @param {boolean} redo - Direction */
+     * @param {boolean} redo - Direction
+     * @returns {Snapshot | undefined} The destination snapshot, or undefined when history cannot move.
+     */
     move(current, redo) {
       const target = (redo ? future : past).pop();
       if (target) {
@@ -63,7 +77,9 @@ export const editorHistory = () => {
 /** @param {Snapshot} box - Selected text
  * @param {string} text - Replacement
  * @param {number} [offset] - Start within replacement
- * @param {number} [length] - Selected length */
+ * @param {number} [length] - Selected length
+ * @returns {{ value: string; selectionStart: number; selectionEnd: number }} The updated text and selection after replacing the selected range.
+ */
 const replace = (
   { value, selectionStart: start, selectionEnd: end },
   text,
@@ -75,7 +91,10 @@ const replace = (
   selectionEnd: start + offset + length,
 });
 
-/** @param {Snapshot} box - Editor selection */
+/**
+ * @param {Snapshot} box - Editor selection
+ * @returns {{ value: string; selectionStart: number; selectionEnd: number }} The text and bounds of the complete lines touched by the selection.
+ */
 const lines = ({ value, selectionStart: start, selectionEnd: end }) => {
   const next = value.indexOf('\n', end > start ? end - 1 : end);
   return {
@@ -87,7 +106,9 @@ const lines = ({ value, selectionStart: start, selectionEnd: end }) => {
 
 /** @param {Snapshot} box - Editor selection
  * @param {string} key - List key
- * @param {boolean} shift - Outdent */
+ * @param {boolean} shift - Outdent
+ * @returns {{ value: string; selectionStart: number; selectionEnd: number } | undefined} The edited list text and adjusted selection.
+ */
 export const listEdit = (box, key, shift) => {
   const range = lines(box);
   const { value, selectionStart: start, selectionEnd: end } = range;
@@ -145,7 +166,9 @@ const prefixes = /** @type {Record<string,string>} */ ({
 });
 
 /** @param {Snapshot} box - Selected lines
- * @param {string} action - Block style */
+ * @param {string} action - Block style
+ * @returns {{ value: string; selectionStart: number; selectionEnd: number }} The formatted block and its adjusted selection.
+ */
 const block = (box, action) => {
   const range = lines(box);
   const body = range.value.slice(range.selectionStart, range.selectionEnd);
@@ -184,7 +207,9 @@ const block = (box, action) => {
 
 /** @param {Snapshot} box - Selected text
  * @param {string} action - Toolbar command
- * @param {string} [arg] - Destination, language or table */
+ * @param {string} [arg] - Destination, language or table
+ * @returns {{ value: string; selectionStart: number; selectionEnd: number }} The new editor text and selection after applying a formatting command.
+ */
 export const formatEdit = (box, action, arg = '') => {
   const start = box.selectionStart;
   if (action === 'Horizontal rule' || action === 'Table') {
@@ -207,7 +232,9 @@ export const formatEdit = (box, action, arg = '') => {
 };
 
 /** @param {string} action - Inline action
- * @param {string} arg - Destination or language */
+ * @param {string} arg - Destination or language
+ * @returns {string[]} The opening and closing markers for the requested inline format.
+ */
 const delimiters = (action, arg) => {
   if (action === 'Link' || action === 'Image') {
     return [action === 'Image' ? '![' : '[', `](${arg})`];
@@ -221,7 +248,9 @@ const delimiters = (action, arg) => {
 
 /** @param {Snapshot} box - Selection
  * @param {string} action - Inline action
- * @param {string} arg - Destination or language */
+ * @param {string} arg - Destination or language
+ * @returns {{ value: string; selectionStart: number; selectionEnd: number }} The new text and selection after adding the formatting markers.
+ */
 const wrap = (box, action, arg) => {
   const { value, selectionStart: start, selectionEnd: end } = box;
   const selected = value.slice(start, end);
@@ -255,7 +284,9 @@ const wrap = (box, action, arg) => {
 };
 
 /** @param {Snapshot} box - Selected label or formatted text
- * @param {string} action - Formatting to remove before asking for options */
+ * @param {string} action - Formatting to remove before asking for options
+ * @returns {{ value: string; selectionStart: number; selectionEnd: number } | undefined} The selected text with its surrounding formatting markers removed.
+ */
 export const unwrap = (box, action) => {
   const { value, selectionStart: start, selectionEnd: end } = box;
   const selected = value.slice(start, end);

@@ -98,7 +98,10 @@ const ResizeHandle = ({ width, onResize }) => {
     const handle = /** @type {HTMLElement} */ (event.currentTarget);
     const start = event.clientX;
     const direction = getComputedStyle(handle).direction === 'rtl' ? -1 : 1;
-    /** @param {PointerEvent} move - The pointer moving */
+    /**
+     * @param {PointerEvent} move - The pointer moving
+     * @returns {void} No return value.
+     */
     const onMove = move =>
       onResize(
         clampWidth(width + direction * (move.clientX - start), usableWidth())
@@ -357,7 +360,10 @@ const closeChat = () => toggleChat(false);
 const useDockWidth = () => {
   const [width, setWidth] = useState(savedWidth);
   useLayoutEffect(() => {
-    /** Rechecks the viewport limit. */
+    /**
+     * Rechecks the viewport limit.
+     * @returns {void} No return value.
+     */
     const updateWidth = () => setWidth(savedWidth());
     updateWidth();
     window.addEventListener('resize', updateWidth);

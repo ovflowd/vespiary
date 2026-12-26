@@ -48,7 +48,10 @@ const Output = ({ output, stderr = '' }) => {
     if (!box || all) {
       return;
     }
-    /** Check whether the preview hides any wrapped lines. */
+    /**
+     * Check whether the preview hides any wrapped lines.
+     * @returns {void} No return value.
+     */
     const measure = () => setClipped(box.scrollHeight > box.clientHeight);
     const observer = new ResizeObserver(measure);
     observer.observe(box);

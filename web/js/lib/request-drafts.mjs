@@ -7,7 +7,10 @@ import { signal } from '@preact/signals';
 
 const KEY = 'vespiary.request-drafts';
 const EMPTY = { text: '', title: '' };
-/** @param {Draft} draft - Stored request fields */
+/**
+ * @param {Draft} draft - Stored request fields
+ * @returns {boolean} Whether the draft has a title or message body.
+ */
 const hasContent = draft => Boolean(draft.title || draft.text);
 
 const active = signal(/** @type {Drafts | null} */ (null));
@@ -94,6 +97,7 @@ export const setRequestDraftOwner = personId => {
 /**
  * Reads and edits a draft in the verified person's current session.
  * @param {string} key - Composer or request-specific draft key
+ * @returns {{ hasContent: boolean; setText: (text: string) => void; setTitle: (title: string) => void; setMessage: (text: string) => void; discard: () => void; text: string; title: string }} Retained request text and callbacks that edit or discard it.
  */
 export const requestDraft = key => {
   const drafts = active.value;
@@ -119,11 +123,20 @@ export const requestDraft = key => {
       edit(EMPTY);
     }
   };
-  /** @param {string} text - Updated request or reply */
+  /**
+   * @param {string} text - Updated request or reply
+   * @returns {void} No return value.
+   */
   const setText = text => edit({ text });
-  /** @param {string} title - Updated request title */
+  /**
+   * @param {string} title - Updated request title
+   * @returns {void} No return value.
+   */
   const setTitle = title => edit({ title });
-  /** @param {string} text - Chat message including any request title */
+  /**
+   * @param {string} text - Chat message including any request title
+   * @returns {void} No return value.
+   */
   const setMessage = text => edit({ text, title: '' });
   return {
     ...(draft ?? EMPTY),
@@ -135,15 +148,23 @@ export const requestDraft = key => {
   };
 };
 
-/** Resume a draft previously moved to the dock before starting a new request. */
+/**
+ * Resume a draft previously moved to the dock before starting a new request.
+ * @returns {"migrated-chat" | "compose"} The storage key for the active composer draft.
+ */
 export const composerKey = () =>
   requestDraft('migrated-chat').hasContent ? 'migrated-chat' : 'compose';
 
-/** @param {string} ref - Decision reference */
+/**
+ * @param {string} ref - Decision reference
+ * @returns {{ hasContent: boolean; setText: (text: string) => void; setTitle: (title: string) => void; setMessage: (text: string) => void; discard: () => void; text: string; title: string }} The retained note and edit controls for this approval.
+ */
 export const decisionDraft = ref => requestDraft(`approval:${ref}`);
 
 /** Keep decisions with unsent notes open for individual submission.
- * @param {Map<string,string>} selection - Selected approval IDs and references */
+ * @param {Map<string,string>} selection - Selected approval IDs and references
+ * @returns {{ ids: string[]; skipped: { ref: string; reason: string }[] }} The eligible approval IDs and the number excluded from the action.
+ */
 export function partitionApprovalBatch(selection) {
   const ids = [];
   const skipped = [];
@@ -161,13 +182,17 @@ export function partitionApprovalBatch(selection) {
 }
 
 /** @param {string|undefined} option - Named decision
- * @param {string[]} ids - Selected requests */
+ * @param {string[]} ids - Selected requests
+ * @returns {string} A stable draft key for the option and selected approvals.
+ */
 export const batchDraftKey = (option, ids) =>
   `approval-batch:${option}:${ids.toSorted().join()}`;
 
 /** Capture a shared decision note before sending the request.
  * @param {string|undefined} option - Named decision
- * @param {string[]} ids - Selected requests */
+ * @param {string[]} ids - Selected requests
+ * @returns {{ key: string; note: string | undefined; complete: ({ decided, skipped }: { decided: string[]; skipped: { id: string }[] }) => void }} The captured approval note and a callback for acknowledging it.
+ */
 export function batchDraft(option, ids) {
   const key = batchDraftKey(option, ids);
   const submitted = requestDraft(key);

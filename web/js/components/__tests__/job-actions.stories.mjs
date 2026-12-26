@@ -10,6 +10,7 @@ import { JobActions } from '../job-actions.mjs';
 import { Pagination } from '../pagination/pagination.mjs';
 import { expectAttached } from './attached-pager.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 /** @type {Meta<typeof JobActions>} */
@@ -442,7 +443,10 @@ export const LongHistory = {
     await atWidths(canvasElement, [360, 390, 640], async card => {
       const rights = new Set();
       for (const row of card.querySelectorAll('.job-row')) {
-        /** @param {string} selector - Part of the row */
+        /**
+         * @param {string} selector - Part of the row
+         * @returns {DOMRect} The bounding box of the requested row element.
+         */
         const box = selector =>
           /** @type {HTMLElement} */ (
             row.querySelector(selector)
@@ -724,7 +728,10 @@ export const CancelInPlace = {
         state: 'running',
       }))
     );
-    /** Simulate a fresh queue snapshot after cancellation. */
+    /**
+     * Simulate a fresh queue snapshot after cancellation.
+     * @returns {VNode} Markup for the jobs table.
+     */
     const Queue = () =>
       html`<${JobsTable}
           active

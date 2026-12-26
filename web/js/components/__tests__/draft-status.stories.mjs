@@ -13,11 +13,15 @@ import {
 import { TextField } from '../fields/text-field.mjs';
 import { FormError } from '../ui/form-error.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { StoryObj } from '@storybook/preact-vite' */
 
 const initial = { name: 'Original', branch: 'main', labels: [], secret: '' };
 
-/** @param {{state: string, remote: typeof initial}} props - Scenario and live state */
+/**
+ * @param {{state: string, remote: typeof initial}} props - Scenario and live state
+ * @returns {VNode} Markup for “Name”.
+ */
 function Editor({ state, remote }) {
   const draft = useDraftForm({
     key: 'story-form',
@@ -86,7 +90,10 @@ function Editor({ state, remote }) {
   </div>`;
 }
 
-/** @param {{state: string}} props - Scenario */
+/**
+ * @param {{state: string}} props - Scenario
+ * @returns {VNode} Markup for the draft provider.
+ */
 function Demo({ state }) {
   const [show, toggle] = useState(true);
   const [modified, setModified] = useState(false);
@@ -107,7 +114,10 @@ function Demo({ state }) {
   </div>`;
 }
 
-/** @param {string} state - Scenario name */
+/**
+ * @param {string} state - Scenario name
+ * @returns {() => VNode} A renderer configured for the named scenario.
+ */
 const render = state => () => html`<${Demo} state=${state} />`;
 
 export default {

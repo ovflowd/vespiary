@@ -60,7 +60,9 @@ const AccountDialogs = ({
   open,
   reload,
 }) => {
-  /** Closes every dialog. */
+  /** Closes every dialog.
+   * @returns {void} No value
+   */
   const close = () => open({});
   /** @param {any} account - The account just added */
   const added = account => {

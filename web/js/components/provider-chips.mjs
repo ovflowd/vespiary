@@ -42,7 +42,10 @@ export const ProviderChips = ({
   }
   const available = options.filter(item => !item.reason);
   const unavailable = options.filter(item => item.reason);
-  /** @param {typeof options} items - Providers with the same availability */
+  /**
+   * @param {typeof options} items - Providers with the same availability
+   * @returns {Markup} Markup for the tooltip.
+   */
   const grid = items =>
     html`<div class="model-provider-grid" onKeyDown=${navigate}>
       ${items.map(

@@ -26,7 +26,9 @@ let count = 0;
 /** @param {string} type - Relation
  * @param {string} title - Stored title
  * @param {number} minutes - Age
- * @param {Record<string, unknown>} [rest] - Other fields */
+ * @param {Record<string, unknown>} [rest] - Other fields
+ * @returns {{ type: string; title: string; id: string; createdAt: number; state: string; model: string; provider: string }} The job, type, title and 3.
+ */
 const linked = (type, title, minutes, rest) => ({
   ...JOB,
   type,
@@ -38,7 +40,9 @@ const linked = (type, title, minutes, rest) => ({
 
 /** @param {string} title - Stored title
  * @param {number} minutes - Age
- * @param {Record<string, unknown>} rest - Commit and state */
+ * @param {Record<string, unknown>} rest - Commit and state
+ * @returns {{ type: string; title: string; id: string; createdAt: number; state: string; model: string; provider: string }} A job fixture with the requested revision and lifecycle state.
+ */
 const queued = (title, minutes, rest) =>
   linked('parent', title, minutes, { createdBy: 'merge-queue', ...rest });
 

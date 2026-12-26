@@ -26,7 +26,10 @@ export const Tags = ({ item }) =>
     >${item.tags.map(tag => html`<${Badge} plain=${true}>${sentenceCase(tag)}<//>`)}</span
   >`;
 
-/** @param {{item:Listing,path:string,query:URLSearchParams}} props - Entry */
+/**
+ * @param {{item:Listing,path:string,query:URLSearchParams}} props - Entry
+ * @returns {Markup} Markup for the integration icon.
+ */
 const ResultCard = ({ item, path, query }) =>
   html`<a
     class="market-entry"

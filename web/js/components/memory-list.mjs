@@ -31,11 +31,15 @@ const scopeLabel = scope =>
 
 /** @typedef {{projects?:Project[],items:any[],pages?:Pages<any>,remove?:(items:any[])=>Promise<void>,admin?:boolean,personal?:boolean,edit?:(item:any)=>void,history?:(item:any)=>void,change?:(action:string,item:any)=>unknown,openRouteLinksInNewTab?:boolean}} ListProps */
 
-/** @param {{item:any,edit:(item:any)=>void,history?:(item:any)=>void,change:(action:string,item:any)=>unknown}} props - Allowed row operations */
+/**
+ * @param {{item:any,edit:(item:any)=>void,history?:(item:any)=>void,change:(action:string,item:any)=>unknown}} props - Allowed row operations
+ * @returns {Markup} Markup for “History”, or no content when hidden.
+ */
 const Actions = ({ item, edit, history, change }) => {
   /** @param {string} command - Service command
    * @param {string} label - Tooltip
    * @param {string} icon - Action icon
+   * @returns {Markup} Markup for the row action.
    */
   const action = (command, label, icon = command) =>
     html`<${RowAction}
@@ -152,6 +156,7 @@ const Repeats = ({ item, merge }) =>
 /** Show the exact text a button here would put to use. Rendered Markdown can
  * leave parts out, such as unused footnotes and link definitions.
  * @param {{item:any,openRouteLinksInNewTab?:boolean}} props - Memory and link behavior
+ * @returns {Markup} Markup for the clamped markdown.
  */
 const Body = ({ item, openRouteLinksInNewTab }) =>
   item.status === 'active'
@@ -165,7 +170,10 @@ const Body = ({ item, openRouteLinksInNewTab }) =>
         compact=${true}
       />`;
 
-/** @param {ListProps} props - Writable memories on this page */
+/**
+ * @param {ListProps} props - Writable memories on this page
+ * @returns {{ check: (row: any) => any; bar: any }} The row checkbox renderer and bulk controls for memories.
+ */
 function useMemorySelection({ items, pages, personal, admin, remove }) {
   const bulk = useBulk(
     'memories',
@@ -173,7 +181,10 @@ function useMemorySelection({ items, pages, personal, admin, remove }) {
     i => i.id,
     i => i.title
   );
-  /** @param {any} item - Memory row */
+  /**
+   * @param {any} item - Memory row
+   * @returns {boolean | undefined} Whether the check passes for memory row.
+   */
   const writable = item => (item.scope === 'person' ? personal : admin);
   const allowed = bulk.selected.every(writable);
   const allAllowed = items.every(writable);
@@ -187,7 +198,10 @@ function useMemorySelection({ items, pages, personal, admin, remove }) {
             description:
               'Permanently remove these memories and their contents.',
             allReason: allAllowed ? undefined : 'Some memories are read-only.',
-            /** @param {boolean} all - Include remaining pages */
+            /**
+             * @param {boolean} all - Include remaining pages
+             * @returns {Promise<{ count: number; expected: string }>} Promise for the length.
+             */
             preview: async all => {
               let targets = bulk.selected;
               if (all) {
@@ -219,6 +233,7 @@ function useMemorySelection({ items, pages, personal, admin, remove }) {
 }
 /** Show references and their review state.
  * @param {ListProps} props - Visible records and allowed actions
+ * @returns {Markup} Markup for the card, or no content when hidden.
  */
 export const MemoryList = ({
   items,

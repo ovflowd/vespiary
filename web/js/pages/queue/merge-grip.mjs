@@ -3,10 +3,14 @@ import { Tooltip } from '../../components/tooltip.mjs';
 import { html } from '../../lib/html.mjs';
 import { mergeEntryName } from './merge-entry-name.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 /** @import { RowProps } from './types.d.ts' */
 
 /** Moves a waiting entry by dragging or with the arrow keys.
- * @param {RowProps} props - Entry and its place among the waiting ones */
+ * @param {RowProps} props - Entry and its place among the waiting ones
+ * @returns {Markup} The keyboard-accessible drag handle for a waiting entry
+ */
 export const Grip = ({ e, drag, index, count }) =>
   html`<${Tooltip}
     content="Drag, or press the up and down arrow keys"
@@ -28,7 +32,9 @@ export const Grip = ({ e, drag, index, count }) =>
   ><//>`;
 
 /** The row moves in the page, which takes the focus off its handle.
- * @param {string} id - Moved entry */
+ * @param {string} id - Moved entry
+ * @returns {number} The animation frame ID for the deferred focus request
+ */
 export const focusGrip = id =>
   requestAnimationFrame(() => {
     const row = document.querySelector(`[data-row="${CSS.escape(id)}"]`);

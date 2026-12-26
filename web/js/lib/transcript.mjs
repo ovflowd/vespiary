@@ -314,7 +314,10 @@ export const transcript = (provider, emit) => {
   };
 };
 
-/** @param {Entry} row - Retained row */
+/**
+ * @param {Entry} row - Retained row
+ * @returns {number} The character cost of the transcript row including its separator.
+ */
 const rowSize = row => row.text.length + (row.output?.length ?? 0) + 1;
 
 /**

@@ -9,21 +9,29 @@ import { Fieldset } from './fields/fieldset.mjs';
 import { SelectField } from './fields/select-field.mjs';
 import { ModelPicker, PreferenceList } from './model-picker.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
 /** @import { Choice } from '../lib/model-choices.mjs' */
 /** @import { Project } from './project-link.mjs' */
 
 /** Each project opts into local generation by choosing an installed model.
  * @param {{models:Record<string,string>,onChange:(models:Record<string,string>)=>void}} props - Project overrides
+ * @returns {Markup} Markup for “Models that suggest memories”.
  */
 const SuggestionModels = ({ models = {}, onChange }) => {
   const [id, setProject] = useState('');
   const projects = useResource(signal => api.get('/projects', { signal }), []);
   /** @type {Project[]} */
   const rows = projects.data?.projects ?? [];
-  /** @param {string} key - Project id */
+  /**
+   * @param {string} key - Project id
+   * @returns {string} The project display name, falling back to its identifier.
+   */
   const name = key => rows.find(row => row.id === key)?.name ?? key;
   const available = rows.filter(row => !Object.hasOwn(models, row.id));
-  /** @param {string} key - Project id */
+  /**
+   * @param {string} key - Project id
+   * @returns {(model: string) => void} The project display name, falling back to its identifier.
+   */
   const choose = key => (/** @type {string} */ model) => {
     const next = { ...models };
     if (model) {
@@ -65,7 +73,10 @@ const SuggestionModels = ({ models = {}, onChange }) => {
   <//>`;
 };
 
-/** @param {{provider:string,value:string|null,onChange:(model:string|null)=>void}} props - Saved local model and draft setter */
+/**
+ * @param {{provider:string,value:string|null,onChange:(model:string|null)=>void}} props - Saved local model and draft setter
+ * @returns {Markup} Markup for “Default model”, or no content when hidden.
+ */
 const LocalModel = ({ provider, value: selected, onChange }) => {
   const value = selected ?? '';
   const listing = useResource(
@@ -116,9 +127,13 @@ const LocalModel = ({ provider, value: selected, onChange }) => {
  * @param {string} key - Setting
  * @param {any} value - Section draft
  * @param {(value:any)=>void} onChange - Edit section
+ * @returns {Markup} Markup for “Review provider”, or no content when hidden.
  */
 export const modelSetting = (path, key, value, onChange) => {
-  /** @param {unknown} next - Updated setting */
+  /**
+   * @param {unknown} next - Updated setting
+   * @returns {void} No return value.
+   */
   const change = next => onChange({ ...value, [key]: next });
   if (path === 'swarm.review' && key === 'provider') {
     return html`<${ModelPicker}
@@ -175,6 +190,7 @@ export const modelSetting = (path, key, value, onChange) => {
  * @param {string} key - Setting
  * @param {string|null} model - Selected model
  * @param {(value:string|null)=>void} change - Update the draft
+ * @returns {Markup} Markup for the local model, or no content when hidden.
  */
 function localSetting(provider, key, model, change) {
   // A handled but empty field prevents the generic form adding a second editor.

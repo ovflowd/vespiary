@@ -2,7 +2,10 @@ import { expect } from 'storybook/test';
 
 import { connection } from '../../lib/live.mjs';
 
-/** Show an open event stream for the life of a story. */
+/**
+ * Show an open event stream for the life of a story.
+ * @returns {() => void} Callback that runs the deferred operation.
+ */
 export const openStream = () => {
   const previous = connection.value;
   connection.value = 'open';

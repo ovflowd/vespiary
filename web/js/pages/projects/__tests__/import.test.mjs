@@ -333,7 +333,10 @@ const fakeDaemon = () => {
   return daemon;
 };
 
-/** Lets pending promise callbacks run. */
+/** Lets pending promise callbacks run.
+ * @returns {Promise<void>} A promise that resolves on the next immediate
+ * callback
+ */
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 const LARGE = { repos: [repo('ops/aardvark')], total: 340 };

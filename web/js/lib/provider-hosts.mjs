@@ -3,6 +3,7 @@ import { PROVIDERS } from './constants.mjs';
 import { providerLabel } from './format.mjs';
 import { useResource } from './use-resource.mjs';
 
+/** @import { Resource } from '../types.d.ts' */
 /** @import { ProviderInfo } from '../types.d.ts' */
 
 /**
@@ -144,6 +145,7 @@ export const providerOptions = (nodes, keep = null) =>
 /**
  * @param {string} [project] - Project name or ID for inherited job models
  * @param {string} [node] - Pinned executor
+ * @returns {string} The display name of the executor selected for the job.
  */
 export const providerQuery = (project, node) => {
   if (!project) {
@@ -158,6 +160,7 @@ export const providerQuery = (project, node) => {
 
 /**
  * @param {string|null} query - Skip the request when the form supplies status
+ * @returns {Resource<ProviderList | undefined> & { replace: (value: ProviderList | undefined) => void }} The provider-status resource for the requested roles.
  */
 export const useProviderStatus = query =>
   useResource(
@@ -209,6 +212,7 @@ export const jobRole = job => {
  * @param {ProviderRole} role - Requested role
  * @param {boolean} here - Only the responding daemon can run this target
  * @param {boolean} [lenient] - The caller asks for a model when needsModel
+ * @returns {{ problem: string | null | undefined; needsModel: boolean }} The provider error and whether the role requires an explicit model.
  */
 const roleChoices = (item, role, here, lenient) => {
   const defaults = here ? item.roles : (item.remoteRoles ?? item.roles);

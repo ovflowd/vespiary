@@ -10,6 +10,8 @@ import { RESULT_SUMMARY_CHARS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 /**
  * @param {string} jobId - The job
  * @param {AbortSignal} signal - Cancels the request
@@ -18,7 +20,10 @@ import { useResource } from '../../lib/use-resource.mjs';
 export const readJobReport = (jobId, signal) =>
   api.get(`/jobs/${encodeURIComponent(jobId)}/result`, { signal });
 
-/** @param {{ jobId: string, close: () => void }} props - The open report */
+/**
+ * @param {{ jobId: string, close: () => void }} props - The open report
+ * @returns {Markup} The modal with the complete job report
+ */
 function ReportDialog({ jobId, close }) {
   const report = useResource(signal => readJobReport(jobId, signal), [jobId]);
   let content = html`<${FormError} message="Could not load the report." />`;
@@ -42,6 +47,8 @@ function ReportDialog({ jobId, close }) {
 /**
  * A report preview, with a way to read beyond the stored summary.
  * @param {{ jobId: string, summary: string }} props - The job and its preview
+ * @returns {Markup} The report excerpt and a control for opening the full
+ * report
  */
 export function JobReport({ jobId, summary }) {
   const [open, setOpen] = useState(false);

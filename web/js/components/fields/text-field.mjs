@@ -28,7 +28,10 @@ export const TextField = ({
   class: extra,
   ...native
 }) => {
-  /** @param {Event} event - Every edit */
+  /**
+   * @param {Event} event - Every edit
+   * @returns {void} No return value.
+   */
   const edit = event => onInput(valueOf(event));
   const names = classes(mono && 'mono', extra) || undefined;
 

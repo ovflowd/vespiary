@@ -7,6 +7,10 @@ import { href } from '../../lib/router.mjs';
 import { useSubmit } from '../../lib/use-submit.mjs';
 import { ProjectPicker } from './dialogs.mjs';
 
+/** @import { Markup, Submission } from '../../types.d.ts' */
+/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
+/** @import { RefObject } from 'preact' */
+
 /** @import {Project} from '../../components/project-link.mjs' */
 /** @typedef {{id:string,title:string,scope:'project'|'shared'|'person',projectId?:string,pinned:boolean,score:number,semantic:boolean,matched:string[],tokens:number}} Match */
 /** @typedef {{matches:Match[],excluded:{id:string,title:string,reason:string}[],budget:number,tokens:number}} Result */
@@ -24,6 +28,7 @@ const count = new Intl.NumberFormat('en-US');
 
 /** Compare scores against the strongest included match.
  * @param {{item:Match,max:number}} props - Ranked note
+ * @returns {Markup} A matched memory's title, scope, and reference text
  */
 const MatchCard = ({ item, max }) => {
   const {
@@ -66,7 +71,10 @@ const MatchCard = ({ item, max }) => {
   </li>`;
 };
 
-/** @param {{result:Result,add:()=>void}} props - Preview and draft action */
+/**
+ * @param {{result:Result,add:()=>void}} props - Preview and draft action
+ * @returns {Markup} Retrieved matches and budget usage, or the disabled notice
+ */
 const Results = ({ result, add }) => {
   const { matches, excluded, budget, tokens } = result;
   const max = Math.max(1, ...matches.map(m => m.score));
@@ -115,7 +123,21 @@ const collapse = event => {
     event.currentTarget.querySelector('summary')?.focus();
   }
 };
-/** @param {Props} props - Project filter and available projects */
+/**
+ * @param {Props} props - Project filter and available projects
+ * @returns {{
+ * projectId: string;
+ * setProject: Dispatch<StateUpdater<string | null>>;
+ * input: RefObject<HTMLTextAreaElement | null>;
+ * valid: boolean;
+ * body: string;
+ * setBody: Dispatch<StateUpdater<string>>;
+ * submit: Submission;
+ * enter: (event: KeyboardEvent) => void;
+ * current: (Result & { revision: number; body: string; projectId: string
+ * }) | null }} Project and prompt state, submission controls, and the current
+ * result
+ */
 const useRetrieval = ({ projects, project, revision }) => {
   const [selected, setProject] = useState(project || null);
   useLayoutEffect(() => setProject(project || null), [project]);
@@ -169,7 +191,10 @@ const useRetrieval = ({ projects, project, revision }) => {
     current,
   };
 };
-/** @param {{projects:Project[],state:ReturnType<typeof useRetrieval>}} props - Test inputs */
+/**
+ * @param {{projects:Project[],state:ReturnType<typeof useRetrieval>}} props - Test inputs
+ * @returns {Markup} The project and prompt fields for a retrieval test
+ */
 const Prompt = ({ projects, state }) => {
   const { projectId, setProject, input, valid, body, setBody, submit, enter } =
     state;
@@ -216,7 +241,10 @@ const Prompt = ({ projects, state }) => {
   `;
 };
 
-/** @param {Props} props - Filter and new memory action */
+/**
+ * @param {Props} props - Filter and new memory action
+ * @returns {Markup} A disclosure with the retrieval form and matching memories
+ */
 export const Retrieval = props => {
   const { projects, create } = props;
   const state = useRetrieval(props);

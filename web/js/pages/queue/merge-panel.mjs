@@ -26,7 +26,12 @@ import { MergeHead } from './merge-head.mjs';
 import { MergeTable, RetiredTable } from './merge-table.mjs';
 import { LANE_TABS, lanePrefix, laneView, tabChange } from './merge-view.mjs';
 
-/** @param {{approvals?:boolean}} props - Show project grants on Approvals. */
+/** @import { Markup } from '../../types.d.ts' */
+
+/**
+ * @param {{approvals?:boolean}} props - Show project grants on Approvals.
+ * @returns {Markup} The merge lanes loaded for the current view
+ */
 export function MergeQueue({ approvals = false }) {
   const resource = useMergeQueue();
   const projects = useResource(signal => api.get('/projects', { signal }), []);
@@ -36,7 +41,11 @@ export function MergeQueue({ approvals = false }) {
     approvals=${approvals}
   />`;
 }
-/** @param {{resource:any,projects?:any[],approvals?:boolean}} props - Loaded queues */
+/**
+ * @param {{resource:any,projects?:any[],approvals?:boolean}} props - Loaded queues
+ * @returns {Markup} Merge lane cards or the applicable loading, error, or empty
+ * state
+ */
 export function MergeList({ resource, projects = [], approvals = false }) {
   return html`<div class="stack">
     <${ErrorNotice} error=${resource.error} />
@@ -84,7 +93,9 @@ function laneRows(lane, tab, approvals) {
 /** The actions for all failed work of the Failed tab, whose chip counts it.
  * Each sends one request for the whole group. Work that waits for someone to
  * reconcile it is in that tab too, but is not part of the group.
- * @param {{entries:any[],run:ReturnType<typeof commands>}} props - Rows of the tab */
+ * @param {{entries:any[],run:ReturnType<typeof commands>}} props - Rows of the tab
+ * @returns {Markup} The bulk retry and fix controls, or null when unavailable
+ */
 function FailedActions({ entries, run }) {
   const failed = entries.filter(e => e.state === 'failed');
   if (!failed.length) {
@@ -113,7 +124,10 @@ function FailedActions({ entries, run }) {
   </div>`;
 }
 
-/** @param {{lane:any, project:any, prefix:string, approvals:boolean,reload:()=>Promise<void>}} props - One target branch */
+/**
+ * @param {{lane:any, project:any, prefix:string, approvals:boolean,reload:()=>Promise<void>}} props - One target branch
+ * @returns {Markup} One lane's header, view tabs, and entries
+ */
 function MergeLane({ lane, project, prefix, approvals, reload }) {
   const { tab, target } = laneView(location.value.query, lane, prefix);
   const { entries, live } = laneRows(lane, tab, approvals);
@@ -150,7 +164,10 @@ function MergeLane({ lane, project, prefix, approvals, reload }) {
     ${entries.length ? html`<${Table} key=${tab} ...${{ project, run, lane, prefix, target, entries }} />` : !approvals && html`<${Empty} title=${EMPTY[tab]}>${tab === 'Active' && !lane.automatic && html`<p>Turn on “Queue reviewed work” to add work as soon as its review approves it.</p>`}<//>`}
   <//>`;
 }
-/** @param {{resource:any,projects:any[]}} props - Shared queue data */
+/**
+ * @param {{resource:any,projects:any[]}} props - Shared queue data
+ * @returns {Markup} The merge queue content in its queue tab panel
+ */
 export const MergePanel = ({ resource, projects }) =>
   html`<div role="tabpanel" id="panel-merge" aria-labelledby="tab-merge">
     <${MergeList} projects=${projects} resource=${resource} />
@@ -161,6 +178,7 @@ export const MergePanel = ({ resource, projects }) =>
  * @param {string} id - Project or job
  * @param {object} extra - Target and command arguments
  * @param {ReturnType<typeof batchOptions>} [options] - Selection audit
+ * @returns {Promise<boolean>} Whether the command was confirmed and submitted
  */
 async function applyCommand(action, id, extra, options) {
   let outcome;
@@ -205,7 +223,10 @@ async function changeFailed(lane, action, count, reload) {
 }
 
 /** @param {any} lane - Branch
- * @param {()=>Promise<void>} reload - Refresh after edits */
+ * @param {()=>Promise<void>} reload - Refresh after edits
+ * @returns {(action: string, items?: {id: string}[], extra?: object) => Promise<void>}
+ * A handler that runs a lane command on the chosen entries
+ */
 function commands(lane, reload) {
   /** @param {string} action - Queue command
    * @param {any[]} [items] - Entries, or the lane itself

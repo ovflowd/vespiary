@@ -7,6 +7,7 @@ import { IconButton } from './buttons/icon-button.mjs';
 import { openDialogs } from './dialog.mjs';
 import { StartFailure } from './terms.mjs';
 
+/** @import { RefObject } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
 
 /** Moves to the Undo of the latest message: it ends the page's Tab order. */
@@ -23,7 +24,10 @@ const toUndo = event => {
   }
 };
 
-/** Keeps the toast list reachable while a modal owns focus. */
+/**
+ * Keeps the toast list reachable while a modal owns focus.
+ * @returns {{ home: RefObject<HTMLDivElement | null>; list: RefObject<HTMLUListElement | null> }} The home and list.
+ */
 const useToastList = () => {
   const home = useRef(/** @type {HTMLDivElement | null} */ (null));
   const list = useRef(/** @type {HTMLUListElement | null} */ (null));

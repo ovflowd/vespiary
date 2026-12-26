@@ -486,7 +486,10 @@ export const ButtonAcrossTabs = {
     chatOpen.value = false;
     connectLive();
     const stop = followChat();
-    /** @param {number} [messageId] - The message the event names, if any */
+    /**
+     * @param {number} [messageId] - The message the event names, if any
+     * @returns {boolean} Whether the check passes for the message the event names, if any.
+     */
     const announce = messageId =>
       events.dispatchEvent(
         new MessageEvent('webchat.message', {
@@ -579,6 +582,7 @@ const pasteComposer = {
  *
  * @param {HTMLElement} canvas - Story root
  * @param {string | File[]} content - Clipboard contents
+ * @returns {boolean} Whether the check passes for clipboard contents.
  */
 const paste = (canvas, content) => {
   const clipboardData = new DataTransfer();
@@ -932,7 +936,10 @@ export const OpeningReducedMotion = {
   decorators: [story => html`<div data-motion="reduce">${story()}</div>`],
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    /** Finds the current toggle after the pinned tooltip is dismissed. */
+    /**
+     * Finds the current toggle after the pinned tooltip is dismissed.
+     * @returns {HTMLButtonElement} Finds the current toggle after the pinned tooltip is dismissed.
+     */
     const button = () =>
       /** @type {HTMLButtonElement} */ (
         canvasElement.querySelector(

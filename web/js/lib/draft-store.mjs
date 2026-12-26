@@ -29,7 +29,9 @@ export function clearReplyDrafts(scope) {
 }
 
 /** @param {string} [scope] - Account whose reloadable drafts to restore
- * @param {boolean} [persist] - Save non-secret fields for reload */
+ * @param {boolean} [persist] - Save non-secret fields for reload
+ * @returns {{ persist: boolean; drafts: Map<string, Draft>; dirty: Signal<number>; changed: Signal<number> }} The draft cache and its persistence controls.
+ */
 export const createDraftStore = (scope, persist = true) => {
   const store = {
     persist,
@@ -54,12 +56,18 @@ export const createDraftStore = (scope, persist = true) => {
   return store;
 };
 
-/** @param {Changes} changes - Edits and unfinished inputs */
+/**
+ * @param {Changes} changes - Edits and unfinished inputs
+ * @returns {boolean} Whether there are retained field edits or unfinished inputs.
+ */
 export const isDirty = changes =>
   Object.keys(changes.fields).length > 0 ||
   Object.keys(changes.pending).length > 0;
 
-/** @param {string} id - Account-scoped storage key */
+/**
+ * @param {string} id - Account-scoped storage key
+ * @returns {Changes} The restored draft changes, or empty edits if recovery fails.
+ */
 const restore = id => {
   try {
     const saved = sessionStorage.getItem(PREFIX + id);
@@ -74,7 +82,9 @@ const restore = id => {
 };
 
 /** @param {ReturnType<typeof createDraftStore>} store - Registry
- * @param {string} id - Scoped form identity */
+ * @param {string} id - Scoped form identity
+ * @returns {Draft} A retained draft for this key, or a fresh draft initialized for editing.
+ */
 export const draftAt = (store, id) => {
   const found = store.drafts.get(id);
   if (found) {
@@ -179,7 +189,9 @@ export const putField = (object, path, value) => {
 };
 
 /** @param {Draft} draft - Form state
- * @param {Snapshot} incoming - Latest render's server state */
+ * @param {Snapshot} incoming - Latest render's server state
+ * @returns {Snapshot} The latest server snapshot acknowledged by the form.
+ */
 export const currentSnapshot = (draft, incoming) => {
   const saved = draft.settled;
   if (!saved) {

@@ -159,7 +159,10 @@ const Delivery = ({ pull }) =>
       >`
     : null;
 
-/** @param {string} commit - Full commit id */
+/**
+ * @param {string} commit - Full commit id
+ * @returns {Markup} An abbreviated commit ID with the full hash in a tooltip
+ */
 const shortCommit = commit =>
   html`<${Tooltip} content=${commit}
     ><code tabindex="0">${commit.slice(0, 7)}</code><//

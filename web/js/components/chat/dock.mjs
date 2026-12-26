@@ -137,7 +137,10 @@ export const useOpenFocus = (open, input) => {
     });
     window.addEventListener('keydown', closeOnEscape);
 
-    /** Marks the thread read when the page is shown again. */
+    /**
+     * Marks the thread read when the page is shown again.
+     * @returns {undefined} Marks the thread read when the page is shown again.
+     */
     const onVisible = () => void markChatRead();
 
     document.addEventListener('visibilitychange', onVisible);
@@ -230,7 +233,10 @@ export const useDockTransition = (open, narrow, slot) => {
       setMounted(false);
       return undefined;
     }
-    /** Releases the hidden panel after the transition. */
+    /**
+     * Releases the hidden panel after the transition.
+     * @returns {void} No return value.
+     */
     const finish = () => setMounted(false);
     transition.addEventListener('finish', finish);
     transition.addEventListener('cancel', finish);

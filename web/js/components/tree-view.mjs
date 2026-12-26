@@ -239,7 +239,10 @@ export const TreeView = ({
 }) => {
   const [active, setActive] = useState(/** @type {string | null} */ (null));
   const { items: shown, paging } = useWindowedList(rows, label, TREE_ROW_LIMIT);
-  /** @param {string | null} path - A row's path */
+  /**
+   * @param {string | null} path - A row's path
+   * @returns {boolean} Whether the check passes for a row's path.
+   */
   const visible = path => shown.some(row => row.node.path === path);
   /** @type {string | null} */
   let focusable = shown[0]?.node.path ?? null;

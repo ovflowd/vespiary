@@ -35,8 +35,11 @@ const groups = [
   ],
 ];
 
+/** @import { Markup } from '../types.d.ts' */
 /** @param {number} rows - Body rows
- * @param {number} columns - Column count */
+ * @param {number} columns - Column count
+ * @returns {string} The grid layout setting appropriate to the requested column count.
+ */
 const table = (rows, columns) => {
   const row = `|${' Cell |'.repeat(columns)}`;
   return [
@@ -46,7 +49,10 @@ const table = (rows, columns) => {
   ].join('\n');
 };
 
-/** @param {{menu:string,apply:(action:string,arg?:string)=>void,close:()=>void}} props - Active formatting choice */
+/**
+ * @param {{menu:string,apply:(action:string,arg?:string)=>void,close:()=>void}} props - Active formatting choice
+ * @returns {Markup} Markup for the tooltip, or no content when hidden.
+ */
 const Options = ({ menu, apply, close }) => {
   const field = useRef(/** @type {HTMLInputElement|null} */ (null));
   const language = menu === 'Code block';
@@ -107,10 +113,16 @@ const Options = ({ menu, apply, close }) => {
   </div>`;
 };
 
-/** @param {{editor:{menu:string,choose:(name:string)=>void,history:{undo:boolean,redo:boolean},apply:(action:string,arg?:string)=>void,close:()=>void}}} props - Active selection and history */
+/**
+ * @param {{editor:{menu:string,choose:(name:string)=>void,history:{undo:boolean,redo:boolean},apply:(action:string,arg?:string)=>void,close:()=>void}}} props - Active selection and history
+ * @returns {Markup} Markup for “Formatting”.
+ */
 export const MarkdownToolbar = ({ editor }) => {
   const { menu, choose, history, apply, close } = editor;
-  /** @param {string[]} item - Action, icon and shortcut */
+  /**
+   * @param {string[]} item - Action, icon and shortcut
+   * @returns {Markup} Markup for the icon button.
+   */
   const button = ([name, icon, key]) =>
     html`<${IconButton}
       bordered
@@ -133,7 +145,10 @@ export const MarkdownToolbar = ({ editor }) => {
   </div>`;
 };
 
-/** @param {KeyboardEvent} event - Platform shortcut */
+/**
+ * @param {KeyboardEvent} event - Platform shortcut
+ * @returns {string | undefined} The shortcut label for the current platform, if configured.
+ */
 export const command = event => {
   const key = event.code?.startsWith('Digit')
     ? event.code.slice(5)

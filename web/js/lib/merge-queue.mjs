@@ -1,12 +1,20 @@
 import { plainReason } from './merge-reasons.mjs';
 
-/** @param {any} e - Queue entry */
+/**
+ * @param {any} e - Queue entry
+ * @returns {number} A sort priority that puts running work ahead of queued work and finished records.
+ */
 const rank = e => (pending(e) ? Number(queued(e)) : 2);
 /** Members of a batch are being tested, unlike speculative candidates.
- * @param {any} e - Queue entry */
+ * @param {any} e - Queue entry
+ * @returns {boolean} Whether the entry is waiting or stacked behind another entry.
+ */
 export const queued = e =>
   e.state === 'waiting' || Boolean(e.stackedOn && !e.leader);
-/** @param {any} entry - Queue entry */
+/**
+ * @param {any} entry - Queue entry
+ * @returns {boolean} Whether the entry has yet to reach a terminal state.
+ */
 export const pending = entry =>
   ![
     'removed',
@@ -18,7 +26,10 @@ export const pending = entry =>
   ].includes(entry.state);
 
 /** Keep the running entry first even when waiting work has higher priority.
- * @param {any[]} lanes - Daemon queues */
+ * @template {{state: string, id?: string, category?: string}} T
+ * @param {{entries: T[], base: string, paused?: boolean, commitRoot?: string}[]} lanes - Daemon queues
+ * @returns {(T & {position: number | null, paused: boolean | undefined, target: string, commitRoot: string | undefined})[]} Active lane entries in display order with their queue positions.
+ */
 export function mergeEntries(lanes = []) {
   return lanes.flatMap(lane => {
     const entries = /** @type {any[]} */ (lane.entries).filter(
@@ -40,7 +51,10 @@ export function mergeEntries(lanes = []) {
 export const entryLink = ({ id, target }) =>
   `#/queue?view=merge&entry=${encodeURIComponent(id)}&base=${encodeURIComponent(target)}`;
 
-/** @param {any} e - Entry with position */
+/**
+ * @param {any} e - Entry with position
+ * @returns {{ label: string; title: any; link: any } | { label: any; title: any; link: string } | null} The merge badge text, tooltip, and link, or null when there is no badge.
+ */
 export function mergeBadge(e) {
   if (!e) {
     return null;
@@ -174,6 +188,7 @@ export const activeJobs = jobs =>
  *
  * @param {Record<string,number>} [jobs] - Job totals by state
  * @param {any[]} [lanes] - Visible merge lanes
+ * @returns {{ active: number; waiting: number; failed: number; tone: string; mergeText: string }} Queue totals, the aggregate merge status, and its visual tone.
  */
 export function queueCounts(jobs = {}, lanes = []) {
   const active = activeJobs(jobs);
@@ -204,6 +219,7 @@ export function queueCounts(jobs = {}, lanes = []) {
  * @param {Record<string,number>|undefined} jobs - Job totals by state
  * @param {any[]|undefined} lanes - Merge lanes
  * @param {boolean} admin - Whether the merge view is available
+ * @returns {({ id: string; label: string; icon: string; count: number } | { id: string; label: string; icon: string; count?: undefined })[]} Queue tabs and their counts for the current viewer.
  */
 export function queueViews(jobs, lanes, admin) {
   const { active, waiting } = queueCounts(jobs, lanes);

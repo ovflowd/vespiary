@@ -5,10 +5,14 @@ import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 /** @typedef {{projectId:string,project:string,open:number,jobId:string|null}} CleanUp */
 
 /** Agents clear the list one project at a time.
- * @param {{items:CleanUp[],automatic:boolean,refresh:()=>void,admin?:boolean}} props - Projects with open follow-ups */
+ * @param {{items:CleanUp[],automatic:boolean,refresh:()=>void,admin?:boolean}} props - Projects with open follow-ups
+ * @returns {Markup} The agent cleanup card when there are cleanup candidates
+ */
 export function CleanUps({ items, automatic, refresh, admin = isAdmin() }) {
   /** @param {string} project - Where to clean up */
   const start = async project => {

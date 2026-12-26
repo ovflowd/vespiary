@@ -12,10 +12,14 @@ import { href } from '../../lib/router.mjs';
 import { toastError } from '../../lib/toast.mjs';
 import { iconLink } from './merge-actions.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+
 /** @typedef {(action:string,items?:any[],extra?:object)=>Promise<void>} Run */
 
 /** Whether reviewed work joins by itself.
- * @param {{lane:any,run:Run}} props - Queue and its commands */
+ * @param {{lane:any,run:Run}} props - Queue and its commands
+ * @returns {Markup} The toggle for queueing reviewed work automatically
+ */
 function Automatic({ lane, run }) {
   const [busy, setBusy] = useState(false);
   /** Changes it once, however often someone clicks meanwhile. */
@@ -53,7 +57,11 @@ function Automatic({ lane, run }) {
   </label>`;
 }
 
-/** @param {{lane:any,run:Run}} props - Queue with standing approvals */
+/**
+ * @param {{lane:any,run:Run}} props - Queue with standing approvals
+ * @returns {Markup} The standing approval control when that approval mode is
+ * active
+ */
 const Grants = ({ lane, run }) =>
   lane.approvalMode === 'standing' &&
   html`<${RowAction}
@@ -70,14 +78,20 @@ const Grants = ({ lane, run }) =>
       onClick=${() => run('revoke')}
     />`;
 
-/** @param {{lane:any,run:Run,paused:boolean,blocked:boolean}} props - Queue and whether it has to stay paused */
+/**
+ * @param {{lane:any,run:Run,paused:boolean,blocked:boolean}} props - Queue and whether it has to stay paused
+ * @returns {Markup} The lane's processing and approval controls
+ */
 const Controls = ({ lane, run, paused, blocked }) => {
   const pause = paused ? 'Resume' : 'Pause';
   return html`${!blocked && html`<${RowAction} label=${pause} title=${pause} icon=${paused ? 'play' : 'pause'} onClick=${() => run(paused ? 'resume' : 'pause')} />`}
   ${iconLink(href(`/settings/mergeQueue?project=${encodeURIComponent(lane.project)}`), 'settings', 'Merge queue settings')}`;
 };
 
-/** @param {{lane:any,project:any,paused:boolean,landing:boolean,blocked:boolean,approvals:boolean,run:Run}} props - Branch, its state and commands */
+/**
+ * @param {{lane:any,project:any,paused:boolean,landing:boolean,blocked:boolean,approvals:boolean,run:Run}} props - Branch, its state and commands
+ * @returns {Markup} The lane heading with its target, policies, and controls
+ */
 export function MergeHead(props) {
   const { lane, project, paused, landing, blocked, approvals, run } = props;
   const owner = lane.landingLock?.owner;
@@ -104,7 +118,10 @@ export function MergeHead(props) {
   </div>`;
 }
 
-/** @param {any} lane - Current grant and required checks */
+/**
+ * @param {any} lane - Current grant and required checks
+ * @returns {Markup} The lane's approval and branch protection badges
+ */
 function rules(lane) {
   const grant = lane.grant?.until > Date.now();
   return html`

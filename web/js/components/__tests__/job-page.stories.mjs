@@ -27,6 +27,7 @@ import { GATE_ERROR, GATE_OUTPUT } from './gate-failure-output.mjs';
 import { restoreSpies } from './restore-spies.mjs';
 import storyLayout from './story-layout.module.css';
 
+/** @import { VNode } from 'preact' */
 /** @import { Markup } from '../../types.d.ts' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -839,7 +840,10 @@ const LONG_TIMELINE_JOB = {
     ),
 };
 
-/** @param {{job:any}} props - The job to show alongside its timeline */
+/**
+ * @param {{job:any}} props - The job to show alongside its timeline
+ * @returns {VNode} Markup for the job details card.
+ */
 const DetailsAndTimeline = ({ job }) =>
   html`<div class="job-details-layout">
     <div class="grid pair">

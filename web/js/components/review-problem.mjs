@@ -9,14 +9,20 @@ import { Disclosure } from './disclosure.mjs';
 import { PushBranch } from './job-actions.mjs';
 import { Notice } from './notice.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
 /** Only the node that ran a job can push its commit.
- * @param {any} job - Job with the saved commit, once loaded */
+ * @param {any} job - Job with the saved commit, once loaded
+ * @returns {boolean} Whether the check passes for job with the saved commit, once loaded.
+ */
 function savedElsewhere(job) {
   const here = status.value?.node.id;
   return Boolean(here && job?.leaseNode && job.leaseNode !== here);
 }
 
-/** @param {{reason:string,job:any,reload:()=>void}} props - Failed publication */
+/**
+ * @param {{reason:string,job:any,reload:()=>void}} props - Failed publication
+ * @returns {Markup} Markup for the details.
+ */
 function Recovery({ reason, job, reload }) {
   const id = reason.match(/on node (n_[a-z0-9]+)/i)?.[1];
   const workId = job.autopilot.workId ?? job.id;
@@ -65,7 +71,10 @@ function Recovery({ reason, job, reload }) {
     <${Details} reason=${reason} node=${node.data} />`;
 }
 
-/** @param {{reason:string,node?:any}} props - Preserve the full diagnostic for copying */
+/**
+ * @param {{reason:string,node?:any}} props - Preserve the full diagnostic for copying
+ * @returns {Markup} Markup for “Details”.
+ */
 function Details({ reason, node }) {
   const parts = reason.split(/(\b(?:[jn]_[a-z0-9]{10,}|[0-9a-f]{40,64})\b)/gi);
   return html`<${Disclosure} label="Details">
@@ -75,7 +84,10 @@ ${parts.map((part, i) => (i % 2 ? html`<code>${node?.id === part ? node.name : p
   <//>`;
 }
 
-/** @param {{job:any,owner:boolean,publish:boolean,reload:()=>void}} props - Loop diagnostic */
+/**
+ * @param {{job:any,owner:boolean,publish:boolean,reload:()=>void}} props - Loop diagnostic
+ * @returns {Markup} Markup for “Publish failed”, or no content when hidden.
+ */
 export function ReviewProblem({ job, owner, publish, reload }) {
   const { reason, status: phase } = job.autopilot;
   // The card already says why it stopped.

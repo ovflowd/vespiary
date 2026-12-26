@@ -192,7 +192,10 @@ export const display = (list, value, level, stands = '') => {
   const levels = selected?.efforts ?? fallbackLevels(list, value);
   const disabled = { ...selected?.disabledEfforts };
   const available = levels.filter(item => !disabled[item]);
-  /** @param {(string|undefined)[]} options - Levels by preference */
+  /**
+   * @param {(string|undefined)[]} options - Levels by preference
+   * @returns {string} The first available candidate, or an empty string when none match.
+   */
   const first = (...options) =>
     options.find(item => item && available.includes(item)) ?? '';
   const set = first(list?.defaultEffort);

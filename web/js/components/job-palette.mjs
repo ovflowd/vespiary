@@ -13,8 +13,12 @@ import { ErrorNotice } from './ui/error-notice.mjs';
 import { StateBadge } from './ui/state-badge.mjs';
 import { Time } from './ui/time.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
+/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
 /** Search only while the command palette is open.
- * @param {{close:()=>void}} props - Leaves the palette for a job's page */
+ * @param {{close:()=>void}} props - Leaves the palette for a job's page
+ * @returns {Markup} Markup for “Find a job”, or no content when hidden.
+ */
 const JobCommands = ({ close }) => {
   const [query, setQuery] = useState('');
   const term = useDebounced(query.trim(), 200);
@@ -67,7 +71,10 @@ const JobCommands = ({ close }) => {
     )}`;
 };
 
-/** Keep the shortcut out of existing modal dialogs. */
+/**
+ * Keep the shortcut out of existing modal dialogs.
+ * @returns {readonly [boolean, Dispatch<StateUpdater<boolean>>]} Keep the shortcut out of existing modal dialogs.
+ */
 const useJobPalette = () => {
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -89,7 +96,10 @@ const useJobPalette = () => {
   return /** @type {const} */ ([open, setOpen]);
 };
 
-/** Opens the run-again palette from the global keyboard shortcut. */
+/**
+ * Opens the run-again palette from the global keyboard shortcut.
+ * @returns {Markup} Markup for “Run again”, or no content when hidden.
+ */
 export const JobPalette = () => {
   const [open, setOpen] = useJobPalette();
   return open

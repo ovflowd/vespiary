@@ -141,9 +141,15 @@ const AddNodeForm = ({ onCreated, onCancel }) => {
 
 const INSTALL =
   'https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts';
-/** @param {string} value - Shell argument */
+/**
+ * @param {string} value - Shell argument
+ * @returns {string} A shell argument enclosed in escaped single quotes
+ */
 const shell = value => `'${value.replaceAll("'", "'\\''")}'`;
-/** @param {string} value - PowerShell argument */
+/**
+ * @param {string} value - PowerShell argument
+ * @returns {string} A PowerShell expression that decodes the original argument
+ */
 const ps = value =>
   `([uri]::UnescapeDataString('${encodeURIComponent(value).replaceAll("'", '%27')}'))`;
 

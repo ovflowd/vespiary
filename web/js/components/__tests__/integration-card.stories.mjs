@@ -378,7 +378,10 @@ export const NarrowGroups = {
   },
 };
 
-/** @param {boolean} [automatic] - Start without saved defaults */
+/**
+ * @param {boolean} [automatic] - Start without saved defaults
+ * @returns {() => void} Cleanup callback that restores the original test state.
+ */
 const defaultFixture = (automatic = false) => {
   let preferredModels = automatic ? [] : ['gpt-5.5'];
   let defaultEffort = automatic ? null : 'high';

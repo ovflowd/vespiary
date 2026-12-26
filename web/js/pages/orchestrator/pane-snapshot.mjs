@@ -115,6 +115,15 @@ const follow = ({ id, size }, signal, display, fallback) => {
  * @param {string} id - Orchestrator id
  * @param {boolean} active - Expanded and following
  * @param {ConsoleSize|null} size - Measured viewport
+ * @returns {{
+ * screen: Screen | null;
+ * loading: boolean;
+ * error: Error | null;
+ * visible: boolean;
+ * fallback: boolean;
+ * refresh: () => void;
+ * retry: () => void
+ * }} The pane snapshot and controls for refreshing or retrying it
  */
 const usePane = (id, active, size) => {
   const [visible, setVisible] = useState(!document.hidden);
@@ -123,7 +132,9 @@ const usePane = (id, active, size) => {
   const [screen, setScreen] = useState(/** @type {Screen|null} */ (null));
   const [error, setError] = useState(/** @type {Error|null} */ (null));
   useEffect(() => {
-    /** Track background tabs separately from the reader's pause choice. */
+    /** Track background tabs separately from the reader's pause choice.
+     * @returns {void} No value
+     */
     const change = () => setVisible(!document.hidden);
     document.addEventListener('visibilitychange', change);
     return () => document.removeEventListener('visibilitychange', change);
@@ -174,9 +185,13 @@ const usePane = (id, active, size) => {
     error,
     visible,
     fallback,
-    /** Reload the snapshot. */
+    /** Reload the snapshot.
+     * @returns {void} No value
+     */
     refresh: () => setRevision(n => n + 1),
-    /** Try streaming again. */
+    /** Try streaming again.
+     * @returns {void} No value
+     */
     retry: () => setFallback(false),
   };
 };
@@ -208,7 +223,11 @@ const stateChip = item => {
   return html`<${Badge} plain tone=${tone}>${text}<//>`;
 };
 
-/** @param {string} id - Orchestrator name */
+/**
+ * @param {string} id - Orchestrator name
+ * @returns {{ open: boolean; toggle: () => void }} Whether the pane is expanded
+ * and a handler to toggle it
+ */
 const useDisclosure = id => {
   const owner = authState.value?.user?.person?.id ?? 'local';
   const key = `vespiary.console.${owner}.${id}`;
@@ -221,7 +240,10 @@ const useDisclosure = id => {
   return { open, toggle };
 };
 
-/** @param {{id:string,item:any}} props - Session and its latest doctor report */
+/**
+ * @param {{id:string,item:any}} props - Session and its latest doctor report
+ * @returns {Markup} The reason recovery is blocked, or null
+ */
 const RecoveryNotice = ({ id, item }) => {
   if (!item.doctor?.blocked) {
     return null;
@@ -239,7 +261,10 @@ const RecoveryNotice = ({ id, item }) => {
   <//>`;
 };
 
-/** @param {{id:string,item:any}} props - Name and status */
+/**
+ * @param {{id:string,item:any}} props - Name and status
+ * @returns {Markup} The console title, orchestrator ID, and model details
+ */
 const ConsoleTitle = ({ id, item }) => {
   const known = useProviderModels(item.model ? '' : (item.provider ?? ''));
   const unset = defaultModel(item.provider, known, {

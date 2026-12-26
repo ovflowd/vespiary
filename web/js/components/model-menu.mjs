@@ -9,6 +9,7 @@ import { wrapIndex } from './selection-index.mjs';
 import { usePlacement } from './tooltip.mjs';
 import { TruncatedText } from './truncated-text.mjs';
 
+/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
 /** @import { RefObject } from 'preact' */
 /** @import {Markup} from '../types.d.ts' */
 /** @import {Catalogue, Choice} from '../lib/model-choices.mjs' */
@@ -18,6 +19,7 @@ import { TruncatedText } from './truncated-text.mjs';
 /**
  * Focus search once the nested popover has entered the top layer.
  * @param {RefObject<HTMLButtonElement|null>} modelButton - Menu anchor
+ * @returns {{ menu: string | null; showMenu: Dispatch<StateUpdater<string | null>>; dropdown: RefObject<HTMLDivElement | null> }} The menu, show menu and dropdown.
  */
 export const useModelDropdown = modelButton => {
   const [menu, showMenu] = useState(/** @type {string|null} */ (null));
@@ -106,6 +108,7 @@ const CustomModel = ({ list, choose }) => {
 /**
  * Keep focus in search while arrow keys move through available rows.
  * @param {MenuProps} props - Catalogue and selection
+ * @returns {{ query: string; search: Dispatch<StateUpdater<string>>; move: Dispatch<StateUpdater<string | null>>; groups: { label: string; models: Choice[] }[]; active: string | null; current: string | undefined; id: string; ids: Map<string, string>; input: RefObject<HTMLInputElement | null>; key: (event: KeyboardEvent) => void }} The query, search, move and groups.
  */
 const useSearch = ({ list, value, choose, initial }) => {
   const [query, search] = useState(initial);
@@ -166,7 +169,10 @@ export const ModelMenu = props => {
   const { list, value, unset, choose, refresh } = props;
   const [custom, edit] = useState(false);
   const state = useSearch(props);
-  /** @param {Choice} model - Catalogue row */
+  /**
+   * @param {Choice} model - Catalogue row
+   * @returns {Markup} Markup for the option.
+   */
   const option = model =>
     html`<${Option}
       key=${model.name}
@@ -214,7 +220,10 @@ export const ModelMenu = props => {
   </div>`;
 };
 
-/** @param {{refresh:()=>void,custom:()=>void}} props - Catalogue actions */
+/**
+ * @param {{refresh:()=>void,custom:()=>void}} props - Catalogue actions
+ * @returns {Markup} Markup for “Refresh models”.
+ */
 const MenuActions = ({ refresh, custom }) => html`
   <div class="model-scope">
     <button class="small" type="button" onClick=${custom}>

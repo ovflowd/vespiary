@@ -11,6 +11,7 @@ import { TextField } from '../fields/text-field.mjs';
 import { ModelPicker } from '../model-popover.mjs';
 import { FormFooter } from './form-footer.mjs';
 
+/** @import { Submission } from '../../types.d.ts' */
 /** @import { AuthKind, Markup, ProviderInfo } from '../../types.d.ts' */
 
 /**
@@ -205,7 +206,10 @@ export const AccountForm = ({
   </form>`;
 };
 
-/** @param {string} initialProvider - Default provider for this entry point */
+/**
+ * @param {string} initialProvider - Default provider for this entry point
+ * @returns {ReturnType<typeof useDraftForm>} The account draft initialized with the entry point's provider.
+ */
 function useNewAccount(initialProvider) {
   const initial = {
     provider: initialProvider,
@@ -223,7 +227,9 @@ function useNewAccount(initialProvider) {
 }
 
 /** @param {ReturnType<typeof useDraftForm>} edits - Account draft
- * @param {{suggested:string,kind:string,reload:()=>Promise<void>,onDone:(account:any)=>void}} options - Creation callbacks */
+ * @param {{suggested:string,kind:string,reload:()=>Promise<void>,onDone:(account:any)=>void}} options - Creation callbacks
+ * @returns {Submission} Submission state and handlers for creating the account.
+ */
 function useAccountSubmit(edits, { suggested, kind, reload, onDone }) {
   return useSubmit(async () => {
     let account;

@@ -24,6 +24,7 @@ import { SchemaForm } from '../schema-form.mjs';
 import { catalogue } from './model-fixtures.mjs';
 import { policySettings } from './policy-settings.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
 /** @type {Meta<typeof ModelPreferences>} */
@@ -499,7 +500,10 @@ export const RetryProjectMapping = {
   },
 };
 
-/** @param {boolean} pinned - Existing account policy */
+/**
+ * @param {boolean} pinned - Existing account policy
+ * @returns {VNode} Markup for the switch form.
+ */
 function orchestratorDraft(pinned) {
   const [status, refresh] = useState({
     provider: 'codex',
@@ -797,6 +801,7 @@ const claudeLevels = ['low', 'medium', 'high', 'xhigh', 'max'];
  * @param {Record<string, any>} [saved] - What is saved at first
  * @param {string} [own] - The level the CLI runs the model at by itself
  * @param {Record<string, unknown>} [more] - Other defaults it reports
+ * @returns {() => void} Cleanup callback that restores the original test state.
  */
 const providerDaemon = (saved = {}, own = 'medium', more = {}) => {
   const section = { preferredModels: [], defaultEffort: null, ...saved };
@@ -845,7 +850,10 @@ const providerDaemon = (saved = {}, own = 'medium', more = {}) => {
   };
 };
 
-/** A job's picker, as a form holds it. */
+/**
+ * A job's picker, as a form holds it.
+ * @returns {VNode} Markup for the model picker.
+ */
 const DraftedDefaults = ({ effort: first = '', model: firstModel = '' }) => {
   const [model, setModel] = useState(firstModel);
   const [effort, setEffort] = useState(first);
@@ -862,6 +870,7 @@ const DraftedDefaults = ({ effort: first = '', model: firstModel = '' }) => {
 /**
  * Returns the open popover.
  * @param {Parameters<NonNullable<StoryObj['play']>>[0]} context - Story
+ * @returns {Promise<ReturnType<typeof within>>} Scoped queries for the rendered story controls.
  */
 const openPicker = async ({ canvas }) => {
   const trigger = await canvas.findByRole('button', {

@@ -32,9 +32,13 @@ import { RequestBacklog } from './requests/request-backlog.mjs';
 import { RequestDetail } from './requests/request-detail.mjs';
 import { RequestList } from './requests/request-list.mjs';
 
-export { RequestList };
+/** @import { Resource, Markup } from '../types.d.ts' */
+/**
+ * @typedef {{id: string; subject: string; status: string; actor: string;
+ * [field: string]: unknown}} RequestRow
+ */
 
-/** @import { Markup } from '../types.d.ts' */
+export { RequestList };
 
 /** What waits for the orchestrator is the rest of `waiting`. */
 const QUEUE_TABS = [
@@ -45,7 +49,10 @@ const QUEUE_TABS = [
 ];
 const WAITING = new Set(['waiting', 'human']);
 
-/** @param {{reload:()=>Promise<void>}} props - Refresh after cleanup */
+/**
+ * @param {{reload:()=>Promise<void>}} props - Refresh after cleanup
+ * @returns {Markup} The request cleanup action menu
+ */
 const Cleanup = ({ reload }) => {
   /** Ask the daemon to recheck the job status before closing. */
   const close = async () => {
@@ -126,13 +133,18 @@ const ComposeDialog = ({ onClose }) => {
   <//>`;
 };
 
-/** Only a signed-in person who can post requests may open the form. */
+/** Only a signed-in person who can post requests may open the form.
+ * @returns {boolean | null | undefined} Whether the signed-in person can
+ * compose a request on this node
+ */
 const canCompose = () =>
   authState.value?.user?.person &&
   dashboardStatus.value?.node?.leader &&
   rights.value.actions.includes('request');
 
-/** Use the request endpoint directly when the dashboard chat is off. */
+/** Use the request endpoint directly when the dashboard chat is off.
+ * @returns {Markup} The compose control, or null when unavailable
+ */
 const MessageButton = () => {
   const [open, setOpen] = useState(false);
   const direct = dashboardStatus.value?.chat?.enabled === false;
@@ -149,7 +161,15 @@ const MessageButton = () => {
     ${direct && open && html`<${ComposeDialog} onClose=${() => setOpen(false)} />`}`;
 };
 
-/** @param {string} group - Queue tab */
+/**
+ * @param {string} group - Queue tab
+ * @returns {{
+ * list: Resource<{requests: RequestRow[]; total: number; groups: Record<string, number>}>;
+ * items: RequestRow[];
+ * anchor: Markup;
+ * footer: Markup
+ * }} The request resource, current items, and paging controls
+ */
 const useRequests = group => {
   const { size, offset } = readPage(location.value.query);
   const list = useResource(
@@ -204,7 +224,10 @@ export const RequestsPage = ({ id }) => {
   </div>`;
 };
 
-/** @param {{group:string, counts?:Record<string,number>}} props - Active queue and totals */
+/**
+ * @param {{group:string, counts?:Record<string,number>}} props - Active queue and totals
+ * @returns {Markup} Tabs with counts for the request groups
+ */
 const RequestToolbar = ({ group, counts }) => {
   const tabs = QUEUE_TABS.map(({ id: key, label }) => {
     const name = key === 'human' && !isAdmin() ? 'Needs an owner' : label;
@@ -225,7 +248,10 @@ const RequestToolbar = ({ group, counts }) => {
   </div>`;
 };
 
-/** @param {{group:string, counts?:Record<string,number>}} props - Active filter and queue totals */
+/**
+ * @param {{group:string, counts?:Record<string,number>}} props - Active filter and queue totals
+ * @returns {Markup} The empty state for the selected group
+ */
 const EmptyRequests = ({ group, counts }) => {
   if (group !== 'waiting') {
     return html`<${FilteredEmpty}
@@ -242,6 +268,7 @@ const EmptyRequests = ({ group, counts }) => {
 
 /**
  * @param {ReturnType<typeof useRequests> & {group:string,id?:string}} props - Selected page and thread
+ * @returns {Markup} The request list and detail pane for the selected group
  */
 const RequestPanel = ({ group, id, list, items, anchor, footer }) => {
   const { query } = location.value;
@@ -282,7 +309,10 @@ const RequestPanel = ({ group, id, list, items, anchor, footer }) => {
   </div>`;
 };
 
-/** @param {string} group - Selected queue */
+/**
+ * @param {string} group - Selected queue
+ * @returns {void} No value
+ */
 const selectQueue = group =>
   setQuery({
     page: null,

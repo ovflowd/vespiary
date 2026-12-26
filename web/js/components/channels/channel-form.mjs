@@ -13,6 +13,7 @@ import { TextField } from '../fields/text-field.mjs';
 import { FormFooter } from '../forms/form-footer.mjs';
 import { Notice } from '../notice.mjs';
 
+/** @import { Submission } from '../../types.d.ts' */
 /** @import { Markup, PlatformInfo } from '../../types.d.ts' */
 
 /** Longest channel id the server accepts. */
@@ -285,7 +286,9 @@ export const ChannelForm = ({
 };
 
 /** @param {any} channel - Edited channel
- * @param {string} [initialPlatform] - Creation default */
+ * @param {string} [initialPlatform] - Creation default
+ * @returns {ReturnType<typeof useDraftForm>} The new channel's draft values and edit and save controls.
+ */
 function useChannelDraft(channel, initialPlatform) {
   const initial = {
     platform: channel?.platform ?? initialPlatform ?? 'whatsapp',
@@ -303,7 +306,9 @@ function useChannelDraft(channel, initialPlatform) {
 }
 
 /** @param {ReturnType<typeof useDraftForm>} edits - Channel draft
- * @param {{channel:any,existingIds:string[],info:Parameters<typeof secretsToSend>[0],suggestedId:string,onDone:(channel:any)=>void}} options - Save options */
+ * @param {{channel:any,existingIds:string[],info:Parameters<typeof secretsToSend>[0],suggestedId:string,onDone:(channel:any)=>void}} options - Save options
+ * @returns {Submission} The submission controls for the current form.
+ */
 function useChannelSubmit(
   edits,
   { channel, existingIds, info, suggestedId, onDone }

@@ -9,6 +9,8 @@ const savedView = 'vespiary.integrations.view';
 /**
  * Resolves the selected view and keeps it in the URL and browser preferences.
  * @param {string} [section] - View requested by the route
+ * @returns {{ tab: string; select: (next: string) => void }} The active tab ID
+ * and its navigation handler
  */
 export const useIntegrationView = section => {
   const query = new URLSearchParams(location.value.query);
@@ -27,7 +29,10 @@ export const useIntegrationView = section => {
       query.delete(key);
     }
   }
-  /** @param {string} next - Selected destination */
+  /**
+   * @param {string} next - Selected destination
+   * @returns {void} No value
+   */
   const select = next =>
     navigate(sectionPath(next) + (query.size ? `?${query}` : ''), {
       replace: true,

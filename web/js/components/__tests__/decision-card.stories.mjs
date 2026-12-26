@@ -13,6 +13,7 @@ import { DecisionCard } from '../decision-card.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { landingChange, landingCommits } from './merge-fixtures.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const detail = {
@@ -404,7 +405,10 @@ export const NoteDraft = {
   },
 };
 
-/** @param {{args: Parameters<typeof DecisionCard>[0]}} props - Navigable decision */
+/**
+ * @param {{args: Parameters<typeof DecisionCard>[0]}} props - Navigable decision
+ * @returns {VNode} Markup for the decision card, or no content when hidden.
+ */
 const DraftNavigation = ({ args }) => {
   const [pending, setPending] = useState(true);
   return html`<div>

@@ -195,7 +195,11 @@ export const RemoteForm = ({ onDone, onCancel, kind = 'sftp' }) => {
   <//>`;
 };
 
-/** @param {string} kind - Default remote protocol */
+/**
+ * @param {string} kind - Default remote protocol
+ * @returns {ReturnType<typeof useDraftForm>} Editable remote fields and their
+ * draft lifecycle controls
+ */
 function useRemoteDraft(kind) {
   const initial = {
     name: '',

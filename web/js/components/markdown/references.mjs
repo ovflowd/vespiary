@@ -54,7 +54,10 @@ export const anchor = (href, children, props, { chip } = {}) =>
           (props.openRouteLinksInNewTab && href.startsWith('#/'))
             ? '_blank'
             : undefined,
-        /** @param {MouseEvent} event - Link activation */
+        /**
+         * @param {MouseEvent} event - Link activation
+         * @returns {void | undefined} The click handler result, if an activation handler ran.
+         */
         onClick: event => props.onLinkClick?.(href, event),
       },
       children
