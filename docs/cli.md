@@ -149,7 +149,9 @@ The rest are groups of subcommands:
   is off. It needs the local repository and does not rerun the job or force a push. `ls` pages
   with `--before <id>` and `--after <id>` and says where the page sits, and searches as `queue ls`
   does. `rm <id>...` deletes succeeded, failed or cancelled jobs (and says how many it skipped),
-  and `rm --all [--project <name>] [--state <states>]` every one that matches
+  and `rm --all [--project <name>] [--state <states>]` every one that matches.
+  `dismiss-autopilot <id>...` [dismisses waiting review loops](review-autopilot.md#dismiss-a-waiting-loop).
+  Use `dismiss-autopilot --all` for every waiting loop and `--yes` to confirm from a script
 - `followups`, [defects that reviews left open](review-convergence.md#follow-ups): `ls`, `show`,
   `clean-up`, `job`, `dismiss`, `export`, `metrics`
 - `references`, issues, pull requests and people on your Git hosts: `resolve`, `search`

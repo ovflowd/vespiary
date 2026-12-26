@@ -67,10 +67,19 @@ history.
 
 ## Dismiss a waiting loop
 
-A loop that is stuck, has a failed fix or needs an owner decision has **Dismiss** on Overview's
-**Review loops** card, for administrators and owners. **Dismiss all shown** appears when several of
-the listed loops wait. Through the API, send `{"action":"dismiss"}` to
-`POST /api/v1/jobs/JOB_ID/review-loop` with the ID of the original job.
+Administrators and owners can dismiss a stuck loop, a loop with a failed fix, a loop that needs an
+owner decision or a pending loop held by **Pause all reviews**. Choose **Dismiss** beside a loop
+on Overview or on the **Review loops** page. **Dismiss all shown** covers the Overview preview.
+Open **All review loops** and choose **Dismiss all waiting** to include the full list.
+
+Use `vespiary jobs dismiss-autopilot JOB_ID` for one loop, pass multiple original job IDs, or use
+`vespiary jobs dismiss-autopilot --all`. To confirm from a script, pass `--yes`.
+
+Through the API, send `{"action":"dismiss"}` to `POST /api/v1/jobs/JOB_ID/review-loop` for one
+loop. For a selection, send `{"ids":["JOB_ID","OTHER_JOB_ID"]}` to
+`POST /api/v1/review/loops/dismiss`. Get the IDs of dismissible loops from `GET /api/v1/review/metrics`.
+The bulk response has `dismissed` and `skipped` ID arrays. Each loop is checked again when it is
+dismissed, so a loop that started after the list loaded is skipped.
 
 Dismissing is permanent. It:
 

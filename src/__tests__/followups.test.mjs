@@ -170,3 +170,82 @@ it('lets the orchestrator start a clean-up, held while a runner asks for work', 
     await runner.close();
   }
 });
+
+it('lists and dismisses pending loops while review autopilot is paused', async () => {
+  await using d = await startTestDaemon();
+  const { queue, settings, reviews, jobs, tokens } = d.services;
+  const project = await createProject(d.services);
+  /** @param {string} branch - Separate work to review */
+  async function complete(branch) {
+    const job = await queue.enqueue(
+      { project: project.id, title: branch, prompt: 'edit', branch },
+      { by: 'tester' }
+    );
+    const lease = await queue.lease({ nodeId: 'node' });
+    assert.equal(lease?.id, job.id);
+    await queue.complete(job.id, lease.leaseToken, {
+      metadata: { commit: head },
+    });
+    return job.id;
+  }
+  const active = await complete('active');
+  await reviews.tick();
+  await settings.update('swarm', { review: { paused: true } });
+  const first = await complete('first');
+  const second = await complete('second');
+  const third = await complete('third');
+  const metrics = await d.adminFetch('/api/v1/review/metrics');
+  const { items, paused, stuck } = await expectJson(metrics, 200);
+  assert.equal(paused, true);
+  assert.equal(stuck, 0);
+  assert.deepEqual(
+    items
+      .filter((/** @type {any} */ item) => item.dismissible)
+      .map((/** @type {any} */ item) => item.id)
+      .toSorted(),
+    [first, second, third].toSorted()
+  );
+
+  /** @param {string} id - Original job */
+  const dismiss = id =>
+    d.adminFetch(`/api/v1/jobs/${id}/review-loop`, {
+      method: 'POST',
+      body: { action: 'dismiss' },
+    });
+  const path = '/api/v1/review/loops/dismiss';
+  const body = { ids: [first, second, second, third, active] };
+  const { token } = await tokens.create({ role: 'observer', label: 'reader' });
+  const denied = await d.httpFetch(path, {
+    token,
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  assert.equal(denied.status, 403);
+  const single = await dismiss(first);
+  await expectJson(single, 200);
+  const bulk = await d.adminFetch(path, { method: 'POST', body });
+  const result = await expectJson(bulk, 200);
+  assert.deepEqual(result, {
+    dismissed: [second, third],
+    skipped: [first, active],
+  });
+  const activeJob = await jobs.get(active);
+  assert.equal(activeJob.autopilot?.status, 'reviewing');
+  const later = await complete('later');
+  await settings.update('swarm', { review: { paused: false } });
+  const resumed = await dismiss(later);
+  assert.equal(resumed.status, 409);
+  await reviews.tick();
+  for (const id of [first, second, third]) {
+    const job = await jobs.get(id);
+    assert.equal(job.autopilot?.status, 'stopped');
+  }
+  const laterJob = await jobs.get(later);
+  assert.equal(laterJob.autopilot?.status, 'reviewing');
+  const entries = await d.services.audit.list({ action: 'review.dismiss' });
+  assert.deepEqual(
+    entries.map(entry => entry.target).toSorted(),
+    [first, second, third].toSorted()
+  );
+});

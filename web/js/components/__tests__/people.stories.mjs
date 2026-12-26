@@ -183,7 +183,9 @@ export const Directory = {
     const search = canvas.getByRole('searchbox');
     await userEvent.type(search, 'Morgan');
     await canvas.findByText('No matching people');
-    await userEvent.clear(search);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Reset filters' })
+    );
     await canvas.findByRole('link', { name: person.name });
   },
 };

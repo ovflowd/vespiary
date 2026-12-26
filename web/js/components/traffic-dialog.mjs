@@ -6,6 +6,7 @@ import { html } from '../lib/html.mjs';
 import { CountChart } from './chart.mjs';
 import { Modal } from './dialog.mjs';
 import { Disclosure } from './disclosure.mjs';
+import { FilteredEmpty } from './filtered-empty.mjs';
 import { SkeletonRow } from './skeleton.mjs';
 import { DataTable, ErrorNotice, Time } from './ui.mjs';
 
@@ -234,10 +235,10 @@ const errorText = ({ errors, timedOut, rate }) =>
     .join(', ');
 
 /** Render only the requested page of sorted measurements.
- * @param {ReturnType<typeof useSorting>&{limit:number}} props - Visible range
+ * @param {ReturnType<typeof useSorting>&{limit:number,reset:()=>void}} props - Visible range
  * @returns {Markup} Table or empty state
  */
-const Results = ({ filtered, headers, limit }) => html`
+const Results = ({ filtered, headers, limit, reset }) => html`
   ${
     filtered.length
       ? html`<${DataTable}
@@ -271,7 +272,7 @@ const Results = ({ filtered, headers, limit }) => html`
               </tr>`
           )}
         <//>`
-      : html`<p role="status">No matching calls.</p>`
+      : html`<${FilteredEmpty} title="No matching calls" onReset=${reset} />`
   }
 `;
 
@@ -325,7 +326,16 @@ const TrafficTable = ({ rows }) => {
     <p class="small muted">
       Errors include timeouts. Latency uses up to 40 recent calls per row.
     </p>
-    <${Results} filtered=${filtered} headers=${headers} limit=${limit} />
+    <${Results}
+      filtered=${filtered}
+      headers=${headers}
+      limit=${limit}
+      reset=${() => {
+        setSearch('');
+        setOnly(false);
+        setLimit(PAGE);
+      }}
+    />
     ${filtered.length > limit ? html`<button type="button" onClick=${() => setLimit(limit + PAGE)}>${filtered.length - limit} more</button>` : null}`;
 };
 

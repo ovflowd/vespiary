@@ -1,6 +1,7 @@
 import { useRef } from 'preact/hooks';
 
 import { Alerts } from '../components/alerts.mjs';
+import { PagingFooter, usePaging } from '../components/paging.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
 import { ErrorNotice, PageHeader } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
@@ -40,72 +41,98 @@ async function read(signal, view, pages) {
   return { events, next };
 }
 
-/** An alert that ends between the two reads is in both, so the later one wins.
- * @param {AbortSignal} signal - Cancellation
- * @param {number} pages - Requested history depth, 0 for none */
-async function readAll(signal, pages) {
-  const open = await read(signal, 'open', OPEN_PAGES);
-  if (!pages) {
-    return { events: open.events, next: '' };
-  }
-  const past = await read(signal, 'history', pages);
-  const byId = new Map([...open.events, ...past.events].map(e => [e.id, e]));
-  return {
-    events: [...byId.values()].toSorted((a, b) => b.id - a.id),
-    next: past.next,
-  };
-}
+/** Events that may change the alerts returned by either view. */
+const refresh = {
+  events: [
+    'alert',
+    'alert.changed',
+    'job.review',
+    'job.succeeded',
+    'job.failed',
+    'job.cancelled',
+    'job.updated',
+    'orchestrator.state',
+  ],
+  intervalMs: 60000,
+};
 
 /** The feed with its history, and what to do with it.
  * @param {boolean} full - Include historical records */
 function useAlerts(full) {
-  // Reading further back must not reset the filter and search in Alerts.
-  const pages = useRef(full ? 1 : 0);
-  const feed = useResource(signal => readAll(signal, pages.current), [full], {
-    events: [
-      'alert',
-      'alert.changed',
-      'job.review',
-      'job.succeeded',
-      'job.failed',
-      'job.cancelled',
-      'job.updated',
-      'orchestrator.state',
-    ],
-    intervalMs: 60000,
-  });
-  const events = feed.data?.events ?? [];
+  const pages = useRef(1);
+  // Read apart: a failed or slow history page must not keep stale open rows.
+  // An alert that ends between the two reads is in both, and history wins.
+  const open = useResource(
+    signal => read(signal, 'open', OPEN_PAGES),
+    [],
+    refresh
+  );
+  const history = useResource(
+    signal =>
+      full
+        ? read(signal, 'history', pages.current)
+        : Promise.resolve(undefined),
+    [full],
+    refresh
+  );
+  const paging = usePaging(
+    'alert-history',
+    history.error ? null : (history.data?.next ?? null),
+    async () => {
+      pages.current += 1;
+      await history.reload();
+      return 0;
+    }
+  );
+  const byId = new Map(
+    [...(open.data?.events ?? []), ...(history.data?.events ?? [])].map(e => [
+      e.id,
+      e,
+    ])
+  );
+  const events = [...byId.values()].toSorted((a, b) => b.id - a.id);
   const names = useNames(events.map(e => e.subject?.id ?? null));
   for (const node of status.value?.nodes.list ?? []) {
     names.set(node.id, node.name);
   }
-  /** Add one page of history. */
-  const more = () => {
-    pages.current += 1;
-    void feed.reload();
-  };
   /** @param {number[]} ids - Selected alerts and their repeats */
   const dismiss = async ids => {
-    const { dismissed } = await api.post('/alerts/dismiss', { ids });
-    toast(`Dismissed ${dismissed}.`, 'ok');
-    await feed.reload();
+    let count = 0;
+    try {
+      for (let i = 0; i < ids.length; i += 500) {
+        const { dismissed } = await api.post('/alerts/dismiss', {
+          ids: ids.slice(i, i + 500),
+        });
+        count += dismissed;
+      }
+      toast(`Dismissed ${count}.`, 'ok');
+    } finally {
+      void history.reload();
+      await open.reload();
+    }
   };
-  return { feed, names, more, dismiss };
+  return { open, history, events, names, paging, dismiss };
 }
 
 /** @param {{full?:boolean}} props - Include historical records */
 export const AlertFeed = ({ full = false }) => {
-  const { feed, names, more, dismiss } = useAlerts(full);
-  if (feed.loading && !feed.data) {
+  const { open, history, events, names, paging, dismiss } = useAlerts(full);
+  if (open.loading && !open.data) {
     return html`<${SkeletonCard}
       shape="list"
       rows=${full ? 6 : 2}
       label="Loading alerts"
     />`;
   }
-  return html`${feed.error ? html`<${ErrorNotice} error=${feed.error} />` : null}
-  ${feed.data ? html`<${Alerts} events=${feed.data.events} names=${names} full=${full} dismiss=${isAdmin() ? dismiss : undefined} />` : null}
-  ${full && feed.data?.next ? html`<button onClick=${more}>Load older alerts</button>` : null}`;
+  return html`<${ErrorNotice} error=${open.error} retry=${open.reload} />
+    <${ErrorNotice} error=${history.error} retry=${history.reload} />
+    <${Alerts}
+      events=${events}
+      names=${names}
+      full=${full}
+      dismiss=${isAdmin() ? dismiss : undefined}
+      historyFooter=${html`<${PagingFooter} paging=${paging} moreLabel="Load older alerts" />`}
+    />`;
 };
 
 /** Search and browse the alert history. */

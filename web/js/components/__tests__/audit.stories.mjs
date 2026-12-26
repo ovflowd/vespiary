@@ -81,7 +81,7 @@ export const Live = {
     );
     // Each applies as it changes, so no button does.
     await expect(bar.querySelector('.primary')).toBeNull();
-    const clear = canvas.getByRole('button', { name: 'Clear' });
+    const clear = canvas.getByRole('button', { name: 'Reset filters' });
     const controls = [...bar.querySelectorAll('input,select'), clear];
     await expect(controls).toHaveLength(5);
     const height =

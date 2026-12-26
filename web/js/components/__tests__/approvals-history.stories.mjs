@@ -222,7 +222,7 @@ export const ExportMenu = {
 export const Empty = {
   args: { state: 'expired' },
   play: async ({ canvas }) => {
-    await canvas.findByText('Nothing matches these filters');
+    await canvas.findByText('No matching decisions');
     await expect(
       canvas.getByRole('button', { name: /^Export$/ })
     ).toBeDisabled();

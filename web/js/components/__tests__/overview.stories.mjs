@@ -1,9 +1,11 @@
+import { Fragment } from 'preact';
 import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { status } from '../../lib/status.mjs';
 import { OverviewPage } from '../../pages/overview.mjs';
+import { resolve } from '../../routes.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { expectCardPadding } from './card-padding.mjs';
 import { expectHeaderAlignment } from './header-alignment.mjs';
@@ -56,6 +58,45 @@ const usageWindows = ['session', 'weekly', 'weekly_opus'].map((kind, i) => ({
   usedPercent: 35 + 20 * i,
 }));
 
+/**
+ * @param {Record<string, any>} parameters - The story's review state
+ * @param {number} count - How many review loops to show */
+function reviewMetrics(parameters, count) {
+  const { idle, paused, dismiss, long, decisions = 1 } = parameters;
+  let statuses = ['needs owner', 'fixing', 'pending'];
+  if (paused) {
+    statuses = ['pending', 'reviewing'];
+  } else if (dismiss) {
+    statuses = ['fix failed', 'reviewing'];
+  }
+  return {
+    paused: Boolean(paused),
+    items: Array.from({ length: idle ? 0 : count }, (_, i) => ({
+      id: `work${i}`,
+      title: i
+        ? `Deploy change ${i}`
+        : 'Fix: Fix: Fix: Fix round 3: Fix round 2: Review publishing',
+      ...(long && {
+        title: `${i === 0 ? 'Fix round 3: ' : ''}Keep the queue readable while change ${i} waits`,
+        unpublished: true,
+        findings: 12,
+      }),
+      round: i + 1,
+      needsAction: !paused && (i === 0 || (dismiss && i % 2 === 0)),
+      status: statuses[paused || dismiss ? i % 2 : Math.min(i, 2)],
+      dismissible: paused
+        ? i % 2 === 0
+        : i === 0 || Boolean(dismiss && i % 2 === 0),
+      trend: ['flat', 'converging', 'diverging'][i % 3],
+    })),
+    followUpCount: idle ? 0 : 5,
+    stuck: idle ? 0 : decisions,
+    converging: idle ? 0 : 3,
+    roundsToApproval: [2, 4],
+    approvalRate: 0.75,
+  };
+}
+
 /** @type {Meta<typeof OverviewPage>} */
 export default {
   title: 'Pages/Overview',
@@ -93,7 +134,6 @@ export default {
       approvals: { pending: 1 },
       usage: { today: { inputTokens: 175000, costUsd: 1.75 } },
     };
-    const decisions = parameters.decisions ?? 1;
     const get = spyOn(api, 'get').mockImplementation(async path => {
       if (path.startsWith('/jobs/work')) {
         return {
@@ -103,32 +143,7 @@ export default {
         };
       }
       if (path === '/review/metrics') {
-        return {
-          items: parameters.idle
-            ? []
-            : Array.from({ length: count }, (_, i) => ({
-                id: `work${i}`,
-                title: i
-                  ? `Deploy change ${i}`
-                  : 'Fix: Fix: Fix: Fix round 3: Fix round 2: Review publishing',
-                ...(parameters.long && {
-                  title: `${i === 0 ? 'Fix round 3: ' : ''}Keep the queue readable while change ${i} waits`,
-                  unpublished: true,
-                  findings: 12,
-                }),
-                round: i + 1,
-                needsAction: i === 0 || (parameters.dismiss && i % 2 === 0),
-                status: parameters.dismiss
-                  ? ['fix failed', 'reviewing'][i % 2]
-                  : ['needs owner', 'fixing', 'pending'][Math.min(i, 2)],
-                trend: ['flat', 'converging', 'diverging'][i % 3],
-              })),
-          followUpCount: parameters.idle ? 0 : 5,
-          stuck: parameters.idle ? 0 : decisions,
-          converging: parameters.idle ? 0 : 3,
-          roundsToApproval: [2, 4],
-          approvalRate: 0.75,
-        };
+        return reviewMetrics(parameters, count);
       }
       if (path === '/capacity') {
         if (parameters.idle) {
@@ -228,13 +243,10 @@ export const Busy = {
       canvas.getByRole('link', { name: 'Review publishing' })
     ).toBeVisible();
     const review = canvas.getByRole('region', { name: 'Review loops' });
-    const followUps = canvas.getByRole('link', {
-      name: 'Follow-ups 5 need you',
-    });
-    await expect(review).toContainElement(followUps);
-    await expect(followUps).toHaveAttribute('href', '#/followups');
+    await expect(
+      within(review).getByRole('link', { name: 'All review loops' })
+    ).toHaveAttribute('href', '#/review-loops');
     const pairs = [
-      [followUps.querySelector('span'), followUps.querySelector('.badge')],
       [
         root.querySelector('.alerts h2 > span'),
         root.querySelector('.alerts h2 > .badge'),
@@ -351,11 +363,6 @@ export const Busy = {
     await expect(feed.bottom - link.bottom).toBeLessThan(24);
     // A ticking time is no news: the list announces nothing.
     await expect(list.closest('[aria-live]')).toBeNull();
-    await userEvent.click(canvas.getByRole('button', { name: 'View all 8' }));
-    await expect(
-      document.querySelectorAll('dialog .review-chains li')
-    ).toHaveLength(8);
-    await userEvent.keyboard('{Escape}');
   },
 };
 
@@ -404,8 +411,6 @@ export const Few = {
         ).toHaveLength(2);
       });
     }
-    // Both are on screen, so no link offers to show them all.
-    await expect(canvas.queryByText(/^View all \d/)).toBeNull();
     await expect(
       canvas.getByRole('link', { name: 'View all alerts' })
     ).toBeVisible();
@@ -431,7 +436,7 @@ export const DismissLoops = {
     rights: { admin: true, actions: [], projects: null },
   },
   play: async ({ canvas }) => {
-    const post = spyOn(api, 'post').mockResolvedValue({});
+    const post = spyOn(api, 'post').mockResolvedValue({ skipped: [] });
     try {
       const bulk = await canvas.findByRole('button', {
         name: 'Dismiss all shown (3)',
@@ -439,12 +444,11 @@ export const DismissLoops = {
       await userEvent.click(bulk);
       const confirm = await canvas.findByRole('button', { name: 'Dismiss' });
       await userEvent.click(confirm);
-      await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
-      for (const i of [0, 2, 4]) {
-        await expect(post).toHaveBeenCalledWith(`/jobs/work${i}/review-loop`, {
-          action: 'dismiss',
-        });
-      }
+      await waitFor(() =>
+        expect(post).toHaveBeenCalledWith('/review/loops/dismiss', {
+          ids: ['work0', 'work2', 'work4'],
+        })
+      );
     } finally {
       post.mockRestore();
     }
@@ -488,11 +492,81 @@ export const LongDecisions = {
     await userEvent.click(
       within(confirmation).getByRole('button', { name: 'Cancel' })
     );
-    await userEvent.click(canvas.getByRole('button', { name: 'View all 8' }));
-    await waitFor(() =>
-      expectReadableTitles(
-        document.querySelectorAll('dialog[open] .review-chains li')
-      )
-    );
+  },
+};
+
+/** @type {StoryObj<typeof OverviewPage>} */
+export const PausedReviews = {
+  parameters: {
+    paused: true,
+    decisions: 0,
+    rights: { admin: true, actions: [], projects: null },
+  },
+  play: async ({ canvas }) => {
+    const region = await canvas.findByRole('region', { name: 'Review loops' });
+    const card = within(region);
+    await expect(card.getByText(/Review autopilot is paused\./)).toBeVisible();
+    await expect(card.queryByText('Pending')).toBeNull();
+    await expect(
+      card.getByRole('link', { name: 'All review loops' })
+    ).toHaveAttribute('href', '#/review-loops');
+  },
+};
+
+/** @type {StoryObj<typeof OverviewPage>} */
+export const PausedReviewsPage = {
+  parameters: PausedReviews.parameters,
+  render: () => html`<${Fragment}>${resolve('/review-loops').view}<//>`,
+  play: async ({ canvas }) => {
+    await canvas.findByText(/Review autopilot is paused\./);
+    await expect(canvas.queryByText('Pending')).toBeNull();
+    await expect(
+      canvas.queryByRole('button', { name: 'Dismiss Deploy change 1' })
+    ).toBeNull();
+    const post = spyOn(api, 'post').mockResolvedValue({ skipped: [] });
+    try {
+      const bulk = canvas.getByRole('button', {
+        name: 'Dismiss all waiting (4)',
+      });
+      await userEvent.click(bulk);
+      let confirm = await canvas.findByRole('alertdialog', {
+        name: 'Dismiss 4 review loops?',
+      });
+      await expect(post).not.toHaveBeenCalled();
+      await userEvent.click(
+        within(confirm).getByRole('button', { name: 'Cancel' })
+      );
+      await expect(post).not.toHaveBeenCalled();
+
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Dismiss Deploy change 6' })
+      );
+      confirm = await canvas.findByRole('alertdialog', {
+        name: 'Dismiss this review loop?',
+      });
+      await userEvent.click(
+        within(confirm).getByRole('button', { name: 'Dismiss' })
+      );
+      await waitFor(() =>
+        expect(post).toHaveBeenCalledWith('/jobs/work6/review-loop', {
+          action: 'dismiss',
+        })
+      );
+
+      await userEvent.click(bulk);
+      confirm = await canvas.findByRole('alertdialog', {
+        name: 'Dismiss 4 review loops?',
+      });
+      await userEvent.click(
+        within(confirm).getByRole('button', { name: 'Dismiss' })
+      );
+      await waitFor(() =>
+        expect(post).toHaveBeenCalledWith('/review/loops/dismiss', {
+          ids: ['work0', 'work2', 'work4', 'work6'],
+        })
+      );
+    } finally {
+      post.mockRestore();
+    }
   },
 };

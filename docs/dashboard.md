@@ -146,6 +146,8 @@ you point at it. Alt+Z moves the focus there.
 
 ## Alerts
 
+Open **Alerts** under **Observe** in the main navigation.
+
 An alert closes by itself once it is no longer true. A node that comes back closes the alert that
 it stopped responding, a push closes the one about an unsaved branch, and an answer closes the one
 about a blocked job. The same goes for reviews that move on or whose work landed, reviewed work the
@@ -166,11 +168,12 @@ the rest of the open alerts and recent news, and **Info** only the news and what
 An alert is marked **Stale** when nothing new came in for a day, or for 30 minutes when it warns of
 a single event in a job. Stale alerts move to the end of **All**. After a week they expire.
 
-Owners can select alerts and choose **Actions → Dismiss for everyone**. That closes them with their
-earlier repeats, and the next repeat shows up as a new alert, also when a retried merge fails again.
+Owners can select individual rows or use **Select all matching** with the current filter and
+search, then choose **Actions → Dismiss for everyone** and confirm. That closes the selected alerts and their
+earlier repeats. The next repeat shows up as a new alert.
 
-Search looks in title, subject, detail and the reason in History. Use **Load older alerts** for more
-of the past. Logs retains the individual events.
+Search looks in title, subject, detail and the reason in History. Scroll down in **History** to
+load older alerts. Logs retains the individual events.
 
 ## Queue and jobs
 
@@ -439,9 +442,9 @@ items need attention, with the total on **Installed**.
 MCP servers and skills. Search by name and choose a kind. Switch to **Marketplace** to keep
 that search while browsing new integrations. Filter inventory by status, updates or node.
 Agent programs and models have one card each, with the nodes that have them. Kinds without a
-connection are listed under **Not connected yet**. Choose **Connect** there or when no
-installations match your filters to browse Marketplace for that kind. **Clear filters** restores
-the full inventory.
+connection are listed under **Not connected yet**. Choose **Connect** there to browse Marketplace
+for that kind. When no installations match your filters, **Reset filters** restores the full
+inventory.
 Choose **Installation** for shared connections and pins. The gear on a card opens a menu
 that opens the integration's own page, signs in again and disconnects.
 

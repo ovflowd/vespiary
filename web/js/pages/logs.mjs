@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { CliCommands } from '../components/cli-commands.mjs';
+import { FilteredEmpty } from '../components/filtered-empty.mjs';
 import { Icon } from '../components/icons.mjs';
 import { LiveBadge } from '../components/live-badge.mjs';
 import { LogTable } from '../components/log-table.mjs';
@@ -13,7 +14,7 @@ import { html } from '../lib/html.mjs';
 import { subscribe } from '../lib/live.mjs';
 import { PageBudget, readMore, REPLAY } from '../lib/paging.mjs';
 import { useProjects } from '../lib/resources.mjs';
-import { location } from '../lib/router.mjs';
+import { location, setQuery } from '../lib/router.mjs';
 import { LIVE_LIST_TOP_PX, scrollToNewest } from './live-list-scroll.mjs';
 import { filtersOf, LogFiltersBar } from './logs/filters.mjs';
 import { useLogNames } from './logs/references.mjs';
@@ -284,10 +285,15 @@ const LogList = ({ log, filters, names }) => {
   }
 
   if (empty && !log.paging.next) {
+    if (filtered) {
+      return html`<${Card}
+        ><${FilteredEmpty}
+          title="No matching log entries"
+          onReset=${() => setQuery({ category: null, level: null, q: null, project: null, node: null, since: null })}
+      /><//>`;
+    }
     return html`<${Card}
-      ><${Empty}
-        title=${filtered ? 'No matching log entries' : 'No log entries yet'}
-      >
+      ><${Empty} title="No log entries yet">
         ${filters.level === 'debug' ? null : html`<p class="muted small">Lower the severity to see more.</p>`}
       <//><//
     >`;

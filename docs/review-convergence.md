@@ -3,8 +3,9 @@
 The **Review loops** card on the Overview page lists the loops that are running or wait for a person.
 The ones that need you come first, counted as **review loops waiting for a decision**: a question to
 answer, a failed fix or a stuck loop. Each says what to do and, if the last review left any, how many
-blockers. Administrators and owners can [dismiss](review-autopilot.md#dismiss-a-waiting-loop) them
-there. The card's **Follow-ups** link says how many defects need your decision.
+blockers. When review autopilot is paused, pending loops say they are waiting for reviews to resume.
+Administrators and owners can [dismiss](review-autopilot.md#dismiss-a-waiting-loop) waiting loops.
+The card's **All review loops** link opens the full list.
 
 The daemon gives each reviewed work item the original job ID as its chain ID.
 The first review covers the whole branch. Later reviews verify prior blockers
@@ -179,7 +180,7 @@ Open **Follow-ups** in the dashboard. **Needs you** has what a person must
 decide: critical and high severity security, data loss, lost draft and upgrade
 problems, and questions an agent asked. Fix it with an agent, with a note if
 you like, or dismiss it to accept it. The sidebar and Overview count only these. A review loop that
-waits for a decision is not a follow-up: **Needs you** links to Overview when there are any.
+waits for a decision is not a follow-up: **Needs you** links to **Review loops** when there are any.
 
 **For agents** has the rest. **Clean up** queues one job for up to 20 related
 follow-ups of a project. The job checks each one against the target, closes what

@@ -202,7 +202,7 @@ hr {
 }
 @media (min-width: 901px) and (max-height: 60rem) {
   #main-navigation .nav a {
-    padding-block: 0.23rem;
+    padding-block: 0.15rem;
   }
   #main-navigation .nav {
     gap: 0;

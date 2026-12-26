@@ -5,6 +5,7 @@ import { html } from '../lib/html.mjs';
 import { releaseOrder, sectionsFor } from '../lib/release-notes.mjs';
 import { countWords } from './count-label.mjs';
 import { CheckField, SearchField } from './fields.mjs';
+import { FilteredEmpty } from './filtered-empty.mjs';
 import { Markdown } from './markdown.mjs';
 import { imageTarget } from './markdown/urls.mjs';
 import { Badge, Time } from './ui.mjs';
@@ -104,6 +105,28 @@ const matching = (releases, query, security, since) =>
       : [{ release, sections, fresh }];
   });
 
+/** @param {{query:string,setQuery:(value:string)=>void,security:boolean,setSecurity:(value:boolean)=>void}} props - What narrows the notes */
+const NoteFilters = ({ query, setQuery, security, setSecurity }) =>
+  html`<div class="row">
+    <${SearchField}
+      label="Search release notes"
+      placeholder="Search release notes"
+      value=${query}
+      onChange=${setQuery}
+    />
+    <${CheckField}
+      label="Security fixes only"
+      checked=${security}
+      onChange=${setSecurity}
+    />
+  </div>`;
+
+/** @param {{filtering:boolean,reset:()=>void}} props - Whether a filter hides the notes */
+const NoNotes = ({ filtering, reset }) =>
+  filtering
+    ? html`<${FilteredEmpty} title="No matching changes" onReset=${reset} />`
+    : html`<p class="muted" role="status">No release notes supplied.</p>`;
+
 /**
  * A newest-first timeline. The previous installation can differ from the
  * running version when showing the dialog immediately after an upgrade.
@@ -130,24 +153,17 @@ export const ReleaseNotes = ({
   const hidden = results.length - visible.length;
   return html`<div class="release-notes">
     ${count ? html`<strong>What's new since your version (${since})</strong>` : null}
+    ${searchable && html`<${NoteFilters} ...${{ query, setQuery, security, setSecurity }} />`}
     ${
-      searchable
-        ? html`<div class="row">
-            <${SearchField}
-              label="Search release notes"
-              placeholder="Search release notes"
-              value=${query}
-              onChange=${setQuery}
-            />
-            <${CheckField}
-              label="Security fixes only"
-              checked=${security}
-              onChange=${setSecurity}
-            />
-          </div>`
-        : null
+      !visible.length &&
+      html`<${NoNotes}
+        filtering=${filtering}
+        reset=${() => {
+          setQuery('');
+          setSecurity(false);
+        }}
+      />`
     }
-    ${!visible.length ? html`<p class="muted" role="status">${filtering ? 'No matching changes.' : 'No release notes supplied.'}</p>` : null}
     ${visible.map(
       ({ release, sections, fresh }) =>
         html`<div class="release-entry">

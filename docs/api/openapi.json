@@ -3320,7 +3320,7 @@
           "Jobs"
         ],
         "summary": "Pause, resume, cancel or dismiss a review loop",
-        "description": "Roles: `admin`.\n\nPause holds new rounds and queued children. Cancel also cancels the active review or fix. Dismiss ends a loop waiting for a person without approving the work, and cancels its queued and parked fix or review.",
+        "description": "Roles: `admin`.\n\nPause holds new rounds and queued children. Cancel also cancels the active review or fix. Dismiss ends a loop waiting for a decision, or a pending loop held by the global review pause, and cancels its queued and parked children.",
         "parameters": [
           {
             "name": "id",
@@ -3352,6 +3352,57 @@
                 },
                 "required": [
                   "action"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/review/loops/dismiss": {
+      "post": {
+        "operationId": "dismissReviewLoops",
+        "tags": [
+          "Jobs"
+        ],
+        "summary": "Dismiss selected waiting review loops",
+        "description": "Roles: `admin`.\n\nPass the original job IDs from the review metrics list. The response has dismissed and skipped ID arrays. Missing jobs and loops that are no longer waiting are skipped.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  }
+                },
+                "required": [
+                  "ids"
                 ],
                 "additionalProperties": false
               }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
+import { FilteredEmpty } from '../../components/filtered-empty.mjs';
 import { LogTable } from '../../components/log-table.mjs';
 import { Card, Empty, ErrorNotice } from '../../components/ui.mjs';
 import { useActorText } from '../../lib/actor-names.mjs';
@@ -118,8 +119,8 @@ const mentions = (parts, { event, description, node }, q) =>
     .toLowerCase()
     .includes(q.toLowerCase());
 
-/** @param {{receipts:any[],category:string,q:string,names?:string[],hub?:string}} props - Owner history */
-export const Activity = ({ receipts, category, q, names, hub }) => {
+/** @param {{receipts:any[],category:string,q:string,names?:string[],hub?:string,onReset?:()=>void}} props - Owner history */
+export const Activity = ({ receipts, category, q, names, hub, onReset }) => {
   const [rows, set] = useState(/** @type {any[]} */ ([]));
   const [cursor, next] = useState(/** @type {string|null} */ (''));
   const [error, fail] = useState(/** @type {Error|null} */ (null));
@@ -175,7 +176,7 @@ export const Activity = ({ receipts, category, q, names, hub }) => {
     <${ErrorNotice} error=${error} retry=${more} />
     ${visible.length > 0 && html`<${Timeline} rows=${visible} names=${labels} />`}
     ${cursor !== null ? html`<button type="button" class="small" ref=${button} onClick=${more}>Load older activity</button>` : null}
-    ${cursor === null && !visible.length ? html`<${Card}><${Empty} title="No matching activity" /><//>` : null}
+    ${cursor === null && !visible.length ? html`<${Card}>${onReset && (q || category) ? html`<${FilteredEmpty} title="No matching activity" onReset=${onReset} />` : html`<${Empty} title="No activity yet" />`}<//>` : null}
   </section>`;
 };
 

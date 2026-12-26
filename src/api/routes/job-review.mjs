@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { hasErrorCode } from '#core/errors.mjs';
+
 import { requireAdmin } from '../auth/guard.mjs';
 import { audit, idParams, validate } from '../helpers.mjs';
 
@@ -9,6 +11,23 @@ import { audit, idParams, validate } from '../helpers.mjs';
 export const reviewControl = z.strictObject({
   action: z.enum(['pause', 'resume', 'cancel', 'dismiss']),
 });
+export const dismissReviewLoops = z.strictObject({
+  ids: z.array(idParams.shape.id).min(1),
+});
+
+/** Apply one control and record the administrator who made the decision.
+ * @param {RouteContext} ctx - Services
+ * @param {FastifyRequest} request - Administrator decision
+ * @param {string} id - Job
+ * @param {z.infer<typeof reviewControl>['action']} action - Loop control */
+async function applyControl(ctx, request, id, action) {
+  const result = await ctx.services.reviews.control(id, action);
+  await audit(ctx.services, request, {
+    action: `review.${action}`,
+    target: result.id,
+  });
+  return result;
+}
 
 /** @type {RouteSpec[]} */
 export const REVIEW_ROUTES = [
@@ -21,12 +40,34 @@ export const REVIEW_ROUTES = [
     async handler(ctx, request) {
       const { id } = validate(idParams, request.params, 'params');
       const { action } = validate(reviewControl, request.body, 'body');
-      const result = await ctx.services.reviews.control(id, action);
-      await audit(ctx.services, request, {
-        action: `review.${action}`,
-        target: result.id,
-      });
-      return result;
+      return applyControl(ctx, request, id, action);
+    },
+  },
+  {
+    method: 'POST',
+    url: '/review/loops/dismiss',
+    preHandler: requireAdmin(),
+    /** @param {RouteContext} ctx - Services
+     * @param {FastifyRequest} request - Confirmed selection */
+    async handler(ctx, request) {
+      const { ids } = validate(dismissReviewLoops, request.body, 'body');
+      const dismissed = [];
+      const skipped = [];
+      for (const id of new Set(ids)) {
+        try {
+          await applyControl(ctx, request, id, 'dismiss');
+          dismissed.push(id);
+        } catch (error) {
+          if (
+            !hasErrorCode(error, 'E_CONFLICT') &&
+            !hasErrorCode(error, 'E_NOT_FOUND')
+          ) {
+            throw error;
+          }
+          skipped.push(id);
+        }
+      }
+      return { dismissed, skipped };
     },
   },
   {

@@ -1,15 +1,15 @@
+import { FilteredEmpty } from '../../components/filtered-empty.mjs';
 import { Results } from '../../components/marketplace.mjs';
 import {
   PullProgress,
   RUNTIME_LABELS,
 } from '../../components/model-catalogue.mjs';
-import { Empty } from '../../components/ui.mjs';
 import { UnreachableNodes } from '../../components/unreachable-nodes.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { nodeNames } from '../../lib/node-names.mjs';
 import { releaseOrder } from '../../lib/release-notes.mjs';
-import { href, location, navigate } from '../../lib/router.mjs';
+import { location, navigate, setQuery } from '../../lib/router.mjs';
 import { IntegrationsList } from './overview.mjs';
 import { CATEGORIES, GROUP_TITLES, integrationPath } from './sections.mjs';
 
@@ -141,21 +141,6 @@ function installedFilter(query) {
     );
 }
 
-/** @param {URLSearchParams} query - Current inventory filters */
-function installedEmpty(query) {
-  const category = query.get('category');
-  const target =
-    category && Object.hasOwn(CATEGORIES, category)
-      ? `${path}?category=${category}`
-      : path;
-  return html`<${Empty} title="No matching installations">
-    <span class="row">
-      <a href=${href(target)}>Connect</a>
-      <a href=${href('/integrations/installed')}>Clear filters</a>
-    </span>
-  <//>`;
-}
-
 /** @param {any[]} nodes - Runtime inventory */
 function inventory(nodes) {
   return nodes.flatMap(({ node, runtimes }) =>
@@ -267,7 +252,7 @@ export function Installed({
   const empty = !connections.length && !extra.length && !transfers.length;
   return html`<div class="stack installed">
     <${UnreachableNodes} entries=${unreachable} />
-    ${empty && ready && filtered && !unreachable.length ? installedEmpty(query) : null}
+    ${empty && ready && filtered && !unreachable.length ? html`<${FilteredEmpty} title="No matching installations" onReset=${() => setQuery({ q: null, node: null, category: null, status: null, page: null })} />` : null}
     ${
       transfers.length
         ? html`<section class="stack integration-group">

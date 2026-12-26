@@ -11,6 +11,9 @@ All notable changes to Vespiary are listed here.
 - One passkey confirmation now covers every sensitive action for ten minutes in that browser
   session, landing and bulk approval included, where each took a sign-in of its own before. Letting
   the merge queue land for some hours asks first instead.
+- Show why review loops are waiting when autopilot is paused and let administrators dismiss them one at a time or in bulk.
+- Open Alerts from the sidebar, select all matching alerts, see bulk dismissals update promptly, and scroll to load older history.
+- Filtered dashboard lists share one empty state with a Reset filters button.
 
 ### Fixed
 

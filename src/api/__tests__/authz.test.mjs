@@ -362,6 +362,7 @@ const NOT_SENSITIVE = {
     'POST /api/v1/followups/:id/export',
     'POST /api/v1/queue/clear',
     'POST /api/v1/jobs/:id/review-loop',
+    'POST /api/v1/review/loops/dismiss',
     'POST /api/v1/jobs/:id/stop-autopilot',
     'POST /api/v1/jobs/:id/stack',
     'POST /api/v1/jobs/:id/node',

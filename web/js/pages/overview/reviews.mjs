@@ -1,11 +1,16 @@
-import { useState } from 'preact/hooks';
-
 import { ActionButton } from '../../components/buttons.mjs';
-import { confirmAction, Modal } from '../../components/dialog.mjs';
+import { confirmAction } from '../../components/dialog.mjs';
 import { RelatedRunAgain } from '../../components/job-actions.mjs';
 import { RowActions } from '../../components/row-actions.mjs';
+import { SkeletonCard } from '../../components/skeleton.mjs';
 import { JobTitle, workTitle } from '../../components/truncated-text.mjs';
-import { Badge, Card } from '../../components/ui.mjs';
+import {
+  Badge,
+  Card,
+  Empty,
+  ErrorNotice,
+  PageHeader,
+} from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import { plural, sentenceCase } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
@@ -30,26 +35,26 @@ const tones = {
 /** How many review loops the card shows. */
 const PREVIEWS = 5;
 
-/** @typedef {{items:any[],reload:()=>Promise<void>}} Selection */
+/** @typedef {{id:string,title:string,status:string,needsAction:boolean,dismissible:boolean,unpublished:boolean,findings:number,round?:number}} ReviewLoop */
+/** @typedef {{items:ReviewLoop[],paused?:boolean,stuck:number,followUpCount:number,approvalRate:number|null,roundsToApproval:number[]}} ReviewMetrics */
+/** @typedef {{items:ReviewLoop[],reload:()=>Promise<void>,all?:boolean}} Selection */
 
-/** @param {Selection} props - Only the rows on screen */
-function Dismiss({ items, reload }) {
-  const selected = items.filter(item => item.needsAction);
-  if (!isAdmin() || !selected.length) {
-    return null;
-  }
+/** @param {Selection} props - The loops the administrator is confirming */
+function Dismiss({ items, reload, all }) {
   const single = items.length === 1;
-  const label = single ? 'Dismiss' : `Dismiss all shown (${selected.length})`;
-  const name = workTitle(items[0].title, items[0].autopilot?.rootTitle);
+  const label = single
+    ? 'Dismiss'
+    : `Dismiss all ${all ? 'waiting' : 'shown'} (${items.length})`;
+  const name = workTitle(items[0].title);
   const effect = single
-    ? `This permanently stops the review of “${name}”, cancels its waiting jobs and withdraws its pending questions. It does not approve the work or resolve findings. Check the last review before dismissing.`
-    : 'This permanently stops the selected reviews, cancels their waiting jobs and withdraws pending questions. It does not approve any work or resolve findings. Check the last review before dismissing.';
+    ? `This permanently stops the review of “${name}”, cancels its waiting jobs and withdraws its pending questions. Any review reports and findings stay in the job history.`
+    : 'This permanently stops the selected review loops, cancels their waiting jobs and withdraws pending questions. Any review reports and findings stay in the job history.';
   /** Leave active reviews and anything that started since the list loaded alone. */
   async function dismiss() {
     const confirmed = await confirmAction({
       title: single
         ? 'Dismiss this review loop?'
-        : `Dismiss ${plural(selected.length, 'review loop')}?`,
+        : `Dismiss ${plural(items.length, 'review loop')}?`,
       body: effect,
       confirmLabel: 'Dismiss',
       danger: true,
@@ -57,21 +62,23 @@ function Dismiss({ items, reload }) {
     if (!confirmed) {
       return;
     }
-    let failed = 0;
-    for (const item of selected) {
-      try {
-        await api.post(`/jobs/${encodeURIComponent(item.id)}/review-loop`, {
+    try {
+      if (single) {
+        await api.post(`/jobs/${encodeURIComponent(items[0].id)}/review-loop`, {
           action: 'dismiss',
         });
-      } catch {
-        failed++;
+        return;
       }
-    }
-    await reload();
-    if (failed) {
-      throw new Error(
-        `Could not dismiss ${plural(failed, 'review loop')}. Check the updated list.`
-      );
+      const { skipped } = await api.post('/review/loops/dismiss', {
+        ids: items.map(item => item.id),
+      });
+      if (skipped.length) {
+        throw new Error(
+          `Could not dismiss ${plural(skipped.length, 'review loop')}. Check the updated list.`
+        );
+      }
+    } finally {
+      await reload();
     }
   }
   return html`<${ActionButton}
@@ -91,83 +98,123 @@ const guidance = {
   stuck: 'Check the last review',
 };
 
-/** @param {Selection} props - Work and current loop state */
-function Chains({ items, reload }) {
-  return html`<ul class="review-chains small">
-      ${items.map(
-        item =>
-          html`<li
-            key=${item.id}
-            class=${item.needsAction ? 'decision' : undefined}
-          >
-            <${JobTitle} job=${item} href=${href(jobPath(item.id))} />
-            ${
-              item.needsAction
-                ? html`<span class="review-next"
-                      >${item.unpublished ? 'Check why the branch could not be published' : guidance[item.status]}${item.findings > 0 && ` · ${plural(item.findings, 'blocker')}`}</span
-                    >
-                    <${Dismiss} items=${[item]} reload=${reload} />`
-                : html`<${Badge} tone=${tones[item.status]}
-                      >${sentenceCase(item.status ?? '')}<//
-                    >
-                    ${item.round ? html`<${Badge} plain>Round ${item.round}<//>` : null}`
-            }
-            <${RowActions}><${RelatedRunAgain} id=${item.id} /><//>
-          </li>`
-      )}
-    </ul>
-    ${items.filter(item => item.needsAction).length > 1 && html`<${Dismiss} items=${items} reload=${reload} />`}`;
+/** @param {{item:ReviewLoop,held?:boolean}} props - Current state of one loop */
+function LoopStatus({ item, held }) {
+  if (item.needsAction) {
+    const next = item.unpublished
+      ? 'Check why the branch could not be published'
+      : guidance[item.status];
+    return html`<span class="review-next"
+      >${next}${item.findings > 0 && ` · ${plural(item.findings, 'blocker')}`}</span
+    >`;
+  }
+  // The card says once why these wait.
+  if (held) {
+    return null;
+  }
+  return html`<${Badge} tone=${tones[item.status]}
+      >${sentenceCase(item.status)}<//
+    >
+    ${item.round ? html`<${Badge} plain>Round ${item.round}<//>` : null}`;
 }
 
-/** Summarize active review work and link to individual decisions. */
+/** @param {Selection & {paused?:boolean}} props - Work and current loop state */
+function Chains({ items, reload, all, paused }) {
+  const admin = isAdmin();
+  const selected = admin ? items.filter(item => item.dismissible) : [];
+  const bulk =
+    selected.length > 1 &&
+    html`<${Dismiss} items=${selected} reload=${reload} all=${all} />`;
+  return html` ${all && bulk && html`<div class="control-row">${bulk}</div>`}
+    <ul class="review-chains small">
+      ${items.map(item => {
+        const held = paused && item.status === 'pending';
+        return html`<li
+          key=${item.id}
+          class=${item.needsAction ? 'decision' : undefined}
+        >
+          <${JobTitle} job=${item} href=${href(jobPath(item.id))} />
+          <${LoopStatus} item=${item} held=${held} />
+          ${admin && item.dismissible && html`<${Dismiss} items=${[item]} reload=${reload} />`}
+          <${RowActions}><${RelatedRunAgain} id=${item.id} /><//>
+        </li>`;
+      })}
+    </ul>
+    ${!all && bulk}`;
+}
+
+/** Load the same scoped list on Overview and the review loops page.
+ * @returns {import('../../types.d.ts').Resource<ReviewMetrics>} Current metrics */
+function useReviewLoops() {
+  return useResource(signal => api.get('/review/metrics', { signal }), [], {
+    events: ['job.review', 'job.updated', 'job.queued', 'settings.changed'],
+    intervalMs: 30000,
+  });
+}
+
+/** @param {{data:ReviewMetrics}} props - Why reviews are waiting */
+function WaitingSummary({ data }) {
+  return html` ${data.paused && html`<p class="small">Review autopilot is paused. Pending reviews wait until you resume it.</p>`}
+  ${data.stuck > 0 && html`<p class="small">${plural(data.stuck, 'review loop')} waiting for a decision</p>`}`;
+}
+
+/** Summarize active review work and link to the full list. */
 export function ReviewOverview() {
-  const [expanded, setExpanded] = useState(false);
-  const { data, reload } = useResource(
-    signal => api.get('/review/metrics', { signal }),
-    [],
-    { events: ['job.review', 'job.updated', 'job.queued'], intervalMs: 30000 }
-  );
+  const { data, reload } = useReviewLoops();
   if (!data) {
     return null;
   }
-  const rounds = /** @type {number[]} */ (data.roundsToApproval);
-  const items = /** @type {any[]} */ (data.items);
+  const { items } = data;
   return html`<${Card}
     class="overview-reviews"
     title="Review loops"
-    actions=${html`<a class="card-link small" href=${href('/followups')}><span>Follow-ups</span>${data.followUpCount > 0 && html`<${Badge} tone="warn">${data.followUpCount} ${data.followUpCount === 1 ? 'needs' : 'need'} you<//>`}</a>`}
+    actions=${html`<a class="card-link small" href=${href('/review-loops')}>All review loops</a>`}
   >
+    <${WaitingSummary} data=${data} />
     ${
       items.length
-        ? html`${data.stuck > 0 && html`<p class="small">${plural(data.stuck, 'review loop')} waiting for a decision</p>`}
-            <${Chains} items=${items.slice(0, PREVIEWS)} reload=${reload} />`
+        ? html`<${Chains}
+            items=${items.slice(0, PREVIEWS)}
+            reload=${reload}
+            paused=${data.paused}
+          />`
         : html`<p class="muted small">No active reviews.</p>`
     }
-    ${
-      items.length > 0 &&
-      html`<footer class="card-more">
-        <button
-          class="link"
-          aria-haspopup="dialog"
-          onClick=${() => setExpanded(true)}
-        >
-          ${items.length > PREVIEWS ? `View all ${items.length}` : 'Open review loops'}
-        </button>
-      </footer>`
-    }
-    <${Modal}
-      open=${expanded}
-      title="All review loops"
-      onClose=${() => setExpanded(false)}
-    >
-      <${Chains} items=${items} reload=${reload} />
-      ${
-        data.approvalRate !== null &&
-        html`<footer class="small muted">
-          Approval rate ${Math.round(data.approvalRate * 100)}%
-          ${rounds.length > 0 && ` · Mean rounds to approval ${(rounds.reduce((sum, n) => sum + n, 0) / rounds.length).toFixed(1)}`}
-        </footer>`
-      }
-    <//>
   <//>`;
+}
+
+/** List all review loops, including those held by the global pause. */
+export function ReviewLoopsPage() {
+  const { data, loading, error, reload } = useReviewLoops();
+  const followUps = data?.followUpCount ?? 0;
+  return html`<${PageHeader} title="Review loops">
+      <a href=${href('/followups')}
+        >Follow-ups${followUps ? ` (${followUps} ${followUps === 1 ? 'needs' : 'need'} your decision)` : ''}</a
+      >
+    <//>
+    <${ErrorNotice} error=${error} />
+    ${loading && html`<${SkeletonCard} />`}
+    ${
+      data &&
+      html`<${Card}>
+        <${WaitingSummary} data=${data} />
+        ${
+          data.items.length
+            ? html`<${Chains}
+                items=${data.items}
+                reload=${reload}
+                paused=${data.paused}
+                all
+              />`
+            : html`<${Empty} title="No active reviews" />`
+        }
+        ${
+          data.approvalRate !== null &&
+          html`<footer class="small muted">
+            Approval rate ${Math.round(data.approvalRate * 100)}%
+            ${data.roundsToApproval.length > 0 && ` · Mean rounds to approval ${(data.roundsToApproval.reduce((sum, n) => sum + n, 0) / data.roundsToApproval.length).toFixed(1)}`}
+          </footer>`
+        }
+      <//>`
+    }`;
 }

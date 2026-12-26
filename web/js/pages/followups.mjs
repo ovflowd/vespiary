@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 
+import { FilteredEmpty } from '../components/filtered-empty.mjs';
 import { Icon } from '../components/icons.mjs';
 import { Pagination } from '../components/pagination.mjs';
 import { RowAction } from '../components/row-actions.mjs';
@@ -144,8 +145,8 @@ const Placeholder = ({ decide }) =>
 const WaitingLoops = ({ count }) =>
   count > 0 &&
   html`<p>
-    <a href=${href('/')}
-      >See ${plural(count, 'review loop')} waiting for a decision on Overview</a
+    <a href=${href('/review-loops')}
+      >See ${plural(count, 'review loop')} waiting for a decision</a
     >
   </p>`;
 
@@ -305,11 +306,12 @@ function Results(props) {
     filters.severity
   );
   if (!items.length) {
-    return html`<${Empty} title="No matching follow-ups"
-      ><button type="button" onClick=${() => apply(defaults)}>
-        Reset filters
-      </button><//
-    >`;
+    return filtered
+      ? html`<${FilteredEmpty}
+          title="No matching follow-ups"
+          onReset=${() => apply(defaults)}
+        />`
+      : html`<${Empty} title="No follow-ups yet" />`;
   }
   return html`${toolbar}
     <${DataTable}

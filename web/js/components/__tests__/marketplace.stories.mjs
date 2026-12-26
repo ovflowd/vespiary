@@ -420,16 +420,12 @@ export const InstalledFilteredEmpty = {
     };
   },
   render: () => html`<${Installed} ...${installed} />`,
-  play: async ({ canvas }) => {
-    await expect(canvas.getByRole('link', { name: 'Connect' })).toHaveAttribute(
-      'href',
-      '#/integrations/marketplace?category=git'
+  play: async ({ canvas, userEvent }) => {
+    await expect(canvas.getByText('No matching installations')).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Reset filters' })
     );
-    await expect(
-      canvas.getByRole('link', { name: 'Clear filters' })
-    ).toHaveAttribute('href', '#/integrations/installed');
-    await expect(
-      canvas.queryByRole('button', { name: /Connect/ })
-    ).not.toBeInTheDocument();
+    expect(location.value.query.has('category')).toBe(false);
+    expect(location.value.query.has('status')).toBe(false);
   },
 };

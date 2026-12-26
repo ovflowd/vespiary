@@ -105,6 +105,7 @@ const NAV = [
     count: pendingApprovals,
     counted: ['waiting'],
   },
+  { path: '/alerts', label: 'Alerts', icon: 'alert', group: 'Observe' },
   { path: '/logs', label: 'Logs', icon: 'logs', group: 'Observe' },
   { path: '/usage', label: 'Usage', icon: 'usage', group: 'Observe' },
   { path: '/nodes', label: 'Nodes', icon: 'nodes', group: 'Observe' },

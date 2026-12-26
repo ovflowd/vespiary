@@ -3,7 +3,7 @@ import { trend } from '#src/review/convergence.mjs';
 import { fromJson, inProjects, sqlList, whereClause } from '../utils.mjs';
 import { waiting } from './state.mjs';
 
-/** @import {Series} from './autopilot.mjs' */
+/** @import {Deps,Series} from './autopilot.mjs' */
 /** @import {ServiceDeps} from '../types.d.ts' */
 
 export const needsAction = [
@@ -12,6 +12,12 @@ export const needsAction = [
   'needs owner',
   'needs owner decision',
 ];
+
+/** Whether the loop can be dismissed without interrupting an active round.
+ * @param {string|null} status - Stored review status
+ * @param {boolean} paused - Whether all reviews are held */
+export const canDismiss = (status, paused) =>
+  needsAction.includes(status ?? '') || (status === 'pending' && paused);
 
 /** @param {ServiceDeps} deps - Services
  * @param {readonly string[]|null} projects - Visible projects */
@@ -35,9 +41,11 @@ export function seriesMetrics(data) {
   return { counts, trend: trend(counts) };
 }
 
-/** @param {ServiceDeps} deps - Services
+/** @param {Deps} deps - Services
  * @param {readonly string[]|null} projects - Visible projects */
 export async function reviewMetrics(deps, projects) {
+  const { review } = await deps.settings.get('swarm');
+  const { paused } = review;
   const { where, params } = whereClause([
     ['review_status IS NOT NULL'],
     inProjects('project_id', projects),
@@ -53,6 +61,7 @@ export async function reviewMetrics(deps, projects) {
       title: String(row.title),
       status: String(row.review_status),
       needsAction: needsAction.includes(row.review_status),
+      dismissible: canDismiss(row.review_status, paused),
       unpublished:
         row.review_status === 'stuck' &&
         /^Could not publish /i.test(data.reason ?? ''),
@@ -67,9 +76,14 @@ export async function reviewMetrics(deps, projects) {
   );
   const approvals = items.filter(item => item.status === 'approved');
   return {
+    paused,
     items: items
       .filter(item => item.needsAction || waiting.includes(item.status))
-      .toSorted((a, b) => Number(b.needsAction) - Number(a.needsAction)),
+      .toSorted(
+        (a, b) =>
+          Number(b.needsAction) - Number(a.needsAction) ||
+          Number(b.dismissible) - Number(a.dismissible)
+      ),
     stuck: items.filter(item => item.needsAction).length,
     converging: items.filter(
       item => waiting.includes(item.status) && item.trend === 'converging'
