@@ -107,7 +107,7 @@
     "@preact/signals-core": "1.15.0",
     "@simplewebauthn/browser": "14.2.0",
     "@simplewebauthn/server": "14.2.0",
-    "@slack/bolt": "5.2.0",
+    "@slack/bolt": "5.2.1",
     "@slack/web-api": "8.8.0",
     "@whiskeysockets/baileys": "7.2.3",
     "commander": "15.1.0",
