@@ -22,7 +22,7 @@ const defaults = [
 ];
 
 /** @param {{apply:(input:any)=>void}} props - Owner action */
-export const HubForm = ({ apply }) => {
+const HubForm = ({ apply }) => {
   const [kind, select] = useState('mixed');
   /** @param {Event} event - New source */
   const save = event => {

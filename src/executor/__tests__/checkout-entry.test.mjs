@@ -30,6 +30,7 @@ import { useJail } from '../git-jail/index.mjs';
 import { createWorkspaceContext } from '../workspace-context.mjs';
 import { clean, jailHome, jailJob } from './fixtures/jail-home.mjs';
 
+/** @import {Job} from '#services/types.d.ts' */
 /** @import { TestContext } from 'node:test' */
 /** @typedef {NonNullable<Awaited<ReturnType<typeof jailHome>>>} Home */
 
@@ -71,7 +72,7 @@ const projectOf = async (t, kind) => {
           source: h.root,
         });
   /** @param {string} id - Job
-   * @param {Partial<import('#services/types.d.ts').Job>} [fields] - More of it */
+   * @param {Partial<Job>} [fields] - More of it */
   const prepare = (id, fields) =>
     h.manager.prepare(jailJob(id, fields), project);
   const first = await prepare('j_first');

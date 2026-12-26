@@ -10,12 +10,13 @@ import { JAIL_RETRY_MS } from '../constants.mjs';
 import { dropJail, JailError, useJail } from '../git-jail/index.mjs';
 import { canFinish, jailBroke, sandboxProblemOf } from '../jail-health.mjs';
 
+/** @import {TestContext} from 'node:test' */
 /** @import { ExecutorRuntime } from '../types.d.ts' */
 
 /**
  * An executor with a Git jail, as far as its health looks at one.
  *
- * @param {import('node:test').TestContext} t - Cleanup
+ * @param {TestContext} t - Cleanup
  * @returns {Promise<{ runtime: ExecutorRuntime, home: string, alerts: string[], time: { now: number } }>}
  * The runtime, its home, the alerts it raised and its clock
  */

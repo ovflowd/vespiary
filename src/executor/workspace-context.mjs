@@ -10,6 +10,7 @@ import { MERGES, refuseMovedTwice } from './submodule-moves.mjs';
 /**
  * @import {
  *   GitOptions,
+ *   Workspace,
  *   WorkspaceContext,
  *   WorkspaceManagerDeps,
  *   WorktreeRef,
@@ -305,3 +306,13 @@ export const createWorkspaceContext = ({
       isolated ? pinnedEnv(workspace, base) : base,
   };
 };
+
+/** Resolve the trusted environment afresh for each worktree operation.
+ * @param {WorkspaceContext} context - Trusted Git runner
+ * @param {Workspace} workspace - Active checkout
+ * @returns {GitOptions} Working directory and pinned environment
+ */
+export const worktreeOptions = (context, workspace) => ({
+  cwd: workspace.root,
+  env: context.worktreeEnv(workspace),
+});

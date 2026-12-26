@@ -8,16 +8,30 @@ import { forbidden, invalid } from '#core/errors.mjs';
 import { controls, control, lanes } from '#git/queue/merge.mjs';
 
 import { confirmThen, confirmInput } from './confirm.mjs';
+import { jobId } from './input-schemas.mjs';
 import { confirmedProject, confirmedSettings } from './sensitive.mjs';
 import { audit, defineTool, result } from './shared.mjs';
 
-const jobId = z.string().min(1).max(100);
+/** @import { ToolCall } from '../types.d.ts' */
+
+/**
+ * Loads the agent's job so queue operations can be restricted to its project.
+ * @param {ToolCall} call - Agent caller
+ */
+const agentJob = async call => {
+  const own = jobFor(call.auth, undefined);
+  if (!own) {
+    throw invalid('Job token required');
+  }
+
+  return call.services.jobs.get(own);
+};
 
 /**
  * The person and the token behind a call, for the audit log and for whose work
  * it is: what a token queues counts as the work of its person.
  *
- * @param {import('../types.d.ts').ToolCall} call - Authenticated caller
+ * @param {ToolCall} call - Authenticated caller
  * @returns {{ actorPersonId?: string | null, tokenId?: string }} Both
  */
 const behind = ({ auth }) => ({
@@ -39,12 +53,8 @@ export const mergeTools = [
     async run(args, call) {
       let queues = await lanes(call.ctx);
       if (call.auth.role === 'agent') {
-        const own = jobFor(call.auth, undefined);
-        if (!own) {
-          throw invalid('Job token required');
-        }
-        const job = await call.services.jobs.get(own);
-        queues = queues.filter(q => q.project === job.projectId);
+        const job = await agentJob(call);
+        queues = queues.filter(queue => queue.project === job.projectId);
       }
       return result(JSON.stringify(queues), { queues });
     },
@@ -211,11 +221,7 @@ export const mergeTools = [
      */
     async run(args, call) {
       if (call.auth.role === 'agent') {
-        const own = jobFor(call.auth, undefined);
-        if (!own) {
-          throw invalid('Job token required');
-        }
-        const job = await call.services.jobs.get(own);
+        const job = await agentJob(call);
         const target = await call.services.jobs.get(args.id);
         if (job.projectId !== target.projectId) {
           throw invalid('Wrong project');

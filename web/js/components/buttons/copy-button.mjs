@@ -1,7 +1,7 @@
 import { html } from '../../lib/html.mjs';
 import { useCopy } from '../../lib/use-copy.mjs';
 import { Icon } from '../icons.mjs';
-import { IconButton } from './icon-button.mjs';
+import { CopyIconButton } from './copy-icon-button.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -22,15 +22,11 @@ export const CopyButton = ({ text, label = 'Copy', name, compact }) => {
   const [copied, copy] = useCopy(text);
 
   if (compact) {
-    return html`<${IconButton}
-      class="copy-compact"
+    return html`<${CopyIconButton}
       label=${copied ? 'Copied' : (name ?? label)}
-      aria-live="polite"
-      onClick=${copy}
-      ><${Icon} name=${copied ? 'check' : 'copy'} /><span class="sr-only">
-        ${copied ? 'Copied' : (name ?? label)}</span
-      ><//
-    >`;
+      copied=${copied}
+      copy=${copy}
+    />`;
   }
 
   return html`<button

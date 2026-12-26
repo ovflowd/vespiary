@@ -2,7 +2,9 @@ import { join } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
 
-import { DEFAULT_DAEMON_PORT, MAX_SLOTS } from '../constants.mjs';
+import { SYSTEMD_DIR, NOLOGIN, DEFAULT_DAEMON_PORT } from '../constants.mjs';
+import { checkAccounts, checkLimits } from '../install-options.mjs';
+import { denyScheduling, run, dir, file } from '../plan-steps.mjs';
 import {
   CODEX_LOGIN_UNIT,
   CODEX_PAIR_UNIT,
@@ -32,9 +34,6 @@ import {
  * } from '../types.d.ts'
  */
 
-const SYSTEMD_DIR = '/etc/systemd/system';
-const NOLOGIN = '/usr/sbin/nologin';
-
 /** Where the polkit rule of the Codex units goes. */
 export const CODEX_POLKIT_RULE =
   '/etc/polkit-1/rules.d/50-vespiary-codex.rules';
@@ -46,20 +45,7 @@ export const CODEX_POLKIT_RULE =
  * @returns {void}
  */
 const checkCodexOptions = resolved => {
-  if (resolved.instances < 1 || resolved.instances > MAX_SLOTS) {
-    throw invalid(`--instances must be 1 to ${MAX_SLOTS}`);
-  }
-
-  for (const path of [resolved.root, resolved.vespiaryHome, resolved.binary]) {
-    if (!/^\/[\w./-]+$/.test(path)) {
-      throw invalid(`${path} is not a plain absolute path`);
-    }
-  }
-
-  // It is written into root's script and the polkit rule.
-  if (!/^[a-z_][\w-]{0,31}$/.test(resolved.vespiaryUser)) {
-    throw invalid(`${resolved.vespiaryUser} is not a user name`);
-  }
+  checkAccounts(resolved);
 
   // CODEX_HOME under the temporary directory makes Codex refuse its helper
   // binaries, and /tmp is per unit here anyway.
@@ -67,13 +53,7 @@ const checkCodexOptions = resolved => {
     throw invalid('--root must not be under /tmp or /var/tmp');
   }
 
-  if (!/^\d+[KMGT]?$/.test(resolved.memoryMax)) {
-    throw invalid('--memory takes a size such as 4G');
-  }
-
-  if (!/^\d+%$/.test(resolved.cpuQuota)) {
-    throw invalid('--cpu takes a percentage such as 200%');
-  }
+  checkLimits(resolved);
 };
 
 /**
@@ -119,47 +99,6 @@ export const codexInstallManifest = options => ({
     user: `${CODEX_USER_PREFIX}${index + 1}`,
     uid: options.firstUid + index,
   })),
-});
-
-/**
- * A step that runs a command.
- *
- * @param {string} why - What it is for
- * @param {string[]} argv - The command
- * @returns {InstallStep} The step
- */
-const run = (why, argv) => ({ kind: 'run', argv, why });
-
-/**
- * A step that creates a directory with an owner and a mode.
- *
- * @param {string} path - The directory
- * @param {string} owner - Its owner
- * @param {string} group - Its group
- * @param {number} mode - Its mode
- * @returns {InstallStep} The step
- */
-const dir = (path, owner, group, mode) => ({
-  kind: 'dir',
-  path,
-  owner,
-  group,
-  mode,
-});
-
-/**
- * A step that writes a root-owned file.
- *
- * @param {string} path - The file
- * @param {string} content - Its contents
- * @param {number} [mode] - Its mode
- * @returns {InstallStep} The step
- */
-const file = (path, content, mode = 0o644) => ({
-  kind: 'write',
-  path,
-  content,
-  mode,
 });
 
 /**
@@ -314,13 +253,7 @@ export const planCodexInstall = given => {
         given.manifestPath ?? DEFAULT_CODEX_MANIFEST,
         `${JSON.stringify(manifest, null, 2)}\n`
       ),
-      ...['/etc/cron.deny', '/etc/at.deny'].flatMap(path =>
-        manifest.instances.map(instance => ({
-          kind: /** @type {const} */ ('line'),
-          path,
-          line: instance.user,
-        }))
-      ),
+      ...denyScheduling(manifest.instances),
       run('systemd reads the new units', ['systemctl', 'daemon-reload']),
     ],
   };

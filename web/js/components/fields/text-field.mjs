@@ -1,52 +1,65 @@
-import { html } from '../../lib/html.mjs';
+import { classes, html } from '../../lib/html.mjs';
 import { Field, valueOf } from './field.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
+/** @import { FieldWiring, TextFieldProps } from './types.d.ts' */
 
 /**
  * A text input or textarea in a Field.
- *
- * @param {import('../fields.mjs').TextFieldProps} props - Label, value, change handler and input
- * options
+ * @param {TextFieldProps} props - Label, value, change handler and native attributes
  * @returns {Markup} The field
  */
-export const TextField = props => {
+export const TextField = ({
+  label,
+  hint,
+  error,
+  required,
+  onInput,
+  multiline,
+  rows,
+  mono,
+  type,
+  min,
+  max,
+  step,
+  autocomplete,
+  inputmode,
+  spellcheck,
+  class: extra,
+  ...native
+}) => {
   /** @param {Event} event - Every edit */
-  const onInput = event => props.onInput(valueOf(event));
-  const mono = props.mono ? 'mono' : undefined;
+  const edit = event => onInput(valueOf(event));
+  const names = classes(mono && 'mono', extra) || undefined;
 
   return html`<${Field}
-    label=${props.label}
-    hint=${props.hint}
-    error=${props.error}
-    required=${props.required}
+    label=${label}
+    hint=${hint}
+    error=${error}
+    required=${required}
   >
-    ${(/** @type {Record<string, any>} */ wiring) =>
-      props.multiline
+    ${(/** @type {FieldWiring} */ wiring) =>
+      multiline
         ? html`<textarea
+            ...${native}
             ...${wiring}
-            class=${mono}
-            rows=${props.rows ?? 5}
-            value=${props.value}
-            disabled=${props.disabled}
-            placeholder=${props.placeholder}
-            spellcheck=${props.spellcheck ?? true}
-            onInput=${onInput}
+            class=${names}
+            rows=${rows ?? 5}
+            spellcheck=${spellcheck ?? true}
+            onInput=${edit}
           ></textarea>`
         : html`<input
+            ...${native}
             ...${wiring}
-            class=${mono}
-            type=${props.type ?? 'text'}
-            min=${props.min}
-            max=${props.max}
-            step=${props.step}
-            value=${props.value}
-            disabled=${props.disabled}
-            placeholder=${props.placeholder}
-            autocomplete=${props.autocomplete ?? 'off'}
-            inputmode=${props.inputmode}
-            spellcheck=${props.spellcheck ?? false}
-            onInput=${onInput}
+            class=${names}
+            type=${type ?? 'text'}
+            min=${min}
+            max=${max}
+            step=${step}
+            autocomplete=${autocomplete ?? 'off'}
+            inputmode=${inputmode}
+            spellcheck=${spellcheck ?? false}
+            onInput=${edit}
           />`}
   <//>`;
 };

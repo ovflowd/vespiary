@@ -8,6 +8,8 @@ import { claudeKind } from './claude/kind.mjs';
 import { codexDoctor } from './codex/doctor.mjs';
 import { ORCHESTRATOR_UNIT, SLOT_UNIT } from './constants.mjs';
 import {
+  check,
+  diagnoseManifest,
   gradeInstall,
   markedCheck,
   NOT_NEEDED,
@@ -112,10 +114,10 @@ const runningBindRules = async () => {
  */
 export const bindRulesCheck = async (options = {}) => {
   const applied = await (options.bindRules ?? runningBindRules)();
-  const check = { name: 'port rules', ok: true };
+  const portRules = { name: 'port rules', ok: true };
   if (applied) {
     return {
-      ...check,
+      ...portRules,
       detail: 'systemd is built to apply SocketBindDeny= (not tried)',
     };
   }
@@ -126,7 +128,7 @@ export const bindRulesCheck = async (options = {}) => {
       : 'does not apply SocketBindDeny=, so';
 
   return {
-    ...check,
+    ...portRules,
     status: 'warn',
     detail: `systemd here ${known} nothing keeps what runs on a slot from listening on the daemon's port, or on the health port of a slot that is not running. It takes a systemd built with BPF, and cgroup v2: see docs/runners.md#requirements`,
   };
@@ -156,21 +158,6 @@ export const runnerHostChecks = async (options = {}) => {
     ]),
   ];
 };
-
-/**
- * A check whose detail depends on the outcome.
- *
- * @param {string} name - What was checked
- * @param {boolean} ok - Whether it passed
- * @param {[string, string]} details - What to say when it passed, and when
- * not
- * @returns {DoctorCheck} The check
- */
-const check = (name, ok, [passed, failed]) => ({
-  name,
-  ok,
-  detail: ok ? passed : failed,
-});
 
 /**
  * Whether an installed unit is there and current: one from before root
@@ -204,26 +191,15 @@ const unitCheck = (unit, text) => {
  * @returns {Promise<{ manifest: RunnerManifest | null, check: DoctorCheck }>}
  * The manifest and its check
  */
-const manifestCheck = async path => {
-  try {
-    const manifest = await readManifest(path);
-
-    return {
-      manifest,
-      check: check('install', manifest !== null, [
-        `${manifest?.slots.length} Claude and ${manifest?.github?.slots.length ?? 0} GitHub slot(s) under ${manifest?.root}`,
-        `no ${path}: run vespiary install runners as root`,
-      ]),
-    };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-
-    return {
-      manifest: null,
-      check: { ...check('install', false, ['', message]), stale: true },
-    };
-  }
-};
+const manifestCheck = path =>
+  diagnoseManifest(
+    'install',
+    () => readManifest(path),
+    manifest => [
+      `${manifest?.slots.length} Claude and ${manifest?.github?.slots.length ?? 0} GitHub slot(s) under ${manifest?.root}`,
+      `no ${path}: run vespiary install runners as root`,
+    ]
+  );
 
 /**
  * The files the install wrote: binary, units, reset script, polkit rule,

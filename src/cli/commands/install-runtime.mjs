@@ -13,7 +13,7 @@ import {
 import { which } from '../system.mjs';
 import { installTerms } from '../terms.mjs';
 /** @import { Command } from 'commander' */
-/** @import { RuntimeStep } from '../runtime-types.d.ts' */
+/** @import { RuntimeStep, RuntimeStepResult } from '../runtime-types.d.ts' */
 /**
  * @import { CommandContext, Io, Output } from '../types.d.ts'
  */
@@ -26,6 +26,22 @@ import { installTerms } from '../terms.mjs';
  */
 export const announceRuntimeStep = out => step =>
   out.info(`${step.kind}: ${runtimeStepCommand(step)}`);
+
+/**
+ * Prints each attempted runtime install step and its outcome.
+ *
+ * @param {Output} out - The CLI output
+ * @param {RuntimeStepResult[]} results - Attempted steps in execution order
+ */
+export const printRuntimeResults = (out, results) => {
+  for (const result of results) {
+    if (result.ok) {
+      out.success(runtimeStepCommand(result.step));
+    } else {
+      out.error(`${runtimeStepCommand(result.step)}: ${result.error}`);
+    }
+  }
+};
 
 /**
  * Installs a local model runtime and pulls a model, or prints the plan.
@@ -68,13 +84,7 @@ export const installRuntime = async (ctx, runtime) => {
   const failed = results.find(result => !result.ok);
 
   ctx.out.result({ runtime, results, next }, data => {
-    for (const result of data.results) {
-      if (result.ok) {
-        ctx.out.success(runtimeStepCommand(result.step));
-      } else {
-        ctx.out.error(`${runtimeStepCommand(result.step)}: ${result.error}`);
-      }
-    }
+    printRuntimeResults(ctx.out, data.results);
 
     if (!failed) {
       for (const line of data.next) {

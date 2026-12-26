@@ -12,7 +12,7 @@ import {
 } from '../constants.mjs';
 import { closeObsolete } from '../request-maintenance.mjs';
 import { fromJson, toJson } from '../utils.mjs';
-import { rejectModel } from './fallbacks.mjs';
+import { rejectModel, targetKey } from './fallbacks.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { reviewStopped } from './review-stop.mjs';
 import { jobSubject } from './rows.mjs';
@@ -194,7 +194,7 @@ function retryMetadata(
       };
       metadata.attemptedTargets = {
         ...metadata.attemptedTargets,
-        [JSON.stringify([row.provider, row.model])]: availableAt,
+        [targetKey(row.provider, row.model)]: availableAt,
       };
       metadata.usageLimitUntil = availableAt;
     }

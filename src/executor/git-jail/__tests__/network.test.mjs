@@ -23,15 +23,17 @@ import { describe, it } from 'node:test';
 import {
   jailHome,
   knowsOptional,
-} from '../../__tests__/fixtures/jail-home.mjs';
-import { git, runGit } from '../../git.mjs';
-import { pinnedEnv } from '../../workspace-context.mjs';
+} from '#executor/__tests__/fixtures/jail-home.mjs';
+import { git, runGit } from '#executor/git.mjs';
+import { pinnedEnv } from '#executor/workspace-context.mjs';
+
 import { BWRAP } from '../command.mjs';
 import { jobsRunAs } from '../fixed.mjs';
 import { useJail } from '../index.mjs';
 import { networkNeeds } from '../network.mjs';
 import { expanded } from '../settings.mjs';
 
+/** @import {Stats} from 'node:fs' */
 /** @import { TestContext } from 'node:test' */
 
 /**
@@ -724,7 +726,7 @@ it('takes nothing that is another file by the time it is opened', async t => {
   const { stat: look } = files;
   /**
    * @this {typeof handle}
-   * @returns {Promise<import('node:fs').Stats>} As if it was the next file
+   * @returns {Promise<Stats>} As if it was the next file
    */
   async function lookElsewhere() {
     const info = await look.call(this);

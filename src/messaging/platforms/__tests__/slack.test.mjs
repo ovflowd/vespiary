@@ -147,6 +147,18 @@ function fakeBolt(options = {}) {
 }
 
 /**
+ * Gets the message callback registered with the fake Slack app.
+ *
+ * @param {ReturnType<typeof fakeBolt>} fake - The fake Bolt implementation
+ */
+const messageHandler = fake => {
+  const handler = fake.app().handlers.message;
+  assert.ok(handler);
+
+  return handler;
+};
+
+/**
  * @param {any} [lib] the real Bolt when left out
  * @param {ReturnType<typeof memoryKv>} [kv]
  */
@@ -302,8 +314,7 @@ describe('slack platform', () => {
 
   it('normalizes person messages and ignores bots, edits and other channels', async () => {
     const { fake, seen } = await setup();
-    const handle = fake.app().handlers.message;
-    assert.ok(handle);
+    const handle = messageHandler(fake);
     await handle({
       event: {
         channel: CHANNEL,
@@ -522,8 +533,7 @@ describe('slack platform', () => {
     });
     await first.platform.stop();
     const { fake, seen } = await setup(undefined, first.kv);
-    const handle = fake.app().handlers.message;
-    assert.ok(handle);
+    const handle = messageHandler(fake);
     await handle({
       event: {
         channel: CHANNEL,

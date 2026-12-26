@@ -77,9 +77,6 @@ export const LIVE_SLOT_STATES = /** @type {const} */ ([
  */
 export const PLAIN_WORD = /^[\w./:@%+=,-]+$/;
 
-/** The `accountRef` prefix of requests runner sessions post. */
-export const RUNNER_REF_PREFIX = 'runner:';
-
 /** Token scopes of runner sessions: `runner:<pool id>/<slot>`. */
 export const RUNNER_SCOPE_PREFIX = 'runner:';
 
@@ -105,8 +102,14 @@ export const DEFAULT_LOG_LINES = 200;
 export const KV_NAMESPACE = 'runners';
 export const KV_ALERTS_KEY = 'alerts';
 
-/** A status older than this many poll periods is shown as unknown. */
-export const STALE_POLLS = 3;
-
 /** How long the orchestrator may take to answer /healthz after a start. */
 export const STARTUP_GRACE_MS = 3 * MINUTE_MS;
+
+/** System units shared by all runner installations. */
+export const SYSTEMD_DIR = '/etc/systemd/system';
+/** Claude and GitHub share the same installation record. */
+export const MANIFEST = '/etc/vespiary/runners.json';
+/** Shell for accounts restricted to running services. */
+export const NOLOGIN = '/usr/sbin/nologin';
+/** Public origin for runner documentation, releases and job links. */
+export const GITHUB_WEB = 'https://github.com';

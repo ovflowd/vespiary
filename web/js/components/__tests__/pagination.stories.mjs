@@ -9,6 +9,7 @@ import {
   expectSeparate,
   expectWholeRing,
 } from './attached-pager.mjs';
+import layout from './story-layout.module.css';
 
 export default {
   title: 'Lists/Pagination',
@@ -194,7 +195,7 @@ export const InsideCard = placed(
 );
 export const UnderStackedRows = placed(
   () =>
-    html`<div style="max-width: 24rem">
+    html`<div class=${layout.paginationFrame}>
       <${PagedTable}
         wrapper="card flush table-wrap security-table"
         total=${340}
@@ -204,7 +205,7 @@ export const UnderStackedRows = placed(
 export const UnderScrollingList = placed(
   () =>
     html`<${Card} flush label="Requests"
-      ><div class="request-list" style="max-height: 12rem">
+      ><div class=${`request-list ${layout.paginationList}`}>
         ${Array.from({ length: 12 }, (_, i) => html`<p class="request-row"><a href="#/record">Request ${i + 1}</a></p>`)}
       </div>
       <${Demo} initial=${1} total=${340} loading=${false}

@@ -35,6 +35,7 @@ import { ProjectStep } from '../../pages/setup/simple-steps.mjs';
 import { ProviderAccounts } from '../forms/account-cards.mjs';
 import { LoginTool } from '../login-tool.mjs';
 import { Empty, Loaded, Spinner } from '../ui.mjs';
+import { restoreSpies } from './restore-spies.mjs';
 
 export default {
   title: 'Feedback/Loading',
@@ -43,10 +44,7 @@ export default {
   beforeEach: () => {
     const get = spyOn(api, 'get').mockReturnValue(new Promise(() => {}));
     const post = spyOn(api, 'post').mockReturnValue(new Promise(() => {}));
-    return () => {
-      get.mockRestore();
-      post.mockRestore();
-    };
+    return restoreSpies(get, post);
   },
 };
 

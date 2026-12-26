@@ -4,7 +4,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { serveAgentRequest } from '../../isolation.mjs';
+import { serveAgentRequest } from '#executor/isolation.mjs';
 
 const [home = '', groups] = process.argv.slice(2);
 if (groups) {

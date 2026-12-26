@@ -3,11 +3,11 @@ import { appendFile, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { jailHome } from '#executor/__tests__/fixtures/jail-home.mjs';
+import { runGit } from '#executor/git.mjs';
+import { pinnedEnv } from '#executor/workspace-context.mjs';
 import { git } from '#test/executor.mjs';
 
-import { jailHome } from '../../__tests__/fixtures/jail-home.mjs';
-import { runGit } from '../../git.mjs';
-import { pinnedEnv } from '../../workspace-context.mjs';
 import { useJail } from '../index.mjs';
 import { fileSettings } from '../settings.mjs';
 

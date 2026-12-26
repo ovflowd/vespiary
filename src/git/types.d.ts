@@ -1,4 +1,6 @@
-import type { Project } from '#services/types.d.ts';
+import type { AccountFailure } from '#services/models.d.ts';
+import type { Job, Project } from '#services/types.d.ts';
+import type { Connection } from '#src/githosts/types.d.ts';
 
 export type PushProject = Pick<
   Project,
@@ -14,8 +16,8 @@ export type PushProject = Pick<
 };
 
 export type HostType = 'github' | 'gitlab' | 'gitea' | 'generic';
-export type AccountMethod = 'github-app' | 'token' | 'oauth' | 'ssh' | 'cli';
-export type SigningKind = 'none' | 'signer' | 'ssh' | 'gpg';
+type AccountMethod = 'github-app' | 'token' | 'oauth' | 'ssh' | 'cli';
+type SigningKind = 'none' | 'signer' | 'ssh' | 'gpg';
 /** `commit`: the name and signing of a push without its login. */
 export type GrantPurpose = 'job' | 'push' | 'commit';
 /** `info`: nothing to fix, such as a profile check that cannot run. */
@@ -52,11 +54,11 @@ export interface GitAccount {
   /** SSH accounts: the public key to register (deploy key or user key). */
   publicKey: string | null;
   hasSecret: boolean;
-  lastErrorClass?: import('#services/models.d.ts').AccountFailure;
+  lastErrorClass?: AccountFailure;
   isDefault: boolean;
   expiresAt: number | null;
   lastCheck: GitCheck | null;
-  connection?: import('#src/githosts/types.d.ts').Connection;
+  connection?: Connection;
   /** Whose account it is. Vespiary's own have none of these three. */
   personId?: string;
   /** Whether they chose it as the one their jobs use on its host. */
@@ -73,7 +75,7 @@ export interface GitAccountRecord extends GitAccount {
   secretRef: string | null;
 }
 
-export interface GitProfile {
+interface GitProfile {
   id: string;
   name: string;
   userName: string;
@@ -107,7 +109,7 @@ export interface GitProfileRecord extends GitProfile {
  * their token, on the repository's host), granting the account what its last
  * test found missing, or a test that reads its scopes.
  */
-export type JobToolsFix = 'connect' | 'grant' | 'test';
+type JobToolsFix = 'connect' | 'grant' | 'test';
 
 /**
  * What gh or glab the jobs of a project cloned with an account can get: the
@@ -156,7 +158,7 @@ export type Transport =
     }
   | { kind: 'ssh'; host: string; privateKey: string };
 
-export interface GrantSigning {
+interface GrantSigning {
   kind: Exclude<SigningKind, 'none'>;
   publicKey: string | null;
   keyId: string | null;
@@ -190,12 +192,6 @@ export type MintedToken =
       project: string;
       tokenId: number;
     };
-
-export interface MintResult {
-  token: string;
-  expiresAt: number | null;
-  record: MintedToken;
-}
 
 /** What `fetch` looks like to the host clients, so tests can fake hosts. */
 export type FetchLike = (
@@ -276,4 +272,46 @@ export interface SignResult {
   signature: string;
   /** OpenPGP: the status lines git reads from gpg's status fd. */
   status: string | null;
+}
+
+export interface JobToolsTarget {
+  account: GitAccount | null;
+  repo: RepoRef | null;
+}
+export interface CommitContext {
+  job: Job;
+  project: Project;
+}
+export interface TransportConnection {
+  transport: Transport;
+  /** Revalidate account ownership immediately before use. */
+  checkCurrent?: () => Promise<void>;
+}
+
+export interface HostRequest {
+  /** Refuse redirected verification */
+  verifyEndpoint?: boolean;
+  /** Provider API headers */
+  headers?: Record<string, string>;
+  /** GET by default */
+  method?: string;
+  /** Sent as a bearer token */
+  token?: string | null;
+  /** A whole Authorization header instead */
+  auth?: string;
+  /** Conditional GET validator */
+  etag?: string;
+  /** Sent as JSON */
+  body?: unknown;
+  /** Sent form-encoded instead */
+  form?: Record<string, string>;
+}
+
+export interface HostResponse {
+  /** The HTTP status */
+  status: number;
+  /** The parsed JSON body, or null */
+  body: any;
+  /** The response headers */
+  headers: Headers;
 }

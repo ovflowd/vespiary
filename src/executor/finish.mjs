@@ -10,7 +10,7 @@ import { cleanup, removeCredentials } from './cleanup.mjs';
 import { fail, wasSignedOut } from './finish-failure.mjs';
 import { integrationBase } from './integration-job.mjs';
 import { canFinish, endWaits, holdUnsaved } from './jail-health.mjs';
-import { reportForged, waitForEnd } from './job-end.mjs';
+import { reportForged, beginFinishing } from './job-end.mjs';
 import { readStatus } from './job-files.mjs';
 import { saveUsage } from './job-usage.mjs';
 import { named } from './landing-rule.mjs';
@@ -22,9 +22,10 @@ import { settle } from './settle.mjs';
 import { proposeSourceWrite } from './sources.mjs';
 import { saveState } from './state.mjs';
 
-/** @import { Failure } from './save-branch.mjs' */
+/** @import {ReplayReport} from './conflict-hunks.mjs' */
 /**
  * @import {
+ *   Failure,
  *   ExecutorRuntime,
  *   JobStatus,
  *   TrackedJob,
@@ -147,7 +148,7 @@ const releaseGit = async (runtime, item) => {
 /** @param {TrackedJob} item - Job
  * @param {JobStatus} status - Wrapper result
  * @param {Record<string,unknown>} metadata - Completion evidence */
-function recordMetadata(item, status, metadata) {
+const recordMetadata = (item, status, metadata) => {
   item.state.model = mainModel(status.usage) ?? item.state.model;
   metadata.model = item.state.model;
   if (item.state.job.kind === 'review') {
@@ -168,7 +169,16 @@ function recordMetadata(item, status, metadata) {
   if (status.gatePassed !== undefined) {
     metadata.gateChecks = job.jobChecks ? 'jobChecks' : 'checks';
   }
-}
+};
+
+/** Preserve the highest measurement from the wrapper and the monitor.
+ * @param {TrackedJob} item - Monitored job
+ * @param {JobStatus} status - Successful wrapper result
+ */
+const completedMemory = (item, status) => ({
+  peak: Math.max(status.memoryPeak ?? 0, item.memoryPeak ?? 0),
+  oom: false,
+});
 
 /**
  * Saves the branch and completes the job.
@@ -197,10 +207,7 @@ const succeed = async (runtime, item, { status, metadata }) => {
         retryable: false,
         ...failure,
         exitCode: 0,
-        memory: {
-          peak: Math.max(status.memoryPeak ?? 0, item.memoryPeak ?? 0),
-          oom: false,
-        },
+        memory: completedMemory(item, status),
       })
     );
   }
@@ -224,10 +231,7 @@ const succeed = async (runtime, item, { status, metadata }) => {
       resultSummary: result.trim().slice(0, RESULT_SUMMARY_CHARS) || null,
       resultText: result,
       metadata,
-      memory: {
-        peak: Math.max(status.memoryPeak ?? 0, item.memoryPeak ?? 0),
-        oom: false,
-      },
+      memory: completedMemory(item, status),
     })
   );
   runtime.log.info(
@@ -357,12 +361,12 @@ const putOff = async (runtime, item) => {
  * @returns {Promise<void>}
  */
 export const finish = async (runtime, item) => {
-  if (item.finishing) {
+  const ending = beginFinishing(runtime, item);
+  if (!ending) {
     return;
   }
 
-  item.finishing = true;
-  const ended = await waitForEnd(runtime, item);
+  const ended = await ending;
   if (!ended) {
     runtime.release(item);
 
@@ -422,16 +426,16 @@ export const finish = async (runtime, item) => {
 
 /** @param {TrackedJob} item - Completed executor work
  * @param {Record<string, unknown>} metadata - Git outcome */
-function integrationResult(item, metadata) {
+const integrationResult = (item, metadata) => {
   const { job } = item.state;
   if (job.createdBy === 'merge-queue' && job.metadata.deterministic === true) {
     if (metadata.gitError) {
       return String(metadata.gitError);
     }
     if (
-      /** @type {import('./conflict-hunks.mjs').ReplayReport|undefined} */ (
-        metadata.replay
-      )?.hunks.some(h => h.resolution === undefined)
+      /** @type {ReplayReport|undefined} */ (metadata.replay)?.hunks.some(
+        h => h.resolution === undefined
+      )
     ) {
       return 'CONFLICT';
     }
@@ -439,13 +443,13 @@ function integrationResult(item, metadata) {
       ? 'INTEGRATED'
       : 'INTEGRATED\nEQUIVALENCE: COMPLETE';
   }
-}
+};
 
 /** The failed regeneration command, which its job reports instead of a branch.
  * @param {TrackedJob} item - Active job
  * @param {JobStatus} status - Command results
  * @returns {Failure | undefined} Reason, if any command failed */
-function generatorFailure(item, status) {
+const generatorFailure = (item, status) => {
   const { createdBy, metadata } = item.state.job;
   if (createdBy !== 'merge-queue' || !metadata?.generateFrom) {
     return;
@@ -464,4 +468,4 @@ function generatorFailure(item, status) {
   if (!report.length || report.length !== checks.length) {
     return { error: 'Regeneration failed: missing command results' };
   }
-}
+};

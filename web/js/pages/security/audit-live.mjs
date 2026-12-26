@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
 import { LIVE_RETRY_MS } from '../../lib/constants.mjs';
+import { LIVE_LIST_TOP_PX, scrollToNewest } from '../live-list-scroll.mjs';
 
 /** @import { LiveStream } from '../../types.d.ts' */
 
@@ -112,7 +113,7 @@ export const useAuditLive = (filters, snapshot) => {
     if (
       paused ||
       older.current ||
-      window.scrollY > 120 ||
+      window.scrollY > LIVE_LIST_TOP_PX ||
       waiting.current.length
     ) {
       waiting.current.push(entry);
@@ -139,7 +140,7 @@ export const useAuditLive = (filters, snapshot) => {
     waiting.current = [];
     setCount(0);
     setPaused(false);
-    window.scrollTo({ top: 0 });
+    scrollToNewest();
   };
   return {
     head: head ?? snapshot,

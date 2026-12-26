@@ -6,11 +6,13 @@ import { ready, reconcile, requestFiles } from '../lib/memory-import.mjs';
 import { href } from '../lib/router.mjs';
 import { toastError } from '../lib/toast.mjs';
 import { ActionButton } from './buttons.mjs';
+import { countWords } from './count-label.mjs';
 import { Modal, DialogActions } from './dialog.mjs';
 import { SelectField } from './fields.mjs';
 import { FileDropZone } from './file-drop-zone.mjs';
 import { Icon } from './icons.mjs';
 import { Markdown } from './markdown.mjs';
+import { Badge } from './ui/badge.mjs';
 
 /** @import {Candidate, Limits} from '../lib/file-selection.mjs' */
 /** @import {Project} from './project-link.mjs' */
@@ -210,7 +212,7 @@ const NotePreview = ({ row, state, label }) => {
       ${label}
       ${/^---\r?\n[\s\S]*?^(?:---|\.\.\.)\s*$/m.test(row.note.text) && row.note.text.startsWith('---') ? ' · Frontmatter detected' : ''}
     </div>
-    ${row.error ? html`<span class="badge plain warn">${row.error}</span> <button type="button" class="small" disabled=${busy} onClick=${() => retry(row)}>Retry</button>` : null}
+    ${row.error ? html`<${Badge} plain tone="warn">${row.error}<//> <button type="button" class="small" disabled=${busy} onClick=${() => retry(row)}>Retry</button>` : null}
     ${row.duplicates ? html`<div>${row.duplicates} duplicate sections skipped</div>` : null}
     ${
       row.ids
@@ -286,7 +288,7 @@ const ImportDialog = props => {
       render=${(/** @type {Row} */ row) => html`<${NotePreview} row=${row} state=${state} label=${label} />`}
     />
     <div role="status">
-      ${state.progress || (saved ? `${count} note${count === 1 ? '' : 's'} ready for review` : '')}
+      ${state.progress || (saved ? `${count} ${countWords(count, 'note')} ready for review` : '')}
     </div>
     <${DialogActions}
       label="Import for review"

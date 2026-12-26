@@ -6,6 +6,8 @@ import { USUAL_FALLBACKS } from '#web/lib/orchestrator-fallbacks.mjs';
 
 import { DURATION_UNITS_SEC, FALSE_WORDS, TRUE_WORDS } from './constants.mjs';
 
+/** @import { FallbackOptions } from './types.d.ts' */
+
 const DURATION = /^(\d+)([smhdw]?)$/;
 
 /**
@@ -63,7 +65,7 @@ export const parseFallbacks = value => {
 /**
  * The setting `--fallbacks` changes.
  *
- * @param {{ fallbacks?: string[] | 'auto' }} options - The command's options
+ * @param {FallbackOptions} options - The command's options
  * @returns {{ fallbacks?: string[] }} The change, or nothing without the option
  */
 export const fallbackPatch = ({ fallbacks }) => {
@@ -78,7 +80,7 @@ export const fallbackPatch = ({ fallbacks }) => {
  * What `--fallbacks` saved, for people. It applies at once, unlike the rest of
  * an orchestrator's target.
  *
- * @param {{ fallbacks?: string[] | 'auto' }} options - The command's options
+ * @param {FallbackOptions} options - The command's options
  * @returns {string} e.g. `fallbacks grok, then codex`, empty without the option
  */
 export const describeFallbacks = ({ fallbacks }) => {

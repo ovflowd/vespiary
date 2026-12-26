@@ -44,10 +44,13 @@ const OLD = '26.14.0';
 const KEYS = join(import.meta.dirname, '../node-release-keys.asc');
 const FIXTURES = join(import.meta.dirname, 'fixtures');
 const GPGV = '/usr/bin/gpgv';
-const HAS_GPGV = await access(GPGV, constants.X_OK).then(
-  () => true,
-  () => false
-);
+let HAS_GPGV = false;
+try {
+  await access(GPGV, constants.X_OK);
+  HAS_GPGV = true;
+} catch {
+  // The helper tests require an executable gpgv.
+}
 
 /** @param {string} version @returns {string} The release folder's name */
 const folder = version => `node-v${version}-linux-${ARCH}`;

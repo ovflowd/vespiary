@@ -14,15 +14,13 @@ import { subscribe } from '../lib/live.mjs';
 import { PageBudget, readMore, REPLAY } from '../lib/paging.mjs';
 import { useProjects } from '../lib/resources.mjs';
 import { location } from '../lib/router.mjs';
+import { LIVE_LIST_TOP_PX, scrollToNewest } from './live-list-scroll.mjs';
 import { filtersOf, LogFiltersBar } from './logs/filters.mjs';
 import { useLogNames } from './logs/references.mjs';
 import { fromLive, logsQuery, passes, toRow } from './logs/rows.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { LogEntry, LogFilters } from './logs/rows.mjs' */
-
-/** How far down the page counts as reading older entries. */
-const TOP_PX = 120;
 
 /** The most entries kept while new ones arrive live, or wait to be shown. */
 const MAX_LIVE = 500;
@@ -139,7 +137,7 @@ const pageReader = (filters, shown, set) => async (before, signal, budget) => {
  * @returns {(entry: LogEntry) => void} Takes an entry
  */
 const liveAdder = set => entry => {
-  if (window.scrollY > TOP_PX) {
+  if (window.scrollY > LIVE_LIST_TOP_PX) {
     set.setWaiting(current => [entry, ...current].slice(0, MAX_LIVE + 1));
 
     return;
@@ -171,7 +169,7 @@ const liveAdder = set => entry => {
  * @returns {()=>void} Click handler
  */
 const reveal = (waiting, setEntries, setWaiting, first) => () => {
-  window.scrollTo({ top: 0 });
+  scrollToNewest();
   if (waiting.length > MAX_LIVE) {
     void first();
     return;

@@ -14,6 +14,7 @@ import { createReconciler } from './reconciler.mjs';
 import { registerRunnerRoutes } from './routes.mjs';
 import { watchRunners } from './watch.mjs';
 
+/** @import {FastifyInstance} from 'fastify' */
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
 /** @import { ReconcilerDeps } from './types.d.ts' */
 
@@ -71,7 +72,7 @@ const runTick = async (ctx, reconciler) => {
 };
 
 /**
- * Logs a failed tick.
+ * Keep the periodic reconciliation loop running after a failed tick.
  *
  * @param {{ warn: (data: object, message: string) => void }} log - The log
  * @param {string} message - What failed
@@ -164,7 +165,7 @@ export const createRunnersModule = (options = {}) => {
     /**
      * Mounts the admin API.
      *
-     * @param {import('fastify').FastifyInstance} app - The /api/v1 scope
+     * @param {FastifyInstance} app - The /api/v1 scope
      * @param {ModuleContext} ctx - The module context
      * @returns {Promise<void>}
      */

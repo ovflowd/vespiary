@@ -180,11 +180,12 @@ const commonFlags = (opts, { prefix, tui = false }) => {
     args.push(CLAUDE_FLAGS.model, opts.model);
   }
 
-  for (const dir of opts.writableRoots ?? []) {
-    args.push(CLAUDE_FLAGS.addDir, dir);
-  }
+  const directories = (opts.writableRoots ?? []).flatMap(dir => [
+    CLAUDE_FLAGS.addDir,
+    dir,
+  ]);
 
-  return { args, files };
+  return { args: args.concat(directories), files };
 };
 
 /**

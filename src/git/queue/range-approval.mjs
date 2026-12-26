@@ -1,11 +1,13 @@
-import { conflict, isVespiaryError } from '#core/errors.mjs';
+import { conflict } from '#core/errors.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
 
+import { missingOrConflict } from './errors.mjs';
 import { policyFor } from './policy.mjs';
 import { currentApproval } from './state.mjs';
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Project, Job} from '#services/types.d.ts' */
-/** @import {Entry,Lane} from './merge.mjs' */
+
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Project, Job } from '#services/types.d.ts' */
+/** @import { Entry, Lane } from './types.d.ts' */
 /** @typedef {{base:string,net:boolean,reworked:boolean}} Origin */
 
 /** @param {Lane} lane - Stored replacement links
@@ -31,7 +33,7 @@ export function replaced(lane, entry) {
  * @param {Entry} row - Replaced work
  * @param {Entry[]} rows - All of them
  * @returns {Promise<boolean>} Whether it still counts */
-async function approvalStands(ctx, p, row, rows) {
+const approvalStands = async (ctx, p, row, rows) => {
   for (const id of row.gate?.chain ?? []) {
     const origin = rows.find(item => item.id === id);
     if (!origin) {
@@ -49,17 +51,15 @@ async function approvalStands(ctx, p, row, rows) {
   try {
     const job = await ctx.services.jobs.get(row.id);
     const review = await currentApproval(ctx, p, job);
+
     return review.id === row.review && job.metadata.commit === row.head;
   } catch (error) {
-    if (
-      !isVespiaryError(error) ||
-      !['E_NOT_FOUND', 'E_CONFLICT'].includes(error.code)
-    ) {
+    if (!missingOrConflict(error)) {
       throw error;
     }
     return false;
   }
-}
+};
 
 /** Extend a review only onto the exact head approved before it. Anything
  * between the two was never reviewed, even if both belong to one series.

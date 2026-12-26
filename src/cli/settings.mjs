@@ -1,6 +1,7 @@
 import { assertSection, secretPaths } from '#config/settings.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
 
+import { enc } from './arguments.mjs';
 import { CONFLICT_RETRIES } from './constants.mjs';
 
 /** @import { Path } from '#core/value-path.mjs' */
@@ -12,8 +13,7 @@ import { CONFLICT_RETRIES } from './constants.mjs';
  * @param {string} section - The section name, validated
  * @returns {string} `/settings/<section>`
  */
-const sectionRoute = section =>
-  `/settings/${encodeURIComponent(assertSection(section))}`;
+const sectionRoute = section => `/settings/${enc(assertSection(section))}`;
 
 /**
  * Whether an error is a lost `If-Match` race.

@@ -10,6 +10,16 @@ import { RequestView } from '../../pages/requests/request-detail.mjs';
 
 const MINUTE = 60_000;
 
+/**
+ * Queries anew after a draft restores or the request switches.
+ * @param {ReturnType<typeof within>} canvas - The story canvas
+ * @returns The reply editor and close-checkbox queries
+ */
+const replyControls = canvas => ({
+  editor: () => canvas.getByRole('textbox', { name: 'Reply' }),
+  close: () => canvas.getByRole('checkbox', { name: 'Close the request' }),
+});
+
 /** An open request as GET /requests/:id returns it. */
 const OPEN = {
   id: 'r_01ma29xsncq7zacrbqwq90',
@@ -116,9 +126,7 @@ export const ReplyDraftNavigation = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const editor = () => canvas.getByRole('textbox', { name: 'Reply' });
-    const close = () =>
-      canvas.getByRole('checkbox', { name: 'Close the request' });
+    const { editor, close } = replyControls(canvas);
     const switchRequest = () =>
       userEvent.click(canvas.getByRole('button', { name: 'Switch request' }));
     const send = () =>
@@ -174,9 +182,7 @@ export const ReplyDraftReload = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const editor = () => canvas.getByRole('textbox', { name: 'Reply' });
-    const close = () =>
-      canvas.getByRole('checkbox', { name: 'Close the request' });
+    const { editor, close } = replyControls(canvas);
     const reload = async () => {
       const previous = canvas.queryByRole('textbox', { name: 'Reply' });
       await userEvent.click(

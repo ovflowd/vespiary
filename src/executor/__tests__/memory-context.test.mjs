@@ -4,6 +4,7 @@ import { it } from 'node:test';
 
 import { memoryCommand } from '#api/routes/memories.mjs';
 import {
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   waitForState,
@@ -21,10 +22,7 @@ it('gives a started job every matching note and counts it, pinned or not', async
   const source = await createSourceRepo();
   h.track(source);
   const executor = h.executor();
-  t.after(async () => {
-    await executor.stop();
-    await h.cleanup();
-  });
+  cleanupExecutors(t, h, executor);
   const { services: s } = h;
   const project = await s.projects.create({
     name: 'demo',

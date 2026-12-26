@@ -4,8 +4,10 @@ import { HARDENED_GIT, OFFLINE_GIT } from '#executor/constants.mjs';
 import { gitEnvironmentFrom, runGit } from '#executor/git.mjs';
 import { hostBranches } from '#executor/host-branches.mjs';
 
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Place,Site} from '#services/review/followup-upkeep.mjs' */
+import { gitSiteGroups } from './site-groups.mjs';
+
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Place, Site } from '#services/review/followup-upkeep.mjs' */
 
 /** Read the clone the daemon already has. An answer that would need the
  * network, or that git could not give in full, is no answer.
@@ -26,6 +28,7 @@ export function reader(ctx, repo) {
       [...HARDENED_GIT, '--literal-pathspecs', ...args],
       { cwd: repo, env, timeoutMs: 30000 }
     );
+
     return code === null || code > 1 || stderr.trim()
       ? null
       : { code, out: stdout.trim() };
@@ -36,7 +39,7 @@ export function reader(ctx, repo) {
  * @param {Site} site - Reported place
  * @param {string} tip - Target branch as last fetched
  * @returns {Promise<string|undefined>} What is no longer there */
-async function missing(read, { file, symbol, head }, tip) {
+const missing = async (read, { file, symbol, head }, tip) => {
   // A branch also has names the target never had. Only what both once shared
   // can be gone.
   const shared = await read(['merge-base', head, tip]);
@@ -49,23 +52,25 @@ async function missing(read, { file, symbol, head }, tip) {
   const had = await read(['grep', '-qF', '-e', symbol, base, '--', file]);
   if (had?.code === 0) {
     const has = await read(['grep', '-qF', '-e', symbol, tip]);
+
     return has?.code === 1
       ? `\`${symbol}\` is no longer in the code`
       : undefined;
   }
   const before = await read(['ls-tree', '--name-only', base, '--', file]);
   const now = await read(['ls-tree', '--name-only', tip, '--', file]);
+
   return before?.out && now && !now.out
     ? `${file} is no longer in the code`
     : undefined;
-}
+};
 
 /** @param {ReturnType<typeof reader>} read - Clone
  * @param {Site} site - Reported place
  * @param {string|undefined} tip - Target branch as last fetched
  * @param {number} fetched - When that was
  * @returns {Promise<Place>} What the target says */
-async function inspect(read, site, tip, fetched) {
+const inspect = async (read, site, tip, fetched) => {
   if (!tip) {
     return {};
   }
@@ -85,8 +90,9 @@ async function inspect(read, site, tip, fetched) {
     return { landed };
   }
   const gone = await missing(read, site, tip);
+
   return { landed, gone };
-}
+};
 
 /** Compare reported places with the target branch in this node's clones.
  * @param {ModuleContext} ctx - Daemon
@@ -94,12 +100,7 @@ async function inspect(read, site, tip, fetched) {
  * @returns {Promise<Map<string,Place>>} What is known, by record */
 export async function inspectPlaces(ctx, sites) {
   const places = new Map();
-  for (const [id, group] of Map.groupBy(sites, site => site.projectId)) {
-    const project = await ctx.services.projects.find(id, { idOnly: true });
-    if (project?.sourceKind !== 'git') {
-      continue;
-    }
-    const repo = ctx.paths.repo(project.name);
+  for await (const { project, group, repo } of gitSiteGroups(ctx, sites)) {
     const fetched = await hostBranches(repo);
     if (!fetched) {
       continue;

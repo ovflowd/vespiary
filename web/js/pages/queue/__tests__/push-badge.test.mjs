@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { nodes, textPieces } from '../../../__tests__/nodes.mjs';
 import { stubWindow } from '../../../__tests__/window.mjs';
 
 // The router reads the location when it loads.
@@ -10,24 +11,6 @@ const { PushBadge } = await import('../push-badge.mjs');
 const { Badge } = await import('../../../components/ui.mjs');
 const { JobHeader } = await import('../../job/job-header.mjs');
 const { savedText } = await import('../../../lib/push-outcome.mjs');
-
-/**
- * Every node of a tree, depth first, without calling components.
- *
- * @param {any} node - A node of the html tag's output
- * @returns {any[]} The nodes
- */
-const nodes = node => {
-  if (node === null || typeof node !== 'object') {
-    return [node];
-  }
-
-  if (Array.isArray(node)) {
-    return node.flatMap(nodes);
-  }
-
-  return [node, ...nodes(node.props?.children)];
-};
 
 /**
  * A history row for a succeeded job.
@@ -74,7 +57,7 @@ describe('queue push badge', () => {
     );
     assert.equal(found?.props.children, 'Not pushed');
     assert.ok(
-      nodes(PushBadge({ job })).includes(' '),
+      textPieces(PushBadge({ job })).includes(' '),
       'a space keeps it off the state badge'
     );
   });

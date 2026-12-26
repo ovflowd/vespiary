@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
 import {
   mkdir,
   mkdtemp,
@@ -18,6 +17,7 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { isAccessible } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { runCommand } from '#core/process.mjs';
 import { createSourceGit } from '#sources/git.mjs';
@@ -45,6 +45,8 @@ import {
   nested,
 } from './fixtures/checkout.mjs';
 
+/** @import {AddressInfo} from 'node:net' */
+/** @import {TestContext} from 'node:test' */
 /** Without them, git stops before it commits. */
 const PERSON = {
   GIT_AUTHOR_NAME: 'Demo',
@@ -52,6 +54,15 @@ const PERSON = {
   GIT_COMMITTER_NAME: 'Demo',
   GIT_COMMITTER_EMAIL: 'demo@example.com',
 };
+/** Verify that Git never invoked the nested repository's trap.
+ * @param {string} seen - Marker written by the trap
+ * @param {string} [operation] - Operation being tested
+ */
+const assertTrapSilent = async (seen, operation) => {
+  const ran = await isAccessible(seen);
+  assert.equal(ran, false, operation);
+};
+
 /**
  * The Git commands that the docs give an owner for a folder of their own.
  *
@@ -124,7 +135,7 @@ for (const committed of [false, true]) {
       files,
       'blob .gitmodules\nblob README.md\nblob new\ncommit sub'
     );
-    assert.equal(existsSync(seen), false);
+    await assertTrapSilent(seen);
   });
 }
 
@@ -149,7 +160,7 @@ it('runs nothing from a submodule in a kept review or a read-only job', async t 
     await manager.prepare(item, project);
     await finalize(workspace, item);
   }
-  assert.equal(existsSync(seen), false);
+  await assertTrapSilent(seen);
 });
 
 for (const kind of ['nothing', 'a gate repair', 'a generated file']) {
@@ -190,7 +201,7 @@ for (const kind of ['nothing', 'a gate repair', 'a generated file']) {
       await writeFile(join(cwd, 'package-lock.json'), 'target\n');
     }
     const { error } = await finalize(workspace, task);
-    assert.equal(existsSync(seen), false);
+    await assertTrapSilent(seen);
     if (kind !== 'nothing') {
       assert.match(error ?? '', /undoes the approved change/);
     }
@@ -198,7 +209,7 @@ for (const kind of ['nothing', 'a gate repair', 'a generated file']) {
 }
 
 /** A host that asks for a login.
- * @param {import('node:test').TestContext} t - Cleanup scope
+ * @param {TestContext} t - Cleanup scope
  * @returns {Promise<string>} An address there */
 const loginServer = async t => {
   const server = createServer((_, response) => {
@@ -208,9 +219,7 @@ const loginServer = async t => {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
-  const { port } = /** @type {import('node:net').AddressInfo} */ (
-    server.address()
-  );
+  const { port } = /** @type {AddressInfo} */ (server.address());
   return `http://127.0.0.1:${port}/bundle`;
 };
 
@@ -275,7 +284,7 @@ for (const [name, pairs] of Object.entries(FETCHES)) {
       const { pendingMerge } = await prepared;
       assert.equal(pendingMerge, target);
     }
-    assert.equal(existsSync(seen), false);
+    await assertTrapSilent(seen);
   });
 }
 
@@ -373,7 +382,7 @@ it('stays out of submodules that the user of the daemon always updates and compa
   await manager.compareTarget(merged, task, String(merged.baseCommit));
   const { error } = await finalize(merged, task);
   assert.equal(error, null);
-  assert.equal(existsSync(seen), false);
+  await assertTrapSilent(seen);
 });
 
 for (const [filter, remote] of [
@@ -572,12 +581,13 @@ for (const [name, trap] of Object.entries(TRAPS)) {
     };
     await arrange();
     git(cwd, ['status', '--porcelain']);
-    assert.equal(existsSync(seen), true, 'the trap works');
+    const trapExists = await isAccessible(seen);
+    assert.equal(trapExists, true, 'the trap works');
 
     for (const args of COMMANDS) {
       await arrange();
       await context.probe(args, options);
-      assert.equal(existsSync(seen), false, args.join(' '));
+      await assertTrapSilent(seen, args.join(' '));
     }
     await arrange();
     await writeFile(join(cwd, 'README.md'), 'edited\n');
@@ -590,7 +600,7 @@ for (const [name, trap] of Object.entries(TRAPS)) {
     const unmerged = git(cwd, ['ls-files', '--unmerged']);
     assert.equal(unmerged, '');
     await stageAll(context, options, new Set());
-    assert.equal(existsSync(seen), false, 'staging');
+    await assertTrapSilent(seen, 'staging');
     const staged = git(cwd, ['diff', '--cached', '--name-only', '-z', start]);
     assert.deepEqual(
       new Set(staged.split('\0').filter(Boolean)),
@@ -623,7 +633,7 @@ it('stages a new repository that no index has, and a link in place of one', asyn
     await context.probe(args, options);
   }
   await stageAll(context, options, new Set());
-  assert.equal(existsSync(seen), false);
+  await assertTrapSilent(seen);
   const modes = git(cwd, ['ls-files', '--format=%(objectmode) %(path)']);
   assert.equal(modes, '100644 README.md\n160000 new\n120000 sub');
 });
@@ -679,7 +689,7 @@ for (const [name, leave] of Object.entries(AUTOSTASHES)) {
     await trap(join(cwd, 'sub'));
     const { error } = await finalize(workspace, task);
     assert.equal(error, null);
-    assert.equal(existsSync(seen), false);
+    await assertTrapSilent(seen);
     assert.equal(git(cwd, ['rev-parse', 'refs/heads/kept']), id);
     const readme = await readFile(join(cwd, 'README.md'), 'utf8');
     assert.equal(readme, '# demo\n');
@@ -702,7 +712,7 @@ for (const [name, leave] of Object.entries(AUTOSTASHES)) {
       const done = await context.probe(args, options);
       // During a merge, git refuses the other forms of both commands.
       assert.ok(done !== null || name === 'a merge under way');
-      assert.equal(existsSync(seen), false, args.join(' '));
+      await assertTrapSilent(seen, args.join(' '));
     }
   });
 }
@@ -782,7 +792,7 @@ for (const [name, config] of Object.entries(PROGRAMS)) {
     await arrange();
     await writeFile(join(cwd, 'new'), 'new\n');
     await finalize(workspace, task);
-    assert.equal(existsSync(seen), false);
+    await assertTrapSilent(seen);
 
     const env = { ...context.worktreeEnv(workspace), ...PERSON };
     for (const args of [
@@ -792,14 +802,15 @@ for (const [name, config] of Object.entries(PROGRAMS)) {
     ]) {
       await arrange();
       await context.run(args, { cwd, env });
-      assert.equal(existsSync(seen), false, args.join(' '));
+      await assertTrapSilent(seen, args.join(' '));
     }
     await arrange();
     // The server answers in this process, so nothing may block it.
     const plain = { PATH: String(process.env.PATH), HOME: home, ...PERSON };
     const control = ['commit', '-qm', 'control'];
     await runCommand('git', control, { cwd, env: plain });
-    assert.equal(existsSync(seen), true, 'the trap works');
+    const trapExists = await isAccessible(seen);
+    assert.equal(trapExists, true, 'the trap works');
   });
 
   it(`keeps what a job left in the git dir of a file project out of its next snapshot (${name})`, async t => {
@@ -844,7 +855,7 @@ for (const [name, config] of Object.entries(PROGRAMS)) {
     await writeFile(join(site, 'new'), 'new\n');
     const { changed } = await pullSnapshot(input);
     assert.equal(changed, true);
-    assert.equal(existsSync(seen), false);
+    await assertTrapSilent(seen);
     const files = git(repoDir, ['ls-tree', '-r', '--name-only', 'HEAD']);
     assert.equal(files, 'new\nsub/page');
     const page = await readFile(join(repoDir, 'sub/page'), 'utf8');
@@ -890,7 +901,7 @@ it('runs nothing from a submodule for work a job left half done', async t => {
       await writeFile(join(gitDir, name), `${id}\n`);
       await writeFile(join(cwd, 'sub/file'), 'two\n');
       await context.probe(args, options);
-      assert.equal(existsSync(seen), false, `${name}: ${args.join(' ')}`);
+      await assertTrapSilent(seen, `${name}: ${args.join(' ')}`);
       await rm(join(gitDir, top), { recursive: true, force: true });
     }
   }

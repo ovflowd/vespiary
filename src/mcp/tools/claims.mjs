@@ -8,6 +8,7 @@ import {
 } from '#orchestrator/constants.mjs';
 import { orchestratorOfScope } from '#orchestrator/instances.mjs';
 
+import { IDEMPOTENT_WRITE } from '../constants.mjs';
 import { audit, defineTool, isoTime, result } from './shared.mjs';
 
 /** @import { ToolCall } from '../types.d.ts' */
@@ -98,11 +99,7 @@ export const claimTools = [
       'Release a piece of work you claimed with claim_work, so another orchestrator may take it.',
     access: 'orchestrator',
     input: z.strictObject({ key: workKey }),
-    annotations: {
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false,
-    },
+    annotations: IDEMPOTENT_WRITE,
     /**
      * Runs `release_work`.
      *

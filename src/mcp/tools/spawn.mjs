@@ -6,6 +6,7 @@ import { enqueueWatched } from '#runners/hold.mjs';
 import { enqueueSchema } from '#services/queue/manage.mjs';
 import { policy } from '#services/queue/relations.mjs';
 
+import { jobId } from './input-schemas.mjs';
 import { assertNoUnauthorizedAsk } from './request-checks.mjs';
 import { defineTool, audit, result } from './shared.mjs';
 
@@ -25,7 +26,6 @@ const configurable = part.extend({
   account_id: enqueueSchema.shape.accountId,
   account_failover: enqueueSchema.shape.accountFailover,
 });
-const id = z.string().min(1).max(100);
 const annotations = { destructiveHint: false, openWorldHint: true };
 
 /** A worker's jobs are its job's, for the person that one is for. The agent's
@@ -142,7 +142,7 @@ export const spawnTools = [
     description: 'Queue independent work in the source project.',
     access: 'orchestrator',
     annotations,
-    input: configurable.extend({ from_job: id }),
+    input: configurable.extend({ from_job: jobId }),
     /** @param input - Work
      * @param call - Caller
      */
@@ -158,7 +158,7 @@ export const spawnTools = [
     access: 'orchestrator',
     annotations,
     input: z.strictObject({
-      job: id,
+      job: jobId,
       parts: z.array(configurable).min(1).max(100),
     }),
     /** @param args - Work

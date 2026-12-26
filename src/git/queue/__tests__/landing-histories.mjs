@@ -6,16 +6,14 @@ import { MergeConflictError, git, gitTry } from '#executor/git.mjs';
 
 import { assertCandidate, assertRange } from '../reviewed-range.mjs';
 
+/** @import { Step, Review, Profile, Outcome, Share } from './types.d.ts' */
 /** @typedef {Awaited<ReturnType<typeof createHistory>>} History */
-/** @typedef {{sha:string,by:'target'|'work'|'landing'}} Step */
-/** @typedef {{fork:string,head:string,base:string}} Review */
-/** @typedef {{files:number,lines:number,work:number,target:number,merges:number,revert:number,part:number,tricks:number,hot:number,partial:number,crossed?:number}} Profile */
-/** @typedef {{outcome:'landed'|'conflict'|'asked'|'unchanged',reason?:string,result?:string,repaired?:boolean,hunks?:string}} Outcome */
 
 /** @param {number} seed - Repeatable start
  * @returns {()=>number} Values from 0 to 1 */
 export function random(seed) {
   let state = Math.imul(seed + 1, 0x9e3779b1) >>> 0;
+
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;
     let t = state;
@@ -68,12 +66,10 @@ export const ordinary = {
   partial: 0,
 };
 
-/** Every line is unique except for a few repeated ones, so the origin of a
- * line is known without asking Git.
- * @param {string} home - Scratch directory
- * @param {number} seed - Repeatable history
- * @param {Profile} profile - Size and habits of the project */
-export async function createHistory(home, seed, profile) {
+/** Initialize the seeded checkout. File names and content share a sequence.
+ * @param {string} home - Scratch home
+ * @param {number} seed - Repeatable start */
+const createCheckout = async (home, seed) => {
   const next = random(seed);
   const root = join(home, `history-${seed}`);
   const env = {
@@ -90,6 +86,7 @@ export async function createHistory(home, seed, profile) {
   /** @param {string[]} args - Git arguments */
   const run = async (...args) => {
     const out = await git(args, options);
+
     return out.trim();
   };
   /** @param {number} limit - Exclusive upper bound */
@@ -97,7 +94,8 @@ export async function createHistory(home, seed, profile) {
   /** @param {number} odds - Probability */
   const chance = odds => next() < odds;
   let serial = 0;
-  const token = () => `line ${seed}-${serial++}`;
+  const sequence = () => serial++;
+  const token = () => `line ${seed}-${sequence()}`;
   /** @type {Step[]} */
   const steps = [];
 
@@ -109,22 +107,46 @@ export async function createHistory(home, seed, profile) {
   /** @param {string} name - Subject
    * @param {Step['by']} by - Side
    * @returns {Promise<string>} Commit */
-  async function commit(name, by) {
+  const commit = async (name, by) => {
     await run('add', '-A');
     await run('commit', '-q', '--allow-empty', '-m', `${by} ${name}`);
     const sha = await run('rev-parse', 'HEAD');
     steps.push({ sha, by });
     return sha;
-  }
+  };
 
   /** @returns {Promise<string[]>} Tracked files */
-  async function tracked() {
+  const tracked = async () => {
     const out = await run('ls-files', '-z');
-    return out.split('\0').filter(Boolean);
-  }
 
+    return out.split('\0').filter(Boolean);
+  };
+
+  return {
+    next,
+    root,
+    options,
+    run,
+    pick,
+    chance,
+    sequence,
+    token,
+    steps,
+    write,
+    commit,
+    tracked,
+  };
+};
+
+/** Generate edits using the same random stream as history construction.
+ * @param {Awaited<ReturnType<typeof createCheckout>>} checkout - Seeded repository
+ * @param {Profile} profile - Change probabilities */
+const createChanges = (
+  { next, root, pick, chance, sequence, token, write, commit, tracked },
+  profile
+) => {
   /** @param {string[]} lines - Content to change in place */
-  function edit(lines) {
+  const edit = lines => {
     const at = 1 + pick(Math.max(1, lines.length - 1));
     const repeated = profile.tricks > 0 && chance(0.25);
     const line = repeated ? 'same' : token();
@@ -136,24 +158,24 @@ export async function createHistory(home, seed, profile) {
     } else {
       lines.splice(at, 1);
     }
-  }
+  };
 
   /** @param {string} path - Existing file */
-  async function trick(path) {
+  const trick = async path => {
     const file = join(root, path);
     const kind = pick(5);
     if (kind === 0) {
       await rm(file);
     } else if (kind === 1) {
-      await rename(file, join(root, `renamed-${serial++}`));
+      await rename(file, join(root, `renamed-${sequence()}`));
     } else if (kind === 2) {
       await chmod(file, chance(0.5) ? 0o755 : 0o644);
     } else if (kind === 3) {
       await writeFile(file, `\0${token()}\0`);
     } else {
-      await write(`added-${serial++}`, [token(), token()]);
+      await write(`added-${sequence()}`, [token(), token()]);
     }
-  }
+  };
 
   /** @param {Step['by']} by - Side that commits */
   async function change(by) {
@@ -182,9 +204,16 @@ export async function createHistory(home, seed, profile) {
     return commit('change', by);
   }
 
+  return change;
+};
+
+/** Simulate merges, conflict resolutions, reverts and cherry-picks.
+ * @param {Awaited<ReturnType<typeof createCheckout>>} checkout - Seeded repository
+ * @param {Profile} profile - Resolution probabilities */
+const createMerges = ({ root, run, options, pick, chance, steps }, profile) => {
   /** Settle a conflict like a person would. Some drop a side by mistake.
    * @param {string} path - Conflicting file */
-  async function settle(path) {
+  const settle = async path => {
     const file = join(root, path);
     const text = await readFile(file, 'utf8').catch(() => null);
     if (text === null) {
@@ -197,7 +226,7 @@ export async function createHistory(home, seed, profile) {
       (_, ours, theirs) => [ours, theirs, ours + theirs][sloppy]
     );
     await writeFile(file, merged);
-  }
+  };
 
   /** @param {string} other - Commit to merge
    * @param {Step['by']} by - Side that merges
@@ -228,7 +257,7 @@ export async function createHistory(home, seed, profile) {
   /** @param {string} sha - Commit to undo or copy
    * @param {'revert'|'cherry-pick'} action - What to do with it
    * @param {Step['by']} by - Side */
-  async function repeat(sha, action, by) {
+  const repeat = async (sha, action, by) => {
     const flags = action === 'revert' ? ['--no-edit'] : ['--allow-empty'];
     const done = await gitTry([action, ...flags, sha], options);
     if (done === null) {
@@ -237,8 +266,22 @@ export async function createHistory(home, seed, profile) {
     }
     const head = await run('rev-parse', 'HEAD');
     steps.push({ sha: head, by });
-  }
+  };
 
+  return { merge, repeat };
+};
+
+/** Every line is unique except for a few repeated ones, so the origin of a
+ * line is known without asking Git.
+ * @param {string} home - Scratch directory
+ * @param {number} seed - Repeatable history
+ * @param {Profile} profile - Size and habits of the project */
+export async function createHistory(home, seed, profile) {
+  const checkout = await createCheckout(home, seed);
+  const { root, options, run, pick, chance, steps, write, token, commit } =
+    checkout;
+  const change = createChanges(checkout, profile);
+  const { merge, repeat } = createMerges(checkout, profile);
   await write('CHANGELOG.md', ['# Changes', '']);
   for (let i = 0; i < profile.files; i++) {
     const size = 3 + pick(profile.lines);
@@ -250,6 +293,7 @@ export async function createHistory(home, seed, profile) {
     await write(`file-${i}`, lines);
   }
   const start = await commit('start', 'landing');
+
   return {
     seed,
     profile,
@@ -272,17 +316,18 @@ export async function createHistory(home, seed, profile) {
 /** @param {History} history - Repository
  * @param {string} branch - Side to merge
  * @returns {Promise<string>} Its tip, or an older commit in crossed histories */
-async function mergeable({ profile, chance, pick, run }, branch) {
+const mergeable = async ({ profile, chance, pick, run }, branch) => {
   if (!profile.crossed || !chance(profile.crossed)) {
     return run('rev-parse', branch);
   }
   const list = await run('rev-list', '--first-parent', '-4', branch);
   const commits = list.split('\n');
+
   return commits[pick(commits.length)];
-}
+};
 
 /** @param {History} history - Repository with the work checked out */
-async function working(history) {
+const working = async history => {
   const { chance, pick, steps, profile, change, merge, repeat } = history;
   const foreign = steps.filter(step => step.by === 'target');
   if (chance(profile.merges)) {
@@ -297,12 +342,12 @@ async function working(history) {
   if (chance(profile.tricks / 3)) {
     await repeat('HEAD', 'revert', 'work');
   }
-}
+};
 
 /** @param {History} history - Repository with the target checked out
  * @param {boolean} started - Whether the work has a first part to land
  * @returns {Promise<string|undefined>} Head of a part that landed */
-async function advancing(history, started) {
+const advancing = async (history, started) => {
   const { chance, pick, profile, run } = history;
   if (started && chance(profile.part / 3)) {
     const head = await mergeable(history, 'work');
@@ -323,13 +368,13 @@ async function advancing(history, started) {
   } else {
     await history.change('target');
   }
-}
+};
 
 /** Merge the tips into each other. Neither side then has a single last common
  * version.
  * @param {History} history - Repository
  * @returns {Promise<string>} Head of the part that landed */
-async function exchange({ run, merge }) {
+const exchange = async ({ run, merge }) => {
   const own = await run('rev-parse', 'work');
   const other = await run('rev-parse', 'main');
   await run('switch', '-q', 'work');
@@ -337,7 +382,7 @@ async function exchange({ run, merge }) {
   await run('switch', '-q', 'main');
   await merge(own, 'landing');
   return own;
-}
+};
 
 /** Grow two sides that merge, land, revert and copy each other.
  * @param {History} history - Repository with a first commit
@@ -426,6 +471,7 @@ export async function land(history, { fork, head, base }, policy) {
     if (done.error) {
       const reason = String(done.error);
       const asked = reason.endsWith('new review');
+
       return { outcome: asked ? 'asked' : 'conflict', reason };
     }
     const open = done.replay?.hunks.filter(
@@ -436,6 +482,7 @@ export async function land(history, { fork, head, base }, policy) {
       const added = open.map((/** @type {any} */ h) => {
         const before = String(h.base).split('\n');
         const lines = String(h.incoming).split('\n');
+
         return h.main + lines.filter(s => s && !before.includes(s)).join('\n');
       });
       answers = [...answers, ...added];
@@ -445,6 +492,7 @@ export async function land(history, { fork, head, base }, policy) {
     if (!done.committed) {
       // The leader refuses to call such work landed.
       const differs = done.replay?.equivalent === false;
+
       return { outcome: differs ? 'asked' : 'unchanged' };
     }
     const result = await run('rev-parse', 'queue');
@@ -504,10 +552,11 @@ async function content({ options, run }, tree, paths = []) {
 /** @param {History} history - Repository
  * @param {string[]} sides - Parents of a merge
  * @returns {Promise<string|undefined>} What Git makes of them, unless a person had to choose */
-async function automatic({ options }, sides) {
+const automatic = async ({ options }, sides) => {
   const args = ['merge-tree', '--write-tree', ...sides];
   try {
     const out = await git(args, options);
+
     return out.trim();
   } catch (error) {
     if (error instanceof MergeConflictError) {
@@ -515,7 +564,7 @@ async function automatic({ options }, sides) {
     }
     throw error;
   }
-}
+};
 
 /** @param {Map<string,number>} side - Content
  * @param {string} item - Line, file or mode */
@@ -525,13 +574,11 @@ const count = (side, item) => side.get(item) ?? 0;
  * @returns {Set<string>} Everything in any of them */
 const items = (...sides) => new Set(sides.flatMap(side => [...side.keys()]));
 
-/** @typedef {{net:number,lost:number,gained:number}} Share */
-
 /** What nobody can see in the queue: which side made which change.
  * @param {History} history - Repository
  * @param {Review} review - Reviewed range and target
  * @returns {Promise<{authored:Map<string,Share>,settled:Set<string>,touched:Set<string>}>} The work's own changes, with its copies of target changes, its choices in conflicts, and what the target did since the work last took it */
-async function origins(history, { fork, head, base }) {
+const origins = async (history, { fork, head, base }) => {
   const { run, steps } = history;
   /** @type {Set<string>} */
   const settled = new Set();
@@ -543,13 +590,14 @@ async function origins(history, { fork, head, base }) {
    * @param {string} not - Known commits */
   const list = async (range, not) => {
     const out = await run('rev-list', range, `^${not}`);
+
     return new Set(out.split('\n').filter(Boolean));
   };
   const later = await list(base, head);
   const inReview = await list(head, fork);
   /** @param {string} item - Changed line
    * @param {{change:number,own:boolean,chosen:boolean}} step - By how many, whether the work did it, and whether a person settled a conflict */
-  function record(item, { change, own, chosen }) {
+  const record = (item, { change, own, chosen }) => {
     if (!own || chosen) {
       (own ? settled : touched).add(item);
       return;
@@ -559,7 +607,7 @@ async function origins(history, { fork, head, base }) {
     sum.lost += Math.max(0, -change);
     sum.gained += Math.max(0, change);
     authored.set(item, sum);
-  }
+  };
   for (const { sha, by } of steps) {
     const parents = await run('show', '-s', '--format=%P', sha);
     const sides = parents.split(' ');
@@ -585,7 +633,7 @@ async function origins(history, { fork, head, base }) {
     }
   }
   return { authored, settled, touched };
-}
+};
 
 /** @param {string} item - Line, file or mode */
 const isMode = item => / is \d+$/.test(item);
@@ -593,7 +641,7 @@ const isMode = item => / is \d+$/.test(item);
 /** Everything in files that the review showed as new.
  * @param {History} history - Repository
  * @param {Review} review - Reviewed range */
-async function additions(history, { fork, head }) {
+const additions = async (history, { fork, head }) => {
   const out = await history.run(
     'diff-tree',
     '-r',
@@ -608,7 +656,7 @@ async function additions(history, { fork, head }) {
     return new Map();
   }
   return content(history, head, paths);
-}
+};
 
 /** Compare a landing with who changed what. Nothing the target had may
  * disappear, and nothing it removed may return, unless the review showed the
@@ -633,6 +681,7 @@ export async function judge(history, review, landing) {
     const side = landed < 0 ? 'lost' : 'gained';
     const size = Math.abs(landed);
     const events = authored.get(item)?.[side] ?? 0;
+
     return (
       (settled.has(item) || events >= size) &&
       (repaired ||
@@ -647,6 +696,7 @@ export async function judge(history, review, landing) {
     // The mode of a file that came or went says nothing new.
     const partial = isMode(item) && !(after.has(item) && start.has(item));
     const change = landed(item);
+
     return (
       change && !partial && !excused.includes(item) && !explained(item, change)
     );
@@ -656,8 +706,10 @@ export async function judge(history, review, landing) {
     const excuse = touched.has(item) || excused.includes(item);
     const unique = !isMode(item) && !item.endsWith(' has same');
     const done = after.has(item) === net > 0;
+
     return net * shown(item) > 0 && !done && !excuse && unique;
   });
+
   return [
     ...wrong.map(item => `${landed(item) < 0 ? 'lost' : 'restored'} ${item}`),
     ...missing.map(item => `missing ${item}`),

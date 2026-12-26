@@ -13,9 +13,11 @@ export const DraftFieldScope = createContext(
   /** @type {{form: DraftForm, path: string, secret?: boolean} | null} */ (null)
 );
 
-/** @param {{scope: string, children: Markup}} props - Signed-in identity and its dashboard */
-export function DraftProvider({ scope, children }) {
-  const store = useMemo(() => createDraftStore(scope), [scope]);
+/**
+ * Warns before navigation when the store still has unsaved edits.
+ * @param {ReturnType<typeof createDraftStore>} store - The signed-in draft store
+ */
+const useBeforeUnload = store => {
   useEffect(() => {
     /** @param {BeforeUnloadEvent} event - A browser navigation or reload */
     const beforeUnload = event => {
@@ -27,19 +29,30 @@ export function DraftProvider({ scope, children }) {
     window.addEventListener('beforeunload', beforeUnload);
     return () => window.removeEventListener('beforeunload', beforeUnload);
   }, [store]);
+};
+
+/** @param {{scope: string, children: Markup}} props - Signed-in identity and its dashboard */
+export function DraftProvider({ scope, children }) {
+  const store = useMemo(() => createDraftStore(scope), [scope]);
+  useBeforeUnload(store);
 
   return html`<${DraftSession.Provider} value=${{ scope, store }}
     >${children}<//
   >`;
 }
 
-/** @param {{title: string}} props - Title for the current route */
-export function DraftTitle({ title }) {
+/** @param {string} title - Title for the current route */
+const useDraftTitle = title => {
   const { store } = useContext(DraftSession);
   const suffix = store.dirty.value ? ' • Unsaved changes' : '';
   useEffect(() => {
     document.title = title + suffix;
   }, [title, suffix]);
+};
+
+/** @param {{title: string}} props - Title for the current route */
+export function DraftTitle({ title }) {
+  useDraftTitle(title);
   return null;
 }
 

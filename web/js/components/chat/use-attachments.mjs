@@ -58,7 +58,7 @@ export const useAttachments = (props, announce) => {
   const [files, setFiles] = useKept(props.files, props.initialFiles ?? []);
 
   /**
-   * Changes one chip.
+   * Updates by key because uploads can finish in a different order than they start.
    *
    * @param {number} key - Which
    * @param {Partial<ChatFile>} change - What changes

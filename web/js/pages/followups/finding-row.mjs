@@ -18,6 +18,7 @@ import { sentenceCase } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
+import { selectionCheckbox } from '../../lib/selection-checkbox.mjs';
 import { FindingActions, MoreActions } from './actions.mjs';
 import { classLabel, siteOf, statusOf } from './filters.mjs';
 
@@ -77,7 +78,7 @@ export function FindingGroup({ members, filtered, selection, ...props }) {
   const { location, class: category } = first.finding;
   const site = `${location.file}:${location.symbol || location.line}`;
   return html`<tr>
-      ${toggle && html`<td class="select-cell"><input type="checkbox" aria-label=${`Select group ${site}`} checked=${checked} indeterminate=${partial} onChange=${toggle} /></td>`}
+      ${toggle && html`<td class="select-cell">${selectionCheckbox({ label: `Select group ${site}`, checked, indeterminate: partial, onChange: toggle })}</td>`}
       <td colspan=${props.columnCount - 1} class="finding-group break-anywhere">
         <div class="row">
           <${Badge}>${entries.length} findings<//>
@@ -122,7 +123,7 @@ export function FindingRow({
   const code = html`<code>${file}</code>`;
   const open = admin && statusOf(item) === 'Open';
   return html`<tr>
-      ${toggle && html`<td class="select-cell"><input type="checkbox" aria-label=${`Select ${file}`} checked=${checked} onChange=${toggle} /></td>`}
+      ${toggle && html`<td class="select-cell">${selectionCheckbox({ label: `Select ${file}`, checked, onChange: toggle })}</td>`}
       <td>
         <${Badge}
           tone=${{ critical: 'danger', high: 'danger', medium: 'warn' }[String(f.severity)] ?? 'neutral'}

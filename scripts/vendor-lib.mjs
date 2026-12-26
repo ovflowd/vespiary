@@ -1,6 +1,10 @@
 // What the vendoring scripts share: fetching a package version from the npm
 // registry, checked against its integrity, and hashing what they write.
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { promisify } from 'node:util';
+
+import { minimalEnv } from '#core/process.mjs';
 
 const TIMEOUT_MS = 60_000;
 
@@ -18,7 +22,7 @@ export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
  * @param {string} url - The URL
  * @returns {Promise<Response>} The response
  */
-const fetchOk = async url => {
+export const fetchOk = async url => {
   const response = await fetch(url, {
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
@@ -58,4 +62,20 @@ export const downloadTarball = async (registry, version) => {
   }
 
   return { tarball, integrity };
+};
+
+const run = promisify(execFile);
+
+/**
+ * Extracts a package archive into the caller's disposable directory.
+ *
+ * @param {string} archive - The checked archive on disk
+ * @param {string} target - Directory where tar should unpack its contents
+ * @returns {Promise<void>}
+ */
+export const extractTarball = async (archive, target) => {
+  await run('tar', ['-xzf', archive, '-C', target], {
+    env: minimalEnv(process.env),
+    timeout: TIMEOUT_MS,
+  });
 };

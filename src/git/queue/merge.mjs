@@ -14,12 +14,15 @@ import {
 import { unchanged } from './retry.mjs';
 import { readLane } from './state.mjs';
 import { summary } from './summary.mjs';
-/** @import {Project} from '#services/types.d.ts' */
-/** @import {ModuleContext} from '#src/types.d.ts' */
+
+/** @import { DecisionDetail } from '#services/decision-types.d.ts' */
+/** @import { Project } from '#services/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Enrollment as QueueEnrollment, Entry as QueueEntry, Lane as QueueLane } from './types.d.ts' */
 /**
- * @typedef {import('./types.d.ts').Enrollment} Enrollment
- * @typedef {import('./types.d.ts').Entry} Entry
- * @typedef {import('./types.d.ts').Lane} Lane
+ * @typedef {QueueEnrollment} Enrollment
+ * @typedef {QueueEntry} Entry
+ * @typedef {QueueLane} Lane
  */
 export { readLane, saveLane, reviewed } from './state.mjs';
 export { control, controls } from './control.mjs';
@@ -28,20 +31,22 @@ export { control, controls } from './control.mjs';
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Git project
  * @param {Lane} lane - Current queue
- * @returns {Promise<Map<string,Pick<NonNullable<import('#services/decision-types.d.ts').DecisionDetail['landing']>,'change'|'commits'>>>} Pages and commits by entry */
-async function changesOf(ctx, p, lane) {
+ * @returns {Promise<Map<string,Pick<NonNullable<DecisionDetail['landing']>,'change'|'commits'>>>} Pages and commits by entry */
+const changesOf = async (ctx, p, lane) => {
   const asking = lane.entries.filter(e => e.state === 'needs decision');
   if (!asking.length) {
     return new Map();
   }
   const page = await projectPage(ctx, p);
+
   return new Map(
     asking.map(e => {
       const commits = landingRange(lane, e);
+
       return [e.id, { commits, change: comparison(page, commits) }];
     })
   );
-}
+};
 /** @param {ModuleContext} ctx - Daemon */
 export async function lanes(ctx) {
   const projects = await ctx.services.projects.list();

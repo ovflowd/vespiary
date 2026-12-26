@@ -1,12 +1,19 @@
-import { createHash } from 'node:crypto';
+import { hash } from 'node:crypto';
 
 import { invalid } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
-import { KNOWN_HOSTS } from './constants.mjs';
+import {
+  KNOWN_HOSTS,
+  GITHUB_LOGIN,
+  HOST_LOGIN,
+  HOST_IDENTIFIER,
+  HOST_SCOPE,
+} from './constants.mjs';
 import { expectOk, hostError, hostRequest } from './http.mjs';
 
-/** @import { GitAccount, HostDeps, HostType, RepoRef } from './types.d.ts' */
+/** @import { DeviceStart } from './device.mjs' */
+/** @import { GitAccount, HostResponse, HostDeps, HostType, RepoRef } from './types.d.ts' */
 
 /**
  * @typedef {object} Whoami
@@ -18,8 +25,7 @@ import { expectOk, hostError, hostRequest } from './http.mjs';
 
 /** Identify even default installations without exposing the configured address.
  * @param {string} api - Normalized API base */
-export const apiIdentity = api =>
-  createHash('sha256').update(api).digest('hex');
+export const apiIdentity = api => hash('sha256', api, 'hex');
 
 /**
  * The API base of an account's host.
@@ -84,6 +90,7 @@ export const installationBase = account => {
     suffix && api?.endsWith(suffix)
       ? URL.parse(api.slice(0, -suffix.length))
       : null;
+
   return (
     account.connection?.baseUrl ??
     (base?.host === account.host ? base.href : `https://${account.host}`)
@@ -120,6 +127,7 @@ const installationOf = base => {
   try {
     const { host, pathname } = new URL(base);
     const prefix = decodeURIComponent(pathname).replaceAll(/^\/+|\/+$/g, '');
+
     return { host, prefix };
   } catch {
     return null;
@@ -236,10 +244,7 @@ export const githubExpiry = header => {
  * @returns {string} Valid login
  */
 export const checkedLogin = (name, token, type) => {
-  const pattern =
-    type === 'github'
-      ? /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/iu
-      : /^[a-z\d_][a-z\d_.-]{0,254}$/iu;
+  const pattern = type === 'github' ? GITHUB_LOGIN : HOST_LOGIN;
   if (
     typeof name !== 'string' ||
     !pattern.test(name) ||
@@ -260,7 +265,7 @@ export const checkedLogin = (name, token, type) => {
  */
 export const hostIdentifier = (value, token) =>
   typeof value === 'string' &&
-  /^[\w.:-]{1,128}$/.test(value) &&
+  HOST_IDENTIFIER.test(value) &&
   scrubText(value, Infinity, token) === value
     ? value
     : '[redacted]';
@@ -277,13 +282,17 @@ const hostScopes = (values, token) => {
   if (!Array.isArray(values)) {
     throw invalid('invalid host scopes');
   }
-  return values.map(value =>
-    typeof value === 'string' &&
-    /^[a-z\d_:-]{1,100}$/iu.test(value) &&
-    !value.includes(token)
-      ? hostIdentifier(value, token)
-      : '[redacted]'
-  );
+  return values.map(value => {
+    if (
+      typeof value !== 'string' ||
+      !HOST_SCOPE.test(value) ||
+      value.includes(token)
+    ) {
+      return '[redacted]';
+    }
+
+    return hostIdentifier(value, token);
+  });
 };
 
 /**
@@ -339,6 +348,7 @@ const gitlabTokenInfo = async (deps, account, token) => {
     !expires.includes(token)
       ? Date.parse(`${expires}T00:00:00Z`)
       : Number.NaN;
+
   return {
     scopes: known ? hostScopes(self.body?.scopes, token) : null,
     expiresAt: Number.isFinite(expiry) ? expiry : null,
@@ -408,6 +418,14 @@ export const whoami = async (deps, account, token) => {
   };
 };
 
+/** Describe a failed access probe without interpreting provider permissions.
+ * @param {HostResponse} response - Non-200 host reply */
+const failedAccess = response => ({
+  ok: false,
+  detail:
+    response.status >= 400 ? hostError(response) : `HTTP ${response.status}`,
+});
+
 /**
  * Whether a GitLab token can push to a project: Developer (30) or higher.
  *
@@ -423,13 +441,7 @@ const gitlabAccess = async (deps, base, { token, path }) => {
     { token }
   );
   if (response.status !== 200) {
-    return {
-      ok: false,
-      detail:
-        response.status >= 400
-          ? hostError(response)
-          : `HTTP ${response.status}`,
-    };
+    return failedAccess(response);
   }
 
   const permissions = response.body?.permissions ?? {};
@@ -448,6 +460,7 @@ const gitlabAccess = async (deps, base, { token, path }) => {
     throw invalid('invalid access level');
   }
   const level = Math.max(...levels);
+
   return level >= 30
     ? { ok: true, detail: `access level ${level}` }
     : { ok: false, detail: `access level ${level}, needs Developer (30)` };
@@ -481,13 +494,7 @@ export const repoAccess = async (deps, account, token, path) => {
     { auth: authHeader(account, token) }
   );
   if (response.status !== 200) {
-    return {
-      ok: false,
-      detail:
-        response.status >= 400
-          ? hostError(response)
-          : `HTTP ${response.status}`,
-    };
+    return failedAccess(response);
   }
 
   return response.body?.permissions?.push !== true
@@ -498,16 +505,21 @@ export const repoAccess = async (deps, account, token, path) => {
 /**
  * The device and token endpoints of a host (RFC 8628).
  *
- * @param {import('./device.mjs').DeviceStart} input - The host
+ * @param {DeviceStart} input - The host
  * @returns {{ code: string, token: string }} The endpoints
  */
 export const endpoints = input => {
   const base = webBase(input);
 
-  return input.hostType === 'github'
-    ? {
-        code: `${base}/login/device/code`,
-        token: `${base}/login/oauth/access_token`,
-      }
-    : { code: `${base}/oauth/authorize_device`, token: `${base}/oauth/token` };
+  if (input.hostType === 'github') {
+    return {
+      code: `${base}/login/device/code`,
+      token: `${base}/login/oauth/access_token`,
+    };
+  }
+
+  return {
+    code: `${base}/oauth/authorize_device`,
+    token: `${base}/oauth/token`,
+  };
 };

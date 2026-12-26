@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 
 import type { githubInstallSchema } from '../manifest.mjs';
-import type { UnitState } from '../types.d.ts';
+import type { PoolStatus, UnitState } from '../types.d.ts';
 import type { credentialSchema, githubOptions } from './options.mjs';
 
 export type GithubOptions = z.output<typeof githubOptions>;
@@ -200,4 +200,16 @@ export interface GithubClient {
     path: string,
     options?: { body?: unknown; etag?: string | null; need?: string }
   ): Promise<ApiResponse>;
+}
+
+/** Additional observations persisted by a GitHub reconciliation pass.
+ * A newly created pool or an offline node may not have reported them yet.
+ */
+export interface GithubPoolStatus extends PoolStatus {
+  /** Clock time in milliseconds before which no new API call should be made. */
+  backoffUntil?: number | null;
+  /** Conditions still outstanding at the end of the previous pass. */
+  problems?: string[];
+  /** Release metadata from the most recent successful lookup. */
+  runner?: { deprecatesAt?: number | null };
 }

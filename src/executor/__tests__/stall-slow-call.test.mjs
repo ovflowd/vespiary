@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 
 import { readJson, writeJsonAtomic } from '#core/fs.mjs';
 import {
+  cleanupExecutors,
   createExecutorHarness,
   isAlive,
   waitForState,
@@ -22,7 +23,7 @@ import {
   realTraffic,
 } from './fixtures/quiet-jobs.mjs';
 
-/** @import { Socket } from 'node:net' */
+/** @import {AddressInfo,  Socket } from 'node:net' */
 /** @import { TestContext } from 'node:test' */
 /** @typedef {Awaited<ReturnType<typeof createExecutorHarness>>} Harness */
 
@@ -49,9 +50,7 @@ const slowServer = async t => {
     calls.forEach(socket => socket.destroy());
     server.close();
   });
-  const { port } = /** @type {import('node:net').AddressInfo} */ (
-    server.address()
-  );
+  const { port } = /** @type {AddressInfo} */ (server.address());
 
   return {
     port: String(port),
@@ -108,10 +107,7 @@ describe('a job whose agent waits for a slow call without a word', () => {
     });
     const traffic = realTraffic();
     const executor = h.executor({ sampleJobActivity: traffic.sample });
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await executor.start();
     await waitForState(h.services, job.id, ['running']);
     const agent = await agentOf(h, job.id);
@@ -156,10 +152,7 @@ describe('a job whose agent waits for a slow call without a word', () => {
     });
     const traffic = realTraffic();
     const executor = h.executor({ sampleJobActivity: traffic.sample });
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await executor.start();
     await waitForState(h.services, job.id, ['running']);
     const agent = await agentOf(h, job.id);
@@ -203,10 +196,7 @@ describe('a job whose agent waits for a slow call without a word', () => {
     });
     const traffic = realTraffic();
     const executor = h.executor({ sampleJobActivity: traffic.sample });
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await executor.start();
     await waitForState(h.services, job.id, ['running']);
     const agent = await agentOf(h, job.id);
@@ -237,10 +227,7 @@ const stoppedMidway = async t => {
     stallTimeoutMin: 0,
   });
   const first = h.executor({ sampleJobActivity: quiet });
-  t.after(async () => {
-    await first.stop();
-    await h.cleanup();
-  });
+  cleanupExecutors(t, h, first);
   await first.start();
   await waitForState(h.services, job.id, ['running']);
   const info = await pidsOf(h, job.id);

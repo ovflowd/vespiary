@@ -94,7 +94,7 @@ const setDraining = action =>
  */
 const setCapabilities = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
-  const change = validate(capabilityChangeSchema, request.body ?? {}, 'body');
+  const change = validate(capabilityChangeSchema, request.body, 'body');
   const node = await ctx.services.nodes.setCapabilities(
     id,
     change,

@@ -6,7 +6,7 @@ import { gzip } from 'node:zlib';
 
 import { requireRead } from '../auth/guard.mjs';
 import { acceptedEncoding, isCrossSite, matchesEtag } from '../compression.mjs';
-import { ETAG_LENGTH } from '../constants.mjs';
+import { ETAG_LENGTH, STATIC_ROUTE } from '../constants.mjs';
 import { allowSource } from '../csp.mjs';
 import { WEB_DIR } from '../routes/web-assets.mjs';
 import {
@@ -30,9 +30,6 @@ const gzipAsync = promisify(gzip);
 
 /** Where the page's script is served. */
 const SCRIPT_PATH = `${REFERENCE_PATH}/reference.mjs`;
-
-/** Static files skip the rate limit, as the dashboard's do. */
-const STATIC_ROUTE = { config: { rateLimit: false } };
 
 /**
  * Starts Redoc on the page. Served as a file, since the CSP allows no inline

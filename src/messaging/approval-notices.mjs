@@ -21,12 +21,12 @@ import { stamp } from './format.mjs';
 import { enqueueInternal } from './outbox.mjs';
 import { short } from './progress-lines.mjs';
 
+/** @import { ApprovalNoticeOptions } from './options.d.ts' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Approval, Services } from '#services/types.d.ts' */
 /** @import { ChannelRuntime, HubDeps, OutboundMessage } from './types.d.ts' */
 
 /** @typedef {{ kind: 'approved' | 'rejected' | 'expired' | 'info', text: string }} Notice */
-/** @typedef {{ timezone: string, inDm: boolean, reactions: boolean, passkeyAt?: string }} AnswerOptions */
 
 /** @param {string} text - Text without a backtick */
 const codeSpan = text => `\`${text}\``;
@@ -131,8 +131,8 @@ export const approvableInChat = approval => {
  * be denied here, and the line says where to read and approve it.
  *
  * @param {Approval} approval - The approval
- * @param {AnswerOptions} options - Instance time zone, whether private messages
- * and reactions answer it, and where to approve one that needs a passkey
+ * @param {ApprovalNoticeOptions} options - Instance time zone, whether private
+ * messages and reactions answer it, and where to approve one that needs a passkey
  * @returns {string} The line
  */
 const answerLine = (approval, { timezone, inDm, reactions, passkeyAt }) => {
@@ -177,7 +177,7 @@ const answerLine = (approval, { timezone, inDm, reactions, passkeyAt }) => {
  * that follows a word.
  *
  * @param {Approval} approval - The approval
- * @param {AnswerOptions} options - What the line on how to answer needs
+ * @param {ApprovalNoticeOptions} options - What the line on how to answer needs
  * @returns {string} The announcement as Markdown
  */
 const announcement = (approval, options) => {
@@ -286,12 +286,13 @@ const outcomeNotice = event => {
   const ref = `\`${String(data.ref)}\``;
 
   if (isDecision({ kind: data.kind })) {
-    return event.type === 'approval.expired'
-      ? { kind: 'expired', text: `Decision ${ref} expired.` }
-      : {
-          kind: 'info',
-          text: `Decision ${ref} was ${data.state === 'cancelled' ? 'withdrawn' : 'answered'}.`,
-        };
+    if (event.type === 'approval.expired') {
+      return { kind: 'expired', text: `Decision ${ref} expired.` };
+    }
+
+    const outcome = data.state === 'cancelled' ? 'withdrawn' : 'answered';
+
+    return { kind: 'info', text: `Decision ${ref} was ${outcome}.` };
   }
   if (event.type === 'approval.expired') {
     return {

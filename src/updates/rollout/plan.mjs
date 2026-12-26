@@ -67,6 +67,7 @@ const steps = (kind, version, change) => {
  * @param {ModuleContext} ctx - Primary
  * @param {NodeInfo} node - Registered node
  * @param {string} version - Target
+ * @returns {Promise<Step>} The node’s rollout step
  */
 const planNode = async (ctx, node, version) => {
   const self = node.id === ctx.nodeId;
@@ -87,8 +88,7 @@ const planNode = async (ctx, node, version) => {
   ) {
     state = 'offline';
   }
-  /** @type {Step} */
-  const row = {
+  return {
     id: node.id,
     name: node.name,
     from,
@@ -101,7 +101,6 @@ const planNode = async (ctx, node, version) => {
     since: 0,
     restore: false,
   };
-  return row;
 };
 /**
  * Pins the primary release and snapshots satellites in stable id order.

@@ -234,6 +234,30 @@ const targetState = (primary, installed, chooses, { denial, entry }) => {
 };
 
 /**
+ * Builds the marketplace listing from a model and its current leading variant.
+ * @param {any} model - Catalogue family
+ * @param {any} primary - First eligible variant, when one exists
+ * @returns {object} The listing displayed by MarketplaceDetail
+ */
+export const modelListing = (model, primary) => {
+  const runtime = RUNTIME_LABELS[model.runtime];
+  return {
+    category: 'models',
+    mark: 'listed',
+    version: primary?.label,
+    size: primary ? bytes(primary.sizeBytes) : null,
+    kindLabel: 'Model',
+    source: runtime,
+    license: model.license,
+    updatedAt: model.updatedAt,
+    name: model.family,
+    icon: model.runtime,
+    tags: [runtime, ...model.tags],
+    description: model.description,
+  };
+};
+
+/**
  * A model of the catalogue: its family, license and capabilities, and each
  * size with the nodes it fits.
  *
@@ -277,9 +301,14 @@ export const ModelCard = ({
     { denial, entry }
   );
 
+  const item = modelListing(model, primary);
+  const action = html`<${ModelAction}
+    ...${{ model, primary, installed, pulling, inventory, onInstall, selector, unavailable, message }}
+  />`;
+
   return html`<${MarketplaceDetail}
-    item=${{ category: 'models', mark: 'listed', version: primary?.label, size: primary ? bytes(primary.sizeBytes) : null, kindLabel: 'Model', source: RUNTIME_LABELS[model.runtime], license: model.license, updatedAt: model.updatedAt, name: model.family, icon: model.runtime, tags: [RUNTIME_LABELS[model.runtime], ...model.tags], description: model.description }}
-    action=${html`<${ModelAction} ...${{ model, primary, installed, pulling, inventory, onInstall, selector, unavailable, message }} />`}
+    item=${item}
+    action=${action}
     versions=${versions}
     history=${history}
     permissions=${html`<${ModelAccess} />`}

@@ -26,6 +26,7 @@ import {
   webChatOn,
   webUploadDir,
 } from '../web-chat.mjs';
+import { slowPolling } from './fixtures/polling.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -168,13 +169,7 @@ const threadUntil = async (personId, done) => {
 
 before(async () => {
   module = createMessagingModule({
-    intervals: {
-      outboxMs: 3_600_000,
-      repliesMs: 3_600_000,
-      briefMs: 3_600_000,
-      batchMs: 3_600_000,
-      superviseMs: 3_600_000,
-    },
+    intervals: slowPolling,
   });
   d = await startTestDaemon({ modules: [module] });
   await d.services.settings.update('dashboard', { origins: [ORIGIN] });
@@ -184,6 +179,128 @@ before(async () => {
 });
 
 after(() => d.stop());
+
+/**
+ * Checks stored results, unread counts and live commands after access changes.
+ *
+ * @param {Awaited<ReturnType<typeof signIn>>} member - The signed-in member
+ * @param {Awaited<ReturnType<typeof createProject>>} project - The job's project
+ * @param {{ id: string, leaseToken: string }} job - The leased job
+ */
+const checkStoredJobVisibility = async (member, project, job) => {
+  await d.services.queue.complete(job.id, job.leaseToken, {
+    resultSummary: 'Private result',
+  });
+  const command = { json: { text: `/job ${job.id}` } };
+  const posted = await send(member.headers, 'POST', '/messages', command);
+  assert.equal(posted.status, 201);
+  const [, reply] = await threadUntil(member.id, rows => rows.length === 2);
+  assert.match(reply.text, /Private build/);
+  assert.ok(reply.text.includes(job.id));
+  assert.match(reply.text, /Private result/);
+  const path = '/messages?after=0';
+  const initial = await send(member.headers, 'GET', path);
+  assert.equal(initial.body.unread, 1);
+
+  await d.services.people.update(member.id, {
+    permissions: { actions: ['ask'], projects: [] },
+  });
+  const lookup = await send(member.headers, 'GET', `/api/v1/jobs/${job.id}`);
+  assert.equal(lookup.status, 404);
+  const history = await send(member.headers, 'GET', path);
+  assert.equal(history.status, 200);
+  assert.deepEqual(history.body.messages, [posted.body.message]);
+  assert.equal(history.body.unread, 0);
+  await send(member.headers, 'POST', '/messages', command);
+  const denied = await threadUntil(member.id, rows =>
+    rows.some(row => row.text.includes('No job'))
+  );
+  assert.equal(denied.length, 3);
+  await d.services.people.update(member.id, {
+    permissions: { actions: ['ask'], projects: [project.name] },
+  });
+  const restored = await send(member.headers, 'GET', path);
+  assert.deepEqual(restored.body.messages[1], reply);
+  assert.equal(restored.body.unread, 2);
+};
+
+/**
+ * Checks that queue answers require every referenced project.
+ *
+ * @param {string} name - The member's name
+ * @param {string} firstName - The project that remains visible
+ * @param {string} secondName - The project whose access is revoked
+ */
+const checkQueueVisibility = async (name, firstName, secondName) => {
+  const member = await signIn(name, { roles: ['approver'] });
+  const first = await createProject(d.services, firstName);
+  const second = await createProject(d.services, secondName);
+  const jobs = [];
+  for (const project of [first, second]) {
+    const job = await d.services.queue.enqueue(
+      { project: project.id, title: `Build ${project.name}`, prompt: 'work' },
+      { by: 'test' }
+    );
+    jobs.push(job);
+  }
+  await d.services.people.update(member.id, {
+    permissions: {
+      actions: ['ask', 'queue'],
+      projects: [first.name, second.id],
+    },
+  });
+  const last = jobs.at(-1);
+  assert.ok(last);
+  let count = 0;
+  for (const text of [
+    '/help',
+    '/queue',
+    `/park ${last.id.slice(-6)}`,
+    '/jobs',
+  ]) {
+    await send(member.headers, 'POST', '/messages', { json: { text } });
+    count += 2;
+    await threadUntil(member.id, messages => messages.length === count);
+  }
+  const rows = await d.services.webChat.list(member.id);
+  assert.match(rows[1]?.text ?? '', /Commands/);
+  assert.ok((rows[3]?.text ?? '').includes(`Build ${firstName}`));
+  assert.ok((rows[3]?.text ?? '').includes(`Build ${secondName}`));
+  assert.match(rows[5]?.text ?? '', /Parked/);
+  assert.ok((rows[7]?.text ?? '').includes(`Build ${secondName}`));
+  await d.services.people.update(member.id, {
+    permissions: { actions: ['ask'], projects: [first.id] },
+  });
+  const page = await send(member.headers, 'GET', '/messages?limit=4');
+  assert.deepEqual(page.body.messages, [rows[1], rows[2], rows[4], rows[6]]);
+  assert.equal(page.body.unread, 1);
+  await send(member.headers, 'POST', '/messages', {
+    json: { text: '/queue' },
+  });
+  const current = await threadUntil(member.id, messages =>
+    messages.some(row => row.text.includes(`Build ${firstName}`))
+  );
+  assert.ok(current.at(-1).text.includes(`Build ${firstName}`));
+  assert.ok(!current.at(-1).text.includes(`Build ${secondName}`));
+};
+
+/**
+ * Uploads a PNG and reads its stored record for filesystem assertions.
+ *
+ * @param {Awaited<ReturnType<typeof signIn>>} owner - The uploader
+ * @param {string} name - The uploaded file name
+ */
+const uploadPng = async (owner, name) => {
+  const upload = await send(owner.headers, 'PUT', '/uploads', {
+    raw: PNG,
+    name,
+  });
+  const stored = /** @type {any} */ (
+    await d.services.webChat.upload(owner.id, upload.body.id)
+  );
+
+  return { upload, stored };
+};
 
 describe('dashboard chat', () => {
   it('hides stored /job results and their unread count when access ends', async () => {
@@ -199,94 +316,11 @@ describe('dashboard chat', () => {
     );
     const job = await d.services.queue.lease({ nodeId: 'node' });
     assert.ok(job);
-    await d.services.queue.complete(job.id, job.leaseToken, {
-      resultSummary: 'Private result',
-    });
-    const command = { json: { text: `/job ${job.id}` } };
-    const posted = await send(member.headers, 'POST', '/messages', command);
-    assert.equal(posted.status, 201);
-    const [, reply] = await threadUntil(member.id, rows => rows.length === 2);
-    assert.match(reply.text, /Private build/);
-    assert.ok(reply.text.includes(job.id));
-    assert.match(reply.text, /Private result/);
-    const path = '/messages?after=0';
-    const initial = await send(member.headers, 'GET', path);
-    assert.equal(initial.body.unread, 1);
-
-    await d.services.people.update(member.id, {
-      permissions: { actions: ['ask'], projects: [] },
-    });
-    const lookup = await send(member.headers, 'GET', `/api/v1/jobs/${job.id}`);
-    assert.equal(lookup.status, 404);
-    const history = await send(member.headers, 'GET', path);
-    assert.equal(history.status, 200);
-    assert.deepEqual(history.body.messages, [posted.body.message]);
-    assert.equal(history.body.unread, 0);
-    await send(member.headers, 'POST', '/messages', command);
-    const denied = await threadUntil(member.id, rows =>
-      rows.some(row => row.text.includes('No job'))
-    );
-    assert.equal(denied.length, 3);
-    await d.services.people.update(member.id, {
-      permissions: { actions: ['ask'], projects: [project.name] },
-    });
-    const restored = await send(member.headers, 'GET', path);
-    assert.deepEqual(restored.body.messages[1], reply);
-    assert.equal(restored.body.unread, 2);
+    await checkStoredJobVisibility(member, project, job);
   });
 
-  it('requires every project in a list reply and keeps ordinary answers', async () => {
-    const member = await signIn('Lists', { roles: ['approver'] });
-    const first = await createProject(d.services, 'one');
-    const second = await createProject(d.services, 'two');
-    const jobs = [];
-    for (const project of [first, second]) {
-      const job = await d.services.queue.enqueue(
-        { project: project.id, title: `Build ${project.name}`, prompt: 'work' },
-        { by: 'test' }
-      );
-      jobs.push(job);
-    }
-    await d.services.people.update(member.id, {
-      permissions: {
-        actions: ['ask', 'queue'],
-        projects: [first.name, second.id],
-      },
-    });
-    const last = jobs.at(-1);
-    assert.ok(last);
-    let count = 0;
-    for (const text of [
-      '/help',
-      '/queue',
-      `/park ${last.id.slice(-6)}`,
-      '/jobs',
-    ]) {
-      await send(member.headers, 'POST', '/messages', { json: { text } });
-      count += 2;
-      await threadUntil(member.id, messages => messages.length === count);
-    }
-    const rows = await d.services.webChat.list(member.id);
-    assert.match(rows[1]?.text ?? '', /Commands/);
-    assert.match(rows[3]?.text ?? '', /Build one/);
-    assert.match(rows[3]?.text ?? '', /Build two/);
-    assert.match(rows[5]?.text ?? '', /Parked/);
-    assert.match(rows[7]?.text ?? '', /Build two/);
-    await d.services.people.update(member.id, {
-      permissions: { actions: ['ask'], projects: [first.id] },
-    });
-    const page = await send(member.headers, 'GET', '/messages?limit=4');
-    assert.deepEqual(page.body.messages, [rows[1], rows[2], rows[4], rows[6]]);
-    assert.equal(page.body.unread, 1);
-    await send(member.headers, 'POST', '/messages', {
-      json: { text: '/queue' },
-    });
-    const current = await threadUntil(member.id, messages =>
-      messages.some(row => row.text.includes('Build one'))
-    );
-    assert.match(current.at(-1).text, /Build one/);
-    assert.doesNotMatch(current.at(-1).text, /Build two/);
-  });
+  it('requires every project in a list reply and keeps ordinary answers', () =>
+    checkQueueVisibility('Lists', 'one', 'two'));
 
   it('lets an owner decide requests from their own token on the dashboard', async () => {
     const owner = await signIn('Self', { roles: ['owner'] });
@@ -453,94 +487,11 @@ describe('dashboard chat', () => {
       'queued'
     );
     await d.services.queue.cancel(unrelated.id, { by: 'test' });
-    await d.services.queue.complete(job.id, job.leaseToken, {
-      resultSummary: 'Private result',
-    });
-    const command = { json: { text: `/job ${job.id}` } };
-    const posted = await send(member.headers, 'POST', '/messages', command);
-    assert.equal(posted.status, 201);
-    const [, reply] = await threadUntil(member.id, rows => rows.length === 2);
-    assert.match(reply.text, /Private build/);
-    assert.ok(reply.text.includes(job.id));
-    assert.match(reply.text, /Private result/);
-    const path = '/messages?after=0';
-    const initial = await send(member.headers, 'GET', path);
-    assert.equal(initial.body.unread, 1);
-
-    await d.services.people.update(member.id, {
-      permissions: { actions: ['ask'], projects: [] },
-    });
-    const lookup = await send(member.headers, 'GET', `/api/v1/jobs/${job.id}`);
-    assert.equal(lookup.status, 404);
-    const history = await send(member.headers, 'GET', path);
-    assert.equal(history.status, 200);
-    assert.deepEqual(history.body.messages, [posted.body.message]);
-    assert.equal(history.body.unread, 0);
-    await send(member.headers, 'POST', '/messages', command);
-    const denied = await threadUntil(member.id, rows =>
-      rows.some(row => row.text.includes('No job'))
-    );
-    assert.equal(denied.length, 3);
-    await d.services.people.update(member.id, {
-      permissions: { actions: ['ask'], projects: [project.name] },
-    });
-    const restored = await send(member.headers, 'GET', path);
-    assert.deepEqual(restored.body.messages[1], reply);
-    assert.equal(restored.body.unread, 2);
+    await checkStoredJobVisibility(member, project, job);
   });
 
-  it('requires every project in a list reply, checking each queue command', async () => {
-    const member = await signIn('Lists main', { roles: ['approver'] });
-    const first = await createProject(d.services, 'uno');
-    const second = await createProject(d.services, 'dos');
-    const jobs = [];
-    for (const project of [first, second]) {
-      const job = await d.services.queue.enqueue(
-        { project: project.id, title: `Build ${project.name}`, prompt: 'work' },
-        { by: 'test' }
-      );
-      jobs.push(job);
-    }
-    await d.services.people.update(member.id, {
-      permissions: {
-        actions: ['ask', 'queue'],
-        projects: [first.name, second.id],
-      },
-    });
-    const last = jobs.at(-1);
-    assert.ok(last);
-    let count = 0;
-    for (const text of [
-      '/help',
-      '/queue',
-      `/park ${last.id.slice(-6)}`,
-      '/jobs',
-    ]) {
-      await send(member.headers, 'POST', '/messages', { json: { text } });
-      count += 2;
-      await threadUntil(member.id, messages => messages.length === count);
-    }
-    const rows = await d.services.webChat.list(member.id);
-    assert.match(rows[1]?.text ?? '', /Commands/);
-    assert.match(rows[3]?.text ?? '', /Build uno/);
-    assert.match(rows[3]?.text ?? '', /Build dos/);
-    assert.match(rows[5]?.text ?? '', /Parked/);
-    assert.match(rows[7]?.text ?? '', /Build dos/);
-    await d.services.people.update(member.id, {
-      permissions: { actions: ['ask'], projects: [first.id] },
-    });
-    const page = await send(member.headers, 'GET', '/messages?limit=4');
-    assert.deepEqual(page.body.messages, [rows[1], rows[2], rows[4], rows[6]]);
-    assert.equal(page.body.unread, 1);
-    await send(member.headers, 'POST', '/messages', {
-      json: { text: '/queue' },
-    });
-    const current = await threadUntil(member.id, messages =>
-      messages.some(row => row.text.includes('Build uno'))
-    );
-    assert.match(current.at(-1).text, /Build uno/);
-    assert.doesNotMatch(current.at(-1).text, /Build dos/);
-  });
+  it('requires every project in a list reply, checking each queue command', () =>
+    checkQueueVisibility('Lists main', 'uno', 'dos'));
 
   it('keeps new addressed notices even when they start like a digest', async () => {
     const member = await signIn('Maintenance', { roles: ['member'] });
@@ -1095,13 +1046,7 @@ describe('dashboard chat', () => {
 
   it('deletes unsent uploads and files nobody knows', async () => {
     const owner = await signIn('Pia', { roles: ['owner'] });
-    const upload = await send(owner.headers, 'PUT', '/uploads', {
-      raw: PNG,
-      name: 'pixel.png',
-    });
-    const stored = /** @type {any} */ (
-      await d.services.webChat.upload(owner.id, upload.body.id)
-    );
+    const { upload, stored } = await uploadPng(owner, 'pixel.png');
     const stray = join(webUploadDir(d.daemon.ctx.paths), 'stray.png');
     await writeFile(stray, PNG);
 
@@ -1186,13 +1131,7 @@ describe('dashboard chat', () => {
   it('deletes an upload taken off before sending, and only that', async () => {
     const owner = await signIn('Rui', { roles: ['owner'] });
     const other = await signIn('Sol', { roles: ['owner'] });
-    const upload = await send(owner.headers, 'PUT', '/uploads', {
-      raw: PNG,
-      name: 'pixel.png',
-    });
-    const stored = /** @type {any} */ (
-      await d.services.webChat.upload(owner.id, upload.body.id)
-    );
+    const { upload, stored } = await uploadPng(owner, 'pixel.png');
 
     const theirs = await send(
       other.headers,

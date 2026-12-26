@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 
 import {
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   FAKE_AGENT,
@@ -15,10 +16,7 @@ describe('executor commit rule', () => {
     const source = await createSourceRepo();
     h.track(source);
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await h.services.settings.update('providers', {
       codex: {
         command: FAKE_AGENT,

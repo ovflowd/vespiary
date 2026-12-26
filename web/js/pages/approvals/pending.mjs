@@ -11,6 +11,7 @@ import { DECISION_KIND } from '../../lib/constants.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { afterRow } from '../../lib/list-focus.mjs';
+import { focusPageTitle } from '../../lib/page-focus.mjs';
 import { morePages } from '../../lib/paging.mjs';
 import { deniedReason, isAdmin } from '../../lib/rights.mjs';
 import { useApprovalBatch } from './batch.mjs';
@@ -22,16 +23,6 @@ import { PAGE, usePending } from './use-pending.mjs';
 /** @import { Decision } from '../../components/approval-card.mjs' */
 /** @import { OpenOne } from '../../lib/use-approval-detail.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
-
-/**
- * Moves focus to the page heading once a decided card is gone, so keyboard
- * and screen reader users are not left on nothing.
- *
- * @returns {void}
- */
-export const focusPageTitle = () => {
-  document.getElementById('page-title')?.focus();
-};
 
 /**
  * Nothing waits for a decision.

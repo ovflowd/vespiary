@@ -7,6 +7,7 @@ import { Spinner } from '../ui/spinner.mjs';
 import { DeniedButton } from './denied-button.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
+/** @import { ActionButtonProps } from './types.d.ts' */
 
 /**
  * What a button's tooltip adds to it. An icon button needs its name there,
@@ -38,29 +39,10 @@ const oncePerPress = event => {
 };
 
 /**
- * Button running an async action: aria-busy and without effect while it runs,
- * errors become a toast. It is never `disabled` then: the browser would drop
- * the focus on it, and the keyboard would lose its place. A press that
- * arrives while it runs starts nothing, and a held Enter presses it once.
- * With `denied`, the signed-in person may not run it: the button says why in
- * a tooltip and does nothing.
- *
- * @param
- * {{ onClick: () => Promise<unknown> | unknown, children: Markup, class?: string, label?: string, disabled?: boolean, title?: string, opensDialog?: boolean, denied?: string | null }}
- * props - The action, content, classes, accessible label, tooltip, and why
- * the person may not run it
- * @returns {Markup} The button
+ * Keeps an action in flight across renders and reports failures.
+ * @param {() => unknown} onClick - The action
  */
-export const ActionButton = ({
-  onClick,
-  children,
-  class: className,
-  label,
-  disabled,
-  title,
-  opensDialog,
-  denied,
-}) => {
+const useAction = onClick => {
   const [busy, setBusy] = useState(false);
   // The state is drawn a moment later than a repeated key arrives.
   const running = useRef(false);
@@ -81,6 +63,32 @@ export const ActionButton = ({
       setBusy(false);
     }
   };
+  return { busy, run };
+};
+
+/**
+ * Button running an async action: aria-busy and without effect while it runs,
+ * errors become a toast. It is never `disabled` then: the browser would drop
+ * the focus on it, and the keyboard would lose its place. A press that
+ * arrives while it runs starts nothing, and a held Enter presses it once.
+ * With `denied`, the signed-in person may not run it: the button says why in
+ * a tooltip and does nothing.
+ *
+ * @param {ActionButtonProps} props - The action and the native button attributes
+ * @returns {Markup} The button
+ */
+export const ActionButton = ({
+  onClick,
+  children,
+  class: className,
+  label,
+  disabled,
+  title,
+  opensDialog,
+  denied,
+  ...button
+}) => {
+  const { busy, run } = useAction(onClick);
 
   if (denied) {
     return html`<${DeniedButton}
@@ -94,6 +102,7 @@ export const ActionButton = ({
   const hint = hintBeyond({ title, label, children, class: className });
   return html`<${Tooltip} toggleOnClick=${false} content=${hint}>
     <button
+      ...${button}
       type="button"
       class=${className}
       aria-label=${label}

@@ -8,6 +8,7 @@ import { retainWork } from './base-freshness.mjs';
 import { recoveryName, recoveryRef } from './git.mjs';
 import { isIntegration } from './integration-job.mjs';
 
+/** @import {PreparedTransport} from '#git/transport.mjs' */
 /** @import { GitGrant } from '#git/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /**
@@ -25,7 +26,7 @@ import { isIntegration } from './integration-job.mjs';
  *
  * @param {string} home - VESPIARY_HOME
  * @param {() => Promise<GitGrant>} ask - Requests the push grant
- * @returns {Promise<{ grant: GitGrant, transport: import('#git/transport.mjs').PreparedTransport }>}
+ * @returns {Promise<{ grant: GitGrant, transport: PreparedTransport }>}
  * The grant and its credential
  */
 export const pushAccess = async (home, ask) => {

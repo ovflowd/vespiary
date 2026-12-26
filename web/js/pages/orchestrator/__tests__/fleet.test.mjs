@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { renderer, textPieces } from '../../../__tests__/nodes.mjs';
+
 /** The history entries the router replaced. */
 const replaced = /** @type {string[]} */ ([]);
 
@@ -35,6 +37,8 @@ const { boardOf } = await import('../board-card.mjs');
 const { StateHistory } = await import('../state-card.mjs');
 const { status } = await import('../../../lib/status.mjs');
 
+const expand = renderer(type => type !== Tabs && type !== TabBar);
+
 /**
  * Every text child of a rendered tree, in order, with function components
  * rendered in place.
@@ -42,31 +46,10 @@ const { status } = await import('../../../lib/status.mjs');
  * @param {any} node - A node of the html tag's output
  * @returns {string[]} The text pieces
  */
-const texts = node => {
-  if (node === null || node === undefined || typeof node === 'boolean') {
-    return [];
-  }
-
-  if (Array.isArray(node)) {
-    return node.flatMap(texts);
-  }
-
-  if (typeof node !== 'object') {
-    const text = String(node).trim();
-
-    return text ? [text] : [];
-  }
-
-  if (
-    typeof node.type === 'function' &&
-    node.type !== Tabs &&
-    node.type !== TabBar
-  ) {
-    return texts(node.type(node.props));
-  }
-
-  return [node.props?.children].flat().flatMap(texts);
-};
+const texts = node =>
+  textPieces(expand(node))
+    .map(piece => piece.trim())
+    .filter(Boolean);
 
 /**
  * An orchestrator as GET /orchestrators lists it.

@@ -7,6 +7,7 @@ import { setQuery } from '../../lib/router.mjs';
 import { FollowupsList, FollowupsPage } from '../../pages/followups.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { expectAttached } from './attached-pager.mjs';
+import { restoreSpies } from './restore-spies.mjs';
 
 export default {
   title: 'Jobs/ReviewFollowups',
@@ -534,10 +535,7 @@ function groupDismissalDraft(compact) {
         members.shift();
         return {};
       });
-      return () => {
-        get.mockRestore();
-        post.mockRestore();
-      };
+      return restoreSpies(get, post);
     },
     render: () => html`<${FollowupsPage} />`,
     play: async ({ canvas, userEvent }) => {

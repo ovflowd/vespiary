@@ -2,7 +2,6 @@ import { z } from 'zod';
 
 import { askerOf } from '#access/principal.mjs';
 import { jobFor } from '#api/auth/guard.mjs';
-import { MAX_APPROVAL_WAIT_SEC } from '#api/constants.mjs';
 import { deciderOf } from '#api/routes/approval-batch.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { quoteData } from '#core/text.mjs';
@@ -10,6 +9,7 @@ import { listView, viewApprovals } from '#services/list-view.mjs';
 import { idCursor } from '#services/utils.mjs';
 
 import { askedByCaller } from './gate.mjs';
+import { approvalWait, jobId as jobIdInput } from './input-schemas.mjs';
 import { audit, clip, defineTool, result } from './shared.mjs';
 
 /** @import { Approval } from '#services/types.d.ts' */
@@ -56,8 +56,8 @@ export const approvalTools = [
         .max(86_400)
         .optional()
         .describe('how long humans have to decide'),
-      wait_sec: z.number().int().min(0).max(MAX_APPROVAL_WAIT_SEC).default(0),
-      job_id: z.string().min(1).max(100).optional(),
+      wait_sec: approvalWait,
+      job_id: jobIdInput.optional(),
       session_id: z.string().min(1).max(200).optional(),
     }),
     annotations: { destructiveHint: false, openWorldHint: true },
@@ -96,10 +96,15 @@ export const approvalTools = [
         );
       }
 
-      const text =
-        approval.state === 'pending'
-          ? `Approval ${approval.ref} is pending; expires ${new Date(approval.expiresAt).toISOString()}.`
-          : `Approval ${approval.ref} was ${approval.state}${approval.decidedBy ? ` by ${approval.decidedBy}` : ''}.`;
+      if (approval.state === 'pending') {
+        return result(
+          `Approval ${approval.ref} is pending; expires ${new Date(approval.expiresAt).toISOString()}.`,
+          { approval }
+        );
+      }
+
+      const by = approval.decidedBy ? ` by ${approval.decidedBy}` : '';
+      const text = `Approval ${approval.ref} was ${approval.state}${by}.`;
 
       return result(text, { approval });
     },
@@ -113,7 +118,7 @@ export const approvalTools = [
     access: 'read',
     input: z.strictObject({
       ref: approvalRef.optional(),
-      jobId: z.string().min(1).max(100).optional(),
+      jobId: jobIdInput.optional(),
       fromExpiry: z.number().int().nonnegative().optional(),
       before: idCursor.optional(),
       limit: z.number().int().min(1).max(1000).optional(),

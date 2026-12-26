@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import {
   chmod,
   mkdir,
@@ -15,13 +14,14 @@ import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { assertAccessible } from '#runners/__tests__/paths.mjs';
+import { planCodexInstall } from '#runners/codex/install.mjs';
+import { planGithubInstall } from '#runners/github/install.mjs';
 import { mockScratchParents } from '#test/scratch-parents.mjs';
 
-import { planCodexInstall } from '../../codex/install.mjs';
-import { planGithubInstall } from '../../github/install.mjs';
 import { planRunnerInstall, runRunnerInstall } from '../install.mjs';
 
-/** @import { InstallStep } from '../../types.d.ts' */
+/** @import { InstallStep } from '#runners/types.d.ts' */
 
 mockScratchParents();
 
@@ -175,7 +175,7 @@ describe('running a runner install', () => {
 
     const info = await stat(target);
     assert.equal(info.mode & 0o777, 0o755);
-    assert.equal(existsSync(join(target, 'file')), false);
+    await assertAccessible(join(target, 'file'), false);
   });
 
   it('refuses a link of its own that leads to a directory others can change', async () => {
@@ -198,7 +198,7 @@ describe('running a runner install', () => {
       ),
       /can be changed by others than root/
     );
-    assert.equal(existsSync(join(shared, 'file')), false);
+    await assertAccessible(join(shared, 'file'), false);
   });
 
   it('follows a link in a directory only root can change', async () => {

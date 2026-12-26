@@ -5,6 +5,7 @@ import { html } from '../../lib/html.mjs';
 import { ProjectsPage } from '../../pages/projects.mjs';
 import { WritesPanel } from '../../pages/projects/writes-panel.mjs';
 import { policySettings } from './policy-settings.mjs';
+import layout from './story-layout.module.css';
 import { expectTableFits } from './table-fits.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -258,7 +259,8 @@ const serveTables = () => {
  * @type {StoryObj<typeof ProjectsPage>} */
 export const Table = {
   beforeEach: serveTables,
-  render: () => html`<div style="max-width: 792px"><${ProjectsPage} /></div>`,
+  render: () =>
+    html`<div class=${layout.overviewFrame}><${ProjectsPage} /></div>`,
   play: async ({ canvas, canvasElement }) => {
     const edit = await canvas.findByRole('button', {
       name: 'Edit billing-api',

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { it } from 'node:test';
@@ -14,6 +13,22 @@ import { withNodeLock } from '#updates/state.mjs';
 
 import { detectVersion, detectWithLogin } from '../detect.mjs';
 import { createProvidersModule } from '../index.mjs';
+
+/**
+ * Checks whether a fixture path exists, treating access failures as absence.
+ *
+ * @param {string} path - The fixture path
+ * @returns {Promise<boolean>} Whether it exists
+ */
+const exists = async path => {
+  try {
+    await access(path);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /** @param {string} script - Fake npm body */
 const fixture = async script => {
@@ -161,7 +176,8 @@ it('offers configuration repair and refuses repeated installs for a custom comma
     const refused = await f.post('codex');
     assert.equal(refused.status, 409);
   }
-  assert.equal(existsSync(join(daemon.home, 'calls')), false);
+  const created = await exists(join(daemon.home, 'calls'));
+  assert.equal(created, false);
 });
 
 it('refuses to install during a pending node update', async () => {
@@ -174,7 +190,8 @@ it('refuses to install during a pending node update', async () => {
   );
   const response = await f.post('copilot');
   assert.equal(response.status, 409);
-  assert.equal(existsSync(join(daemon.home, 'calls')), false);
+  const created = await exists(join(daemon.home, 'calls'));
+  assert.equal(created, false);
 });
 
 it('cancels the installer when its client disconnects', async () => {
@@ -187,7 +204,7 @@ it('cancels the installer when its client disconnects', async () => {
   });
   client.on('error', () => {});
   client.end();
-  await waitUntil(() => existsSync(join(daemon.home, 'calls')));
+  await waitUntil(() => exists(join(daemon.home, 'calls')));
   client.destroy();
   await waitUntil(async () => {
     const rows = await daemon.services.audit.list({
@@ -203,7 +220,7 @@ it('serializes different tools while an installer is running', async () => {
   const f = await fixture('/bin/sleep 1; exit 1');
   await using daemon = f.daemon;
   const first = f.post('codex');
-  await waitUntil(() => existsSync(join(daemon.home, 'calls')));
+  await waitUntil(() => exists(join(daemon.home, 'calls')));
   const second = await f.post('copilot');
   await first;
   assert.equal(second.status, 409);
@@ -222,7 +239,7 @@ for (const outcome of ['timeout', 'cancelled']) {
       controller.signal,
       outcome === 'timeout' ? 500 : 5000
     );
-    await waitUntil(() => existsSync(pidFile));
+    await waitUntil(() => exists(pidFile));
     if (outcome === 'cancelled') {
       controller.abort();
     }
@@ -257,7 +274,7 @@ wait
       500
     )
   );
-  await waitUntil(() => existsSync(pidFile));
+  await waitUntil(() => exists(pidFile));
   const contents = await readFile(pidFile, 'utf8');
   const pid = Number(contents);
   process.kill(pid, 0);
@@ -267,5 +284,6 @@ wait
   const [outcome] = await Promise.all([running, update]);
   assert.equal(outcome, 'timeout');
   await sleep(1600);
-  assert.equal(existsSync(join(daemon.home, '.local/bin/late')), false);
+  const created = await exists(join(daemon.home, '.local/bin/late'));
+  assert.equal(created, false);
 });

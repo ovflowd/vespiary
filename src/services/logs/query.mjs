@@ -8,6 +8,7 @@ import {
   levelName,
   prefixesOf,
 } from '../log-levels.mjs';
+import { escapeLike } from '../utils.mjs';
 import { afterCursor } from './cursor.mjs';
 import { nameSender, publicEventData } from './redaction.mjs';
 
@@ -21,7 +22,7 @@ import { nameSender, publicEventData } from './redaction.mjs';
  * @param {string} text - The text
  * @returns {string} The pattern, for `LIKE ? ESCAPE '\'`
  */
-export const containing = text => `%${text.replaceAll(/[\\%_]/g, '\\$&')}%`;
+export const containing = text => `%${escapeLike(text)}%`;
 
 /**
  * How a store matches text case-blind (SQLite's LIKE already is for ASCII).

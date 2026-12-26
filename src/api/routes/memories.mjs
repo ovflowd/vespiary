@@ -1,7 +1,7 @@
 import { forbidden } from '#core/errors.mjs';
 import { memoryInput } from '#services/memories.mjs';
 
-import { requireRole } from '../auth/guard.mjs';
+import { requireRole, scopedJob } from '../auth/guard.mjs';
 import { readScope } from '../auth/scope.mjs';
 import { READ_ROLES } from '../constants.mjs';
 import { authOf, batchAudit, mountRoutes, validate } from '../helpers.mjs';
@@ -18,9 +18,8 @@ import { authOf, batchAudit, mountRoutes, validate } from '../helpers.mjs';
  * @param {boolean} [tool] - Limit MCP writes to proposals
  */
 export const memoryCommand = async (services, auth, input, tool = false) => {
-  const { role, scope, tokenId, personId } = auth;
-  const job =
-    role === 'agent' && scope?.startsWith('job:') ? scope.slice(4) : undefined;
+  const { role, tokenId, personId } = auth;
+  const job = role === 'agent' ? (scopedJob(auth) ?? undefined) : undefined;
   if ((role === 'agent' && !job) || ['runner', 'node'].includes(role)) {
     throw forbidden('Memory unavailable');
   }

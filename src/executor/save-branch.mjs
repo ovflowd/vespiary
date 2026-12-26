@@ -21,10 +21,8 @@ import {
 import { isCheckRun, isIntegration } from './integration-job.mjs';
 import { bestEffort } from './runtime.mjs';
 import { pushAccess, savedNotice, uncommittedNotice } from './unpushed.mjs';
-/** @import { GitGrant } from '#git/types.d.ts' */
-/** @import {ExecutorRuntime, TrackedJob, Workspace, FinalizeInput, FinalizeResult} from './types.d.ts' */
-/** @typedef {import('#config/types.d.ts').Settings['executor']} ExecutorSettings */
-/** @typedef {{error:string,kind?:import('#services/types.d.ts').FailureKind,retryable?:boolean,baseMoved?:boolean}} Failure */
+/** @import {GitGrant} from '#git/types.d.ts' */
+/** @import {Failure, ExecutorSettings, ExecutorRuntime, TrackedJob, Workspace, FinalizeInput, FinalizeResult} from './types.d.ts' */
 /** @typedef {Pick<FinalizeInput,'signing'|'seal'> & {access?:Awaited<ReturnType<typeof commitAccess>>}} CommitSetup */
 /**
  * Raises an alert about a job on the events log.

@@ -8,6 +8,7 @@ import {
   useReferenceSearch,
 } from '../../lib/references.mjs';
 import { ReferenceMark } from '../reference-chip.mjs';
+import { wrapIndex } from '../selection-index.mjs';
 
 /** @import {Reference} from '../../lib/references.d.ts' */
 /** @import {Markup} from '../../types.d.ts' */
@@ -59,9 +60,7 @@ export const useReferencePicker = (
       dismiss(true);
       event.stopPropagation();
     } else if (key === 'ArrowDown' || key === 'ArrowUp') {
-      setActive(
-        (active + (key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
-      );
+      setActive(wrapIndex(active, key === 'ArrowDown' ? 1 : -1, items.length));
     } else if (key === 'Enter' || key === 'Tab') {
       pick(items[active] ?? items[0]);
     } else {

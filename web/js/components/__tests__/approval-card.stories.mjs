@@ -9,6 +9,7 @@ import {
 } from '../approval-card.mjs';
 import { CommitChip, Evidence, ReviewDetails } from '../approval-review.mjs';
 import { expectHeaderAlignment } from './header-alignment.mjs';
+import { pricingChanges, PRICING_FILES } from './pricing-changes.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -40,20 +41,6 @@ const approval = fields => ({
   ...fields,
 });
 
-const FILES = [
-  'index.html',
-  'plans.json',
-  'compare.html',
-  'faq.html',
-  'enterprise.html',
-  'styles/pricing.css',
-  'scripts/toggle.js',
-  'img/team.svg',
-  'i18n/de.json',
-  'i18n/fr.json',
-  'sitemap.xml',
-];
-
 /** On a phone who asks and when go on two lines of their own.
  * @param {Element} row - A closed approval
  * @returns {number} The most it may take */
@@ -61,13 +48,7 @@ const rowHeight = row => (row.clientWidth > 700 ? 120 : 140);
 
 const WRITE = {
   id: 'sw_demo',
-  changes: [
-    ...FILES.map((path, index) => ({
-      path: `pricing/${path}`,
-      action: index < 2 ? 'modify' : 'add',
-    })),
-    { path: 'pricing/plans-2026.json', action: 'delete' },
-  ],
+  changes: pricingChanges(PRICING_FILES),
   skipped: [],
 };
 

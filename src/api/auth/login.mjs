@@ -147,7 +147,7 @@ const authState = async (ctx, request, reply) => {
   const setup = await ctx.services.webSessions.setupState();
   const instance = await ctx.services.settings.get('instance');
   const dashboard = await ctx.dashboardSettings();
-  const auth = request.auth;
+  const { auth } = request;
   const user = await userOf(ctx, auth ?? null);
 
   let wizard;

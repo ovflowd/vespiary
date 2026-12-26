@@ -45,16 +45,23 @@ const decide = (h, ref) =>
   });
 
 /**
- * Set up an idle pane for each test in the calling suite.
+ * Starts fresh delivery state for each test in the calling suite.
  * @param {(harness: Harness) => void} setHarness - Sets the suite's harness
+ * @param {boolean} [headless] - Run and settle an initial headless turn
  */
-const usePaneHarness = setHarness => {
+const useDeliveryHarness = (setHarness, headless = false) => {
   /** @type {Harness} */
   let h;
   beforeEach(async () => {
     h = await createHarness();
+    if (headless) {
+      await h.services.settings.update('orchestrator', { mode: 'headless' });
+    }
     await h.orchestrator.start();
     await h.orchestrator.tick();
+    if (headless) {
+      await finishTurn(h);
+    }
     setHarness(h);
   });
   afterEach(async () => {
@@ -70,5 +77,5 @@ export {
   enters,
   finishTurn,
   request,
-  usePaneHarness,
+  useDeliveryHarness,
 };

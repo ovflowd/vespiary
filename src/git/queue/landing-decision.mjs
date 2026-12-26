@@ -2,6 +2,7 @@ import { conflict, forbidden, hasErrorCode } from '#core/errors.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
 import { batchBinding, landingRange, leaderOf } from './batch.mjs';
+import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { landingRight } from './landing-approval.mjs';
 import { comparison, digest, policyFor, projectPage } from './policy.mjs';
 import {
@@ -12,11 +13,10 @@ import {
 } from './standing-grant.mjs';
 import { readLane, saveLane } from './state.mjs';
 
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Approval} from '#services/types.d.ts' */
-/** @import {Entry,Lane} from './merge.mjs' */
-/** @import {Project} from '#services/types.d.ts' */
-/** @typedef {{lane:Lane,entry:Entry}} QueueWork */
+/** @import { DecisionInput, DecisionOrigin } from '#services/decision-types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Approval, Project } from '#services/types.d.ts' */
+/** @import { Entry, Lane, QueuePosition } from './types.d.ts' */
 
 const LAND = 'Land tested commit';
 
@@ -86,6 +86,7 @@ const authorizedBy = (approval, key) => {
  * @returns {string} What else the same push would land */
 const together = (lane, entry) => {
   const { batch } = leaderOf(lane, entry);
+
   return batch && batch.ids.length > 1
     ? ` It lands together with ${batch.ids.filter(id => id !== entry.id).join(', ')}, and only once each of them is approved. The checks ran on \`${batch.passed?.head}\`, which contains all of them.`
     : '';
@@ -97,11 +98,12 @@ const together = (lane, entry) => {
  * @param {Lane} lane - Current queue
  * @param {Entry} entry - Tested candidate
  * @param {string} key - Candidate binding
- * @returns {Promise<NonNullable<import('#services/decision-types.d.ts').DecisionOrigin['landing']>>} Trusted facts */
+ * @returns {Promise<NonNullable<DecisionOrigin['landing']>>} Trusted facts */
 const landingFacts = async (ctx, lane, entry, key) => {
   const project = await ctx.services.projects.get(lane.project);
   const page = await projectPage(ctx, project);
   const commits = landingRange(lane, entry);
+
   return { key, base: lane.base, commits, change: comparison(page, commits) };
 };
 
@@ -119,7 +121,7 @@ const approvalFor = async (ctx, lane, entry, key) => {
       stored.state === 'pending' &&
       decisionDetail(stored).landing?.change === undefined;
     if (outdated) {
-      await approvals.cancel(stored.id, { by: 'merge-queue' });
+      await approvals.cancel(stored.id, MERGE_QUEUE_ACTOR);
     } else if (stored.state !== 'expired') {
       return stored;
     }
@@ -128,6 +130,7 @@ const approvalFor = async (ctx, lane, entry, key) => {
   const waited = waitsForChecks(entry)
     ? ' The standing approval waits for required checks that have not passed. It still lands this if they pass before anybody answers. Any answer but yes stops it.'
     : '';
+
   return ctx.services.approvals.createDecision(
     {
       title: `Land reviewed work on ${lane.name}/${lane.base}`.slice(0, 200),
@@ -169,6 +172,7 @@ const laneOf = async (ctx, id, base) => {
     const job = await jobs.get(id);
     const project = await projects.get(job.projectId);
     const lane = await readLane(ctx, project, base);
+
     return lane;
   } catch (error) {
     if (!hasErrorCode(error, 'E_NOT_FOUND')) {
@@ -181,7 +185,7 @@ const laneOf = async (ctx, id, base) => {
 /** The queue entry that a landing decision asks about, as it is now.
  * @param {ModuleContext} ctx - Daemon
  * @param {Approval} approval - Landing decision
- * @returns {Promise<QueueWork|undefined>} Nothing if the tested candidate changed */
+ * @returns {Promise<QueuePosition|undefined>} Nothing if the tested candidate changed */
 export const landingWork = async (ctx, approval) => {
   const { landing, options } = decisionDetail(approval);
   const action = options.find(o => o.action?.type === 'land')?.action;
@@ -254,8 +258,8 @@ export const checkLandingChoice = async (ctx, approval, choice, actor) => {
 
 /** File a decision and attach any landing proposal to its tested candidate.
  * @param {ModuleContext} ctx - Daemon
- * @param {import('#services/decision-types.d.ts').DecisionInput} input - Decision options
- * @param {import('#services/decision-types.d.ts').DecisionOrigin} origin - Requester identity */
+ * @param {DecisionInput} input - Decision options
+ * @param {DecisionOrigin} origin - Requester identity */
 export const fileDecision = async (ctx, input, origin) => {
   const actions = input.options.flatMap(option =>
     option.action?.type === 'land' ? [option.action] : []
@@ -270,6 +274,7 @@ export const fileDecision = async (ctx, input, origin) => {
   const job = await ctx.services.jobs.get(action.workItem);
   const project = await ctx.services.projects.get(job.projectId);
   const policy = await policyFor(ctx, project);
+
   return ctx.services.kv.transaction(async () => {
     for (const base of policy.bases) {
       const old = await readLane(ctx, project, base);
@@ -321,7 +326,7 @@ export const fileDecision = async (ctx, input, origin) => {
 /** Ask for the landing decision once an entry is checked and nobody approved it.
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Project
- * @param {QueueWork & {held?:boolean}} work - Checked queue candidate, and whether a standing approval waits for required checks
+ * @param {QueuePosition & {held?:boolean}} work - Checked queue candidate, and whether a standing approval waits for required checks
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Queue policy */
 export const requestLanding = async (ctx, p, { lane, entry, held }, policy) => {
   const now = ctx.clock.now();

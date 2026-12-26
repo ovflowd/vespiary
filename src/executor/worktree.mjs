@@ -362,7 +362,7 @@ export const addWorktree = async (context, request) => {
  * @param {WorktreeRequest} request - Job checkout
  * @param {string} gitDir - Private git directory
  * @param {boolean} existing - Retained attempt */
-async function pinnedReview(context, request, gitDir, existing) {
+const pinnedReview = async (context, request, gitDir, existing) => {
   const { job, repoDir, commonDir, worktree } = request;
 
   const baseCommit = await recordedCommit(
@@ -396,7 +396,7 @@ async function pinnedReview(context, request, gitDir, existing) {
     args => context.run(args, options)
   );
   return { branch, baseCommit, created: !existing, gitDir, reviewFiles };
-}
+};
 
 /** @param {unknown} base - Review comparison base
  * @param {string} head - Verified checkout

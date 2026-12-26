@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { TOOL_GROUPS } from '#mcp/server.mjs';
 import { ACCESS_ROLES } from '#mcp/tools/shared.mjs';
 
+import { escapeTablePipes, markdownTable } from './docs/table.mjs';
+
 /** @import { ToolDefinition } from '#mcp/types.d.ts' */
 
 export const DOC = join(
@@ -46,8 +48,7 @@ const OWN_ONLY = /** @type {Record<string, string>} */ ({
  * @returns {string} The cell text
  */
 const cell = text =>
-  text
-    .replaceAll('|', String.raw`\|`)
+  escapeTablePipes(text)
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll(/\s+/g, ' ');
@@ -121,34 +122,6 @@ const argumentsOf = tool => {
 };
 
 /**
- * Lays a table out as the formatter does: every column as wide as its
- * widest cell, so the generated text survives `oxfmt` unchanged.
- *
- * @param {string[][]} rows - The header row, then the rows
- * @returns {string} The table
- */
-const table = rows => {
-  const widths = (rows[0] ?? []).map((_, column) =>
-    Math.max(3, ...rows.map(row => (row[column] ?? '').length))
-  );
-  /**
-   * One row of the table.
-   *
-   * @param {string[]} row - The cells
-   * @returns {string} The line
-   */
-  const line = row =>
-    `| ${row.map((text, column) => text.padEnd(widths[column] ?? 3)).join(' | ')} |`;
-  const [header = [], ...body] = rows;
-
-  return [
-    line(header),
-    `| ${widths.map(width => '-'.repeat(width)).join(' | ')} |`,
-    ...body.map(line),
-  ].join('\n');
-};
-
-/**
  * The generated reference: one table per group of tools.
  *
  * @returns {string} The Markdown, without the markers
@@ -163,10 +136,7 @@ export const renderToolReference = () =>
       cell(tool.description),
     ]);
 
-    return `### ${group.title}\n\n${table([
-      ['Tool', 'Roles', 'Kind', 'Arguments', 'What it does'],
-      ...rows,
-    ])}`;
+    return `### ${group.title}\n\n${markdownTable(['Tool', 'Roles', 'Kind', 'Arguments', 'What it does'], rows, 3)}`;
   }).join('\n\n');
 
 /**

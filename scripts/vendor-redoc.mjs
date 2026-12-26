@@ -4,7 +4,6 @@
 // must match the registry's integrity; the bundle gets the changes in
 // BUNDLE_PATCHES; vendor.json records the version, those changes and each
 // file's SHA-256, which a test checks the files against.
-import { execFile } from 'node:child_process';
 import {
   mkdir,
   mkdtempDisposable,
@@ -13,15 +12,8 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 
-import { minimalEnv } from '#core/process.mjs';
-
-import { downloadTarball, sha256 } from './vendor-lib.mjs';
-
-const run = promisify(execFile);
-
-const TIMEOUT_MS = 60_000;
+import { downloadTarball, extractTarball, sha256 } from './vendor-lib.mjs';
 
 const REGISTRY = 'https://registry.npmjs.org/redoc';
 
@@ -37,7 +29,7 @@ export const VENDOR_DIR = join(
 const BUNDLE = 'redoc.standalone.js';
 
 /** The vendored files, and where each is in the package. */
-export const VENDORED_FILES = {
+const VENDORED_FILES = {
   [BUNDLE]: 'package/bundles/redoc.standalone.js',
   LICENSE: 'package/LICENSE',
 };
@@ -49,7 +41,7 @@ export const VENDORED_FILES = {
  * and an error in the console, and the docs site would ask Redocly for it on
  * every visit. The link names Redocly in text instead.
  */
-export const BUNDLE_PATCHES = [
+const BUNDLE_PATCHES = [
   {
     what: "the sidebar's Redocly logo from cdn.redoc.ly is the word Redocly",
     find: /\(0,\w+\.jsx\)\(`img`,\{alt:`redocly logo`,onError:\(\)=>\w+\(!1\),src:(\w+)\?`https:\/\/cdn\.redoc\.ly\/redoc\/logo-mini-full\.svg`:`https:\/\/cdn\.redoc\.ly\/redoc\/logo-mini\.svg`\}\)/g,
@@ -107,10 +99,7 @@ export const vendor = async (version, dir = VENDOR_DIR) => {
 
   await writeFile(archive, tarball);
   await mkdir(dir, { recursive: true });
-  await run('tar', ['-xzf', archive, '-C', scratch.path], {
-    env: minimalEnv(process.env),
-    timeout: TIMEOUT_MS,
-  });
+  await extractTarball(archive, scratch.path);
 
   /** @type {Record<string, string>} */
   const sums = {};

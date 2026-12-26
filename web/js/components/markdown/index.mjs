@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
 
 import { classes, html } from '../../lib/html.mjs';
 import { location } from '../../lib/router.mjs';
+import { useFirstIntersection } from '../use-first-intersection.mjs';
 import { recallMarkdown, rememberMarkdown } from './cache.mjs';
 import { headingTarget } from './heading-links.mjs';
 import { boundMarkdown, MARKDOWN_LIMITS } from './limits.mjs';
@@ -20,22 +21,7 @@ const useVisible = lazy => {
   const ref = useRef(/** @type {HTMLElement | null} */ (null));
   const [visible, setVisible] = useState(false);
   const ready = !lazy || visible || typeof IntersectionObserver === 'undefined';
-  useEffect(() => {
-    if (ready || !ref.current) {
-      return;
-    }
-    const observer = new IntersectionObserver(
-      entries => {
-        if (entries.some(entry => entry.isIntersecting)) {
-          setVisible(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '250px' }
-    );
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, [ready]);
+  useFirstIntersection(ref, !ready, setVisible, '250px');
   return { ref, ready };
 };
 

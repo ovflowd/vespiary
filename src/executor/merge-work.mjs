@@ -11,6 +11,7 @@ import { mergeBases } from './branches.mjs';
 import { loadFiles } from './clone.mjs';
 import { MergeConflictError } from './git.mjs';
 import { stageAll, stageConflicts } from './stage-files.mjs';
+import { worktreeOptions } from './workspace-context.mjs';
 import { writeWorktreeFile } from './worktree-files.mjs';
 
 /** @import {GitOptions, Workspace, WorkspaceContext} from './types.d.ts' */
@@ -56,7 +57,7 @@ const SAVED_MAX_BYTES = 2 * MAX_COMMAND_OUTPUT_BYTES;
  * @param {z.ZodType<T>} schema - What the daemon writes there
  * @param {string} what - Its name in the error
  * @returns {Promise<T|null>} Null if there is no such file */
-async function readSaved(file, schema, what) {
+const readSaved = async (file, schema, what) => {
   const text = await readTextFile(file, { maxBytes: SAVED_MAX_BYTES });
   if (text === null) {
     return null;
@@ -68,7 +69,7 @@ async function readSaved(file, schema, what) {
     );
   }
   return saved.data;
-}
+};
 
 /** Where the merge the daemon began is saved. */
 export const MERGE_FILE = 'vespiary-merge.json';
@@ -86,11 +87,11 @@ export const readMerge = gitDir =>
  * @param {string[]} commits - The commits, by any name
  * @param {Record<string,string>} [auth] - Transport environment */
 export async function loadMerge(context, workspace, commits, auth) {
-  const { repoDir, root } = workspace;
+  const { repoDir } = workspace;
   if (!repoDir || !auth) {
     return;
   }
-  const options = { cwd: root, env: context.worktreeEnv(workspace) };
+  const options = worktreeOptions(context, workspace);
   // The shared clone has a HEAD of its own.
   const tips = await context.run(['rev-parse', ...commits], options);
   const shared = await mergeBases(context, options, commits);
@@ -119,7 +120,7 @@ export async function mergeTree(context, options, ours, base) {
 }
 
 /** @param {string|null} [gitDir] - Private Git directory */
-async function protectedPaths(gitDir) {
+const protectedPaths = async gitDir => {
   if (!gitDir) {
     return new Set(/** @type {string[]} */ ([]));
   }
@@ -129,7 +130,7 @@ async function protectedPaths(gitDir) {
     'The list of ignored files'
   );
   return new Set(paths ?? []);
-}
+};
 
 /** Only an explicit addition may promote previously ignored work.
  * @param {WorkspaceContext} context - Git runner
@@ -222,7 +223,7 @@ export const confirmationFile = base => `merge-resolved-${base}`;
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Checkout
  * @param {{tree?:string,path:string,pattern:string,textOnly?:boolean}} search - Marker search */
-function markers(context, options, { tree, path, pattern, textOnly }) {
+const markers = (context, options, { tree, path, pattern, textOnly }) => {
   return context.run(
     [
       'grep',
@@ -240,7 +241,7 @@ function markers(context, options, { tree, path, pattern, textOnly }) {
     ],
     { ...options, allowNoMatch: true }
   );
-}
+};
 
 /** @param {string} base - Incoming commit */
 const closing = base => `^>+ ${base}(:|\r?$)`;
@@ -318,7 +319,7 @@ export async function stageWork(context, options, gitDir, { jobId, pending }) {
  * @param {string|null} gitDir - Private Git directory
  * @param {string} pending - Incoming parent
  */
-async function checkMarkers(context, options, gitDir, pending) {
+const checkMarkers = async (context, options, gitDir, pending) => {
   let state = null;
   if (gitDir) {
     state = await readMerge(gitDir);
@@ -359,4 +360,4 @@ async function checkMarkers(context, options, gitDir, pending) {
       );
     }
   }
-}
+};

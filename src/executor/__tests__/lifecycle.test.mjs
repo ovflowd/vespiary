@@ -13,6 +13,8 @@ import { describe, it } from 'node:test';
 
 import { pathExists } from '#core/fs.mjs';
 import {
+  cleanupExecutors,
+  waitForStateRemoval,
   createExecutorHarness,
   createSourceRepo,
   git,
@@ -30,10 +32,7 @@ describe('executor lifecycle', () => {
   it('has no capacity on a node without the agents capability', async t => {
     const h = await createExecutorHarness();
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     const before = await executor.status();
     assert.ok(before.capacity > 0, 'an unregistered node runs agents');
     await h.services.nodes.register({
@@ -51,10 +50,7 @@ describe('executor lifecycle', () => {
   it('says which limit it leases by: its own cluster.capacity, else swarm.maxConcurrentJobs', async t => {
     const h = await createExecutorHarness({ maxConcurrentJobs: 3 });
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     const settings = await executor.status();
     assert.equal(settings.capacity, 3);
     assert.deepEqual(settings.jobCapacity, {
@@ -81,10 +77,7 @@ describe('executor lifecycle', () => {
     const source = await createSourceRepo();
     h.track(source);
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await h.services.projects.create({
       name: 'demo',
       sourceKind: 'git',
@@ -186,10 +179,7 @@ describe('executor lifecycle', () => {
     const source = await createSourceRepo();
     h.track(source);
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     const result = {
       type: 'result',
       subtype: 'success',
@@ -227,10 +217,7 @@ describe('executor lifecycle', () => {
     const source = await createSourceRepo();
     h.track(source);
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     const project = await h.services.projects.create({
       name: 'demo',
       sourceKind: 'git',
@@ -278,10 +265,7 @@ describe('executor lifecycle', () => {
     );
     await chmod(hook, 0o755);
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await h.services.projects.create({
       name: 'demo',
       sourceKind: 'git',
@@ -375,10 +359,7 @@ describe('executor lifecycle', () => {
       const source = await createSourceRepo();
       h.track(source);
       const executor = h.executor();
-      t.after(async () => {
-        await executor.stop();
-        await h.cleanup();
-      });
+      cleanupExecutors(t, h, executor);
       await h.services.projects.create({
         name: 'demo',
         sourceKind: 'git',
@@ -421,10 +402,7 @@ describe('executor lifecycle', () => {
     const source = await createSourceRepo();
     h.track(source);
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await h.services.projects.create({
       name: 'demo',
       sourceKind: 'git',
@@ -460,10 +438,7 @@ describe('executor lifecycle', () => {
     const source = await createSourceRepo();
     h.track(source);
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     const sibling = h.paths.job('j_sibling').dir;
     await mkdir(sibling, { recursive: true });
     const marker = join(sibling, 'marker');
@@ -514,10 +489,7 @@ describe('executor lifecycle', () => {
     const source = await createSourceRepo();
     h.track(source);
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await h.services.projects.create({
       name: 'local',
       sourceKind: 'path',
@@ -551,10 +523,7 @@ describe('executor lifecycle', () => {
     git(source, ['add', '.']);
     git(source, ['commit', '-m', 'local dependency']);
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await h.services.projects.create({
       name: 'local',
       sourceKind: 'path',
@@ -597,10 +566,7 @@ describe('executor lifecycle', () => {
   it('fails jobs it can never run without retrying them', async t => {
     const h = await createExecutorHarness();
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await h.services.projects.create({
       name: 'plain',
       sourceKind: 'path',
@@ -735,10 +701,7 @@ describe('executor lifecycle', () => {
     const source = await createSourceRepo();
     h.track(source);
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await h.services.projects.create({
       name: 'demo',
       sourceKind: 'path',
@@ -784,10 +747,7 @@ describe('executor lifecycle', () => {
       const source = await createSourceRepo();
       h.track(source);
       const executor = h.executor();
-      t.after(async () => {
-        await executor.stop();
-        await h.cleanup();
-      });
+      cleanupExecutors(t, h, executor);
       const account = await reviewedAccount(h.services, {
         provider: 'claude',
         label: 'main',
@@ -844,10 +804,7 @@ describe('executor lifecycle', () => {
     const source = await createSourceRepo();
     h.track(source);
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     const account = await reviewedAccount(h.services, {
       provider: 'claude',
       label: 'main',
@@ -907,10 +864,7 @@ describe('executor lifecycle', () => {
       FAKE_AGENT_PIDFILE: pidfile,
     });
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await h.services.projects.create({
       name: 'demo',
       sourceKind: 'path',
@@ -928,15 +882,9 @@ describe('executor lifecycle', () => {
     assert.ok(isAlive(agentPid));
     await h.services.queue.cancel(job.id, { by: 'test' });
     await waitUntil(async () => !isAlive(agentPid), { what: 'agent to exit' });
-    await waitUntil(
-      async () => {
-        const left = await pathExists(stateFile(h.paths, job.id));
-        return !left;
-      },
-      {
-        what: 'executor cleanup',
-      }
-    );
+    await waitForStateRemoval(stateFile(h.paths, job.id), {
+      what: 'executor cleanup',
+    });
     const final = await h.services.jobs.get(job.id);
     assert.equal(final.state, 'cancelled');
     const statusText = await readFile(h.paths.job(job.id).status, 'utf8');

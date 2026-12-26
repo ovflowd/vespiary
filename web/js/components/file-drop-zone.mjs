@@ -7,7 +7,9 @@ import {
 } from '../lib/file-selection.mjs';
 import { html } from '../lib/html.mjs';
 import { IconButton } from './buttons.mjs';
+import { countWords } from './count-label.mjs';
 import { Icon } from './icons.mjs';
+import { Badge } from './ui/badge.mjs';
 
 /** @import {Candidate,Limits} from '../lib/file-selection.mjs' */
 /** @import {Markup} from '../types.d.ts' */
@@ -91,7 +93,7 @@ const Summary = ({ rows, render, onChange, locked }) => html`
                 <div>
                   <strong>${row.path}</strong>
                   ${row.file ? sizeLabel(row.file.size) : ''}
-                  ${row.reason ? html`<span class="badge plain warn">${row.reason}</span>` : null}
+                  ${row.reason ? html`<${Badge} plain tone="warn">${row.reason}<//>` : null}
                   ${render(row)}
                 </div>
                 <${IconButton}
@@ -112,7 +114,7 @@ const Controls = ({ rows, reading, locked, more, setMore, clear }) => {
   const kept = rows.filter(row => !row.reason && !row.skipped);
   const size = kept.reduce((sum, row) => sum + (row.file?.size ?? 0), 0);
   const summary = rows.length
-    ? `${kept.length} file${kept.length === 1 ? '' : 's'} · ${sizeLabel(size)} · ${rows.length - kept.length} skipped`
+    ? `${kept.length} ${countWords(kept.length, 'file')} · ${sizeLabel(size)} · ${rows.length - kept.length} skipped`
     : '';
   return html`
     <div class="row control-row">

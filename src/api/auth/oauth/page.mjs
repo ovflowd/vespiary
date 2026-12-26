@@ -1,4 +1,4 @@
-import { CONTENT_SECURITY_POLICY } from '../../constants.mjs';
+import { CONTENT_SECURITY_POLICY } from '#api/constants.mjs';
 
 /** @import { FastifyReply } from 'fastify' */
 

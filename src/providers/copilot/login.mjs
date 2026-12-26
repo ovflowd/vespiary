@@ -8,7 +8,7 @@ import { readTextFile, writeFileAtomic, writeJsonAtomic } from '#core/fs.mjs';
 
 import { secureEntry, secureLoginHome } from '../login-home.mjs';
 import { plainText } from '../login-output.mjs';
-import { COPILOT_CONFIG_FILE } from './constants.mjs';
+import { COPILOT_CONFIG_FILE, GITHUB_ORIGIN } from './constants.mjs';
 
 /**
  * @param {string | null} text - Copilot JSON with its comment header
@@ -34,7 +34,7 @@ const githubLogin = z
 const stagedLogin = z.object({
   loggedInUsers: z.tuple([
     z.object({
-      host: z.literal('https://github.com'),
+      host: z.literal(GITHUB_ORIGIN),
       login: githubLogin,
     }),
   ]),

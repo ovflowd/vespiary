@@ -39,6 +39,18 @@ const readJson = async path => {
   return JSON.parse(text);
 };
 
+/**
+ * Seeds Claude's first-run files in a fixture account home.
+ *
+ * @param {Awaited<ReturnType<typeof layout>>} dirs - Fixture directories
+ */
+const seedAccountHome = dirs =>
+  seedClaudeInteractive({
+    cwd: dirs.cwd,
+    env: { HOME: dirs.home, CLAUDE_CONFIG_DIR: dirs.accountHome },
+    vespiaryHome: dirs.vespiaryHome,
+  });
+
 describe('claude first-run seeding', () => {
   it('is the adapter hook', () => {
     assert.equal(createClaudeAdapter().seedInteractive, seedClaudeInteractive);
@@ -47,11 +59,7 @@ describe('claude first-run seeding', () => {
   it("marks onboarding done and trusts the orchestrator's directory in an account home", async () => {
     await using temp = await mkdtempDisposable(join(tmpdir(), 'vespiary-'));
     const dirs = await layout(temp.path);
-    await seedClaudeInteractive({
-      cwd: dirs.cwd,
-      env: { HOME: dirs.home, CLAUDE_CONFIG_DIR: dirs.accountHome },
-      vespiaryHome: dirs.vespiaryHome,
-    });
+    await seedAccountHome(dirs);
     const path = join(dirs.accountHome, '.claude.json');
     const written = await readJson(path);
     assert.deepEqual(written, {
@@ -158,11 +166,7 @@ describe('claude first-run seeding', () => {
   it('sets the theme and the classic renderer in the settings of an account home and of HOME/.claude when HOME is VESPIARY_HOME', async () => {
     await using temp = await mkdtempDisposable(join(tmpdir(), 'vespiary-'));
     const dirs = await layout(temp.path);
-    await seedClaudeInteractive({
-      cwd: dirs.cwd,
-      env: { HOME: dirs.home, CLAUDE_CONFIG_DIR: dirs.accountHome },
-      vespiaryHome: dirs.vespiaryHome,
-    });
+    await seedAccountHome(dirs);
     await seedClaudeInteractive({
       cwd: dirs.cwd,
       env: { HOME: dirs.vespiaryHome },

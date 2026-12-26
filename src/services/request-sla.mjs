@@ -1,9 +1,11 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 
+import { countRequests } from './request-query.mjs';
 import { requestTextSchema } from './request-thread.mjs';
 import { parseInput, sqlList, whereClause } from './utils.mjs';
 
+/** @import { Row } from '#store/types.d.ts' */
 /** @import { Actor, ServiceDeps } from './types.d.ts' */
 
 const deadline = 10 * MINUTE_MS;
@@ -18,18 +20,15 @@ const fromPerson = "person_id IS NOT NULL AND source IN ('chat', 'web')";
  * @param {string} [personId] - Restricted poster
  */
 export const countStale = async ({ store, clock }, personId) => {
-  const { where, params } = whereClause([
+  const filter = whereClause([
     [
       `((${overdue}) OR (waiting_on = 'human' AND stale_at IS NOT NULL))`,
       clock.now() - deadline,
     ],
     personId && ['person_id = ?', personId],
   ]);
-  const row = await store.get(
-    `SELECT COUNT(*) AS n FROM requests ${where}`,
-    params
-  );
-  return Number(row?.n ?? 0);
+
+  return countRequests(store, filter);
 };
 
 /** Count queue entries that survived a wake or passed their wall-clock deadline.
@@ -37,18 +36,15 @@ export const countStale = async ({ store, clock }, personId) => {
  * @param {string} [personId] - Restricted poster
  */
 export const countBehind = async ({ store, clock }, personId) => {
-  const { where, params } = whereClause([
+  const filter = whereClause([
     [
       "waiting_on = 'agent' AND (wake_at IS NOT NULL OR updated_at <= ?)",
       clock.now() - deadline,
     ],
     personId && ['person_id = ?', personId],
   ]);
-  const row = await store.get(
-    `SELECT COUNT(*) AS n FROM requests ${where}`,
-    params
-  );
-  return Number(row?.n ?? 0);
+
+  return countRequests(store, filter);
 };
 
 /** Record only requests from the delivered wake and only their delivered revisions.
@@ -114,6 +110,21 @@ export const restoreOwed = async ({ store }) => {
   return changes;
 };
 
+/** Records the timeout for each request in update order.
+ * @param {ServiceDeps['tx']} tx - Transaction event writer
+ * @param {Row[]} rows - Updated requests
+ * @param {'agent' | 'human'} waitingOn - Assignee after the update
+ */
+const recordTimeouts = async (tx, rows, waitingOn) => {
+  for (const { id } of rows) {
+    await tx.append(
+      'request.escalated',
+      { kind: 'request', id },
+      { requestId: id, by: 'Vespiary', waitingOn, timedOut: true }
+    );
+  }
+};
+
 /** Move overdue requests once, including when the orchestrator is stopped.
  * A person's own message is only marked late and stays with the orchestrator.
  * @param {ServiceDeps} deps - Store and clock
@@ -126,24 +137,12 @@ export const checkStale = ({ store, tx, clock }) =>
         WHERE ${overdue} AND stale_at IS NULL AND ${fromPerson} RETURNING id`,
       [now, now - deadline]
     );
-    for (const { id } of late) {
-      await tx.append(
-        'request.escalated',
-        { kind: 'request', id },
-        { requestId: id, by: 'Vespiary', waitingOn: 'agent', timedOut: true }
-      );
-    }
+    await recordTimeouts(tx, late, 'agent');
     const rows = await store.all(
       `UPDATE requests SET waiting_on = 'human', updated_at = ?, stale_at = ?, escalation_reason = ?
         WHERE ${overdue} AND NOT (${fromPerson}) RETURNING id`,
       [now, now, note, now - deadline]
     );
-    for (const { id } of rows) {
-      await tx.append(
-        'request.escalated',
-        { kind: 'request', id },
-        { requestId: id, by: 'Vespiary', waitingOn: 'human', timedOut: true }
-      );
-    }
+    await recordTimeouts(tx, rows, 'human');
     return late.length + rows.length;
   });

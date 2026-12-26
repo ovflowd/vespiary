@@ -1,6 +1,7 @@
 import type { Logger } from 'pino';
 
 import type { CommandResult, Paths, RunOptions } from '#core/types.d.ts';
+import type { HostDeps } from '#git/types.d.ts';
 import type { Services } from '#services/types.d.ts';
 
 import type {
@@ -9,8 +10,8 @@ import type {
   WRITE_STATES,
 } from './constants.mjs';
 
-export type FileRemoteKind = (typeof FILE_REMOTE_KINDS)[number];
-export type SmbProtection = (typeof SMB_PROTECTIONS)[number];
+type FileRemoteKind = (typeof FILE_REMOTE_KINDS)[number];
+type SmbProtection = (typeof SMB_PROTECTIONS)[number];
 export type WriteState = (typeof WRITE_STATES)[number];
 
 /** An SSH host key: its type, base64 blob and SHA-256 fingerprint. */
@@ -21,7 +22,7 @@ export interface HostKey {
 }
 
 /** A pinned host key, with when and by whom. */
-export interface PinnedHostKey extends HostKey {
+interface PinnedHostKey extends HostKey {
   pinnedAt: number;
   pinnedBy: string | null;
 }
@@ -71,7 +72,7 @@ export interface RunFiles {
 }
 
 /** The executables file remotes use, each an argv prefix. */
-export interface SourceBinaries {
+interface SourceBinaries {
   sftp: string[];
   scp: string[];
   ssh: string[];
@@ -340,4 +341,42 @@ export interface HostRepo {
 export interface BranchList {
   branches: string[];
   defaultBranch: string | null;
+}
+
+export interface PathOptions {
+  /** Apply Windows naming restrictions to Samba paths. */
+  smb?: boolean;
+}
+export interface WriteOutcome {
+  /** Final state recorded for the approved write. */
+  write: SourceWrite;
+  /** Project name shown in the alert. */
+  project: string;
+}
+export interface ProjectRemote {
+  /** Rooted at the project's folder. */
+  remote: FileRemote;
+  credentials: RemoteCredentials;
+}
+export interface ChangeSummary {
+  /** Approval text within the character budget. */
+  text: string;
+  /** Only deletions visible to the approver remain eligible. */
+  set: ChangeSet;
+}
+
+export interface GitImportDeps {
+  /** The services */
+  services: Services;
+  /** fetch, the clock and the git binary */
+  host: HostDeps;
+  /** VESPIARY_HOME, for credential helpers */
+  home: string;
+}
+
+export interface SourcesModuleOptions {
+  tools?: SourceTools;
+  fetch?: FetchLike;
+  /** Time between sweeps in milliseconds. */
+  intervalMs?: number;
 }

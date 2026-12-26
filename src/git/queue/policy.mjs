@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { hash } from 'node:crypto';
 
 import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { conflict } from '#core/errors.mjs';
@@ -8,13 +8,15 @@ import { FOLDER_QUEUE } from '#web/lib/folder-queue.mjs';
 import { installationBase, relativeRepository } from '../hosts.mjs';
 import { parseRemote, repoWebUrl } from '../remote.mjs';
 import { standingTerms } from './standing-terms.mjs';
-/** @import {LandingChange} from '#services/decision-types.d.ts' */
-/** @import {Project, Services, SettingsService} from '#services/types.d.ts' */
-/** @import {GitAccount} from '../types.d.ts' */
+
+/** @import { QueueSettingsContext } from './types.d.ts' */
+/** @import { LandingChange } from '#services/decision-types.d.ts' */
+/** @import { Project, Services } from '#services/types.d.ts' */
+/** @import { GitAccount } from '../types.d.ts' */
 /** @param {string} s - Source or policy */
-export const digest = s => createHash('sha256').update(s).digest('hex');
+export const digest = s => hash('sha256', s, 'hex');
 /** The project's queue settings with the branches it lands on.
- * @param {{services: {settings: SettingsService}}} ctx - Queue settings
+ * @param {QueueSettingsContext} ctx - Queue settings
  * @param {Project} p - Git project */
 export async function policyFor(ctx, p) {
   const defaults = await ctx.services.settings.get('mergeQueue');
@@ -23,6 +25,7 @@ export async function policyFor(ctx, p) {
   const bases = policy.baseBranches.length
     ? [...new Set(policy.baseBranches)]
     : fallback;
+
   return { ...policy, bases };
 }
 /** Whether approved work joins the queue by itself. Autopilot asks for that
@@ -44,7 +47,7 @@ export function joinsByItself(p, policy, autopilot) {
  * result can only count under those it was given under. `formerKey` is the
  * digest that releases up to 0.3.0-rc.5 stored the queue under. It leaves out
  * what counts for a standing grant alone and must stay the same.
- * @param {{services: {settings: SettingsService}}} ctx - Queue settings
+ * @param {QueueSettingsContext} ctx - Queue settings
  * @param {Project} p - Git project
  * @param {string} [target] - Requested branch */
 export async function laneFor(ctx, p, target) {
@@ -88,6 +91,7 @@ export async function laneFor(ctx, p, target) {
     standing = standingTerms(policy, swarm, p.providerOverrides.review);
   }
   const terms = digest(JSON.stringify([...pinned, ...standing]));
+
   return { policy, key, terms, formerKey, base };
 }
 /** A page of the host is a convenience, so a source that cannot be read has none.
@@ -111,6 +115,7 @@ export function commitRoot(source) {
       'bitbucket.org': 'commits',
       'gitlab.com': '-/commit',
     })[repo.host] ?? 'commit';
+
   return `${repoWebUrl(repo)}/${path}/`;
 }
 
@@ -156,6 +161,7 @@ const pageOf = ({ kind, host }, base, path) => {
     return null;
   }
   const { origin, pathname } = new URL(base);
+
   return {
     kind,
     host,
@@ -197,6 +203,7 @@ export function repositoryPage(source, accounts = []) {
     }
   }
   const [page] = pages.values();
+
   return pages.size === 1 ? page : null;
 }
 
@@ -213,6 +220,7 @@ export async function projectPage({ services }, { id, source }) {
   const accounts = await services.git.listAccounts();
   const mapping = await services.git.getMapping(id);
   const own = accounts.filter(account => account.id === mapping?.accountId);
+
   return repositoryPage(source, own) ?? repositoryPage(source, accounts);
 }
 
@@ -232,5 +240,6 @@ export function comparison(page, { base = '', head = '' }) {
   const path = comparisons[page.kind]
     .replace('BASE', base)
     .replace('HEAD', head);
+
   return { host: page.host, url: `${page.url}/${path}` };
 }

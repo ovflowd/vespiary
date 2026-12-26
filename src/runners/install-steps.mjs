@@ -18,63 +18,21 @@ import {
   SLOTS_GROUP,
 } from '#runners/claude/units.mjs';
 import {
+  SYSTEMD_DIR,
+  MANIFEST,
+  NOLOGIN,
   ORCHESTRATOR_UNIT,
   RUNNERS_SLICE,
   SLOT_UNIT,
-  SUBID_COUNT,
   SUBID_START,
 } from '#runners/constants.mjs';
 import { orchestratorOf, runnerLayout } from '#runners/manifest.mjs';
 
+import { dir, file, run, subordinateRange } from './plan-steps.mjs';
+
 /** @import { InstallOptions, InstallStep, RunnerManifest } from '#runners/types.d.ts' */
 
-const SYSTEMD_DIR = '/etc/systemd/system';
-
-const MANIFEST = '/etc/vespiary/runners.json';
-
-const NOLOGIN = '/usr/sbin/nologin';
-
-/**
- * A step that runs a command unless a check command succeeds first.
- *
- * @param {string} why - What it is for
- * @param {string[]} argv - The command
- * @returns {InstallStep} The step
- */
-export const run = (why, argv) => ({ kind: 'run', argv, why });
-
-/**
- * A step that creates a directory with an owner and a mode.
- *
- * @param {string} path - The directory
- * @param {string} owner - Its owner
- * @param {string} group - Its group
- * @param {number} mode - Its mode
- * @returns {InstallStep} The step
- */
-const dir = (path, owner, group, mode) => ({
-  kind: 'dir',
-  path,
-  owner,
-  group,
-  mode,
-});
-
-/**
- * A step that writes a root-owned file.
- *
- * @param {string} path - The file
- * @param {string} content - Its contents
- * @param {number} [mode] - Its mode
- * @returns {InstallStep} The step
- */
-const file = (path, content, mode = 0o644) => ({
-  kind: 'write',
-  path,
-  content,
-  mode,
-});
-
+export { run };
 /**
  * The users: the orchestrator's, and one per slot with subordinate ids for
  * rootless Docker, linger, and no cron or at.
@@ -108,8 +66,7 @@ export const userSteps = manifest => {
   ];
 
   for (const slot of manifest.slots) {
-    const first = SUBID_START + (slot.n - 1) * SUBID_COUNT;
-    const range = `${first}-${first + SUBID_COUNT - 1}`;
+    const range = subordinateRange(SUBID_START, slot.n);
 
     steps.push(
       run(`slot ${slot.n}'s user`, [

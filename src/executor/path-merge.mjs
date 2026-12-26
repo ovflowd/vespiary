@@ -2,7 +2,7 @@ import { ABSENT, NO_ATTRIBUTES } from './landing-diff.mjs';
 import { changedPaths, mergeTree, record } from './shared-version.mjs';
 
 /** @import {Run} from './conflict-hunks.mjs' */
-/** @import {Changes,File} from './landing-diff.mjs' */
+/** @import {Changes,File} from './types.d.ts' */
 
 /** @param {(File|undefined)[]} files - One version of each file
  * @returns {string} Input for `git mktree`, which names each by its position */

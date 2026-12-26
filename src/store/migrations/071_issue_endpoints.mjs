@@ -1,12 +1,15 @@
 import { apiBase, apiIdentity } from '#git/hosts.mjs';
 
+/** @import { JobLinks } from '#services/issues/types.d.ts' */
+/** @import { Queryable, Row } from '../types.d.ts' */
+
 export const id = '071_issue_endpoints';
 export const sqlite = '';
 export const postgres = '';
 
 /** An account edited since the snapshot could point elsewhere. Leave such
  * links unbound until an authorized user explicitly links the issue again.
- * @param {import('../types.d.ts').Queryable} db - Migration transaction */
+ * @param {Queryable} db - Migration transaction */
 export async function backfill(db) {
   const accounts = await db.all(
     'SELECT id,host,host_type,api_url,updated_at FROM git_accounts'
@@ -43,8 +46,8 @@ export async function backfill(db) {
 }
 
 /**
- * @param {Map<string,import('../types.d.ts').Row>} byId - Accounts at upgrade
- * @param {import('../../services/issues/types.d.ts').JobLinks|undefined} links - Independent snapshot at enqueue or outcome time
+ * @param {Map<string,Row>} byId - Accounts at upgrade
+ * @param {JobLinks|undefined} links - Independent snapshot at enqueue or outcome time
  */
 function bindEndpoints(byId, links) {
   if (!Array.isArray(links?.issues)) {

@@ -1,7 +1,7 @@
 import { cutText } from './cut.mjs';
 
 /** The longest string a recorded entry keeps. */
-export const MAX_LOG_TEXT = 300;
+const MAX_LOG_TEXT = 300;
 
 /** A URL's `user:password@`, and its query and fragment. */
 const URL_USERINFO = /\b([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/?#]+@/gi;

@@ -20,6 +20,29 @@ import { serveStdio } from '../stdio.mjs';
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 /**
+ * Runs the proxy over in-memory pipes and collects warnings for assertions.
+ * @param {string} socket - Daemon socket or intentionally missing path
+ * @param {string | null} role - Requested socket role
+ */
+const proxyStreams = (socket, role) => {
+  const stdin = new PassThrough();
+  const stdout = new PassThrough();
+  /** @type {string[]} */
+  const warnings = [];
+  const done = serveStdio({
+    target: { kind: 'socket', socket },
+    role,
+    stdin,
+    stdout,
+    warn: text => {
+      warnings.push(text);
+    },
+  });
+
+  return { stdin, stdout, warnings, done };
+};
+
+/**
  * Starts the stdio proxy on in-memory streams and an MCP SDK client on
  * their other ends, as a desktop app that starts `vespiary mcp serve
  * --stdio` would.
@@ -31,19 +54,10 @@ import { serveStdio } from '../stdio.mjs';
  * stdin: PassThrough }>} The client, the proxy's warnings and its end
  */
 const startProxy = async (d, options = {}) => {
-  const stdin = new PassThrough();
-  const stdout = new PassThrough();
-  /** @type {string[]} */
-  const warnings = [];
-  const done = serveStdio({
-    target: { kind: 'socket', socket: d.socket },
-    role: options.role ?? null,
-    stdin,
-    stdout,
-    warn: text => {
-      warnings.push(text);
-    },
-  });
+  const { stdin, stdout, warnings, done } = proxyStreams(
+    d.socket,
+    options.role ?? null
+  );
   /** @type {Transport} */
   const transport = {
     async start() {
@@ -149,19 +163,10 @@ describe('vespiary mcp serve --stdio', () => {
   });
 
   it('answers requests it cannot relay with an error instead of hanging', async () => {
-    const stdin = new PassThrough();
-    const stdout = new PassThrough();
-    /** @type {string[]} */
-    const warnings = [];
-    const done = serveStdio({
-      target: { kind: 'socket', socket: `${d.home}/missing.sock` },
-      role: null,
-      stdin,
-      stdout,
-      warn: text => {
-        warnings.push(text);
-      },
-    });
+    const { stdin, stdout, warnings, done } = proxyStreams(
+      `${d.home}/missing.sock`,
+      null
+    );
     const lines = createInterface({ input: stdout });
     stdin.end(
       `${JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/list' })}\n`

@@ -1,8 +1,12 @@
 import type { Logger } from 'pino';
 
+import type { Settings } from '#config/types.d.ts';
 import type { Paths } from '#core/types.d.ts';
+import type { Observer } from '#git/branches/ownership.mjs';
 import type { PushProject, Transport } from '#git/types.d.ts';
-import type { Job, Project } from '#services/types.d.ts';
+import type { FailureKind, Job, Project } from '#services/types.d.ts';
+
+import type { ReplayReport } from './conflict-hunks.mjs';
 
 export type GitConfigPair = [string, string];
 
@@ -82,7 +86,7 @@ export interface RepairInput {
 }
 
 export interface FinalizeInput {
-  observe?: import('#git/branches/ownership.mjs').Observer;
+  observe?: Observer;
   project?: PushProject;
   account?: Transport | null;
   branchRules?: string[];
@@ -124,7 +128,7 @@ export interface SealPlan {
 }
 
 export interface FinalizeResult {
-  replay?: import('./conflict-hunks.mjs').ReplayReport;
+  replay?: ReplayReport;
   subjectBody?: string;
   issueText?: string;
   /** Where the commit was pushed, which can be a new branch. */
@@ -133,7 +137,7 @@ export interface FinalizeResult {
   landedTip?: string;
   securityAlert?: boolean;
   /** What failed, if it was not the work. */
-  failureKind?: import('#services/types.d.ts').FailureKind;
+  failureKind?: FailureKind;
   /** The login or the host failed before the branch was judged. */
   unanswered?: boolean;
   /** Without a commit: the unsigned recovery ref that holds the work. */
@@ -278,3 +282,116 @@ export interface WorkspaceContext {
     base?: Record<string, string>
   ): Record<string, string>;
 }
+
+/** Saved object and the conditions under which it can be sent. */
+export interface SavedCommit {
+  /** Exact object to publish. */
+  commit: string;
+  /** Refuse to update a branch that already exists. */
+  createOnly?: boolean;
+  /** Starting revision supplied by the job, before validation. */
+  start?: unknown;
+}
+
+/** Data available before choosing and verifying a destination. */
+export interface PublicationInput extends SavedCommit {
+  /** Observe host requests when configured. */
+  observe?: Observer;
+  /** Additional protected branch patterns. */
+  branchRules?: string[];
+  /** Trusted Git runner override. */
+  context?: Pick<WorkspaceContext, 'run'>;
+  /** Current project settings. */
+  project: PushProject;
+  /** Selected transport grant, if any. */
+  account?: Transport | null;
+  /** Recorded repository identity awaiting verification. */
+  identity: unknown;
+  /** Job that owns the branch. */
+  id: string;
+  /** Branch in the saved job record. */
+  recordedBranch?: string | null;
+  /** Requested branch, null for automatic selection. */
+  branch: string | null;
+  /** Local repository and transport settings. */
+  options: GitOptions;
+  /** Environment for the authenticated push. */
+  env: GitOptions['env'];
+}
+
+/** Host checks use the short branch name and the observed remote state. */
+export interface ProtectionTarget {
+  /** Verified remote. */
+  url: string;
+  /** Short branch name. */
+  branch: string;
+  /** Whether the branch was advertised. */
+  exists: boolean;
+  /** Observe requests to the host. */
+  observe?: Observer;
+  /** Project-specific protection policy. */
+  protection?: PushProject['protection'];
+  /** Transport grant for API calls. */
+  account?: Transport | null;
+}
+
+/** Git checks require the full ref and a trusted runner. */
+export interface VerifiedRef {
+  /** Verified remote. */
+  url: string;
+  /** Full destination ref. */
+  ref: string;
+  /** Protected branch patterns. */
+  branchRules: string[];
+  /** Runner for trusted operations. */
+  context: Pick<WorkspaceContext, 'run'>;
+  /** Observe host requests. */
+  observe?: Observer;
+}
+
+export interface PublicationTarget extends SavedCommit, VerifiedRef {
+  /** Protection inputs before probing for an existing ref. */
+  destination: Omit<ProtectionTarget, 'exists'>;
+}
+
+/** Lines [from,to) of the old version and their replacement. */
+export interface Edit {
+  from: number;
+  to: number;
+  removed: string[];
+  added: string[];
+}
+/** Overlapping edits in the review and its target. */
+export interface Region {
+  from: number;
+  to: number;
+  reviewed: Edit[];
+  target: Edit[];
+}
+/** A missing file has mode 000000. */
+export interface File {
+  mode: string;
+  blob: string;
+}
+export interface Change {
+  before: File;
+  after: File;
+}
+/** Differences keyed by path. */
+export type Changes = Map<string, Change>;
+
+/** Executor defaults at the time the branch is saved. */
+export type ExecutorSettings = Settings['executor'];
+/** Why a successful agent run could not be published. */
+export interface Failure {
+  /** Diagnostic returned to the job. */
+  error: string;
+  /** Failure classification for retry handling. */
+  kind?: FailureKind;
+  /** Whether another attempt can succeed. */
+  retryable?: boolean;
+  /** Whether the target advanced during the job. */
+  baseMoved?: boolean;
+}
+/** Git object IDs and optional symbolic targets keyed by full ref. */
+export type Refs = Map<string, { id: string; link: string }>;

@@ -20,6 +20,7 @@ import { createPaths } from '#core/paths.mjs';
 import { gateSpec, requirements } from '../completion-gate.mjs';
 import { LAUNCH_FILE } from '../constants.mjs';
 import * as supervisors from '../supervisor.mjs';
+import { restoreBuiltinsAfter } from './fixtures/builtin-mocks.mjs';
 
 // Runs push hooks without Bubblewrap, which needs user namespaces that some
 // CI hosts deny. The sandbox itself has its own tests. The fixtures load the
@@ -42,6 +43,7 @@ mock.module('../supervisor.mjs', {
 });
 const {
   claudeStream,
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   git,
@@ -504,10 +506,7 @@ it('settles quota text from a failing check without provider failover', async t 
   const source = await createSourceRepo();
   h.track(source);
   const executor = h.executor();
-  t.after(async () => {
-    await executor.stop();
-    await h.cleanup();
-  });
+  cleanupExecutors(t, h, executor);
   await h.services.projects.create({
     name: 'demo',
     sourceKind: 'git',
@@ -554,10 +553,7 @@ for (const [list, enabled, own] of /** @type {const} */ ([
     const source = await createSourceRepo();
     h.track(source);
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     const ran = join(h.paths.home, 'ran');
     /** @param {string} name - Setting that the command stands for */
     const command = name => ['/bin/sh', '-c', `echo ${name} >> "$0"`, ran];
@@ -714,10 +710,7 @@ for (const stage of ['completion', 'merge']) {
       };
       t.mock.method(fs, 'access', restricted);
       syncBuiltinESMExports();
-      t.after(() => {
-        t.mock.restoreAll();
-        syncBuiltinESMExports();
-      });
+      restoreBuiltinsAfter(t);
       const code = await runExecWrapper({ home, jobId, env });
       const status = await readJson(files.status, null);
       if (scenario === 'writable ancestor') {

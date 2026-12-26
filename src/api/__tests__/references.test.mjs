@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { buildApi } from '#test/in-process-api.mjs';
 import { issueProvider } from '#test/issue-provider.mjs';
+
+import { testSession } from '../auth/__tests__/session-case.mjs';
 
 it('enqueues issue links and denies reference metadata outside the dashboard session scope', async () => {
   await using api = await buildApi({
@@ -26,17 +27,12 @@ it('enqueues issue links and denies reference metadata outside the dashboard ses
     roles: ['observer'],
     permissions: { actions: [], projects: ['unrelated'] },
   });
-  await services.webSessions.addCredential({
-    id: 'cred-reader',
-    userLabel: 'Reader',
-    personId: reader.id,
-    publicKey: new Uint8Array([1]),
-  });
-  const session = await services.webSessions.create({
+  const { cookie } = await testSession(services, {
     credentialId: 'cred-reader',
+    personId: reader.id,
+    userLabel: 'Reader',
     ttlMs: 300_000,
   });
-  const cookie = `${SESSION_COOKIE_INSECURE}=${session.sessionId}`;
   const token = await services.tokens.create({
     label: 'test admin',
     role: 'admin',

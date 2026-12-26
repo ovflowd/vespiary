@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
   chmod,
@@ -26,11 +25,10 @@ import {
   wantsGpu,
 } from '../gpu.mjs';
 import { launcherEnv, requestAgent, serveAgentRequest } from '../isolation.mjs';
-
-const LAUNCHER_ENTRY = new URL(
-  './fixtures/agent-launcher-entry.mjs',
-  import.meta.url
-).pathname;
+import {
+  spawnLauncher,
+  LAUNCHER_PATHNAME,
+} from './fixtures/agent-launcher.mjs';
 
 /**
  * A path check that finds only `present`.
@@ -188,10 +186,12 @@ describe('GPU', () => {
   it('runs the probe in the agent launcher and replies with how it went', async t => {
     const socket = socketPath(dir, 'launch.sock');
     const server = createServer(connection => {
-      const child = spawn(process.execPath, [LAUNCHER_ENTRY, tmpdir()], {
-        stdio: [connection, 'ignore', 'inherit'],
-        env: { PATH: join(dir, 'none') },
-      });
+      const child = spawnLauncher(
+        connection,
+        [LAUNCHER_PATHNAME, tmpdir()],
+        'inherit',
+        { env: { PATH: join(dir, 'none') } }
+      );
       child.once('spawn', () => connection.destroy());
     });
     server.listen(socket);

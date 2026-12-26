@@ -35,6 +35,7 @@ import { morePages } from '../../lib/paging.mjs';
 import { href, jobPath, location, setQuery } from '../../lib/router.mjs';
 import { settingName } from '../../lib/setting-names.mjs';
 import { humanize } from '../../lib/settings-labels.mjs';
+import { LIVE_LIST_TOP_PX, scrollToNewest } from '../live-list-scroll.mjs';
 import { words } from '../logs/references.mjs';
 import { AUDIT_LIMIT, useAuditLive } from './audit-live.mjs';
 import {
@@ -378,7 +379,7 @@ export const AuditPanel = () => {
       key=${[key, revision].join(':')}
       query=${key}
       restart=${() => {
-        window.scrollTo({ top: 0 });
+        scrollToNewest();
         reset(revision + 1);
       }}
     />
@@ -426,7 +427,7 @@ const AuditHistory = ({ query: key, restart }) => {
         state=${live.open ? 'open' : 'connecting'}
         paused=${live.paused}
         toggle=${() => {
-          if (live.paused && !older && window.scrollY <= 120) {
+          if (live.paused && !older && window.scrollY <= LIVE_LIST_TOP_PX) {
             live.reveal();
           } else {
             live.setPaused(!live.paused);

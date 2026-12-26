@@ -1,3 +1,4 @@
+/** @import {AddressInfo} from 'node:net' */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -160,9 +161,7 @@ it('reports an untrusted HTTPS certificate from the installed Git', async t => {
   );
   t.after(() => server.close());
   await once(server, 'listening');
-  const { port } = /** @type {import('node:net').AddressInfo} */ (
-    server.address()
-  );
+  const { port } = /** @type {AddressInfo} */ (server.address());
   const url = `https://127.0.0.1:${port}/o/r.git`;
   await assert.rejects(git(['ls-remote', url], { env: gitEnv(process.env) }), {
     message: 'git transport failed: certificate not trusted',
@@ -207,9 +206,7 @@ it('takes a refusal for one, also if its page names a certificate', async t => {
   }).listen(0, '127.0.0.1');
   t.after(() => server.close());
   await once(server, 'listening');
-  const { port } = /** @type {import('node:net').AddressInfo} */ (
-    server.address()
-  );
+  const { port } = /** @type {AddressInfo} */ (server.address());
   await assert.rejects(
     git(['ls-remote', `http://127.0.0.1:${port}/o/r.git`], {
       env: gitEnv(process.env),
@@ -244,9 +241,7 @@ it('classifies an HTTP error by the transport and still shows its body', async t
   server.listen(0, '127.0.0.1');
   t.after(() => server.close());
   await once(server, 'listening');
-  const { port } = /** @type {import('node:net').AddressInfo} */ (
-    server.address()
-  );
+  const { port } = /** @type {AddressInfo} */ (server.address());
   const url = `http://127.0.0.1:${port}/o/r.git`;
   const list = () => git(['ls-remote', url], { env: gitEnv(process.env) });
   await assert.rejects(list(), {

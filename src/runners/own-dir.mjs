@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import { invalid } from '#core/errors.mjs';
 import { isNotFound } from '#core/fs.mjs';
 
+/** @import {Stats} from 'node:fs' */
 /**
  * Every directory on the way to one, itself included, from `/` down.
  *
@@ -20,7 +21,7 @@ const wayTo = dir => {
  * What is at a path, not followed when it is a link, or null.
  *
  * @param {string} path - The path
- * @returns {Promise<import('node:fs').Stats | null>} What is there
+ * @returns {Promise<Stats | null>} What is there
  */
 const entryAt = async path => {
   try {

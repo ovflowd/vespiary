@@ -6,6 +6,8 @@ import {
   runnerKind,
 } from '#runners/kinds.mjs';
 
+import { enc } from '../arguments.mjs';
+
 /** @import { CommandContext } from '../types.d.ts' */
 
 /**
@@ -123,7 +125,7 @@ export const restartNote = (pool, patch, secret = false) => {
  * change, and the note to show
  */
 export const patchPool = async (ctx, client, pool, { patch, secret }) => {
-  const path = `/runners/${encodeURIComponent(pool)}`;
+  const path = `/runners/${enc(pool)}`;
   const current = await client.get(path);
   const force = await confirmShrink(ctx, current, patch.instances);
 

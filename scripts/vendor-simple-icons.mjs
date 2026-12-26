@@ -9,7 +9,6 @@
 // is vendored too). The marks stay their owners' trademarks. vendor.json
 // records the version, each mark's source and brand guidelines, and each
 // file's SHA-256, which a test checks the files against.
-import { execFile } from 'node:child_process';
 import {
   mkdir,
   mkdtempDisposable,
@@ -18,15 +17,8 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 
-import { minimalEnv } from '#core/process.mjs';
-
-import { downloadTarball, sha256 } from './vendor-lib.mjs';
-
-const run = promisify(execFile);
-
-const TIMEOUT_MS = 60_000;
+import { downloadTarball, extractTarball, sha256 } from './vendor-lib.mjs';
 
 const REGISTRY = 'https://registry.npmjs.org/simple-icons';
 
@@ -212,10 +204,7 @@ export const vendor = async (version, dir = VENDOR_DIR) => {
   const archive = join(scratch.path, 'simple-icons.tgz');
 
   await writeFile(archive, tarball);
-  await run('tar', ['-xzf', archive, '-C', scratch.path], {
-    env: minimalEnv(process.env),
-    timeout: TIMEOUT_MS,
-  });
+  await extractTarball(archive, scratch.path);
 
   const { module, license, disclaimer, icons } = await readPackage(
     join(scratch.path, 'package'),

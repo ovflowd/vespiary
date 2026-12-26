@@ -13,14 +13,17 @@ import { createSupervisor } from '../supervisor.mjs';
 
 const cancelGraceMs = 150;
 
+/** @import {ChildExit} from '../types.d.ts' */
+/** @import {ChildProcess} from 'node:child_process' */
+/** @import {TestContext} from 'node:test' */
 /**
  * Check the leader's IPC messages at the exact grace period boundary.
  *
- * @param {import('node:test').TestContext} t - Test context
+ * @param {TestContext} t - Test context
  * @param {ReturnType<typeof createSupervisor>} supervisor - Running supervisor
- * @param {import('node:child_process').ChildProcess} child - Group leader
- * @param {Promise<import('../types.d.ts').ChildExit>} done - Supervisor result
- * @returns {Promise<import('../types.d.ts').ChildExit>} Exit after escalation
+ * @param {ChildProcess} child - Group leader
+ * @param {Promise<ChildExit>} done - Supervisor result
+ * @returns {Promise<ChildExit>} Exit after escalation
  */
 const checkEscalation = async (t, supervisor, child, done) => {
   const send = t.mock.method(child, 'send');
@@ -50,7 +53,7 @@ const checkEscalation = async (t, supervisor, child, done) => {
 
 it('escalates after the command exits while a descendant holds stdout open', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  /** @type {import('node:child_process').ChildProcess | undefined} */
+  /** @type {ChildProcess | undefined} */
   let leader;
   using supervisor = createSupervisor({
     cancelGraceMs,
@@ -94,7 +97,7 @@ it('escalates after the command exits while a descendant holds stdout open', asy
 
 it('escalates a late cancellation while a descendant holds stdout open', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  /** @type {import('node:child_process').ChildProcess | undefined} */
+  /** @type {ChildProcess | undefined} */
   let leader;
   using supervisor = createSupervisor({
     cancelGraceMs,

@@ -1,3 +1,4 @@
+import { MINUTE_MS } from '#core/constants.mjs';
 /** @import { KeyCheck } from './types.d.ts' */
 
 /** @typedef {KeyCheck & {errors?: Partial<Record<number, string>>}} ProviderKeyCheck */
@@ -6,7 +7,7 @@
 export const DETECT_TIMEOUT_MS = 15_000;
 
 /** How long `createDetector` reuses a provider's detection result. */
-export const DETECT_CACHE_TTL_MS = 10 * 60_000;
+export const DETECT_CACHE_TTL_MS = 10 * MINUTE_MS;
 
 /**
  * How long a non-admin `?refresh=1` still gets the cached login status: a
@@ -138,19 +139,19 @@ export const CODEX_WINDOW_SCAN = Object.freeze({
  * Two reports of a window whose resets are closer than this describe the same
  * window (Claude Code rounds its resets to the second, Codex counts them down).
  */
-export const SAME_RESET_MS = 60_000;
+export const SAME_RESET_MS = MINUTE_MS;
 
 /**
  * How long a guided sign-in may wait for its person. Codex's device codes
  * expire after 15 minutes, so a longer wait would only show a dead code.
  */
-export const LOGIN_TIMEOUT_MS = 15 * 60_000;
+export const LOGIN_TIMEOUT_MS = 15 * MINUTE_MS;
 
 /** How often a sign-in's output is read. */
 export const LOGIN_POLL_MS = 500;
 
 /** How long a finished sign-in stays readable, so a client sees its result. */
-export const LOGIN_RETAIN_MS = 10 * 60_000;
+export const LOGIN_RETAIN_MS = 10 * MINUTE_MS;
 
 /** The most accounts of its primary a node may report with a heartbeat. */
 export const MAX_NODE_LOGINS = 500;
@@ -209,3 +210,6 @@ export const accountAuthError = (provider, authKind) =>
   provider === 'perplexity' && authKind !== 'api_key'
     ? 'Perplexity requires a project API key from the API Console.'
     : null;
+
+/** Claim namespace in a Codex login token. */
+export const CODEX_CLAIMS = 'https://api.openai.com/auth';

@@ -2,16 +2,11 @@ import { DAY_MS } from '#core/constants.mjs';
 import { ownJobCapacity } from '#executor/capacity.mjs';
 
 import { placeCandidate, unplaced } from './candidate-placement.mjs';
-/** @import { Plan } from './candidate-history.mjs' */
-/** @import { Found, Signed } from './candidate-placement.mjs' */
-/** @import {Job, NodeInfo} from '#services/types.d.ts' */
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** A plan and how far the signatures for it got. `below` is the commit that
- * the last signature made: without it no later commit is signed.
- * `train` names the one job the entry waits for.
- * @typedef {Plan & {entry:string,target:string,train:string,next:number,below?:string}} Lending */
-/** What the queue keeps of a candidate job that any node may take.
- * @typedef {{plan?:Plan,answers?:string[]}} Queued */
+import { MERGE_QUEUE_ACTOR } from './constants.mjs';
+
+/** @import { Lending, Queued, Found, Signed } from './types.d.ts' */
+/** @import { Job, NodeInfo } from '#services/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
 
 export const LENDING = 'git.lent';
 /** Why a node got no signature for a job. */
@@ -26,13 +21,14 @@ const ANSWERS = 'git.lent.answers';
  * @param {ModuleContext} ctx - Leader
  * @param {NodeInfo} [own] - Its row
  * @returns {Promise<string|undefined>} The reason, for the owner */
-async function idle(ctx, own) {
+const idle = async (ctx, own) => {
   if (own?.draining) {
     return 'it is drained';
   }
   const { limit } = await ownJobCapacity(ctx);
+
   return limit === 0 ? 'its job limit is 0' : undefined;
-}
+};
 
 /** Queues a job that regenerates files, whose commits nobody can plan. It runs
  * commands of the repository, so a node that takes no jobs does not build it:
@@ -57,7 +53,7 @@ export async function enqueueUnplanned(ctx, policy, input, conflicted) {
   }
   return ctx.services.queue.enqueue(
     { ...input, nodeAffinity },
-    { by: 'merge-queue' }
+    MERGE_QUEUE_ACTOR
   );
 }
 
@@ -110,5 +106,6 @@ export async function refusedLending(ctx, job) {
   const why = refused
     ? `This node's signer refused it: ${refused}`
     : 'A signature of this node did not arrive there';
+
   return { answers, why: `${AGAIN} ${why}` };
 }

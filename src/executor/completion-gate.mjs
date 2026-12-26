@@ -6,8 +6,8 @@ import { grokChecks } from '#providers/grok/permissions.mjs';
 import { SETUP_ENV } from './constants.mjs';
 import { isIntegration } from './integration-job.mjs';
 
-/** @import { Settings } from '#config/types.d.ts' */
-/** @import { LaunchSpec, TrackedJob, Workspace } from './types.d.ts' */
+/** @import {Settings} from '#config/types.d.ts' */
+/** @import {ExecJob, LaunchSpec, ResolvedJob, TrackedJob, Workspace} from './types.d.ts' */
 
 /** Integration jobs have their own baseline-aware checks after integration. An
  * agent that repairs one runs those that the queue saw pass on the target. Other
@@ -111,9 +111,9 @@ export function resumeArgs(args, session) {
 /**
  * What a provider's own permissions depend on. Grok needs one for each check,
  * also during read-only jobs and reviews.
- * @param {import('./types.d.ts').ExecJob} job - Job being prepared, with the
+ * @param {ExecJob} job - Job being prepared, with the
  * shorter list of checks if it may run that
- * @param {import('./types.d.ts').ResolvedJob} resolved - Checkout and backend
+ * @param {ResolvedJob} resolved - Checkout and backend
  * @param {Settings} all - Instance defaults
  */
 export async function invocationPermissions(

@@ -2,11 +2,13 @@ import { forbidden, unauthenticated } from '#core/errors.mjs';
 import { isLoopbackAddress } from '#core/net.mjs';
 
 import {
+  BASIC_AUTH_PREFIX,
   READ_ROLES,
   SAFE_METHODS,
   SESSION_COOKIE,
   SESSION_COOKIE_INSECURE,
 } from '../constants.mjs';
+import { authOf } from './caller.mjs';
 import {
   CLIENT_AUTH_PATHS,
   OAUTH_SCOPE_PREFIX,
@@ -29,11 +31,9 @@ import { isProjectLimited } from './scope.mjs';
 /** @import { PersonAction } from '#services/types.d.ts' */
 /** @import { Auth, Role } from '../types.d.ts' */
 
-/** @typedef {(request: FastifyRequest) => Promise<void>} PreHandler */
-/** @typedef {{ services: Services, isSocket: boolean, sessionTtlMs: () => Promise<number> }} AuthDeps */
+/** @import { AuthDeps, PreHandler } from './types.d.ts' */
 
 const BEARER = /^Bearer\s+(\S+)\s*$/i;
-const BASIC = /^Basic\s/i;
 
 /**
  * A request's path, without its query.
@@ -96,7 +96,7 @@ const bearerAuth = async (header, services) => {
  * Resolves a passkey session cookie.
  *
  * @param {string} sessionId - The session id from the cookie
- * @param {{ services: Services, sessionTtlMs: () => Promise<number> }} deps
+ * @param {Pick<AuthDeps, 'services' | 'sessionTtlMs'>} deps
  * - The service layer and the session lifetime
  * @returns {Promise<Auth | null>} The caller, as its person's roles make it,
  * or null for an unknown or expired session
@@ -135,7 +135,7 @@ export const resolveAuth = async (request, deps) => {
   // HTTP Basic (client_secret_basic); those endpoints check it themselves.
   if (
     header !== undefined &&
-    BASIC.test(header) &&
+    BASIC_AUTH_PREFIX.test(header) &&
     CLIENT_AUTH_PATHS.has(pathOf(request))
   ) {
     return null;
@@ -258,11 +258,7 @@ export const requireRole = (...roles) => {
   const allowed = new Set([...roles, 'admin']);
 
   return async request => {
-    const auth = request.auth;
-
-    if (!auth) {
-      throw unauthenticated('authentication required');
-    }
+    const auth = authOf(request);
 
     assertInGroup(auth);
 
@@ -287,11 +283,7 @@ export const requireAction = (action, ...roles) => {
   const allowed = new Set([...roles, 'admin']);
 
   return async request => {
-    const auth = request.auth;
-
-    if (!auth) {
-      throw unauthenticated('authentication required');
-    }
+    const auth = authOf(request);
 
     if (!allowed.has(auth.role) && !hasAction(auth, action)) {
       throw forbidden(refusal(auth, action));
@@ -320,7 +312,7 @@ export const requireWholeRead = () => {
   return async request => {
     await read(request);
 
-    const auth = request.auth;
+    const { auth } = request;
 
     if (isProjectLimited(auth)) {
       throw forbidden(
@@ -395,7 +387,7 @@ export const requireInPerson = () => {
  * @param {Auth} auth - The caller
  * @returns {string | null} The job id, or null for an unscoped caller
  */
-const scopedJob = auth =>
+export const scopedJob = auth =>
   auth.scope?.startsWith('job:') ? auth.scope.slice(4) : null;
 
 /**
@@ -471,7 +463,7 @@ export const requireReadOrOwnJob = () => {
   const read = requireRead();
 
   return async request => {
-    const auth = request.auth;
+    const { auth } = request;
 
     if (auth?.role !== 'agent') {
       return read(request);

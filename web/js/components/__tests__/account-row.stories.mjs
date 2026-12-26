@@ -9,6 +9,7 @@ import {
 } from '../../pages/accounts/account-dialogs.mjs';
 import { AccountRow } from '../../pages/accounts/account-row.mjs';
 import { RowCards } from '../row-cards.mjs';
+import layout from './story-layout.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -164,7 +165,7 @@ export const WrongProgram = {
     return () => get.mockRestore();
   },
   render: args =>
-    html`<div style="max-width: 792px">
+    html`<div class=${layout.overviewFrame}>
       <${RowCards} card caption="Accounts" columns=${ACCOUNT_COLUMNS}>
         <${AccountRow} ...${args} />
       <//>

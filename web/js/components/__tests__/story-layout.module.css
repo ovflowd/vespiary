@@ -1,0 +1,51 @@
+.overviewFrame {
+  max-width: 792px;
+}
+.jobFrame {
+  max-width: 32rem;
+}
+.narrowFrame {
+  max-width: 18rem;
+}
+.disclosureFrame {
+  width: 18rem;
+}
+.sidebarFrame {
+  width: 15rem;
+}
+.sidebarPreview {
+  width: 15rem;
+  padding: 1rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.viewportSpacer {
+  height: 100vh;
+}
+.tooltipOffset {
+  padding-top: 12rem;
+}
+.tooltipScroll {
+  padding-bottom: 300vh;
+}
+.paginationFrame {
+  max-width: 24rem;
+}
+.paginationList {
+  max-height: 12rem;
+}
+.tabsFrame {
+  max-width: 12rem;
+}
+.tabBarFrame {
+  max-width: 22rem;
+}
+.actionMenuRow {
+  display: flex;
+}
+.actionMenuNeighbor {
+  flex: 0 0 20rem;
+}
+.actionMenuCard {
+  flex: 1;
+}

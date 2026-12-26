@@ -20,16 +20,27 @@ import {
 
 import { LAUNCH_FILE } from '../constants.mjs';
 
+/** @import {ExecutorHarness} from '#test/types.d.ts' */
+/** @import {TestContext} from 'node:test' */
+/** Release the launcher resources in the order this suite requires.
+ * @param {TestContext} t - Owning test
+ * @param {ExecutorHarness} h - Harness
+ * @param {ReturnType<ExecutorHarness['executor']>} executor - Worker
+ * @param {AsyncDisposable} server - Server
+ */
+const cleanupLaunch = (t, h, executor, server) => {
+  t.after(async () => {
+    await executor.stop();
+    await server[Symbol.asyncDispose]();
+    await h.cleanup();
+  });
+};
 describe('executor with a file project', () => {
   it('runs a job on a snapshot and writes it back only once approved', async t => {
     const h = await createExecutorHarness();
     const server = await createFakeRemote();
     const executor = h.executor({ sourceTools: server.tools });
-    t.after(async () => {
-      await executor.stop();
-      await server[Symbol.asyncDispose]();
-      await h.cleanup();
-    });
+    cleanupLaunch(t, h, executor, server);
     await mkdir(join(server.dir, 'www'));
     await writeFile(join(server.dir, 'www', 'index.html'), 'v1\n');
     await h.services.fileRemotes.create({
@@ -127,11 +138,7 @@ describe('executor with a file project', () => {
         XDG_CONFIG_HOME: join(h.paths.home, '.config'),
       },
     });
-    t.after(async () => {
-      await executor.stop();
-      await server[Symbol.asyncDispose]();
-      await h.cleanup();
-    });
+    cleanupLaunch(t, h, executor, server);
     await mkdir(join(server.dir, 'www'));
     await writeFile(join(server.dir, 'www', 'AGENTS.md'), 'ours\n');
     await h.services.fileRemotes.create({

@@ -1,21 +1,21 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { createRunnerFiles } from '#runners/files.mjs';
+import { createRunnersModule } from '#runners/index.mjs';
+import { createReconciler } from '#runners/reconciler.mjs';
 import { createCodexDriver } from '#test/codex-driver.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { acknowledge } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { createRunnerFiles } from '../../files.mjs';
-import { createRunnersModule } from '../../index.mjs';
-import { createReconciler } from '../../reconciler.mjs';
 import { START_MARKER } from '../constants.mjs';
 import { codexInstallManifest } from '../install.mjs';
 import { codexLayout } from '../manifest.mjs';
+import { hasControlSocket } from './control-socket.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -155,17 +155,9 @@ describe('codex runner routes', () => {
 
     assert.equal(started.status, 202);
     await createReconciler(d.daemon.ctx, deps).tick();
-    await waitUntil(
-      () =>
-        existsSync(
-          join(
-            layout.codexHome(1),
-            'app-server-control',
-            'app-server-control.sock'
-          )
-        ),
-      { what: 'the control socket' }
-    );
+    await waitUntil(() => hasControlSocket(layout, 1), {
+      what: 'the control socket',
+    });
 
     const paired = await call('/codex/pair', {
       method: 'POST',

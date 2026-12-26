@@ -66,7 +66,7 @@ const JobCommands = ({ close }) => {
 };
 
 /** Keep the shortcut out of existing modal dialogs. */
-export const JobPalette = () => {
+const useJobPalette = () => {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     /** @param {KeyboardEvent} event - Global shortcut */
@@ -84,6 +84,12 @@ export const JobPalette = () => {
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
   }, []);
+  return /** @type {const} */ ([open, setOpen]);
+};
+
+/** Opens the run-again palette from the global keyboard shortcut. */
+export const JobPalette = () => {
+  const [open, setOpen] = useJobPalette();
   return open
     ? html`<${Modal} open title="Run again" onClose=${() => setOpen(false)}
         ><${JobCommands} close=${() => setOpen(false)}

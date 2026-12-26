@@ -5,11 +5,11 @@ import { basename, resolve } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
-import { InvalidArgumentError, Option } from 'commander';
+import { Option } from 'commander';
 
 import { conflict, invalid } from '#core/errors.mjs';
 
-import { enc, examples, intArg, list } from '../arguments.mjs';
+import { choice, enc, examples, intArg, list } from '../arguments.mjs';
 import { responseError } from '../client.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { parseBoolean } from '../values.mjs';
@@ -302,20 +302,6 @@ const registerTransfers = (io, files) => {
 };
 
 /**
- * A commander argParser for a policy value.
- *
- * @param {readonly string[]} allowed - The values allowed
- * @returns {(value: string) => string} The parser
- */
-const oneOf = allowed => value => {
-  if (!allowed.includes(value)) {
-    throw new InvalidArgumentError(`must be one of ${allowed.join(', ')}`);
-  }
-
-  return value;
-};
-
-/**
  * Registers `files policy`: shows or narrows what the primary does with a
  * node's roots.
  *
@@ -330,17 +316,17 @@ const registerPolicy = (io, files) => {
     .option(
       '--outbox-fetch <mode>',
       'fetches from outbox roots: auto, ask or deny',
-      oneOf(['auto', 'ask', 'deny'])
+      choice(['auto', 'ask', 'deny'])
     )
     .option(
       '--read-fetch <mode>',
       'fetches from read roots: ask or deny',
-      oneOf(['ask', 'deny'])
+      choice(['ask', 'deny'])
     )
     .option(
       '--writes <mode>',
       'drops into inbox roots: ask or deny',
-      oneOf(['ask', 'deny'])
+      choice(['ask', 'deny'])
     )
     .option(
       '--queue-while-asleep <on|off>',

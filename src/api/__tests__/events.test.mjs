@@ -12,11 +12,8 @@ import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 import { transcriptRows } from '#web/lib/transcript.mjs';
 
-import {
-  EVENT_SCOPE_RECHECK_MS,
-  FOLLOW_POLL_MS,
-  SESSION_COOKIE_INSECURE,
-} from '../constants.mjs';
+import { testSession } from '../auth/__tests__/session-case.mjs';
+import { EVENT_SCOPE_RECHECK_MS, FOLLOW_POLL_MS } from '../constants.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -425,21 +422,16 @@ describe('SSE events', () => {
  */
 const signIn = async (name, person = { roles: ['member'] }) => {
   const created = await d.services.people.create({ name, ...person });
-  await d.services.webSessions.addCredential({
-    id: `cred-${name}`,
-    userLabel: `${name}'s laptop`,
-    personId: created.id,
-    publicKey: new Uint8Array([1]),
-  });
-  const session = await d.services.webSessions.create({
+  const { sessionId, cookie } = await testSession(d.services, {
     credentialId: `cred-${name}`,
-    ttlMs: 3_600_000,
+    personId: created.id,
+    userLabel: `${name}'s laptop`,
   });
 
   return {
     personId: created.id,
-    sessionId: session.sessionId,
-    cookie: `${SESSION_COOKIE_INSECURE}=${session.sessionId}`,
+    sessionId,
+    cookie,
   };
 };
 

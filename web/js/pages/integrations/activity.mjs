@@ -228,7 +228,7 @@ function toolActivity(row) {
  * @param {boolean} complete - No older history rows remain */
 export function mergeActivity(rows, receipts, complete) {
   const remaining = receipts.toReversed();
-  const entries = rows.flatMap(row => {
+  let entries = rows.flatMap(row => {
     const item = activityRow(row, remaining);
     if (!item) {
       return [];
@@ -244,16 +244,16 @@ export function mergeActivity(rows, receipts, complete) {
     return [item];
   });
   if (complete) {
-    for (const pin of remaining) {
-      entries.push({
-        ...pin,
-        actor: 'Legacy receipt',
-        category: `${pin.kind}s`,
-        event: 'install',
-        after: pin.version,
-        node: 'Installation',
-      });
-    }
+    const legacy = remaining.map(pin => ({
+      ...pin,
+      actor: 'Legacy receipt',
+      category: `${pin.kind}s`,
+      event: 'install',
+      after: pin.version,
+      node: 'Installation',
+    }));
+
+    entries = entries.concat(legacy);
   }
   return entries.toSorted((a, b) => b.at - a.at);
 }

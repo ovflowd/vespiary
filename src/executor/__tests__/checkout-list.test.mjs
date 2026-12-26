@@ -28,6 +28,7 @@ import { moveEntry } from '../checkout-list.mjs';
 import { runGit } from '../git.mjs';
 import { createWorkspaceContext, pinnedEnv } from '../workspace-context.mjs';
 import { syncClone } from '../worktree.mjs';
+import { restoreBuiltinsAfter } from './fixtures/builtin-mocks.mjs';
 import { clean, jailHome, jailJob } from './fixtures/jail-home.mjs';
 
 /** @import { TestContext } from 'node:test' */
@@ -246,10 +247,7 @@ const answerFor = (t, at, answer) => {
       path === at ? answer() : stat(path, options)
   );
   syncBuiltinESMExports();
-  t.after(() => {
-    t.mock.restoreAll();
-    syncBuiltinESMExports();
-  });
+  restoreBuiltinsAfter(t);
 };
 
 for (const code of ['EACCES', 'EIO', 'EMFILE', 'ESTALE']) {
@@ -390,10 +388,7 @@ it('says so if no new entry can be moved into the list', async t => {
     throw Object.assign(new Error('EXDEV'), { code: 'EXDEV' });
   });
   syncBuiltinESMExports();
-  t.after(() => {
-    t.mock.restoreAll();
-    syncBuiltinESMExports();
-  });
+  restoreBuiltinsAfter(t);
   await assert.rejects(
     moveEntry(common, join(common, 'new-j_new/j_new')),
     /worktrees is a mount of its own.*unmount it/

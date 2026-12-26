@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import {
   chmod,
   mkdir,
@@ -15,10 +14,15 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
+import { assertAccessible } from '#runners/__tests__/paths.mjs';
+import { createSystemdDriver, parseShow } from '#runners/driver.mjs';
+import {
+  manifestSchema,
+  readManifest,
+  runnerLayout,
+} from '#runners/manifest.mjs';
 import { readText } from '#test/repo.mjs';
 
-import { createSystemdDriver, parseShow } from '../../driver.mjs';
-import { manifestSchema, readManifest, runnerLayout } from '../../manifest.mjs';
 import {
   installManifest,
   installOptions,
@@ -366,13 +370,13 @@ fi
     await writeFile(join(root, 'spool', 'slot-1', 'taken'), 'order');
 
     await runReset('pre');
-    assert.equal(existsSync(token), true, 'ExecStartPre keeps the token');
-    assert.equal(existsSync(join(root, 'orders', '1.jwt')), true);
+    await assertAccessible(token, true, 'ExecStartPre keeps the token');
+    await assertAccessible(join(root, 'orders', '1.jwt'), true);
 
     await runReset('post');
-    assert.equal(existsSync(token), false);
-    assert.equal(existsSync(join(root, 'orders', '1.jwt')), false);
-    assert.equal(existsSync(join(root, 'spool', 'slot-1')), false);
+    await assertAccessible(token, false);
+    await assertAccessible(join(root, 'orders', '1.jwt'), false);
+    await assertAccessible(join(root, 'spool', 'slot-1'), false);
   });
 
   it('keeps images only through real directories, never a symlink the session left', async () => {
@@ -390,12 +394,12 @@ fi
     await writeFile(join(home, 'junk'), 'x');
 
     await runReset('post');
-    assert.equal(
-      existsSync(join(home, '.local', 'share', 'docker', 'layer')),
+    await assertAccessible(
+      join(home, '.local', 'share', 'docker', 'layer'),
       true
     );
-    assert.equal(existsSync(join(home, '.local', 'share', 'notes')), false);
-    assert.equal(existsSync(join(home, 'junk')), false);
+    await assertAccessible(join(home, '.local', 'share', 'notes'), false);
+    await assertAccessible(join(home, 'junk'), false);
 
     const elsewhere = join(dir, 'elsewhere');
     await mkdir(join(elsewhere, 'share', 'docker'), { recursive: true });
@@ -404,8 +408,8 @@ fi
     await symlink(elsewhere, join(home, '.local'));
 
     await runReset('post');
-    assert.equal(existsSync(join(elsewhere, 'share', 'precious')), true);
-    assert.equal(existsSync(join(home, '.local', 'share', 'docker')), false);
+    await assertAccessible(join(elsewhere, 'share', 'precious'), true);
+    await assertAccessible(join(home, '.local', 'share', 'docker'), false);
   });
 
   it("reads the daemon's reset.env without following a link or waiting on a FIFO", async () => {
@@ -428,7 +432,7 @@ fi
       await writeFile(layer, 'x');
 
       await runReset('post');
-      assert.equal(existsSync(layer), false, 'images kept only when asked');
+      await assertAccessible(layer, false, 'images kept only when asked');
     }
   });
 

@@ -8,6 +8,7 @@ import {
 } from '#services/constants.mjs';
 
 import { confirmThen, confirmInput } from './confirm.mjs';
+import { jobId } from './input-schemas.mjs';
 import {
   audit,
   defineTool,
@@ -18,8 +19,6 @@ import {
 } from './shared.mjs';
 
 /** @import { removeSchema } from '#services/jobs.mjs' */
-
-const jobId = z.string().min(1).max(100);
 
 /** Text a job's title, prompt, id or branch contains, ignoring case. */
 export const searchInput = z
@@ -66,7 +65,11 @@ const deleteInput = args => {
  */
 const describeDelete = input => {
   if ('ids' in input) {
-    return `Delete ${input.ids.length} finished job(s) from the history: ${input.ids.slice(0, 10).join(', ')}${input.ids.length > 10 ? ` and ${input.ids.length - 10} more` : ''}`;
+    const listed = input.ids.slice(0, 10);
+    const remaining = input.ids.length - listed.length;
+    const suffix = remaining > 0 ? ` and ${remaining} more` : '';
+
+    return `Delete ${input.ids.length} finished job(s) from the history: ${listed.join(', ')}${suffix}`;
   }
 
   const states = [input.state ?? HISTORY_STATES].flat().join(', ');

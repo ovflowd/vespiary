@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -13,6 +13,7 @@ import { withTimeout } from '#core/schedule.mjs';
 import { accountHome } from '#providers/accounts.mjs';
 import { WAIT_TIMEOUT_MS } from '#test/constants.mjs';
 import {
+  waitForStateRemoval,
   createExecutorHarness as harness,
   createSourceRepo,
   git,
@@ -34,6 +35,10 @@ import { waitUntil } from '#test/wait.mjs';
 import { JAIL_RETRY_MS, STOP_FILE } from '../constants.mjs';
 import { dropJail, useJail } from '../git-jail/index.mjs';
 import { stateFile } from '../state.mjs';
+import {
+  spawnLauncher,
+  LAUNCHER_PATHNAME,
+} from './fixtures/agent-launcher.mjs';
 import { claudeLogin } from './fixtures/logins.mjs';
 
 // The fake launcher shares the host's real agent slice on a Vespiary runner.
@@ -44,11 +49,6 @@ const createExecutorHarness = async () => {
   return h;
 };
 
-const LAUNCHER_ENTRY = new URL(
-  './fixtures/agent-launcher-entry.mjs',
-  import.meta.url
-).pathname;
-
 /**
  * Socket activation as `vespiary-agent.socket` (Accept=yes) does it: one
  * launcher process per connection, with the connection as its stdin. It runs as
@@ -58,10 +58,12 @@ const LAUNCHER_ENTRY = new URL(
  */
 async function startAgentLauncher(socket, home) {
   const server = createServer(connection => {
-    const child = spawn(process.execPath, [LAUNCHER_ENTRY, home], {
-      stdio: [connection, 'ignore', 'inherit'],
-      detached: true,
-    });
+    const child = spawnLauncher(
+      connection,
+      [LAUNCHER_PATHNAME, home],
+      'inherit',
+      { detached: true }
+    );
     child.once('spawn', () => connection.destroy());
     child.unref();
   });
@@ -122,7 +124,7 @@ const lockSkip =
 
 /**
  * Subscribe before reading so even a job that finishes during setup is seen.
- * @param {import('#test/types.d.ts').ExecutorHarness} h - Local event source
+ * @param {ExecutorHarness} h - Local event source
  * @param {string} id - Job being exercised
  * @param {'running'|'succeeded'} [target] - Expected transition
  */
@@ -157,6 +159,41 @@ async function waitForJob(h, id, target = 'succeeded') {
   }
 }
 
+/** @import {ExecutorHarness} from '#test/types.d.ts' */
+/** @import {TestContext} from 'node:test' */
+/** @import {Server} from 'node:net' */
+/** Release the launcher resources in the order this suite requires.
+ * @param {TestContext} t - Owning test
+ * @param {ExecutorHarness} h - Harness
+ * @param {ReturnType<ExecutorHarness['executor']>} executor - Worker
+ * @param {{server:Server,umask:number}} resources - Server and previous mask
+ */
+const cleanupLaunch = (t, h, executor, { server, umask }) => {
+  t.after(async () => {
+    await executor.stop();
+    server.close();
+    process.umask(umask);
+    await h.cleanup();
+  });
+};
+/** Poll readiness after each poke while the sandbox changes.
+ * @param {ReturnType<ExecutorHarness['executor']>} executor - Worker
+ */
+const waitForReady = executor =>
+  waitUntil(async () => {
+    await executor.poke();
+    const { ready } = await executor.status();
+    return ready;
+  });
+/** Poll readiness after each check while the sandbox changes.
+ * @param {ReturnType<ExecutorHarness['executor']>} executor - Worker
+ */
+const waitForUnavailable = executor =>
+  waitUntil(async () => {
+    await executor.check();
+    const { ready } = await executor.status();
+    return !ready;
+  });
 describe('isolated executor (executor.agentUser)', () => {
   useFixtureUmask();
   const uid = typeof process.getuid === 'function' ? process.getuid() : 0;
@@ -179,12 +216,7 @@ describe('isolated executor (executor.agentUser)', () => {
     const job = await enqueueJob(h, {});
     const umask = process.umask(0o007);
     const executor = h.executor({ isolation: { socket, uid } });
-    t.after(async () => {
-      await executor.stop();
-      server.close();
-      process.umask(umask);
-      await h.cleanup();
-    });
+    cleanupLaunch(t, h, executor, { server, umask });
     await executor.start();
     const done = await waitForJob(h, job.id);
     assert.equal(done.metadata.launcher, 'isolated');
@@ -396,12 +428,7 @@ cat '${h.linesFile}'
     const job = await enqueueJob(h, { FAKE_AGENT_LOGIN: refreshed });
     const umask = process.umask(0o007);
     const executor = h.executor({ isolation: { socket, uid } });
-    t.after(async () => {
-      await executor.stop();
-      server.close();
-      process.umask(umask);
-      await h.cleanup();
-    });
+    cleanupLaunch(t, h, executor, { server, umask });
     await executor.start();
     await waitForJob(h, job.id);
     const login = await readFile(join(own, '.credentials.json'), 'utf8');
@@ -463,12 +490,7 @@ cat '${h.linesFile}'
     };
     const umask = process.umask(0o007);
     const executor = h.executor({ isolation: { socket, uid } });
-    t.after(async () => {
-      await executor.stop();
-      server.close();
-      process.umask(umask);
-      await h.cleanup();
-    });
+    cleanupLaunch(t, h, executor, { server, umask });
     await executor.start();
     const copy = join(h.paths.job(job.id).dir, 'account', '.credentials.json');
     await waitUntil(
@@ -515,12 +537,7 @@ cat '${h.linesFile}'
     h.track(elsewhere);
     const umask = process.umask(0o007);
     const executor = h.executor({ isolation: { socket, uid } });
-    t.after(async () => {
-      await executor.stop();
-      server.close();
-      process.umask(umask);
-      await h.cleanup();
-    });
+    cleanupLaunch(t, h, executor, { server, umask });
     await h.services.projects.create({
       name: 'cloned',
       sourceKind: 'git',
@@ -567,12 +584,7 @@ cat '${h.linesFile}'
     const job = await enqueueJob(h, { FAKE_AGENT_PAUSE_FILE: pause });
     const umask = process.umask(0o007);
     const executor = h.executor({ isolation: { socket, uid } });
-    t.after(async () => {
-      await executor.stop();
-      server.close();
-      process.umask(umask);
-      await h.cleanup();
-    });
+    cleanupLaunch(t, h, executor, { server, umask });
     await executor.start();
     await waitForJob(h, job.id, 'running');
     /** @type {number | null} */
@@ -602,14 +614,9 @@ cat '${h.linesFile}'
     await waitUntil(async () => !isAlive(wrapperPid), {
       what: 'the wrapper to exit',
     });
-    await waitUntil(
-      async () => {
-        const left = await pathExists(stateFile(h.paths, job.id));
-
-        return !left;
-      },
-      { what: 'the executor to clean up' }
-    );
+    await waitForStateRemoval(stateFile(h.paths, job.id), {
+      what: 'the executor to clean up',
+    });
   });
 
   it('fails a job and keeps its work when its project folder got a sparse checkout meanwhile', async t => {
@@ -621,12 +628,7 @@ cat '${h.linesFile}'
     const job = await enqueueJob(h, { FAKE_AGENT_PAUSE_FILE: pause });
     const umask = process.umask(0o007);
     const executor = h.executor({ isolation: { socket, uid } });
-    t.after(async () => {
-      await executor.stop();
-      server.close();
-      process.umask(umask);
-      await h.cleanup();
-    });
+    cleanupLaunch(t, h, executor, { server, umask });
     await executor.start();
     await waitForJob(h, job.id, 'running');
 
@@ -667,12 +669,7 @@ cat '${h.linesFile}'
     const job = await enqueueJob(h, {});
     const umask = process.umask(0o007);
     const executor = h.executor({ isolation: { socket, uid: uid + 1 } });
-    t.after(async () => {
-      await executor.stop();
-      server.close();
-      process.umask(umask);
-      await h.cleanup();
-    });
+    cleanupLaunch(t, h, executor, { server, umask });
     await executor.start();
     const status = await executor.status();
     assert.equal(status.ready, false);
@@ -700,12 +697,7 @@ cat '${h.linesFile}'
     useJail(h.paths, refused);
     const umask = process.umask(0o007);
     const executor = h.executor({ isolation: { socket, uid } });
-    t.after(async () => {
-      await executor.stop();
-      server.close();
-      process.umask(umask);
-      await h.cleanup();
-    });
+    cleanupLaunch(t, h, executor, { server, umask });
     /** @returns {Promise<any[]>} What was raised about it, the oldest first */
     const alerts = async () => {
       const events = await h.services.eventsLog.list({ types: ['alert'] });
@@ -731,11 +723,7 @@ cat '${h.linesFile}'
 
     dropJail(h.paths);
     await useTestJail(h.paths);
-    await waitUntil(async () => {
-      await executor.poke();
-      const { ready } = await executor.status();
-      return ready;
-    });
+    await waitForReady(executor);
     const all = await alerts();
     assert.deepEqual(
       all.map(data => data.kind),
@@ -746,7 +734,7 @@ cat '${h.linesFile}'
   /**
    * An executor on a machine whose sandbox a test can break and repair.
    *
-   * @param {import('node:test').TestContext} t - Cleanup
+   * @param {TestContext} t - Cleanup
    * @param {Record<string, string>} agentEnv - For the fake agent
    * @param {string} [said] - What bubblewrap says while it is broken
    */
@@ -833,11 +821,7 @@ cat '${h.linesFile}'
     assert.deepEqual(raised, ['executor.git_sandbox']);
 
     await s.repair();
-    await waitUntil(async () => {
-      await executor.poke();
-      const { ready } = await executor.status();
-      return ready;
-    });
+    await waitForReady(executor);
     await waitForJob(s.h, job.id);
   });
 
@@ -922,11 +906,7 @@ cat '${h.linesFile}'
     s.break();
     await rm(pause);
     await waitUntil(() => pathExists(s.h.paths.job(job.id).status));
-    await waitUntil(async () => {
-      await executor.check();
-      const { ready } = await executor.status();
-      return !ready;
-    });
+    await waitForUnavailable(executor);
     const full = await executor.status();
     assert.match(
       String(full.notReady),
@@ -969,11 +949,7 @@ cat '${h.linesFile}'
     s.break();
     await rm(pause);
     await waitUntil(() => pathExists(s.h.paths.job(job.id).status));
-    await waitUntil(async () => {
-      await executor.check();
-      const { ready } = await executor.status();
-      return !ready;
-    });
+    await waitForUnavailable(executor);
     await s.repair();
     await waitUntil(async () => {
       await executor.poke();
@@ -1045,12 +1021,7 @@ cat '${h.linesFile}'
     await once(server, 'listening');
     const umask = process.umask(0o007);
     const executor = h.executor({ isolation: { socket, uid } });
-    t.after(async () => {
-      await executor.stop();
-      server.close();
-      process.umask(umask);
-      await h.cleanup();
-    });
+    cleanupLaunch(t, h, executor, { server, umask });
     await executor.start();
     const parked = Promise.withResolvers();
     t.after(h.events.on('job.parked', () => parked.resolve(true)));
@@ -1076,12 +1047,7 @@ cat '${h.linesFile}'
       const store = String(h.storePath);
       const umask = process.umask(0o007);
       const executor = h.executor({ isolation: { socket, uid } });
-      t.after(async () => {
-        await executor.stop();
-        server.close();
-        process.umask(umask);
-        await h.cleanup();
-      });
+      cleanupLaunch(t, h, executor, { server, umask });
       await h.services.kv.set('test', 'before', 1);
       await executor.start();
       const status = await executor.status();

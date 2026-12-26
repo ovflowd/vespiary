@@ -274,7 +274,7 @@ export const serveAgentRequest = async options => {
   const reply = {
     pid: process.pid,
     startTime,
-    uid: typeof process.getuid === 'function' ? process.getuid() : null,
+    uid: process.getuid?.() ?? null,
     ...found,
   };
   const statusKey = await grantLaunch(socket, request, reply);

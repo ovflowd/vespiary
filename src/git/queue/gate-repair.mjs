@@ -7,9 +7,9 @@ import { cutText } from '#core/text.mjs';
 import { policyFor as reviewPolicyFor } from '#services/review/policy.mjs';
 import { reviewPrompt } from '#src/review/review-prompt.mjs';
 
+import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { needsReconciliation } from './edit-entry.mjs';
 import {
-  actor,
   attemptOf,
   dismiss,
   once,
@@ -24,10 +24,10 @@ import { reviewed, sourceBranch } from './state.mjs';
 import { failureText } from './summary.mjs';
 import { lostJob, nodeOf } from './unjudged.mjs';
 
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Job,Project} from '#services/types.d.ts' */
-/** @import {Entry,Lane} from './merge.mjs' */
-/** @import {Policy} from './retry.mjs' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Job, Project } from '#services/types.d.ts' */
+/** @import { Entry, Lane } from './types.d.ts' */
+/** @import { Policy } from './retry.mjs' */
 /** `of` marks an entry that is itself a repair and names the approved work
  * behind it. `chain` starts there and lists every entry that failed since.
  * @typedef {{attempts:number,of?:string,chain?:string[],limit?:number,stage?:'repairing'|'reviewing',job?:string,review?:string,reviews?:number,base?:string,candidate?:string,failure?:string,reason?:string,check?:string}} Gate */
@@ -100,8 +100,8 @@ async function dispatch({ ctx, p, lane, policy }, e, gate) {
     ...target,
   });
   await audit.record({
-    actor: actor.by,
-    via: actor.by,
+    actor: MERGE_QUEUE_ACTOR.by,
+    via: MERGE_QUEUE_ACTOR.by,
     action: 'merge.gate-repair',
     target: e.id,
     data: { ...gate },
@@ -126,6 +126,7 @@ async function instructions(ctx, e, gate, policy) {
     })),
     output: log?.text,
   });
+
   return `The merge queue cannot land ${e.id}. Its approved change applies cleanly, but it breaks project checks. Your checkout is at the failing commit ${gate.candidate}. Run git diff ${gate.base} ${gate.candidate} to see the approved change.
 
 Make the smallest change that fixes the cause. Keep everything the approved change does. Never weaken, skip or delete a test or a check. Adapt a test only if the approved change added it and it contradicts newer behavior on the target. Leave your work uncommitted and do not rebase or merge. Vespiary folds it into the approved commit, and a separate reviewer inspects the result.
@@ -232,6 +233,7 @@ async function conclude(queue, e, gate, job) {
       where: "the review job's page has the whole report",
     });
     const outcome = decided ? 'rejected it' : 'gave no verdict';
+
     return again(queue, e, gate, `Repair review ${outcome}. ${summary}`);
   }
   await replaceEntry(queue, e, job, approval);
@@ -252,10 +254,11 @@ function unusable(job, e, gate, source) {
     m.pushed !== true
   ) {
     const reason = m.gitError ?? job.error ?? job.resultSummary;
+
     return `Repair produced no commit. ${cutText(String(reason ?? ''), 1000, { where: "the repair job's page has it all" })}`;
   }
   if (
-    job.createdBy !== actor.by ||
+    job.createdBy !== MERGE_QUEUE_ACTOR.by ||
     job.parentId !== e.id ||
     m.mergeHead !== e.head ||
     m.repairFrom !== gate.base ||

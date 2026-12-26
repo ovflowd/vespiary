@@ -1,4 +1,9 @@
+import type { FastifyReply, FastifyRequest } from 'fastify';
+
+import type { ModuleContext } from '#src/types.d.ts';
+
 import type { CLIENT_AUTH_METHODS, OAUTH_ROLES } from './constants.mjs';
+import type { OAuthStore } from './store.mjs';
 
 export type OAuthRole = (typeof OAUTH_ROLES)[number];
 
@@ -87,3 +92,18 @@ export interface ClientView {
     expiresAt: number;
   }[];
 }
+
+/** Context shared by the public OAuth endpoints. */
+export interface OAuthDeps {
+  /** Live daemon configuration and services. */
+  ctx: ModuleContext;
+  /** OAuth client and grant storage. */
+  store: OAuthStore;
+}
+
+/** An OAuth endpoint before the shared CORS and error handling. */
+export type OAuthHandler = (
+  deps: OAuthDeps,
+  request: FastifyRequest,
+  reply: FastifyReply
+) => Promise<unknown>;

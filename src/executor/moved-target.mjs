@@ -8,8 +8,7 @@ import { jailBroke, JailDown } from './jail-health.mjs';
 import { named } from './landing-rule.mjs';
 import { UnresolvedMerge } from './merge-work.mjs';
 
-/** @import { Failure } from './save-branch.mjs' */
-/** @import { ExecutorRuntime, TrackedJob, Workspace } from './types.d.ts' */
+/** @import {Failure, ExecutorRuntime, TrackedJob, Workspace } from './types.d.ts' */
 /** @typedef {{targetCommit:string,targetConflicts?:string[]}} Moved */
 
 /** Finished work goes back to its agent only for something the agent can do.
@@ -21,7 +20,7 @@ import { UnresolvedMerge } from './merge-work.mjs';
  * @param {boolean|undefined} checkedLater - Whether another check follows
  * @returns {Promise<{failure?:Failure,moved?:Moved}>} Why it goes back, or
  * how it relates to the target */
-async function movedTarget(runtime, item, target, checkedLater) {
+const movedTarget = async (runtime, item, target, checkedLater) => {
   const { job } = item.state;
   const workspace = /** @type {Workspace} */ (item.state.workspace);
   if (!checkedLater) {
@@ -48,7 +47,7 @@ async function movedTarget(runtime, item, target, checkedLater) {
       targetConflicts: conflicts.length ? conflicts : undefined,
     },
   };
-}
+};
 
 /** @param {string} target - Newest target commit
  * @param {string} task - What the agent has to do

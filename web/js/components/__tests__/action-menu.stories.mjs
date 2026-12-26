@@ -4,6 +4,7 @@ import { html } from '../../lib/html.mjs';
 import { ActionMenu } from '../action-menu.mjs';
 import { ActionButton } from '../buttons.mjs';
 import { Icon } from '../icons.mjs';
+import layout from './story-layout.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -90,9 +91,9 @@ export const Open = {
  */
 export const AtTheStartOfACard = {
   render: args =>
-    html`<div style="display: flex">
-      <div style="flex: 0 0 20rem">Beside</div>
-      <div class="card" style="flex: 1">
+    html`<div class=${layout.actionMenuRow}>
+      <div class=${layout.actionMenuNeighbor}>Beside</div>
+      <div class=${`card ${layout.actionMenuCard}`}>
         <div class="row between control-row" data-size="small">
           ${['Manage Personal', 'Manage Team'].map(
             label =>

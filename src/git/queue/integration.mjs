@@ -1,4 +1,3 @@
-/** @import {Project} from '#services/types.d.ts' */
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { git } from '#executor/git.mjs';
 
@@ -12,6 +11,7 @@ import {
 } from './candidate-plan.mjs';
 import { assertSigned } from './candidate-signature.mjs';
 import { startChecks } from './check-jobs.mjs';
+import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { equivalent, cleanIntegration, contains } from './equivalence.mjs';
 import { validateIntegration } from './evidence.mjs';
 import { verifyRange } from './fast-forward.mjs';
@@ -36,14 +36,19 @@ import {
 } from './reviewed-range.mjs';
 import { unconfirmed } from './summary.mjs';
 import { assertJudged } from './unjudged.mjs';
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {QueueWork} from './land.mjs' */
-/** @import {Policy} from './retry.mjs' */
+
+/** @import { Entry, RepairRequest, Place } from './types.d.ts' */
+/** @import { GitOptions } from '#executor/types.d.ts' */
+/** @import { Hunk } from '#executor/conflict-hunks.mjs' */
+/** @import { Project, Job } from '#services/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { QueueWork } from './land.mjs' */
+/** @import { Policy } from './retry.mjs' */
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {QueueWork} work - Work pinned to a predecessor or the remote
- * @param {import('#services/types.d.ts').Job} source - Reviewed job */
+ * @param {Job} source - Reviewed job */
 export async function integrate(ctx, p, work, source) {
   const { entry: e, lane, cleanup } = work;
   const policy = await policyFor(ctx, p);
@@ -106,8 +111,8 @@ export async function integrate(ctx, p, work, source) {
   await enqueueIntegration(ctx, work, policy, { source, place });
 }
 
-/** @param {import('#executor/types.d.ts').GitOptions} options - Private repo
- * @param {import('./merge.mjs').Entry} e - Reviewed work
+/** @param {GitOptions} options - Private repo
+ * @param {Entry} e - Reviewed work
  * @param {string} base - Target tip */
 async function noteOverlap(options, e, base) {
   if (!e.reviewedBase || e.reviewedBase === base) {
@@ -146,8 +151,8 @@ async function passes(assertion) {
   }
 }
 
-/** @param {import('#executor/types.d.ts').GitOptions} options - Private repo
- * @param {import('./merge.mjs').Entry} e - Reviewed work
+/** @param {GitOptions} options - Private repo
+ * @param {Entry} e - Reviewed work
  * @param {string} base - Target tip */
 async function coversRange(options, { head, reviewedBase, reworked }, base) {
   // The history of a fix can hold a rejected commit.
@@ -165,7 +170,7 @@ async function coversRange(options, { head, reviewedBase, reworked }, base) {
  * @param {ModuleContext} ctx - Leader
  * @param {string} key - Worker slot of the entry
  * @returns {Promise<boolean>} Whether its last worker is still at it */
-async function stillRuns(ctx, key) {
+const stillRuns = async (ctx, key) => {
   const { kv, jobs } = ctx.services;
   const running = await kv.get('merge.train', key);
   if (!running) {
@@ -177,13 +182,14 @@ async function stillRuns(ctx, key) {
     }
     return null;
   });
+
   return ['queued', 'leased', 'running'].includes(previous?.state ?? '');
-}
+};
 
 /** @param {ModuleContext} ctx - Leader
  * @param {QueueWork} work - Active entry
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - History policy
- * @param {{source:import('#services/types.d.ts').Job,answers?:string[],place?:import('./candidate-plan.mjs').Place}} input - Reviewed job, optional resolutions and where a clean candidate may be built */
+ * @param {{source:Job,answers?:string[],place?:Place}} input - Reviewed job, optional resolutions and where a clean candidate may be built */
 async function enqueueIntegration(ctx, work, policy, input) {
   const { source, answers } = input;
   const { entry: e, lane } = work;
@@ -233,7 +239,7 @@ async function enqueueIntegration(ctx, work, policy, input) {
           mergeMessage: source.metadata.subjectBody ?? source.title,
         },
       },
-      { by: 'merge-queue' }
+      MERGE_QUEUE_ACTOR
     );
   }
 }
@@ -243,9 +249,9 @@ async function enqueueIntegration(ctx, work, policy, input) {
  * and nothing the other node reported.
  * @param {ModuleContext} ctx - Leader
  * @param {QueueWork} work - Active integration
- * @param {{policy:Awaited<ReturnType<typeof policyFor>>,source:import('#services/types.d.ts').Job,job:import('#services/types.d.ts').Job}} ended - History policy, reviewed job and ended candidate job
+ * @param {{policy:Awaited<ReturnType<typeof policyFor>>,source:Job,job:Job}} ended - History policy, reviewed job and ended candidate job
  * @returns {Promise<boolean>} Whether the candidate is built again here */
-async function buildHere(ctx, work, { policy, source, job }) {
+const buildHere = async (ctx, work, { policy, source, job }) => {
   const again = await refusedLending(ctx, job);
   if (!again) {
     return false;
@@ -254,11 +260,11 @@ async function buildHere(ctx, work, { policy, source, job }) {
   work.entry.history = [...(work.entry.history ?? []), again.why].slice(-20);
   await enqueueIntegration(ctx, work, policy, { source, place, ...again });
   return true;
-}
+};
 
 /** The entry's repair or review, and whether it still runs.
  * @param {ModuleContext} ctx - Leader
- * @param {import('./merge.mjs').Entry} e - Active entry */
+ * @param {Entry} e - Active entry */
 async function activeRepair(ctx, e) {
   if (!e.repair?.active) {
     return { waiting: false, active: undefined };
@@ -274,7 +280,7 @@ async function activeRepair(ctx, e) {
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
- * @param {import('#services/types.d.ts').Job} source - Reviewed job
+ * @param {Job} source - Reviewed job
  * @param {QueueWork} work - Active integration */
 export async function check(ctx, p, source, work) {
   const { entry: e } = work;
@@ -320,8 +326,8 @@ export async function check(ctx, p, source, work) {
   return schedule(request, job, work, { ...remote, p });
 }
 
-/** @param {import('./repair.mjs').Request} request - Active entry
- * @param {import('#services/types.d.ts').Job} job - Replay
+/** @param {RepairRequest} request - Active entry
+ * @param {Job} job - Replay
  * @param {QueueWork} work - Lease
  * @param {Awaited<ReturnType<typeof access>> & {p:Project}} remote - Remote access */
 async function schedule(request, job, work, { options, grant, p }) {
@@ -332,8 +338,7 @@ async function schedule(request, job, work, { options, grant, p }) {
     !e.stackedOn &&
     cleanIntegration(job, current, source.metadata.mergeSource) &&
     !job.metadata.replay?.hunks?.some(
-      (/** @type {import('#executor/conflict-hunks.mjs').Hunk} */ h) =>
-        h.resolution === undefined
+      (/** @type {Hunk} */ h) => h.resolution === undefined
     )
   ) {
     await git(['init', '--bare', '--quiet'], options);
@@ -390,9 +395,9 @@ export async function enqueueChecks(ctx, p, work, policy) {
 }
 
 /** @param {ModuleContext} ctx - Leader
- * @param {import('#services/types.d.ts').Job} job - Waiting worker */
+ * @param {Job} job - Waiting worker */
 async function expire(ctx, job) {
   if (job.state === 'queued' && ctx.clock.now() - job.createdAt > 180000) {
-    await ctx.services.queue.cancel(job.id, { by: 'merge-queue' });
+    await ctx.services.queue.cancel(job.id, MERGE_QUEUE_ACTOR);
   }
 }

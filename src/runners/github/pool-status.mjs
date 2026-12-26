@@ -58,7 +58,7 @@ const poolState = (pass, slots) => {
 export const poolStatus = (pass, slots, host) => {
   const { pool, memo } = pass;
   const state = poolState(pass, slots);
-  const previous = /** @type {Record<string, any>} */ (pool.status);
+  const previous = pool.status;
   const running = pool.desired === 'running';
   const scope = memo.scope;
 

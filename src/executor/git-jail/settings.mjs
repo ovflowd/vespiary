@@ -1,3 +1,4 @@
+/** @import {Stats} from 'node:fs' */
 /**
  * What a Git command in the jail needs of the files of the daemon's user and of
  * the owner's repository, which the jail does not show.
@@ -146,7 +147,7 @@ const isIntact = async (copy, text) => {
  * meanwhile.
  *
  * @param {string} file - The file, without links
- * @param {import('node:fs').Stats} info - What was checked
+ * @param {Stats} info - What was checked
  * @param {number} max - Its largest size
  * @returns {Promise<Buffer>} What it says
  */
@@ -197,7 +198,7 @@ export const keepCopy = async (text, folder, name) => {
  * another file in its place meanwhile.
  *
  * @param {string} file - The file, without links
- * @param {import('node:fs').Stats} info - What was checked
+ * @param {Stats} info - What was checked
  * @param {string} folder - A closed folder of the daemon
  * @returns {Promise<string>} The copy
  */

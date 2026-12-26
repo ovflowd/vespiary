@@ -6,6 +6,7 @@ import { ErrorNotice, SectionHeader } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { revealNextFrame } from '../lib/page-focus.mjs';
 import { location, navigate, setQuery } from '../lib/router.mjs';
 import { AccountsPanel } from './git/accounts-panel.mjs';
 import { ChecksPanel } from './git/checks-panel.mjs';
@@ -65,9 +66,7 @@ export const GitPanel = () => {
   useEffect(() => {
     if (path === '/integrations/git/checks' || requested === 'checks') {
       navigate('/integrations/git', { replace: true, keepFocus: true });
-      requestAnimationFrame(() =>
-        document.getElementById('git-checks')?.scrollIntoView()
-      );
+      revealNextFrame(() => document.getElementById('git-checks'));
     } else if (row && !git.loading) {
       const target = document.getElementById(`git-${tab}-${row}`);
       target?.focus();

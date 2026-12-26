@@ -8,6 +8,7 @@ import { createProject } from '#test/services.mjs';
 import { deliverInbox, unconfirmedChats } from '../notification-delivery.mjs';
 import { cleanupHarness, dms, pausedAdapter } from './delivery-helpers.mjs';
 import { createHarness } from './fixtures/harness.mjs';
+import { linkChat } from './fixtures/link-chat.mjs';
 
 /** @import { Harness } from './fixtures/harness.mjs' */
 
@@ -20,6 +21,36 @@ cleanupHarness(
     h = null;
   }
 );
+
+/**
+ * Creates a parked job included in private delivery digests.
+ *
+ * @param {Harness['services']} services - Test services
+ */
+const createParkedPrivateJob = async services => {
+  const project = await createProject(services, 'private');
+  const actor = { by: 'test' };
+  const job = await services.queue.enqueue(
+    { project: project.id, title: 'Private build', prompt: 'work' },
+    actor
+  );
+  await services.queue.park(job.id, actor);
+
+  return job;
+};
+
+/**
+ * Builds the dependencies for one digest pass.
+ *
+ * @param {Harness} harness - The active harness
+ * @returns {Parameters<typeof deliverInbox>[0]} Digest dependencies
+ */
+const digestContext = ({ services, clock, hub }) => ({
+  services,
+  clock,
+  hub,
+  log: createLogger({ level: 'silent' }),
+});
 
 for (const change of [
   'none',
@@ -46,7 +77,7 @@ for (const change of [
         },
       ],
     });
-    const { services, clock, hub } = h;
+    const { services } = h;
     const person = await services.people.get('Bob');
     const owner = `person:${person.id}`;
     const telegram = change === 'group' ? '-100123' : '456';
@@ -58,11 +89,7 @@ for (const change of [
         await services.people.link(person.id, 'telegram', from);
         continue;
       }
-      const { code } = await services.people.createLinkCode(person.id);
-      await h.receive(
-        { from, chatKind: 'dm', chatId, text: `/link ${code}` },
-        channel
-      );
+      await linkChat(h, person.id, channel, { from, chatId });
       h.sent(channel).length = 0;
     }
     const pending = await unconfirmedChats(services, person.id);
@@ -111,12 +138,7 @@ for (const change of [
       }
       return result;
     };
-    await deliverInbox({
-      services,
-      clock,
-      hub,
-      log: createLogger({ level: 'silent' }),
-    });
+    await deliverInbox(digestContext(h));
     const refused = change === 'group' || change === 'unverified';
     assert.deepEqual(
       dms(h, 'tg').map(m => m.to),
@@ -150,21 +172,11 @@ for (const change of [
         },
       ],
     });
-    const { services, clock, hub } = h;
+    const { services } = h;
     const person = await services.people.get('Bob');
-    const { code } = await services.people.createLinkCode(person.id);
-    await h.receive(
-      { from: '456', chatKind: 'dm', chatId: '456', text: `/link ${code}` },
-      'tg'
-    );
+    await linkChat(h, person.id, 'tg', { from: '456', chatId: '456' });
     h.sent('tg').length = 0;
-    const project = await createProject(services, 'private');
-    const actor = { by: 'test' };
-    const job = await services.queue.enqueue(
-      { project: project.id, title: 'Private build', prompt: 'work' },
-      actor
-    );
-    await services.queue.park(job.id, actor);
+    const job = await createParkedPrivateJob(services);
     const owner = `person:${person.id}`;
     const prefs = {
       action: 'delivery',
@@ -267,12 +279,7 @@ for (const change of [
       }
       return value;
     };
-    await deliverInbox({
-      services,
-      clock,
-      hub,
-      log: createLogger({ level: 'silent' }),
-    });
+    await deliverInbox(digestContext(h));
     await updated;
     assert.ok(
       !commitsAtSend.includes(true),
@@ -310,20 +317,10 @@ for (const boundary of /** @type {const} */ ([
           { id: 'digest', platform: channel, secrets: { botToken: '123:abc' } },
         ],
       });
-      const { services, clock, hub } = h;
+      const { services, hub } = h;
       const person = await services.people.get('Bob');
-      const { code } = await services.people.createLinkCode(person.id);
-      await h.receive(
-        { from: '456', chatKind: 'dm', chatId: '456', text: `/link ${code}` },
-        'digest'
-      );
-      const project = await createProject(services, 'private');
-      const actor = { by: 'test' };
-      const job = await services.queue.enqueue(
-        { project: project.id, title: 'Private build', prompt: 'work' },
-        actor
-      );
-      await services.queue.park(job.id, actor);
+      await linkChat(h, person.id, 'digest', { from: '456', chatId: '456' });
+      await createParkedPrivateJob(services);
       const owner = `person:${person.id}`;
       const prefs = {
         action: 'delivery',
@@ -361,12 +358,7 @@ for (const boundary of /** @type {const} */ ([
       await adapter.start();
       runtime.platform = adapter;
       try {
-        await deliverInbox({
-          services,
-          clock,
-          hub,
-          log: createLogger({ level: 'silent' }),
-        });
+        await deliverInbox(digestContext(h));
       } finally {
         runtime.platform = memory;
         await adapter.stop();
@@ -393,7 +385,7 @@ it('bounds large digest batches and continues after one recipient fails', async 
     people: false,
     messaging: { web: { enabled: true } },
   });
-  const { services, clock, hub } = h;
+  const { services, hub } = h;
   const first = await services.people.create({
     name: 'First',
     roles: ['owner'],
@@ -444,12 +436,7 @@ it('bounds large digest batches and continues after one recipient fails', async 
   };
   t.mock.method(services.kv, 'set', failOnce);
   const observed = t.mock.method(runtime.platform, 'sendDm');
-  await deliverInbox({
-    services,
-    clock,
-    hub,
-    log: createLogger({ level: 'silent' }),
-  });
+  await deliverInbox(digestContext(h));
   assert.equal(failed, true);
   assert.equal(observed.mock.callCount(), 2);
   assert.ok(

@@ -11,6 +11,8 @@ import { assertRequestClaim } from '#orchestrator/request-claim.mjs';
 import { replyProjectSchema, requestTextSchema } from '#services/requests.mjs';
 import { idCursor } from '#services/utils.mjs';
 
+import { IDEMPOTENT_WRITE } from '../constants.mjs';
+import { requestId } from './input-schemas.mjs';
 import { chatContexts } from './memories.mjs';
 import {
   accountId,
@@ -19,6 +21,7 @@ import {
   requestSummary,
 } from './post-request.mjs';
 import {
+  replyToRequest,
   requestActor,
   requestEscalate,
   requestReply,
@@ -159,12 +162,8 @@ export const requestTools = [
     description:
       "Get one request with its status and the orchestrator's replies. Marks the replies as read.",
     access: 'own',
-    input: z.strictObject({ id: z.string().min(1).max(100) }),
-    annotations: {
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false,
-    },
+    input: z.strictObject({ id: requestId }),
+    annotations: IDEMPOTENT_WRITE,
     /**
      * Runs `get_replies`.
      *
@@ -319,7 +318,7 @@ export const requestTools = [
       'close=true marks the request done. Use decision_request whenever a human needs to choose.',
     access: 'steer',
     input: z.strictObject({
-      id: z.string().min(1).max(100),
+      id: requestId,
       text: requestTextSchema,
       project_id: replyProjectSchema.describe(
         'The project ID for a reply containing project details'
@@ -360,17 +359,8 @@ export const requestTools = [
         await audit(call, 'request.escalate', args.id, { ref: approval.ref });
         return result(`Waiting for approval ${approval.ref}.`, { approval });
       }
-      const reply = await call.services.requests.reply(args.id, args.text, {
-        ...requestActor(call),
-        close: args.close,
-        projectId: args.project_id,
-      });
-      await audit(call, 'request.reply', args.id, { close: args.close });
 
-      return result(
-        `Replied to ${args.id}${args.close ? ' and closed it' : ''}.`,
-        { reply, closed: args.close }
-      );
+      return replyToRequest(call, args);
     },
   }),
 
@@ -381,7 +371,7 @@ export const requestTools = [
       'Close an open request without replying (it was answered elsewhere, or needs nothing). Its replies stay ' +
       'readable. To answer and close, use request_reply with close=true.',
     access: 'steer',
-    input: z.strictObject({ id: z.string().min(1).max(100) }),
+    input: z.strictObject({ id: requestId }),
     annotations: { destructiveHint: false, openWorldHint: false },
     /**
      * Runs `request_close`.

@@ -1,7 +1,6 @@
 import { html } from '../../lib/html.mjs';
 import { useCopy } from '../../lib/use-copy.mjs';
-import { Icon } from '../icons.mjs';
-import { IconButton } from './icon-button.mjs';
+import { CopyIconButton } from './copy-icon-button.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -17,15 +16,13 @@ import { IconButton } from './icon-button.mjs';
 export const CopyCommand = ({ command, name }) => {
   const [copied, copy] = useCopy(command);
 
-  return html`<${IconButton}
-    label=${copied ? 'Copied' : name}
-    class="copy-compact"
+  const label = copied ? 'Copied' : name;
+
+  return html`<${CopyIconButton}
+    label=${label}
+    copied=${copied}
+    copy=${copy}
     description=${command}
-    tooltip=${html`${copied ? 'Copied' : name}<br /><code>${command}</code>`}
-    aria-live="polite"
-    onClick=${copy}
-    ><${Icon} name=${copied ? 'check' : 'copy'} /><span class="sr-only">
-      ${copied ? 'Copied' : name}</span
-    ><//
-  >`;
+    tooltip=${html`${label}<br /><code>${command}</code>`}
+  />`;
 };

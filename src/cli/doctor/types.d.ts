@@ -1,11 +1,11 @@
-import type { ClusterMode } from '../types.d.ts';
+import type { Check, ClusterMode } from '../types.d.ts';
 
 /** `GET /environment`: what the daemon runs with. */
 export interface DaemonEnvironment {
   nodeId: string;
   user: string | null;
   platform: string;
-  folders?: import('../types.d.ts').Check[];
+  folders?: Check[];
   path: string | null;
   home: string;
   /** Null without an agent user, and until the daemon has looked. */

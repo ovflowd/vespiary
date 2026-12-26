@@ -62,11 +62,11 @@ const permissionFlags = opts => {
     return args;
   }
 
-  for (const dir of opts.writableRoots ?? []) {
-    args.push(`${COPILOT_FLAGS.addDir}=${dir}`);
-  }
+  const directories = (opts.writableRoots ?? []).map(
+    dir => `${COPILOT_FLAGS.addDir}=${dir}`
+  );
 
-  return args;
+  return args.concat(directories);
 };
 
 /**

@@ -10,6 +10,7 @@ import { capabilityChangeSchema } from '#services/nodes.mjs';
 import { assertMayUndrain } from '#updates/rollout/index.mjs';
 import { getRequest } from '#updates/state.mjs';
 
+import { IDEMPOTENT_WRITE } from '../constants.mjs';
 import { confirmThen, confirmInput } from './confirm.mjs';
 import { audit, defineTool, result } from './shared.mjs';
 
@@ -85,11 +86,7 @@ const drainTool = draining =>
       : 'Let a drained node lease jobs again. Refused while an update is pending on it.',
     access: 'operate',
     input: z.strictObject({ node: nodeRef }),
-    annotations: {
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false,
-    },
+    annotations: IDEMPOTENT_WRITE,
     /**
      * Drains or undrains the node and audits it.
      *

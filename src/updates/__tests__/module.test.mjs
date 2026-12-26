@@ -17,6 +17,7 @@ import { createUpdatesModule, defaultUpdatesDeps } from '../index.mjs';
 import { UpdatesRunner } from '../runner.mjs';
 import { deleteRequest, getRequest } from '../state.mjs';
 import { debianHost, fakeSystem } from './fake-system.mjs';
+import { callUpdatesApi } from './updates-api.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -91,6 +92,34 @@ for (const ref of ['install', 'removed']) {
   });
 }
 
+/**
+ * Makes a stale Claude CLI report from a satellite.
+ * @param {string} nodeId - Reported node ID
+ * @param {string | null} source - Package source
+ */
+const cliUpdateReport = (nodeId, source) => ({
+  nodeId,
+  checkedAt: 1,
+  latestCheckedAt: 1,
+  last: null,
+  items: [
+    {
+      id: 'agent:claude',
+      kind: /** @type {const} */ ('agent'),
+      label: 'Claude Code',
+      installed: '1.0.0',
+      latest: '2.0.0',
+      source,
+      state: /** @type {const} */ ('outdated'),
+      install: /** @type {const} */ ('npm'),
+      path: '/home/s/.local/lib/node_modules/@anthropic-ai/claude-code/cli.js',
+      applicable: true,
+      command: null,
+      note: null,
+    },
+  ],
+});
+
 describe('updates module', () => {
   /** @type {TestDaemon} */
   let daemon;
@@ -98,15 +127,14 @@ describe('updates module', () => {
   const host = { ...debianHost(), installedVersion: '2.0.0' };
   const deps = fakeSystem(host);
 
-  /** @param {string} path @param {any} [body] @param {string} [method] */
-  const call = async (path, body, method = body ? 'POST' : 'GET') => {
-    const response = await daemon.adminFetch(`/api/v1${path}`, {
-      method,
-      body,
-    });
-    const text = await response.text();
-    return { status: response.status, body: text ? JSON.parse(text) : null };
-  };
+  /**
+   * Calls the API on the daemon started for the current test.
+   * @param {string} path - API path
+   * @param {unknown} [body] - Request payload
+   * @param {string} [method] - HTTP method
+   */
+  const call = (path, body, method) =>
+    callUpdatesApi(daemon, path, body, method);
 
   before(async () => {
     daemon = await startTestDaemon({
@@ -614,28 +642,7 @@ describe('updates module', () => {
       capacity: 1,
       version: VERSION,
     });
-    const report = {
-      nodeId: 'spoofed',
-      checkedAt: 1,
-      latestCheckedAt: 1,
-      last: null,
-      items: [
-        {
-          id: 'agent:claude',
-          kind: 'agent',
-          label: 'Claude Code',
-          installed: '1.0.0',
-          latest: '2.0.0',
-          source: 'npm @anthropic-ai/claude-code',
-          state: 'outdated',
-          install: 'npm',
-          path: '/home/s/.local/lib/node_modules/@anthropic-ai/claude-code/cli.js',
-          applicable: true,
-          command: null,
-          note: null,
-        },
-      ],
-    };
+    const report = cliUpdateReport('spoofed', 'npm @anthropic-ai/claude-code');
     /** Counts what open pages were told since the last call. */
     const signals = () => {
       const { length } = heard;
@@ -716,28 +723,7 @@ describe('updates module', () => {
       capacity: 1,
       version: VERSION,
     });
-    const report = {
-      nodeId: 'n_gone',
-      checkedAt: 1,
-      latestCheckedAt: 1,
-      last: null,
-      items: [
-        {
-          id: 'agent:claude',
-          kind: 'agent',
-          label: 'Claude Code',
-          installed: '1.0.0',
-          latest: '2.0.0',
-          source: null,
-          state: 'outdated',
-          install: 'npm',
-          path: '/home/s/.local/lib/node_modules/@anthropic-ai/claude-code/cli.js',
-          applicable: true,
-          command: null,
-          note: null,
-        },
-      ],
-    };
+    const report = cliUpdateReport('n_gone', null);
     await client.syncUpdates({ report, request: null });
     const apply = await call('/updates/apply', {
       node: 'n_gone',

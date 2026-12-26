@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import {
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   waitForState,
@@ -20,10 +21,7 @@ it('moves a job through the accounts of its provider, then waits, without using 
   const source = await createSourceRepo();
   h.track(source);
   const executor = h.executor();
-  t.after(async () => {
-    await executor.stop();
-    await h.cleanup();
-  });
+  cleanupExecutors(t, h, executor);
   /** @type {string[]} */
   const ids = [];
   for (const label of ['first', 'second']) {
@@ -79,10 +77,7 @@ it('keeps the attempt of a job whose account runs out before it starts', async t
   const source = await createSourceRepo();
   h.track(source);
   const executor = h.executor();
-  t.after(async () => {
-    await executor.stop();
-    await h.cleanup();
-  });
+  cleanupExecutors(t, h, executor);
   const { accounts, queue, projects, jobs } = h.services;
   const only = await reviewedAccount(h.services, {
     provider: 'claude',

@@ -4,7 +4,7 @@ import { after, before, describe, it } from 'node:test';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
 
-import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
+import { testSession } from '../auth/__tests__/session-case.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { Approval } from '#services/types.d.ts' */
@@ -74,19 +74,14 @@ const ownerSession = async (roles = ['owner']) => {
     roles,
   });
   const credentialId = `cred-${host}`;
-  await d.services.webSessions.addCredential({
-    id: credentialId,
-    userLabel: 'A laptop',
-    personId: person.id,
-    publicKey: new Uint8Array([1]),
-  });
-  const session = await d.services.webSessions.create({
+  const { cookie } = await testSession(d.services, {
     credentialId,
-    ttlMs: 3_600_000,
+    personId: person.id,
+    userLabel: 'A laptop',
   });
 
   return {
-    cookie: `${SESSION_COOKIE_INSECURE}=${session.sessionId}`,
+    cookie,
     origin: 'https://hive.example',
   };
 };

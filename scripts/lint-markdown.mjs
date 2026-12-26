@@ -5,13 +5,14 @@
 // scripts/lint-markdown.mjs <file>...`, as lint-staged runs it). Prints one
 // line per problem and fails when there is any.
 import { execFile } from 'node:child_process';
-import { access, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 import { lint } from 'markdownlint/promise';
 import { parse } from 'yaml';
 
+import { isAccessible } from '#core/fs.mjs';
 import { minimalEnv } from '#core/process.mjs';
 
 /** @import { LintResults } from 'markdownlint' */
@@ -52,12 +53,7 @@ export const markdownFiles = async (root = ROOT, repo = root) => {
     .split('\0')
     .filter(path => path && !path.startsWith(VENDORED));
   const present = await Promise.all(
-    listed.map(path =>
-      access(join(root, path)).then(
-        () => true,
-        () => false
-      )
-    )
+    listed.map(path => isAccessible(join(root, path)))
   );
 
   return listed.filter((_, index) => present[index]).toSorted();
@@ -70,7 +66,7 @@ export const markdownFiles = async (root = ROOT, repo = root) => {
  * @param {string} root - The folder the paths are shown relative to
  * @returns {string[]} The lines
  */
-export const formatProblems = (results, root) =>
+const formatProblems = (results, root) =>
   Object.entries(results).flatMap(([file, errors]) =>
     errors.map(error => {
       const column = error.errorRange ? `:${error.errorRange[0]}` : '';

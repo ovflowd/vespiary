@@ -23,6 +23,7 @@ import {
   renderUnit,
   socketListenStream,
 } from '#cli/systemd.mjs';
+import { commandAvailable } from '#scripts/__tests__/command-available.mjs';
 import { SIGNER_DEFAULTS } from '#security/constants.mjs';
 import { renderSignerUnit } from '#security/signer-setup.mjs';
 import { ROOT, directives, readText, readYaml } from '#test/repo.mjs';
@@ -430,11 +431,8 @@ describe('compose', async () => {
     POSTGRES_PASSWORD: 'test',
     VESPIARY_MASTER_KEY: 'test',
   };
-  const hasCompose = await run('docker', ['compose', 'version'], {
-    env: composeEnv,
-  }).then(
-    () => true,
-    () => false
+  const hasCompose = await commandAvailable(() =>
+    run('docker', ['compose', 'version'], { env: composeEnv })
   );
   // Config rendering runs entirely client-side. Capture the effective model
   // at pull and up without ever reaching the Docker engine.
@@ -939,12 +937,30 @@ describe('compose', async () => {
     assert.equal(names.size, 2, 'node names must differ');
   });
 
+  it('keeps the daemon hardening consistent across Compose layouts', async () => {
+    const standalone = await readYaml('deploy/compose/compose.yaml');
+    const cluster = await readYaml('deploy/compose/compose.cluster.yaml');
+    for (const service of Object.values(cluster.services)) {
+      const node = /** @type {Record<string, unknown>} */ (service);
+      if (!String(node.image).includes('vespiary')) {
+        continue;
+      }
+      for (const key of ['read_only', 'tmpfs', 'cap_drop', 'security_opt']) {
+        assert.deepEqual(node[key], standalone.services.vespiary[key], key);
+      }
+    }
+  });
+
   it('pins one PostgreSQL image in both files, so one Dependabot pull request bumps it everywhere CI reads it', async () => {
     const compose = await readYaml('deploy/compose/compose.yaml');
     const cluster = await readYaml('deploy/compose/compose.cluster.yaml');
     assert.equal(
       cluster.services.postgres.image,
       compose.services.postgres.image
+    );
+    assert.deepEqual(
+      cluster.services.postgres.healthcheck,
+      compose.services.postgres.healthcheck
     );
   });
 });

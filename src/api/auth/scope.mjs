@@ -130,6 +130,23 @@ export const visibleProject = async (services, auth, idOrName) => {
 };
 
 /**
+ * Resolve the list scope, including the visibility check for a named project.
+ * @param {Services} services - Current access grants
+ * @param {Auth} auth - Authenticated caller
+ * @param {string | undefined} project - Optional project name or ID
+ * @returns {Promise<string[] | null>} The accessible project IDs, or all projects
+ */
+export const listProjectScope = async (services, auth, project) => {
+  const projectIds = await readScope(services, auth);
+
+  if (project && projectIds) {
+    await visibleProject(services, auth, project);
+  }
+
+  return projectIds;
+};
+
+/**
  * What a read resolves to, or null when what it reads is gone.
  *
  * @template T

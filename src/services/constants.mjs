@@ -488,3 +488,6 @@ export const BACKUP_DIR_PREFIX = 'backup-';
 export const BACKUP_FILE_NAME = 'vespiary.db';
 /** A backup holds every secret, encrypted, and every token's hash. */
 export const BACKUP_FILE_MODE = 0o600;
+
+/** Transaction options for read-modify-write operations on PostgreSQL. */
+export const SERIALIZABLE = Object.freeze({ serializable: true });

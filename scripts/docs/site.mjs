@@ -265,6 +265,34 @@ const pagesIn = async dir => {
 };
 
 /**
+ * Checks a local target relative to the page that links to it.
+ *
+ * @param {Parameters<typeof brokenLinks>[0]} built - Pages and their anchors
+ * @param {Set<string>} files - Every other file of the site
+ * @param {string} output - Output path of the linking page
+ * @param {string} href - Link from that page
+ * @returns {string | undefined} The problem, if any
+ */
+const linkProblem = (built, files, output, href) => {
+  if (/^[a-z]+:/i.test(href)) {
+    return;
+  }
+
+  const [path = '', anchor] = href.split('#');
+  const target = path
+    ? posix.normalize(posix.join(posix.dirname(output), path))
+    : output;
+  const page = built.get(target.endsWith('/') ? `${target}index.html` : target);
+
+  if (!page && !files.has(target.replace(/\/$/, ''))) {
+    return `${output}: ${href} does not exist`;
+  }
+  if (page && anchor && !page.ids.has(anchor)) {
+    return `${output}: ${href} has no such heading`;
+  }
+};
+
+/**
  * Checks every local link of the built pages: the file must be there, and
  * its anchor too when the target is a page.
  *
@@ -279,22 +307,9 @@ export const brokenLinks = (built, files) => {
 
   for (const [output, { html }] of built) {
     for (const [, href = ''] of html.matchAll(/href="([^"]+)"/g)) {
-      if (/^[a-z]+:/i.test(href)) {
-        continue;
-      }
-
-      const [path = '', anchor] = href.split('#');
-      const target = path
-        ? posix.normalize(posix.join(posix.dirname(output), path))
-        : output;
-      const page = built.get(
-        target.endsWith('/') ? `${target}index.html` : target
-      );
-
-      if (!page && !files.has(target.replace(/\/$/, ''))) {
-        problems.push(`${output}: ${href} does not exist`);
-      } else if (page && anchor && !page.ids.has(anchor)) {
-        problems.push(`${output}: ${href} has no such heading`);
+      const problem = linkProblem(built, files, output, href);
+      if (problem) {
+        problems.push(problem);
       }
     }
   }

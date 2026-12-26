@@ -8,6 +8,7 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { createOrchestrator } from '../controller.mjs';
 import { queueMessage } from '../wake-events.mjs';
+import { failNextTurns } from './delivery-helpers.mjs';
 import { createFakeProvider, createHarness } from './fixtures/fakes.mjs';
 import { paneFixture } from './fixtures/pane-fixture.mjs';
 
@@ -105,19 +106,7 @@ const turns = () => h.provider.turns.length;
  */
 const openHeadless = async errors => {
   const provider = createFakeProvider({ interactive: false });
-  const build = provider.buildHeadlessTurn;
-  assert.ok(build);
-  provider.buildHeadlessTurn = options => {
-    const invocation = build(options);
-    const error = errors.shift();
-    if (error) {
-      invocation.args = [
-        '-e',
-        `process.stderr.write(${JSON.stringify(error)}); process.exit(1);`,
-      ];
-    }
-    return invocation;
-  };
+  failNextTurns(provider, errors);
   h = await createHarness({ provider });
   h.clock.set(START);
   // Only the manual clock may wake it.

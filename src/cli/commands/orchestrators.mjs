@@ -3,9 +3,8 @@ import { invalid } from '#core/errors.mjs';
 
 import { choice, enc, examples, intArg } from '../arguments.mjs';
 import { DEFAULT_PANE_LINES, MAX_PANE_LINES } from '../constants.mjs';
-import { bind, clientOptions } from '../context.mjs';
+import { bind, clientOptions, localTargetOptions } from '../context.mjs';
 import { formatProvider } from '../format.mjs';
-import { readValueArg } from '../input.mjs';
 import {
   describeFallbacks,
   fallbackPatch,
@@ -13,6 +12,7 @@ import {
   parseFallbacks,
   parseProviderSpec,
 } from '../values.mjs';
+import { nudgeSession } from './orchestrator-session.mjs';
 import { attach, printOrchestratorStatus, showPane } from './orchestrator.mjs';
 
 /** @import { Command } from 'commander' */
@@ -297,20 +297,9 @@ const registerSession = (io, orchestrators) => {
     .argument('[text]', 'what to type; - stdin, @file')
     .description('wake an idle orchestrator');
 
-  bind(io, clientOptions(nudge), async (ctx, id, textArg) => {
-    let text;
-    if (textArg !== undefined) {
-      text = await readValueArg(ctx.io, textArg);
-    }
-
-    const client = await ctx.client();
-    const result = await client.post(
-      `${baseOf(id)}/nudge`,
-      text ? { text } : {}
-    );
-
-    ctx.out.result(result, () => ctx.out.success(`nudged ${id}`));
-  });
+  bind(io, clientOptions(nudge), (ctx, id, textArg) =>
+    nudgeSession(ctx, textArg, () => baseOf(id), `nudged ${id}`)
+  );
 
   const pane = orchestrators
     .command('pane')
@@ -327,18 +316,11 @@ const registerSession = (io, orchestrators) => {
   const attachCommand = orchestrators
     .command('attach')
     .argument('<id>', ID)
-    .option('-r, --read-only', 'attach without being able to type')
-    .option(
-      '--socket <path>',
-      'unix socket of the local daemon (env VESPIARY_SOCKET)'
-    )
-    .option(
-      '--home <dir>',
-      'data directory used to find the socket (env VESPIARY_HOME)'
-    )
-    .description(
-      "attach to an orchestrator's tmux session on this machine (detach: Ctrl-b d)"
-    );
+    .option('-r, --read-only', 'attach without being able to type');
+  localTargetOptions(attachCommand);
+  attachCommand.description(
+    "attach to an orchestrator's tmux session on this machine (detach: Ctrl-b d)"
+  );
 
   bind(io, attachCommand, (ctx, id) => attach(ctx, baseOf(id)));
 };

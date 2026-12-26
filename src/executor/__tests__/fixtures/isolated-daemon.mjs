@@ -1,3 +1,4 @@
+/** @import {Job, Project} from '#services/types.d.ts' */
 /**
  * What the daemon does to prepare jobs, with the umask its system unit sets.
  * The test runner has another one.
@@ -7,12 +8,11 @@
  */
 import { createLogger } from '#core/logger.mjs';
 import { createPaths, ensureHomeDirs } from '#core/paths.mjs';
+import { chmodNoFollow } from '#executor/files.mjs';
+import { useJail } from '#executor/git-jail/index.mjs';
+import { gitEnv } from '#executor/git.mjs';
+import { createWorkspaceManager } from '#executor/workspace.mjs';
 import { mockScratchParents } from '#test/scratch-parents.mjs';
-
-import { chmodNoFollow } from '../../files.mjs';
-import { useJail } from '../../git-jail/index.mjs';
-import { gitEnv } from '../../git.mjs';
-import { createWorkspaceManager } from '../../workspace.mjs';
 
 mockScratchParents();
 
@@ -32,7 +32,7 @@ const manager = createWorkspaceManager({
   log: createLogger({ level: 'silent' }),
   isolated: true,
 });
-/** @type {{ job: import('#services/types.d.ts').Job, project: import('#services/types.d.ts').Project, auth?: Record<string, string> }[]} */
+/** @type {{ job: Job, project: Project, auth?: Record<string, string> }[]} */
 const jobs = JSON.parse(input);
 const results = await Promise.allSettled(
   jobs.map(({ job, project, auth }) => manager.prepare(job, project, auth))

@@ -10,6 +10,8 @@ import { ACCOUNT_DIR } from './constants.mjs';
 import { removeTree } from './remove-tree.mjs';
 import { listenForTools, toolGate } from './tool-policy.mjs';
 
+/** @import {Services} from '#services/types.d.ts' */
+/** @import {Skill, Server} from '#services/catalog/hub-index.mjs' */
 /** @import {Invocation} from '#providers/types.d.ts' */
 /** @import {ExecutorRuntime,TrackedJob} from './types.d.ts' */
 
@@ -150,11 +152,16 @@ export async function openToolGate(runtime, item) {
   );
 }
 
-/** @param {import('#services/types.d.ts').Services} services - Daemon
+/** @param {Services} services - Daemon
  * @param {string} id - Job
- * @param {{server:import('#services/catalog/hub-index.mjs').Server}[]} servers - Available servers
+ * @param {{server:Server}[]} servers - Available servers
  * @param {Awaited<ReturnType<typeof deliverSkills>>} delivery - Skill availability */
-async function recordSnapshot(services, id, servers, { available, warnings }) {
+const recordSnapshot = async (
+  services,
+  id,
+  servers,
+  { available, warnings }
+) => {
   const snapshot = {
     warnings,
     servers: servers.map(({ server }) => ({
@@ -174,7 +181,7 @@ async function recordSnapshot(services, id, servers, { available, warnings }) {
     target: id,
     data: snapshot,
   });
-}
+};
 
 /** @param {ExecutorRuntime} runtime - Local sandbox
  * @param {TrackedJob} item - Finished attempt */
@@ -214,7 +221,7 @@ export async function collectCalls(runtime, item) {
 
 /** @param {Invocation} run - Agent invocation
  * @param {Record<string,object>} entries - Local servers */
-function copilot(run, entries) {
+const copilot = (run, entries) => {
   const flag = '--additional-mcp-config=';
   const index = run.args.findIndex(arg => arg.startsWith(flag));
   const config =
@@ -230,10 +237,10 @@ function copilot(run, entries) {
   } else {
     run.args[index] = arg;
   }
-}
+};
 
-/** @param {{root:string,servers:{server:import('#services/catalog/hub-index.mjs').Server}[]}} input - Isolated job files */
-async function materialize({ servers, root }) {
+/** @param {{root:string,servers:{server:Server}[]}} input - Isolated job files */
+const materialize = async ({ servers, root }) => {
   /** @type {Record<string,{command:string,args:string[]}>} */
   const entries = {};
   for (const { server } of servers) {
@@ -250,13 +257,13 @@ async function materialize({ servers, root }) {
     };
   }
   return entries;
-}
+};
 
 /** Publish only complete skill directories, keeping partial writes out of the agent home.
- * @param {{skill:import('#services/catalog/hub-index.mjs').Skill}[]} skills - Applicable pins
+ * @param {{skill:Skill}[]} skills - Applicable pins
  * @param {string} root - Private staging area
  * @param {string} home - Agent home */
-async function deliverSkills(skills, root, home) {
+const deliverSkills = async (skills, root, home) => {
   const available = [];
   /** @type {string[]} */
   const warnings = [];
@@ -289,24 +296,24 @@ async function deliverSkills(skills, root, home) {
     }
   }
   return { available, warnings };
-}
+};
 
 /** Keep private host paths out of the job view.
  * @param {string} name - Skill
  * @param {unknown} error - Filesystem failure */
-function skillWarning(name, error) {
+const skillWarning = (name, error) => {
   const reason =
     error instanceof Error && 'code' in error
       ? error.code
       : 'file write failed';
   return `skill ${name} unavailable: ${reason}`;
-}
+};
 
 /** Claude in print mode cannot prompt for an approved tool.
  * @param {Invocation} run - Agent invocation
  * @param {string} home - Private account directory
  * @param {string[]} names - Filtered bridges */
-function claudePermissions(run, home, names) {
+const claudePermissions = (run, home, names) => {
   const file = run.files.find(f => f.path.endsWith('claude-settings.json'));
   const settings = file ? JSON.parse(file.content) : {};
   settings.permissions ??= {};
@@ -320,4 +327,4 @@ function claudePermissions(run, home, names) {
     run.files.push({ path, mode: 0o600, content });
     run.args.unshift('--settings', path);
   }
-}
+};

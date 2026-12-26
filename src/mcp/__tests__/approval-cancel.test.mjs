@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
-import { landingDecision } from '#git/queue/landing-decision.mjs';
-import { readLane, saveLane } from '#git/queue/state.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { call, connect, ok } from '#test/mcp-client.mjs';
 
 import { createMcpModule } from '../index.mjs';
+import { landingCase } from './landing-case.mjs';
 
 /** @import { Client } from '@modelcontextprotocol/sdk/client/index.js' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
@@ -44,40 +43,9 @@ describe('MCP approval_cancel: who may withdraw an approval', () => {
    */
   const landingRequest = async () => {
     const { ctx } = d.daemon;
-    const project = await d.services.projects.create({
-      name: 'landing',
-      sourceKind: 'git',
-      source: 'https://example.test/owner/landing.git',
-      defaultBranch: 'main',
-      pushBranches: true,
-      providerOverrides: { mergeQueue: { enabled: true } },
-    });
-    const job = await d.services.queue.enqueue(
-      { project: project.id, title: 'Tested work', prompt: 'Implement it.' },
-      { by: 'author' }
-    );
-    const old = await readLane(ctx, project);
-    /** @type {import('#git/queue/merge.mjs').Entry} */
-    const entry = {
-      id: job.id,
-      head: 'a'.repeat(40),
-      candidate: 'b'.repeat(40),
-      base: 'c'.repeat(40),
-      checkedHead: 'b'.repeat(40),
-      checkedBase: 'c'.repeat(40),
-      reviewedAt: ctx.clock.now(),
-      review: 'review',
-      priority: 0,
-      depends: [],
-      state: 'needs decision',
-      requester: 'author',
-      author: 'author',
-    };
-    const lane = { ...old, entries: [entry] };
-    await landingDecision(ctx, lane, entry);
-    await saveLane(ctx, old, lane);
-    assert.ok(entry.decisionRef);
-    return entry.decisionRef;
+    const { decisionRef } = await landingCase(ctx, 'landing');
+
+    return decisionRef;
   };
 
   /**

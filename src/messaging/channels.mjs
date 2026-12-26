@@ -31,6 +31,7 @@ import { loadPlatformFactory, PLATFORM_SPECS } from './platforms/index.mjs';
 import { createScopedKv } from './scoped-kv.mjs';
 import { runAfter, runDetached, sameStatus, settle } from './utils.mjs';
 
+/** @import { PairingOptions } from './options.d.ts' */
 /** @import { Logger } from 'pino' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /**
@@ -327,7 +328,7 @@ export class ChannelSet {
    * Opens a pairing window on a WhatsApp channel that is not paired yet.
    *
    * @param {string} id - Channel id
-   * @param {{ phone?: string | null }} options - Phone number for a pairing
+   * @param {PairingOptions} options - Phone number for a pairing
    * code instead of a QR
    * @returns {Promise<PairingInfo>} The QR or code to show
    * @throws {VespiaryError} E_CONFLICT when a phone is linked already

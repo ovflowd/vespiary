@@ -8,6 +8,7 @@ import { setImmediate } from 'node:timers/promises';
 
 import { WebSocket, WebSocketServer } from 'ws';
 
+import { createNodeToken } from '#cluster/__tests__/node-token.mjs';
 import { invalid, unavailable } from '#core/errors.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
@@ -171,14 +172,8 @@ describe('node tunnel', () => {
     await primary.stop();
   });
 
-  /** @param {string} label */
-  const nodeToken = async label => {
-    const created = await primary.services.tokens.create({
-      label,
-      role: 'node',
-    });
-    return created;
-  };
+  /** @param {string} label - Token label */
+  const nodeToken = label => createNodeToken(primary, label);
 
   /**
    * @param {string} token

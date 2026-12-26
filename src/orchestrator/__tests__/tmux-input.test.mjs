@@ -16,8 +16,14 @@ import {
 } from '../pane.mjs';
 import { createTmux } from '../tmux/client.mjs';
 import { requestKey } from '../wake.mjs';
-import { claude, decide, enters, usePaneHarness } from './delivery-fixture.mjs';
+import {
+  claude,
+  decide,
+  enters,
+  useDeliveryHarness,
+} from './delivery-fixture.mjs';
 /** @import { Harness } from './delivery-fixture.mjs' */
+import { tickThenAdvance, advanceThenTick } from './delivery-helpers.mjs';
 import { createFakeTmux } from './fixtures/fakes.mjs';
 import { paneFixture as fixture } from './fixtures/pane-fixture.mjs';
 
@@ -156,7 +162,7 @@ for (const { dropped, mode } of [
 describe('safe tmux input', () => {
   /** @type {Harness} */
   let h;
-  usePaneHarness(harness => {
+  useDeliveryHarness(harness => {
     h = harness;
   });
 
@@ -197,10 +203,7 @@ describe('safe tmux input', () => {
         };
       };
       decide(h, 'A777');
-      for (let tick = 0; tick < 36; tick++) {
-        await h.orchestrator.tick();
-        h.clock.advance(10_000);
-      }
+      await tickThenAdvance(h, 36, 10_000);
       assert.equal(enters(h), 1);
       assert.equal(h.countOf('orchestrator.nudged'), 1);
       assert.ok(!h.orchestrator.runtime.decidedApprovals.has('A777'));
@@ -328,10 +331,7 @@ describe('safe tmux input', () => {
       await h.orchestrator.tick();
       h.tmux.state.pane = idle;
       decide(h, 'A777');
-      for (let tick = 0; tick < 36; tick++) {
-        await h.orchestrator.tick();
-        h.clock.advance(10_000);
-      }
+      await tickThenAdvance(h, 36, 10_000);
       assert.equal(h.orchestrator.runtime.guard.usageLimit, null);
       assert.equal(enters(h), 1);
       assert.ok(!h.orchestrator.runtime.decidedApprovals.has('A777'));
@@ -394,10 +394,7 @@ describe('safe tmux input', () => {
         }
         const draft = h.tmux.state.pane;
         decide(h, 'A777');
-        for (let tick = 0; tick < 36; tick++) {
-          h.clock.advance(10_000);
-          await h.orchestrator.tick();
-        }
+        await advanceThenTick(h, 36, 10_000);
         assert.equal(enters(h), edited ? 1 : 3);
         assert.equal(
           h.orchestrator.runtime.decidedApprovals.has('A777'),

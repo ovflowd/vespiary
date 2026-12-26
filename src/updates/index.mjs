@@ -54,17 +54,27 @@ const KEPT_HEADERS = [
 ];
 
 /**
+ * Starts a lookup with a fresh timeout and refuses redirects.
+ * @param {string} url - Lookup URL
+ * @param {RequestInit} [options] - JSON POST fields, when posting
+ * @returns {Promise<Response>} The response
+ */
+const lookup = (url, options) =>
+  fetch(url, {
+    redirect: 'error',
+    headers: LOOKUP_HEADERS,
+    ...options,
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
+
+/**
  * Fetches a JSON document with a timeout and no credentials.
  *
  * @param {string} url - The URL
  * @returns {Promise<unknown>} The decoded body
  */
 const fetchJson = async url => {
-  const response = await fetch(url, {
-    redirect: 'error',
-    headers: LOOKUP_HEADERS,
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  });
+  const response = await lookup(url);
 
   if (!response.ok) {
     throw unavailable(`${url} answered ${response.status}`);
@@ -84,11 +94,7 @@ const fetchJson = async url => {
  * @returns {Promise<JsonResponse>} The status, kept headers and body
  */
 const fetchResponse = async url => {
-  const response = await fetch(url, {
-    redirect: 'error',
-    headers: LOOKUP_HEADERS,
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  });
+  const response = await lookup(url);
   /** @type {Record<string, string>} */
   const headers = {};
 
@@ -121,12 +127,10 @@ const fetchResponse = async url => {
  * @returns {Promise<unknown>} The decoded answer
  */
 const postJson = async (url, body) => {
-  const response = await fetch(url, {
-    redirect: 'error',
+  const response = await lookup(url, {
     method: 'POST',
     headers: { ...LOOKUP_HEADERS, 'content-type': 'application/json' },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
 
   if (!response.ok) {

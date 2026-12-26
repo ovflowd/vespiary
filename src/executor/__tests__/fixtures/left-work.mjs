@@ -7,7 +7,7 @@ import { git } from '#test/executor.mjs';
 import { jailHome, jailJob } from './jail-home.mjs';
 
 /** @import { TestContext } from 'node:test' */
-/** @import { FinalizeInput, GitConfigPair } from '../../types.d.ts' */
+/** @import { FinalizeInput, GitConfigPair } from '#executor/types.d.ts' */
 
 /**
  * A job that left a file in a checkout of a folder of the owner. That folder's

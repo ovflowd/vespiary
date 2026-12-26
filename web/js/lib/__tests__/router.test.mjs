@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
+
+import { stubWindow } from '../../__tests__/window.mjs';
+
+const original = Object.getOwnPropertyDescriptor(globalThis, 'window');
+after(() => {
+  if (original) {
+    Object.defineProperty(globalThis, 'window', original);
+  } else {
+    Reflect.deleteProperty(globalThis, 'window');
+  }
+});
 
 // The router reads the location when it loads.
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/jobs?q=one?two&filter=open' },
-  addEventListener() {},
-});
+stubWindow('#/jobs?q=one?two&filter=open');
 const { jobPath, location, match } = await import('../router.mjs');
 
 describe('router', () => {

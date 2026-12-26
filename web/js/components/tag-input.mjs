@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { html } from '../lib/html.mjs';
 import { IconButton } from './buttons.mjs';
 import { Field } from './fields.mjs';
+import { wrapIndex } from './selection-index.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { usePrefixedId } from './ui.mjs';
 
@@ -179,7 +180,9 @@ const handlers = state => {
       setOpen(true);
       const last = options.length - 1;
       const previous = index <= 0 ? last : index - 1;
-      setIndex(key === 'ArrowDown' ? (index + 1) % options.length : previous);
+      setIndex(
+        key === 'ArrowDown' ? wrapIndex(index, 1, options.length) : previous
+      );
     } else if (key === 'Backspace' && !draft && values.length) {
       update(values.slice(0, -1));
     } else if (

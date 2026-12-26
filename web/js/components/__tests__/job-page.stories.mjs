@@ -26,6 +26,8 @@ import { ConfirmHost } from '../dialog.mjs';
 import { JobActions } from '../job-actions.mjs';
 import { GATE_ERROR, GATE_OUTPUT } from './gate-failure-output.mjs';
 import { lane, refused } from './merge-fixtures.mjs';
+import { restoreSpies } from './restore-spies.mjs';
+import storyLayout from './story-layout.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -406,10 +408,7 @@ export const CommentErrors = {
     const post = spyOn(api, 'post').mockRejectedValue(
       new Error('The comment is too long')
     );
-    return () => {
-      get.mockRestore();
-      post.mockRestore();
-    };
+    return restoreSpies(get, post);
   },
   render: () => html`<${JobComments} job=${JOB} />`,
   play: async ({ canvas }) => {
@@ -453,7 +452,7 @@ export const HeaderRunning = {
  */
 export const Details = {
   render: () =>
-    html`<div style="max-width: 32rem">
+    html`<div class=${storyLayout.jobFrame}>
       <${JobDetailsCard}
         job=${{ ...JOB, metadata: { ...JOB.metadata, usedAccountId: 'acc_gone' } }}
         project=${PROJECT}
@@ -524,7 +523,7 @@ export const LocalBranch = {
  */
 export const TargetMoved = {
   render: () =>
-    html`<div style="max-width: 32rem">
+    html`<div class=${storyLayout.jobFrame}>
       <${JobDetailsCard}
         job=${{
           ...JOB,
@@ -557,7 +556,7 @@ export const TargetMoved = {
  */
 export const DetailsNodeUnknown = {
   render: () =>
-    html`<div style="max-width: 32rem">
+    html`<div class=${storyLayout.jobFrame}>
       <${JobDetailsCard} job=${JOB} project=${PROJECT} />
     </div>`,
 };

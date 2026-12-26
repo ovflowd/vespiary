@@ -306,7 +306,7 @@ const writableRootsOf = (job, scratch, workspace) => {
  * @param {TrackedJob} item - Job to check
  * @param {ResolvedJob & {required:ReturnType<typeof requirements>}} resolved - Checkout, project and what the work must pass
  * @param {Settings} all - Instance settings */
-async function prepareInvocation(runtime, item, resolved, all) {
+const prepareInvocation = async (runtime, item, resolved, all) => {
   const { workspace, project, account, detected, required } = resolved;
   const { job } = item.state;
   const adapter = getProvider(job.provider);
@@ -364,7 +364,7 @@ async function prepareInvocation(runtime, item, resolved, all) {
     invocation,
     completionGate,
   };
-}
+};
 
 /**
  * Everything an attempt needs before its wrapper starts: job directory,

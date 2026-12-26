@@ -82,12 +82,16 @@ const batch = ({ d, type, names, author }) => {
       ? `${action} ${count}${author}`
       : wake + (jobs.length ? `: ${count}` : author),
   ];
-  if (!d.deleted) {
-    for (const [index, key] of jobs.entries()) {
-      parts.push(index ? ', ' : ' · ', job(key, names));
-    }
+  if (d.deleted) {
+    return parts;
   }
-  return parts;
+
+  const links = Array.from(jobs, (key, index) => [
+    index ? ', ' : ' · ',
+    job(key, names),
+  ]);
+
+  return parts.concat(links.flat());
 };
 
 /** @typedef {Pick<Message, 'parts' | 'by'>} Said */

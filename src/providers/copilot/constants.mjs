@@ -68,3 +68,6 @@ export const COPILOT_CREDENTIAL_ENV = Object.freeze([
   'COPILOT_GITHUB_TOKEN',
   'COPILOT_HOME',
 ]);
+
+/** Host recorded by the Copilot CLI for GitHub logins. */
+export const GITHUB_ORIGIN = 'https://github.com';

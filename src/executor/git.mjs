@@ -142,7 +142,7 @@ const pushFailure = (diagnostic, own) => {
  * @param {string} stderr - Diagnostics
  * @param {string} [password] - Transport credential
  */
-function refusal(stdout, stderr, password) {
+const refusal = (stdout, stderr, password) => {
   const status = /^!\t[^\n\t]+\t(.+)$/m.exec(
     scrubText(stdout, Infinity, password)
   )?.[1];
@@ -168,7 +168,7 @@ function refusal(stdout, stderr, password) {
   const own = refused ? '' : errors.replaceAll(/^remote:.*$/gm, '');
   const reason = pushFailure(refused ? detail : `${detail}\n${errors}`, own);
   return detail ? `${reason}: ${cutText(detail, GIT_ERROR_MAX)}` : reason;
-}
+};
 
 /** A merge-tree conflict is distinct from a Git invocation failure. */
 export class MergeConflictError extends VespiaryError {

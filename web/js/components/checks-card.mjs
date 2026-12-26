@@ -4,6 +4,7 @@ import { checksSummary, worstStatus } from '../lib/checks.mjs';
 import { html } from '../lib/html.mjs';
 import { ActionButton } from './buttons.mjs';
 import { ChecksList, STATUS_LOOKS } from './checks-list.mjs';
+import { countWords } from './count-label.mjs';
 import { Icon } from './icons.mjs';
 import { SkeletonText } from './skeleton.mjs';
 import { Card, ErrorNotice, Time } from './ui.mjs';
@@ -29,7 +30,7 @@ const Summary = ({ checks, loading, error, count, open, toggle }) => {
   }
   const look = STATUS_LOOKS[worstStatus(checks)];
   const summary = count
-    ? `${count} of ${checks.length} ${checks.length === 1 ? 'check needs' : 'checks need'} attention`
+    ? `${count} of ${checks.length} ${countWords(checks.length, 'check needs', 'checks need')} attention`
     : checksSummary(checks);
   return html`<button
     type="button"

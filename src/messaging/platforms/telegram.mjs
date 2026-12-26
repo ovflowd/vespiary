@@ -94,7 +94,7 @@ const maskAddress = async (call, method, payload, signal) => {
  *
  * @implements {Platform}
  */
-export class TelegramPlatform extends PlatformBase {
+class TelegramPlatform extends PlatformBase {
   platform = /** @type {const} */ ('telegram');
   capabilities = { reactions: true, pairing: false, members: true };
   /** @type {ChannelConfig} */

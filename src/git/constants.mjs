@@ -22,9 +22,12 @@ export const SIGNING_KINDS = /** @type {const} */ ([
   'gpg',
 ]);
 
+export const GITHUB_API = 'https://api.github.com';
+export const GITHUB_WEB = 'https://github.com';
+
 /** Hosts whose type and API need no configuration. */
 export const KNOWN_HOSTS = Object.freeze({
-  'github.com': { type: 'github', apiUrl: 'https://api.github.com' },
+  'github.com': { type: 'github', apiUrl: GITHUB_API },
   'gitlab.com': { type: 'gitlab', apiUrl: 'https://gitlab.com/api/v4' },
 });
 
@@ -171,3 +174,9 @@ export const MAX_PATCH_BYTES = 512 * 1024;
  * fit in `MAX_COMMAND_OUTPUT_BYTES`.
  */
 export const MAX_DIFF_INPUT_BYTES = MAX_COMMAND_OUTPUT_BYTES / 4;
+
+/** GitHub logins have a shorter limit and cannot start or end in a dash. */
+export const GITHUB_LOGIN = /^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?$/iu;
+export const HOST_LOGIN = /^[a-z\d_][a-z\d_.-]{0,254}$/iu;
+export const HOST_IDENTIFIER = /^[\w.:-]{1,128}$/;
+export const HOST_SCOPE = /^[a-z\d_:-]{1,100}$/iu;

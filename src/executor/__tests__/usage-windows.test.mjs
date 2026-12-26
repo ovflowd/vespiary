@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import {
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   FAKE_AGENT,
@@ -38,10 +39,7 @@ describe('executor usage windows', () => {
     );
     await h.agentEnv({ FAKE_AGENT_LINES_FILE: lines });
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     const account = await reviewedAccount(h.services, {
       provider: 'claude',
       label: 'main',
@@ -129,10 +127,7 @@ describe('executor usage windows', () => {
       },
     });
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await h.services.projects.create({
       name: 'demo',
       sourceKind: 'path',

@@ -21,15 +21,19 @@ for (const role of /** @type {const} */ (['orchestrator', 'socket', 'admin'])) {
          * @param {string} path - API route
          * @param {object} [body] - POST body
          */
-        const send = (path, body) =>
-          credentials
-            ? d.httpFetch(path, {
-                token: credentials.token,
-                method: body ? 'POST' : 'GET',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify(body),
-              })
-            : d.adminFetch(path, { method: body ? 'POST' : 'GET', body });
+        const send = (path, body) => {
+          const method = body ? 'POST' : 'GET';
+          if (!credentials) {
+            return d.adminFetch(path, { method, body });
+          }
+
+          return d.httpFetch(path, {
+            token: credentials.token,
+            method,
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+        };
         const created = await send('/api/v1/approvals', {
           kind: 'shell',
           summary: 'confirm',

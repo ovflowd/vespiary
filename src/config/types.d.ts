@@ -127,3 +127,20 @@ export interface ApplySeedOptions {
   /** Who the settings writes are attributed to. */
   by?: string;
 }
+
+/** A raw seed record prior to service validation. */
+export type SeedInput = Record<string, unknown>;
+
+/** Records to apply from one section of the seed file. */
+export interface SeedOptions {
+  /** Raw records whose fields are checked by the receiving service. */
+  inputs: SeedInput[];
+  /** Whether existing records can be overwritten. */
+  force: boolean;
+}
+
+/** The account seed also resolves references to secrets. */
+export interface SeedAccountOptions extends SeedOptions {
+  /** Environment used for `env:` references. */
+  env: NodeJS.ProcessEnv;
+}

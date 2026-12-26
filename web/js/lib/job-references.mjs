@@ -2,10 +2,13 @@ import { Tooltip } from '../components/tooltip.mjs';
 import { api } from './api.mjs';
 import { useResource } from './hooks.mjs';
 import { html } from './html.mjs';
+import { href, jobPath } from './router.mjs';
+
+/** @import { Markup } from '../types.d.ts' */
 
 /** Mounted only while a reference is hovered or focused.
  * @param {{id:string}} props - Job id */
-export function Preview({ id }) {
+function Preview({ id }) {
   const { data } = useResource(
     signal => api.get(`/jobs/${encodeURIComponent(id)}`, { signal }),
     [id]
@@ -29,7 +32,7 @@ export function jobReference(value, blank = false) {
   >
     <a
       class="md-reference"
-      href=${`#/jobs/${encodeURIComponent(id)}`}
+      href=${href(jobPath(id))}
       target=${blank ? '_blank' : undefined}
       rel="noopener noreferrer"
       >${value}</a
@@ -48,7 +51,7 @@ export function jobWords(text) {
 }
 
 /** @param {string} id - Destination
- * @param {import('../types.d.ts').Markup} anchor - Existing link */
+ * @param {Markup} anchor - Existing link */
 export function previewLink(id, anchor) {
   return html`<${Tooltip}
     description=${null}

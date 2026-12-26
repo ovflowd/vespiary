@@ -25,6 +25,7 @@ import { DraftProvider, DraftTitle } from '../draft-status.mjs';
 import { Marketplace, MarketplaceDetail } from '../marketplace.mjs';
 import { SkillFile, SkillFiles } from '../skill-files.mjs';
 import { TabPanel, Tabs } from '../tabs.mjs';
+import { restoreSpies } from './restore-spies.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
@@ -297,25 +298,29 @@ export const AllKinds = {
   },
 };
 
+/**
+ * Installs a catalogue fixture that reflects server edits on the next read.
+ * @param {{id:string,name:string}[]} projects - Projects available to the scope picker
+ * @returns {() => void} Cleanup for the story
+ */
+const setupInstalledServer = projects => {
+  let server = { ...starters[0], name: 'manuals', global: true };
+  const get = spyOn(api, 'get').mockImplementation(async path =>
+    path === '/projects'
+      ? { projects }
+      : {
+          servers: { manuals: { server, revision: JSON.stringify(server) } },
+        }
+  );
+  const post = spyOn(api, 'post').mockImplementation(async (_path, body) => {
+    server = /** @type {any} */ (body).server;
+    return {};
+  });
+  return restoreSpies(get, post);
+};
+
 const installedServer = {
-  beforeEach: () => {
-    let server = { ...starters[0], name: 'manuals', global: true };
-    const get = spyOn(api, 'get').mockImplementation(async path =>
-      path === '/projects'
-        ? { projects: [] }
-        : {
-            servers: { manuals: { server, revision: JSON.stringify(server) } },
-          }
-    );
-    const post = spyOn(api, 'post').mockImplementation(async (_path, body) => {
-      server = /** @type {any} */ (body).server;
-      return {};
-    });
-    return () => {
-      get.mockRestore();
-      post.mockRestore();
-    };
-  },
+  beforeEach: () => setupInstalledServer([]),
   render: () => html`<${CatalogPanel} id="servers__manuals_" />`,
 };
 
@@ -554,27 +559,11 @@ export const ConflictingDraft = {
 /** @type {StoryObj<typeof Marketplace>} */
 export const PreserveOtherProjectScopeDraft = {
   ...installedServer,
-  beforeEach: () => {
-    let server = { ...starters[0], name: 'manuals', global: true };
-    const get = spyOn(api, 'get').mockImplementation(async path =>
-      path === '/projects'
-        ? {
-            projects: [
-              { id: 'alpha', name: 'Alpha' },
-              { id: 'beta', name: 'Beta' },
-            ],
-          }
-        : { servers: { manuals: { server, revision: JSON.stringify(server) } } }
-    );
-    const post = spyOn(api, 'post').mockImplementation(async (_path, body) => {
-      server = /** @type {any} */ (body).server;
-      return {};
-    });
-    return () => {
-      get.mockRestore();
-      post.mockRestore();
-    };
-  },
+  beforeEach: () =>
+    setupInstalledServer([
+      { id: 'alpha', name: 'Alpha' },
+      { id: 'beta', name: 'Beta' },
+    ]),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findByRole('option', { name: 'Alpha' });
@@ -677,10 +666,7 @@ export const ReviewServerUpdate = {
       }
       return {};
     });
-    return () => {
-      get.mockRestore();
-      post.mockRestore();
-    };
+    return restoreSpies(get, post);
   },
   render: () => html`<${CatalogPanel} id="servers_manuals_manuals_v2" />`,
   play: async ({ canvasElement }) => {
@@ -834,10 +820,7 @@ function setupUnsignedSkill() {
     }
     return {};
   });
-  return () => {
-    get.mockRestore();
-    post.mockRestore();
-  };
+  return restoreSpies(get, post);
 }
 
 /** @type {StoryObj<typeof Marketplace>} */
@@ -947,10 +930,7 @@ const pendingServer = status => ({
           }
     );
     const post = spyOn(api, 'post').mockResolvedValue({});
-    return () => {
-      get.mockRestore();
-      post.mockRestore();
-    };
+    return restoreSpies(get, post);
   },
   render: () => html`<${CatalogPanel} id="servers__manuals_v1" />`,
   play: async ({ canvasElement }) => {
@@ -1010,10 +990,7 @@ const editableHubs = {
       }
       return {};
     });
-    return () => {
-      get.mockRestore();
-      post.mockRestore();
-    };
+    return restoreSpies(get, post);
   },
   render: function EditableHubs() {
     const [hubs, setHubs] = useState(hubData);

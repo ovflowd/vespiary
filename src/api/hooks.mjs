@@ -2,9 +2,10 @@ import fastifyCookie from '@fastify/cookie';
 import fastifyHelmet from '@fastify/helmet';
 import fastifyRateLimit from '@fastify/rate-limit';
 
-import { ERROR_STATUS, HOUR_MS } from '#core/constants.mjs';
+import { ERROR_STATUS } from '#core/constants.mjs';
 
 import { assertSameOrigin, resolveAuth } from './auth/guard.mjs';
+import { dashboardSessionTtlMs } from './auth/session-lifetime.mjs';
 import {
   CONTENT_SECURITY_POLICY,
   RATE_LIMIT,
@@ -100,16 +101,8 @@ export const registerGuards = app => {
  * @returns {void}
  */
 export const registerRequestHooks = (app, services) => {
-  /**
-   * How long a dashboard session lives.
-   *
-   * @returns {Promise<number>} The session lifetime in ms
-   */
-  const sessionTtlMs = async () => {
-    const dashboard = await services.settings.get('dashboard');
-
-    return dashboard.sessionTtlHours * HOUR_MS;
-  };
+  /** Read the session lifetime under the current dashboard policy. */
+  const sessionTtlMs = () => dashboardSessionTtlMs(services.settings);
 
   app.addHook('onRequest', async (request, reply) => {
     const auth = await resolveAuth(request, {

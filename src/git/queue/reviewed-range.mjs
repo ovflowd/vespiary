@@ -1,12 +1,14 @@
 import { conflict } from '#core/errors.mjs';
 import { git, gitTry, runGit } from '#executor/git.mjs';
 import { assertReviewed, unlikeCommit } from '#executor/landing-rule.mjs';
-/** @import {GitOptions} from '#executor/types.d.ts' */
+
+/** @import { Run } from '#executor/conflict-hunks.mjs' */
+/** @import { GitOptions } from '#executor/types.d.ts' */
 /** @typedef {{expected:string,head:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:string[]}} Candidate */
 
-export const unreviewedParents =
+const unreviewedParents =
   'Keeping both parents would add commits outside the reviewed range to the target';
-export const unknownRange =
+const unknownRange =
   'Cannot establish the reviewed range. Queue a fix or submit the complete change for a new review';
 
 /** @param {GitOptions} options - Private repository
@@ -156,7 +158,7 @@ export async function assertCandidate(options, target) {
   if (method === 'rebase') {
     await assertCommits(options, target);
   }
-  /** @type {import('#executor/conflict-hunks.mjs').Run} */
+  /** @type {Run} */
   const run = (args, input) =>
     git(['--literal-pathspecs', ...args], { ...options, input });
   await assertReviewed(run, {
@@ -170,7 +172,7 @@ export async function assertCandidate(options, target) {
 
 /** @param {GitOptions} options - Private repository
  * @param {string} range - Commits to identify, oldest first */
-async function identities(options, range) {
+const identities = async (options, range) => {
   const log = await git(
     [
       'log',
@@ -182,11 +184,12 @@ async function identities(options, range) {
     ],
     options
   );
+
   return log
     .split('\n')
     .filter(Boolean)
     .map(line => ({ sha: line.slice(0, 40), identity: line.slice(41) }));
-}
+};
 
 /** Replays keep the author, date and subject, even after a conflict repair.
  * Without one, each commit must also match its original, because the net
@@ -200,13 +203,15 @@ async function assertCommits(
 ) {
   const approved = await identities(options, `${reviewedBase}..${reviewed}`);
   const actual = await identities(options, `${expected}..${head}`);
-  /** @type {import('#executor/conflict-hunks.mjs').Run} */
+  /** @type {Run} */
   const run = (args, input) => git(args, { ...options, input });
   /** @type {{original:string,at:string}[]} */
   const absent = [];
   let next = 0;
   let below = expected;
-  for (const { sha, identity } of actual) {
+  /** Advance through approved commits until the next replay matches.
+   * @param {{sha:string,identity:string}} commit - Candidate commit */
+  const matchReplay = async ({ sha, identity }) => {
     let known = false;
     let matched = false;
     while (!matched && next < approved.length) {
@@ -230,7 +235,11 @@ async function assertCommits(
           : 'Candidate contains commits outside the reviewed range'
       );
     }
-    below = sha;
+  };
+
+  for (const commit of actual) {
+    await matchReplay(commit);
+    below = commit.sha;
   }
   for (const { sha } of approved.slice(next)) {
     absent.push({ original: sha, at: head });

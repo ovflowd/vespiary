@@ -62,13 +62,16 @@ export const adapterRoleProblem = (
   }
 
   // Perplexity's Agent API supports more roles than its Sonar default.
-  const caps =
-    choosingModel && provider === 'perplexity'
-      ? adapter.capabilities
-      : adapter.capabilitiesFor(
-          query.model ? { ...settings, model: query.model } : settings,
-          detected
-        );
+  let caps;
+  if (choosingModel && provider === 'perplexity') {
+    caps = adapter.capabilities;
+  } else {
+    const modelSettings = query.model
+      ? { ...settings, model: query.model }
+      : settings;
+
+    caps = adapter.capabilitiesFor(modelSettings, detected);
+  }
   const ownProblem = choosingModel
     ? null
     : adapter.checkRole({ ...query, settings, detected });

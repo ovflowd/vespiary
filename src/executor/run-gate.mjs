@@ -45,7 +45,7 @@ const FAILED_TEST =
  * @param {string[]} command - Failing command and arguments, or what a hook says
  * @param {string} outcome - Exit status, signal or launch error; none for a hook
  * @param {{tail:string,cut:boolean}} end - Bounded end of its output, and whether the start of the output is left out of it */
-function describeFailed(run, command, outcome, { tail, cut }) {
+const describeFailed = (run, command, outcome, { tail, cut }) => {
   // Only the first line of a private key tells what it is. Terminal controls
   // can erase that line, or split it until they are stripped.
   /** @param {string} text - From the command */
@@ -105,13 +105,13 @@ function describeFailed(run, command, outcome, { tail, cut }) {
     feedback: report(FEEDBACK_MAX),
     summary: scrubText(run.mask.mask(summary), 1200, run.env.VESPIARY_TOKEN),
   };
-}
+};
 
 /** Run commands with the same environment boundary as setup.
  * @param {WrapperRun} run - Launch
  * @param {Supervisor} supervisor - Child controls
  * @param {AgentIo} io - Streams and collector */
-async function checkGate(run, supervisor, io) {
+const checkGate = async (run, supervisor, io) => {
   const gate = run.spec.gate;
   if (!gate) {
     return null;
@@ -165,7 +165,7 @@ async function checkGate(run, supervisor, io) {
   } finally {
     clearTimeout(timer);
   }
-}
+};
 
 /** Run the push hooks, which print to the job's stderr.
  * @param {WrapperRun} run - Launch

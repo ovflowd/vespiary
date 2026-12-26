@@ -6,12 +6,14 @@ import { resolveAccount } from './grant.mjs';
 import { installationBase, installationRepository } from './hosts.mjs';
 import { parseRemote } from './remote.mjs';
 
+/** @import { Project, Services } from '#services/types.d.ts' */
+
 /**
  * @import {
  *   GitAccount,
  *   GitAccountRecord,
  *   JobTools,
- *   RepoRef,
+ *   JobToolsTarget,
  * } from './types.d.ts'
  */
 
@@ -135,7 +137,7 @@ const hostOnly = host => host.replace(/:\d+$/, '');
  * without a remote repository, which uses no account, nor with an account
  * that mints no token or is of another host, else what the account mints.
  *
- * @param {{ account: GitAccount | null, repo: RepoRef | null }} resolution
+ * @param {JobToolsTarget} resolution
  * - The account the project resolves to, and its repository
  * @returns {JobTools} The CLI, or why there is none
  */
@@ -177,14 +179,14 @@ export const projectJobTools = ({ account, repo }) => {
  * @param {string} reason - Why its account mints no token for them
  * @returns {string} The message
  */
-export const jobToolsRefusal = reason =>
+const jobToolsRefusal = reason =>
   `gh/glab in jobs need a GitHub App, or a GitLab token that can create project access tokens: ${reason}`;
 
 /**
  * Refuses gh or glab for a project's jobs when the account it resolves to
  * cannot mint their token for its repository, saying why.
  *
- * @param {{ account: GitAccount | null, repo: RepoRef | null }} resolution
+ * @param {JobToolsTarget} resolution
  * - The account the project resolves to, and its repository
  * @returns {void}
  */
@@ -210,8 +212,8 @@ export const accountView = account => ({
 
 /**
  * Validate the account and tool choice before saving a project mapping.
- * @param {Pick<import('#services/types.d.ts').Services,'git'>} services - Accounts
- * @param {import('#services/types.d.ts').Project} project - Project being mapped
+ * @param {Pick<Services,'git'>} services - Accounts
+ * @param {Project} project - Project being mapped
  * @param {{ account?:string|null,tools?:boolean }} mapping - Proposed mapping
  */
 export const assertMappingAccount = async (services, project, mapping) => {

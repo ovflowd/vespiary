@@ -1,10 +1,10 @@
 import { z } from 'zod';
 
-import { MAX_APPROVAL_WAIT_SEC } from '#api/constants.mjs';
 import { QUEUE_CLEAR_KIND } from '#services/constants.mjs';
 
 import { approvedJobs, confirmInput, elicitConfirmation } from './confirm.mjs';
 import { approvalFor, onceApproved } from './gate.mjs';
+import { approvalWait, confirmationRef } from './input-schemas.mjs';
 import { audit, defineTool, result } from './shared.mjs';
 
 /** @import { ToolCall, ToolResult } from '../types.d.ts' */
@@ -60,8 +60,8 @@ export const queueClearTool = defineTool({
       'approval: the first call requests it and returns its ref (optionally waiting wait_sec for the decision); call ' +
       'again with approval_ref once approved. An approval authorizes exactly this clear, once.',
     input: clearInput.extend({
-      approval_ref: z.string().min(1).max(20).optional(),
-      wait_sec: z.number().int().min(0).max(MAX_APPROVAL_WAIT_SEC).default(0),
+      approval_ref: confirmationRef,
+      wait_sec: approvalWait,
     }),
   },
   /**

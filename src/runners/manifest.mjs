@@ -82,29 +82,8 @@ export const manifestSchema = z.strictObject({
  * @returns {Promise<RunnerManifest | null>} The manifest, or null when this
  * node has no runners installed
  */
-export const readManifest = async path => {
-  const text = await readTextFile(path);
-
-  if (text === null) {
-    return null;
-  }
-
-  let value;
-
-  try {
-    value = JSON.parse(text);
-  } catch (error) {
-    throw invalid(`runner manifest ${path} is not JSON`, undefined, error);
-  }
-
-  const parsed = manifestSchema.safeParse(value);
-
-  if (!parsed.success) {
-    throw invalid(`runner manifest ${path} is not valid`, parsed.error.issues);
-  }
-
-  return parsed.data;
-};
+export const readManifest = path =>
+  readValidatedManifest(path, manifestSchema, 'runner');
 
 /**
  * Every path the units, the hook and the daemon agree on, under the
@@ -248,4 +227,38 @@ export const logFile = (layout, kind, slot) => {
     layout.logsDir,
     slot === null ? `orchestrator-${kind}.log` : `slot-${slot}.log`
   );
+};
+
+/** Distinguish missing files, malformed JSON and invalid records.
+ * @template T
+ * @param {string} path - Manifest file
+ * @param {z.ZodType<T>} schema - Provider schema
+ * @param {string} label - Provider in diagnostics
+ * @returns {Promise<T|null>} Validated record or null if absent
+ */
+export const readValidatedManifest = async (path, schema, label) => {
+  const text = await readTextFile(path);
+
+  if (text === null) {
+    return null;
+  }
+
+  let value;
+
+  try {
+    value = JSON.parse(text);
+  } catch (error) {
+    throw invalid(`${label} manifest ${path} is not JSON`, undefined, error);
+  }
+
+  const parsed = schema.safeParse(value);
+
+  if (!parsed.success) {
+    throw invalid(
+      `${label} manifest ${path} is not valid`,
+      parsed.error.issues
+    );
+  }
+
+  return parsed.data;
 };

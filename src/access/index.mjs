@@ -3,10 +3,10 @@ import { effectivePermissions, may } from '#services/permissions.mjs';
 
 import { approvesByGroup, grantsOf, isGranted, isShown } from './groups.mjs';
 
-/** @import { Person, PersonAction } from '#services/types.d.ts' */
-/** @typedef {import('./groups.mjs').Principal} Principal */
-/** @typedef {{scope:'system'|'project'|'node'|'integration'|'person', id?:string, name?:string}} Resource */
-/** @typedef {{permission:string, resource:Resource, recipientIds?:readonly string[], requiredRoles?:readonly string[]}} AccessEvent */
+/** @import { Person, PersonAction, PermissionScope } from '#services/types.d.ts' */
+/** @typedef {import('./types.d.ts').AccessEvent} AccessEvent */
+/** @typedef {import('./types.d.ts').Principal} Principal */
+/** @typedef {import('./types.d.ts').Resource} Resource */
 
 const reads = new Set(['activity', 'update']);
 const writes = new Map([
@@ -19,7 +19,7 @@ const writes = new Map([
 
 /**
  * @param {Resource} [resource] - Scope of the operation
- * @returns {import('#services/types.d.ts').PermissionScope['project']} Current project grant target
+ * @returns {PermissionScope['project']} Current project grant target
  */
 const projectOf = resource => {
   if (resource?.scope === 'project') {
@@ -53,8 +53,8 @@ const receives = (person, kind, resource) => {
         can(person, 'job.approve', resource)
       );
     }
-    return can(person, 'settings.edit', resource);
   }
+
   return can(person, 'settings.edit', resource);
 };
 

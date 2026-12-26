@@ -1,4 +1,5 @@
 import type { Logger } from 'pino';
+import type { output } from 'zod';
 
 import type { getQueue, getUsage } from '#cluster/queue.mjs';
 import type { Paths } from '#core/types.d.ts';
@@ -10,11 +11,17 @@ import type {
   DetectResult,
   Invocation,
 } from '#providers/types.d.ts';
+import type { Commands } from '#security/deployed-hooks.mjs';
 import type { LeasedJob, Project } from '#services/types.d.ts';
 import type { SourceTools } from '#sources/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
+import type { protectsWrappers, launchLimits } from './controls.mjs';
 import type { GitGrants } from './git-access.mjs';
+import type { jobActivity } from './job-activity.mjs';
+import type { poolGroup } from './pool/cgroup.mjs';
+import type { sampleSlice, sampleCapacityHost } from './pool/index.mjs';
+import type { Declaration } from './tool-policy.mjs';
 import type {
   GitConfigPair,
   GuardSnapshot,
@@ -104,7 +111,7 @@ export interface LoginCopy {
  * restarted daemon can pick the job up again. Holds the lease token, which is why it is deleted when the job ends.
  */
 export interface JobState {
-  hookCommands?: import('#security/deployed-hooks.mjs').Commands;
+  hookCommands?: Commands;
   job: ExecJob;
   /** This launch: status and pid files of another one are ignored. */
   attempt: string;
@@ -122,7 +129,7 @@ export interface JobState {
   secretFiles: string[];
   catalogRoot?: string;
   /** Its approved MCP servers, kept here because an agent's user can write in the job directory. */
-  catalogServers?: import('./tool-policy.mjs').Declaration[];
+  catalogServers?: Declaration[];
   closeCatalog?: () => Promise<void>;
   lentLogin: LentLogin | null;
   /** The key of each login in the account's own home when a job that runs there chose it, by file (absent: a copy, or an older daemon's job). */
@@ -163,7 +170,7 @@ export interface TrackedJob {
   nextEndAt?: number;
   /** How often its end was tried again after Git failed it and worked again. */
   endTries?: number;
-  limits?: import('zod').output<typeof import('./controls.mjs').launchLimits>;
+  limits?: output<typeof launchLimits>;
   resourceError?: string;
   memoryPeak?: number;
   memoryControl?: boolean;
@@ -216,11 +223,11 @@ export interface JobGroups {
 
 export interface ExecutorOptions {
   jobGroups?: JobGroups;
-  protectsWrappers?: typeof import('./controls.mjs').protectsWrappers;
-  getSlice?: typeof import('./pool/cgroup.mjs').poolGroup;
-  sampleCapacityHost?: typeof import('./pool/index.mjs').sampleCapacityHost;
-  sampleSlice?: typeof import('./pool/index.mjs').sampleSlice;
-  sampleJobActivity?: typeof import('./job-activity.mjs').jobActivity;
+  protectsWrappers?: typeof protectsWrappers;
+  getSlice?: typeof poolGroup;
+  sampleCapacityHost?: typeof sampleCapacityHost;
+  sampleSlice?: typeof sampleSlice;
+  sampleJobActivity?: typeof jobActivity;
   /** How often to look for work (also on queue events). */
   pollMs?: number;
   heartbeatMs?: number;
@@ -293,12 +300,12 @@ export interface ExecutorRuntime {
   git: GitGrants;
   usage: ReturnType<typeof getUsage>;
   baseEnv: NodeJS.ProcessEnv;
-  getSlice: typeof import('./pool/cgroup.mjs').poolGroup;
-  sampleCapacityHost: typeof import('./pool/index.mjs').sampleCapacityHost;
-  sampleSlice: typeof import('./pool/index.mjs').sampleSlice;
-  sampleJobActivity: typeof import('./job-activity.mjs').jobActivity;
+  getSlice: typeof poolGroup;
+  sampleCapacityHost: typeof sampleCapacityHost;
+  sampleSlice: typeof sampleSlice;
+  sampleJobActivity: typeof jobActivity;
   jobGroups: JobGroups;
-  protectsWrappers: typeof import('./controls.mjs').protectsWrappers;
+  protectsWrappers: typeof protectsWrappers;
   gitEnvironment: Record<string, string>;
   /** sftp, scp and smbclient for file projects' snapshots and writes. */
   sourceTools: SourceTools;

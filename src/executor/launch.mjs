@@ -9,7 +9,7 @@ import { writeFileAtomic } from '#core/fs.mjs';
 import { cleanup, failPreparation } from './cleanup.mjs';
 import { PID_WAIT, STOP_FILE, WRAPPER_LOG_FILE } from './constants.mjs';
 import { configured, installed, supportedProperties } from './controls.mjs';
-import { recordWrapper, waitForEnd } from './job-end.mjs';
+import { recordWrapper, beginFinishing } from './job-end.mjs';
 import { newTrackedJob, readPid } from './job-files.mjs';
 import { askToLaunch } from './launcher-health.mjs';
 import { launchWrapper, systemdAvailable } from './launcher.mjs';
@@ -23,6 +23,7 @@ import { signalStop, stopJob } from './stop.mjs';
 /** @import { Settings } from '#config/types.d.ts' */
 /**
  * @import {
+ *   AgentReply,
  *   ExecJob,
  *   ExecutorRuntime,
  *   JobLimits,
@@ -110,7 +111,7 @@ const startIsolated = async (runtime, item, env) => {
   const limited = runtime.poolGroup?.broker && memoryCeiling && memoryEstimate;
   /**
    * Finish what must be in place before the agent launches.
-   * @param {import('./types.d.ts').AgentReply} agent - Waiting wrapper
+   * @param {AgentReply} agent - Waiting wrapper
    * @returns {Promise<string | undefined>} The key it signs its status with
    */
   const beforeStart = async agent => {
@@ -200,24 +201,26 @@ const startWrapper = async (
   if (launcher === 'systemd') {
     properties = await supportedProperties(env, limits);
   }
+
   const requested = configured(limits);
-  item.limits =
-    launcher === 'detached' ||
-    !properties.some(property => !property.startsWith('OOMPolicy='))
-      ? { ...requested, state: 'configured', detached: launcher === 'detached' }
-      : {
-          memoryMax: properties.includes(`MemoryMax=${limits.memoryMax}`)
-            ? requested.memoryMax
-            : null,
-          tasksMax: properties.includes(`TasksMax=${limits.tasksMax}`)
-            ? requested.tasksMax
-            : null,
-          cpuQuota: properties.includes(`CPUQuota=${limits.cpuQuota}`)
-            ? requested.cpuQuota
-            : null,
-          state: 'enforced',
-          detached: false,
-        };
+  const detached = launcher === 'detached';
+  if (detached || !properties.some(p => !p.startsWith('OOMPolicy='))) {
+    item.limits = { ...requested, state: 'configured', detached };
+  } else {
+    item.limits = {
+      memoryMax: properties.includes(`MemoryMax=${limits.memoryMax}`)
+        ? requested.memoryMax
+        : null,
+      tasksMax: properties.includes(`TasksMax=${limits.tasksMax}`)
+        ? requested.tasksMax
+        : null,
+      cpuQuota: properties.includes(`CPUQuota=${limits.cpuQuota}`)
+        ? requested.cpuQuota
+        : null,
+      state: 'enforced',
+      detached: false,
+    };
+  }
   const started = await launchWrapper({
     properties,
     slice: runtime.poolGroup?.path ? POOL_SLICE : undefined,
@@ -352,13 +355,12 @@ export const launch = async (runtime, job) => {
   try {
     prepared = await prepareAndStart(runtime, item);
   } catch (error) {
-    if (item.finishing) {
-      // Stopped meanwhile: the monitor already ends it.
+    const ending = beginFinishing(runtime, item);
+    if (!ending) {
       return;
     }
 
-    item.finishing = true;
-    const ended = await waitForEnd(runtime, item);
+    const ended = await ending;
     if (ended) {
       await failPreparation(runtime, item, error);
     }

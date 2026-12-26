@@ -1,10 +1,11 @@
 import { runGit } from '#executor/git.mjs';
 
+import { GITHUB_API } from './constants.mjs';
 import { hostRequest } from './http.mjs';
 import { parseRemote } from './remote.mjs';
 
-/** @import {GitOptions} from '#executor/types.d.ts' */
-/** @import {Transport,FetchLike} from './types.d.ts' */
+/** @import { GitOptions } from '#executor/types.d.ts' */
+/** @import { Transport, FetchLike, HostResponse } from './types.d.ts' */
 
 /**
  * GitLab's merge endpoint pins only the source and may synthesize a
@@ -29,9 +30,10 @@ export async function swap(options, target, request = globalThis.fetch) {
     if (api) {
       const response = await hostRequest(
         request,
-        `https://api.github.com/repos/${repo.path}/git/refs/heads/${base}`,
+        `${GITHUB_API}/repos/${repo.path}/git/refs/heads/${base}`,
         { token, method: 'PATCH', body: { sha: head, force: false } }
       );
+
       return githubResult(response, head);
     }
   }
@@ -47,6 +49,7 @@ export async function swap(options, target, request = globalThis.fetch) {
     ],
     options
   );
+
   return {
     status: `git exit ${result.code ?? 'unavailable'}`,
     refused:
@@ -57,7 +60,7 @@ export async function swap(options, target, request = globalThis.fetch) {
     confirmed: result.code === 0,
   };
 }
-/** @param {import('./http.mjs').HostResponse} response - GitHub ref update
+/** @param {HostResponse} response - GitHub ref update
  * @param {string} head - Candidate commit */
 function githubResult(response, head) {
   return {
@@ -86,9 +89,10 @@ async function canFastForward(request, { host, path, base, method, token }) {
   }
   const { status, body } = await hostRequest(
     request,
-    `https://api.github.com/repos/${path}/branches/${encodeURIComponent(base)}/protection`,
+    `${GITHUB_API}/repos/${path}/branches/${encodeURIComponent(base)}/protection`,
     { token }
   );
+
   return (
     status === 200 &&
     body?.allow_force_pushes?.enabled === false &&

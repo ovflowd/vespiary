@@ -48,8 +48,9 @@ export function toolGate(services, jobId, servers) {
   /** @type {Map<string,Promise<boolean>>} */
   const pending = new Map();
   let waiting = 0;
-  /** @param {Call} request - Untrusted bridge input */
-  return async request => {
+  /** Resolve the effective policy and audit the decision for this job.
+   * @param {Call} request - Untrusted bridge input */
+  const authorize = async request => {
     const entry = servers.find(s => s.server.name === request.server);
     const tool = entry?.server.tools.find(t => t.name === request.name);
     const policy =
@@ -100,6 +101,7 @@ export function toolGate(services, jobId, servers) {
     });
     return allowed;
   };
+  return authorize;
 }
 
 /** A read-only job directory protects the socket name. Use a short Linux
@@ -148,7 +150,7 @@ export async function listenForTools(root, gate) {
  * @param {string} key - Job, revision and tool
  * @param {string} policy - Effective rule
  * @param {()=>Promise<boolean>} decide - Human approval */
-async function resolveDecision(pending, key, policy, decide) {
+const resolveDecision = async (pending, key, policy, decide) => {
   if (policy !== 'once') {
     return decide();
   }
@@ -163,4 +165,4 @@ async function resolveDecision(pending, key, policy, decide) {
   } finally {
     pending.delete(key);
   }
-}
+};

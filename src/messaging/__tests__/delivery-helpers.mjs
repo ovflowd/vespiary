@@ -1,4 +1,5 @@
 import { afterEach } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 
 import { App } from '@slack/bolt';
 import * as Discord from 'discord.js';
@@ -226,6 +227,22 @@ const pausedSlack = (
     )
   );
 };
+
+/**
+ * Observes completion without keeping the test process alive for the timeout.
+ *
+ * @param {Promise<unknown>} operation - The running operation
+ * @returns {Promise<boolean>} Whether the operation completed first
+ */
+export const settlesBeforeTimeout = operation =>
+  Promise.race([
+    (async () => {
+      await operation;
+
+      return true;
+    })(),
+    setTimeout(1000, false, { ref: false }),
+  ]);
 
 export {
   cleanupHarness,

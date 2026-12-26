@@ -7,7 +7,7 @@ import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
 import { ageSessions } from '#test/sessions.mjs';
 
-import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
+import { testSession } from '../auth/__tests__/session-case.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -51,22 +51,17 @@ const signIn = async (name, person = {}) => {
     d.services.people.create({ name, ...person });
   const { id } = await created;
   const credentialId = `cred-${name}-${++host}`;
-  await d.services.webSessions.addCredential({
-    id: credentialId,
-    userLabel: `${name}'s laptop`,
-    personId: id,
-    publicKey: new Uint8Array([1]),
-  });
-  const session = await d.services.webSessions.create({
+  const { cookie } = await testSession(d.services, {
     credentialId,
-    ttlMs: 3_600_000,
+    personId: id,
+    userLabel: `${name}'s laptop`,
   });
 
   return {
     id,
     credentialId,
     headers: {
-      cookie: `${SESSION_COOKIE_INSECURE}=${session.sessionId}`,
+      cookie,
       origin: 'https://hive.example',
     },
   };

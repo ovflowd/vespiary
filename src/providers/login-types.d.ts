@@ -146,8 +146,11 @@ export interface FirstLogin {
   discard(): Promise<void>;
 }
 
+/** Options for starting an account sign-in. */
 export interface LoginStartOptions {
+  /** The requested login method, when specified. */
   method?: string;
+  /** The caller who will own the session. */
   owner: LoginOwner;
   /** The id a primary picked for it; one of its own otherwise */
   id?: string;

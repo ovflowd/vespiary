@@ -14,6 +14,7 @@ import { attemptLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { afterRow } from '../../lib/list-focus.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
+import { selectionCheckbox } from '../../lib/selection-checkbox.mjs';
 import { JobMore } from './job-more.mjs';
 import { PushBadge } from './push-badge.mjs';
 
@@ -135,12 +136,15 @@ export const JobRow = ({
     ${
       onSelect
         ? html`<td class="select-cell">
-            <input
-              type="checkbox"
-              checked=${selected}
-              aria-label=${`Select ${job.title}`}
-              onChange=${(/** @type {any} */ event) => onSelect(job.id, event.currentTarget.checked)}
-            />
+            ${selectionCheckbox({
+              label: `Select ${job.title}`,
+              checked: selected,
+              /**
+               * Update selection for this job.
+               * @param {Event & {currentTarget: HTMLInputElement}} event - Native change event
+               */
+              onChange: event => onSelect(job.id, event.currentTarget.checked),
+            })}
           </td>`
         : null
     }

@@ -8,7 +8,9 @@ import { parseRemote } from '#git/remote.mjs';
 import { assertJobBranch, protectedRefMatcher } from '#services/job-branch.mjs';
 import { guardedFetch } from '#src/githosts/network.mjs';
 
-/** @import {GitOptions, WorkspaceContext} from './types.d.ts' */
+/** @import {FetchLike} from '#git/types.d.ts' */
+/** @import {HostResponse} from '#git/http.mjs' */
+/** @import {GitOptions, ProtectionTarget,VerifiedRef} from './types.d.ts' */
 
 /** The remote may already have changed. Never retry or roll back automatically. */
 export class PushSecurityError extends Error {}
@@ -74,7 +76,7 @@ const unadvertised = error => {
 };
 
 /**
- * @param {{observe?:import('#git/branches/ownership.mjs').Observer,url:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'run'>}} target - Verified destination
+ * @param {VerifiedRef} target - Verified destination
  * @param {GitOptions} pushOptions - Private transport
  * @param {string[]} args - Hardened Git options
  */
@@ -156,11 +158,11 @@ export const verifyCreation = async (before, commit, accepted) => {
 };
 
 /** GraphQL reports a rate limit in an answer with status 200.
- * @param {import('#git/http.mjs').HostResponse} response - Failed request */
+ * @param {HostResponse} response - Failed request */
 const isLimited = ({ body }) =>
   Array.isArray(body?.errors) &&
   body.errors.some(
-    (/** @type {any} */ error) =>
+    (/** @type {{type?:unknown,message?:unknown}|null} */ error) =>
       error?.type === 'RATE_LIMITED' || hasRateLimitMessage(error)
   );
 
@@ -168,7 +170,7 @@ const isLimited = ({ body }) =>
  * A public repository shows its refs without a login, so a login that stopped
  * working can fail here first.
  * @param {string} branch - Unqualified ref
- * @param {import('#git/http.mjs').HostResponse} [response] - Failed request
+ * @param {HostResponse} [response] - Failed request
  * @returns {Error} Refuse ambiguous answers without including host data.
  */
 const unknownProtection = (branch, response) => {
@@ -199,7 +201,7 @@ const noAnswer = branch => error => {
 
 /**
  * A branch GET cannot distinguish an absent branch from hidden access.
- * @param {import('#git/http.mjs').HostResponse} response - Rules applying to new branches
+ * @param {HostResponse} response - Rules applying to new branches
  * @param {string} type - Provider
  * @param {string} branch - Unqualified ref
  */
@@ -232,8 +234,6 @@ const creationProtected = ({ body, headers }, type, branch) => {
     return new RegExp(`^${pattern}$`).test(branch);
   });
 };
-
-/** @typedef {{url:string,branch:string,exists:boolean,observe?:import('#git/branches/ownership.mjs').Observer,protection?:import('#git/types.d.ts').PushProject['protection'],account?:import('#git/types.d.ts').Transport|null}} ProtectionTarget */
 
 /** @param {ProtectionTarget} target - Verified push destination */
 const protectionEndpoint = ({ url, branch, exists, protection, account }) => {
@@ -285,7 +285,7 @@ const protectionEndpoint = ({ url, branch, exists, protection, account }) => {
  * partial GraphQL data and syntax outside the supported fnmatch subset.
  * @param {ProtectionTarget} target - Proposed branch
  * @param {string} path - Provider-relative repository
- * @param {import('#git/types.d.ts').FetchLike} fetchFn - Host client
+ * @param {FetchLike} fetchFn - Host client
  * @param {string|null} token - Daemon credential
  */
 const classicProtection = async (
@@ -317,7 +317,7 @@ const classicProtection = async (
 };
 
 /**
- * @param {import('#git/http.mjs').HostResponse} response - Classic protections
+ * @param {HostResponse} response - Classic protections
  * @param {string} branch - Proposed name
  */
 const matchesClassic = (response, branch) => {
@@ -330,7 +330,7 @@ const matchesClassic = (response, branch) => {
   ) {
     throw unknownProtection(branch, response);
   }
-  return rules.nodes.some((/** @type {any} */ node) => {
+  return rules.nodes.some((/** @type {{pattern?:unknown}|null} */ node) => {
     const pattern = node?.pattern;
     if (
       typeof pattern !== 'string' ||
@@ -347,7 +347,7 @@ const matchesClassic = (response, branch) => {
 /**
  * A not-found response while inspecting an existing ref also ends ownership.
  * @param {ProtectionTarget} target - Advertised destination
- * @param {import('#git/http.mjs').HostResponse} response - Branch lookup
+ * @param {HostResponse} response - Branch lookup
  */
 const existingProtection = async (target, response) => {
   const { branch } = target;
@@ -367,7 +367,7 @@ const existingProtection = async (target, response) => {
 /**
  * Verify the exact remote ref even for accounts allowed to bypass protection.
  * @param {ProtectionTarget} target - Verified push destination
- * @param {import('#git/types.d.ts').FetchLike} [fetchFn] - Host client override
+ * @param {FetchLike} [fetchFn] - Host client override
  */
 export const checkProtection = async (
   target,

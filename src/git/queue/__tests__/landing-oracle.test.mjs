@@ -17,28 +17,31 @@ import {
   ordinary,
 } from './landing-histories.mjs';
 
+/** @import { Profile } from './types.d.ts' */
+
 /** Run more histories with VESPIARY_LANDING_SEEDS, a first and a last seed such
  * as 0-999. The suite only keeps a few, on most of which an earlier version of
  * the queue lost content.
  * @param {number[]} fixed - Seeds of the suite
  * @returns {number[]} Seeds to run */
-function seeds(fixed) {
+const seeds = fixed => {
   const range = /^(\d+)-(\d+)$/.exec(process.env.VESPIARY_LANDING_SEEDS ?? '');
   if (!range) {
     return fixed;
   }
   const [first, last] = range.slice(1).map(Number);
+
   return Array.from({ length: last - first + 1 }, (_, i) => first + i);
-}
+};
 
 const policies = ['squash', 'keep', 'rebase'].flatMap(mergeMethod =>
   [true, false].map(conflicts => ({ mergeMethod, conflicts }))
 );
 
-/** @param {import('./landing-histories.mjs').Profile} profile - Kind of project
+/** @param {Profile} profile - Kind of project
  * @param {number} seed - History
  * @returns {Promise<string[]>} How every policy ended */
-async function check(profile, seed) {
+const check = async (profile, seed) => {
   await using home = await mkdtempDisposable(join(tmpdir(), 'vsp-landing-'));
   const history = await createHistory(home.path, seed, profile);
   const review = await grow(history);
@@ -80,7 +83,7 @@ async function check(profile, seed) {
     }
   }
   return outcomes;
-}
+};
 
 for (const seed of seeds([4, 5, 64, 69, 72, 78])) {
   it(`never loses content in a hostile history (seed ${seed})`, async t => {

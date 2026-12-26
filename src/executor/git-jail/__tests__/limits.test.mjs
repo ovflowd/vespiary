@@ -18,21 +18,23 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { git } from '#test/executor.mjs';
-
 import {
   clean,
   jailHome,
   jailJob,
   runInside,
   SECRET,
-} from '../../__tests__/fixtures/jail-home.mjs';
-import { gitTry, runGit } from '../../git.mjs';
-import { pinnedEnv } from '../../workspace-context.mjs';
+} from '#executor/__tests__/fixtures/jail-home.mjs';
+import { gitTry, runGit } from '#executor/git.mjs';
+import { pinnedEnv } from '#executor/workspace-context.mjs';
+import { git } from '#test/executor.mjs';
+
 import { jailFilter } from '../filter.mjs';
 import { JailError, useJail } from '../index.mjs';
 
-/** @import { FinalizeInput } from '../../types.d.ts' */
+/** @import {AddressInfo} from 'node:net' */
+/** @import {TestContext} from 'node:test' */
+/** @import { FinalizeInput } from '#executor/types.d.ts' */
 
 /** @param {string} path - A file or folder */
 const modeOf = async path => {
@@ -330,7 +332,7 @@ describe('the settings of a repository', () => {
 /**
  * A checkout whose commits are signed.
  *
- * @param {import('node:test').TestContext} t - Cleanup
+ * @param {TestContext} t - Cleanup
  */
 const signer = async t => {
   const h = await jailHome(t);
@@ -540,9 +542,7 @@ exec bwrap "$@"
     proxy.listen(0, '127.0.0.1');
     await once(proxy, 'listening');
     t.after(() => proxy.close());
-    const { port } = /** @type {import('node:net').AddressInfo} */ (
-      proxy.address()
-    );
+    const { port } = /** @type {AddressInfo} */ (proxy.address());
     const { mine, options, signing } = s;
     const program = String(signing[1][1]);
     const text = await readFile(program, 'utf8');

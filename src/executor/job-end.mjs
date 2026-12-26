@@ -380,3 +380,16 @@ export const waitForEnd = async (runtime, item) => {
 
   return true;
 };
+
+/** Claim the transition synchronously so only one caller handles the result.
+ * @param {ExecutorRuntime} runtime - Executor runtime
+ * @param {TrackedJob} item - Active job
+ * @returns {Promise<boolean>|null} Null if another caller already owns it
+ */
+export const beginFinishing = (runtime, item) => {
+  if (item.finishing) {
+    return null;
+  }
+  item.finishing = true;
+  return waitForEnd(runtime, item);
+};

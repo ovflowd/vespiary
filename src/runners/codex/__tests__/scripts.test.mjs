@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import {
   chmod,
   mkdir,
@@ -14,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { assertAccessible } from '#runners/__tests__/paths.mjs';
 import { runRootScript, statAnswers } from '#test/root-script.mjs';
 
 import { codexDoctor } from '../doctor.mjs';
@@ -93,7 +93,7 @@ describe('codex instance token', () => {
 
     const none = runScript(script, ['1']);
     assert.equal(none.status, 0, none.stderr);
-    assert.equal(existsSync(handed), false, 'no token, no MCP server');
+    await assertAccessible(handed, false, 'no token, no MCP server');
 
     await writeFile(given, `${TOKEN}\nLD_PRELOAD=/tmp/evil.so\n`, {
       mode: 0o600,
@@ -102,7 +102,7 @@ describe('codex instance token', () => {
     assert.equal(accepted.status, 0, accepted.stderr);
     const copied = await readFile(handed, 'utf8');
     assert.equal(copied, `${TOKEN}\n`);
-    assert.equal(existsSync(given), true, 'restarts read it again');
+    await assertAccessible(given, true, 'restarts read it again');
 
     for (const line of [
       'LD_PRELOAD=/tmp/evil.so',
@@ -115,7 +115,7 @@ describe('codex instance token', () => {
       const refused = runScript(script, ['1']);
       assert.equal(refused.status, 1, line);
       assert.match(refused.stderr, /not a token/);
-      assert.equal(existsSync(handed), false);
+      await assertAccessible(handed, false);
     }
 
     const shadow = join(dir, 'shadow');
@@ -179,7 +179,7 @@ describe('codex instance token, raced', () => {
     });
     assert.equal(fifo.status, 1);
     assert.match(fifo.stderr, /empty/);
-    assert.equal(existsSync(handed), false);
+    await assertAccessible(handed, false);
 
     await rm(given);
     await writeFile(given, `${TOKEN}\n`, { mode: 0o600 });
@@ -188,7 +188,7 @@ describe('codex instance token, raced', () => {
     });
     assert.equal(linked.status, 1);
     assert.match(linked.stderr, /unreadable/);
-    assert.equal(existsSync(handed), false);
+    await assertAccessible(handed, false);
 
     await rm(given);
     await writeFile(given, `${TOKEN}\n`, { mode: 0o600 });
@@ -197,9 +197,9 @@ describe('codex instance token, raced', () => {
     });
     assert.equal(grown.status, 1);
     assert.match(grown.stderr, /too large/);
-    assert.equal(existsSync(handed), false);
+    await assertAccessible(handed, false);
     assert.deepEqual(statAnswers(dir, '/copy'), ['4097'], 'read no more');
-    assert.equal(existsSync(join(dir, 'run', '1.held')), false);
+    await assertAccessible(join(dir, 'run', '1.held'), false);
   });
 });
 

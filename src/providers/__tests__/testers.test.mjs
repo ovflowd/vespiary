@@ -10,6 +10,7 @@ import { createCodexAdapter } from '../codex/index.mjs';
 import { createGrokAdapter } from '../grok/index.mjs';
 import { createPerplexityAdapter } from '../perplexity/index.mjs';
 import { createAccountTester } from '../testers.mjs';
+import { writeFakeClaude } from './fake-claude.mjs';
 
 /** @import { Account } from '#services/types.d.ts' */
 
@@ -124,17 +125,7 @@ describe('account testers', () => {
     );
     const home = temp.path;
     const claude = join(home, 'claude');
-    await writeFile(
-      claude,
-      [
-        '#!/bin/sh',
-        'if [ "$1" = "--version" ]; then echo "2.1.99 (Claude Code)"; exit 0; fi',
-        'if [ "$1 $2" = "auth status" ]; then test -f "$CLAUDE_CONFIG_DIR/.credentials.json"; exit $?; fi',
-        'exit 2',
-        '',
-      ].join('\n'),
-      { mode: 0o755 }
-    );
+    await writeFakeClaude(claude);
     const test = createAccountTester(createClaudeAdapter(), {
       home,
       providers: async () => ({ claude: { command: claude } }),

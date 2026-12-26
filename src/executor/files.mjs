@@ -24,10 +24,10 @@ import {
  *
  * @returns {number | null} The uid
  */
-const ownUid = () =>
-  typeof process.getuid === 'function' ? process.getuid() : null;
+const ownUid = () => process.getuid?.() ?? null;
 
-/** What open says for something that this process may not open. */
+/** What open says for something that this process may not open.
+ * @type {Set<string | undefined>} */
 const DENIED = new Set(['EACCES', 'EPERM']);
 
 /**
@@ -46,7 +46,7 @@ const chmodOwned = async (path, kind, nextMode) => {
   try {
     opened = await openNoFollow(path, kind);
   } catch (error) {
-    if (/** @type {any} */ (error).code === 'ENXIO') {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code === 'ENXIO') {
       return 'foreign';
     }
     throw error;
@@ -140,7 +140,7 @@ export const chmodIfAllowed = async (path, mode) => {
 
     return changed;
   } catch (error) {
-    if (DENIED.has(/** @type {any} */ (error).code)) {
+    if (DENIED.has(/** @type {NodeJS.ErrnoException} */ (error).code)) {
       return false;
     }
     throw error;
@@ -210,7 +210,7 @@ export const shareClosed = async path => {
       return 0o700;
     });
   } catch (error) {
-    if (DENIED.has(/** @type {any} */ (error).code)) {
+    if (DENIED.has(/** @type {NodeJS.ErrnoException} */ (error).code)) {
       return;
     }
     throw error;

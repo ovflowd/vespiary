@@ -191,3 +191,6 @@ export const MEDIA_TYPES = /** @type {const} */ ({
   html: 'text/html',
   prometheus: 'text/plain; version=0.0.4',
 });
+
+/** Named segments in Fastify route paths. */
+export const FASTIFY_PATH_PARAM = /:(\w+)/g;

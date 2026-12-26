@@ -23,6 +23,10 @@ import { useMergeQueue } from '../lib/queue-resource.mjs';
 import { useProjects } from '../lib/resources.mjs';
 import { deniedReason, isAdmin, isProjectLimited } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
+import {
+  pageCheckState,
+  selectionCheckbox,
+} from '../lib/selection-checkbox.mjs';
 import { status } from '../lib/status.mjs';
 import { toast } from '../lib/toast.mjs';
 import { JobBulk } from './queue/bulk.mjs';
@@ -88,17 +92,19 @@ const clearQueue = async ({ project, name, state }) => {
 const SelectAll = ({ list, selection }) => {
   const picked = list.filter(job => selection.ids.has(job.id)).length;
 
-  return html`<input
-    type="checkbox"
-    aria-label="Select all jobs on this page"
-    checked=${list.length > 0 && picked === list.length}
-    indeterminate=${picked > 0 && picked < list.length}
-    onChange=${(/** @type {any} */ event) =>
+  return selectionCheckbox({
+    label: 'Select all jobs on this page',
+    ...pageCheckState(list.length, picked),
+    /**
+     * Pick or clear the jobs shown on this page.
+     * @param {Event & {currentTarget: HTMLInputElement}} event - Native change event
+     */
+    onChange: event =>
       selection.pickAll(
         list.map(job => job.id),
         event.currentTarget.checked
-      )}
-  />`;
+      ),
+  });
 };
 
 /**

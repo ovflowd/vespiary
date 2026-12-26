@@ -1,3 +1,5 @@
+/** @import {Invocation} from '#providers/types.d.ts' */
+/** @import {Server} from '#services/catalog/hub-index.mjs' */
 import assert from 'node:assert/strict';
 import { hash } from 'node:crypto';
 import { mkdir, readFile, stat } from 'node:fs/promises';
@@ -19,7 +21,7 @@ import { listenForTools, toolGate } from '../tool-policy.mjs';
 
 for (const provider of ['claude', 'codex', 'grok', 'copilot', 'opencode']) {
   it(`configures a private ${provider} tool bridge`, () => {
-    /** @type {import('#providers/types.d.ts').Invocation} */
+    /** @type {Invocation} */
     const run = {
       command: provider,
       args: [],
@@ -154,25 +156,24 @@ it('enforces tool overrides and asks the owner once per job or per call', async 
     { project: 'demo', title: 'test', prompt: 'test' },
     { by: 'test' }
   );
-  const server =
-    /** @type {import('#services/catalog/hub-index.mjs').Server} */ ({
-      name: 'docs',
-      publisher: 'example',
-      version: '1',
-      description: 'docs',
-      tags: [],
-      transport: 'http',
-      url: 'https://example.org',
-      global: true,
-      projects: {},
-      jobs: {},
-      tools: [
-        { name: 'read', description: 'Read', policy: 'allow' },
-        { name: 'write', description: 'Write', policy: 'once' },
-        { name: 'exec', description: 'Execute', policy: 'deny' },
-        { name: 'send', description: 'Send' },
-      ],
-    });
+  const server = /** @type {Server} */ ({
+    name: 'docs',
+    publisher: 'example',
+    version: '1',
+    description: 'docs',
+    tags: [],
+    transport: 'http',
+    url: 'https://example.org',
+    global: true,
+    projects: {},
+    jobs: {},
+    tools: [
+      { name: 'read', description: 'Read', policy: 'allow' },
+      { name: 'write', description: 'Write', policy: 'once' },
+      { name: 'exec', description: 'Execute', policy: 'deny' },
+      { name: 'send', description: 'Send' },
+    ],
+  });
   const gate = toolGate(services, job.id, [{ server, revision: 'v1' }]);
   /** @param {string} name - Tool */
   const call = name => gate({ server: 'docs', name, arguments: { x: 1 } });

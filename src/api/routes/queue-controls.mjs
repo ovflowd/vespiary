@@ -101,7 +101,7 @@ export const control = action =>
     // Only an admin may release a job held for a remote runner's approval.
     const release = authOf(request).role === 'admin';
     const choice =
-      action === 'park' ? {} : validate(rerunBody, request.body ?? {}, 'body');
+      action === 'park' ? {} : validate(rerunBody, request.body, 'body');
     checkAccount(request, choice);
     const pending =
       action === 'park'

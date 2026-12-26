@@ -5,7 +5,7 @@ import { html } from '../../lib/html.mjs';
 import { SearchField } from '../fields.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
-/** @import { SearchFieldProps } from '../fields.mjs' */
+/** @import { SearchFieldProps } from '../fields/types.d.ts' */
 
 /**
  * A search field with what it applied shown below it.

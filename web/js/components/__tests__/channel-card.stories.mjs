@@ -1,8 +1,9 @@
-import { expect, spyOn, userEvent } from 'storybook/test';
+import { expect, spyOn, userEvent, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { ChannelCard } from '../channels/channel-card.mjs';
+import { TestMessageDialog } from '../channels/test-message-dialog.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -99,6 +100,7 @@ const shows =
 export default {
   title: 'Channels/ChannelCard',
   component: ChannelCard,
+  subcomponents: { TestMessageDialog },
   args: { channel: WHATSAPP, onChanged: () => {}, onEdit: () => {} },
   beforeEach: () => {
     const get = spyOn(api, 'get').mockImplementation(async () => ({
@@ -370,4 +372,28 @@ export const Disabled = {
     },
   },
   play: shows('Enable', ['Edit', 'Remove'], null),
+};
+
+/** @type {StoryObj<typeof ChannelCard>} */
+export const SendTestMessage = {
+  args: { channel: TELEGRAM },
+  play: async ({ canvas }) => {
+    const post = spyOn(api, 'post').mockResolvedValue({ ok: true });
+    try {
+      await userEvent.click(
+        canvas.getByRole('button', { name: 'Test message' })
+      );
+      const dialog = canvas.getByRole('dialog', {
+        name: 'Send a test message',
+      });
+      await userEvent.click(
+        within(dialog).getByRole('button', { name: 'Send' })
+      );
+      await expect(post).toHaveBeenCalledWith('/messaging/channels/ops/test', {
+        text: 'Hello from Vespiary',
+      });
+    } finally {
+      post.mockRestore();
+    }
+  },
 };

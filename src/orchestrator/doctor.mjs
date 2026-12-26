@@ -2,7 +2,8 @@ import { MAX_LISTED } from './constants.mjs';
 import { recordAnswers } from './decisions.mjs';
 import { doctorAction, observeDoctor } from './doctor-policy.mjs';
 import { nudgeText, validDecision, workForTimeouts } from './messages.mjs';
-import { classifyPane, promptInput } from './pane.mjs';
+import { promptInput } from './pane.mjs';
+import { captureSessionView } from './session-view.mjs';
 import { endAlerts } from './start-backoff.mjs';
 
 /** @import { TmuxDriver } from './tmux/driver.mjs' */
@@ -14,10 +15,8 @@ import { endAlerts } from './start-backoff.mjs';
  * @param {Session} session - Running provider
  */
 const promptBlocker = async (driver, session) => {
-  const { runtime } = driver;
-  const hints = runtime.getProvider(session.provider).paneHints;
-  const text = await driver.captureInput(hints);
-  const view = classifyPane(text, hints, runtime.clock.now());
+  const { hints, text, view } = await captureSessionView(driver, session);
+
   if (view.busy) {
     return 'agent busy';
   }

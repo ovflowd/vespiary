@@ -29,39 +29,47 @@ export const MERGE_ROUTES = [
     async handler(ctx, request) {
       const queues = await lanes(ctx);
       const results = await ctx.services.ci.results(
-        queues.flatMap(q => q.entries.map(e => e.head))
+        queues.flatMap(queue => queue.entries.map(entry => entry.head))
       );
-      const ids = queues.flatMap(q =>
-        q.entries.flatMap(e =>
-          e.state === 'removed' ? [e.id] : [e.id, e.review]
+      const ids = queues.flatMap(queue =>
+        queue.entries.flatMap(entry =>
+          entry.state === 'removed' ? [entry.id] : [entry.id, entry.review]
         )
       );
       const labels = await ctx.services.jobs.mergeLabels([...new Set(ids)]);
       const refused = await readRefusals(ctx, queues);
       /** @type {Map<string,import('./landing-view.mjs').Viewed>} */
       const views = new Map();
-      for (const q of queues) {
-        for (const e of q.entries) {
-          if (e.state === 'needs decision') {
-            const view = await landingView(ctx, authOf(request), q, e);
-            views.set(q.key + e.id, view);
-          }
+      for (const queue of queues) {
+        const undecided = queue.entries.filter(
+          entry => entry.state === 'needs decision'
+        );
+
+        for (const entry of undecided) {
+          const view = await landingView(ctx, authOf(request), queue, entry);
+          views.set(queue.key + entry.id, view);
         }
       }
-      return queues.map((q, i) => ({
-        ...q,
+
+      return queues.map((queue, i) => ({
+        ...queue,
         // Approved work goes to the first branch of its project.
         refused: refused.filter(
           r => i === queues.findIndex(other => other.project === r.project)
         ),
-        entries: q.entries.map(e => ({
-          ...e,
-          ...views.get(q.key + e.id),
-          ci: results.get(q.project + e.head),
-          title: labels.get(e.id)?.title,
-          parentId: labels.get(e.id)?.parentId,
-          verdict: labels.get(e.review)?.verdict,
-        })),
+        entries: queue.entries.map(entry => {
+          const landing = views.get(queue.key + entry.id);
+          const job = labels.get(entry.id);
+
+          return {
+            ...entry,
+            ...landing,
+            ci: results.get(queue.project + entry.head),
+            title: job?.title,
+            parentId: job?.parentId,
+            verdict: labels.get(entry.review)?.verdict,
+          };
+        }),
       }));
     },
   },

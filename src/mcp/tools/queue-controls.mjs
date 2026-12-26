@@ -4,10 +4,36 @@ import { enqueueWatched } from '#runners/hold.mjs';
 import { accountFields } from '#services/queue/account.mjs';
 import { runAgain } from '#services/queue/rerun.mjs';
 
+import { jobId } from './input-schemas.mjs';
 import { assertNoUnauthorizedAsk } from './request-checks.mjs';
 import { audit, defineTool, jobSummary, result } from './shared.mjs';
 
-const jobId = z.string().min(1).max(100);
+/** @import { ToolCall } from '../types.d.ts' */
+
+const jobAccountInput = z.strictObject({
+  id: jobId,
+  account_id: accountFields.accountId,
+  account_failover: accountFields.accountFailover,
+});
+
+/**
+ * Applies enqueue's request and reference restrictions to a rerun, including
+ * the runner hold when a remote request is awaiting approval.
+ * @param {ToolCall} call - Authenticated caller
+ * @param {Parameters<Parameters<typeof runAgain>[3]>[0]} input - New job
+ */
+const enqueueRerun = async (call, input) => {
+  if (call.auth.role !== 'admin') {
+    await assertNoUnauthorizedAsk(call, input.project);
+  }
+
+  const actor =
+    call.auth.role === 'orchestrator'
+      ? { ...call.actor, referenceScope: [] }
+      : call.actor;
+
+  return enqueueWatched(call.services, input, actor);
+};
 
 /**
  * Holding, resuming, retrying and rerunning single jobs. A job held for a
@@ -45,11 +71,7 @@ export const queueControlTools = [
     description:
       'Resume a waiting job in place, retry with remaining attempts or queue a new job. New jobs default to automatic selection and follow queue_enqueue approval rules.',
     access: 'steer',
-    input: z.strictObject({
-      id: jobId,
-      account_id: accountFields.accountId,
-      account_failover: accountFields.accountFailover,
-    }),
+    input: jobAccountInput,
     annotations: { destructiveHint: false, openWorldHint: false },
     /** Run again with the same restrictions as queue_enqueue.
      * @param args - Job id
@@ -60,18 +82,7 @@ export const queueControlTools = [
         call.services,
         args.id,
         { actor: call.actor, keepAccount: false, ...choice(args) },
-        async input => {
-          if (call.auth.role !== 'admin') {
-            await assertNoUnauthorizedAsk(call, input.project);
-          }
-          return enqueueWatched(
-            call.services,
-            input,
-            call.auth.role === 'orchestrator'
-              ? { ...call.actor, referenceScope: [] }
-              : call.actor
-          );
-        }
+        input => enqueueRerun(call, input)
       );
       await audit(call, 'job.run-again', job.id, {
         source: args.id,
@@ -90,11 +101,7 @@ export const queueControlTools = [
     description:
       'Put a parked or cancelled job back in the queue at its old place, with its attempts reset.',
     access: 'steer',
-    input: z.strictObject({
-      id: jobId,
-      account_id: accountFields.accountId,
-      account_failover: accountFields.accountFailover,
-    }),
+    input: jobAccountInput,
     annotations: { destructiveHint: false, openWorldHint: false },
     /**
      * Runs `queue_resume`.
@@ -121,11 +128,7 @@ export const queueControlTools = [
     description:
       'Queue a failed, parked or cancelled job again at the end of its priority, with a fresh attempt count.',
     access: 'steer',
-    input: z.strictObject({
-      id: jobId,
-      account_id: accountFields.accountId,
-      account_failover: accountFields.accountFailover,
-    }),
+    input: jobAccountInput,
     annotations: { destructiveHint: false, openWorldHint: false },
     /**
      * Runs `job_retry`.
@@ -155,11 +158,7 @@ export const queueControlTools = [
       'Unlike job_retry, the original job and its result stay as they are. The same checks as queue_enqueue ' +
       'without request_id apply, and a rerun can wait for a runner approval like any job you queue.',
     access: 'steer',
-    input: z.strictObject({
-      id: jobId,
-      account_id: accountFields.accountId,
-      account_failover: accountFields.accountFailover,
-    }),
+    input: jobAccountInput,
     annotations: { destructiveHint: false, openWorldHint: false },
     /**
      * Runs `job_rerun`.
@@ -174,17 +173,7 @@ export const queueControlTools = [
         ...choice(args),
       });
 
-      if (call.auth.role !== 'admin') {
-        await assertNoUnauthorizedAsk(call, input.project);
-      }
-
-      const { job, approvalRef } = await enqueueWatched(
-        call.services,
-        input,
-        call.auth.role === 'orchestrator'
-          ? { ...call.actor, referenceScope: [] }
-          : call.actor
-      );
+      const { job, approvalRef } = await enqueueRerun(call, input);
       await audit(call, 'job.rerun', job.id, {
         rerunOf: args.id,
         projectId: job.projectId,
@@ -211,7 +200,11 @@ export const queueControlTools = [
   }),
 ];
 
-/** @param {{account_id?:string|null,account_failover?:boolean}} args - Tool options */
-function choice(args) {
-  return { accountId: args.account_id, accountFailover: args.account_failover };
-}
+/**
+ * Maps the tool's account selection to the queue service's release options.
+ * @param {z.output<typeof jobAccountInput>} args - Validated job and account selection
+ */
+const choice = ({ account_id, account_failover }) => ({
+  accountId: account_id,
+  accountFailover: account_failover,
+});

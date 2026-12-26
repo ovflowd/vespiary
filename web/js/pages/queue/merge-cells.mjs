@@ -31,7 +31,7 @@ import { needsReconciliation } from './merge-actions.mjs';
 import { Grip } from './merge-grip.mjs';
 import { RepairDetails } from './repair-details.mjs';
 
-/** @import { RowProps } from './merge-table.mjs' */
+/** @import { RowProps } from './types.d.ts' */
 
 /** @param {RowProps} props - Work, relation and place in the queue */
 export function workCell(props) {

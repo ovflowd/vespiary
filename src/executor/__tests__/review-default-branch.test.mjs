@@ -5,6 +5,7 @@ import { it } from 'node:test';
 
 import { reviewSandbox } from '#test/bubblewrap.mjs';
 import {
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   git,
@@ -77,10 +78,7 @@ for (const { name, branch, move, wanted, renamed } of cases) {
     }
     const h = await createExecutorHarness();
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     const source = await createSourceRepo();
     h.track(source);
     /** @param {string} text - What CLAUDE.md says now */

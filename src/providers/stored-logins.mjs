@@ -4,6 +4,8 @@ import { z } from 'zod';
 
 import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
 
+import { CODEX_CLAIMS } from './constants.mjs';
+
 /**
  * The logins the CLIs renew, as their login files hold them. A job's agent can
  * write its copy, so only the fields named here are read from one and put into
@@ -21,8 +23,6 @@ import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
  * newest for good. Grok gives a login without an expiry 30 days.
  */
 const EXPIRY_AHEAD_MS = 40 * DAY_MS;
-
-const CODEX_CLAIMS = 'https://api.openai.com/auth';
 
 const token = z.string().regex(/^[\x21-\x7E]+$/);
 const optionalText = z.string().nullish();

@@ -10,14 +10,17 @@ import { nodeFileTools } from '#mcp/tools/node-files.mjs';
 import { approve, startTestDaemon } from '#test/daemon.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { tempDirectory } from '#test/temp.mjs';
-import { waitUntil } from '#test/wait.mjs';
 
 import { createClusterModule } from '../../index.mjs';
 import { createRemoteQueueClient } from '../../remote-queue.mjs';
-import { getTunnelHub } from '../../tunnel/hub.mjs';
 import { FILE_LIMITS } from '../constants.mjs';
 import { supportsAnchoredWalk } from '../directory.mjs';
 import { createNodeFiles, fetchAccess } from '../primary.mjs';
+import {
+  enableNodeFiles,
+  waitForNodeTunnel,
+  writeOutgoing,
+} from './node-files-setup.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { ToolCall } from '#mcp/types.d.ts' */
@@ -320,10 +323,7 @@ describe('node files on the primary', () => {
   });
 
   it('always asks before a drop and lands it create-only', async () => {
-    const outgoing = join(d.daemon.ctx.paths.files, 'outgoing');
-
-    await mkdir(outgoing, { recursive: true });
-    await writeFile(join(outgoing, 'report.txt'), 'the report');
+    await writeOutgoing(d, 'report.txt', 'the report');
 
     const args = { node: nodeId, root: 'inbox', source: 'outgoing/report.txt' };
     const asked = await run(d, 'node_put', args);
@@ -517,11 +517,7 @@ describe('node files over the tunnel', () => {
     const health = await satellite.adminFetch('/healthz');
     assert.equal(health.status, 200);
     const nodeId = satellite.daemon.ctx.nodeId;
-    const hub = getTunnelHub(primary.daemon.ctx);
-
-    await waitUntil(() => Boolean(hub?.connected(nodeId)), {
-      what: 'the tunnel',
-    });
+    await waitForNodeTunnel(primary, nodeId);
 
     const files = createNodeFiles(primary.daemon.ctx);
 
@@ -530,19 +526,7 @@ describe('node files over the tunnel', () => {
       /** @param {any} error */ error => error.code === 'E_FORBIDDEN'
     );
 
-    await primary.services.nodes.setCapabilities(
-      nodeId,
-      { enable: ['files'], disable: [] },
-      { by: 'test' }
-    );
-    await waitUntil(
-      async () => {
-        const self = await satellite.services.nodes.get(nodeId);
-
-        return self.capabilities.includes('files');
-      },
-      { what: 'the satellite to mirror files' }
-    );
+    await enableNodeFiles(primary, satellite, nodeId);
 
     const look = files.look('laptop', 'files.ls', { root: 'outbox' });
     if (!supportsAnchoredWalk()) {
@@ -642,23 +626,8 @@ describe('node files over the tunnel', () => {
       ],
     });
     const { nodeId } = satellite.daemon.ctx;
-    const hub = getTunnelHub(primary.daemon.ctx);
-    await waitUntil(() => Boolean(hub?.connected(nodeId)), {
-      what: 'the tunnel',
-    });
-    await primary.services.nodes.setCapabilities(
-      nodeId,
-      { enable: ['files'], disable: [] },
-      { by: 'test' }
-    );
-    await waitUntil(
-      async () => {
-        const self = await satellite.services.nodes.get(nodeId);
-
-        return self.capabilities.includes('files');
-      },
-      { what: 'the satellite to mirror files' }
-    );
+    await waitForNodeTunnel(primary, nodeId);
+    await enableNodeFiles(primary, satellite, nodeId);
 
     for (const name of ['laptop', 'LAPTOP', nodeId]) {
       const { node } = await rejoin(name);

@@ -3,6 +3,7 @@ import { expect, spyOn } from 'storybook/test';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { UsagePage } from '../../pages/usage.mjs';
+import layout from './story-layout.module.css';
 import { expectTableFits } from './table-fits.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -66,7 +67,7 @@ export const Providers = {
  */
 export const SmallLaptop = {
   beforeEach: Providers.beforeEach,
-  render: () => html`<div style="max-width: 792px"><${UsagePage} /></div>`,
+  render: () => html`<div class=${layout.overviewFrame}><${UsagePage} /></div>`,
   play: async ({ canvas, canvasElement }) => {
     await canvas.findByText('Claude Code');
     await expectTableFits(canvasElement);

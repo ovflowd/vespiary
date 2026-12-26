@@ -129,10 +129,12 @@ for (const kind of /** @type {const} */ (['file', 'folder'])) {
       let resolved = 0;
       try {
         for (let round = 0; round < 300; round++) {
-          await resolve(paths.root, seen).then(
-            () => resolved++,
-            () => {}
-          );
+          try {
+            await resolve(paths.root, seen);
+            resolved++;
+          } catch {
+            // Losing the race is allowed.
+          }
         }
       } finally {
         await agent.terminate();
@@ -176,18 +178,20 @@ for (const kind of /** @type {const} */ (['file', 'folder'])) {
         await rename(join(root, 'link'), kind === 'file' ? file : folder);
       };
       const answer = 'export const target = 1, incoming = 1;\n';
-      const error = await replay(
-        /** @type {any} */ ({ run }),
-        /** @type {any} */ ({
-          workspace: { root, baseCommit },
-          job: { metadata: { reviewedBase, mergeHead, answers: [answer] } },
-          gitUser: { name: 'Queue', email: 'queue@example.org' },
-        }),
-        { cwd: root, env: { PATH: process.env.PATH ?? '', HOME: root } }
-      ).then(
-        () => null,
-        thrown => thrown
-      );
+      let error = null;
+      try {
+        await replay(
+          /** @type {any} */ ({ run }),
+          /** @type {any} */ ({
+            workspace: { root, baseCommit },
+            job: { metadata: { reviewedBase, mergeHead, answers: [answer] } },
+            gitUser: { name: 'Queue', email: 'queue@example.org' },
+          }),
+          { cwd: root, env: { PATH: process.env.PATH ?? '', HOME: root } }
+        );
+      } catch (thrown) {
+        error = thrown;
+      }
       const own = await readFile(secret, 'utf8');
       assert.equal(own, PRIVATE);
       if (kind === 'file') {

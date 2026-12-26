@@ -33,13 +33,7 @@ export const rotateToken = async (ctx, deps, { pool, slot, path }) => {
 
   const scope = slotScope(pool, slot);
 
-  await ctx.services.tokens.revokeScope(scope);
-
-  const token = await ctx.services.tokens.create({
-    label: `runner ${pool.name}/${slot.n}`,
-    role: 'runner',
-    scope,
-  });
+  const token = await issueSlotToken(ctx, scope, pool, slot);
   const config = {
     mcpServers: {
       vespiary: {
@@ -70,4 +64,20 @@ export const dropToken = async (ctx, deps, { pool, slot, path }) => {
     await ctx.services.tokens.revokeScope(slotScope(pool, slot));
     await ctx.services.runners.setSlotToken(pool.id, slot.n, null);
   }
+};
+
+/** Retire the previous session before issuing a replacement for its scope.
+ * @param {ModuleContext} ctx - Token service context
+ * @param {string} scope - Existing slot scope
+ * @param {RunnerPool} pool - Pool for the token label
+ * @param {RunnerSlot} slot - Session slot
+ */
+export const issueSlotToken = async (ctx, scope, pool, slot) => {
+  await ctx.services.tokens.revokeScope(scope);
+
+  return ctx.services.tokens.create({
+    label: `runner ${pool.name}/${slot.n}`,
+    role: 'runner',
+    scope,
+  });
 };

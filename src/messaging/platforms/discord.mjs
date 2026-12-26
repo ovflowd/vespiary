@@ -111,7 +111,7 @@ const loginFailure = error => {
  *
  * @implements {Platform}
  */
-export class DiscordPlatform extends PlatformBase {
+class DiscordPlatform extends PlatformBase {
   platform = /** @type {const} */ ('discord');
   capabilities = { reactions: true, pairing: false, members: true };
   /** @type {ChannelConfig} */

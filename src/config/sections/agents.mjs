@@ -49,6 +49,18 @@ export const orchestratorFallbacks = z
   )
   .nullish();
 
+/** Settings shared by the default orchestrator and each instance. */
+const orchestratorFields = {
+  provider: providerId.default('claude'),
+  fallbacks: orchestratorFallbacks,
+  effort,
+  model: modelId.nullable().default(null),
+  account: z.string().min(1).nullable().default(null),
+  accountFailover: z.boolean().optional(),
+  mode: z.enum(['tmux', 'headless']).default('tmux'),
+  enabled: z.boolean().default(true),
+};
+
 /**
  * One more orchestrator besides `main`, each with its own provider, account
  * and session; the prompt, guard and routing are shared.
@@ -58,27 +70,13 @@ export const orchestratorInstanceSchema = z
     id: orchestratorId.refine(id => id !== MAIN_ORCHESTRATOR, {
       message: `"${MAIN_ORCHESTRATOR}" is reserved for the default orchestrator`,
     }),
-    provider: providerId.default('claude'),
-    fallbacks: orchestratorFallbacks,
-    effort,
-    model: modelId.nullable().default(null),
-    account: z.string().min(1).nullable().default(null),
-    accountFailover: z.boolean().optional(),
-    mode: z.enum(['tmux', 'headless']).default('tmux'),
-    enabled: z.boolean().default(true),
+    ...orchestratorFields,
   })
   .refine(validEffort, 'Unsupported orchestrator effort');
 
 export const orchestratorSchema = z
   .strictObject({
-    provider: providerId.default('claude'),
-    fallbacks: orchestratorFallbacks,
-    effort,
-    model: modelId.nullable().default(null),
-    account: z.string().min(1).nullable().default(null),
-    accountFailover: z.boolean().optional(),
-    mode: z.enum(['tmux', 'headless']).default('tmux'),
-    enabled: z.boolean().default(true),
+    ...orchestratorFields,
     promptAppend: z.string().max(20_000).default(''),
     // Vespiary's status line in a Claude Code TUI session, which records its
     // usage windows; off leaves the owner's own status line there.

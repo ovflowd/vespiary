@@ -33,6 +33,7 @@ import {
 } from '../constants.mjs';
 import { createOrchestrator } from '../controller.mjs';
 import { LAUNCHER_PATH } from '../launch.mjs';
+import { holdEnter } from './delivery-helpers.mjs';
 import { ADVERSARIAL_PANES } from './fixtures/adversarial-panes.mjs';
 import {
   createFakeProvider,
@@ -698,11 +699,20 @@ describe('orchestrator controller (tmux mode)', () => {
     assert.equal(seeds[0]?.env.HOME, '/home/test');
   });
 
+  /**
+   * Starts the controller and sets the provider's pane before an account change.
+   * @param {() => {paneHints: typeof h.provider.paneHints}} adapter - Provider
+   * @param {string} pane - Captured input
+   */
+  const preparePane = async (adapter, pane) => {
+    await h.orchestrator.tick();
+    h.provider.paneHints = adapter().paneHints;
+    h.tmux.state.pane = pane;
+  };
+
   for (const [adapter, name, pane] of drafts) {
     it(`preserves multiline drafts on automatic restart (${name})`, async () => {
-      await h.orchestrator.tick();
-      h.provider.paneHints = adapter().paneHints;
-      h.tmux.state.pane = pane;
+      await preparePane(adapter, pane);
       await addAccount(h, 'main');
       await h.orchestrator.tick();
       assert.equal(h.tmux.state.kills, 0);
@@ -712,9 +722,7 @@ describe('orchestrator controller (tmux mode)', () => {
 
   for (const [adapter, name, pane] of logins) {
     it(`automatically restarts from a complete login screen (${name})`, async () => {
-      await h.orchestrator.tick();
-      h.provider.paneHints = adapter().paneHints;
-      h.tmux.state.pane = pane;
+      await preparePane(adapter, pane);
       const account = await addAccount(h, 'main');
       await h.orchestrator.tick();
       assert.equal(h.tmux.sessions.length, 2);
@@ -734,9 +742,7 @@ describe('orchestrator controller (tmux mode)', () => {
     ],
   ])) {
     it(`avoids automatic restart on quoted login options for ${adapter.name}`, async () => {
-      await h.orchestrator.tick();
-      h.provider.paneHints = adapter().paneHints;
-      h.tmux.state.pane = pane;
+      await preparePane(adapter, pane);
       await addAccount(h, 'main');
       await h.orchestrator.tick();
       assert.equal(h.tmux.state.kills, 0);
@@ -1255,14 +1261,7 @@ describe('orchestrator controller (tmux mode)', () => {
   it('alerts once if Enter is swallowed even after clearing and resending', async () => {
     await h.orchestrator.tick();
     await postRequest(h);
-    const send = h.tmux.sendKeys;
-    h.tmux.sendKeys = async (...keys) => {
-      if (keys[0] === 'Enter') {
-        h.tmux.typed.push(keys);
-        return;
-      }
-      await send(...keys);
-    };
+    holdEnter(h.tmux);
     await h.orchestrator.tick();
     assert.equal(enterPresses(h), 3);
     const stuck = await h.orchestrator.status();
@@ -2692,6 +2691,19 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     await h.orchestrator.start();
   };
 
+  /** Starts a tmux session on a soft pin with a fallback account. */
+  const openSoftPin = async () => {
+    await open({}, 'tmux');
+    const pin = await addAccount(h, 'primary');
+    const other = await addAccount(h, 'other');
+    await h.services.settings.update('orchestrator', {
+      account: pin.id,
+      accountFailover: true,
+    });
+    await h.orchestrator.tick();
+    return { pin, other };
+  };
+
   it('passes what detection found to the builder and refuses a provider that is not installed', async () => {
     await open({
       detected: { installed: true, version: '1.2.3', via: 'opencode' },
@@ -2922,14 +2934,7 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
     ['an unreadable prompt', 'redrawing', 'no readable prompt'],
   ]) {
     it(`keeps ${kind} until the prompt is empty before changing accounts`, async () => {
-      await open({}, 'tmux');
-      const pin = await addAccount(h, 'primary');
-      const other = await addAccount(h, 'other');
-      await h.services.settings.update('orchestrator', {
-        account: pin.id,
-        accountFailover: true,
-      });
-      await h.orchestrator.tick();
+      const { pin, other } = await openSoftPin();
       h.tmux.state.pane = String(pane);
       await h.services.accounts.setCooldown(pin.id, {
         until: h.clock.now() + 60 * MIN,
@@ -2983,14 +2988,7 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
   });
 
   it('moves a running orchestrator off a disabled soft pin and reports a strict hold', async () => {
-    await open({}, 'tmux');
-    const pin = await addAccount(h, 'primary');
-    const other = await addAccount(h, 'other');
-    await h.services.settings.update('orchestrator', {
-      account: pin.id,
-      accountFailover: true,
-    });
-    await h.orchestrator.tick();
+    const { pin, other } = await openSoftPin();
     await h.services.accounts.update(pin.id, { enabled: false });
     await h.orchestrator.tick();
     const moved = await h.orchestrator.status();

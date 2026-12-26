@@ -12,14 +12,12 @@ Follow [Releasing](../../../CONTRIBUTING.md#releasing). This page adds what is e
 ## Version
 
 - Write the version's section of `CHANGELOG.md`: the release takes it as its notes.
-
 - The container tests name the version. Update them with the release.
 
 ## Release notes
 
 - Upgrade steps, and what the owner must run.
 - Mixed versions: update the primary first, then every node.
-
 - Whether service units, settings keys or the database schema changed. If not, say that
   `vespiary install service` is not needed.
 - Known limits that remain, as [docs/security.md](../../../docs/security.md) describes them. Do not

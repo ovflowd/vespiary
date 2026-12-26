@@ -25,6 +25,7 @@ import {
 } from '../stall.mjs';
 import { loadState } from '../state.mjs';
 
+/** @import {TestContext} from 'node:test' */
 /** @import { ExecutorRuntime, JobActivity, QuietJob, TrackedJob } from '../types.d.ts' */
 
 const SECOND_USEC = 1e6;
@@ -143,7 +144,7 @@ const jobRunning = async script => {
  * Runs an agent under what stands in for the wrapper: it starts the agent, then
  * reads a file of its own again and again.
  *
- * @param {import('node:test').TestContext} t - The test, which stops both
+ * @param {TestContext} t - The test, which stops both
  * @param {string} agent - What the agent runs
  * @returns {Promise<number | null>} The bytes the job moved in a second, or
  * null where nobody can tell

@@ -6,12 +6,14 @@ import { enqueueSchema } from '#services/queue/manage.mjs';
 import { prioritySchema } from '#services/utils.mjs';
 import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 
+import { IDEMPOTENT_WRITE } from '../constants.mjs';
 import {
   confirmIfPerson,
   confirmInput,
   confirmsDestructive,
 } from './confirm.mjs';
 import { searchInput } from './history.mjs';
+import { jobId } from './input-schemas.mjs';
 import { authorizeEnqueue } from './queue-authorization.mjs';
 import { queueClearTool } from './queue-clear.mjs';
 import { queueControlTools } from './queue-controls.mjs';
@@ -29,7 +31,6 @@ import {
 
 /** @import { ToolCall } from '../types.d.ts' */
 
-const jobId = z.string().min(1).max(100);
 const cancelInput = z.strictObject({
   id: jobId,
   reason: z.string().trim().min(1).max(500).optional(),
@@ -310,11 +311,7 @@ export const queueTools = [
       'Set the priority of a queued or parked job (higher runs first; -1000..1000).',
     access: 'steer',
     input: z.strictObject({ id: jobId, priority: prioritySchema }),
-    annotations: {
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false,
-    },
+    annotations: IDEMPOTENT_WRITE,
     /**
      * Runs `queue_set_priority`.
      *
@@ -348,11 +345,7 @@ export const queueTools = [
       'job is acknowledged; see jobs_unacked.',
     access: 'orchestrator',
     input: z.strictObject({ ids: z.array(jobId).min(1).max(500) }),
-    annotations: {
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false,
-    },
+    annotations: IDEMPOTENT_WRITE,
     /**
      * Runs `ack_jobs`.
      *

@@ -23,6 +23,18 @@ const account = fields =>
     ...fields,
   });
 
+/**
+ * Records the environments checked by a successful login probe.
+ *
+ * @param {Record<string, string>[]} probes - Recorded environments
+ * @returns {(env: Record<string, string>) => Promise<{ installed: boolean, authenticated: boolean }>} The probe
+ */
+const recordLoginProbe = probes => async env => {
+  probes.push(env);
+
+  return { installed: true, authenticated: true };
+};
+
 describe('resolveLogin', () => {
   const adapter = createCodexAdapter();
   const loggedOut = { installed: true, authenticated: false };
@@ -35,10 +47,7 @@ describe('resolveLogin', () => {
       detected: { installed: true, authenticated: true },
       accounts: [account({})],
       home: '/nonexistent',
-      detectWith: async env => {
-        probes.push(env);
-        return { installed: true, authenticated: true };
-      },
+      detectWith: recordLoginProbe(probes),
     });
     assert.deepEqual(login, {
       authenticated: true,
@@ -64,10 +73,7 @@ describe('resolveLogin', () => {
         account({ id: 'acc_3', provider: 'claude' }),
       ],
       home: temp.path,
-      detectWith: async env => {
-        probes.push(env);
-        return { installed: true, authenticated: true };
-      },
+      detectWith: recordLoginProbe(probes),
     });
     assert.deepEqual(login, {
       authenticated: true,

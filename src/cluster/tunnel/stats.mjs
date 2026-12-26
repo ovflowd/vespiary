@@ -67,6 +67,15 @@ const latencyOf = samples => {
 };
 
 /**
+ * Keeps existing keys and reserves one slot for overflow.
+ * @param {ReadonlyMap<string, unknown>} rows - Counters by key
+ * @param {string} key - Requested key
+ * @returns {string} The bounded key
+ */
+export const boundedKey = (rows, key) =>
+  rows.has(key) || rows.size < TUNNEL_CALL_KEYS - 1 ? key : OTHER_KEY;
+
+/**
  * Finds a counter under its key, sharing `OTHER_KEY` once the map is full.
  *
  * @param {Map<string, CallCounts>} counts - The counts by key
@@ -74,8 +83,7 @@ const latencyOf = samples => {
  * @returns {CallCounts} The mutable counters
  */
 export const callSlot = (counts, key) => {
-  const slot =
-    counts.has(key) || counts.size < TUNNEL_CALL_KEYS - 1 ? key : OTHER_KEY;
+  const slot = boundedKey(counts, key);
   const entry = counts.get(slot) ?? { total: 0, failed: 0, timedOut: 0 };
 
   counts.set(slot, entry);

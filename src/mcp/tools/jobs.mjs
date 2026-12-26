@@ -5,14 +5,16 @@ import { withVisibleParents } from '#api/auth/scope.mjs';
 import { ownView } from '#api/routes/job-stack.mjs';
 import { jobFileSource } from '#cluster/job-files.mjs';
 import { conflict, forbidden, invalid } from '#core/errors.mjs';
+import { cutStart } from '#core/text.mjs';
 import { ago } from '#core/time.mjs';
 import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 
 import { MAX_OUTPUT_CHARS, MAX_RESULT_CHARS } from '../constants.mjs';
+import { jobId } from './input-schemas.mjs';
 import { mergeTools } from './merge-queue.mjs';
 import {
   clip,
-  clipStart,
+  WHOLE_PUSH,
   defineTool,
   isoTime,
   jobSummary,
@@ -35,8 +37,6 @@ const errorLines = job => {
 /** @import { ToolCall } from '../types.d.ts' */
 
 /** @typedef {Awaited<ReturnType<import('#cluster/types.d.ts').JobFileSource['tail']>>} OutputPage */
-
-const jobId = z.string().min(1).max(100);
 
 /**
  * Cuts a satellite's page to the size of one read here, moving its cursor by
@@ -147,7 +147,7 @@ export const jobTools = [
       // Only the executor reads these, and a folder can have hundreds.
       delete found.metadata.finalCommits?.others;
       const agent = call.auth.role === 'agent';
-      const job = /** @type {typeof found} */ (agent ? ownView(found) : found);
+      const job = agent ? ownView(found) : found;
       /** @type {import('#services/types.d.ts').Job[]} */
       let children = [];
       if (!agent) {
@@ -159,9 +159,11 @@ export const jobTools = [
       const usage = await call.services.usage.totals({ jobId: job.id });
       const project = await call.services.projects.get(job.projectId);
       const now = call.ctx.clock.now();
+      const model = job.model ? `/${job.model}` : '';
+      const effort = job.effort ? ` (${job.effort})` : '';
       const lines = [
         `${job.id} [${job.state}] ${job.title}`,
-        `project ${project.name}, ${job.kind} job, ${job.provider}${job.model ? `/${job.model}` : ''}${job.effort ? ` (${job.effort})` : ''}, mode ${job.mode}, ` +
+        `project ${project.name}, ${job.kind} job, ${job.provider}${model}${effort}, mode ${job.mode}, ` +
           `priority ${job.priority}, attempt ${job.attempts}/${job.maxAttempts}`,
         `branch ${job.branch ?? '(not yet)'} from ${job.baseRef ?? 'default'}${job.leaseNode ? `, node ${job.leaseNode}` : ''}`,
         `created ${ago(job.createdAt, now)} by ${job.createdBy}` +
@@ -179,7 +181,7 @@ export const jobTools = [
       lines.push(...errorLines(job));
       lines.push(...cancelLines(job, now));
 
-      const unpushed = unpushedLine(job, 1000);
+      const unpushed = unpushedLine(job, WHOLE_PUSH);
       if (unpushed) {
         lines.push(unpushed);
       }
@@ -241,7 +243,7 @@ export const jobTools = [
           tail,
         });
       }
-      const text = clipStart(output.text, MAX_OUTPUT_CHARS);
+      const text = cutStart(output.text, MAX_OUTPUT_CHARS);
       if (text) {
         return result(text, {
           id: args.id,

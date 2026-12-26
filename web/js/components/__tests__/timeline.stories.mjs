@@ -6,6 +6,7 @@ import { html } from '../../lib/html.mjs';
 import { LiveBadge } from '../live-badge.mjs';
 import { Timeline } from '../timeline.mjs';
 import { Card, Empty } from '../ui.mjs';
+import layout from './story-layout.module.css';
 import { EVERY_KIND } from './timeline-entries.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -245,7 +246,7 @@ export const LongNote = {
  */
 export const NarrowCard = {
   render: args =>
-    html`<div style="max-width: 18rem"><${Timeline} ...${args} /></div>`,
+    html`<div class=${layout.narrowFrame}><${Timeline} ...${args} /></div>`,
   args: {
     entries: [
       {

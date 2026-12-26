@@ -6,17 +6,13 @@ import { apiBase } from '#git/hosts.mjs';
 import { expectOk, hostRequest } from '#git/http.mjs';
 import { appJwt, mintedToken, revokeInstallationToken } from '#git/minting.mjs';
 
-import { PAGE_SIZE } from './constants.mjs';
+import { MAX_INSTALLATIONS, PAGE_SIZE } from './constants.mjs';
 import { listRepos } from './repos.mjs';
 
-/** @import { GitImportDeps } from './git-import.mjs' */
+/** @import { GitImportDeps, HostRepo } from './types.d.ts' */
 /** @import { GitAccountRecord } from '#git/types.d.ts' */
-/** @import { HostRepo } from './types.d.ts' */
 
-// Each installation costs a token mint and its own listing.
-const MAX_INSTALLATIONS = 200;
-
-const installations = z.array(z.object({ id: z.number().int() }));
+const installationPage = z.array(z.object({ id: z.number().int() }));
 
 /**
  * Every repository each of a GitHub App's installations was given. Each
@@ -31,24 +27,24 @@ export const appRepos = async (deps, account) => {
   const privateKey = await accountSecret(deps.services, account);
   const jwt = appJwt(String(account.appId), privateKey, deps.host.now());
   /** @type {{ id: number }[]} */
-  const every = [];
+  const installations = [];
 
-  for (let page = 1; every.length < MAX_INSTALLATIONS; page++) {
+  for (let page = 1; installations.length < MAX_INSTALLATIONS; page++) {
     const found = await hostRequest(
       deps.host.fetch,
       `${apiUrl}/app/installations?per_page=${PAGE_SIZE}&page=${page}`,
       { token: jwt }
     );
-    const listed = installations.safeParse(
+    const listed = installationPage.safeParse(
       expectOk(found, 'list the App installations').body
     );
     if (!listed.success) {
       throw unavailable('GitHub returned an invalid installation listing');
     }
-    const some = listed.data;
-    every.push(...some);
+    const pageItems = listed.data;
+    installations.push(...pageItems);
 
-    if (some.length < PAGE_SIZE) {
+    if (pageItems.length < PAGE_SIZE) {
       break;
     }
   }
@@ -56,7 +52,7 @@ export const appRepos = async (deps, account) => {
   /** @type {HostRepo[]} */
   const repos = [];
 
-  for (const installation of every.slice(0, MAX_INSTALLATIONS)) {
+  for (const installation of installations.slice(0, MAX_INSTALLATIONS)) {
     const minted = await hostRequest(
       deps.host.fetch,
       `${apiUrl}/app/installations/${installation.id}/access_tokens`,
@@ -72,11 +68,11 @@ export const appRepos = async (deps, account) => {
     );
 
     try {
-      const some = await listRepos(
+      const accessible = await listRepos(
         { fetch: deps.host.fetch, base: apiUrl, auth: `Bearer ${token}` },
         'github-app'
       );
-      repos.push(...some);
+      repos.push(...accessible);
     } finally {
       await revokeInstallationToken(deps.host, apiUrl, token);
     }

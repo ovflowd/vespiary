@@ -38,7 +38,7 @@ const createTurns = longestMs => {
  *
  * @returns {<T>(fn: () => Promise<T>) => Promise<T>} Runs `fn` exclusively
  */
-export const createMutex = () => {
+const createMutex = () => {
   /** @type {Promise<void>} */
   let tail = Promise.resolve();
 

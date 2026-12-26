@@ -3,7 +3,7 @@ import { homedir, userInfo } from 'node:os';
 import { posix, dirname, join } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
-import { pathExists, writeFileAtomic } from '#core/fs.mjs';
+import { writeFileAtomic } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
 import { CLI_ENTRY } from '#core/shell.mjs';
 
@@ -76,27 +76,6 @@ export const launchctl = args =>
 /** The login agent may be installed but unloaded during migration. */
 const agentFile = () =>
   join(homedir(), 'Library', 'LaunchAgents', `${LABEL}.plist`);
-
-/** Checks registration without starting or creating a service. */
-export const desktopInstalled = async () => {
-  if (process.platform !== 'win32') {
-    return pathExists(agentFile());
-  }
-  const result = await runCommand(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      "$ErrorActionPreference='Stop'; if (Get-ScheduledTask -TaskPath '\\' | Where-Object TaskName -eq $env:VSP_TASK) { 'installed' }",
-    ],
-    { env: { ...process.env, VSP_TASK: taskName() }, timeoutMs: 30000 }
-  );
-  if (result.code !== 0) {
-    throw invalid(result.stderr || 'Cannot check logon task');
-  }
-  return result.stdout.trim() === 'installed';
-};
 
 /** @param {{windows:boolean,home:string,print:boolean,start:boolean}} options - Service options */
 export const desktopService = async ({ windows, home, print, start }) => {

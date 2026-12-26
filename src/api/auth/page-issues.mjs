@@ -1,4 +1,10 @@
 import { seesProject } from '#services/read-scope.mjs';
+
+import {
+  ISSUE_PAGE_CONCURRENCY,
+  ISSUE_PAGE_TIMEOUT_MS,
+} from '../constants.mjs';
+
 /** @import { Job, Services } from '#services/types.d.ts' */
 /** @import {IssueSummary} from '#services/issues/types.d.ts' */
 
@@ -17,14 +23,11 @@ export const issueKey = item =>
   ]);
 
 /**
- * Share revalidation across the page. Only completed reads can supply metadata.
- * @param {Services} services - Issue service
+ * The page's issues the caller may see, once each.
  * @param {Pick<Job,'links'>[]} jobs - Current page
  * @param {readonly string[]|null} scope - Readable projects
- * @returns {Promise<Map<string,IssueSummary|null>>} The issues that are still
- * readable, null for one the host gave no answer about
  */
-export async function pageIssues(services, jobs, scope) {
+const readableIssues = (jobs, scope) => {
   /** @type {Map<string,IssueSummary>} */
   const pending = new Map();
   /** @type {Map<string,IssueSummary|null>} */
@@ -37,6 +40,19 @@ export async function pageIssues(services, jobs, scope) {
       }
     }
   }
+  return { pending, fresh };
+};
+
+/**
+ * Share revalidation across the page. Only completed reads can supply metadata.
+ * @param {Services} services - Issue service
+ * @param {Pick<Job,'links'>[]} jobs - Current page
+ * @param {readonly string[]|null} scope - Readable projects
+ * @returns {Promise<Map<string,IssueSummary|null>>} The issues that are still
+ * readable, null for one the host gave no answer about
+ */
+export const pageIssues = async (services, jobs, scope) => {
+  const { pending, fresh } = readableIssues(jobs, scope);
   if (!pending.size) {
     return fresh;
   }
@@ -46,7 +62,7 @@ export async function pageIssues(services, jobs, scope) {
   const timer = setTimeout(() => {
     expired = true;
     deadline.resolve(undefined);
-  }, 2000);
+  }, ISSUE_PAGE_TIMEOUT_MS);
   /** Take one lookup at a time from the shared queue. */
   const worker = async () => {
     for (;;) {
@@ -76,11 +92,16 @@ export async function pageIssues(services, jobs, scope) {
   };
   try {
     await Promise.race([
-      Promise.all(Array.from({ length: Math.min(4, pending.size) }, worker)),
+      Promise.all(
+        Array.from(
+          { length: Math.min(ISSUE_PAGE_CONCURRENCY, pending.size) },
+          worker
+        )
+      ),
       deadline.promise,
     ]);
   } finally {
     clearTimeout(timer);
   }
   return fresh;
-}
+};

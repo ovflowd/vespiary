@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { readTextFile } from '#core/fs.mjs';
 import { parseJsonOrNull } from '#core/text.mjs';
 
+import { GITHUB_WEB } from '../constants.mjs';
 import { MAX_EVENT_BYTES, MAX_EVENTS_PER_TICK } from './constants.mjs';
 
 /** @import { GithubScope, HookEvent, SlotJob } from './types.d.ts' */
@@ -211,10 +212,11 @@ const inScope = (scope, repo) => {
  */
 export const jobFromEvent = (event, scope, now) => {
   const repo = event.repo && inScope(scope, event.repo) ? event.repo : null;
-  const url =
-    repo && event.runId
-      ? `https://github.com/${repo}/actions/runs/${event.runId}${event.attempt ? `/attempts/${event.attempt}` : ''}`
-      : null;
+  let url = null;
+  if (repo && event.runId) {
+    const attempt = event.attempt ? `/attempts/${event.attempt}` : '';
+    url = `${GITHUB_WEB}/${repo}/actions/runs/${event.runId}${attempt}`;
+  }
 
   return {
     repo,

@@ -8,9 +8,10 @@ import { policyFor } from './policy.mjs';
 import { transient } from './retry.mjs';
 import { assertParts, candidateOf, includesCommit } from './reviewed-range.mjs';
 
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Project} from '#services/types.d.ts' */
-/** @import {Entry,Lane} from './merge.mjs' */
+/** @import { GitOptions } from '#executor/types.d.ts' */
+/** @import { QueuePosition, Entry, Lane } from './types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Project } from '#services/types.d.ts' */
 
 /** Read only the protected branch. The integration branch may already be gone.
  * An automatic decision also proves the content, as before the push.
@@ -75,8 +76,8 @@ export async function inspectCandidate(ctx, project, lane, entry) {
  * they hold the reviewed change of every member.
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} project - Pinned remote
- * @param {import('#executor/types.d.ts').GitOptions} options - Repository with the target history
- * @param {{lane:Lane,entry:Entry}} work - Leader of the batch
+ * @param {GitOptions} options - Repository with the target history
+ * @param {QueuePosition} work - Leader of the batch
  * @returns {Promise<string|undefined>} Why the batch does not count as landed */
 async function incomplete(ctx, project, options, { lane, entry }) {
   const { mergeMethod } = await policyFor(ctx, project);

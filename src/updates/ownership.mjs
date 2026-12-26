@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { minimalEnv } from '#core/process.mjs';
 
-import { QUERY_TIMEOUT_MS } from './constants.mjs';
+import { QUERY_TIMEOUT_MS, UPDATES_DOCS } from './constants.mjs';
 import { queryPackage } from './system.mjs';
 import { stateOf } from './versions.mjs';
 
@@ -43,9 +43,7 @@ const docs = new Map([
  * @param {string} id - Component id
  * @returns {string} The documentation URL
  */
-export const updateDocs = id =>
-  docs.get(id) ??
-  'https://github.com/ovflowd/vespiary/blob/main/docs/updates.md';
+export const updateDocs = id => docs.get(id) ?? UPDATES_DOCS;
 
 const packageVersion = z
   .string()

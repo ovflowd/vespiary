@@ -87,13 +87,20 @@ export const VENDOR = [
 ];
 
 /**
+ * Splits paths written with POSIX or Windows separators.
+ * @param {string} path - A path relative to web/
+ * @returns {string[]} Its components
+ */
+const pathParts = path => path.split(/[\\/]/);
+
+/**
  * Whether a path below web/ belongs to the dashboard's tests, which live next
  * to its modules but are never served.
  *
  * @param {string} path - A path relative to web/
  * @returns {boolean} True inside a `__tests__` folder
  */
-export const isTestPath = path => path.split(/[\\/]/).includes('__tests__');
+export const isTestPath = path => pathParts(path).includes('__tests__');
 
 /**
  * Whether a path below web/ is in `vendor/`: other projects' builds, which
@@ -102,7 +109,7 @@ export const isTestPath = path => path.split(/[\\/]/).includes('__tests__');
  * @param {string} path - A path relative to web/
  * @returns {boolean} True below `web/vendor`
  */
-const isVendoredPath = path => path.split(/[\\/]/)[0] === 'vendor';
+const isVendoredPath = path => pathParts(path)[0] === 'vendor';
 
 /**
  * A path relative to a root, with forward slashes as URLs use.
@@ -372,7 +379,7 @@ const importsOf = (path, asset) => {
  * @param {string} entry - The entry's path
  * @returns {string[]} The paths, each once
  */
-export const importGraph = (assets, entry) => {
+const importGraph = (assets, entry) => {
   const seen = new Set([entry]);
 
   // A set visits what is added to it while it is walked.

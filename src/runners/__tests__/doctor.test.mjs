@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { isAccessible } from '#core/fs.mjs';
 import { TEST_NODE_ID } from '#test/constants.mjs';
 import { createTestServices } from '#test/services.mjs';
 
@@ -106,7 +106,7 @@ describe('the port rules of the runner units', () => {
       await rm(bin, { recursive: true, force: true });
     });
     process.env.PATH = `${bin}:${PATH}`;
-    const unified = existsSync('/sys/fs/cgroup/cgroup.controllers');
+    const unified = await isAccessible('/sys/fs/cgroup/cgroup.controllers');
     // What the command was built with is another question.
     const command = '+PAM +BPF_FRAMEWORK';
     const without = /^systemd here does not apply /;

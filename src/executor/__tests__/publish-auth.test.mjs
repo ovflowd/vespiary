@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import {
   mkdir,
   readdir,
@@ -18,11 +18,12 @@ import { it } from 'node:test';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { pathToFileURL } from 'node:url';
 
-import { pathExists } from '#core/fs.mjs';
+import { isAccessible, pathExists } from '#core/fs.mjs';
 import { shellJoin } from '#core/shell.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { appKey } from '#test/app-key.mjs';
 import {
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   git,
@@ -39,11 +40,16 @@ import { pushJob } from '../push-job.mjs';
 import { createWorkspaceManager } from '../workspace.mjs';
 import { backend } from './fixtures/git-backend.mjs';
 
+/** @import {Workspace} from '../types.d.ts' */
+/** @import {Server as HttpsServer} from 'node:https' */
+/** @import {RequestListener, ServerResponse, IncomingMessage} from 'node:http' */
+/** @import {Server} from 'node:net' */
+/** @import {TestContext} from 'node:test' */
 /** @import {Job,Project} from '#services/types.d.ts' */
 
 /**
- * @param {import('node:test').TestContext} t - Cleanup scope
- * @param {import('node:net').Server} server - Local test server
+ * @param {TestContext} t - Cleanup scope
+ * @param {Server} server - Local test server
  * @returns {Promise<string>} Loopback host and port
  */
 const listen = async (t, server) => {
@@ -70,8 +76,8 @@ const serveOnRequest = root => {
 /**
  * Exercise Gitea's branch protection and pull endpoints against the actual pushed tip.
  * @param {string} root - Source repository
- * @param {import('node:http').IncomingMessage} req - API request
- * @param {import('node:http').ServerResponse} res - API response
+ * @param {IncomingMessage} req - API request
+ * @param {ServerResponse} res - API response
  */
 const giteaApi = async (root, req, res) => {
   assert.equal(req.headers.authorization, 'token secret');
@@ -116,11 +122,11 @@ const giteaApi = async (root, req, res) => {
 };
 
 /**
- * @param {import('node:test').TestContext} t - Cleanup scope
+ * @param {TestContext} t - Cleanup scope
  * @param {string} home - Test daemon home
  * @param {string} root - Source repository
- * @param {import('node:http').RequestListener} [api] - Alternate host API
- * @returns {Promise<import('node:https').Server>} Loopback Git server
+ * @param {RequestListener} [api] - Alternate host API
+ * @returns {Promise<HttpsServer>} Loopback Git server
  */
 const secureBackend = async (t, home, root, api) => {
   const cert = join(home, 'cert.pem');
@@ -201,7 +207,7 @@ exec git -c http.sslCAInfo="$HOME/cert.pem" "$@"
  * Select the native delivery API fixture.
  * @param {string} root - Repository directory
  * @param {boolean} [gitea] - Use the Gitea API
- * @returns {import('node:http').RequestListener|undefined} API override
+ * @returns {RequestListener|undefined} API override
  */
 const publicationApi = (root, gitea) => {
   if (!gitea) {
@@ -240,10 +246,7 @@ for (const { automatic, account, blocked, gitea } of [
       PATH: `${h.paths.home}/bin:${process.env.PATH}`,
     };
     const executor = h.executor({ env });
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     let server;
     if (account) {
       server = await secureBackend(
@@ -347,7 +350,8 @@ for (const { automatic, account, blocked, gitea } of [
           /cannot verify branch protection/
         );
       }
-      assert.equal(existsSync(marker), false);
+      const markerExists = await isAccessible(marker);
+      assert.equal(markerExists, false);
       return;
     }
     let result = done;
@@ -361,7 +365,8 @@ for (const { automatic, account, blocked, gitea } of [
         state: 'open',
       });
     }
-    assert.equal(existsSync(marker), false, 'included helper executed');
+    const markerExists = await isAccessible(marker);
+    assert.equal(markerExists, false, 'included helper executed');
     assert.equal(
       result.metadata.pushed,
       true,
@@ -494,12 +499,12 @@ it('contacts HTTPS for an SSH origin with a prepared HTTPS account', async t => 
   assert.ok(tls, 'expected TLS handshake');
 });
 
-/** @typedef {(req:import('node:http').IncomingMessage,res:import('node:http').ServerResponse,serve:Function) => void} Fault */
+/** @typedef {(req:IncomingMessage,res:ServerResponse,serve:Function) => void} Fault */
 /** @typedef {{fault?:Fault,expiresAt?:number}} Breakage */
 
 /**
  * Finish a job on a Git host that starts to fail while its agent works.
- * @param {import('node:test').TestContext} t - Cleanup scope
+ * @param {TestContext} t - Cleanup scope
  * @param {Breakage} breakage - What stops working
  */
 const brokenRun = async (t, { fault, expiresAt }) => {
@@ -513,10 +518,7 @@ const brokenRun = async (t, { fault, expiresAt }) => {
     PATH: `${h.paths.home}/bin:${process.env.PATH}`,
   };
   const executor = h.executor({ env });
-  t.after(async () => {
-    await executor.stop();
-    await h.cleanup();
-  });
+  cleanupExecutors(t, h, executor);
   const server = await secureBackend(t, h.paths.home, root);
   const [serve] = server.listeners('request');
   let broken = false;
@@ -586,7 +588,7 @@ const brokenRun = async (t, { fault, expiresAt }) => {
   };
 };
 
-/** @param {import('node:http').ServerResponse} res - Refused login */
+/** @param {ServerResponse} res - Refused login */
 const unauthorized = res =>
   res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Git"' }).end();
 
@@ -673,7 +675,7 @@ const privateJob = fields =>
 /**
  * Jobs of a private project on a node with no Git login of its own. Another
  * node pushed the branch `work`, which moves a file.
- * @param {import('node:test').TestContext} t - Cleanup scope
+ * @param {TestContext} t - Cleanup scope
  * @param {{isolated?:boolean,ownLogin?:boolean}} [node] - Whether agents run as
  * another user, and whether the login is the node's own after all
  */
@@ -799,14 +801,14 @@ const privateProject = async (t, { isolated, ownLogin } = {}) => {
     /** @param {object} [fields] - The job */
     prepare: fields => manager.prepare(privateJob(fields), project, auth),
     /** What happens to finished work whose target may have moved.
-     * @param {import('../types.d.ts').Workspace} workspace - Its checkout */
+     * @param {Workspace} workspace - Its checkout */
     async compare(workspace) {
       const job = privateJob();
       const target = await manager.refreshBase?.(workspace, job, project, auth);
       assert.ok(target);
       return manager.compareTarget(workspace, job, target);
     },
-    /** @param {import('../types.d.ts').Workspace} workspace - Its checkout
+    /** @param {Workspace} workspace - Its checkout
      * @param {object} [fields] - The job */
     finalize: (workspace, fields) =>
       manager.finalize({
@@ -824,7 +826,8 @@ for (const isolated of [false, true]) {
   it(`checks out a private project and merges its moved target (isolated ${isolated})`, async t => {
     const { prepare, advance, repo } = await privateProject(t, { isolated });
     const { cwd, baseCommit: first } = await prepare();
-    assert.equal(existsSync(join(cwd, 'old')), true);
+    const oldExists = await isAccessible(join(cwd, 'old'));
+    assert.equal(oldExists, true);
     // Fetching some files says nothing about the branches.
     const cloned = await hostBranches(repo);
     assert.equal(cloned?.branches.get('main'), first);
@@ -884,7 +887,10 @@ it('keeps the login from hooks and filters an earlier job left behind', async t 
     metadata: { reviewCommit: work, reviewBase: base, reviewBaseRef: null },
   });
   const maintenance = join(repo, '.git/objects/maintenance.lock');
-  await waitUntil(() => !existsSync(maintenance));
+  await waitUntil(async () => {
+    const active = await isAccessible(maintenance);
+    return !active;
+  });
   const log = await readFile(seen, 'utf8');
   assert.match(log, /^post-checkout$/m);
   assert.match(log, /^reference-transaction$/m);
@@ -1075,7 +1081,8 @@ for (const ownLogin of [false, true]) {
     const { baseCommit } = await prepare({ id: 'j_next' });
     assert.equal(baseCommit, target);
     assert.equal(history(), git(host, ['rev-list', '--count', 'main']));
-    assert.equal(existsSync(join(repo, '.git/shallow')), false);
+    const shallowExists = await isAccessible(join(repo, '.git/shallow'));
+    assert.equal(shallowExists, false);
   });
 }
 
@@ -1142,9 +1149,10 @@ for (const auto of [true, false]) {
     }
     await prepare({ id: 'j_next', mode: 'ro' });
     if (auto) {
-      await waitUntil(() => existsSync(seen));
+      await waitUntil(() => isAccessible(seen));
     }
-    assert.equal(existsSync(seen), auto);
+    const markerPresent = await isAccessible(seen);
+    assert.equal(markerPresent, auto);
   });
 }
 
@@ -1167,7 +1175,8 @@ it('does not fetch a submodule an earlier job left behind', async t => {
   git(repo, ['add', '.gitmodules']);
   git(repo, ['update-index', '--add', '--cacheinfo', `160000,${base},left`]);
   await prepare({ id: 'j_next' });
-  assert.equal(existsSync(seen), false);
+  const markerPresent = await isAccessible(seen);
+  assert.equal(markerPresent, false);
 });
 
 for (const { moved = false, ownLogin = false } of [
@@ -1294,7 +1303,8 @@ it('retries a private job that has its branch but no checkout', async t => {
   await prepare({ id: 'j_first' });
   git(repo, ['branch', 'vespiary/j_private', work]);
   const { cwd } = await prepare();
-  assert.equal(existsSync(join(cwd, 'new')), true);
+  const newExists = await isAccessible(join(cwd, 'new'));
+  assert.equal(newExists, true);
 });
 
 for (const automatic of [false, true]) {

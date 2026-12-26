@@ -1,3 +1,17 @@
+import type { z } from 'zod';
+
+import type { ReplayReport, Hunk } from '#executor/conflict-hunks.mjs';
+import type { Range } from '#executor/shared-version.mjs';
+import type { SettingsService, Job } from '#services/types.d.ts';
+import type { ModuleContext } from '#src/types.d.ts';
+
+import type { Batch } from './batch.mjs';
+import type { Coverage } from './containment.mjs';
+import type { controls } from './control.mjs';
+import type { Digest } from './digest.mjs';
+import type { Gate } from './gate-repair.mjs';
+import type { Policy } from './repair-policy.mjs';
+
 export type Enrollment = {
   project: string;
   id: string;
@@ -9,6 +23,7 @@ export type Enrollment = {
 export type Entry = {
   id: string;
   head: string;
+  /** Review timestamp in milliseconds since the Unix epoch. */
   reviewedAt: number;
   review: string;
   priority: number;
@@ -19,26 +34,34 @@ export type Entry = {
   baseline?: string[];
   checks?: string[];
   candidate?: string;
+  /** Target tip observed when confirming the landing. */
   observedBase?: string;
   branch?: string;
   reason?: string;
+  /** Candidate revision that produced the recorded check results. */
   checkedHead?: string;
+  /** Target revision used for those checks. */
   checkedBase?: string;
   results?: string[];
   author?: string;
+  /** Lease identifier persisted before attempting the push so recovery can verify it. */
   inFlight?: string;
   requester?: string;
   people?: string[];
   approved?: string;
+  /** Target revision paired with the approved candidate. */
   approvedBase?: string;
+  /** Exact candidate covered by the approval. */
   approvedHead?: string;
   actor?: string;
   decisionRef?: string;
   retries?: number;
   fix?: string;
   sourceBranch?: string;
+  /** Starting revision of the change inspected by review. */
   reviewedBase?: string;
   inspected?: string;
+  /** Policy version under which retrying this failure would give the same result. */
   settled?: string;
   rebases?: number;
   started?: number;
@@ -55,24 +78,26 @@ export type Entry = {
   history?: string[];
   direct?: boolean;
   stackedOn?: string;
-  repair?: import('./repair.mjs').Repair;
+  repair?: Repair;
   range?: { bases: string[]; base?: string };
   unverified?: string;
   netRange?: boolean;
   reworked?: boolean;
   deferred?: string;
   repairs?: string[];
-  batch?: import('./batch.mjs').Batch;
+  batch?: Batch;
   leader?: string;
   solo?: boolean;
   unproven?: string;
   checksWait?: { candidate: string; since: number };
-  gate?: import('./gate-repair.mjs').Gate;
+  gate?: Gate;
   comparedAt?: number;
-  overlap?: import('./containment.mjs').Coverage;
+  overlap?: Coverage;
   needsPerson?: boolean;
   failedAt?: number;
+  /** Time the entry entered the retired group, in epoch milliseconds. */
   leftAt?: number;
+  /** Confirmed landing time in epoch milliseconds, absent on older entries. */
   finishedAt?: number;
 };
 
@@ -87,5 +112,110 @@ export type Lane = {
   automatic?: boolean;
   entries: Entry[];
   grant?: { actor: string; until: number; since: number };
-  digest?: import('./digest.mjs').Digest;
+  digest?: Digest;
+};
+
+export type Attempt = {
+  target: string;
+  id: string;
+  status: string;
+  duration: number;
+  tokens: number;
+};
+
+export type Repair = {
+  policy: string;
+  models: string[];
+  stage: string;
+  report: ReplayReport;
+  attempts: Attempt[];
+  pending?: Hunk[];
+  prefix?: string[];
+  active?: string;
+  review?: string;
+  approved?: string;
+  verified?: { head: string; base: string; parent: string; reason: string };
+};
+
+export type RepairRequest = {
+  ctx: ModuleContext;
+  source: Job;
+  e: Entry;
+  policy: Policy & { bases: string[] };
+};
+
+export interface QueuePosition {
+  lane: Lane;
+  entry: Entry;
+}
+export interface QueueSettingsContext {
+  services: { settings: SettingsService };
+}
+export interface QueueControl {
+  input: z.infer<typeof controls>;
+  actor: string;
+}
+
+/** One commit of a candidate, byte for byte: its content, the author line and
+ * the message. A commit that copies a reviewed one has that commit's author
+ * and message. One the executor writes itself has no author here, which means
+ * the project's profile, and its message is worked out for the job that asks.
+ */
+export type Expected = {
+  tree: string;
+  author: string | null;
+  message?: string;
+};
+
+/** What the queue itself worked out about a candidate before anybody built it.
+ * `title` is the approved title of a commit the executor writes itself.
+ */
+export type Plan = { commits: Expected[]; first: string[]; title?: string };
+
+/**
+ * Target, reviewed range and history policy. `replays` with conflict repair
+ * on, `unsigned` if nobody needs the plan */
+export type Work = Range & {
+  method: string;
+  replays?: boolean;
+  leader?: boolean;
+  title?: string;
+  unsigned?: boolean;
+};
+
+/** A plan and how far the signatures for it got. `below` is the commit that
+ * the last signature made: without it no later commit is signed.
+ * `train` names the one job the entry waits for.
+ */
+export type Lending = Plan & {
+  entry: string;
+  target: string;
+  train: string;
+  next: number;
+  below?: string;
+};
+
+/** What the queue keeps of a candidate job that any node may take.
+ */
+export type Queued = { plan?: Plan; answers?: string[] };
+
+/** Where a candidate that needs the project's signature is built: on any node
+ * if this node knows its commits and lends its signer for exactly those, else
+ * on this node.
+ */
+export type Place = { plan?: Plan; nodeAffinity?: string };
+
+/** Whether a queue wants signatures */
+export type Signed = { requireSignature: boolean };
+
+/** What the queue knows of a change when it places its candidate: `lead` is
+ * the conflict with its target and files, or whatever else Git refused. With
+ * `repairs` the queue repairs conflicts itself, and with `generated` a command
+ * of the repository writes the files again.
+ */
+export type Found = {
+  lead: string;
+  target: string;
+  repairs?: boolean;
+  generated?: boolean;
 };

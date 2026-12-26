@@ -7,6 +7,7 @@ import { accountHome } from '#providers/accounts.mjs';
 import { loginKey, parseLogin } from '#providers/login-files.mjs';
 import { getProvider } from '#providers/registry.mjs';
 import {
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   waitForState,
@@ -35,10 +36,7 @@ const refusedJob = async t => {
   const source = await createSourceRepo();
   h.track(source);
   const executor = h.executor();
-  t.after(async () => {
-    await executor.stop();
-    await h.cleanup();
-  });
+  cleanupExecutors(t, h, executor);
   const { accounts, projects, queue } = h.services;
   const account = await reviewedAccount(h.services, {
     provider: 'claude',

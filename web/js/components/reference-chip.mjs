@@ -6,6 +6,7 @@ import { html } from '../lib/html.mjs';
 import { referenceLabel } from '../lib/references.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
 import { safeHref } from './markdown/urls.mjs';
+import { useFirstIntersection } from './use-first-intersection.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
 /** @import {Reference} from '../lib/references.d.ts' */
@@ -98,23 +99,7 @@ const useResolved = ({ refText, project, resolve, enabled }) => {
 const useVisibleReference = enabled => {
   const element = useRef(/** @type {HTMLSpanElement|null} */ (null));
   const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    if (
-      !enabled ||
-      !element.current ||
-      typeof IntersectionObserver === 'undefined'
-    ) {
-      return undefined;
-    }
-    const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) {
-        setVisible(true);
-        observer.disconnect();
-      }
-    });
-    observer.observe(element.current);
-    return () => observer.disconnect();
-  }, [enabled]);
+  useFirstIntersection(element, enabled, setVisible);
   return { element, visible };
 };
 

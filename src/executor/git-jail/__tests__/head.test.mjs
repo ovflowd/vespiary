@@ -13,13 +13,13 @@ import {
 import { join } from 'node:path';
 import { it } from 'node:test';
 
+import { jailJob } from '#executor/__tests__/fixtures/jail-home.mjs';
+import { gitSigns, leftWork } from '#executor/__tests__/fixtures/left-work.mjs';
 import { git } from '#test/executor.mjs';
 
-import { jailJob } from '../../__tests__/fixtures/jail-home.mjs';
-import { gitSigns, leftWork } from '../../__tests__/fixtures/left-work.mjs';
 import { useJail } from '../index.mjs';
 
-/** @import { Work } from '../../__tests__/fixtures/left-work.mjs' */
+/** @import { Work } from '#executor/__tests__/fixtures/left-work.mjs' */
 
 const MAIN = 'ref: refs/heads/main\n';
 

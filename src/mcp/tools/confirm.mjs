@@ -1,13 +1,11 @@
 import { hash } from 'node:crypto';
 
-import { z } from 'zod';
-
-import { MAX_APPROVAL_WAIT_SEC } from '#api/constants.mjs';
 import { actorName } from '#core/actors.mjs';
 import { conflict } from '#core/errors.mjs';
 import { ISSUE_WRITE_KIND, MCP_CONFIRM_KIND } from '#services/constants.mjs';
 
 import { approvalFor, onceApproved } from './gate.mjs';
+import { approvalWait, confirmationRef } from './input-schemas.mjs';
 import { audit, result } from './shared.mjs';
 
 /** @import { ElicitRequestFormParams } from '@modelcontextprotocol/sdk/types.js' */
@@ -30,21 +28,12 @@ import { audit, result } from './shared.mjs';
 
 /** The input fields of a tool that may wait for a human's approval. */
 export const confirmInput = {
-  approval_ref: z
-    .string()
-    .min(1)
-    .max(20)
-    .optional()
-    .describe(
-      'the approval a first call returned, once a human approved it (only when your client cannot ask you to confirm)'
-    ),
-  wait_sec: z
-    .number()
-    .int()
-    .min(0)
-    .max(MAX_APPROVAL_WAIT_SEC)
-    .default(0)
-    .describe("how long to wait for a human's decision on an approval"),
+  approval_ref: confirmationRef.describe(
+    'the approval a first call returned, once a human approved it (only when your client cannot ask you to confirm)'
+  ),
+  wait_sec: approvalWait.describe(
+    "how long to wait for a human's decision on an approval"
+  ),
 };
 
 /**

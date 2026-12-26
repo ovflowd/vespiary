@@ -33,7 +33,8 @@ const SAVED = {
 };
 const linux = { skip: process.platform !== 'linux' && 'Linux only' };
 
-/** @param {import('node:test').TestContext} t - Cleanup */
+/** @import {TestContext} from 'node:test' */
+/** @param {TestContext} t - Cleanup */
 const setup = async t => {
   const root = await mkdtemp(join(tmpdir(), 'vsp-worktree-files-'));
   t.after(() => rm(root, { recursive: true, force: true }));

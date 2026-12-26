@@ -85,6 +85,9 @@ export const REPO_CACHE_MS = 10 * MINUTE_MS;
 /** Repositories one listing reads at most, over every page. */
 export const MAX_REPOS = 2000;
 
+/** Each installation costs a token mint and its own listing. */
+export const MAX_INSTALLATIONS = 200;
+
 /** One page of a host's repository or branch API. */
 export const PAGE_SIZE = 100;
 
@@ -125,3 +128,62 @@ export const INSPECT_BATCH = 200;
 
 /** How many writes' file lists are kept in memory. */
 export const DIFF_CACHE_WRITES = 50;
+
+/** Leave space for counts of withheld deletes and undisplayed changes. */
+export const SUMMARY_RESERVE_CHARS = 160;
+
+// type and perms, links (`?` from sftp), owner, group, size, three date
+// fields, then the name, which may hold spaces; sftp prints it as the full
+// path.
+export const LONG_LINE =
+  /^([dlbcps-])([rwxsStT-]{9})[.+@]?\s+\S+\s+\S+\s+\S+\s+(\d+)\s+\S+\s+\S+\s+\S+\s(.+)$/u;
+
+export const PERMISSION_BITS = [
+  0o400, 0o200, 0o100, 0o040, 0o020, 0o010, 0o004, 0o002, 0o001,
+];
+
+// "  name   D   0  Thu Dec 17 12:00:00 2026": name, attributes, size, date.
+export const SMB_LINE =
+  /^ {2}(.+?)\s+([A-Z]*)\s+(\d+)\s+\w{3} \w{3}\s+\d{1,2} \d{2}:\d{2}:\d{2} \d{4}$/u;
+
+// `NT_STATUS_NOT_A_REPARSE_POINT readlink on file \site\a.txt`: why
+// smbclient's `readlink` found no link.
+export const READLINK_FAILED = /^(NT_STATUS_\w+) readlink on /u;
+
+// `\site\current -> releases/r1`: `readlink` found a link.
+export const READLINK_TARGET = /^\\.* -> /u;
+
+// Any other error smbclient printed, such as `allinfo`'s.
+export const SMB_ERROR = /^(NT_STATUS_\w+) /u;
+
+// `attributes: DA (30)`: `allinfo`'s DOS attributes, the last in hex.
+export const SMB_ATTRIBUTES = /^attributes: .*\(([0-9a-f]+)\)$/iu;
+
+// The statuses that say a path, or a folder above it, does not exist.
+export const SMB_ABSENT = new Set([
+  'NT_STATUS_OBJECT_NAME_NOT_FOUND',
+  'NT_STATUS_OBJECT_PATH_NOT_FOUND',
+  'NT_STATUS_NO_SUCH_FILE',
+]);
+
+export const SMB_DIRECTORY = 0x10;
+export const SMB_REPARSE_POINT = 0x400;
+
+// Control characters, and the quote character the sftp and smbclient command
+// parsers treat specially: a name with one could end a quoted argument early.
+// Line and paragraph separators and bidi controls are refused too: names are
+// shown to approvers, and those could break a line or reorder what they read.
+export const UNSAFE_CHARS =
+  // oxlint-disable-next-line no-control-regex
+  /[\u0000-\u001f\u007f-\u009f"\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
+// oxlint-disable-next-line no-control-regex
+export const LINE_BREAK_OR_NUL = /[\u0000\n\r]/u;
+
+export const TAR_BLOCK = 512;
+export const TAR_COPY_CHUNK = 1024 * 1024;
+
+/** Entry types: regular files, folders, and the headers that name the next. */
+export const TAR_FILE_TYPES = new Set(['0', '\0', '7']);
+export const TAR_DIR_TYPE = '5';
+export const TAR_GNU_LONG_NAME = 'L';
+export const TAR_PAX_TYPES = new Set(['x', 'g']);

@@ -67,11 +67,12 @@ const sandboxFlags = opts => {
     `${CODEX_CONFIG_KEYS.networkAccess}=${network}`
   );
 
-  for (const dir of opts.writableRoots ?? []) {
-    args.push(CODEX_FLAGS.addDir, dir);
-  }
+  const directories = (opts.writableRoots ?? []).flatMap(dir => [
+    CODEX_FLAGS.addDir,
+    dir,
+  ]);
 
-  return args;
+  return args.concat(directories);
 };
 
 /**

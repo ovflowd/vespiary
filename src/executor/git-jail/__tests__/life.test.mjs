@@ -11,17 +11,16 @@ import {
 import { join } from 'node:path';
 import { it } from 'node:test';
 
-import { createSourceGit } from '#sources/git.mjs';
-import { git } from '#test/executor.mjs';
-
 import {
   clean,
   jailHome,
   jailJob,
-} from '../../__tests__/fixtures/jail-home.mjs';
+} from '#executor/__tests__/fixtures/jail-home.mjs';
+import { createSourceGit } from '#sources/git.mjs';
+import { git } from '#test/executor.mjs';
 
 /** @import { TestContext } from 'node:test' */
-/** @import { FinalizeInput, Workspace } from '../../types.d.ts' */
+/** @import { FinalizeInput, Workspace } from '#executor/types.d.ts' */
 
 const PATH = process.env.PATH ?? '/usr/bin:/bin';
 const SOURCES = new URL('../../../', import.meta.url).pathname;

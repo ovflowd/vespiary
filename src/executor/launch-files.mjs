@@ -290,7 +290,7 @@ export const agentEnv = async (runtime, input) => {
     ? { VESPIARY_URL: input.endpoint.url, VESPIARY_TOKEN: input.endpoint.token }
     : {};
 
-  const env = {
+  const jobEnv = {
     ...base,
     TMPDIR: scratch,
     VESPIARY_COMMIT_MESSAGE: join(scratch, 'commit-message'),
@@ -300,6 +300,9 @@ export const agentEnv = async (runtime, input) => {
     VESPIARY_JOB_ID: input.jobId,
     VESPIARY_PROJECT: input.project.name,
     ...access,
+  };
+  const env = {
+    ...jobEnv,
     ...input.invocation.env,
     HOME: scratch,
     ...gitConfigEnv(gitConfig, providerConfigCount(input.invocation.env)),
@@ -320,7 +323,7 @@ export const agentEnv = async (runtime, input) => {
  * @param {LaunchSpecInput} input - Launch options
  * @param {LaunchSpec} spec - Wrapper configuration
  */
-function configureHooks(runtime, item, input, spec) {
+const configureHooks = (runtime, item, input, spec) => {
   if (!input.prePush.length) {
     return;
   }
@@ -331,4 +334,4 @@ function configureHooks(runtime, item, input, spec) {
   const hooksPath = item.state.guard?.config.findLast(isHooksPath)?.[1];
   spec.hookWorkspace = { root, commonDir, hooksPath };
   spec.prePush = input.prePush;
-}
+};

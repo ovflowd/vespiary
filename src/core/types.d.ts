@@ -154,3 +154,15 @@ export interface Paths {
   /** A job's directory and the files in it. */
   job(jobId: string): JobPaths;
 }
+
+/** Options for reporting listener failures. */
+export interface EventBusOptions {
+  /** Receives the error and the event that was being delivered. */
+  onError?: EventErrorHandler;
+}
+
+/** Options shared by the atomic file writers. */
+export interface AtomicWriteOptions {
+  /** Mode for the new file. Defaults to 0600. */
+  mode?: number;
+}

@@ -5,6 +5,7 @@ import { REAL_COMMITS_ENV } from '#core/constants.mjs';
 
 import { gitConfigEnv } from './git.mjs';
 
+/** @import {FileHandle} from 'node:fs/promises' */
 /** @import {ChildExit, LaunchSpec, Supervisor} from './types.d.ts' */
 
 const network = [
@@ -100,7 +101,7 @@ const describeEnd = ({ code, signal, spawnError }) =>
  * Run in the isolated wrapper before the daemon acquires push credentials.
  * @param {LaunchSpec} spec - Validated job launch
  * @param {Pick<Supervisor,'run'|'kill'|'reason'>} supervisor - Job process group
- * @param {import('node:fs/promises').FileHandle} log - Job stderr
+ * @param {FileHandle} log - Job stderr
  * @param {NodeJS.ProcessEnv} environment - Agent environment
  * @returns {Promise<string|null>} Blocking error
  */

@@ -12,74 +12,29 @@ import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { quoteData } from '#core/text.mjs';
 
 import { ETC_NETWORK } from './command.mjs';
+import {
+  NETWORK_ENV,
+  CERTIFICATE_FILE_SETTING,
+  CERTIFICATE_FOLDER_SETTING,
+  CERTIFICATE_NAME,
+  CERTIFICATES,
+  MAX_CERTIFICATE_BYTES,
+  NOWHERE,
+  REASONS_MAX,
+  ENTRIES_MAX,
+  FILES_MAX,
+  CERTIFICATE_COPY_FRESH_MS,
+} from './constants.mjs';
 import { fixedFile, takeWrites, within } from './fixed.mjs';
-import { expanded, keepCopy, readChecked } from './settings.mjs';
-
-/** @import { Stats } from 'node:fs' */
+/** @import {Copied,Found,FollowOptions,CheckedEntry,CopyPlaces,NetworkOptions} from './types.d.ts' */
 /** @import { GitConfigPair } from '../types.d.ts' */
-
-/** Variables with a proxy or the certificates to trust. */
-const NETWORK_ENV = [
-  'HTTP_PROXY',
-  'HTTPS_PROXY',
-  'NO_PROXY',
-  'http_proxy',
-  'https_proxy',
-  'no_proxy',
-  'NODE_USE_ENV_PROXY',
-  'NODE_EXTRA_CA_CERTS',
-  'SSL_CERT_FILE',
-  'SSL_CERT_DIR',
-];
-
-/** Variables and settings that name a file, and those that name folders. */
-const FILE = /^(?:NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|http\..*sslcainfo)$/;
-const FOLDERS = /^(?:SSL_CERT_DIR|http\..*sslcapath)$/;
-
-/** How certificates are named. In a folder, these come first, and only these
- * lose the write access of others. */
-const CERTIFICATE_NAME = /\.(?:pem|crt|cert?)$|^[\da-f]{8}\.\d+$/i;
-const CERTIFICATES =
-  /-----BEGIN ((?:TRUSTED |X509 )?CERTIFICATE)-----[ \t\r\n]*[A-Za-z\d+/][A-Za-z\d+/= \t\r\n]*-----END \1-----/g;
-
-/** Those of all public authorities take up about 250 KiB. */
-const MAX_BYTES = 4 * 1024 * 1024;
-
-/** Nothing is there in a jail, unlike at a path that was refused. */
-const NOWHERE = '/nonexistent';
-
-/** How many reasons one setting gives. */
-const REASONS_MAX = 10;
-
-/** So many entries of a folder are listed. The system's has about 450. */
-const ENTRIES_MAX = 50_000;
-
-/** So many files are read. With more others than that, the rest is left. */
-const FILES_MAX = 1000;
-
-/** How long the copy of a folder is used again: a push asks Git several times. */
-const FRESH_MS = 5000;
+import { expanded, keepCopy, readChecked } from './settings.mjs';
 
 /** @type {Map<string, { stamp: string, until: number, copy: Promise<Copied> }>} */
 const freshCopies = new Map();
 
 /** @type {Promise<unknown>} The copy of a folder that was asked for last */
 let lastCopy = Promise.resolve();
-
-/**
- * @typedef {object} Copied
- * @property {string} [place] - The copy, if there was a certificate
- * @property {string[]} refused - What was left out though it can have one
- * @property {string[]} without - What has none, which programs pass over, too
- */
-
-/**
- * @typedef {object} Found
- * @property {string} [place] - What the jail has for a name, if anything
- * @property {boolean} [shown] - Whether every jail shows it anyway
- * @property {string} [why] - Why something is missing there
- * @property {boolean} [minor] - Whether that only matters if nothing else is there
- */
 
 /**
  * @param {string} path - Without links
@@ -90,10 +45,10 @@ const inSystem = path =>
 
 /**
  * @param {string} path - An absolute path
- * @param {{ home: string, kind?: 'file' | 'folder', closes?: boolean }} options
+ * @param {FollowOptions} options
  * - The home of the daemon's user, what the path leads to, and whether others
  * lose their write access in the home
- * @returns {Promise<{ file: string, info: Stats } | null>} What is there
+ * @returns {Promise<CheckedEntry | null>} What is there
  */
 const follow = async (path, { home, kind, closes = true }) => {
   if (closes) {
@@ -108,17 +63,17 @@ const follow = async (path, { home, kind, closes = true }) => {
 };
 
 /**
- * @param {{ file: string, info: Stats }} found - A file, checked
+ * @param {CheckedEntry} found - A file, checked
  * @returns {Promise<Buffer>} The certificates in it, and nothing else
  */
 const certificatesIn = async ({ file, info }) => {
-  const text = await readChecked(file, info, MAX_BYTES);
+  const text = await readChecked(file, info, MAX_CERTIFICATE_BYTES);
   const blocks = text.toString('latin1').match(CERTIFICATES) ?? [];
   return Buffer.from(blocks.map(block => `${block}\n`).join(''));
 };
 
 /**
- * @param {{ file: string, info: Stats }} found - A file, checked
+ * @param {CheckedEntry} found - A file, checked
  * @param {string} copies - A closed folder for copies
  * @returns {Promise<Copied>} A copy of the certificates in it, if any
  */
@@ -231,7 +186,7 @@ const readFolder = async (folder, home) => {
  * they had: OpenSSL finds them by these.
  *
  * @param {string} folder - The folder, checked
- * @param {{ home: string, copies: string }} places - The home of the daemon's
+ * @param {CopyPlaces} places - The home of the daemon's
  * user, and a closed folder for copies
  * @param {Promise<unknown>} before - The copy before this one. Each removes what
  * is not its own, so there is one at a time
@@ -265,8 +220,8 @@ const copyFolder = async (folder, { home, copies }, before) => {
  * as the folder itself is the same. What is in the copy was checked. Only the
  * owner of a certificate can change it in place, which counts after that time.
  *
- * @param {{ file: string, info: Stats }} found - The folder, checked
- * @param {{ home: string, copies: string }} places - As for `copyFolder`
+ * @param {CheckedEntry} found - The folder, checked
+ * @param {CopyPlaces} places - As for `copyFolder`
  * @returns {Promise<Copied>} The folder with the copies, if any
  */
 const copyFolderOnce = async ({ file, info }, { home, copies }) => {
@@ -284,14 +239,14 @@ const copyFolderOnce = async ({ file, info }, { home, copies }) => {
     const copied = await copy;
     return copied;
   } finally {
-    fresh.until = Date.now() + FRESH_MS;
+    fresh.until = Date.now() + CERTIFICATE_COPY_FRESH_MS;
   }
 };
 
 /**
  * @param {string} name - A file or folder that a variable or setting names
  * @param {'file' | 'folder'} kind - Which of the two
- * @param {{ home: string, copies: string }} places - As for `copyFolder`
+ * @param {CopyPlaces} places - As for `copyFolder`
  * @returns {Promise<Found>} What the jail has for it
  */
 const certificatesAt = async (name, kind, { home, copies }) => {
@@ -331,7 +286,7 @@ const certificatesAt = async (name, kind, { home, copies }) => {
  * @param {string} key - A variable or setting
  * @param {string} value - What it says
  * @param {'file' | 'folder'} kind - What it names
- * @param {{ env: Record<string, string>, copies: string }} options - The
+ * @param {NetworkOptions} options - The
  * command's environment, and a closed folder for copies
  * @returns {Promise<{ text: string, shows: string[], refused: string[] }>} What
  * it says in the jail, the copies that takes, and why something is missing
@@ -406,8 +361,8 @@ export const networkNeeds = async (env, copies, settings = []) => {
     ...variables.map(name => [name, env[name]]),
     ...settings,
   ]) {
-    const kind = FOLDERS.test(key) ? 'folder' : 'file';
-    if (kind === 'file' && !FILE.test(key)) {
+    const kind = CERTIFICATE_FOLDER_SETTING.test(key) ? 'folder' : 'file';
+    if (kind === 'file' && !CERTIFICATE_FILE_SETTING.test(key)) {
       named.push([key, value]);
       continue;
     }

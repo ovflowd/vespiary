@@ -109,29 +109,35 @@ for (const [name, answer, expected] of /** @type {const} */ ([
   ['refuses the login', async () => new Response(null, { status: 401 }), false],
   ['refuses access', async () => new Response(null, { status: 403 }), false],
 ])) {
-  it(`${expected ? 'tries again' : 'stops'} if the host ${name} before a worker pushes`, async () => {
-    const error = await checkProtection(
-      {
-        url: 'https://github.com/acme/demo.git',
-        branch: 'vespiary/j',
-        exists: true,
-        protection: { api: 'https://api.github.com', type: 'github' },
-        account: {
-          kind: 'https',
-          host: 'github.com',
-          password: 'fake',
-          username: 'x',
-          expiresAt: null,
-        },
-      },
-      answer
-    ).then(
-      () => assert.fail('The check passed'),
-      failure => failure
-    );
+  /** Check the worker message and how the queue classifies it.
+   * @param {Error} error - Protection failure */
+  const verifyFailure = error => {
     assert.match(error.message, /cannot verify branch protection/);
     // The queue sees only the text that the worker stored.
     assert.equal(transient(conflict(error.message)), expected);
+    return true;
+  };
+
+  it(`${expected ? 'tries again' : 'stops'} if the host ${name} before a worker pushes`, async () => {
+    await assert.rejects(
+      checkProtection(
+        {
+          url: 'https://github.com/acme/demo.git',
+          branch: 'vespiary/j',
+          exists: true,
+          protection: { api: 'https://api.github.com', type: 'github' },
+          account: {
+            kind: 'https',
+            host: 'github.com',
+            password: 'fake',
+            username: 'x',
+            expiresAt: null,
+          },
+        },
+        answer
+      ),
+      verifyFailure
+    );
   });
 }
 

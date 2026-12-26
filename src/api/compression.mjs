@@ -92,6 +92,13 @@ export const varyByEncoding = reply => {
 };
 
 /**
+ * Removes the weak marker for the ETag comparison used on reads.
+ * @param {string} tag - The header or response tag
+ * @returns {string} The comparable tag
+ */
+const weakTag = tag => tag.replace(/^W\//, '');
+
+/**
  * Whether `If-None-Match` names an ETag, by the weak comparison GET uses.
  *
  * @param {FastifyRequest} request - The request
@@ -105,7 +112,7 @@ export const matchesEtag = (request, etag) => {
     known === '*' ||
     String(known ?? '')
       .split(',')
-      .some(tag => tag.trim().replace(/^W\//, '') === etag.replace(/^W\//, ''))
+      .some(tag => weakTag(tag.trim()) === weakTag(etag))
   );
 };
 

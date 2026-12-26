@@ -104,21 +104,24 @@ const jobMetadata = row => {
 /** Maps the persisted review series onto the job.
  * @param {Row} row - Job data
  */
-const reviewOutcome = row =>
-  row.review_root || row.review_status
-    ? {
-        autopilot: {
-          root: row.review_root ?? row.id,
-          status: row.review_status,
-          ...fromJson(row.review_data, {}),
-          ...(typeof row.root_title === 'string' && {
-            rootTitle: row.root_title,
-          }),
-          ...(row.review_data && seriesMetrics(fromJson(row.review_data, {}))),
-          reviewCutoffAt: num(row.review_cutoff_at),
-        },
-      }
-    : {};
+const reviewOutcome = row => {
+  if (!row.review_root && !row.review_status) {
+    return {};
+  }
+
+  const data = fromJson(row.review_data, {});
+
+  return {
+    autopilot: {
+      root: row.review_root ?? row.id,
+      status: row.review_status,
+      ...data,
+      ...(typeof row.root_title === 'string' && { rootTitle: row.root_title }),
+      ...(row.review_data && seriesMetrics(data)),
+      reviewCutoffAt: num(row.review_cutoff_at),
+    },
+  };
+};
 
 /**
  * Maps a `jobs` row. The lease token is a fencing capability: it is left out
@@ -233,21 +236,24 @@ export function completionOutcome(row, result) {
   delete metadata.finalCommits?.others;
 
   if (row.kind === 'review') {
-    recordReviewOutcome(row, result, metadata);
+    recordReviewOutcome(row, result, metadata, previous.reviewCommit);
   }
   return { ...branchOutcome(metadata), branch: pushedBranch(row, metadata) };
 }
 
-/** @param {Row} row - Leased review
+/** Records the review verdict using the commit from stored evidence.
+ * @param {Row} row - Leased review
  * @param {import('./types.d.ts').JobResult} result - Executor outcome
- * @param {Record<string,unknown>} metadata - Output metadata */
-function recordReviewOutcome(row, result, metadata) {
+ * @param {Record<string,unknown>} metadata - Output metadata
+ * @param {unknown} reviewCommit - Stored review commit
+ */
+const recordReviewOutcome = (row, result, metadata, reviewCommit) => {
   const text = result.resultText || result.resultSummary || '';
   metadata.reviewAccountId =
     typeof result.metadata?.reviewAccountId === 'string'
       ? result.metadata.reviewAccountId
       : null;
-  metadata.reviewCommit = fromJson(row.metadata, {}).reviewCommit;
+  metadata.reviewCommit = reviewCommit;
   const parsed = parseReview(
     { ...row, reviewFiles: metadata.reviewFiles },
     text,
@@ -261,7 +267,7 @@ function recordReviewOutcome(row, result, metadata) {
     (!metadata.reviewCommit && /^BLOCKER\b/im.test(text)) ||
     parsed.blockers.length > 0 ||
     Boolean(metadata.reviewCommit && !parsed.reviewedSha);
-}
+};
 
 /** Use the same report format at completion and when reading persisted evidence.
  * @param {Row & {reviewFiles?:unknown}} row - Review job, with the executor diff when known

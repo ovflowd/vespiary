@@ -3,6 +3,7 @@ import { expect, fn, spyOn, userEvent, within } from 'storybook/test';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { PoolCard } from '../../pages/runners/pool-card.mjs';
+import layout from './story-layout.module.css';
 import { expectTableFits } from './table-fits.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -206,7 +207,7 @@ export const Codex = {
  */
 export const SmallLaptop = {
   render: () =>
-    html`<div style="max-width: 792px">
+    html`<div class=${layout.overviewFrame}>
       <${PoolCard}
         pool=${{
           ...POOL,

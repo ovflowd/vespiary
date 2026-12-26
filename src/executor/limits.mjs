@@ -25,10 +25,13 @@ export const unitLimits = (limits = limitsSchema.parse({})) => [
  * @param {string} size - A validated memoryMax
  * @returns {number} Bytes
  */
-export const memoryBytes = size =>
-  /[MG]$/.test(size)
-    ? Number(size.slice(0, -1)) * (size.endsWith('G') ? 2 ** 30 : 2 ** 20)
-    : Number(size);
+export const memoryBytes = size => {
+  if (!/[MG]$/.test(size)) {
+    return Number(size);
+  }
+  const unit = size.endsWith('G') ? 2 ** 30 : 2 ** 20;
+  return Number(size.slice(0, -1)) * unit;
+};
 
 /**
  * @param {string} path - Controller file

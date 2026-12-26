@@ -17,6 +17,7 @@ import { createPaths } from '#core/paths.mjs';
 import { fingerprint } from '#git/queue/repair-policy.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import {
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   git,
@@ -30,6 +31,7 @@ import { describeFailure } from '../failure.mjs';
 import { clearScratch } from '../job-files.mjs';
 import { setupSpec } from '../launch-files.mjs';
 import { readResultFile, runExecWrapper } from '../wrapper.mjs';
+import { restoreBuiltinsAfter } from './fixtures/builtin-mocks.mjs';
 
 it('preserves the shared commit message while clearing scratch', async () => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-message-'));
@@ -144,6 +146,7 @@ it('fails the job with the reason, and stops its agent, when the agent cannot be
   assert.equal(finished, false, 'the agent was stopped');
 });
 
+/** @import {TrackedJob} from '../types.d.ts' */
 /** @param {string} text - A message of Codex */
 const codexMessage = text =>
   JSON.stringify({
@@ -230,10 +233,7 @@ it('runs merge checks without an agent and records failed command output', async
   const source = await createSourceRepo();
   h.track(source);
   const executor = h.executor();
-  t.after(async () => {
-    await executor.stop();
-    await h.cleanup();
-  });
+  cleanupExecutors(t, h, executor);
   await h.services.projects.create({
     name: 'demo',
     sourceKind: 'git',
@@ -397,10 +397,7 @@ it('regenerates the lockfile before setup and names the command that failed', as
   const source = await createSourceRepo();
   h.track(source);
   const executor = h.executor();
-  t.after(async () => {
-    await executor.stop();
-    await h.cleanup();
-  });
+  cleanupExecutors(t, h, executor);
   await h.services.projects.create({
     name: 'demo',
     sourceKind: 'git',
@@ -499,15 +496,12 @@ it('says that the disk was full instead of reporting a failed check', async t =>
   });
   t.mock.method(promises, 'statfs', async () => ({ bavail: 1, bsize: 4096 }));
   syncBuiltinESMExports();
-  t.after(() => {
-    t.mock.restoreAll();
-    syncBuiltinESMExports();
-  });
+  restoreBuiltinsAfter(t);
 
   await runExecWrapper({ home, jobId, env: { PATH: process.env.PATH } });
   const status = await readJson(files.status, null);
   assert.deepEqual(status.mergeReport, ['ok'], 'the failed check is left out');
-  const item = /** @type {import('../types.d.ts').TrackedJob} */ ({
+  const item = /** @type {TrackedJob} */ ({
     stopping: null,
   });
   const message = describeFailure(item, status, '');
@@ -565,10 +559,7 @@ for (const scenario of [
     const source = await createSourceRepo();
     h.track(source);
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     const start = git(source, ['rev-parse', 'HEAD']);
     await writeFile(join(source, 'first'), 'first');
     git(source, ['add', 'first']);
@@ -655,10 +646,7 @@ for (const scenario of [
 it('runs a hunk worker with neither checkout nor project setup', async t => {
   const h = await createExecutorHarness();
   const executor = h.executor();
-  t.after(async () => {
-    await executor.stop();
-    await h.cleanup();
-  });
+  cleanupExecutors(t, h, executor);
   const settings = await h.services.settings.getAll();
   const project = await h.services.projects.create({
     name: 'scratch-worker',

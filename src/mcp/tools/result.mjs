@@ -1,4 +1,4 @@
-import { cutStart, cutText } from '#core/text.mjs';
+import { cutText } from '#core/text.mjs';
 
 /** @import { ToolResult } from '../types.d.ts' */
 
@@ -21,15 +21,6 @@ export const result = (text, data = {}) => ({ text, data });
  * @returns {string} The text, or its start and ` … (cut, N more characters)`
  */
 export const clip = (value, max, options) => cutText(value ?? '', max, options);
-
-/**
- * Keeps the end of a long text (logs).
- *
- * @param {string} text - The text
- * @param {number} max - The most characters of the result
- * @returns {string} The text, or `(cut, N characters before) … ` and its end
- */
-export const clipStart = (text, max) => cutStart(text, max);
 
 /**
  * A time as an ISO string.

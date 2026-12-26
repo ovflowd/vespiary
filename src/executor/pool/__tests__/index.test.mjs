@@ -1,3 +1,4 @@
+/** @import {PoolSnapshot} from '../index.mjs' */
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -5,15 +6,15 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { writeJsonAtomic } from '#core/fs.mjs';
+import { STOP_FILE } from '#executor/constants.mjs';
+import { newTrackedJob } from '#executor/job-files.mjs';
+import { waitingForMemory } from '#executor/limits.mjs';
+import { heartbeat, monitor } from '#executor/monitor.mjs';
+import { createRuntime } from '#executor/runtime.mjs';
+import { freshState } from '#executor/state.mjs';
 import { createExecutorHarness } from '#test/executor.mjs';
 import { createProject } from '#test/services.mjs';
 
-import { STOP_FILE } from '../../constants.mjs';
-import { newTrackedJob } from '../../job-files.mjs';
-import { waitingForMemory } from '../../limits.mjs';
-import { heartbeat, monitor } from '../../monitor.mjs';
-import { createRuntime } from '../../runtime.mjs';
-import { freshState } from '../../state.mjs';
 import { setPoolReason, sliceHint, updatePool } from '../index.mjs';
 import {
   growing,
@@ -286,7 +287,7 @@ it('holds admission while throttling, freezes once and thaws after recovery', as
       paused: false,
     });
   }
-  const snapshot = /** @type {import('../index.mjs').PoolSnapshot} */ ({
+  const snapshot = /** @type {PoolSnapshot} */ ({
     jobs,
     at: harness.clock.now(),
     left: gib,

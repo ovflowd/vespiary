@@ -27,9 +27,14 @@ export const identityNamesBody = z.strictObject({
  */
 const refreshNames = async (ctx, request) => {
   const body = validate(identityNamesBody, request.body ?? {}, 'body');
-  const people = await (body.person
-    ? ctx.services.people.get(body.person).then(person => [person])
-    : ctx.services.people.list());
+  let people;
+  if (body.person) {
+    const person = await ctx.services.people.get(body.person);
+
+    people = [person];
+  } else {
+    people = await ctx.services.people.list();
+  }
 
   return lookUpIdentityNames(
     {

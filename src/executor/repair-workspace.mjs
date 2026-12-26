@@ -1,19 +1,28 @@
+/** @import {Workspace} from './types.d.ts' */
+/**
+ * Jobs without a Git checkout run directly in the given folder.
+ *
+ * @param {string} folder - The project's folder
+ * @param {string|null} repoDir - Repository directory, absent for hunk repair
+ * @returns {Workspace} The workspace
+ */
+export const plainWorkspace = (folder, repoDir) => ({
+  cwd: folder,
+  root: folder,
+  isGit: false,
+  remote: false,
+  repoDir,
+  commonDir: null,
+  gitDir: null,
+  branch: null,
+  baseCommit: null,
+  created: false,
+});
 /** A hunk worker receives no source checkout or Git grant.
  * @param {string} root - Attempt scratch */
 export function repairWorkspace(root) {
   return {
-    workspace: {
-      root,
-      cwd: root,
-      isGit: false,
-      remote: false,
-      repoDir: null,
-      commonDir: null,
-      gitDir: null,
-      branch: null,
-      baseCommit: null,
-      created: false,
-    },
+    workspace: plainWorkspace(root, null),
     grant: {
       identity: null,
       signing: null,

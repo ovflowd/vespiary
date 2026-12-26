@@ -9,13 +9,12 @@ import {
   SYSTEM_UPDATE_FILES,
   SYSTEM_UPDATE_TIMEOUT_MS,
   SYSTEM_UPDATE_UNIT,
+  UPDATES_DOCS,
 } from './constants.mjs';
 import { HELPER_PROTOCOL } from './system-helper.mjs';
 import { requestPath } from './system-updates.mjs';
 
 /** @import { CommandResult } from '#core/types.d.ts' */
-
-const DOCS = 'https://github.com/ovflowd/vespiary/blob/main/docs/updates.md';
 
 /**
  * The files the install copies as they are: the helper's source, the
@@ -65,7 +64,7 @@ export const renderSystemUpdateUnit = node =>
   `# Written by \`vespiary install system-updates\`; \`--remove\` takes it out.
 [Unit]
 Description=Vespiary system package and Node.js upgrades
-Documentation=${DOCS}
+Documentation=${UPDATES_DOCS}
 After=network-online.target
 Wants=network-online.target
 

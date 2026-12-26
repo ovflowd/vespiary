@@ -14,6 +14,8 @@ import { join } from 'node:path';
 import { commandFailure, runCommand } from '#core/process.mjs';
 
 const REPO = 'nodejs/release-keys';
+import { fetchOk } from './vendor-lib.mjs';
+
 const TIMEOUT_MS = 60_000;
 
 export const KEYS_FILE = join(
@@ -79,14 +81,7 @@ export const keysFile = ({ commit, keys }) =>
  * @returns {Promise<string>} The text
  */
 const fetchText = async url => {
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
-
-  if (!response.ok) {
-    throw new Error(`${url} answered ${response.status}`);
-  }
-
+  const response = await fetchOk(url);
   const text = await response.text();
 
   return text;

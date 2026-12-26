@@ -6,9 +6,10 @@ import { it } from 'node:test';
 
 import { readJobMemory, swapRoom } from '../job-memory.mjs';
 
+/** @import {TestContext} from 'node:test' */
 /**
  * A slice with one job, and the host's swap counters.
- * @param {import('node:test').TestContext} t
+ * @param {TestContext} t
  * @param {{swapFree:number,job?:Record<string,string>,slice?:Record<string,string>}} files
  */
 const cgroup = async (t, { swapFree, job = {}, slice = {} }) => {

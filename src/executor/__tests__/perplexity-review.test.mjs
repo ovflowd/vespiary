@@ -5,6 +5,7 @@ import { it } from 'node:test';
 
 import { reviewSandbox } from '#test/bubblewrap.mjs';
 import {
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   git,
@@ -40,10 +41,7 @@ it('gives the key of a Perplexity review to its CLI only, and the reviewed commi
   delete process.env.NODE_V8_COVERAGE;
   const h = await createExecutorHarness();
   const executor = h.executor();
-  t.after(async () => {
-    await executor.stop();
-    await h.cleanup();
-  });
+  cleanupExecutors(t, h, executor);
   const source = await createSourceRepo();
   h.track(source);
   const branch = git(source, ['rev-parse', '--abbrev-ref', 'HEAD']);

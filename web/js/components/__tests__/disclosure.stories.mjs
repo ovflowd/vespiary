@@ -2,6 +2,7 @@ import { expect, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { Disclosure } from '../disclosure.mjs';
+import layout from './story-layout.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -122,7 +123,9 @@ export const LongPathLabel = {
     label:
       'web/js/components/__tests__/a-very-long-story-file-name.stories.mjs:54',
   },
-  decorators: [story => html`<div style="width: 18rem">${story()}</div>`],
+  decorators: [
+    story => html`<div class=${layout.disclosureFrame}>${story()}</div>`,
+  ],
   play: async ({ canvasElement }) => {
     const box = /** @type {HTMLElement} */ (
       canvasElement.querySelector('details')

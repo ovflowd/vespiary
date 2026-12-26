@@ -263,3 +263,9 @@ export const WEB_MESSAGE_CHARS = 8000;
 
 /** Maximum notification body length in the outbox. */
 export const NOTIFICATION_CHARS = 6000;
+
+/** Bounds mention notification fan-out before deduplicating recipients. */
+export const MENTION_NOTICE_SCAN_LIMIT = 20;
+
+/** A stored person ID preceded by a boundary that can start a mention. */
+export const STABLE_MENTION_PATTERN = /(?:^|[\s(])@(pe_[a-z\d]+)\b/g;

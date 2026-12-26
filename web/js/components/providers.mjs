@@ -9,6 +9,7 @@ import { hostsSuffix, useNodes } from '../lib/provider-hosts.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { AgentSettings } from '../pages/integrations/agent-default.mjs';
 import { ActionButton, CopyCommand } from './buttons.mjs';
+import { countWords } from './count-label.mjs';
 import { Icon } from './icons.mjs';
 import { installation } from './login-tool.mjs';
 import { ProviderListSetting } from './model-picker.mjs';
@@ -156,7 +157,7 @@ const LocalModels = ({ local }) => {
   const names = local.models.map((/** @type {any} */ model) => model.name);
 
   return html`<${Badge} plain=${true} detail=${names.join(', ')}
-    >${names.length} model${names.length === 1 ? '' : 's'}<//
+    >${names.length} ${countWords(names.length, 'model')}<//
   >`;
 };
 

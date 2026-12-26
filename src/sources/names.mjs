@@ -1,21 +1,15 @@
 import { invalid } from '#core/errors.mjs';
 
-// Control characters, and the quote character the sftp and smbclient command
-// parsers treat specially: a name with one could end a quoted argument early.
-// Line and paragraph separators and bidi controls are refused too: names are
-// shown to approvers, and those could break a line or reorder what they read.
-const UNSAFE_CHARS =
-  // oxlint-disable-next-line no-control-regex
-  /[\u0000-\u001f\u007f-\u009f"\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
-// oxlint-disable-next-line no-control-regex
-const LINE_BREAK_OR_NUL = /[\u0000\n\r]/u;
+import { UNSAFE_CHARS, LINE_BREAK_OR_NUL } from './constants.mjs';
+
+/** @import { PathOptions } from './types.d.ts' */
 
 /**
  * Why a relative path from a remote can't be used, or null when it can. Every
  * name is checked before it touches disk or a command.
  *
  * @param {string} path - A `/`-separated path relative to the remote root
- * @param {{ smb?: boolean }} [options] - `smb` also refuses backslashes and
+ * @param {PathOptions} [options] - `smb` also refuses backslashes and
  * the characters Windows names can't hold
  * @returns {string | null} The problem, or null
  */
@@ -61,7 +55,7 @@ export const pathProblem = (path, options = {}) => {
  * Throws unless a relative remote path is safe.
  *
  * @param {string} path - The path
- * @param {{ smb?: boolean }} [options] - Samba rules too
+ * @param {PathOptions} [options] - Samba rules too
  * @returns {string} The path, unchanged
  */
 export const checkPath = (path, options) => {

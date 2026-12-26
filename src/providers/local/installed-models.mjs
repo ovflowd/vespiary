@@ -1,28 +1,14 @@
 import { z } from 'zod';
 
-import { MAX_LISTED_MODELS } from './constants.mjs';
+import {
+  ollamaBrowserTags,
+  ollamaDetail,
+  readOllamaTags,
+} from './ollama-tags.mjs';
 import { errorText, getJson } from './runtime-http.mjs';
 
 /** @import { LocalRuntime } from '../types.d.ts' */
 /** @import { InstalledModel, RuntimeModels } from './types.d.ts' */
-
-const ollamaTags = z.object({
-  models: z
-    .array(
-      z.object({
-        name: z.string().min(1),
-        size: z.number().nonnegative().optional(),
-        modified_at: z.string().optional(),
-        details: z
-          .object({
-            parameter_size: z.string().optional(),
-            quantization_level: z.string().optional(),
-          })
-          .optional(),
-      })
-    )
-    .default([]),
-});
 
 const ollamaLoaded = z.object({
   models: z.array(z.object({ name: z.string() })).default([]),
@@ -49,7 +35,7 @@ const timeOf = text => {
  * @returns {Promise<InstalledModel[]>} The models
  */
 const ollamaModels = async (url, fetcher) => {
-  const tags = await getJson(fetcher, `${url}/api/tags`, ollamaTags);
+  const models = await readOllamaTags(url, fetcher, ollamaBrowserTags);
   let loaded = new Set();
 
   try {
@@ -60,13 +46,10 @@ const ollamaModels = async (url, fetcher) => {
     // An older Ollama without /api/ps lists its models all the same.
   }
 
-  return tags.models.slice(0, MAX_LISTED_MODELS).map(model => ({
+  return models.map(model => ({
     name: model.name,
     sizeBytes: model.size ?? null,
-    detail:
-      [model.details?.parameter_size, model.details?.quantization_level]
-        .filter(Boolean)
-        .join(' ') || null,
+    detail: ollamaDetail(model.details) ?? null,
     modifiedAt: timeOf(model.modified_at),
     loaded: loaded.has(model.name),
   }));

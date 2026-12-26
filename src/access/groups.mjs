@@ -5,18 +5,11 @@ import { PERSON_ACTIONS } from '#services/constants.mjs';
  *   Membership,
  *   PermissionScope,
  *   PersonAction,
- *   PersonPermissions,
  *   PersonRole,
  * } from '#services/types.d.ts'
  */
 
-/**
- * What the rights of somebody are read from. `groups` is what the store
- * resolved; without it, the roles and own permissions from before groups
- * count.
- *
- * @typedef {{ roles: readonly string[], permissions?: PersonPermissions | null, groups?: readonly Membership[], id?: string }} Principal
- */
+/** @typedef {import('./types.d.ts').Principal} Principal */
 
 /**
  * The groups that always exist. Each list is written out: a new permission

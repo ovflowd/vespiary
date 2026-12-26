@@ -28,6 +28,7 @@ import { socketPath } from '#test/socket.mjs';
 
 import { keyBlob, sshsigKey } from '../git-access.mjs';
 
+/** @import {AddressInfo} from 'node:net' */
 /** @import { Job, Services } from '#services/types.d.ts' */
 
 /**
@@ -72,9 +73,7 @@ const signServer = async (services, clock) => {
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const address = /** @type {import('node:net').AddressInfo} */ (
-    server.address()
-  );
+  const address = /** @type {AddressInfo} */ (server.address());
 
   return {
     url: `http://127.0.0.1:${address.port}`,
@@ -87,8 +86,149 @@ const signServer = async (services, clock) => {
   };
 };
 
+/** @import {TestContext} from 'node:test' */
+/** Install distinct primary and node signers so a wrong key is observable.
+ * @param {TestContext} t - Owns both servers and the executor
+ */
+const signingCluster = async t => {
+  const h = await createExecutorHarness();
+  const source = await createSourceRepo();
+  h.track(source);
+  // Only a satellite signs its own commits, and asks the primary for it.
+  const { queue, nodes } = h.services;
+  await nodes.register({
+    id: h.nodeId,
+    name: 'sat',
+    role: 'satellite',
+    version: '1',
+  });
+  const { lease } = queue;
+  queue.lease = request => lease({ ...request, noFileProjects: true });
+  const { home } = h.paths;
+  /** @param {string} name - Whose signer
+   * @returns A running signer with a key of its own */
+  const signer = async name => {
+    const key = await ensureSigningKey({
+      keyDir: join(home, name),
+      comment: name,
+    });
+    const socket = socketPath(home, name, 'sign.sock');
+    const server = await serveSigner({ socket, keyFile: key.keyFile });
+    return { ...server, publicKey: key.publicKey, socket };
+  };
+  const primary = await signer('primary');
+  const node = await signer('node');
+  await h.services.settings.update('executor', {
+    signing: { socket: node.socket },
+  });
+  const { signing } = await h.services.settings.get('executor');
+  // The primary reads its own signer, and everything else as this node.
+  const settings = /** @type {any} */ ({
+    get: async (/** @type {any} */ section) =>
+      section === 'executor'
+        ? { signing: { ...signing, socket: primary.socket } }
+        : h.services.settings.get(section),
+  });
+  const api = await signServer({ ...h.services, settings }, h.ctx.clock);
+  const executor = h.executor({ apiUrl: api.url });
+  t.after(async () => {
+    await executor.stop();
+    await api.close();
+    await primary.close();
+    await node.close();
+    await h.cleanup();
+  });
+  await h.services.git.createProfile({
+    name: 'bot',
+    userName: 'Release Bot',
+    userEmail: 'bot@example.com',
+    signing: 'signer',
+    publicKey: primary.publicKey,
+    isDefault: true,
+  });
+  return { h, source, primary, node, api, executor };
+};
+
+/** Move main after review and record the candidate as the merge queue does.
+ * @param {Awaited<ReturnType<typeof signingCluster>>} cluster - Signing nodes
+ */
+const prepareIntegration = async ({ h, source }) => {
+  const reviewedBase = git(source, ['rev-parse', 'HEAD']);
+  git(source, ['switch', '-qc', 'topic']);
+  await writeFile(join(source, 'reviewed'), 'reviewed');
+  git(source, ['add', 'reviewed']);
+  git(source, ['commit', '-qm', 'topic']);
+  const mergeHead = git(source, ['rev-parse', 'HEAD']);
+  git(source, ['switch', '-q', 'main']);
+  git(source, ['commit', '--allow-empty', '-qm', 'moved']);
+  const base = git(source, ['rev-parse', 'HEAD']);
+  const project = await h.services.projects.create({
+    name: 'signed',
+    sourceKind: 'git',
+    source: `file://${source}`,
+    pushBranches: true,
+    providerOverrides: {
+      mergeQueue: { enabled: true, baseBranches: ['main'] },
+    },
+  });
+  // What this node joined the cluster with.
+  await h.services.tokens.create({
+    label: 'node',
+    role: 'node',
+    scope: `node:${h.ctx.nodeId}`,
+  });
+  const { kv } = h.services;
+  /** What the merge queue records before any node can take the job: the
+   * entry that waits for it, and the commit it worked out itself.
+   * @param {Job} job - The queued candidate job */
+  const plan = async job => {
+    const range = { base, head: mergeHead, fork: reviewedBase };
+    const planned = await planCandidate(
+      { cwd: source, env: { PATH: process.env.PATH ?? '' } },
+      { ...range, method: 'squash', replays: true, title: 'topic' }
+    );
+    assert.equal(planned?.commits.length, 1);
+    const lane = await readLane(h.ctx, project, 'main');
+    const entry = { id: 'j_reviewed', head: mergeHead, state: 'rebasing' };
+    lane.entries.push(/** @type {any} */ (entry));
+    await kv.set('merge.queue', lane.key, lane);
+    const train = trainKey(project.source, 'main', entry.id);
+    await kv.set('merge.train', train, job.id);
+    const slot = { entry: entry.id, target: 'main', train };
+    await recordCandidate(h.ctx, job, { plan: planned }, slot);
+  };
+  /** @param {boolean} requireSignature - What the merge queue asks for
+   * @returns {Promise<string>} Id of the integration */
+  const integrate = async requireSignature => {
+    const job = await h.services.queue.enqueue(
+      {
+        project: 'signed',
+        title: 'Integrate',
+        prompt: 'Integrate',
+        mode: 'rw',
+        baseRef: 'main',
+        provider: 'claude',
+        metadata: {
+          deterministic: true,
+          requireSignature,
+          replayChange: true,
+          mergeHead,
+          reviewedBase,
+          mergeMethod: 'squash',
+          mergeMessage: 'topic',
+        },
+      },
+      { by: 'merge-queue' }
+    );
+    if (requireSignature) {
+      await plan(job);
+    }
+    return job.id;
+  };
+  return integrate;
+};
 describe('git profiles in jobs', () => {
-  it('signs every commit of a job leased before 0.4 through the API', async t => {
+  it('signs every commit of a job leased before 0.2 through the API', async t => {
     const h = await createExecutorHarness({
       agentEnv: { FAKE_AGENT_COMMIT: "agent's own commit" },
     });
@@ -171,133 +311,10 @@ describe('git profiles in jobs', () => {
   });
 
   it("signs a candidate with the project's key on a node with another one", async t => {
-    const h = await createExecutorHarness();
-    const source = await createSourceRepo();
-    h.track(source);
-    // Only a satellite signs its own commits, and asks the primary for it.
-    const { queue, nodes } = h.services;
-    await nodes.register({
-      id: h.nodeId,
-      name: 'sat',
-      role: 'satellite',
-      version: '1',
-    });
-    const { lease } = queue;
-    queue.lease = request => lease({ ...request, noFileProjects: true });
-    const { home } = h.paths;
-    /** @param {string} name - Whose signer
-     * @returns A running signer with a key of its own */
-    const signer = async name => {
-      const key = await ensureSigningKey({
-        keyDir: join(home, name),
-        comment: name,
-      });
-      const socket = socketPath(home, name, 'sign.sock');
-      const server = await serveSigner({ socket, keyFile: key.keyFile });
-      return { ...server, publicKey: key.publicKey, socket };
-    };
-    const primary = await signer('primary');
-    const node = await signer('node');
-    await h.services.settings.update('executor', {
-      signing: { socket: node.socket },
-    });
-    const { signing } = await h.services.settings.get('executor');
-    // The primary reads its own signer, and everything else as this node.
-    const settings = /** @type {any} */ ({
-      get: async (/** @type {any} */ section) =>
-        section === 'executor'
-          ? { signing: { ...signing, socket: primary.socket } }
-          : h.services.settings.get(section),
-    });
-    const api = await signServer({ ...h.services, settings }, h.ctx.clock);
-    const executor = h.executor({ apiUrl: api.url });
-    t.after(async () => {
-      await executor.stop();
-      await api.close();
-      await primary.close();
-      await node.close();
-      await h.cleanup();
-    });
-    await h.services.git.createProfile({
-      name: 'bot',
-      userName: 'Release Bot',
-      userEmail: 'bot@example.com',
-      signing: 'signer',
-      publicKey: primary.publicKey,
-      isDefault: true,
-    });
-    const reviewedBase = git(source, ['rev-parse', 'HEAD']);
-    git(source, ['switch', '-qc', 'topic']);
-    await writeFile(join(source, 'reviewed'), 'reviewed');
-    git(source, ['add', 'reviewed']);
-    git(source, ['commit', '-qm', 'topic']);
-    const mergeHead = git(source, ['rev-parse', 'HEAD']);
-    git(source, ['switch', '-q', 'main']);
-    git(source, ['commit', '--allow-empty', '-qm', 'moved']);
-    const base = git(source, ['rev-parse', 'HEAD']);
-    const project = await h.services.projects.create({
-      name: 'signed',
-      sourceKind: 'git',
-      source: `file://${source}`,
-      pushBranches: true,
-      providerOverrides: {
-        mergeQueue: { enabled: true, baseBranches: ['main'] },
-      },
-    });
-    // What this node joined the cluster with.
-    await h.services.tokens.create({
-      label: 'node',
-      role: 'node',
-      scope: `node:${h.ctx.nodeId}`,
-    });
+    const cluster = await signingCluster(t);
+    const { h, source, primary, node, api, executor } = cluster;
+    const integrate = await prepareIntegration(cluster);
     const { kv } = h.services;
-    /** What the merge queue records before any node can take the job: the
-     * entry that waits for it, and the commit it worked out itself.
-     * @param {Job} job - The queued candidate job */
-    const plan = async job => {
-      const range = { base, head: mergeHead, fork: reviewedBase };
-      const planned = await planCandidate(
-        { cwd: source, env: { PATH: process.env.PATH ?? '' } },
-        { ...range, method: 'squash', replays: true, title: 'topic' }
-      );
-      assert.equal(planned?.commits.length, 1);
-      const lane = await readLane(h.ctx, project, 'main');
-      const entry = { id: 'j_reviewed', head: mergeHead, state: 'rebasing' };
-      lane.entries.push(/** @type {any} */ (entry));
-      await kv.set('merge.queue', lane.key, lane);
-      const train = trainKey(project.source, 'main', entry.id);
-      await kv.set('merge.train', train, job.id);
-      const slot = { entry: entry.id, target: 'main', train };
-      await recordCandidate(h.ctx, job, { plan: planned }, slot);
-    };
-    /** @param {boolean} requireSignature - What the merge queue asks for
-     * @returns {Promise<string>} Id of the integration */
-    const integrate = async requireSignature => {
-      const job = await h.services.queue.enqueue(
-        {
-          project: 'signed',
-          title: 'Integrate',
-          prompt: 'Integrate',
-          mode: 'rw',
-          baseRef: 'main',
-          provider: 'claude',
-          metadata: {
-            deterministic: true,
-            requireSignature,
-            replayChange: true,
-            mergeHead,
-            reviewedBase,
-            mergeMethod: 'squash',
-            mergeMessage: 'topic',
-          },
-        },
-        { by: 'merge-queue' }
-      );
-      if (requireSignature) {
-        await plan(job);
-      }
-      return job.id;
-    };
     const required = await integrate(true);
     const optional = await integrate(false);
     await executor.start();

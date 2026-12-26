@@ -1,9 +1,9 @@
-import { HOUR_MS } from '#core/constants.mjs';
 import { unauthenticated } from '#core/errors.mjs';
 
 import { createCeremonyStore } from './ceremonies.mjs';
 import { sessionIdOf } from './guard.mjs';
 import { setSessionCookie } from './relying-party.mjs';
+import { dashboardSessionTtlMs } from './session-lifetime.mjs';
 import { createFailureThrottle } from './throttle.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
@@ -33,16 +33,8 @@ export const createAuthContext = ctx => {
    */
   const dashboardSettings = () => services.settings.get('dashboard');
 
-  /**
-   * How long a dashboard session lives.
-   *
-   * @returns {Promise<number>} The session lifetime in ms
-   */
-  const sessionTtlMs = async () => {
-    const dashboard = await dashboardSettings();
-
-    return dashboard.sessionTtlHours * HOUR_MS;
-  };
+  /** Read the session lifetime under the current dashboard policy. */
+  const sessionTtlMs = () => dashboardSessionTtlMs(services.settings);
 
   /**
    * Throws unless the setup code is right; counts wrong guesses per client.

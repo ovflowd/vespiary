@@ -75,10 +75,12 @@ const isClosed = ({ isolated = false, project, job }) =>
  * @param {boolean} closed - Whether Git does not work for the job
  * @returns {string[]} The rules for files from a server
  */
-const fileRules = (project, closed) =>
-  isFileProject(project)
-    ? [FILE_PROJECT_RULE, ...(closed ? [CLOSED_RULE] : [])]
-    : [];
+const fileRules = (project, closed) => {
+  if (!isFileProject(project)) {
+    return [];
+  }
+  return closed ? [FILE_PROJECT_RULE, CLOSED_RULE] : [FILE_PROJECT_RULE];
+};
 
 /** @param {PromptInput['suggestionScope']} suggestionScope - Where the job may suggest memories */
 const closingRules = suggestionScope => [
@@ -194,12 +196,16 @@ const savingRules = (job, workspace, { push, commits, checks, closed }) => {
  * @param {GpuGrant | null} grant - The GPU found on this node, if any
  * @returns {string} The rule
  */
-const gpuRule = grant =>
-  grant
-    ? `- This job may use the node's ${grant.vendor === 'nvidia' ? 'NVIDIA' : 'AMD'} GPU. Give a container it with ` +
-      `docker run $VESPIARY_DOCKER_GPU_ARGS (${grant.dockerArgs.join(' ')}), and remove the containers you ` +
-      'started before you finish.'
-    : '- This job asked for a GPU, but this node shows none: say so in your summary instead of working around it.';
+const gpuRule = grant => {
+  if (!grant) {
+    return '- This job asked for a GPU, but this node shows none: say so in your summary instead of working around it.';
+  }
+  return (
+    `- This job may use the node's ${grant.vendor === 'nvidia' ? 'NVIDIA' : 'AMD'} GPU. Give a container it with ` +
+    `docker run $VESPIARY_DOCKER_GPU_ARGS (${grant.dockerArgs.join(' ')}), and remove the containers you ` +
+    'started before you finish.'
+  );
+};
 
 /** @param {PromptInput['project']} project - Job project
  * @param {PromptInput['workspace']} workspace - Prepared checkout
@@ -286,7 +292,7 @@ export const promptText = (
 /** @param {PromptInput['job']} job - The job
  * @param {PromptInput['workspace']} workspace - Its checkout
  * @returns {string[]} Notes about the base */
-function baseNotes(job, workspace) {
+const baseNotes = (job, workspace) => {
   const notes = [];
   if (integrationJob(job)) {
     notes.push(
@@ -299,20 +305,20 @@ function baseNotes(job, workspace) {
     );
   }
   return notes;
-}
+};
 
 /** @param {PromptInput['job']} job - Pinned review
  * @param {unknown} head - Checkout */
-function manualReviewInstructions(job, head) {
+const manualReviewInstructions = (job, head) => {
   if (['review-autopilot', 'review-triage'].includes(job.createdBy)) {
     return [];
   }
   return job.autopilot?.policy === 'converge'
     ? [convergenceGuidance, findingsFormat(head)]
     : [decisionFormat(head)];
-}
+};
 
 /** @param {LeasedJob} job - Executor request */
-function integrationJob(job) {
+const integrationJob = job => {
   return Boolean(job.metadata?.mergeHead);
-}
+};

@@ -1,20 +1,12 @@
 import { ChangeList, writeLines } from '../change-list.mjs';
+import { pricingChanges, PRICING_FILES } from './pricing-changes.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const PAGES = [
-  'index.html',
-  'plans.json',
-  'compare.html',
-  'faq.html',
-  'enterprise.html',
-  'styles/pricing.css',
-  'scripts/toggle.js',
-  'img/team.svg',
-  'i18n/de.json',
-  'i18n/fr.json',
+  ...PRICING_FILES.slice(0, -1),
   'legal/terms-2027.html',
-  'sitemap.xml',
+  ...PRICING_FILES.slice(-1),
 ];
 
 /** @type {Meta<typeof ChangeList>} */
@@ -41,13 +33,7 @@ export const Short = {
 export const LongWithDeletes = {
   args: {
     lines: writeLines({
-      changes: [
-        ...PAGES.map((path, index) => ({
-          path: `pricing/${path}`,
-          action: index < 2 ? 'modify' : 'add',
-        })),
-        { path: 'pricing/plans-2026.json', action: 'delete' },
-      ],
+      changes: pricingChanges(PAGES),
       skipped: [
         { path: 'pricing/uploads/hero.mp4', reason: 'excluded by the project' },
       ],

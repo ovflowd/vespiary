@@ -14,18 +14,18 @@ import { basename, dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { runCommand } from '#core/process.mjs';
-import { git } from '#test/executor.mjs';
-
 import {
   jailHome,
   jailJob,
   SECRET,
-} from '../../__tests__/fixtures/jail-home.mjs';
-import { runGit } from '../../git.mjs';
+} from '#executor/__tests__/fixtures/jail-home.mjs';
+import { runGit } from '#executor/git.mjs';
+import { git } from '#test/executor.mjs';
+
 import { jailed } from '../index.mjs';
 
 /** @import { TestContext } from 'node:test' */
-/** @import { FinalizeInput } from '../../types.d.ts' */
+/** @import { FinalizeInput } from '#executor/types.d.ts' */
 
 /** @typedef {NonNullable<Awaited<ReturnType<typeof jailHome>>>} Home */
 

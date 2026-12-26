@@ -15,17 +15,18 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { git } from '#test/executor.mjs';
-
 import {
   jailHome,
   runInside,
   SECRET,
-} from '../../__tests__/fixtures/jail-home.mjs';
-import { gitTry, runGit } from '../../git.mjs';
-import { pinnedEnv } from '../../workspace-context.mjs';
+} from '#executor/__tests__/fixtures/jail-home.mjs';
+import { gitTry, runGit } from '#executor/git.mjs';
+import { pinnedEnv } from '#executor/workspace-context.mjs';
+import { git } from '#test/executor.mjs';
+
 import { dropJail, JailError, jailProblem, useJail } from '../index.mjs';
 
+/** @import {AddressInfo} from 'node:net' */
 /** @param {string} text - Output with a name in each line */
 const names = text => text.split('\n').filter(Boolean).toSorted();
 
@@ -108,9 +109,7 @@ describe('what git sees in the jail', () => {
       server.listen(0, '127.0.0.1', () => resolve(undefined));
     });
     t.after(() => server.close());
-    const address = /** @type {import('node:net').AddressInfo} */ (
-      server.address()
-    );
+    const address = /** @type {AddressInfo} */ (server.address());
     const { stderr } = await runInside(
       h.deps,
       mine,

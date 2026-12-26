@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import {
   chmod,
   link,
@@ -15,9 +14,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { isAccessible } from '#core/fs.mjs';
+import { assertAccessible } from '#runners/__tests__/paths.mjs';
+import { runnerLayout } from '#runners/manifest.mjs';
 import { runRootScript, statAnswers } from '#test/root-script.mjs';
 
-import { runnerLayout } from '../../manifest.mjs';
 import { installManifest, installOptions } from '../install.mjs';
 import {
   RUNNER_CREDENTIALS_DIR,
@@ -84,28 +85,28 @@ describe('runner credentials', () => {
 
     const accepted = runScript(script, ['slot', '1']);
     assert.equal(accepted.status, 0, accepted.stderr);
-    assert.equal(existsSync(order), false, 'single-use: it is taken');
+    await assertAccessible(order, false, 'single-use: it is taken');
     const handed = join(dir, 'run', 'slot-1.order');
     const copied = await readFile(handed, 'utf8');
     assert.equal(copied, 'work-order');
     const { mode } = await stat(handed);
     // The directory lets every slot user through: only the owner may read.
     assert.equal(mode & 0o777, 0o400);
-    assert.equal(existsSync(join(layout.root, 'spool', 'slot-1')), false);
+    await assertAccessible(join(layout.root, 'spool', 'slot-1'), false);
 
     await writeFile(order, 'work-order', { mode: 0o600 });
     await link(order, join(layout.ordersDir, 'kept'));
     const linked = runScript(script, ['slot', '1']);
     assert.equal(linked.status, 1);
     assert.match(linked.stderr, /linked elsewhere/);
-    assert.equal(existsSync(handed), false);
+    await assertAccessible(handed, false);
     await rm(join(layout.ordersDir, 'kept'));
 
     await symlink(secret, order);
     const symlinked = runScript(script, ['slot', '1']);
     assert.equal(symlinked.status, 1);
     assert.match(symlinked.stderr, /not a regular file/);
-    assert.equal(existsSync(handed), false);
+    await assertAccessible(handed, false);
     const untouched = await readFile(secret, 'utf8');
     assert.equal(untouched, 'root:secret\n');
 
@@ -142,14 +143,14 @@ describe('runner credentials', () => {
     assert.equal(copied, 'env-secret');
     const { mode } = await stat(join(dir, 'run', 'claude.secret'));
     assert.equal(mode & 0o777, 0o400);
-    assert.equal(existsSync(given), true, 'restarts read it again');
+    await assertAccessible(given, true, 'restarts read it again');
 
     await rm(given);
     await symlink(secret, given);
     const linked = runScript(script, ['orchestrator', 'claude']);
     assert.equal(linked.status, 1);
     assert.match(linked.stderr, /not a regular file/);
-    assert.equal(existsSync(join(dir, 'run', 'claude.secret')), false);
+    await assertAccessible(join(dir, 'run', 'claude.secret'), false);
 
     await rm(given);
     await writeFile(given, 'env-secret', { mode: 0o640 });
@@ -216,7 +217,7 @@ describe('runner credentials', () => {
     });
     assert.equal(fifo.status, 1, 'never waits on a FIFO');
     assert.match(fifo.stderr, /empty/);
-    assert.equal(existsSync(handed), false);
+    await assertAccessible(handed, false);
 
     await rm(given);
     await writeFile(given, 'env-secret', { mode: 0o600 });
@@ -225,9 +226,12 @@ describe('runner credentials', () => {
     });
     assert.equal(linked.status, 1);
     assert.match(linked.stderr, /unreadable/);
-    assert.equal(existsSync(handed), false);
+    await assertAccessible(handed, false);
+    const orchestratorClaudeExists = await isAccessible(
+      join(layout.root, 'spool', 'orchestrator-claude')
+    );
     assert.equal(
-      existsSync(join(layout.root, 'spool', 'orchestrator-claude')),
+      orchestratorClaudeExists,
       false,
       'a refusal leaves nothing in the spool'
     );
@@ -253,7 +257,7 @@ describe('runner credentials', () => {
     });
     assert.equal(secret.status, 1);
     assert.match(secret.stderr, /too large/);
-    assert.equal(existsSync(join(dir, 'run', 'claude.secret')), false);
+    await assertAccessible(join(dir, 'run', 'claude.secret'), false);
     assert.deepEqual(statAnswers(dir, '/copy'), ['65537'], 'read no more');
 
     const order = runScript(script, ['slot', '1'], {
@@ -261,7 +265,7 @@ describe('runner credentials', () => {
     });
     assert.equal(order.status, 1);
     assert.match(order.stderr, /too large/);
-    assert.equal(existsSync(join(dir, 'run', 'slot-1.order')), false);
+    await assertAccessible(join(dir, 'run', 'slot-1.order'), false);
     assert.deepEqual(statAnswers(dir, '/copy'), ['65537'], 'copied no more');
   });
 

@@ -14,7 +14,7 @@ import { failureText } from './summary.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
-/** @import {Entry,Lane} from './merge.mjs' */
+/** @import {Entry,Lane,QueuePosition} from './types.d.ts' */
 /** @typedef {Pick<Awaited<ReturnType<typeof policyFor>>,'approvalMode'|'autoLandAfterRepair'>} Rules */
 
 /** Give a standing approval, which counts from now on.
@@ -167,7 +167,7 @@ const refuseTurnedDown = async (ctx, lane, granted) => {
  * so that a person is asked. Nor does it apply to work somebody turned down.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote
- * @param {{lane:Lane,entry:Entry}} work - Leader of a batch, or single entry
+ * @param {QueuePosition} work - Leader of a batch, or single entry
  * @param {Rules} policy - Queue requirements
  * @returns {Promise<boolean>} Whether it must not land now */
 export async function holdGranted(ctx, project, { lane, entry }, policy) {

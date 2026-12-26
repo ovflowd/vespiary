@@ -23,7 +23,7 @@ import { describe, it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
 import { createPaths } from '#core/paths.mjs';
-import { createSourceRepo } from '#test/executor.mjs';
+import { modeOf, createSourceRepo } from '#test/executor.mjs';
 import { useTestJail } from '#test/git-jail.mjs';
 import { socketPath } from '#test/socket.mjs';
 
@@ -41,6 +41,7 @@ import {
 } from '../repo-guard.mjs';
 import { createWorkspaceContext } from '../workspace-context.mjs';
 
+/** @import {Stats} from 'node:fs' */
 /** @import { TestContext } from 'node:test' */
 /** @import { WorkspaceContext } from '../types.d.ts' */
 
@@ -81,15 +82,6 @@ const setup = async (t, { isolated = false } = {}) => {
     isolated,
   });
   return { source, home, context, commonDir: join(source, '.git') };
-};
-
-/**
- * @param {string} path - A file or folder
- * @returns {Promise<string>} Its mode
- */
-const modeOf = async path => {
-  const info = await stat(path);
-  return (info.mode & 0o7777).toString(8);
 };
 
 describe('lockDown', () => {
@@ -301,7 +293,7 @@ const giveTo = async (t, file, uid) => {
   const proto = Object.getPrototypeOf(handle);
   const { lstat } = fs;
   const { stat: statHandle } = proto;
-  const owned = (/** @type {import('node:fs').Stats} */ info) =>
+  const owned = (/** @type {Stats} */ info) =>
     info.ino === ino ? Object.assign(info, { uid }) : info;
   replace(t, [
     [

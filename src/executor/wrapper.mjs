@@ -503,16 +503,18 @@ export const runExecWrapper = async options => {
     await writeFileAtomic(files.result, `${output.finalText}\n`, { mode });
   }
 
+  const outcome = describeExit(run, ended, output);
+  if (run.spec.gate?.commands.length) {
+    outcome.gatePassed = passedGate(ended, output.isError);
+  }
+  if (run.mergeReport) {
+    outcome.mergeReport = run.mergeReport;
+    outcome.checkProblems = run.checkProblems;
+  }
+
   /** @type {JobStatus} */
   const status = {
-    ...describeExit(run, ended, output),
-    ...(run.spec.gate?.commands.length && {
-      gatePassed: passedGate(ended, output.isError),
-    }),
-    ...(run.mergeReport && {
-      mergeReport: run.mergeReport,
-      checkProblems: run.checkProblems,
-    }),
+    ...outcome,
     ...resource,
     resultText: boundResultText(resultFile.trim() || output.finalText),
     ...(windows.length > 0 && { windows }),

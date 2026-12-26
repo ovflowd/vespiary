@@ -213,6 +213,27 @@ const liveFields = runtime => {
 };
 
 /**
+ * The configured part of a channel's view, always from the settings just read:
+ * the hub reloads them on its own schedule, so its copy can lag a moment behind
+ * an update.
+ *
+ * @param {ChannelConfig} config - Channel settings
+ * @returns
+ * {Pick<ChannelView, 'id' | 'platform' | 'label' | 'enabled' | 'group' | 'progress' | 'commands' | 'dm'>}
+ * The configured fields
+ */
+export const configView = config => ({
+  id: config.id,
+  platform: config.platform,
+  label: config.label,
+  enabled: config.enabled,
+  group: config.group,
+  progress: config.progress,
+  commands: config.commands,
+  dm: config.dm,
+});
+
+/**
  * A configured channel (enabled or not) with its live status.
  *
  * @param {ChannelConfig} config - Channel settings
@@ -223,14 +244,7 @@ export const channelView = (config, runtime) => {
   const { state, ...live } = liveFields(runtime);
 
   return {
-    id: config.id,
-    platform: config.platform,
-    label: config.label,
-    enabled: config.enabled,
-    group: config.group,
-    progress: config.progress,
-    commands: config.commands,
-    dm: config.dm,
+    ...configView(config),
     status: config.enabled ? (state ?? 'stopped') : 'disabled',
     ...live,
   };
@@ -257,7 +271,7 @@ export const identitiesOn = async ({ people }, platform) => {
  * @returns {Promise<Record<string, string>>} Plaintext secrets that resolved
  * to a value
  */
-async function resolveSecrets(services, config) {
+const resolveSecrets = async (services, config) => {
   /** @type {Record<string, string>} */
   const secrets = {};
 
@@ -270,7 +284,7 @@ async function resolveSecrets(services, config) {
   }
 
   return secrets;
-}
+};
 
 /** Keep the runtime registered while the owner's review holds delivery.
  * @param {import('#services/types.d.ts').Services} services - Receipts

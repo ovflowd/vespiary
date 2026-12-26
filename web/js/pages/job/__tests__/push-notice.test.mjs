@@ -4,24 +4,7 @@ import { describe, it } from 'node:test';
 import { Notice } from '../../../components/notice.mjs';
 import { savedText } from '../../../lib/push-outcome.mjs';
 import { PushNotice } from '../push-notice.mjs';
-
-/**
- * Every string under a node, joined.
- *
- * @param {any} node - A node of the html tag's output
- * @returns {string} Its text
- */
-const text = node => {
-  if (node === null || typeof node !== 'object') {
-    return node === null || node === undefined ? '' : String(node);
-  }
-
-  if (Array.isArray(node)) {
-    return node.map(text).join('');
-  }
-
-  return text(node.props?.children);
-};
+import { joinedText as text } from './joined-text.mjs';
 
 describe('job page push notice', () => {
   it('names the reason a branch was not pushed', () => {

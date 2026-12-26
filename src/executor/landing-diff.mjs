@@ -1,11 +1,5 @@
 /** @import {Run} from './conflict-hunks.mjs' */
-/** Lines `from` up to `to` of the older version, and the text in their place.
- * @typedef {{from:number,to:number,removed:string[],added:string[]}} Edit */
-/** A stretch that the review or the target changed.
- * @typedef {{from:number,to:number,reviewed:Edit[],target:Edit[]}} Region */
-/** @typedef {{mode:string,blob:string}} File - Its mode is `000000` if there is none */
-/** @typedef {{before:File,after:File}} Change */
-/** @typedef {Map<string,Change>} Changes - By path */
+/** @import {Edit,Region,File,Change,Changes} from './types.d.ts' */
 
 /** Without attributes, no rule of the repository can hide or join lines. */
 export const NO_ATTRIBUTES = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
@@ -16,14 +10,16 @@ export const ABSENT = '000000';
 /** Comparing more lines than this in one stretch would hold up the process. */
 const MAX_LINES = 10_000;
 
-/** @param {string} mode - File mode */
+/** Git marks ordinary files with the 100 prefix regardless of executable bits.
+ * @param {string} mode - File mode */
 const isRegular = mode => mode.startsWith('100');
 
 /** Invalid UTF-8 becomes this character, so different bytes would look the same.
  * @param {string} text - Decoded Git output */
 const lossy = text => text.includes('\uFFFD');
 
-/** @param {Run} run - Protected Git
+/** Index changed files by path for the subsequent landing comparison.
+ * @param {Run} run - Protected Git
  * @param {string} from - Commit or tree
  * @param {string} to - Commit or tree
  * @returns {Promise<Changes>} Every file that differs */
@@ -43,9 +39,10 @@ export async function changes(run, from, to) {
   return found;
 }
 
-/** @param {string} hunk - Part of a patch after its first `@@`
+/** Group consecutive additions and deletions in the original line coordinates.
+ * @param {string} hunk - Part of a patch after its first `@@`
  * @returns {Edit[]} What it changes, without the lines around it */
-function hunkEdits(hunk) {
+const hunkEdits = hunk => {
   const [header, ...lines] = hunk.split('\n');
   const [, first, size] = /^-(\d+)(?:,(\d+))? /.exec(header) ?? [];
   // Git counts lines from 1, but those of an empty file from 0.
@@ -74,14 +71,15 @@ function hunkEdits(hunk) {
     }
   }
   return found;
-}
+};
 
-/** @param {Run} run - Protected Git
+/** Read a zero-context diff so unchanged lines separate edits.
+ * @param {Run} run - Protected Git
  * @param {string} from - Commit or tree
  * @param {string} to - Commit or tree
  * @param {string} path - One file
  * @returns {Promise<Edit[]|undefined>} Unknown unless it is all text */
-async function edits(run, from, to, path) {
+const edits = async (run, from, to, path) => {
   const out = await run([
     '--literal-pathspecs',
     `--attr-source=${NO_ATTRIBUTES}`,
@@ -106,13 +104,13 @@ async function edits(run, from, to, path) {
     return;
   }
   return hunks.flatMap(hunkEdits);
-}
+};
 
 /** Join the edits of both sides where they touch.
  * @param {Edit[]} reviewed - What the review showed
  * @param {Edit[]} target - What the target did since the review started
  * @returns {Region[]} In order, with unchanged lines between them */
-function regionsOf(reviewed, target) {
+const regionsOf = (reviewed, target) => {
   const all = [
     ...reviewed.map(edit => ({
       side: /** @type {const} */ ('reviewed'),
@@ -132,11 +130,12 @@ function regionsOf(reviewed, target) {
     region[side].push(edit);
   }
   return regions;
-}
+};
 
-/** @param {Region} region - Changed stretch
+/** Mark unchanged lines so a landing cannot overwrite them unnoticed.
+ * @param {Region} region - Changed stretch
  * @returns {(string|undefined)[]} The target's lines there. Undefined stands for a line it still has from before the review */
-function targetLines({ from, to, target }) {
+const targetLines = ({ from, to, target }) => {
   let at = from;
   const parts = target.map(edit => {
     const older = Array.from({ length: edit.from - at }, () => undefined);
@@ -144,7 +143,7 @@ function targetLines({ from, to, target }) {
     return [...older, ...edit.added];
   });
   return [...parts.flat(), ...Array.from({ length: to - at }, () => undefined)];
-}
+};
 
 /** Whether a landing leaves exactly the reviewed lines in one stretch, next to
  * all that the target added there. Each reviewed line must land or already be
@@ -152,7 +151,7 @@ function targetLines({ from, to, target }) {
  * @param {Region} region - Changed stretch
  * @param {(string|undefined)[]} lines - The target's lines there
  * @param {Edit[]} landing - Edits of these lines, counted from the first */
-function completes({ reviewed }, lines, landing) {
+const completes = ({ reviewed }, lines, landing) => {
   const wanted = reviewed.flatMap(edit => edit.added);
   // A line can occur more than once, so follow every way to assign them. An
   // entry of `done` tells whether the lines before it can all be accounted for.
@@ -196,21 +195,22 @@ function completes({ reviewed }, lines, landing) {
     at = to;
   }
   return keep(lines.length) && done[wanted.length] === 1;
-}
+};
 
-/** @param {string[]} lines - Text
+/** Count repeated lines when checking for text that only moved.
+ * @param {string[]} lines - Text
  * @returns {(text:string)=>number} How often a line occurs in it */
-function counter(lines) {
+const counter = lines => {
   const found = Map.groupBy(lines, text => text);
   return text => found.get(text)?.length ?? 0;
-}
+};
 
 /** Whether the review removes a line from the whole file, but the target only
  * moved it. It left the reviewed place, yet the file still has it.
  * @param {Run} run - Protected Git
  * @param {string} blob - File from before the review
  * @param {Edit[][]} edited - What the review showed, what the target did and what lands */
-async function keepsMoved(run, blob, [reviewed, target, landing]) {
+const keepsMoved = async (run, blob, [reviewed, target, landing]) => {
   const gone = new Set(
     target.flatMap(edit => edit.removed.map((_, i) => edit.from + i))
   );
@@ -228,13 +228,14 @@ async function keepsMoved(run, blob, [reviewed, target, landing]) {
   return both.some(
     text => known(text) > shown(text) && removed(text) >= before(text)
   );
-}
+};
 
-/** @param {Edit[]} reviewed - Reviewed change
+/** Match landing edits to the corresponding regions after target shifts.
+ * @param {Edit[]} reviewed - Reviewed change
  * @param {Edit[]} target - What the target did since the review started
  * @param {Edit[]} landing - What lands, counted in lines of the target
  * @returns {boolean} Whether the landing completes the reviewed change */
-function sameLines(reviewed, target, landing) {
+const sameLines = (reviewed, target, landing) => {
   let shift = 0;
   let used = 0;
   for (const region of regionsOf(reviewed, target)) {
@@ -254,16 +255,18 @@ function sameLines(reviewed, target, landing) {
     shift += lines.length - (region.to - region.from);
   }
   return used === landing.length;
-}
+};
 
-/** @param {File} a - One version
+/** Compare both the file contents and the mode.
+ * @param {File} a - One version
  * @param {File} b - Another version */
 const equal = (a, b) => a.mode === b.mode && a.blob === b.blob;
 
-/** @param {Change} reviewed - Reviewed change
+/** Keep the target mode unless the reviewed change explicitly replaced it.
+ * @param {Change} reviewed - Reviewed change
  * @param {Change} target - What the target did since the review started
  * @returns {string|undefined} Mode of the complete change, unknown unless all versions are regular files */
-function finalMode({ before, after }, target) {
+const finalMode = ({ before, after }, target) => {
   const now = target.after.mode;
   if (before.mode === ABSENT) {
     return after.mode === now && isRegular(now) ? now : undefined;
@@ -272,14 +275,14 @@ function finalMode({ before, after }, target) {
     return;
   }
   return after.mode === before.mode ? now : after.mode;
-}
+};
 
 /** Compare one file without looking at its lines.
  * @param {Change|undefined} reviewed - Reviewed change
  * @param {Change|undefined} target - What the target did since the review started
  * @param {Change|undefined} lands - What lands
  * @returns {boolean|undefined} Whether it lands as reviewed, unknown if only its lines can tell */
-function landsWhole(reviewed, target, lands) {
+const landsWhole = (reviewed, target, lands) => {
   if (!reviewed) {
     return !lands;
   }
@@ -295,7 +298,7 @@ function landsWhole(reviewed, target, lands) {
   if (isNew && !equal((lands ?? target).after, reviewed.after)) {
     return false;
   }
-}
+};
 
 /** Whether one file lands exactly as reviewed. A part of the change may be
  * missing only if the target has the same lines in the same place by now.

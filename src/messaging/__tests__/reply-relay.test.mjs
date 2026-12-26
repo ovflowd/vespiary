@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { setImmediate, setTimeout } from 'node:timers/promises';
+import { setImmediate } from 'node:timers/promises';
 
 import { createProject } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -12,6 +12,7 @@ import {
   groups,
   pausedAdapter,
   pausedSlack,
+  settlesBeforeTimeout,
 } from './delivery-helpers.mjs';
 import { createHarness, PHONES } from './fixtures/harness.mjs';
 
@@ -26,6 +27,26 @@ cleanupHarness(
     h = null;
   }
 );
+
+/**
+ * Opens a private request for Carol and a second request at the given address.
+ *
+ * @param {Harness} harness - The active harness
+ * @param {Parameters<Harness['receive']>[0]} second - The other chat message
+ */
+const twoRequests = async (harness, second) => {
+  await harness.receive({
+    from: PHONES.carol,
+    chatKind: 'dm',
+    chatId: PHONES.carol,
+    text: 'question one',
+  });
+  await harness.receive(second);
+  const requests = await harness.services.requests.listOpen();
+
+  return (/** @type {string} */ text) =>
+    requests.find(request => request.text.includes(text));
+};
 
 describe('reply relay', () => {
   it('answers a group request in the group, mentioning only the asker and quoting their message', async () => {
@@ -135,30 +156,21 @@ describe('reply relay', () => {
 
   it('drops a reply the platform refuses for good and still answers the others', async () => {
     h = await createHarness();
-    await h.receive({
-      from: PHONES.carol,
-      chatKind: 'dm',
-      chatId: PHONES.carol,
-      text: 'question one',
-    });
-    await h.receive({
+    const requestByText = await twoRequests(h, {
       from: PHONES.bob,
       chatKind: 'dm',
       chatId: PHONES.bob,
       text: 'question two',
     });
-    const requests = await h.services.requests.listOpen();
-    const byPerson = (/** @type {string} */ text) =>
-      requests.find(request => request.text.includes(text));
     h.platform().memory.refuseDm(PHONES.carol);
     await h.services.requests.reply(
-      /** @type {any} */ (byPerson('question one')).id,
+      /** @type {any} */ (requestByText('question one')).id,
       'one',
       { by: 'orchestrator' }
     );
     h.clock.advance(1000);
     await h.services.requests.reply(
-      /** @type {any} */ (byPerson('question two')).id,
+      /** @type {any} */ (requestByText('question two')).id,
       'two',
       { by: 'orchestrator' }
     );
@@ -173,29 +185,20 @@ describe('reply relay', () => {
 
   it('holds back only the chat whose send failed', async () => {
     h = await createHarness();
-    await h.receive({
-      from: PHONES.carol,
-      chatKind: 'dm',
-      chatId: PHONES.carol,
-      text: 'question one',
-    });
-    await h.receive({
+    const requestByText = await twoRequests(h, {
       from: PHONES.bob,
       text: '@bot question two',
       mentionsBot: true,
     });
-    const requests = await h.services.requests.listOpen();
-    const byText = (/** @type {string} */ text) =>
-      requests.find(request => request.text.includes(text));
     h.platform().memory.setStatus('connecting');
     await h.services.requests.reply(
-      /** @type {any} */ (byText('question one')).id,
+      /** @type {any} */ (requestByText('question one')).id,
       'one',
       { by: 'orchestrator' }
     );
     h.clock.advance(1000);
     await h.services.requests.reply(
-      /** @type {any} */ (byText('question two')).id,
+      /** @type {any} */ (requestByText('question two')).id,
       'two',
       { by: 'orchestrator' }
     );
@@ -270,11 +273,8 @@ it('retains a rate-limited Slack group reply when the hub stops', async test => 
   await setImmediate();
   await hub.stop();
   try {
-    const result = await Promise.race([
-      sweeping.then(() => 'settled'),
-      setTimeout(1000, 'waiting', { ref: false }),
-    ]);
-    assert.equal(result, 'settled');
+    const completed = await settlesBeforeTimeout(sweeping);
+    assert.equal(completed, true);
     assert.equal(attempts, 1);
     const pending = await services.requests.undeliveredReplies();
     assert.equal(pending[0]?.requestId, request.id);

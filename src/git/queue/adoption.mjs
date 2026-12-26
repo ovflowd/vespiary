@@ -1,6 +1,7 @@
 import { conflict, hasErrorCode } from '#core/errors.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
+import { QUEUE_NAMESPACE } from './constants.mjs';
 import { sortEntries } from './edit-entry.mjs';
 import { digest, laneFor } from './policy.mjs';
 import {
@@ -12,11 +13,9 @@ import {
 import { group } from './summary.mjs';
 import { pushed, restart, underTerms } from './terms.mjs';
 
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Project} from '#services/types.d.ts' */
-/** @import {Lane,Entry} from './merge.mjs' */
-
-const ns = 'merge.queue';
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Project } from '#services/types.d.ts' */
+/** @import { Lane, Entry } from './types.d.ts' */
 
 /** Up to 0.3.0-rc.5 the key was a digest of the settings, so every change of
  * them started another queue and left the last one behind. */
@@ -25,7 +24,7 @@ const former = /^[a-f0-9]{64}$/;
 /** @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Queue of an earlier release
  * @returns {Promise<string>} Digest of the remote its work was pushed to, or nothing if no job is left to tell */
-async function sourceOf(ctx, lane) {
+const sourceOf = async (ctx, lane) => {
   for (const { id } of lane.entries) {
     try {
       const job = await ctx.services.jobs.get(id);
@@ -39,7 +38,7 @@ async function sourceOf(ctx, lane) {
     }
   }
   return '';
-}
+};
 
 /** @param {Lane} lane - Queue
  * @returns {number} Its latest review */
@@ -58,11 +57,12 @@ const pushOf = e => e.leader ?? e.id;
  * @param {Lane} lane - Queue
  * @param {Map<string,{e:Entry}>} newer - Work in newer queues
  * @returns {{open:Set<Entry>,entries:Entry[]}} The pushes nobody knows the end of, and the work, free of those that are over */
-function settlePushes(lane, newer) {
+const settlePushes = (lane, newer) => {
   const open = pushed(lane);
   const over = new Set(
     [...open].flatMap(e => {
       const known = newer.get(e.id);
+
       return known && landed(known.e) ? [pushOf(e)] : [];
     })
   );
@@ -73,14 +73,15 @@ function settlePushes(lane, newer) {
     open.delete(e);
     return restart(e);
   });
+
   return { open, entries };
-}
+};
 
 /** The same job can be in several queues. An open push or a landing is a fact,
  * and otherwise the newest queue knows best.
  * @param {Lane[]} lanes - Newest first
  * @returns {Entry[]} One entry per job */
-function combine(lanes) {
+const combine = lanes => {
   /** @type {Map<string,{e:Entry,weight:number}>} */
   const found = new Map();
   for (const lane of lanes) {
@@ -95,7 +96,7 @@ function combine(lanes) {
   const work = [...found.values()].map(({ e }) => e);
   sortEntries(work);
   return work;
-}
+};
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
@@ -106,10 +107,10 @@ async function leftBehind(ctx, p, { base, formerKey }) {
   const source = digest(p.source);
   /** @type {Lane[]} */
   const rows = [];
-  const keys = await kv.keys(ns);
+  const keys = await kv.keys(QUEUE_NAMESPACE);
   for (const key of keys.filter(name => former.test(name))) {
     /** @type {Lane|undefined} */
-    const lane = await kv.get(ns, key);
+    const lane = await kv.get(QUEUE_NAMESPACE, key);
     if (lane?.project !== p.id || lane.base !== base) {
       continue;
     }
@@ -159,7 +160,7 @@ export async function saveControl(ctx, p, { old, lane, action }) {
   await kv.transaction(async () => {
     for (const row of rows) {
       const next = { ...row, ...overruled };
-      const saved = await kv.compareAndSet(ns, row.key, row, next);
+      const saved = await kv.compareAndSet(QUEUE_NAMESPACE, row.key, row, next);
       if (!saved) {
         throw conflict('Queue changed');
       }
@@ -173,7 +174,7 @@ export async function saveControl(ctx, p, { old, lane, action }) {
  * @param {ModuleContext} ctx - Leader
  * @param {Lane[]} lanes - Queues as they were
  * @param {Entry[]} entries - What became of their work */
-async function settleAlerts(ctx, lanes, entries) {
+const settleAlerts = async (ctx, lanes, entries) => {
   const known = new Map(entries.map(e => [e.id, e]));
   for (const { id, alerted } of lanes.flatMap(lane => lane.entries)) {
     const e = known.get(id);
@@ -190,7 +191,7 @@ async function settleAlerts(ctx, lanes, entries) {
       e.alerted ??= alerted;
     }
   }
-}
+};
 
 /** Bring back the queues that earlier releases left behind when somebody
  * changed the settings. Only the holder of the worker lease may do this.
@@ -205,7 +206,7 @@ export async function adoptQueues(ctx, p, base) {
     return;
   }
   /** @type {Lane|undefined} */
-  const stored = await kv.get(ns, key);
+  const stored = await kv.get(QUEUE_NAMESPACE, key);
   const lanes = [
     ...(stored ? [stored] : []),
     ...rows.map(lane => ({ ...lane, terms: lane.key })),
@@ -228,12 +229,17 @@ export async function adoptQueues(ctx, p, base) {
   };
   await kv.transaction(async () => {
     await settleAlerts(ctx, lanes, next.entries);
-    const saved = await kv.compareAndSet(ns, key, stored, next);
+    const saved = await kv.compareAndSet(QUEUE_NAMESPACE, key, stored, next);
     if (!saved) {
       throw conflict('Queue changed');
     }
     for (const lane of rows) {
-      const taken = await kv.compareAndSet(ns, lane.key, lane, undefined);
+      const taken = await kv.compareAndSet(
+        QUEUE_NAMESPACE,
+        lane.key,
+        lane,
+        undefined
+      );
       if (!taken) {
         throw conflict('Queue changed');
       }
@@ -260,10 +266,10 @@ export async function closeForgotten(ctx) {
   if (!refs.size) {
     return;
   }
-  const keys = await kv.keys(ns);
+  const keys = await kv.keys(QUEUE_NAMESPACE);
   for (const key of keys) {
     /** @type {Lane|undefined} */
-    const lane = await kv.get(ns, key);
+    const lane = await kv.get(QUEUE_NAMESPACE, key);
     for (const ref of lane ? requestsOf(lane) : []) {
       refs.delete(ref);
     }

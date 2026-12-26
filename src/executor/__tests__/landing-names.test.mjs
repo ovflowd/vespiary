@@ -9,6 +9,7 @@ import { VespiaryError } from '#core/errors.mjs';
 import { git } from '../git.mjs';
 import { isContained, mergeReviewed, unlike } from '../landing-rule.mjs';
 
+/** @import {Run} from '../conflict-hunks.mjs' */
 /** @typedef {Record<string,string>} Files - Content by path, in Latin-1 */
 
 /** Long enough for Git to recognize it under another name.
@@ -101,7 +102,7 @@ const cases = {
 /** A repository with a commit for each version.
  * @param {string} home - Empty folder
  * @param {Files[]} versions - Start of the review, reviewed, target, landing
- * @returns {Promise<import('../conflict-hunks.mjs').Run>} Git in it */
+ * @returns {Promise<Run>} Git in it */
 const repository = async (home, versions) => {
   const env = {
     PATH: process.env.PATH ?? '',
@@ -174,7 +175,7 @@ for (const failure of [
     const clean = await unlike(run, landing);
     assert.deepEqual([...clean], []);
     /** @param {string} detail - How the merge fails
-     * @returns {import('../conflict-hunks.mjs').Run} Git that cannot merge */
+     * @returns {Run} Git that cannot merge */
     const failing = detail => async (args, input) => {
       if (args.includes('merge-tree')) {
         throw new VespiaryError('E_INTERNAL', `git failed: ${detail}`);

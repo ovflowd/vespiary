@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
+import { SESSION_COOKIE, SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
-import { SESSION_COOKIE, SESSION_COOKIE_INSECURE } from '../../constants.mjs';
+import { testSession } from './session-case.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
@@ -17,17 +18,12 @@ before(async () => {
     name: 'Owner',
     roles: ['owner'],
   });
-  await d.services.webSessions.addCredential({
-    id: 'cred',
-    userLabel: 'laptop',
-    personId: owner.id,
-    publicKey: new Uint8Array([1]),
-  });
-  const session = await d.services.webSessions.create({
+  const session = await testSession(d.services, {
     credentialId: 'cred',
-    ttlMs: 3_600_000,
+    personId: owner.id,
+    userLabel: 'laptop',
   });
-  cookie = `${SESSION_COOKIE_INSECURE}=${session.sessionId}`;
+  cookie = session.cookie;
 });
 after(() => d.stop());
 

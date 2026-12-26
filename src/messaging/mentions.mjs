@@ -1,5 +1,9 @@
 import { readableProjects, sharesProject } from '#services/read-scope.mjs';
 
+import {
+  MENTION_NOTICE_SCAN_LIMIT,
+  STABLE_MENTION_PATTERN,
+} from './constants.mjs';
 import { enqueueInternal } from './outbox.mjs';
 
 /** @import {Services} from '#services/types.d.ts' */
@@ -13,8 +17,8 @@ import { enqueueInternal } from './outbox.mjs';
  */
 export const notifyMentions = async (deps, text, sender, projectId) => {
   const ids = new Set(
-    [...text.matchAll(/(?:^|[\s(])@(pe_[a-z\d]+)\b/g)]
-      .slice(0, 20)
+    [...text.matchAll(STABLE_MENTION_PATTERN)]
+      .slice(0, MENTION_NOTICE_SCAN_LIMIT)
       .map(match => match[1])
   );
   ids.delete(sender ?? '');

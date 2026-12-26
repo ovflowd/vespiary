@@ -13,15 +13,9 @@ import { findRepo } from './account-repos.mjs';
 export { accountRepos, gitSources } from './account-repos.mjs';
 export { repoBranches } from './repo-branches.mjs';
 
-/** @import { GitAccountRecord, HostDeps } from '#git/types.d.ts' */
-/** @import { Services } from '#services/types.d.ts' */
-
-/**
- * @typedef {object} GitImportDeps
- * @property {Services} services - The services
- * @property {HostDeps} host - fetch, the clock and the git binary
- * @property {string} home - VESPIARY_HOME, for credential helpers
- */
+/** @import { Project } from '#services/types.d.ts' */
+/** @import { GitAccountRecord } from '#git/types.d.ts' */
+/** @import { GitImportDeps } from './types.d.ts' */
 
 export const importSchema = z.strictObject({
   account: z.string().min(1).max(100),
@@ -68,7 +62,7 @@ const cloneUrl = async (deps, account, repo) => {
  * @param {GitImportDeps} deps - Services and host access
  * @param {z.input<typeof importSchema>} input - The account, the repository
  * and the project's settings
- * @returns {Promise<import('#services/types.d.ts').Project>} The project
+ * @returns {Promise<Project>} The project
  */
 export const importGitProject = async (deps, input) => {
   const data = parseInput(importSchema, input, 'import');
