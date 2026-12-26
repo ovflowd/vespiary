@@ -205,7 +205,12 @@ export const ProjectForm = ({ onDone, onCancel, gitFields, accountFor }) => {
   const form = useProjectSubmit(
     () => createProject(draft, draft.labels, draft.push, accountFor),
     async project => {
-      toast(`Project ${project.name} added.`, 'ok');
+      const added = `Project ${project.name} added.`;
+      if (project.warning) {
+        toast(`${added} Warning: ${project.warning}`);
+      } else {
+        toast(added, 'ok');
+      }
       await onDone(project);
     }
   );

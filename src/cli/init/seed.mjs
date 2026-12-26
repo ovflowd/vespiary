@@ -6,8 +6,10 @@ import { sameJson } from '#core/same-json.mjs';
 
 import { applySettingFlags } from './setting-flags.mjs';
 
-/** @import { SeedReport } from '#config/types.d.ts' */
+/** @import { ApplySeedOptions, SeedReport } from '#config/types.d.ts' */
 /** @import { ApiServices, InitInput, SeedOutcome } from '../types.d.ts' */
+
+/** @typedef {ApplySeedOptions['checkFolder']} CheckFolder */
 
 /**
  * @typedef {object} EntitySeed
@@ -131,12 +133,14 @@ const flagEntities = input => {
  * will leave alone.
  *
  * @param {ApiServices} services - The services
- * @param {{ seed: any, input: InitInput, env: NodeJS.ProcessEnv }} options
- * - The seed, the init input (for `force`) and the environment for `env:` refs
+ * @param
+ * {{ seed: any, input: InitInput, env: NodeJS.ProcessEnv, checkFolder?: CheckFolder }}
+ * options - The seed, the init input (for `force`), the environment for `env:`
+ * refs and, when writing to the store, what refuses a local folder
  * @returns {Promise<{ report: SeedReport, kept: string[] }>} What was seeded,
  * and what was kept
  */
-const seedOnce = async (services, { seed, input, env }) => {
+const seedOnce = async (services, { seed, input, env, checkFolder }) => {
   /** @type {string[]} */
   let kept = [];
 
@@ -150,6 +154,7 @@ const seedOnce = async (services, { seed, input, env }) => {
     force: Boolean(input.force),
     env,
     by: 'init',
+    checkFolder,
   });
 
   return { report, kept };
@@ -198,13 +203,13 @@ const accountsOnly = seed => ({
  *
  * @param {ApiServices} services - The services
  * @param
- * {{ input: InitInput, env: NodeJS.ProcessEnv, select: (seed: EntitySeed & { settings: object }) => EntitySeed & { settings: object } }}
- * options - The init input, the environment for `env:` refs and what of each
- * seed to apply
+ * {{ input: InitInput, env: NodeJS.ProcessEnv, select: (seed: EntitySeed & { settings: object }) => EntitySeed & { settings: object }, checkFolder?: CheckFolder }}
+ * options - The init input, the environment for `env:` refs, what of each seed
+ * to apply and what refuses a local folder
  * @returns {Promise<{ seeded: SeedReport, kept: string[] }>} What was seeded
  * and what was kept
  */
-const seedEntries = async (services, { input, env, select }) => {
+const seedEntries = async (services, { input, env, select, checkFolder }) => {
   /** @type {SeedReport} */
   const seeded = { settings: [], projects: [], people: [], accounts: [] };
   const sections = /** @type {(keyof SeedReport)[]} */ (Object.keys(seeded));
@@ -214,7 +219,7 @@ const seedEntries = async (services, { input, env, select }) => {
 
   if (fileSeed) {
     const seed = select(bootstrapFileSchema.shape.seed.parse(fileSeed));
-    const file = await seedOnce(services, { seed, input, env });
+    const file = await seedOnce(services, { seed, input, env, checkFolder });
 
     kept.push(...file.kept);
 
@@ -232,11 +237,7 @@ const seedEntries = async (services, { input, env, select }) => {
       }
     }
   }
-  const flags = await seedOnce(services, {
-    seed,
-    input,
-    env,
-  });
+  const flags = await seedOnce(services, { seed, input, env, checkFolder });
 
   addMissing(kept, flags.kept);
 
@@ -255,14 +256,17 @@ const seedEntries = async (services, { input, env, select }) => {
  * @param {ApiServices} services - The services
  * @param {InitInput} input - The init input
  * @param {NodeJS.ProcessEnv} env - The environment for `env:` refs
+ * @param {CheckFolder} [checkFolder] - Refuses a local folder, when writing to
+ * the store: the daemon checks its own
  * @returns {Promise<SeedOutcome>} What was seeded, changed and kept
  */
-export const seedAll = async (services, input, env) => {
+export const seedAll = async (services, input, env, checkFolder) => {
   const fresh = await freshSections(services);
   const { seeded, kept } = await seedEntries(services, {
     input,
     env,
     select: everything,
+    checkFolder,
   });
   const settings = await applySettingFlags(services, input, fresh);
 

@@ -1,8 +1,5 @@
-import { stat } from 'node:fs/promises';
-
 import { z } from 'zod';
 
-import { invalid } from '#core/errors.mjs';
 import { installCommand } from '#git/install-command.mjs';
 import { withCi } from '#services/ci.mjs';
 
@@ -11,6 +8,7 @@ import { authOf } from '../auth/caller.mjs';
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { readScope, visibleProject } from '../auth/scope/visibility.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
+import { checkProjectFolder, registerProject } from '../project-folders.mjs';
 import { queryFlag } from '../query-schemas.mjs';
 import { expectedVersion } from '../revision.mjs';
 import { idParams, validate } from '../validation.mjs';
@@ -20,43 +18,6 @@ import { followupScope } from './followups.mjs';
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const listQuery = z.object({ includeLegacyCi: queryFlag });
-
-/**
- * Whether a path is a directory.
- *
- * @param {string} path - The path to check
- * @returns {Promise<boolean>} False for anything else, or a missing path
- */
-const isDirectory = async path => {
-  try {
-    const found = await stat(path);
-
-    return found.isDirectory();
-  } catch {
-    return false;
-  }
-};
-
-/**
- * A local-folder project must name a folder that exists, as `vespiary init`
- * checks too. Only on a standalone node: in a cluster another node may run
- * the job and have the folder.
- *
- * @param {RouteContext['config']} config - The bootstrap configuration
- * @param {string | undefined} source - The project's folder
- * @returns {Promise<void>}
- */
-const assertFolder = async (config, source) => {
-  if (config.cluster.mode !== 'standalone' || typeof source !== 'string') {
-    return;
-  }
-
-  const found = await isDirectory(source);
-
-  if (!found) {
-    throw invalid(`${source} is not a folder on this machine`);
-  }
-};
 
 /**
  * Every project, for readers; the caller's, when it is limited to some.
@@ -112,11 +73,7 @@ const getProject = async (ctx, request) => {
 const createProject = async (ctx, request, reply) => {
   const body = /** @type {any} */ (request.body ?? {});
 
-  if (body.sourceKind === 'path') {
-    await assertFolder(ctx.config, body.source);
-  }
-
-  const project = await ctx.services.projects.create(body);
+  const project = await registerProject(ctx, body);
 
   await audit(ctx.services, request, {
     action: 'project.create',
@@ -141,8 +98,13 @@ const updateProject = async (ctx, request) => {
   const body = /** @type {any} */ (request.body ?? {});
   const current = await ctx.services.projects.get(id);
 
-  if (current.sourceKind === 'path') {
-    await assertFolder(ctx.config, body.source);
+  // A project that already has this folder keeps it.
+  if (
+    current.sourceKind === 'path' &&
+    typeof body.source === 'string' &&
+    body.source !== current.source
+  ) {
+    await checkProjectFolder(ctx.config, body.source);
   }
 
   const project = await ctx.services.projects.update(

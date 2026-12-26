@@ -173,7 +173,9 @@ The rest are groups of subcommands:
   `ci` for [GitHub CI](ci-observe.md), `import` from a
   [Git account](#importing-from-git-accounts) (with `repos` and `branches`) or a
   [file remote](#projects-from-file-remotes), and for file projects `pull`, `snapshot`, `writes`
-  and `sources` (`ls`, `show`, `add`, `update`, `pin`, `test`, `browse`, `rm`)
+  and `sources` (`ls`, `show`, `add`, `update`, `pin`, `test`, `browse`, `rm`).
+  `projects add --path` follows symlinks, refuses folders that overlap Vespiary’s data or config
+  folder and warns if someone limited to one project could reach another project’s files.
 - `git`, [git accounts, commit profiles and which project uses which](#git): `show` (the
   default), `doctor`, and the groups `accounts` (`ls`, `add`, `set`, `rm`, `test`, `login`),
   `profiles` (`ls`, `add`, `set`, `key`, `rm`, `check`) and `map` (`ls`, `set`, `rm`)

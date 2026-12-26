@@ -126,6 +126,8 @@ export interface ApplySeedOptions {
   env?: NodeJS.ProcessEnv;
   /** Who the settings writes are attributed to. */
   by?: string;
+  /** Throws for a local folder no project may have. The REST API checks its own. */
+  checkFolder?: (source: string) => Promise<unknown>;
 }
 
 /** A raw seed record prior to service validation. */

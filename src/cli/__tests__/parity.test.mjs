@@ -15,6 +15,7 @@ import { createDefaultModules } from '#src/modules.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { socketRoot } from '#test/socket.mjs';
+import { tempDirectory } from '#test/temp.mjs';
 import { apiCalls, webFiles } from '#test/web-sources.mjs';
 import { createUpdatesModule } from '#updates/index.mjs';
 
@@ -770,7 +771,10 @@ describe('CLI parity with the dashboard', () => {
         check: true,
       });
 
-      await run(['projects', 'add', 'demo', '--path', d.home], { check: true });
+      await using folder = await tempDirectory('project-');
+      await run(['projects', 'add', 'demo', '--path', folder.path], {
+        check: true,
+      });
       await run(['projects', 'ls'], { check: true });
       await run(['projects', 'show', 'demo'], { check: true });
       await run(['projects', 'policy', 'demo'], { check: true });

@@ -11,6 +11,7 @@ import { DraftScope } from '../../lib/draft-scope.mjs';
 import { html } from '../../lib/html.mjs';
 import { location, navigate } from '../../lib/router.mjs';
 import { authState } from '../../lib/session.mjs';
+import { toasts } from '../../lib/toast.mjs';
 import { GettingStarted } from '../../pages/overview/getting-started.mjs';
 import { ProjectsPage } from '../../pages/projects.mjs';
 import { SetupPage } from '../../pages/setup.mjs';
@@ -18,9 +19,10 @@ import { SetupAdvanced } from '../../pages/setup/action.mjs';
 import { StepArt } from '../../pages/setup/art.mjs';
 import { FirstPasskeyPage } from '../../pages/setup/first-passkey.mjs';
 import { SetupFrame, StepRail } from '../../pages/setup/frame.mjs';
-import { ConfirmHost } from '../dialog.mjs';
+import { ConfirmHost, openDialogs } from '../dialog.mjs';
 import { DraftProvider } from '../draft-status.mjs';
 import { Shell } from '../layout.mjs';
+import { Toasts } from '../toasts.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -722,6 +724,43 @@ export const ProjectFolder = {
       expect(canvas.getByLabelText(/Absolute path/)).toBeVisible()
     );
     await expect(canvas.queryByLabelText('Git account')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof SetupFrame>} */
+export const ProjectOverlap = {
+  beforeEach: () => {
+    // A dialog left by another story would move the toast out of this canvas.
+    openDialogs.value = [];
+    toasts.value = [];
+    const restore = setup({
+      ...FRESH,
+      'POST /projects': {
+        name: 'docs',
+        sourceKind: 'path',
+        source: '/srv/site/docs',
+        warning:
+          "This folder overlaps site. Someone limited to one project may reach another project's files.",
+      },
+    })();
+    return () => {
+      toasts.value = [];
+      restore();
+    };
+  },
+  render: () => html`<${SetupPage} step="project" /><${Toasts} />`,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const source = await canvas.findByLabelText('Source');
+    await userEvent.selectOptions(source, 'path');
+    await userEvent.type(canvas.getByPlaceholderText('my-app'), 'docs');
+    await userEvent.type(
+      canvas.getByLabelText(/Absolute path/),
+      '/srv/site/docs'
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Add project' }));
+    const notice = await canvas.findByText(/Project docs added.*overlaps site/);
+    await expect(notice).toBeVisible();
   },
 };
 

@@ -6,6 +6,7 @@ import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { reviewPolicy } from '#services/review/policy.mjs';
 
 import { laneFor } from '../policy.mjs';
+import { holdGranted } from '../standing-grant.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
 
@@ -468,4 +469,32 @@ it('reads the neutral values as 0.3.0 ships them', () => {
     [7, 4, null]
   );
   assert.equal(swarmSchema.parse({}).provider, 'codex');
+});
+
+it('reads an answered request without options as turned down, unless it expired', async () => {
+  for (const [state, held] of /** @type {const} */ ([
+    ['denied', true],
+    ['approved', true],
+    ['expired', false],
+  ])) {
+    const entry = { id: 'j_1', actor: 'pe_owner', candidate: 'abc' };
+    const request = { state, detail: { landing: { base: 'main' } } };
+    const ctx = {
+      clock: { now: () => 0 },
+      services: { approvals: { list: async () => [request] } },
+      requiredChecks: async () => async () => true,
+    };
+    const work = { lane: { base: 'main', entries: [entry] }, entry };
+    const waits = await holdGranted(
+      /** @type {Parameters<typeof holdGranted>[0]} */ (
+        /** @type {unknown} */ (ctx)
+      ),
+      /** @type {Project} */ (/** @type {unknown} */ ({})),
+      /** @type {Parameters<typeof holdGranted>[2]} */ (
+        /** @type {unknown} */ (work)
+      ),
+      { approvalMode: 'standing', autoLandAfterRepair: true }
+    );
+    assert.equal(waits, held, state);
+  }
 });

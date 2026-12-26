@@ -1,5 +1,6 @@
 import { readFile, rm } from 'node:fs/promises';
 
+import { assertSeparateFolder } from '#api/project-folders.mjs';
 import { createApiServer } from '#api/server.mjs';
 import { createLeaderElector } from '#cluster/leader.mjs';
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
@@ -87,7 +88,17 @@ const assertNotRunning = async (config, pidfile) => {
 const seedAndRegister = async (services, { config, env, nodeId, log }) => {
   await services.terms.defer();
   await checkBootstrapTerms(services, config.seed);
-  const seeded = await applySeed({ services, seed: config.seed, env });
+  const seeded = await applySeed({
+    services,
+    seed: config.seed,
+    env,
+    /**
+     * Refuses a seeded project in Vespiary's own folders.
+     * @param {string} source - Its folder
+     * @returns {Promise<string>} The folder without links
+     */
+    checkFolder: source => assertSeparateFolder(config, source),
+  });
 
   if (Object.values(seeded).some(items => items.length > 0)) {
     log.info({ seeded }, 'applied seed');

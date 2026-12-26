@@ -6,6 +6,7 @@ import { after, before, describe, it } from 'node:test';
 import { createLogger } from '#core/logger.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
+import { tempDirectory } from '#test/temp.mjs';
 import { acknowledge } from '#test/terms.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
@@ -364,9 +365,10 @@ describe('API server', () => {
     });
     const refused = await expectJson(nowhere, 400);
     assert.match(refused.error.message, /is not a folder on this machine/);
+    await using folder = await tempDirectory('project-');
     const added = await d.adminFetch('/api/v1/projects', {
       method: 'POST',
-      body: { name: 'q', sourceKind: 'path', source: d.home },
+      body: { name: 'q', sourceKind: 'path', source: folder.path },
     });
     const q = await expectJson(added, 201);
     const repointed = await d.adminFetch('/api/v1/projects/q', {

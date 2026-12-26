@@ -132,7 +132,8 @@ const turnedDown = async ({ services }, { base }, { id }) => {
     if (landing?.base !== base) {
       return false;
     }
-    const picked = options.find(({ label }) => label === choice);
+    // A request that is no decision has no options to choose a landing from.
+    const picked = options?.find(({ label }) => label === choice);
     return (
       approval.state === 'denied' ||
       (approval.state === 'approved' && picked?.action?.type !== 'land')

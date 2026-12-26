@@ -1,3 +1,4 @@
+import { assertSeparateFolder } from '#api/project-folders.mjs';
 import { createClock } from '#core/clock.mjs';
 import { createEventBus } from '#core/events.mjs';
 import { createLogger } from '#core/logger.mjs';
@@ -164,7 +165,9 @@ export const seedThroughStore = async context => {
     }
 
     onStep('seeding settings, projects, people and accounts');
-    outcome.seed = await seedAll(services, input, env);
+    outcome.seed = await seedAll(services, input, env, source =>
+      assertSeparateFolder(config, source)
+    );
 
     await saveReviews(services, input);
     const state = await services.webSessions.setupState();

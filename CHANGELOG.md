@@ -68,3 +68,5 @@ the work, worker agents run it from a queue, and you steer it from chat, a dashb
   updates.
 - `vespiary doctor`, job capacity limits, alerts and isolation of jobs from the daemon and from each
   other.
+- A local project whose folder overlaps Vespiary's data or config folder is refused, and adding one
+  that overlaps another project warns that both reach the same files.

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { tempDirectory } from '#test/temp.mjs';
+
 import { cli } from './fixtures/cli.mjs';
 import { d, fails, json, ok } from './fixtures/command-daemon.mjs';
 
@@ -83,8 +85,19 @@ describe('projects, people and accounts', () => {
     assert.equal(typeof code.code, 'string');
     const badRole = await fails(['people', 'add', 'Eve', '--role', 'emperor']);
     assert.match(badRole, /role/);
-    const site = await ok(['projects', 'add', 'site', '--path', '.']);
+    await using folder = await tempDirectory('project-');
+    const site = await ok(['projects', 'add', 'site', '--path', folder.path]);
     assert.match(site.stdout, /only for jobs you trust; --git <url> is safer/);
+    const overlap = await ok([
+      'projects',
+      'add',
+      'copy',
+      '--path',
+      folder.path,
+    ]);
+    assert.match(overlap.stderr, /overlaps site/);
+    const refused = await fails(['projects', 'add', 'own', '--path', '.']);
+    assert.match(refused, /Vespiary's data or config folder/);
     const bob = await json([
       'people',
       'add',

@@ -1,3 +1,5 @@
+import { isAbsolute } from 'node:path';
+
 import { invalid } from '#core/errors.mjs';
 import { getAt, setAt } from '#core/value-path.mjs';
 
@@ -138,7 +140,7 @@ const turnPerplexityOn = async ({ settings, projects }, options, patches) => {
  * with `force`).
  *
  * @param {SeedServices} services - The services
- * @param {Required<Omit<ApplySeedOptions, 'services'>>} options - The seed,
+ * @param {Required<Omit<ApplySeedOptions, 'services' | 'checkFolder'>>} options - The seed,
  * whether to overwrite, the environment and the author
  * @returns {Promise<string[]>} The sections written
  */
@@ -181,9 +183,10 @@ const seedSettings = async (services, { seed, force, env, by }) => {
  * @param {SeedServices['projects']} projects - The projects service
  * @param {SeedOptions} options - The seed
  * projects, and whether to overwrite
+ * @param {ApplySeedOptions['checkFolder']} checkFolder - Refuses a local folder
  * @returns {Promise<string[]>} The project names seeded
  */
-const seedProjects = (projects, options) =>
+const seedProjects = (projects, options, checkFolder) =>
   seedEach(
     options,
     async raw => {
@@ -195,7 +198,20 @@ const seedProjects = (projects, options) =>
       }
       return { name, existing, input };
     },
-    (input, existing) => {
+    async (input, existing) => {
+      const { sourceKind, source } = /** @type {any} */ (existing ?? input);
+      const next = /** @type {any} */ (input).source;
+
+      // A project keeps the folder it already has.
+      if (
+        sourceKind === 'path' &&
+        typeof next === 'string' &&
+        isAbsolute(next) &&
+        (!existing || next !== source)
+      ) {
+        await checkFolder?.(next);
+      }
+
       if (!existing) {
         return projects.create(/** @type {any} */ (input));
       }
@@ -299,6 +315,7 @@ export const applySeed = async ({
   force = false,
   env = process.env,
   by = 'seed',
+  checkFolder,
 }) => {
   const settings = await seedSettings(services, {
     seed,
@@ -306,10 +323,11 @@ export const applySeed = async ({
     env,
     by,
   });
-  const projects = await seedProjects(services.projects, {
-    inputs: seed.projects ?? [],
-    force,
-  });
+  const projects = await seedProjects(
+    services.projects,
+    { inputs: seed.projects ?? [], force },
+    checkFolder
+  );
   const people = await seedPeople(services.people, {
     inputs: seed.people ?? [],
     force,
