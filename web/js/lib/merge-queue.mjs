@@ -100,9 +100,8 @@ export function mergeBadge(e) {
  * @returns {string} The decision, or nothing without one */
 export function approval(e, lane) {
   if (
-    e.approved &&
-    e.approvedBase === e.base &&
-    e.approvedHead === e.candidate
+    e.ready ||
+    (e.approved && e.approvedBase === e.base && e.approvedHead === e.candidate)
   ) {
     return 'Landing approved';
   }

@@ -3,7 +3,7 @@
 
 import { conflict } from '#core/errors.mjs';
 
-import { addApproval } from './entry-approvals.mjs';
+import { addApproval, unapprove } from './entry-approvals.mjs';
 
 /** @import {z} from 'zod' */
 /** @import {Entry} from './merge.mjs' */
@@ -16,6 +16,11 @@ import { addApproval } from './entry-approvals.mjs';
 export function needsReconciliation(entry) {
   return ['unknown: verify', 'needs verification'].includes(entry.state);
 }
+
+/** @param {Entry} entry - Queue entry
+ * @returns {boolean} Whether it has stepped aside to wait for a person */
+export const isAside = ({ aside, state }) =>
+  Boolean(aside) && state === 'needs decision';
 
 /** @param {Entry[]} entries - Current queue */
 export function assertIdle(entries) {
@@ -65,7 +70,7 @@ export function enrollmentOptions(entries, id, review, requested) {
 
 /** @param {Entry[]} entries - In queue order
  * @param {z.infer<typeof controls>} input - Requested edit
- * @param {{by:string,at:number,passkey?:string}} caller - Whose right to approve was checked, the time and the passkey they used */
+ * @param {Parameters<typeof addApproval>[1]} caller - Whose right to approve was checked, the time and the passkey they used, and what it is bound to */
 export function edit(entries, input, caller) {
   const { action, id } = input;
   const index = entries.findIndex(e => e.id === id);
@@ -127,12 +132,13 @@ function reorder(entries, index, input) {
 /** An owner's retry grants a new repair budget. Repaired work stays marked, so
  * the policy for landing it still applies.
  * @param {Entry} entry - Failed attempt
- * @returns {{ gate: { of: string; chain: string[] | undefined; attempts: number; }; id: string; series: string | undefined; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; solo: boolean | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; lifted: Record<string, number> | undefined; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; } | { gate: undefined; solo: undefined; id: string; series: string | undefined; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; lifted: Record<string, number> | undefined; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; }}
+ * @returns {{ gate: { of: string; chain: string[] | undefined; attempts: number; }; id: string; series: string | undefined; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; solo: boolean | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; lifted: Record<string, number> | undefined; approvals: Entry['approvals']; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; } | { gate: undefined; solo: undefined; id: string; series: string | undefined; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; lifted: Record<string, number> | undefined; approvals: Entry['approvals']; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; }}
  * A waiting entry retaining the repair lineage while resetting its budget.
  */
 function retryEntry(entry) {
   const { gate } = entry;
   const next = waitingEntry(entry);
+  unapprove(next);
   return gate?.of
     ? { ...next, gate: { of: gate.of, chain: gate.chain, attempts: 0 } }
     : { ...next, gate: undefined, solo: undefined };
@@ -140,7 +146,7 @@ function retryEntry(entry) {
 
 /** Start over without charging or forgiving any retry.
  * @param {Entry} entry - Work whose predecessor changed
- * @returns {{ rebases: number | undefined; retries: number | undefined; credentials: number | undefined; transportRetries: number | undefined; id: string; series: string | undefined; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; solo: boolean | undefined; gate: Gate | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; lifted: Record<string, number> | undefined; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; }}
+ * @returns {{ rebases: number | undefined; retries: number | undefined; credentials: number | undefined; transportRetries: number | undefined; id: string; series: string | undefined; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; solo: boolean | undefined; gate: Gate | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; lifted: Record<string, number> | undefined; approvals: Entry['approvals']; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; }}
  * A fresh waiting entry with the existing attempt counters retained.
  */
 export function resetEntry(entry) {
@@ -156,7 +162,7 @@ export function resetEntry(entry) {
 
 /** Drop prior checks and decisions while retaining dependency edges.
  * @param {Entry} entry - Previous attempt
- * @returns {{ id: string; series: string | undefined; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; solo: boolean | undefined; gate: Gate | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; lifted: Record<string, number> | undefined; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; }}
+ * @returns {{ id: string; series: string | undefined; history: string[] | undefined; fix: string | undefined; sourceBranch: string | undefined; alerted: string | boolean | undefined; reviewedBase: string | undefined; range: { bases: string[]; base?: string; } | undefined; netRange: boolean | undefined; reworked: boolean | undefined; solo: boolean | undefined; gate: Gate | undefined; account: string | undefined; author: string | undefined; requester: string | undefined; people: string[] | undefined; lifted: Record<string, number> | undefined; approvals: Entry['approvals']; reviewedAt: number; review: string; head: string; priority: number; depends: string[]; state: string; }}
  * A waiting entry retaining review provenance and dependency metadata.
  */
 export function waitingEntry(entry) {
@@ -178,6 +184,9 @@ export function waitingEntry(entry) {
     requester: entry.requester,
     people: entry.people,
     lifted: entry.lifted,
+    // Which of them still count is worked out from what gets built next. Once
+    // an agent wrote part of a build, none given before outlives it.
+    approvals: entry.repair ? undefined : entry.approvals,
     reviewedAt: entry.reviewedAt,
     review: entry.review,
     head: entry.head,

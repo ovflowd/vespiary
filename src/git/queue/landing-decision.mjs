@@ -4,7 +4,7 @@ import { decisionDetail } from '#services/decisions.mjs';
 import { approver, landingRight, mayApprove, settle } from './approvals.mjs';
 import { batchBinding, landingRange, leaderOf } from './batch.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
-import { addApproval } from './entry-approvals.mjs';
+import { addApproval, boundTo } from './entry-approvals.mjs';
 import { comparison, digest, policyFor, projectPage } from './policy.mjs';
 import { ciReady, waitedLong, waitsForChecks } from './standing-grant.mjs';
 import { readLane, saveLane } from './state.mjs';
@@ -58,6 +58,7 @@ const takeAnswer = async (ctx, lane, entry, { approval, by }) => {
     by,
     at: Number(approval.decidedAt),
     passkey: noted?.by === by ? (noted.passkey ?? undefined) : undefined,
+    ...boundTo(lane, entry),
   });
   const project = await ctx.services.projects.get(lane.project);
   const policy = await policyFor(ctx, project);
@@ -113,7 +114,7 @@ const together = (lane, entry) => {
   const { batch } = leaderOf(lane, entry);
 
   return batch && batch.ids.length > 1
-    ? ` It lands together with ${batch.ids.filter(id => id !== entry.id).join(', ')}, and only once each of them is approved. The checks ran on \`${batch.passed?.head}\`, which contains all of them.`
+    ? ` It lands together with ${batch.ids.filter(id => id !== entry.id).join(', ')} if each of them is approved, and without whatever still waits if not. The checks ran on \`${batch.passed?.head}\`, which contains all of them.`
     : '';
 };
 
@@ -159,14 +160,20 @@ const approvalFor = async (ctx, lane, entry, key) => {
     ? ' The standing approval waits for required checks that have not passed. It still lands this if they pass before anybody answers. Any answer but yes stops it.'
     : '';
 
+  const scope = entry.repair
+    ? 'An agent changed this work to make it fit, so the approval is for this commit only.'
+    : 'The approval is for the reviewed change: if the target moves first, the queue builds it again and runs the checks again.';
+
   return ctx.services.approvals.createDecision(
     {
       title: `Land reviewed work on ${lane.name}/${lane.base}`.slice(0, 200),
-      context: `Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${together(lane, entry)}${waited} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
+      context: `Land tested commit \`${entry.candidate}\` on base \`${entry.base}\`.${together(lane, entry)}${waited} ${scope} The merge queue revalidates the candidate, review, checks and remote branch before landing.`,
       options: [
         {
           label: LAND,
-          consequence: 'Authorize this tested candidate only.',
+          consequence: entry.repair
+            ? 'Authorize this tested candidate only.'
+            : 'Authorize this reviewed change.',
           action: {
             type: 'land',
             workItem: entry.id,

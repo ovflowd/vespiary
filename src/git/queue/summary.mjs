@@ -7,6 +7,7 @@ import { scrubText } from '#core/scrub.mjs';
 import { cutText } from '#core/text.mjs';
 
 import { leaderOf } from './batch.mjs';
+import { isAside } from './edit-entry.mjs';
 
 /** @import {Lane,Entry} from './merge.mjs' */
 
@@ -76,7 +77,11 @@ export function summary(lane, now) {
   );
   /** @type {Map<string,number>} */
   const places = new Map();
-  return lane.entries.map(e => {
+  return lane.entries.map(stored => {
+    // Rebuilt approved work is stored as undecided for the pass before its push.
+    const e = leaderOf(lane, stored).ready
+      ? { ...stored, state: 'approved', ready: true }
+      : stored;
     const category = group(e);
     const missing = e.depends.filter(id => !landed.has(id));
     const together = leaderOf(lane, e).batch?.ids ?? [];
@@ -86,7 +91,8 @@ export function summary(lane, now) {
     const inLine =
       ['Landing', 'Waiting'].includes(category) &&
       !missing.length &&
-      e.state !== 'repairing';
+      e.state !== 'repairing' &&
+      !isAside(e);
     if (inLine && !places.has(place)) {
       places.set(place, places.size);
     }

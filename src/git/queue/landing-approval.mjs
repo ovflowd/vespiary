@@ -85,18 +85,6 @@ export async function recordLand(ctx, lane, input, actor) {
   }
 }
 
-/** The last word before a push: everything counts again.
- * @param {ModuleContext} ctx - Leader
- * @param {Lane} lane - Current queue
- * @param {Entry} entry - Work about to land
- * @param {Policy} policy - Queue requirements */
-export const assertStands = async (ctx, lane, entry, policy) => {
-  const who = await approver(ctx, lane, entry, policy);
-  if (!who || who !== entry.actor) {
-    throw new ApprovalEnded();
-  }
-};
-
 /** What the audit log keeps of an approval of one's own work.
  * @param {boolean} [own] - Whether the person had a part in it
  * @returns {{ selfApproved: boolean; } | { selfApproved?: undefined; }}
@@ -118,7 +106,22 @@ export const takeBack = (lane, entry) => {
     ) {
       item.state = 'needs decision';
       delete item.actor;
+      delete item.ready;
     }
+  }
+};
+
+/** The last word before a push: everything counts again. What may no longer
+ * land must not stay stored as `landing`.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Work about to land
+ * @param {Policy} policy - Queue requirements */
+export const assertStands = async (ctx, lane, entry, policy) => {
+  const who = await approver(ctx, lane, entry, policy);
+  if (!who || who !== entry.actor) {
+    takeBack(lane, entry);
+    throw new ApprovalEnded();
   }
 };
 

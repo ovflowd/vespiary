@@ -38,6 +38,15 @@ it('keeps absent patches eligible for integration', async () => {
   }
 });
 
+/** Keep the first entry at the head of its branch, where work is built on it:
+ * a standing approval that waits for required checks.
+ * @param {Awaited<ReturnType<typeof setup>>['ctx']} ctx - Leader
+ * @param {Awaited<ReturnType<typeof setup>>['p']} p - Project */
+const holdFirst = async (ctx, p) => {
+  await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
+  ctx.requiredChecks = async () => async () => false;
+};
+
 /** An entry whose integration runs Git hooks.
  * @param {TestServices} t - Fixture
  * @returns {Promise<{ step: (id?: string) => Promise<Entry>; integration: Job; refuse: (node: string, offer: { noGitHooks?: boolean; unavailable?: Record<string, string>; }) => Promise<void>; }>} The step function, job and repository of the entry.
@@ -417,7 +426,10 @@ for (const driver of DRIVERS) {
 
 it('limits preparation to the configured depth', async () => {
   await using t = await createTestServices();
-  const { run, add, step, head, ctx, p } = await setup(t);
+  const { run, add, step, head, ctx, p } = await setup(t, {
+    approvalMode: 'standing',
+  });
+  await holdFirst(ctx, p);
   const tree = await run('rev-parse', `${head}^{tree}`);
   const second = await run('commit-tree', tree, '-p', head, '-m', 'second');
   const third = await run('commit-tree', tree, '-p', second, '-m', 'third');

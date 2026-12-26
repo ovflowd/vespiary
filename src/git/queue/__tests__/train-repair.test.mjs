@@ -316,7 +316,12 @@ it('defers a rejected speculative repair until its predecessor changes', async (
     checks: [['npm', 'test']],
     repairModels: ['claude'],
     maxRepairAttempts: 1,
+    approvalMode: 'standing',
   });
+  // A standing approval that waits for required checks keeps the first entry
+  // at the head of its branch, so that the other one is built on it.
+  await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
+  ctx.requiredChecks = async () => async () => false;
   await run('branch', 'other', moved);
   const first = await add();
   const id = await add(moved, 'other');

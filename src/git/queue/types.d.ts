@@ -20,8 +20,9 @@ export type Enrollment = {
   autopilot?: boolean;
 };
 
-/** One person's approval of one tested version of an entry. Up to 0.1.0 an
- * entry held one, in `approved`, without a time or passkey. */
+/** One person's approval of the reviewed change of an entry, given on one tested
+ * version of it. Up to 0.1.0 an entry held one, in `approved`, without a time or
+ * passkey. */
 export type Approval = {
   by: string;
   /** Milliseconds since the Unix epoch. */
@@ -32,6 +33,12 @@ export type Approval = {
   candidate?: string;
   review?: string;
   head?: string;
+  /** Start of the reviewed range. */
+  fork?: string;
+  /** Settings of the queue it was given under. */
+  terms?: string;
+  /** Commit of the target below the candidate. */
+  target?: string;
 };
 
 export type Entry = {
@@ -63,6 +70,13 @@ export type Entry = {
   requester?: string;
   people?: string[];
   approvals?: Approval[];
+  /** It waits for a person, so the rest of its branch lands first. */
+  aside?: boolean;
+  /** Enough people approved work that was rebuilt since, so the next pass
+   * lands it. Up to then it reads as undecided to an earlier release. */
+  ready?: boolean;
+  /** Commit of the target that the candidate was built on, below any others. */
+  under?: string;
   /** When a person, or with `*` an owner, took back a rejection. */
   lifted?: Record<string, number>;
   /** Set once enough people approved. */

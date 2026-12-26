@@ -1,4 +1,4 @@
-/** @import { Approval, Entry } from './types.d.ts' */
+/** @import { Approval, Entry, Lane } from './types.d.ts' */
 
 // The approvals an entry stores. Which of them count is in `approvals.mjs`.
 
@@ -17,25 +17,54 @@ export const approvalsOf = ({
     : []);
 
 /** @param {Entry} entry - Queue entry
- * @returns {Approval[]} Approvals of exactly this base, candidate and review */
+ * @param {Approval} approval - One of its approvals
+ * @returns {boolean} Whether it was given on exactly this base, candidate and review */
+export const givenOn = (entry, { base, candidate, review }) =>
+  base === entry.base &&
+  candidate === entry.candidate &&
+  (!review || review === entry.review);
+
+/** An approval is of the reviewed change, so it stays when the queue rebuilds
+ * that change on a target that moved, but not on anything an agent wrote to make
+ * it fit. One from an earlier release says nothing about what it was given
+ * under, so it counts for its own candidate only.
+ * @param {Entry} entry - Queue entry
+ * @param {Approval} approval - One of its approvals
+ * @returns {boolean} Whether it is about the work the entry holds */
+const carries = (entry, { terms, review, head, fork }) =>
+  Boolean(terms) &&
+  !entry.repair &&
+  review === entry.review &&
+  head === entry.head &&
+  fork === entry.reviewedBase;
+
+/** @param {Entry} entry - Queue entry
+ * @returns {Approval[]} Approvals that are about it as it is now */
 export const ofThisVersion = entry =>
   approvalsOf(entry).filter(
-    ({ base, candidate, review }) =>
-      base === entry.base &&
-      candidate === entry.candidate &&
-      (!review || review === entry.review)
+    approval => givenOn(entry, approval) || carries(entry, approval)
   );
+
+/** @param {Lane} lane - Queue of the entry
+ * @param {Entry} entry - Work about to be approved
+ * @returns {{terms:string,target:string|undefined}} The settings it is approved under, and the commit of the target below it */
+export const boundTo = ({ terms }, { under, base }) => ({
+  terms,
+  target: under ?? base,
+});
 
 /** Keep one person's approval of the tested version. It also takes back their
  * own rejection.
  * @param {Entry} entry - Tested work
- * @param {{by:string,at:number,passkey?:string}} given - Who approved, when and with what */
+ * @param {Omit<Approval,'at'> & {at:number}} given - Who approved, when, with what and bound to what */
 export const addApproval = (entry, given) => {
   const held = ofThisVersion(entry);
-  const { base, candidate, review, head } = entry;
+  const { base, candidate, review, head, reviewedBase: fork } = entry;
+  const version = { base, candidate, review, head, fork };
   entry.approvals = held.some(({ by }) => by === given.by)
     ? held
-    : [...held, { ...given, base, candidate, review, head }];
+    : [...held, { ...version, ...given }];
+  delete entry.ready;
   const lifted = entry.lifted?.[given.by] ?? 0;
   entry.lifted = { ...entry.lifted, [given.by]: Math.max(lifted, given.at) };
 };

@@ -10,7 +10,7 @@ import {
 } from '#services/landing-rules.mjs';
 
 import { contributors, ownPart } from '../contributors.mjs';
-import { ofThisVersion } from './entry-approvals.mjs';
+import { givenOn, ofThisVersion } from './entry-approvals.mjs';
 import { replaced } from './range-approval.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -462,9 +462,12 @@ export const settle = async (ctx, lane, entry) => {
   if (vetoes.length || kept.length < minApprovals) {
     return false;
   }
-  entry.approved = kept.at(-1)?.by;
-  entry.approvedBase = entry.base;
-  entry.approvedHead = entry.candidate;
+  // An earlier release reads the mark as an approval of this very candidate.
+  if (kept.every(approval => givenOn(entry, approval))) {
+    entry.approved = kept.at(-1)?.by;
+    entry.approvedBase = entry.base;
+    entry.approvedHead = entry.candidate;
+  }
   return true;
 };
 

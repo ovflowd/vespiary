@@ -271,7 +271,14 @@ for (const driver of DRIVERS) {
       await repo.approve(ADA, 'two');
       await repo.approve(BEA);
       await repo.passes();
-      await repo.held();
+      // It no longer has company, so the batch waits its time for some.
+      t.clock.advance(60000);
+      await repo.passes();
+      const one = await repo.entry('one');
+      assert.equal(one.state, 'landed', one.reason);
+      const short = await repo.entry('two');
+      assert.equal(short.state, 'needs decision');
+      assert.equal(approvalsOf(short).length, 1);
       await repo.approve(BEA, 'two');
       await repo.passes();
       const two = await repo.entry('two');

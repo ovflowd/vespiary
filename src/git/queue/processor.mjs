@@ -3,6 +3,7 @@ import { conflict } from '#core/errors.mjs';
 import { advanceProposals } from '../check-proposal.mjs';
 import { adoptQueues, closeForgotten } from './adoption.mjs';
 import { approver } from './approvals.mjs';
+import { catchUp, conclude, startsLanding, takeNext } from './aside.mjs';
 import { saveOutcome, deliver } from './audit.mjs';
 import { advanceBatch, failBatch } from './batch-run.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
@@ -156,9 +157,9 @@ const advance = async (ctx, p, work) => {
   if (e.state === 'rebasing') {
     return check(ctx, p, source, work);
   }
-  const tip = await remote(ctx, p, work);
-  if (tip !== e.base) {
-    return requeue(work, policy, ctx.clock.now());
+  const stale = await catchUp(ctx, p, work, policy);
+  if (stale) {
+    return;
   }
   const sourceHash = source.metadata.mergeSource;
   const together = await advanceBatch(ctx, p, work, { policy, sourceHash });
@@ -241,7 +242,7 @@ async function processLane(ctx, p, { base, id }) {
   await withdrawEnded(ctx, lane);
   restack(lane);
   const stopped = await advanceRepairs(ctx, p, lane, policy);
-  const entry = nextEntry(lane);
+  const entry = await takeNext(ctx, p, lane, policy);
   if (!entry || (entry.retryAt ?? 0) > ctx.clock.now()) {
     if (JSON.stringify(old) !== JSON.stringify(lane)) {
       await saveLane(ctx, old, lane);
@@ -253,7 +254,7 @@ async function processLane(ctx, p, { base, id }) {
     await recover(ctx, p, { lane, entry, cleanup }, old);
     return;
   }
-  if (entry.state === 'landing') {
+  if (startsLanding(lane, entry)) {
     entry.inFlight = id;
     await saveLane(ctx, old, lane);
     old = structuredClone(lane);
@@ -424,8 +425,5 @@ async function decide(ctx, p, work, { source, policy }) {
       return;
     }
   }
-  if (who && !held && nextEntry(lane) === e) {
-    e.actor = who;
-    e.state = 'landing';
-  }
+  conclude(lane, e, { who, held });
 }
