@@ -185,7 +185,6 @@ it('isolates release commands and rejects unusable stubs before running snippets
 
 const releaseInstallGuides = [
   'README.md',
-  'docs/getting-started.md',
   'docs/deployment/bare-metal.md',
 ];
 const tarball = `vespiary-${version}.tgz`;

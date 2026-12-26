@@ -1,113 +1,34 @@
 # Getting started
 
-Set up one node on a Linux machine or VM: the daemon, an orchestrator, a swarm, one project, the
-dashboard and built-in chat. Connecting a chat app is optional.
-For a container or Kubernetes, see [deployment/docker.md](deployment/docker.md) or
-[deployment/kubernetes.md](deployment/kubernetes.md).
+Set up Vespiary on one Linux machine or VM. To use a container instead, see
+[Docker](deployment/docker.md) or [Kubernetes](deployment/kubernetes.md).
 
 ## What you need
 
-- Linux (x64 or arm64) with Node.js 24.12 or later, Git 2.43 or later and tmux. Ubuntu 22.04 and
-  Debian 12 come with an [older Git](deployment/bare-metal.md#git-version)
-- Bubblewrap (`bwrap`) for read-only reviews of completed Git jobs, and for every job on an install
-  with an [agent user](security.md#agent-user). Ubuntu 24.04 and later also need an [AppArmor
-  profile](deployment/bare-metal.md#codexs-sandbox-on-ubuntu) for it
-- At least one agent CLI and an account for it ([providers.md](providers.md) lists what each
-  provider needs)
-- Push access to the repository, if the agents should push branches
-- Optional: a Telegram, Discord, Slack or WhatsApp account for the bot
+- Linux (x64 or arm64) with Node.js 24.12 or later, Git 2.43 or later (see
+  [older distributions](deployment/bare-metal.md#git-version)) and tmux.
+- [Bubblewrap](security.md#agent-user) for reviews of finished jobs. Ubuntu 24.04 and later also
+  need an [AppArmor profile](deployment/bare-metal.md#codexs-sandbox-on-ubuntu).
+- An account for at least one [agent CLI](providers.md).
 
 > [!WARNING]
 > The agents run with the files and credentials of Vespiary's user. Give it its own user, or use a
-> machine where you are fine with the agents doing anything you can. [security.md](security.md)
-> explains what the gate and approvals protect and what they do not.
+> machine where they may do anything you can. See [security](security.md).
 
 ## 1. Install
 
-Vespiary is not on npm: it is installed from the tarball of a
-[GitHub release](https://github.com/ovflowd/vespiary/releases), which also has the tarball's SPDX
-SBOM, their `SHA256SUMS`, and attestations of the tarball's build provenance and SBOM
-([supply chain](security.md#supply-chain)). Pick a version and check the download before you
-install it.
-
-Before installing Vespiary by hand with npm, run `umask go-w` so its hooks pass permission checks.
-
-To also verify build provenance for the release workflow and tag, change `verify_provenance`
-to `yes` in the block below. This option requires an authenticated GitHub CLI.
-
 ```sh
-version=0.1.0
-verify_provenance=no
-tarball="vespiary-$version.tgz"
-release="https://github.com/ovflowd/vespiary/releases/download/v$version"
-work=$(mktemp -d) &&
-  cd "$work" &&
-  curl -fsSLO "$release/$tarball" &&
-  curl -fsSLO "$release/SHA256SUMS" &&
-  awk -v file="$tarball" 'substr($0, 67) == file' SHA256SUMS | sha256sum --check --strict &&
-  { [ "$verify_provenance" = no ] ||
-    gh attestation verify "$tarball" --repo ovflowd/vespiary \
-      --signer-workflow ovflowd/vespiary/.github/workflows/release.yml \
-      --source-ref "refs/tags/v$version"; } &&
-  NODE_DISABLE_COMPILE_CACHE=1 npm install --global "./$tarball"
+curl -fsSL https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.sh | sh
 ```
 
-The [installer](../scripts/install.sh) checks the tarball checksum, installs Vespiary and runs
-`vespiary init` (step 3). Omit `--version` to install the latest release.
+This installs the latest release and runs `vespiary init`. To pick a version or verify the download
+yourself, see [installing on a server](deployment/bare-metal.md).
 
-```sh
-curl -fsSLo install.sh https://raw.githubusercontent.com/ovflowd/vespiary/main/scripts/install.sh &&
-  sh install.sh --version 0.1.0
-```
+## 2. Set up
 
-For a package update, run `sh install.sh --no-init`. To reapply setup as well, run
-`vespiary init --home /var/lib/vespiary` with your service’s data directory, as the user the service
-runs as. It reuses current owner acknowledgements there. Updates continue when terms change. The next
-attempt to use the affected integration puts **Review terms** in dashboard notifications for
-an owner. No installer rerun is needed.
-
-To run `main`, pack a clone and install the tarball, not the folder, which `npm install --global .`
-would only link to:
-
-```sh
-git clone https://github.com/ovflowd/vespiary.git
-cd vespiary
-export NODE_DISABLE_COMPILE_CACHE=1
-npm pack --ignore-scripts
-npm install --global ./vespiary-*.tgz
-```
-
-If you can't write to npm's global prefix, add `--prefix ~/.local` to `npm install` and put
-`~/.local/bin` on your `PATH` (the install script does this by itself). Then check the install:
-
-```sh
-vespiary version
-vespiary doctor
-```
-
-`doctor` lists anything missing, such as tmux or an agent CLI.
-
-## 2. Install the agent CLIs
-
-```sh
-vespiary install agents claude,codex
-```
-
-This installs Claude Code and Codex from their official npm packages. You add an account for each
-in the next step: an API key, a Claude Code OAuth token (`claude setup-token`), or the CLI's own
-login.
-
-## 3. Initialize
-
-```sh
-vespiary init
-```
-
-It asks for the orchestrator and swarm providers, how many jobs run at once, your first project,
-your name as the owner, the accounts and the chat platforms. It also offers to install missing
-agent CLIs and a systemd user service. Every question is also a flag (`vespiary init --help`), so
-you can run it unattended. Review the [terms for the selected integrations](legal.md) before
-passing `--accept-terms`.
+`vespiary init` asks for your providers and accounts, your first project, your name and whether to
+install the service. It can also install missing agent CLIs. To run it unattended, pass the answers
+as flags, after reading the [terms](legal.md):
 
 ```sh
 vespiary init --non-interactive --accept-terms \
@@ -117,101 +38,35 @@ vespiary init --non-interactive --accept-terms \
   --account claude:login --account codex=env:OPENAI_API_KEY
 ```
 
-`init` writes `config.yaml` and `master.key` to `~/.local/share/vespiary/`, then prints the
-dashboard URL. If it started the service, it also prints a one-time setup code.
+**Back up `master.key`** in `~/.local/share/vespiary/`: it encrypts every stored secret.
 
-**Back up `master.key`.** It encrypts every secret Vespiary stores.
+Without the service, start the daemon with `vespiary daemon`. For an account that signs in through
+the provider, run `vespiary accounts login <id>`
+([headless servers](providers.md#signing-in-on-a-headless-server)).
 
-## 4. Start the daemon
+## 3. Open the dashboard
 
-If `init` installed the service, the daemon is already running. Otherwise, run `vespiary daemon` in
-a terminal to try it, or install it as a systemd user service to keep it running:
-
-```sh
-vespiary install service
-loginctl enable-linger "$USER"     # keep it running when you log out
-```
-
-`vespiary status` now shows the node, the orchestrator starting and an empty queue.
-
-An account of kind `login` keeps its own CLI login in `$VESPIARY_HOME/accounts/<id>`, apart from
-the one in your home directory (except OpenCode, which keeps one login per user). To sign it in,
-run `vespiary accounts login <id>`: it prints a link (and, for Codex, a code) to open in any
-browser, asks for the code the page shows when the provider needs one, and tests the account when it
-is done ([Signing in on a headless server](providers.md#signing-in-on-a-headless-server)).
-`vespiary accounts login <id> --print` shows the command to run by hand instead.
-
-## 5. Open the dashboard
-
-Open `http://localhost:7700` on the same machine. Passkeys need HTTPS or `localhost`, so from
-another machine, forward the port over SSH:
+Open `http://localhost:7700`, enter the setup code and register a passkey. `vespiary setup-code`
+prints a new code. From another machine, forward the port first, or set up a
+[permanent address](dashboard.md#reaching-it):
 
 ```sh
 ssh -L 7700:127.0.0.1:7700 you@server
 ```
 
-Enter a setup code, the one `init` or the daemon printed, say who you are, and register a passkey:
-the first one is the owner's, so it is yours, as the owner `init` added or by the name you give.
-`vespiary setup-code` prints a new code, valid for 30 minutes. After that, setup is closed: add more
-passkeys from a logged-in session, or invite someone from the People page
-(`vespiary people invite <name>`). A person's roles decide what their passkeys may do: an owner's
-is an admin. For a permanent HTTPS address, see [dashboard.md](dashboard.md#reaching-it).
-
-Only owners see the [setup wizard](dashboard.md#first-sign-in). Leave and return at
-`#/setup` to resume on any device. Choose **Finish setup** on the summary or confirm
-**Skip setup** to close the wizard for the instance. Running `vespiary init` again reports
-`setup complete` once the wizard is closed.
-
-## 6. Give it work
-
-For new Git projects, `init --project` checks the host's default Git account. Without a default,
-it can map a matching account with push access or try a Git dry run with the daemon user's
-credentials. Local paths and sources without push access keep
-branches local. Review **Projects → Edit** before starting work. In a cluster, Git jobs still
-push branches so other nodes can fetch them. If pushing was off, use
-`vespiary jobs push <job-id>` to publish a saved commit later.
+## 4. Give it work
 
 ```sh
-vespiary queue add -p web "The date picker shows the wrong month on the 31st. Find out why, fix it, add a test."
+vespiary queue add -p web "The date picker shows the wrong month on the 31st. Fix it and add a test."
 vespiary jobs logs <job-id> -f
 ```
 
-A worker starts in its own worktree of `web`, on the branch `vespiary/<job-id>`. When it finishes,
-[review autopilot](review-autopilot.md) queues a review of its commit by default.
-You can also ask the orchestrator to plan work directly.
-
-```sh
-vespiary requests add "Look at the open issues in web labelled bug and queue fixes for the easy ones."
-```
-
-## 7. Try chat
-
-Open [Chat](dashboard.md#chat) on the leader's dashboard and type `/status`. You can talk to
-the orchestrator here without setting up a bot.
-
-For a Telegram group, create a bot with [@BotFather](https://t.me/BotFather), add it to a group
-as an administrator, write something in the group, then run:
-
-```sh
-vespiary messaging add telegram --bot-token -      # paste the token
-vespiary messaging groups telegram
-vespiary messaging use-group telegram -1001234567890
-vespiary people link alice telegram 123456789      # your Telegram user id
-vespiary messaging test telegram
-```
-
-People can also link themselves: `vespiary people link-code alice` prints a code, and Alice sends
-`/link <code>` to the bot. [messaging.md](messaging.md) has the steps for every platform, including
-WhatsApp's QR pairing.
-
-Progress, questions and approvals come by private message, so everyone who should get them must open
-the bot and press **Start**. In the group, mention the bot to ask something or send `/status`.
+The job works on its own branch, `vespiary/<job-id>`, and
+[review autopilot](review-autopilot.md) reviews the result. To let the orchestrator plan the work
+instead, use `vespiary requests add "…"` or the dashboard's [Chat](dashboard.md#chat).
 
 ## Next
 
-- [cli.md](cli.md): every command
-- [dashboard.md](dashboard.md): the dashboard, and a permanent HTTPS address
-- [configuration.md](configuration.md): every setting
-- [providers.md](providers.md): what each agent can do, accounts and models
-- [cluster.md](cluster.md): more than one machine
-- [security.md](security.md): before you add real credentials
+- [Chat apps](messaging.md): Telegram, Discord, Slack and WhatsApp
+- [More machines](cluster.md)
+- [Command line](cli.md) and [settings](configuration.md)
