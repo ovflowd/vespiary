@@ -5,7 +5,7 @@
  */
 
 import { PROMPT_PREFIX } from './composer.mjs';
-import { inputPane } from './pane.mjs';
+import { inputPane } from './pane-input.mjs';
 
 /** @import { PaneHints } from '#providers/types.d.ts' */
 /** @import { PaneView } from './types.d.ts' */

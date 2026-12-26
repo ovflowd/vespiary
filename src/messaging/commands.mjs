@@ -4,16 +4,11 @@ import { cutText, truncate } from '#core/text.mjs';
 import { ACTIVE_STATES, PERSON_ROLES } from '#services/constants.mjs';
 
 import { statusLines } from './brief.mjs';
-import {
-  CommandError,
-  jobLine,
-  jobProjectScope,
-  mayRun,
-  refusalFor,
-  resolveJob,
-} from './command-utils.mjs';
+import { jobProjectScope, mayRun } from './command-access.mjs';
+import { CommandError, refusalFor } from './command-errors.mjs';
 import { CHAT_LIST_LIMIT, RECENTLY_FINISHED } from './constants.mjs';
 import { gateFailureInChat } from './gate-failure.mjs';
+import { jobLine, resolveJob } from './job-resolution.mjs';
 import { PEOPLE_COMMANDS } from './people-commands.mjs';
 import { QUEUE_COMMANDS } from './queue-commands.mjs';
 

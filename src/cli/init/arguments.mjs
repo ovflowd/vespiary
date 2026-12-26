@@ -1,10 +1,10 @@
-import { existsSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 
 import { InvalidArgumentError } from 'commander';
 
 import { PLATFORMS, PROVIDER_IDS } from '#config/constants.mjs';
 import { invalid } from '#core/errors.mjs';
+import { pathExistsSync } from '#core/file-entry.mjs';
 import { PERSON_ROLES } from '#services/constants.mjs';
 import { PROJECT_NAME } from '#services/projects.mjs';
 
@@ -118,7 +118,7 @@ export const parseProjectArg = (value, cwd) => {
 
   const path = isAbsolute(source) ? source : resolve(cwd, source);
 
-  if (!existsSync(path)) {
+  if (!pathExistsSync(path)) {
     throw invalid(`--project ${name}: ${path} does not exist`);
   }
 

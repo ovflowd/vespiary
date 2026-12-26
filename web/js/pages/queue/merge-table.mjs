@@ -1,11 +1,7 @@
 import { useRef } from 'preact/hooks';
 
-import { useRecords } from '../../components/pagination.mjs';
-import {
-  ACTIONS_COLUMN,
-  DataTable,
-  ErrorNotice,
-} from '../../components/ui.mjs';
+import { ACTIONS_COLUMN, DataTable } from '../../components/ui/data-table.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { html } from '../../lib/html.mjs';
 import { newestFirst, retirements } from '../../lib/merge-reasons.mjs';
 import { revealNextFrame } from '../../lib/page-focus.mjs';
@@ -15,6 +11,7 @@ import {
   selectionCheckbox,
 } from '../../lib/selection-checkbox.mjs';
 import { toastError } from '../../lib/toast.mjs';
+import { useRecords } from '../../lib/use-pagination.mjs';
 import { bulkActions, removable, rowActions } from './merge-actions.mjs';
 import {
   commitCell,

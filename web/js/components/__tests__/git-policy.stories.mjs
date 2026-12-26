@@ -13,7 +13,7 @@ import { ProjectPolicy } from '../../pages/settings/merge-project.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { GitPolicy } from '../git-policy.mjs';
 import { SchemaForm } from '../schema-form.mjs';
-import { Card } from '../ui.mjs';
+import { Card } from '../ui/card.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 

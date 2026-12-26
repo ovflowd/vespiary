@@ -2,7 +2,7 @@ import { bootstrapFileSchema } from '#config/bootstrap-schema.mjs';
 import { PERPLEXITY_ON } from '#config/perplexity.mjs';
 import { applySeed } from '#config/seed.mjs';
 import { SETTINGS_SECTIONS } from '#config/settings.mjs';
-import { sameJson } from '#config/utils.mjs';
+import { sameJson } from '#core/same-json.mjs';
 
 import { applySettingFlags } from './setting-flags.mjs';
 

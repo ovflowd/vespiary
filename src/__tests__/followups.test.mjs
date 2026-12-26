@@ -9,7 +9,13 @@ import { createProject } from '#test/services.mjs';
 import { call, connect } from './fixtures/mcp-client.mjs';
 import { finding, finish, head, report } from './fixtures/review.mjs';
 
-/** @import {TestDaemon,TestServices} from '#test/types.d.ts' */
+/**
+ * @import {
+ *   AdminRequestInit,
+ *   TestDaemon,
+ *   TestServices,
+ * } from '#test/types.d.ts'
+ */
 /** @import {Finding} from '#src/review/contract.mjs' */
 
 /** @param {string} symbol - Place
@@ -60,7 +66,7 @@ it('counts only what needs a person and serves each part of the list', async () 
   await using d = await startTestDaemon();
   const project = await review(d);
   /** @param {string} path - API route
-   * @param {import('#test/types.d.ts').AdminRequestInit} [init] - Request */
+   * @param {AdminRequestInit} [init] - Request */
   const api = async (path, init) => {
     const response = await d.adminFetch(`/api/v1${path}`, init);
     return expectJson(response, 200);

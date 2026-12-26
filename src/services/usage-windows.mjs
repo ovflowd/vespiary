@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
 import { MINUTE_MS } from '#core/constants.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { parseInput } from '#core/validation.mjs';
 import { SAME_RESET_MS } from '#providers/constants.mjs';
 import { newestWindows } from '#providers/usage-windows.mjs';
 
@@ -14,7 +16,6 @@ import {
   USAGE_WINDOWS_MAX,
 } from './constants.mjs';
 import { getValue, setValue } from './kv.mjs';
-import { bindOperations, parseInput } from './utils.mjs';
 
 /** @import { ObservedWindow } from '#providers/types.d.ts' */
 /**
@@ -460,7 +461,6 @@ const list = async (deps, { includeUnreportedCodex = false } = {}) => {
  * runs last reported them.
  *
  * @param {ServiceDeps} deps - The store, master key and clock
- * @returns The usage windows service
  */
 export const createUsageWindowsService = deps =>
   bindOperations(deps, { record, get, ofOrchestrator, list });

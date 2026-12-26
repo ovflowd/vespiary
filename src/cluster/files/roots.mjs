@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { DAY_MS } from '#core/constants.mjs';
 import { conflict, forbidden, notFound } from '#core/errors.mjs';
-import { openNoFollow, isNotFound } from '#core/fs.mjs';
+import { openNoFollow, isNotFound } from '#core/file-entry.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 
 import {
@@ -28,6 +28,9 @@ import {
   relativeSegments,
   rootProblem,
 } from './guard.mjs';
+
+/** @import { Stats } from 'node:fs' */
+/** @import { FileHandle } from 'node:fs/promises' */
 
 /**
  * @import {
@@ -71,7 +74,7 @@ const realOrSelf = async path => {
 /**
  * The sha256 of an open file, read from its start.
  *
- * @param {import('node:fs/promises').FileHandle} handle - The file
+ * @param {FileHandle} handle - The file
  * @returns {Promise<string>} The hex digest
  */
 export const sha256Of = async handle => {
@@ -91,8 +94,8 @@ export const sha256Of = async handle => {
  * Opens only the regular file that was inspected.
  *
  * @param {string} path - Path to open
- * @param {import('node:fs').Stats} [expected] - Earlier inspection
- * @returns {Promise<import('node:fs/promises').FileHandle>} Owned handle
+ * @param {Stats} [expected] - Earlier inspection
+ * @returns {Promise<FileHandle>} Owned handle
  */
 export const openRegular = async (path, expected) => {
   await using stack = new AsyncDisposableStack();
@@ -140,7 +143,7 @@ export const sha256File = async path => {
 /**
  * The type of an entry, without following a link.
  *
- * @param {import('node:fs').Stats} info - Its lstat
+ * @param {Stats} info - Its lstat
  * @returns {FileEntry['type']} file, dir, link or other
  */
 export const typeOf = info => {
@@ -342,7 +345,7 @@ export const rootFor = async (state, name, modes) => {
  * @param {SharedRoot & { real: string }} root - The root
  * @param {string} path - The path relative to it
  * @param {AsyncDisposableStack} stack - Lifetime of the lookup
- * @returns {Promise<{ real: string, rel: string, atRoot: boolean, info: import('node:fs').Stats }>}
+ * @returns {Promise<{ real: string, rel: string, atRoot: boolean, info: Stats }>}
  * The pinned lookup and its metadata
  */
 export const resolveIn = async (state, root, path, stack) => {

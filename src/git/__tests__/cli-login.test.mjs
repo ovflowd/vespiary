@@ -32,6 +32,8 @@ import { readLoginOutput } from '#providers/login-output.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+/** @import { HostDeps } from '#git/types.d.ts' */
+
 const FAKE_CLI = fileURLToPath(import.meta.resolve('#test/fake-git-cli.mjs'));
 const NOW = Date.parse('2026-12-18T12:00:00Z');
 
@@ -1042,7 +1044,7 @@ it('rejects a stale refresh list after same-member sign-in changes the API', asy
   const replacement = { ...signIn, apiUrl: 'https://new.invalid/api' };
   /** @type {string[]} */
   const requests = [];
-  /** @type {import('#git/types.d.ts').HostDeps} */
+  /** @type {HostDeps} */
   const host = {
     home,
     nodeId: 'alpha',

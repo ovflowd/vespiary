@@ -1,3 +1,5 @@
+import { bindOperations } from '#core/operations.mjs';
+
 import { BACKOFF_BASE_MS, BACKOFF_MAX_MS, LEASE_TTL_MS } from './constants.mjs';
 import {
   complete,
@@ -6,25 +8,20 @@ import {
   markRunning,
   reclaimExpired,
 } from './queue/active.mjs';
+import { cancel, clear, park, resume, retry } from './queue/control.mjs';
+import { enqueue } from './queue/enqueue.mjs';
 import { holds, jobHold } from './queue/holds.mjs';
 import { setNode } from './queue/job-node.mjs';
 import { lease } from './queue/lease.mjs';
 import { list, page } from './queue/listing.mjs';
-import {
-  cancel,
-  clear,
-  enqueue,
-  park,
-  resume,
-  retry,
-} from './queue/manage.mjs';
 import { memoryHistoryStatus, resetMemoryHistory } from './queue/memory.mjs';
 import { setModel } from './queue/model.mjs';
 import { move, setPriority } from './queue/order.mjs';
 import { rerun, rerunInput } from './queue/rerun.mjs';
 import { leasedBy } from './queue/rows.mjs';
 import { waits } from './queue/waits.mjs';
-import { bindOperations } from './utils.mjs';
+
+/** @import { QueueDeps, Services } from './types.d.ts' */
 
 /**
  * @import {
@@ -49,11 +46,10 @@ const defaultBackoffMs = attempt =>
  * by the expected state (and, for lease holders, the lease token), so a
  * node whose lease was reclaimed can never overwrite the job's new owner.
  *
- * @param {ServiceDeps & Pick<import('./types.d.ts').QueueDeps, 'paths'>} deps - The store, transactor, clock and master key
- * @param {Pick<import('./types.d.ts').Services, 'settings'|'projects'|'accounts'|'issues'|'people'|'approvals'>}
+ * @param {ServiceDeps & Pick<QueueDeps, 'paths'>} deps - The store, transactor, clock and master key
+ * @param {Pick<Services, 'settings'|'projects'|'accounts'|'issues'|'people'|'approvals'>}
  * services - The settings and projects services
  * @param {QueueOptions} [options] - The lease TTL and retry backoff
- * @returns The queue service
  */
 export const createQueueService = (deps, services, options = {}) =>
   bindOperations(

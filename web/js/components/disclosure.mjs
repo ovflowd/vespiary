@@ -1,13 +1,14 @@
 import { classes, html } from '../lib/html.mjs';
-import { CopyCommand } from './buttons.mjs';
+import { CopyCommand } from './buttons/copy-command.mjs';
 import { Icon } from './icons.mjs';
 
+/** @import { Ref } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
 
 /**
  * A native disclosure, optionally a card with a preview while closed.
  *
- * @param {{ label: Markup, icon?: string, card?: boolean, preview?: string, open?: boolean, hidden?: boolean, class?: string, boxRef?: import('preact').Ref<HTMLDetailsElement>, command?: string, onToggle?: (event: Event & { currentTarget: HTMLDetailsElement }) => void, children?: Markup }} props - The summary, initial state and content
+ * @param {{ label: Markup, icon?: string, card?: boolean, preview?: string, open?: boolean, hidden?: boolean, class?: string, boxRef?: Ref<HTMLDetailsElement>, command?: string, onToggle?: (event: Event & { currentTarget: HTMLDetailsElement }) => void, children?: Markup }} props - The summary, initial state and content
  * @returns {Markup} The disclosure
  */
 export const Disclosure = ({

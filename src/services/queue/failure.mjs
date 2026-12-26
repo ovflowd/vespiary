@@ -1,6 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { MODEL_REJECTION } from '#providers/limits.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 import { GATE_FAILURE_PREFIX } from '#web/lib/gate-failure.mjs';
 
 import {
@@ -11,7 +12,6 @@ import {
   MAX_USAGE_LIMIT_REQUEUES,
 } from '../constants.mjs';
 import { closeObsolete } from '../request-maintenance.mjs';
-import { fromJson, toJson } from '../utils.mjs';
 import { rejectModel, targetKey } from './fallbacks.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { reviewStopped } from './review-stop.mjs';

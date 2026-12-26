@@ -90,7 +90,6 @@ export const readManifest = path =>
  * manifest's root.
  *
  * @param {Pick<RunnerManifest, 'root' | 'vespiaryHome'>} manifest - The roots
- * @returns The layout
  */
 export const runnerLayout = ({ root, vespiaryHome }) => ({
   root,

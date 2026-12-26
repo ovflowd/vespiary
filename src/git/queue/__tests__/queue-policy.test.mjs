@@ -9,6 +9,8 @@ import { backfill } from '#store/migrations/018_serial_queue.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
+/** @import { ModuleContext } from '#src/types.d.ts' */
+
 it('starts one landing worker even with a stored automatic grant', async test => {
   await using t = await createTestServices();
   await t.services.kv.set('merge.queue', 'legacy', {
@@ -18,7 +20,7 @@ it('starts one landing worker even with a stored automatic grant', async test =>
   });
   const timer = test.mock.method(globalThis, 'setInterval');
   const git = createGitModule();
-  const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
+  const ctx = /** @type {ModuleContext} */ (
     /** @type {unknown} */ ({
       ...t,
       config: { cluster: { mode: 'standalone' } },

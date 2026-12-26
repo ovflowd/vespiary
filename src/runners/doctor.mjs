@@ -1,7 +1,8 @@
 import { constants, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { isAccessible, pathExists, readTextFile } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { isAccessible, readTextFile } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
 
 import { claudeKind } from './claude/kind.mjs';

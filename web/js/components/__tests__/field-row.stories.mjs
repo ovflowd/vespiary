@@ -2,7 +2,8 @@ import { expect } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { FieldRow } from '../field-row.mjs';
-import { SelectField, TextField } from '../fields.mjs';
+import { SelectField } from '../fields/select-field.mjs';
+import { TextField } from '../fields/text-field.mjs';
 import styles from './field-row.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */

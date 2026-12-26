@@ -12,6 +12,7 @@ import { approve, escalate, reviewForDecision } from './owner.mjs';
 import { failedReview } from './retry.mjs';
 import { save } from './state.mjs';
 
+/** @import { Round } from './prompts.mjs' */
 /** @import {Context} from './autopilot.mjs' */
 /** @import {Job} from '../types.d.ts' */
 
@@ -63,7 +64,7 @@ export async function finishTriage(ctx, job) {
 
 /** @param {Context} ctx - Locked decision
  * @param {Job} job - Independent reviewer
- * @param {import('./prompts.mjs').Round} round - Review being validated */
+ * @param {Round} round - Review being validated */
 async function shipAfterTriage(ctx, job, round) {
   const { data, policy } = ctx;
   if (policy.convergence === 'converge' && policy.autoShipWhenTriaged) {
@@ -91,7 +92,7 @@ function triageComplete(job) {
 
 /** @param {Context} ctx - Locked decision
  * @param {Job} job - Triage attempt
- * @param {import('./prompts.mjs').Round} round - Findings being triaged */
+ * @param {Round} round - Findings being triaged */
 async function readTriage(ctx, job, round) {
   const { work } = ctx;
   if (

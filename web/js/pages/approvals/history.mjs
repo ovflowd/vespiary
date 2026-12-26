@@ -2,18 +2,17 @@ import {
   ApprovalKind,
   ApprovalState,
 } from '../../components/approval-card.mjs';
-import { SearchField, SelectField } from '../../components/fields.mjs';
+import { SearchField } from '../../components/fields/search-field.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
 import { FilteredEmpty } from '../../components/filtered-empty.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
 import { useCursorList } from '../../components/paging.mjs';
-import {
-  Card,
-  DataTable,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  Time,
-} from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { DataTable } from '../../components/ui/data-table.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Loaded } from '../../components/ui/loaded.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import {

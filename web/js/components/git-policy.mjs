@@ -4,10 +4,10 @@ import { api } from '../lib/api.mjs';
 import { fieldValue, sameValue } from '../lib/draft-store.mjs';
 import { html } from '../lib/html.mjs';
 import { policyIssues } from '../lib/policy-draft.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
 import { Modal } from './dialog.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
-import { TextField } from './fields.mjs';
+import { TextField } from './fields/text-field.mjs';
 import { PolicyGroups, replacePolicyLists } from './policy-fields.mjs';
 import { SettingsCard } from './settings-card.mjs';
 

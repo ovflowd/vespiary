@@ -1,4 +1,5 @@
-import { pathExists, writeFileAtomic } from '#core/fs.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 
 /** @import { FileToWrite } from './types.d.ts' */
 

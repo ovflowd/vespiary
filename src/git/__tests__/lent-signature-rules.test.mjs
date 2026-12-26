@@ -11,10 +11,11 @@ import {
   recordCandidate,
   refusedLending,
   REFUSED,
-} from '../queue/candidate-plan.mjs';
+} from '../queue/candidate-jobs.mjs';
 import { signForJob } from '../signing.mjs';
 import { cluster, leased, SATELLITE } from './lending-lab.mjs';
 
+/** @import { Entry } from '../queue/merge.mjs' */
 /** @import {TestServices} from '#test/types.d.ts' */
 
 /** @param {TestServices} t - The primary
@@ -248,7 +249,7 @@ describe('the node that asks for a signature', () => {
 
 /** A reviewed change and a later change of the target to the same line.
  * @param {Awaited<ReturnType<typeof cluster>>['repo']} repo - Queue and repository
- * @returns {Promise<import('../queue/merge.mjs').Entry>} Its entry once the queue is done with it */
+ * @returns {Promise<Entry>} Its entry once the queue is done with it */
 const conflicted = async repo => {
   const { commit, work, publish, submit, review } = repo;
   const start = await commit('start', { file: 'top\nmid\nend\n' });

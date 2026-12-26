@@ -4,9 +4,9 @@ import { matchesRoles } from '#access/index.mjs';
 import { invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { parseInput } from '#core/validation.mjs';
 import { PERSON_ROLES } from '#services/constants.mjs';
 import { nameKey } from '#services/people-checks.mjs';
-import { parseInput } from '#services/utils.mjs';
 
 import { OUTBOX_NAMESPACE } from './constants.mjs';
 import { NOTIFY_KINDS, notifySchema } from './model.mjs';

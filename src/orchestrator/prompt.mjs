@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { writeFileAtomic } from '#core/fs.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { triage } from '#services/review/policy.mjs';
 
 /** @import { Settings } from '#config/types.d.ts' */

@@ -3,7 +3,7 @@ import { isRoot } from '#core/owners.mjs';
 
 import { bind, optionPath } from '../context.mjs';
 import { installDesktop, USER_INSTALL } from '../desktop.mjs';
-import { serviceConfig } from '../install-reviews.mjs';
+import { serviceConfig } from '../install-target.mjs';
 import { installService } from '../service.mjs';
 import { installedConfig } from '../systemd.mjs';
 /** @import { Command } from 'commander' */

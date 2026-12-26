@@ -1,16 +1,11 @@
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
+import { inProjects, sqlList, whereClause } from '#store/sql.mjs';
 
-import {
-  bindOperations,
-  clampLimit,
-  fromJson,
-  inProjects,
-  sqlList,
-  toJson,
-  whereClause,
-} from './utils.mjs';
+import { clampLimit } from './pagination.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /**
@@ -197,7 +192,6 @@ const transition = async (deps, id, change) => {
  * by the node holding the project's snapshot.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
- * @returns The source writes service
  */
 export const createSourceWritesService = deps =>
   bindOperations(deps, { get, create, list, transition });

@@ -14,10 +14,10 @@ import {
 import { ownCommand, startError } from './umask.mjs';
 import { redactUserinfo } from './url.mjs';
 
-/** @import { ChildProcess } from 'node:child_process' */
+/** @import { ChildProcess, ExecFileException } from 'node:child_process' */
 /** @import { CommandResult, RunOptions } from './types.d.ts' */
 
-/** @typedef {import('node:child_process').ExecFileException} ExecFailure */
+/** @typedef {ExecFileException} ExecFailure */
 
 /**
  * Only expose known pipe errors, never the input or the stream's message.

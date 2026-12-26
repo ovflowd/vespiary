@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { failBody } from '#cluster/schemas.mjs';
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import {
   cleanupExecutors,
   createExecutorHarness,

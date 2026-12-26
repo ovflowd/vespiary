@@ -3,20 +3,24 @@ import { useState } from 'preact/hooks';
 import { dateTime } from '../lib/format.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { navigate } from '../lib/router.mjs';
-import { CopyButton, IconButton } from './buttons.mjs';
+import { CopyButton } from './buttons/copy-button.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { DataTree, withoutRedacted } from './data-details.mjs';
 import { Modal } from './dialog.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { SeverityMeter } from './severity-meter.mjs';
 import { workTitle } from './truncated-text.mjs';
-import { DataTable, Time } from './ui.mjs';
+import { DataTable } from './ui/data-table.mjs';
+import { Time } from './ui/time.mjs';
 import { UserLink } from './user-link.mjs';
 
+/** @import { Paging } from './paging.mjs' */
+/** @import { Project } from './project-link.mjs' */
 /** @import { Markup } from '../types.d.ts' */
 
 const DETAILS_COLUMN = { label: 'Details', hidden: true };
 
-/** @typedef {string | {text:string, href:string} | {text:string,personId:string,href?:never,actor?:string,via?:string} | {text:string,href?:never,project:import('./project-link.mjs').Project}} Part */
+/** @typedef {string | {text:string, href:string} | {text:string,personId:string,href?:never,actor?:string,via?:string} | {text:string,href?:never,project:Project}} Part */
 
 /**
  * One line of the log as the table shows it.
@@ -171,7 +175,7 @@ const LogLine = ({ row }) => {
  * lines, and all of them while one of its links has the focus. On a phone the
  * description goes below the rest of its row, without category and node.
  *
- * @param {{ rows: LogRow[], busy?:boolean, paging?:import('./paging.mjs').Paging, caption?: string }} props - The lines, and the
+ * @param {{ rows: LogRow[], busy?:boolean, paging?:Paging, caption?: string }} props - The lines, and the
  * table's accessible name
  * @returns {Markup} The table
  */

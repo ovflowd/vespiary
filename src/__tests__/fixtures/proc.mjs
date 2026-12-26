@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import { parseProcStat } from '#executor/proc.mjs';
+import { parseProcStat } from '#core/proc.mjs';
 
 /**
  * Reads proc data that may disappear when a child exits.

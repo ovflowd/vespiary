@@ -18,6 +18,7 @@ import { toast } from '../../lib/toast.mjs';
 import { ReplaceSecret } from '../accounts/account-dialogs.mjs';
 import { SignIn } from '../accounts/sign-in.mjs';
 
+/** @import { OpenOne } from '../../lib/use-approval-detail.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
 /** @import { DecisionOption } from '../../components/decision-card.mjs' */
 /** @typedef {{account:any,resolve:(answer:boolean)=>void}} CredentialRequest */
@@ -107,7 +108,7 @@ const confirmChoice = async ({ approval, option, note }, open) => {
   return true;
 };
 
-/** @param {{approval:any, check?:Markup, onDone:()=>Promise<void>, list?:import('../../lib/use-approval-detail.mjs').OpenOne, startOpen?:boolean}} props - Decision, refresh callback and where it stands */
+/** @param {{approval:any, check?:Markup, onDone:()=>Promise<void>, list?:OpenOne, startOpen?:boolean}} props - Decision, refresh callback and where it stands */
 export const ChooseDecision = ({
   approval,
   check,

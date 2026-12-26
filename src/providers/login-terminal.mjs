@@ -4,8 +4,8 @@ import { unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { writeJsonAtomic } from '#core/atomic-write.mjs';
 import { EXIT_CANNOT_START } from '#core/constants.mjs';
-import { writeJsonAtomic } from '#core/fs.mjs';
 import { ownCommand } from '#core/umask.mjs';
 import { LAUNCHER_PATH } from '#orchestrator/launch.mjs';
 import { createTmux, createTmuxRunner } from '#orchestrator/tmux/client.mjs';

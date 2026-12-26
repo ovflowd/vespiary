@@ -1,6 +1,6 @@
 import { html } from '../../lib/html.mjs';
 import { StatGrid } from '../stat-grid.mjs';
-import { Stat } from '../ui.mjs';
+import { Stat } from '../ui/stat.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

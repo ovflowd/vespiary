@@ -1,6 +1,8 @@
 import { conflict, VespiaryError, isVespiaryError } from '#core/errors.mjs';
 import { sortingText } from '#executor/git-said.mjs';
 
+/** @import { Lost } from './unjudged.mjs' */
+
 /** What Git and the signers print when a key is missing or another one. */
 const signing =
   /signer holds another key|gpg failed to sign|failed to sign the data|no private key found|no signing key/i;
@@ -58,7 +60,7 @@ export const beyondBatch = error =>
   /** @type {any} */ (error.details)?.beyondBatch === true;
 
 /** A job that ended without saying anything about its commit.
- * @param {import('./unjudged.mjs').Lost} work - What happened, and what to do if it keeps happening
+ * @param {Lost} work - What happened, and what to do if it keeps happening
  * @returns {VespiaryError} The error to throw */
 export const lostWork = ({ what, next }) =>
   conflict(next ? `${what}. ${next}, then retry` : what, { lost: what });

@@ -1,3 +1,5 @@
+/** @import { Queryable } from '../types.d.ts' */
+
 export const id = '024_notification_roles';
 export const sqlite =
   'ALTER TABLE web_chat_messages ADD COLUMN required_roles TEXT;';
@@ -6,7 +8,7 @@ export const postgres = sqlite;
 /**
  * Pin plaintext legacy names under the migration lock. Leave ambiguous rows
  * untouched for quarantine by the drain, which has access to the master key.
- * @param {import('../types.d.ts').Queryable} db - Migration transaction
+ * @param {Queryable} db - Migration transaction
  */
 export const backfill = async db => {
   const entries = await db.all(

@@ -6,7 +6,7 @@ import {
   chatMessages,
   chatOpen,
   chatSending,
-} from '../../lib/chat.mjs';
+} from '../../lib/chat/state.mjs';
 import { html } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { composerKey, requestDraft } from '../../lib/request-drafts.mjs';

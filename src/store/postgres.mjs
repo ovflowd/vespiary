@@ -17,7 +17,7 @@ import {
 } from './constants.mjs';
 import { duplicateKey } from './errors.mjs';
 import { toPostgresPlaceholders } from './placeholders.mjs';
-import { routeQueries } from './utils.mjs';
+import { routeQueries } from './query-router.mjs';
 
 /** @import { PoolClient, QueryResult } from 'pg' */
 /**

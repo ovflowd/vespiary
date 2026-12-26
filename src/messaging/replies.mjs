@@ -11,7 +11,7 @@ import {
 } from './constants.mjs';
 import { guardReply, lookupRecipient } from './direct-message.mjs';
 import { identityOn } from './model.mjs';
-import { createCoalescedRunner } from './utils.mjs';
+import { createCoalescedRunner } from './task-runners.mjs';
 import { canUseWebChat, channelsWithWeb } from './web-chat.mjs';
 
 /** @import { Logger } from 'pino' */

@@ -3,15 +3,10 @@ import { z } from 'zod';
 import { bulkFields } from '#services/jobs.mjs';
 import { modelPatchSchema, modelSchema } from '#services/queue/model.mjs';
 
-import {
-  actorOf,
-  audit,
-  authOf,
-  batchAudit,
-  idParams,
-  validate,
-} from '../helpers.mjs';
+import { audit, batchAudit } from '../audit.mjs';
+import { actorOf, authOf } from '../auth/caller.mjs';
 import { expectedVersion } from '../revision.mjs';
+import { idParams, validate } from '../validation.mjs';
 import {
   assertMayChangeJob,
   checkAccount,

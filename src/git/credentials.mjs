@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { invalid, unavailable } from '#core/errors.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
-import { parseInput } from '#services/utils.mjs';
+import { parseInput } from '#core/validation.mjs';
 
 import { cliAccountToken } from './cli-tokens.mjs';
 import {
@@ -19,6 +19,8 @@ import {
 import { expectOk, hostRequest } from './http.mjs';
 import { mintInstallationToken } from './minting.mjs';
 
+/** @import { RepositoryTarget } from './hosts.mjs' */
+/** @import { HostResponse } from './http.mjs' */
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { GitAccount, GitAccountRecord, HostDeps, Transport } from './types.d.ts' */
 
@@ -82,7 +84,7 @@ const SIGNED_OUT = new Set([
 ]);
 
 /**
- * @param {import('./http.mjs').HostResponse} response - Answer to a refresh
+ * @param {HostResponse} response - Answer to a refresh
  * @returns {any} The new tokens
  */
 const refreshedTokens = response => {
@@ -281,7 +283,7 @@ export const apiCredential = (deps, account) => httpsToken(deps, account);
  *
  * @param {CredentialDeps} deps - Services and host access
  * @param {GitAccountRecord} account - The account
- * @param {import('./hosts.mjs').RepositoryTarget} repo - The repository
+ * @param {RepositoryTarget} repo - The repository
  * @param {boolean|'push'} [write] - Write probe or actual job publication
  * @returns {Promise<{transport: Transport, minted: boolean, workflows?:boolean, checkCurrent?:()=>Promise<void>}>} The credential
  */

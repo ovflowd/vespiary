@@ -1,3 +1,5 @@
+/** @import { Round } from './prompts.mjs' */
+
 /** @type {[string,RegExp][]} */
 const classes = [
   [
@@ -78,7 +80,7 @@ export function findingKey(text) {
 }
 
 /** @param {string[]} blockers - Current report
- * @param {import('./prompts.mjs').Round} [previous] - Last completed review */
+ * @param {Round} [previous] - Last completed review */
 export function recurring(blockers, previous) {
   const fixed = new Set(
     previous?.blockers.flatMap((text, i) => {

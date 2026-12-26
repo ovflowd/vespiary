@@ -4,10 +4,10 @@ import { createApiServer } from '#api/server.mjs';
 import { createLeaderElector } from '#cluster/leader.mjs';
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { applySeed } from '#config/seed.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { createClock } from '#core/clock.mjs';
 import { conflict } from '#core/errors.mjs';
 import { createEventBus } from '#core/events.mjs';
-import { writeFileAtomic } from '#core/fs.mjs';
 import { createLogSink, sinkDestination } from '#core/log-sink.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { localUrl, socketAnswers } from '#core/net.mjs';
@@ -291,7 +291,7 @@ const attachLogSink = (sink, services, shutdown) => {
   }
 };
 
-/** @param {import('#services/types.d.ts').Services} services - Request queue */
+/** @param {Services} services - Request queue */
 const prepareRequests = async ({ requests }) => {
   await requests.closeObsolete();
   await requests.answerBacklog();

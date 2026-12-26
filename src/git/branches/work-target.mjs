@@ -1,4 +1,6 @@
-/** @typedef {import('#services/types.d.ts').Job} Job */
+/** @import { Job as ImportedJob } from '#services/types.d.ts' */
+
+/** @typedef {ImportedJob} Job */
 
 const revision = /^[a-f\d]{40,64}$/i;
 /** Also the branch of a later round. */

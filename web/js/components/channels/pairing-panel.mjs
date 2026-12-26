@@ -5,11 +5,12 @@ import { PAIRING_POLL_MS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { subscribe } from '../../lib/live.mjs';
 import { DeviceSignInLayout } from '../device-sign-in-layout.mjs';
-import { FormActions, TextField } from '../fields.mjs';
+import { FormActions } from '../fields/form-actions.mjs';
+import { TextField } from '../fields/text-field.mjs';
 import { Notice } from '../notice.mjs';
 import { DeviceCode } from '../qr-code.mjs';
 import { SkeletonCard } from '../skeleton.mjs';
-import { ErrorNotice } from '../ui.mjs';
+import { ErrorNotice } from '../ui/error-notice.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

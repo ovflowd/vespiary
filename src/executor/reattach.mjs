@@ -1,6 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { isProcessAlive, nodeStartedAt } from '#core/proc.mjs';
 import { GATE_CONFIG_FILE } from '#security/constants.mjs';
 import { commandsOf, hookProblem } from '#security/deployed-hooks.mjs';
 import { gateHookArgv } from '#security/gate.mjs';
@@ -16,7 +17,6 @@ import {
   readStatus,
 } from './job-files.mjs';
 import { releaseMemoryPause } from './pool/pressure.mjs';
-import { isProcessAlive, nodeStartedAt } from './proc.mjs';
 import { watchResources } from './resource-events.mjs';
 import { bestEffort, track } from './runtime.mjs';
 import { freshState, loadState, stateDir } from './state.mjs';

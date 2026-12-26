@@ -3,9 +3,10 @@ import { z } from 'zod';
 import { can } from '#access/index.mjs';
 import { forbidden, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 
 import { record } from './audit.mjs';
-import { fromJson, parseInput, toJson } from './utils.mjs';
 
 /** @import { ServiceDeps } from './types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */

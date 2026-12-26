@@ -50,7 +50,6 @@ export const readCodexManifest = path =>
  * Every path the Codex units and the daemon agree on, under the root.
  *
  * @param {Pick<CodexManifest, 'root'>} manifest - The root
- * @returns The layout
  */
 export const codexLayout = ({ root }) => ({
   root,

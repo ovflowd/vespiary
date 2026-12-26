@@ -1,14 +1,11 @@
 import { capabilityChangeSchema } from '#services/nodes.mjs';
 
+import { audit } from '../audit.mjs';
+import { actorOf } from '../auth/caller.mjs';
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
-import {
-  actorOf,
-  audit,
-  idParams,
-  mountRoutes,
-  samplesQuery,
-  validate,
-} from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { samplesQuery } from '../query-schemas.mjs';
+import { idParams, validate } from '../validation.mjs';
 import { JOIN_ROUTES } from './node-join.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */

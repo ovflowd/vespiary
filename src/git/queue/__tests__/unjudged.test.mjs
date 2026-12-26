@@ -15,6 +15,7 @@ import {
   submitAll,
 } from './queue-lab.mjs';
 
+/** @import { TestServices } from '#test/types.d.ts' */
 /** @import {Lab} from './queue-lab.mjs' */
 /** @import {FailureKind,Job} from '#services/types.d.ts' */
 
@@ -24,7 +25,7 @@ const policy = {
   gateRepairAttempts: 2,
 };
 
-/** @param {import('#test/types.d.ts').TestServices} t - Scratch home
+/** @param {TestServices} t - Scratch home
  * @param {object} [extra] - Queue settings */
 async function named(t, extra) {
   await t.services.nodes.register({

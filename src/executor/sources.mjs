@@ -3,7 +3,7 @@ import { isFileProject } from '#services/projects.mjs';
 import { createSourceGit } from '#sources/git.mjs';
 import { refreshSnapshot } from '#sources/manager.mjs';
 import { readSnapshotState } from '#sources/snapshot.mjs';
-import { proposeWrite } from '#sources/write-back.mjs';
+import { proposeWrite } from '#sources/write-proposal.mjs';
 
 import { PermanentJobError } from './errors.mjs';
 import { trustedInstructions } from './review-instructions.mjs';

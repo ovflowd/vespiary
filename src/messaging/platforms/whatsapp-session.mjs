@@ -6,7 +6,7 @@ import {
   WHATSAPP_BACKOFF_MAX_DOUBLINGS,
   WHATSAPP_QR_WAIT_MAX_MS,
 } from '../constants.mjs';
-import { runDetached } from '../utils.mjs';
+import { runDetached } from '../task-runners.mjs';
 import { useKvAuthState } from './whatsapp-auth.mjs';
 import { statusCodeOf, userOf } from './whatsapp-jid.mjs';
 import {

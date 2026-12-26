@@ -18,6 +18,7 @@ import { useKvAuthState } from '../platforms/whatsapp-auth.mjs';
 import { createScopedKv } from '../scoped-kv.mjs';
 import { GROUP, PHONES } from './fixtures/harness.mjs';
 
+/** @import { AddressInfo } from 'node:net' */
 /** @import { TestContext } from 'node:test' */
 /** @typedef {ReturnType<typeof baileys.makeWASocket>} Socket */
 
@@ -81,9 +82,7 @@ const setup = async (test, { group, silent = false } = {}) => {
   const socket = () => /** @type {Socket} */ (sockets.at(-1));
   const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
   await once(server, 'listening');
-  const { port } = /** @type {import('node:net').AddressInfo} */ (
-    server.address()
-  );
+  const { port } = /** @type {AddressInfo} */ (server.address());
   /** @param {Buffer} data */
   const answer = async data => {
     const stanzas = await stanzasIn(data);

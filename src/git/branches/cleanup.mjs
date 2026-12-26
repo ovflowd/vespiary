@@ -23,7 +23,10 @@ import {
 } from './archive.mjs';
 import { SIGHTINGS, classify, dependencies } from './plan.mjs';
 
-/** @typedef {import('#src/types.d.ts').ModuleContext & {host:import('../types.d.ts').HostDeps}} Context */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { HostDeps } from '../types.d.ts' */
+
+/** @typedef {ModuleContext & {host:HostDeps}} Context */
 const pauseAfter = 3;
 
 export const cleanupBody = z.strictObject({

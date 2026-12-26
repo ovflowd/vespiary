@@ -2,6 +2,8 @@ import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { toFlag, toJson } from '#store/columns.mjs';
 
 import {
   findAccountRow,
@@ -14,8 +16,8 @@ import {
   CHECK_VERSION,
 } from './git-records.mjs';
 import { refToId } from './secrets.mjs';
-import { parseInput, toFlag, toJson } from './utils.mjs';
 
+/** @import { input, output } from 'zod' */
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
 /**
  * @import {
@@ -103,7 +105,7 @@ export const accountRef = async (deps, accountId) => {
  * Stores a held key inside the profile transaction.
  *
  * @param {SecretsService} secrets - The secret store
- * @param {import('zod').output<typeof profileCreate>} data - Validated profile
+ * @param {output<typeof profileCreate>} data - Validated profile
  * @returns {Promise<string | null>} The encrypted key reference
  */
 const storeKey = async (secrets, data) => {
@@ -128,7 +130,7 @@ const storeKey = async (secrets, data) => {
  *
  * @param {ServiceDeps & { secretsService: SecretsService }} deps - The store,
  * transactor, clock and secrets
- * @param {import('zod').input<typeof profileCreate>} input - The profile
+ * @param {input<typeof profileCreate>} input - The profile
  * @returns {Promise<GitProfileRecord>} The profile
  */
 export const createProfile = async (deps, input) => {
@@ -186,7 +188,7 @@ export const createProfile = async (deps, input) => {
  * Keeps the last check until one of its inputs changes.
  *
  * @param {GitProfileRecord} profile - Existing profile
- * @param {import('zod').output<typeof profileUpdate>} data - Validated changes
+ * @param {output<typeof profileUpdate>} data - Validated changes
  * @param {string | null | undefined} accountId - Resolved account
  * @returns {Record<string, SqlValue | undefined>} Columns to update
  */
@@ -218,7 +220,7 @@ const profileColumns = (profile, data, accountId) => {
  *
  * @param {ServiceDeps & { secretsService: SecretsService }} deps - Store and secrets
  * @param {string} id - The profile
- * @param {import('zod').input<typeof profileUpdate>} patch - What changes
+ * @param {input<typeof profileUpdate>} patch - What changes
  * @returns {Promise<GitProfileRecord>} The profile
  */
 export const updateProfile = async (deps, id, patch) => {

@@ -1,8 +1,8 @@
 import { Tooltip } from '../components/tooltip.mjs';
 import { api } from './api.mjs';
-import { useResource } from './hooks.mjs';
 import { html } from './html.mjs';
 import { href, jobPath } from './router.mjs';
+import { useResource } from './use-resource.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

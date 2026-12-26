@@ -7,7 +7,7 @@ import {
   TunnelBadge,
   TunnelDetails,
 } from '../tunnel-status.mjs';
-import { Card } from '../ui.mjs';
+import { Card } from '../ui/card.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

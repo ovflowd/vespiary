@@ -1,11 +1,12 @@
 import { useContext, useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
-import { IconButton } from './buttons.mjs';
+import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
 import { Icon } from './icons.mjs';
-import { usePrefixedId } from './ui.mjs';
 
+/** @import { ContextType } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
 
 /**
@@ -56,7 +57,7 @@ const Chips = ({ label, values, onChange, describedBy, display, name }) => {
  */
 const asTyped = draft => ({ value: draft.trim() || null });
 
-/** @param {import('preact').ContextType<typeof DraftFieldScope>} entry - Pending form entry
+/** @param {ContextType<typeof DraftFieldScope>} entry - Pending form entry
  * @param {string} local - Input outside a draft
  * @param {(text:string)=>void} setLocal - Update local input */
 function chipInput(entry, local, setLocal) {
@@ -75,7 +76,7 @@ function chipInput(entry, local, setLocal) {
  * Add stays off until it gives a value, and its note shows under the input.
  *
  * @param
- * {{ id: string, values: string[], onChange: (values: string[]) => void, placeholder?: string, hintId?: string, parse?: (draft: string) => ChipDraft, draftState?:[string,(value:string)=>void], compact?:boolean, suggestions?:string[], draftEntry?: import('preact').ContextType<typeof DraftFieldScope> }}
+ * {{ id: string, values: string[], onChange: (values: string[]) => void, placeholder?: string, hintId?: string, parse?: (draft: string) => ChipDraft, draftState?:[string,(value:string)=>void], compact?:boolean, suggestions?:string[], draftEntry?: ContextType<typeof DraftFieldScope> }}
  * props - The input's id, the values, change handler, placeholder, the id of
  * the field's hint, and how typed text reads
  * @returns {Markup} The row, and the note on the typed text
@@ -149,7 +150,7 @@ const ChipsInput = ({
  * plain text, such as phone numbers stored as digits.
  *
  * @param
- * {{ label: string, values: string[], onChange: (values: string[]) => void, placeholder?: string, hint?: string, canAdd?: boolean, icon?: Markup, display?: (value: string) => Markup, name?: (value: string) => string, parse?: (draft: string) => ChipDraft, draftState?:[string,(value:string)=>void], compact?:boolean, suggestions?:string[], draftEntry?: import('preact').ContextType<typeof DraftFieldScope> }}
+ * {{ label: string, values: string[], onChange: (values: string[]) => void, placeholder?: string, hint?: string, canAdd?: boolean, icon?: Markup, display?: (value: string) => Markup, name?: (value: string) => string, parse?: (draft: string) => ChipDraft, draftState?:[string,(value:string)=>void], compact?:boolean, suggestions?:string[], draftEntry?: ContextType<typeof DraftFieldScope> }}
  * props - Label, values, change handler, placeholder, hint, whether values
  * can be added (true by default), an icon before the label, how a value
  * shows and is named, and how typed text reads

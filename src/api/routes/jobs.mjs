@@ -4,10 +4,12 @@ import { jobFileSource } from '#cluster/job-files.mjs';
 import { notFound } from '#core/errors.mjs';
 import { jobWithCi } from '#services/ci.mjs';
 import { JOB_STATES, RELATION_FILTERS } from '#services/constants.mjs';
+import { idCursor } from '#services/input-schemas.mjs';
 import { removeSchema } from '#services/jobs.mjs';
 import { listView, viewJobs } from '#services/list-view.mjs';
-import { idCursor } from '#services/utils.mjs';
 
+import { audit } from '../audit.mjs';
+import { actorOf, authOf } from '../auth/caller.mjs';
 import {
   requireAdmin,
   requireRead,
@@ -26,19 +28,15 @@ import {
   MAX_JOB_PAGE,
   MAX_TAIL_LINES,
 } from '../constants.mjs';
+import { follow } from '../job-follow.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
 import {
-  actorOf,
-  audit,
-  authOf,
-  idParams,
   jobSearchQuery,
-  mountRoutes,
   queryFlag,
   queryList,
   samplesQuery,
-  validate,
-} from '../helpers.mjs';
-import { follow } from '../job-follow.mjs';
+} from '../query-schemas.mjs';
+import { idParams, validate } from '../validation.mjs';
 import { PUSH_ROUTES } from './job-push.mjs';
 import { jobResources } from './job-resources.mjs';
 import { REVIEW_ROUTES } from './job-review.mjs';
@@ -47,7 +45,6 @@ import { MERGE_ROUTES } from './merge-queue.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
-
 /** @import { Job } from '#services/types.d.ts' */
 /** @import { JobFileKind } from '#cluster/types.d.ts' */
 

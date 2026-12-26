@@ -1,19 +1,17 @@
-import { ActionButton } from '../../../components/buttons.mjs';
+import { ActionButton } from '../../../components/buttons/action-button.mjs';
 import { Icon } from '../../../components/icons.mjs';
 import { useWindowedList } from '../../../components/paging.mjs';
 import { ActionsCell } from '../../../components/row-actions.mjs';
 import { RowCards } from '../../../components/row-cards.mjs';
 import { SkeletonRow } from '../../../components/skeleton.mjs';
-import {
-  ACTIONS_COLUMN,
-  ErrorNotice,
-  StateBadge,
-  Time,
-} from '../../../components/ui.mjs';
+import { ACTIONS_COLUMN } from '../../../components/ui/data-table.mjs';
+import { ErrorNotice } from '../../../components/ui/error-notice.mjs';
+import { StateBadge } from '../../../components/ui/state-badge.mjs';
+import { Time } from '../../../components/ui/time.mjs';
 import { api } from '../../../lib/api.mjs';
 import { bytes, DASH, duration, sentenceCase } from '../../../lib/format.mjs';
-import { useResource } from '../../../lib/hooks.mjs';
 import { html } from '../../../lib/html.mjs';
+import { useResource } from '../../../lib/use-resource.mjs';
 import { useNames } from '../../security/names.mjs';
 import { DrainButton, UnitCell } from '../slots.mjs';
 

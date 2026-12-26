@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { it } from 'node:test';
 
 import { scrubText as scrubDiagnostic } from '#core/scrub.mjs';
-import { scrubText } from '#services/logs.mjs';
+import { scrubText } from '#services/logs/redaction.mjs';
 import { assertLinear } from '#test/scaling.mjs';
 import { redactText } from '#web/lib/redact.mjs';
 import { transcriptRows } from '#web/lib/transcript.mjs';

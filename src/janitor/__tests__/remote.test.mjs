@@ -6,15 +6,15 @@ import { WebSocket } from 'ws';
 
 import { createClusterModule } from '#cluster/index.mjs';
 import { createRemoteQueueClient } from '#cluster/remote-queue.mjs';
-import { tunnelUrl } from '#cluster/tunnel/client.mjs';
+import { tunnelUrl } from '#cluster/tunnel/connect.mjs';
 import { getTunnelHub } from '#cluster/tunnel/hub.mjs';
 import { VERSION } from '#core/version.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { KV_NAMESPACE } from '../constants.mjs';
-import { createJanitorModule } from '../index.mjs';
 import { registerJanitor, runOnce } from '../registry.mjs';
+import { createJanitorModule } from '../schedule.mjs';
 
 /** @import { TunnelHub } from '#cluster/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */

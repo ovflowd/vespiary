@@ -3,12 +3,17 @@ import { z } from 'zod';
 import { jobFor, assertCanReadJob } from '#api/auth/guard.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { enqueueWatched } from '#runners/hold.mjs';
-import { enqueueSchema } from '#services/queue/manage.mjs';
+import { enqueueSchema } from '#services/queue/enqueue.mjs';
 import { policy } from '#services/queue/relations.mjs';
 
+import { audit } from './audit.mjs';
+import { defineTool } from './definition.mjs';
 import { jobId } from './input-schemas.mjs';
 import { assertNoUnauthorizedAsk } from './request-checks.mjs';
-import { defineTool, audit, result } from './shared.mjs';
+import { result } from './result.mjs';
+
+/** @import { Job } from '#services/types.d.ts' */
+/** @import { ToolCall } from '../types.d.ts' */
 
 const { title, prompt, mode, priority, provider, model, reason, dependsOn } =
   enqueueSchema.shape;
@@ -28,7 +33,7 @@ const configurable = part.extend({
 });
 const annotations = { destructiveHint: false, openWorldHint: true };
 
-/** @param {import('../types.d.ts').ToolCall} call - Authenticated tool call
+/** @param {ToolCall} call - Authenticated tool call
  * @param {string} origin - Source
  * @param {z.output<typeof configurable>[]} parts - Requested work
  * @param {boolean} follow - Independent work */
@@ -91,8 +96,8 @@ async function spawn(call, origin, parts, follow) {
   return result(JSON.stringify(created), { created });
 }
 
-/** @param {import('../types.d.ts').ToolCall} call - Caller
- * @param {import('#services/types.d.ts').Job} job - Origin
+/** @param {ToolCall} call - Caller
+ * @param {Job} job - Origin
  * @param {string} project - Project id */
 async function authorizeSpawn(call, job, project) {
   if (call.auth.role === 'agent') {
@@ -105,6 +110,15 @@ async function authorizeSpawn(call, job, project) {
   }
 }
 
+const jobSpawnInput = part.extend({ kind: z.enum(['sub', 'followup']) });
+
+const jobCreateFollowupInput = configurable.extend({ from_job: jobId });
+
+const jobSplitInput = z.strictObject({
+  job: jobId,
+  parts: z.array(configurable).min(1).max(100),
+});
+
 export const spawnTools = [
   defineTool({
     name: 'job_spawn',
@@ -113,9 +127,9 @@ export const spawnTools = [
       'Create a sub-job or independent follow-up from this running job. Approval may be required.',
     access: 'agent',
     annotations,
-    input: part.extend({ kind: z.enum(['sub', 'followup']) }),
-    /** @param input - Work
-     * @param call - Caller
+    input: jobSpawnInput,
+    /** @param {z.output<typeof jobSpawnInput>} input - Work
+     * @param {ToolCall} call - Caller
      */
     run(input, call) {
       const { kind, ...args } = input;
@@ -132,9 +146,9 @@ export const spawnTools = [
     description: 'Queue independent work in the source project.',
     access: 'orchestrator',
     annotations,
-    input: configurable.extend({ from_job: jobId }),
-    /** @param input - Work
-     * @param call - Caller
+    input: jobCreateFollowupInput,
+    /** @param {z.output<typeof jobCreateFollowupInput>} input - Work
+     * @param {ToolCall} call - Caller
      */
     run(input, call) {
       const { from_job, ...args } = input;
@@ -147,12 +161,9 @@ export const spawnTools = [
     description: 'Queue related parts in the same project.',
     access: 'orchestrator',
     annotations,
-    input: z.strictObject({
-      job: jobId,
-      parts: z.array(configurable).min(1).max(100),
-    }),
-    /** @param args - Work
-     * @param call - Caller */
+    input: jobSplitInput,
+    /** @param {z.output<typeof jobSplitInput>} args - Work
+     * @param {ToolCall} call - Caller */
     run(args, call) {
       // A refused part must not leave the parts before it queued.
       return call.services.kv.transaction(() =>
@@ -162,7 +173,7 @@ export const spawnTools = [
   }),
 ];
 
-/** @param {import('#services/types.d.ts').Job} job - Worker
+/** @param {Job} job - Worker
  * @param {Omit<z.output<typeof part>,'depends_on'>} fields - Hints */
 function checkScope(job, fields) {
   if (

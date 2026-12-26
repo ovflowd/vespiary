@@ -9,21 +9,19 @@ import {
 import { ProjectLink } from '../../components/project-link.mjs';
 import { RowCards } from '../../components/row-cards.mjs';
 import { JobTitle } from '../../components/truncated-text.mjs';
-import {
-  Badge,
-  Card,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  SectionHeader,
-  StateBadge,
-  Time,
-} from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Loaded } from '../../components/ui/loaded.mjs';
+import { SectionHeader } from '../../components/ui/section-header.mjs';
+import { StateBadge } from '../../components/ui/state-badge.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { useJobTitles } from '../../lib/job-titles.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

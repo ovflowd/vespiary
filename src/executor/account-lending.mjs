@@ -2,8 +2,9 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
-import { readTextFile, writeFileAtomic } from '#core/fs.mjs';
+import { readTextFile } from '#core/fs.mjs';
 import { accountCredential, accountHome } from '#providers/accounts.mjs';
 import { LOGIN_FILE_MAX_BYTES } from '#providers/constants.mjs';
 import {

@@ -5,10 +5,10 @@ import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { ChangeLink } from '../../components/landing-change.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { JobTitle, TruncatedText } from '../../components/truncated-text.mjs';
-import { Badge, Time } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import * as format from '../../lib/format.mjs';
-import { useTick } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import {
   approval,
@@ -25,12 +25,14 @@ import {
   retirement,
   statusReason,
 } from '../../lib/merge-reasons.mjs';
+import { sourceIcon } from '../../lib/project-sources.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
-import { sourceIcon } from '../projects/sources.mjs';
+import { useTick } from '../../lib/use-poll.mjs';
 import { needsReconciliation } from './merge-actions.mjs';
 import { Grip } from './merge-grip.mjs';
 import { RepairDetails } from './repair-details.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
 /** @import { RowProps } from './types.d.ts' */
 
 /** @param {RowProps} props - Work, relation and place in the queue */
@@ -81,7 +83,7 @@ const failureLines = e => {
 };
 
 /** @param {any} e - Queue entry
- * @returns {import('../../types.d.ts').Markup} Evidence behind the status, or nothing */
+ * @returns {Markup} Evidence behind the status, or nothing */
 function details(e) {
   const lines = [
     ...failureLines(e),

@@ -1,10 +1,11 @@
 import { z } from 'zod';
 
 import { conflict, isVespiaryError } from '#core/errors.mjs';
+import { fromJson } from '#store/columns.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { toJob } from '../job-model.mjs';
 import { enrollReview } from '../merge-policy.mjs';
-import { forUpdate, fromJson } from '../utils.mjs';
 import { fileAfterLoop } from './followup-filing.mjs';
 import { policyFor } from './policy.mjs';
 import {
@@ -16,7 +17,7 @@ import {
 } from './state.mjs';
 import { sha } from './verdict.mjs';
 
-/** @import { Job, QueueDeps, JobResult } from '../types.d.ts' */
+/** @import { Job, JobResult, QueueDeps, ServiceDeps } from '../types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
 
 /** Serialize all callers on the parent, including orchestrators and the daemon.
@@ -113,7 +114,7 @@ async function assertReviewSlot(
 }
 
 /** Attach a pinned reviewer and replace any approval it supersedes.
- * @param {import('../types.d.ts').ServiceDeps & Pick<QueueDeps,'approvals'>} deps - Transaction
+ * @param {ServiceDeps & Pick<QueueDeps,'approvals'>} deps - Transaction
  * @param {Row} root - Locked series
  * @param {Job} work - Reviewed job
  * @param {string} id - New review */
@@ -297,7 +298,7 @@ async function startWork(deps, row, result) {
 /** A branch whose work landed stops to matter once a fix left it, unless
  * somebody adds commits to it. Hosts also delete the branch of a merged pull
  * request, which only the round that opened it may have on record.
- * @param {import('../types.d.ts').ServiceDeps} deps - Transaction
+ * @param {ServiceDeps} deps - Transaction
  * @param {Row} root - Series
  * @param {string} branch - Ref that moved or disappeared
  * @param {string|null} head - Its commit, or null once it is deleted
@@ -318,7 +319,7 @@ async function hasLanded({ store }, root, branch, head) {
 }
 
 /** Invalidate decisions when a published branch moves or disappears.
- * @param {import('../types.d.ts').ServiceDeps & Pick<QueueDeps,'approvals'>} deps - Transaction
+ * @param {ServiceDeps & Pick<QueueDeps,'approvals'>} deps - Transaction
  * @param {string} project - Repository
  * @param {string} branch - Published ref
  * @param {string|null} head - Observed commit */

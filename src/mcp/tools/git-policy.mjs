@@ -4,8 +4,19 @@ import { cleanup, cleanupBody } from '#git/branches/cleanup.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
 
+import { audit } from './audit.mjs';
 import { confirmIfPerson, confirmInput } from './confirm.mjs';
-import { audit, defineTool, result } from './shared.mjs';
+import { defineTool } from './definition.mjs';
+import { result } from './result.mjs';
+
+/** @import { Project } from '#services/types.d.ts' */
+/** @import { ToolCall } from '../types.d.ts' */
+
+const gitPolicyInput = z.strictObject({
+  project: z.string().min(1).optional(),
+  ...confirmInput,
+  set: z.record(z.string(), z.unknown()).optional(),
+});
 
 export const gitPolicyTools = [
   defineTool({
@@ -15,23 +26,19 @@ export const gitPolicyTools = [
       'Read the effective Git policy. Supply set to patch defaults or replace a named project’s overrides. Empty project overrides restore inheritance.',
     access: 'admin',
     confirm: 'ask',
-    input: z.strictObject({
-      project: z.string().min(1).optional(),
-      ...confirmInput,
-      set: z.record(z.string(), z.unknown()).optional(),
-    }),
+    input: gitPolicyInput,
     annotations: {
       readOnlyHint: false,
       destructiveHint: true,
       openWorldHint: false,
     },
     /**
-     * @param args - Optional project and policy fields
-     * @param call - Authenticated administrator
+     * @param {z.output<typeof gitPolicyInput>} args - Optional project and policy fields
+     * @param {ToolCall} call - Authenticated administrator
      */
     async run(args, call) {
       const { services, actor } = call;
-      /** @type {import('#services/types.d.ts').Project | undefined} */
+      /** @type {Project | undefined} */
       let project;
       if (args.project) {
         project = await services.projects.get(args.project);
@@ -91,8 +98,8 @@ export const gitPolicyTools = [
       openWorldHint: true,
     },
     /**
-     * @param args - Repository and optional confirmed digest
-     * @param call - Administrator
+     * @param {{ approval_ref?: string; wait_sec: number; project: string; confirm?: string }} args - Repository and optional confirmed digest
+     * @param {ToolCall} call - Administrator
      */
     async run(args, call) {
       const { project, confirm } = args;

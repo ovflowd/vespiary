@@ -1,12 +1,14 @@
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { Badge, Card, ErrorNotice } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

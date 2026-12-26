@@ -1,5 +1,12 @@
 /** @import {Project} from '#services/types.d.ts' */
-/** @import {IssueItem, IssueProvider, IssueRepository} from '#services/issues/types.d.ts' */
+/**
+ * @import {
+ *   IssueItem,
+ *   IssuePatch,
+ *   IssueProvider,
+ *   IssueRepository,
+ * } from '#services/issues/types.d.ts'
+ */
 
 /**
  * Fake a repository-scoped adapter without using network or credentials.
@@ -50,7 +57,7 @@ export const issueProvider = (project, writes = []) => {
     async comment(key, body) {
       writes.push(`comment:${key}:${body}`);
     },
-    /** @param {string} key - Issue number @param {import('#services/issues/types.d.ts').IssuePatch} patch - Changes */
+    /** @param {string} key - Issue number @param {IssuePatch} patch - Changes */
     async update(key, patch) {
       writes.push(`update:${key}:${patch.state}`);
     },

@@ -25,7 +25,6 @@ import {
  * The common names in a live or stored event.
  * @param {LogEntry} entry - The event
  * @param {Names} names - Available names
- * @returns The context for one template
  */
 const context = (entry, names) => {
   const { type, data: d, subject } = entry;

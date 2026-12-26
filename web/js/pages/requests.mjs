@@ -1,33 +1,33 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton } from '../components/buttons.mjs';
+import { ActionButton } from '../components/buttons/action-button.mjs';
 import { openConversation } from '../components/chat/dock.mjs';
 import { Modal } from '../components/dialog.mjs';
-import { FormActions, TextField } from '../components/fields.mjs';
+import { FormActions } from '../components/fields/form-actions.mjs';
+import { TextField } from '../components/fields/text-field.mjs';
 import { FilteredEmpty } from '../components/filtered-empty.mjs';
 import { Icon } from '../components/icons.mjs';
-import { readPage, usePagination } from '../components/pagination.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import { Toggletip } from '../components/tooltip.mjs';
-import {
-  Card,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  PageHeader,
-} from '../components/ui.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { Empty } from '../components/ui/empty.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { Loaded } from '../components/ui/loaded.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
 import { api } from '../lib/api.mjs';
-import { chatAvailable } from '../lib/chat.mjs';
+import { chatAvailable } from '../lib/chat/state.mjs';
 import { plural } from '../lib/format.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { readPage } from '../lib/pagination.mjs';
 import { composerKey, requestDraft } from '../lib/request-drafts.mjs';
 import { isAdmin, isProjectLimited, rights } from '../lib/rights.mjs';
 import { href, location, navigate, setQuery } from '../lib/router.mjs';
 import { authState } from '../lib/session.mjs';
 import { status as dashboardStatus } from '../lib/status.mjs';
 import { toast } from '../lib/toast.mjs';
+import { usePagination } from '../lib/use-pagination.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { RequestBacklog } from './requests/request-backlog.mjs';
 import { RequestDetail } from './requests/request-detail.mjs';
 import { RequestList } from './requests/request-list.mjs';

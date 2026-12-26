@@ -1,18 +1,15 @@
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
-import {
-  ACTIONS_COLUMN,
-  DataTable,
-  ErrorNotice,
-  Time,
-} from '../../components/ui.mjs';
+import { ACTIONS_COLUMN, DataTable } from '../../components/ui/data-table.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { api } from '../../lib/api.mjs';
 import { bytes } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

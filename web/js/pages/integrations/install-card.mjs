@@ -1,15 +1,16 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton } from '../../components/buttons.mjs';
-import { CheckField, SelectField } from '../../components/fields.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
+import { CheckField } from '../../components/fields/check-field.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { changeFilter } from '../../components/marketplace.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { SkillFiles } from '../../components/skill-files.mjs';
-import { Card } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { Editor, unsignedWarning } from './hubs.mjs';
 import { removalFor, starters } from './listings.mjs';
 import { Policies } from './policies.mjs';

@@ -4,7 +4,10 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { pathExists, readJson, writeJsonAtomic } from '#core/fs.mjs';
+import { writeJsonAtomic } from '#core/atomic-write.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { readJson } from '#core/fs.mjs';
+import { isProcessAlive, processStartTime } from '#core/proc.mjs';
 import { authorize } from '#mcp/tool-decision.mjs';
 import {
   cleanupExecutors,
@@ -16,7 +19,6 @@ import {
 import { waitUntil } from '#test/wait.mjs';
 
 import { STOP_FILE } from '../constants.mjs';
-import { isProcessAlive, processStartTime } from '../proc.mjs';
 import { stateFile } from '../state.mjs';
 
 /** @import { PidInfo } from '../types.d.ts' */

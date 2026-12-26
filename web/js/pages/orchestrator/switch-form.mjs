@@ -1,25 +1,23 @@
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { DraftStatus } from '../../components/draft-status.mjs';
-import {
-  CheckField,
-  FormActions,
-  FormLock,
-  SelectField,
-} from '../../components/fields.mjs';
+import { CheckField } from '../../components/fields/check-field.mjs';
+import { FormActions } from '../../components/fields/form-actions.mjs';
+import { FormLock } from '../../components/fields/form-lock.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { TargetFields } from '../../components/model-picker.mjs';
 import { ProviderFallback } from '../../components/provider-fallback.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { StartFailure } from '../../components/terms.mjs';
-import { FormError } from '../../components/ui.mjs';
+import { FormError } from '../../components/ui/form-error.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
-import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { MODE_OPTIONS, settingName } from '../../lib/setting-names.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

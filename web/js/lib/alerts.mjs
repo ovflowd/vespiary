@@ -1,6 +1,6 @@
 import { scrubText } from './log-text.mjs';
 
-/** @import {LiveEvent} from '../types.d.ts' */
+/** @import { LiveEvent, Right } from '../types.d.ts' */
 /** @typedef {{key:string,title:string,severity:string,action:string,events:LiveEvent[],resolved:boolean,stale:boolean,ready:boolean}} AlertGroup */
 
 const legacy = new Map([
@@ -18,7 +18,7 @@ export const plain = value =>
     .trim();
 
 /** What only some people may do about an alert, by the right it takes.
- * @type {Map<string,import('../types.d.ts').Right>} */
+ * @type {Map<string,Right>} */
 const restricted = new Map([
   ['Wake', 'admin'],
   ['Land', 'admin'],
@@ -28,7 +28,7 @@ const restricted = new Map([
 /** What someone can do about an alert, empty when that is nothing.
  * @param {Record<string,any>} d - Alert fields
  * @param {string} severity - Display level
- * @param {(right:import('../types.d.ts').Right)=>boolean} may - Viewer rights */
+ * @param {(right:Right)=>boolean} may - Viewer rights */
 function actionOf({ resolved, cta }, severity, may) {
   const right = restricted.get(cta);
   const notice = ['info', 'success'].includes(severity) && cta !== 'Land';
@@ -39,7 +39,7 @@ function actionOf({ resolved, cta }, severity, may) {
  * @param {LiveEvent[]} events - Newest first
  * @param {Map<string,string>} names - Visible subjects
  * @param {string} query - Search
- * @param {(right:import('../types.d.ts').Right)=>boolean} may - Viewer rights */
+ * @param {(right:Right)=>boolean} may - Viewer rights */
 export function groupAlerts(events, names, query = '', may = () => true) {
   const groups = Map.groupBy(events, ({ id, subject, data: d }) => {
     if (isReady(d)) {

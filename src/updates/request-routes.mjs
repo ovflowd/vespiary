@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-import { actorOf, audit, validate } from '#api/helpers.mjs';
+import { audit } from '#api/audit.mjs';
+import { actorOf } from '#api/auth/caller.mjs';
+import { validate } from '#api/validation.mjs';
 import { getRemoteQueue } from '#cluster/queue.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
-import { parseAgentList } from '#providers/installers.mjs';
+import { parseAgentList } from '#providers/install-plan.mjs';
 
 import { agentOf, busyJobs } from './apply.mjs';
 import { SYSTEM_NODE_TARGET, SYSTEM_PACKAGES_TARGET } from './constants.mjs';
@@ -26,7 +28,6 @@ import { manualUpdateAction } from './system.mjs';
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { UpdatesRunner } from './runner.mjs' */
-
 /** @import { UpdateRequest } from './types.d.ts' */
 
 /**

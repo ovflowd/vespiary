@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 
+import { writeFileAtomic } from './atomic-write.mjs';
 import { ID_PREFIX } from './constants.mjs';
-import { isNotFound, writeFileAtomic } from './fs.mjs';
+import { isNotFound } from './file-entry.mjs';
 import { newId } from './ids.mjs';
 
 const NODE_ID = /^n_[0-9a-z]+$/;

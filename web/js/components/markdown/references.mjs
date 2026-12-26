@@ -7,7 +7,8 @@ import { inlineReferences } from '../reference-inline.mjs';
 import { Tooltip } from '../tooltip.mjs';
 import { safeHref } from './urls.mjs';
 
-/** @import { Reference, MarkdownProps } from './types.d.ts' */
+/** @import { VNode } from 'preact' */
+/** @import { MarkdownProps, Reference, ReferenceKind } from './types.d.ts' */
 
 const EMOJI = new Map(
   Object.entries({
@@ -36,7 +37,7 @@ const WORD =
  * @param {any} children - Its visible label
  * @param {MarkdownProps} props - Surface navigation settings
  * @param {{chip?: boolean}} [options] - Presentation
- * @returns {import('preact').VNode} The link
+ * @returns {VNode} The link
  */
 export const anchor = (href, children, props, { chip } = {}) =>
   h(Tooltip, {
@@ -64,7 +65,7 @@ export const anchor = (href, children, props, { chip } = {}) =>
  * Lets the surface opt into reference chips without accepting markup.
  * @param {Reference} reference - A source reference
  * @param {MarkdownProps} props - The resolving surface
- * @returns {import('preact').VNode | null} The resolved chip
+ * @returns {VNode | null} The resolved chip
  */
 export const resolved = (reference, props) => {
   if (
@@ -87,7 +88,7 @@ export const resolved = (reference, props) => {
 /**
  * Identifies the candidate's reference family.
  * @param {string} value - Matched text
- * @returns {import('./types.d.ts').ReferenceKind} Reference family
+ * @returns {ReferenceKind} Reference family
  */
 const referenceKind = value => {
   if (value.startsWith('@')) {

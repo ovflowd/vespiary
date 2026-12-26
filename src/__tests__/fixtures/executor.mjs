@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
 import { shellQuote } from '#core/shell.mjs';

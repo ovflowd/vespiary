@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
-import { CopyButton } from './buttons.mjs';
+import { CopyButton } from './buttons/copy-button.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

@@ -16,6 +16,9 @@ import {
   tick,
 } from './fixtures/fakes.mjs';
 
+/** @import { FetchFunction } from '@slack/web-api' */
+/** @import { TestContext } from 'node:test' */
+
 const USERS = new Map([
   ['U1', { is_bot: false, is_admin: true, profile: { display_name: 'Alice' } }],
   ['U3', { is_bot: false, real_name: 'Carol' }],
@@ -46,7 +49,7 @@ function fakeBolt(options = {}) {
       this.started = false;
       this.stopped = false;
       this.webClientOptions = {
-        /** @type {import('@slack/web-api').FetchFunction} */
+        /** @type {FetchFunction} */
         fetch: async (url, init) => {
           const args = new URLSearchParams(String(init?.body));
           const method = new URL(url).pathname.split('/').at(-1);
@@ -186,7 +189,7 @@ async function setup(options, kv = memoryKv()) {
 /**
  * Counts what is downloaded, and answers with a short text.
  *
- * @param {import('node:test').TestContext} t
+ * @param {TestContext} t
  */
 function mockDownloads(t) {
   /** @type {{ url: string, authorization: string | null }[]} */

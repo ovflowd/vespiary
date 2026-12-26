@@ -4,7 +4,7 @@ import {
   OUTBOX_TTL_MS,
 } from './constants.mjs';
 import { internalNotifySchema } from './outbox.mjs';
-import { createSharedRunner } from './utils.mjs';
+import { createSharedRunner } from './task-runners.mjs';
 
 const RECOVERY = 'messaging-outbox-recovery';
 

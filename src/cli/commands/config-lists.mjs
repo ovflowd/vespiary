@@ -1,6 +1,6 @@
 import { assertSection } from '#config/settings.mjs';
-import { sameJson } from '#config/utils.mjs';
 import { invalid } from '#core/errors.mjs';
+import { sameJson } from '#core/same-json.mjs';
 import { getAt, setAt } from '#core/value-path.mjs';
 
 import { bind, clientOptions } from '../context.mjs';

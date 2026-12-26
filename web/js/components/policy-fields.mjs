@@ -11,6 +11,7 @@ import { MarkdownField } from './markdown-field.mjs';
 import { PolicyList } from './policy-list.mjs';
 import { InheritedField, SettingRow } from './settings-card.mjs';
 
+/** @import { ContextType, RefObject } from 'preact' */
 /** @import {Markup} from '../types.d.ts' */
 /** @import {Issue,Patch} from '../lib/policy-draft.mjs' */
 /** @import {DraftForm} from './draft-status.mjs' */
@@ -176,7 +177,7 @@ function rowErrors(issues, path) {
     });
 }
 
-/** @param {import('preact').ContextType<typeof DraftFieldScope>} parent - Project draft scope
+/** @param {ContextType<typeof DraftFieldScope>} parent - Project draft scope
  * @param {string} path - Leaf path */
 function fieldScope(parent, path) {
   return parent && { ...parent, path: `${parent.path}.${path}` };
@@ -212,7 +213,7 @@ export async function replacePolicyLists(form, paths, replace) {
 /** Pressing a setting's button replaces it, so focus goes on to what took its
  * place: the new field, the switch, or the button that brings it back.
  * @param {boolean} local - Whether the project has a value of its own
- * @returns The row, and what to call before a button leaves */
+ * @returns {{ row: RefObject<HTMLElement | null>; leave: () => void; }} The row, and what to call before a button leaves */
 const useRowFocus = local => {
   const row = useRef(/** @type {HTMLElement|null} */ (null));
   const moving = useRef(false);

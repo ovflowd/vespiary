@@ -13,9 +13,12 @@ import {
 import { githubRepository } from './github-repository.mjs';
 import { effectivePolicy, deliveryFor } from './policy.mjs';
 
+/** @import { Settings } from '#config/types.d.ts' */
+/** @import { Job, Project } from '#services/types.d.ts' */
+
 /** @typedef {Awaited<ReturnType<typeof githubRepository>>['get']} Request */
 
-/** @typedef {import('#services/types.d.ts').Job & {jobChecks?:string[][]}} CompletingJob */
+/** @typedef {Job & {jobChecks?:string[][]}} CompletingJob */
 
 /** Why work whose gate was short gets no pull request. */
 export const SHORT_CHECKS_ONLY =
@@ -46,7 +49,7 @@ const pull = z
  * Apply explicit host metadata only to the new PR.
  * @param {Request} request - Repository API
  * @param {number} number - PR number
- * @param {import('#config/types.d.ts').Settings['gitPolicy']['pullRequest']} options - Project settings
+ * @param {Settings['gitPolicy']['pullRequest']} options - Project settings
  * @param {string[]} paths - Changed paths
  */
 const configure = async (request, number, options, paths) => {
@@ -76,7 +79,7 @@ const configure = async (request, number, options, paths) => {
  * Refuse incomplete host comparisons before evaluating path rules.
  * @param {Request} get - Host API
  * @param {ReturnType<typeof effectivePolicy>} policy - Effective policy
- * @param {import('#services/types.d.ts').Job} job - Completing job
+ * @param {Job} job - Completing job
  * @param {{base:string,commit:string}} target - Head and base
  */
 const selectDelivery = async (get, policy, job, { base, commit }) => {
@@ -188,7 +191,7 @@ const hostPull = async (ctx, input) => {
 /**
  * Remember an open pull request, to follow it and to know that its branch has one.
  * @param {Parameters<typeof githubRepository>[0]} ctx - Primary
- * @param {{job:CompletingJob,project:import('#services/types.d.ts').Project,branch:string,commit:string}} work - What it delivers
+ * @param {{job:CompletingJob,project:Project,branch:string,commit:string}} work - What it delivers
  * @param {{number:number,base:string,native?:string}} result - Pull request on the host
  */
 const recordPull = (ctx, { job, project, branch, commit }, result) =>
@@ -205,7 +208,7 @@ const recordPull = (ctx, { job, project, branch, commit }, result) =>
 /**
  * Apply GitHub-specific policy and configuration before opening a PR.
  * @param {Parameters<typeof githubRepository>[0]} ctx - Primary
- * @param {{job:import('#services/types.d.ts').Job,project:import('#services/types.d.ts').Project,branch:string,commit:string,policy:ReturnType<typeof effectivePolicy>}} input - Job with a verified publication receipt
+ * @param {{job:Job,project:Project,branch:string,commit:string,policy:ReturnType<typeof effectivePolicy>}} input - Job with a verified publication receipt
  */
 const openGitHubPull = async (
   ctx,
@@ -325,7 +328,7 @@ export const refreshPulls = async ctx => {
 /**
  * Return final status only for the same repository and source branch.
  * @param {Parameters<typeof githubRepository>[0]} ctx - Primary
- * @param {import('#services/types.d.ts').Project} project - Saved source
+ * @param {Project} project - Saved source
  * @param {{branch:string,base?:string,number:number,native?:string}} record - Verified delivery
  * @param {(() => Promise<unknown>)[]} branchReads - Gets the check of the source branch
  * @returns {Promise<'open'|'closed'|'merged'|null>} Host state

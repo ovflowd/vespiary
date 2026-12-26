@@ -8,7 +8,7 @@ import { isLoopbackAddress } from '#core/net.mjs';
 import { parseJsonOrNull } from '#core/text.mjs';
 
 import { PRIMARY_TIMEOUT_MS } from './constants.mjs';
-import { TUNNEL_FALLBACK } from './tunnel/client.mjs';
+import { TUNNEL_FALLBACK } from './tunnel/client-frames.mjs';
 
 /** @import { PrimaryClient, PrimaryClientOptions } from './types.d.ts' */
 

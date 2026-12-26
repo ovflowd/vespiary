@@ -1,6 +1,8 @@
 import htm from 'htm';
 import { h, render } from 'preact';
 
+/** @import { Markup } from '../types.d.ts' */
+
 // htm ships CommonJS-style typings, so under `nodenext` the default import
 // types as the module namespace.
 /** @type {{ bind: (factory: typeof h) => (strings: TemplateStringsArray, ...values: any[]) => any }} */
@@ -121,7 +123,7 @@ export const classes = (...names) =>
  * The words of some markup, as far as they are written in it: a component's
  * own output is not rendered here.
  *
- * @param {import('../types.d.ts').Markup} markup - Text, elements or lists of them
+ * @param {Markup} markup - Text, elements or lists of them
  * @returns {string} The text, trimmed and with single spaces
  */
 export const wordsOf = markup => {

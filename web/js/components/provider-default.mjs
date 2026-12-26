@@ -7,7 +7,7 @@ import {
   saveProviderDefault,
 } from '../lib/provider-default.mjs';
 import { isAdmin } from '../lib/rights.mjs';
-import { usePrefixedId } from './ui.mjs';
+import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
 /** @import {Catalogue} from '../lib/model-choices.mjs' */

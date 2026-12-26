@@ -4,16 +4,6 @@ import { CI_UNIT, CI_USER_PREFIX } from '#runners/github/constants.mjs';
 import { CI_START_DIR, githubInstall } from '#runners/github/slot-scripts.mjs';
 import { runnerLayout } from '#runners/manifest.mjs';
 
-export {
-  githubInstall,
-  renderSlotCredential,
-  renderSlotPrepare,
-  renderSlotRun,
-  renderSlotCleanup,
-} from '#runners/github/slot-scripts.mjs';
-export { renderJobHook } from '#runners/github/job-hook.mjs';
-export { renderCiEnv } from '#runners/github/environment.mjs';
-
 /** @import { RunnerManifest } from '#runners/types.d.ts' */
 
 /**

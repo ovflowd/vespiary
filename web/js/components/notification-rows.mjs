@@ -1,14 +1,15 @@
 import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
-import { inboxOpen as open } from '../lib/chat.mjs';
+import { inboxOpen as open } from '../lib/chat/state.mjs';
 import { ago } from '../lib/format.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { afterRow } from '../lib/list-focus.mjs';
 import { href } from '../lib/router.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { needsSignIn } from './account-status.mjs';
-import { ActionButton, IconButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { CiActions } from './ci.mjs';
 import { Icon } from './icons.mjs';
 import { JobNoticeAction } from './job-actions.mjs';
@@ -19,9 +20,11 @@ import { ProjectLink } from './project-link.mjs';
 import { reviewExisting } from './terms.mjs';
 import { Toggletip, Tooltip } from './tooltip.mjs';
 import { workTitle } from './truncated-text.mjs';
-import { Time } from './ui.mjs';
+import { Time } from './ui/time.mjs';
 import { UserLink } from './user-link.mjs';
 
+/** @import { Project } from './project-link.mjs' */
+/** @import { VNode } from 'preact' */
 /** @import {Markup} from '../types.d.ts' */
 /** @import {Entry, Change} from './notifications.mjs' */
 
@@ -59,7 +62,7 @@ const actionLabel = row => {
 /**
  * Load the viewer's project list only when a row refers to one.
  * @param {Entry[]} items - Visible rows
- * @returns {Map<string,import('./project-link.mjs').Project>} Visible projects
+ * @returns {Map<string,Project>} Visible projects
  */
 export const useInboxProjects = items => {
   const hasProjects = items.some(row => row.projectId);
@@ -84,7 +87,7 @@ export const alertSummary = row =>
     : undefined;
 
 /**
- * @param {{row:Entry,check?:import('../types.d.ts').Markup,project?:import('./project-link.mjs').Project,change:Change}} props - Notice, its resolved project and state writer
+ * @param {{row:Entry,check?:Markup,project?:Project,change:Change}} props - Notice, its resolved project and state writer
  * @returns {Markup} A single destination with independent controls
  */
 export const Row = ({ row, project, change, check }) => {
@@ -199,7 +202,7 @@ const History = ({ row, expanded, visit }) =>
     )}
   </ul>`;
 
-/** @param {{row:Entry,project?:import('./project-link.mjs').Project,change:Change,expanded:boolean,expand:(value:boolean)=>void}} props - Secondary actions
+/** @param {{row:Entry,project?:Project,change:Change,expanded:boolean,expand:(value:boolean)=>void}} props - Secondary actions
  * @returns {Markup} Overflow controls */
 const More = ({ row, project, change, expanded, expand }) => {
   const grouped = alertSummary(row);
@@ -228,7 +231,7 @@ const More = ({ row, project, change, expanded, expand }) => {
  * News needs no button: its title is the link.
  * @param {Entry} row - Notification
  * @param {()=>void} visit - Marks it read and closes the panel
- * @returns {{label:string,title:import('preact').VNode<any>}} Plain and shown title
+ * @returns {{label:string,title:VNode<any>}} Plain and shown title
  */
 const headingOf = (row, visit) => {
   const text = row.kind === 'job' ? workTitle(row.title) : row.title;
@@ -249,7 +252,7 @@ const headingOf = (row, visit) => {
   };
 };
 
-/** @param {{row:Entry,project?:import('./project-link.mjs').Project,visit:()=>void,expanded:boolean,actions:Markup}} props - Notification context
+/** @param {{row:Entry,project?:Project,visit:()=>void,expanded:boolean,actions:Markup}} props - Notification context
  * @returns {Markup} Readable title, timestamp and detail */
 function RowCopy({ row, project, visit, expanded, actions }) {
   const grouped = alertSummary(row);

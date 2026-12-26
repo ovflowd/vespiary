@@ -8,6 +8,7 @@ import { connectionTarget } from './connection.mjs';
 import { permissionDenied } from './inspection.mjs';
 import { requestPermission } from './requests.mjs';
 
+/** @import { HostResponse } from '#git/http.mjs' */
 /** @import { GitRouteContext } from '#git/routes.mjs' */
 /** @import { GitAccountRecord, RepoRef } from '#git/types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
@@ -18,7 +19,7 @@ import { requestPermission } from './requests.mjs';
  * @param {Pick<GitRouteContext,'host'|'services'|'clock'>} ctx - Host services
  * @param {GitAccountRecord} account - Project connection
  * @param {RepoRef} repo - Repository from the project's remote
- * @returns {Promise<{kind:HostTarget['kind'], request:(path:string,group:Capability,body?:unknown)=>Promise<import('#git/http.mjs').HostResponse>}>} Bound API client
+ * @returns {Promise<{kind:HostTarget['kind'], request:(path:string,group:Capability,body?:unknown)=>Promise<HostResponse>}>} Bound API client
  */
 export const projectClient = async (ctx, account, repo) => {
   const target = connectionTarget(account);
@@ -33,7 +34,7 @@ export const projectClient = async (ctx, account, repo) => {
      * @param {string} endpoint - Adapter resource
      * @param {Capability} group - Access needed
      * @param {unknown} [body] - Create request
-     * @returns {Promise<import('#git/http.mjs').HostResponse>} Checked reply
+     * @returns {Promise<HostResponse>} Checked reply
      */
     async request(endpoint, group, body) {
       const response = await callHost(fetch, target, prefix + endpoint, {

@@ -1,9 +1,11 @@
-import { chatAvailable, toggleChat } from '../../lib/chat.mjs';
+import { toggleChat } from '../../lib/chat/preferences.mjs';
+import { chatAvailable } from '../../lib/chat/state.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { status } from '../../lib/status.mjs';
 import { Icon } from '../icons.mjs';
-import { Badge, Card } from '../ui.mjs';
+import { Badge } from '../ui/badge.mjs';
+import { Card } from '../ui/card.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

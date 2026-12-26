@@ -14,6 +14,7 @@ import { transcriptRows } from '#web/lib/transcript.mjs';
 import { testSession } from '../auth/__tests__/session-case.mjs';
 import { EVENT_SCOPE_RECHECK_MS, FOLLOW_POLL_MS } from '../constants.mjs';
 
+/** @import { TestContext } from 'node:test' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 /** @type {TestDaemon} */
@@ -419,7 +420,7 @@ const signIn = async (name, person = { roles: ['member'] }) => {
  * sends an event, then reads the stream to its end. The test mocks
  * `Date`.
  *
- * @param {import('node:test').TestContext} t - The test
+ * @param {TestContext} t - The test
  * @param {RequestInit & { token?: string }} init - Who opens it
  * @param {() => Promise<unknown>} change - What changes meanwhile
  * @returns {Promise<string>} Everything the stream sent

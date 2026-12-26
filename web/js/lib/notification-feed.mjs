@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { useOlderPages } from '../components/paging.mjs';
 import { api } from './api.mjs';
-import { inboxOpen as open } from './chat.mjs';
-import { useResource } from './hooks.mjs';
+import { inboxOpen as open } from './chat/state.mjs';
 import { subscribe } from './live.mjs';
 import { toastError } from './toast.mjs';
+import { useResource } from './use-resource.mjs';
 
 /** @import {Entry} from '../components/notifications.mjs' */
 /** @typedef {{action:string,key?:string,revision?:number}} Decision */
@@ -59,10 +59,11 @@ export const optimisticFeed = (data, rows, pending, filters) => {
   };
 };
 
-/** @param {string} query - Applied filters
+/** Reads the personal feed and totals.
+ * @param {string} query - Applied filters
  * @param {string} cursor - Start offset
  * @param {AbortSignal} signal - Request lifetime
- * @returns Personal feed and totals */
+ */
 const read = async (query, cursor, signal) => {
   const data = await api.get(
     `/notifications?limit=${open.peek() ? 30 : 1}&cursor=${cursor || 0}${query}`,
@@ -100,8 +101,9 @@ const feedOptions = {
   intervalMs: 60000,
 };
 
-/** @param {string} filters - Query parameters
- * @returns Data and paging controls */
+/** Feed data and paging controls.
+ * @param {string} filters - Query parameters
+ */
 export const useFeed = filters => {
   const visible = open.value;
   const queue = useRef(/** @type {Promise<unknown>} */ (Promise.resolve()));

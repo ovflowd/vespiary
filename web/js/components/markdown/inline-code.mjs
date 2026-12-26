@@ -3,6 +3,7 @@ import { h } from 'preact';
 import MarkdownIt from '../../../vendor/markdown-it/markdown-it.esm.min.mjs';
 import { MARKDOWN_LIMITS } from './limits.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
 /** @import { Token } from './types.d.ts' */
 
 const parser = new MarkdownIt({ html: false });
@@ -12,7 +13,7 @@ parser.inline.ruler2.enableOnly(['fragments_join']);
 /**
  * Keeps trusted system hints literal apart from inline code spans.
  * @param {{text?: string | null}} props - Hint text
- * @returns {import('../../types.d.ts').Markup} Literal text with code
+ * @returns {Markup} Literal text with code
  */
 export const InlineCode = ({ text }) => {
   const source = text ?? '';

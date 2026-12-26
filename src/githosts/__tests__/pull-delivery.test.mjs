@@ -12,6 +12,8 @@ import { projectClient } from '../project-api.mjs';
 import { deliverNativePull, readNativePull } from '../pull-delivery.mjs';
 import { createManagedAccount } from '../sign-in.mjs';
 
+/** @import { Job, Project } from '#services/types.d.ts' */
+
 const commit = 'a'.repeat(40);
 const branch = 'vespiary/job-1';
 
@@ -149,11 +151,11 @@ const deliver = async (kind, denied) => {
     transport: 'https',
   });
   const args = {
-    job: /** @type {import('#services/types.d.ts').Job} */ ({
+    job: /** @type {Job} */ ({
       id: 'job-1',
       title: 'Release',
     }),
-    project: /** @type {import('#services/types.d.ts').Project} */ ({
+    project: /** @type {Project} */ ({
       defaultBranch: 'main',
     }),
     branch,
@@ -228,8 +230,8 @@ describe('native pull delivery', () => {
         branch,
         commit: late,
         publicUrl: null,
-        job: /** @type {import('#services/types.d.ts').Job} */ ({ id: 'j' }),
-        project: /** @type {import('#services/types.d.ts').Project} */ ({
+        job: /** @type {Job} */ ({ id: 'j' }),
+        project: /** @type {Project} */ ({
           defaultBranch: 'main',
         }),
         options: defaultSettings().gitPolicy.pullRequest,

@@ -6,10 +6,12 @@ import { parseSince } from '#core/time.mjs';
 import { USAGE_GROUPS } from '#services/constants.mjs';
 import { codexLimitReports } from '#services/usage-windows.mjs';
 
+import { authOf } from '../auth/caller.mjs';
 import { requireRead } from '../auth/guard.mjs';
 import { readScope } from '../auth/scope.mjs';
 import { DEFAULT_USAGE_DAYS } from '../constants.mjs';
-import { authOf, mountRoutes, validate } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { validate } from '../validation.mjs';
 
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { Clock } from '#core/types.d.ts' */
@@ -45,7 +47,6 @@ export const timeSchema = (clock, bound) =>
  * The query of `GET /usage`; its times are read against the clock's now.
  *
  * @param {Clock} clock - The clock
- * @returns The query schema
  */
 export const usageQuery = clock =>
   z.object({

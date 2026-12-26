@@ -5,10 +5,11 @@ import {
   worstStatus,
 } from '../lib/checks.mjs';
 import { html } from '../lib/html.mjs';
-import { ActionButton, CopyValue } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
+import { CopyValue } from './buttons/copy-value.mjs';
 import { Icon } from './icons.mjs';
 import { SkeletonRow } from './skeleton.mjs';
-import { Empty } from './ui.mjs';
+import { Empty } from './ui/empty.mjs';
 
 /** @import { CheckAction, CheckItem, CheckStatus, Markup } from '../types.d.ts' */
 

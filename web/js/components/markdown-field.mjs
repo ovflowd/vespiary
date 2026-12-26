@@ -7,14 +7,14 @@ import {
   snapshot,
   unwrap,
 } from '../lib/editor.mjs';
-import { useDebounced } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { Field } from './fields.mjs';
+import { useDebounced } from '../lib/use-poll.mjs';
+import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
+import { Field } from './fields/field.mjs';
 import { EditorFooter, PlainEditor } from './markdown-editor-parts.mjs';
 import { MarkdownToolbar, command } from './markdown-toolbar.mjs';
 import { Markdown } from './markdown.mjs';
 import { Tabs } from './tabs.mjs';
-import { usePrefixedId } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { MarkdownProps } from './markdown/types.d.ts' */

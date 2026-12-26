@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
-import { SearchField } from '../fields.mjs';
+import { SearchField } from '../fields/search-field.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 /** @import { SearchFieldProps } from '../fields/types.d.ts' */

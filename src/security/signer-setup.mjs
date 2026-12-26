@@ -1,13 +1,10 @@
 import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { invalid } from '#core/errors.mjs';
-import {
-  lstatOrNull,
-  openNoFollow,
-  readTextFile,
-  writeFileAtomic,
-} from '#core/fs.mjs';
+import { openNoFollow } from '#core/file-entry.mjs';
+import { lstatOrNull, readTextFile } from '#core/fs.mjs';
 import { execFileAsync, minimalEnv } from '#core/process.mjs';
 import {
   CLI_ENTRY,

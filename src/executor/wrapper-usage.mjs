@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 
+import { writeJsonAtomic } from '#core/atomic-write.mjs';
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
-import { writeJsonAtomic } from '#core/fs.mjs';
 import { every } from '#core/schedule.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { codexUsageReader } from '#providers/codex/live-usage.mjs';

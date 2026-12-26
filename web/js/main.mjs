@@ -4,10 +4,6 @@ import { html, render } from './lib/html.mjs';
 import { refreshAuth } from './lib/session.mjs';
 import { recheckSession } from './signed-in.mjs';
 
-export { App } from './app.mjs';
-export { resolve } from './routes.mjs';
-export { recheckSession, SignedIn } from './signed-in.mjs';
-
 onUnauthenticated(recheckSession);
 await refreshAuth();
 const root = /** @type {HTMLElement} */ (document.getElementById('app'));

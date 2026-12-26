@@ -9,6 +9,8 @@ import { ConfirmHost } from '../dialog.mjs';
 import { expectAttached } from './attached-pager.mjs';
 import { restoreSpies } from './restore-spies.mjs';
 
+/** @import { StoryObj } from '@storybook/preact-vite' */
+
 export default {
   title: 'Jobs/ReviewFollowups',
   component: FollowupsPage,
@@ -33,7 +35,7 @@ const item = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const Registered = {
   beforeEach: () => {
     const get = spyOn(api, 'get').mockResolvedValue({ items: [item] });
@@ -79,7 +81,7 @@ function FollowupsNavigation() {
   `;
 }
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const RouteNavigation = {
   beforeEach: () => {
     const get = spyOn(api, 'get').mockImplementation(async path =>
@@ -117,7 +119,7 @@ const list = items =>
     review=${{ enabled: false, convergence: 'strict' }}
   />`;
 export const Empty = { render: () => list([]) };
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const Many = {
   play: async ({ canvas, userEvent }) => {
     const selectPage = canvas.getByLabelText('Select page');
@@ -150,7 +152,7 @@ export const Many = {
       }))
     ),
 };
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const PagerUnderTable = {
   render: Many.render,
   play: async ({ canvas, canvasElement, userEvent }) => {
@@ -172,7 +174,7 @@ const longFinding = {
   location: { file: `${'deeply-nested/'.repeat(12)}editor.mjs`, line: 12 },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const WideTableActions = {
   globals: { viewport: { value: 'large' } },
   render: () =>
@@ -287,7 +289,7 @@ export const PhoneWidthActions = {
   globals: { viewport: { value: 'compact' } },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const Dismissed = {
   render: () =>
     list([
@@ -305,7 +307,7 @@ export const Dismissed = {
     await expect(canvas.getByText(/Closed by/)).toBeVisible();
   },
 };
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const Exported = {
   render: () =>
     list([
@@ -317,7 +319,7 @@ export const Exported = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const DismissalDrafts = {
   render: Many.render,
   play: async ({ canvas, userEvent }) => {
@@ -386,7 +388,7 @@ export const DismissalDrafts = {
 /**
  * The panel holds its field and gets out of the way of the rows below it.
  *
- * @type {import('@storybook/preact-vite').StoryObj}
+ * @type {StoryObj}
  */
 export const DismissPanel = {
   render: Many.render,
@@ -415,7 +417,7 @@ export const DismissPanel = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const FilterAfterResize = {
   render: Many.render,
   play: async ({ canvas, userEvent }) => {
@@ -429,7 +431,7 @@ export const FilterAfterResize = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const Repeated = {
   render: () =>
     list([
@@ -470,7 +472,7 @@ export const NarrowGroup = {
   globals: { viewport: { value: 'compact' } },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const ServerGroup = {
   beforeEach: () => {
     const second = {
@@ -503,7 +505,7 @@ export const ServerGroup = {
 };
 
 /** @param {boolean} compact - Compact symbol group or full line group
- * @returns {import('@storybook/preact-vite').StoryObj} Browser regression */
+ * @returns {StoryObj} Browser regression */
 function groupDismissalDraft(compact) {
   return {
     beforeEach: () => {
@@ -622,7 +624,7 @@ const serve = (items, options = {}) => {
   };
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const NeedsYou = {
   beforeEach: () => serve([security, asked]),
   render: () => html`<${FollowupsPage} /><${ConfirmHost} />`,
@@ -657,7 +659,7 @@ export const NeedsYou = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const NothingNeedsYou = {
   beforeEach: () => serve([], { open: { person: 0, agents: 17 } }),
   render: () => html`<${FollowupsPage} />`,
@@ -669,7 +671,7 @@ export const NothingNeedsYou = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const ForAgents = {
   beforeEach: () => {
     const restore = serve([
@@ -694,7 +696,7 @@ export const ForAgents = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const ForAgentsReadOnly = {
   parameters: { rights: { admin: false, actions: [], projects: null } },
   beforeEach: () => {
@@ -709,7 +711,7 @@ export const ForAgentsReadOnly = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const DecisionDrafts = {
   render: () =>
     list([
@@ -786,7 +788,7 @@ export const DecisionDrafts = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const ReviewDecision = {
   beforeEach: () =>
     serve([], { open: { person: 0, agents: 5 }, waitingLoops: 2 }),

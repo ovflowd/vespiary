@@ -1,13 +1,15 @@
 import { ID_PREFIX } from '#core/constants.mjs';
 import { newId } from '#core/ids.mjs';
 
+/** @import { MigrationContext, Queryable } from '../types.d.ts' */
+
 export const id = '036_legacy_request_approvals';
 export const sqlite = '';
 export const postgres = '';
 
 /** Recover verified identities and retire approvals that lack a verified requester.
- * @param {import('../types.d.ts').Queryable} db - Migration transaction
- * @param {import('../types.d.ts').MigrationContext} context - Dialect and time
+ * @param {Queryable} db - Migration transaction
+ * @param {MigrationContext} context - Dialect and time
  */
 export const backfill = async (db, { driver, now }) => {
   const postedKind =

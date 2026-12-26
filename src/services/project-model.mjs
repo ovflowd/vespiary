@@ -2,9 +2,9 @@ import { hash } from 'node:crypto';
 
 import { scrubText } from '#core/scrub.mjs';
 import { safeRemote } from '#git/remote.mjs';
+import { fromFlag, fromJson } from '#store/columns.mjs';
 
 import { storedOverrides } from './merge-policy.mjs';
-import { fromFlag, fromJson } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Project } from './types.d.ts' */

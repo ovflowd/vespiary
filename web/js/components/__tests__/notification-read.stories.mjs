@@ -1,7 +1,7 @@
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
-import { inboxOpen } from '../../lib/chat.mjs';
+import { inboxOpen } from '../../lib/chat/state.mjs';
 import { html } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { toasts } from '../../lib/toast.mjs';

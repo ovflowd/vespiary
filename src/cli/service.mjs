@@ -1,6 +1,7 @@
 import { invalid } from '#core/errors.mjs';
 
 import { boundAgentUser } from './agent-bounds.mjs';
+import { installedAgentUser, installAgentLauncher } from './agent-launcher.mjs';
 import { checkNameservers } from './cloud-nameservers.mjs';
 import {
   AGENT_SOCKET_UNIT,
@@ -9,6 +10,7 @@ import {
   UNIT_NAME,
 } from './constants.mjs';
 import { systemAccount } from './service-account.mjs';
+import { lingerHints } from './service-control.mjs';
 import { staleSocketHints, writeUnits } from './service-units.mjs';
 import { stableNodePath } from './system.mjs';
 import {
@@ -17,25 +19,6 @@ import {
   socketListenStream,
   unitPath,
 } from './systemd.mjs';
-export {
-  readIfExists,
-  writeUnit,
-  staleSocketHints,
-  writeUnits,
-} from './service-units.mjs';
-import { lingerHints } from './service-control.mjs';
-export {
-  runSystemctl,
-  socketStartSteps,
-  enableUnit,
-  lingerHints,
-} from './service-control.mjs';
-import { installedAgentUser, installAgentLauncher } from './agent-launcher.mjs';
-export {
-  agentUserExists,
-  installedAgentUser,
-  installAgentLauncher,
-} from './agent-launcher.mjs';
 /**
  * @import { ServiceOptions, ServiceResult, ServiceScope } from './types.d.ts'
  */

@@ -1,19 +1,20 @@
 import { conflict, invalid } from '#core/errors.mjs';
 import { reviewBase } from '#src/review/contract.mjs';
+import { fromJson } from '#store/columns.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { workRoot } from '../decisions.mjs';
 import { assertJobBranch, currentBranchRules } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
 import { startReview } from '../review/completion.mjs';
 import { activeSeries, transition } from '../review/state.mjs';
-import { forUpdate, fromJson } from '../utils.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 import { lockJob } from './rows.mjs';
 
 /** @import { z } from 'zod' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Job, QueueDeps, ServiceDeps } from '../types.d.ts' */
-/** @import { enqueueSchema } from './manage.mjs' */
+/** @import { enqueueSchema } from './enqueue.mjs' */
 
 /**
  * Resolves a review to the job it reviewed, within the same repository.

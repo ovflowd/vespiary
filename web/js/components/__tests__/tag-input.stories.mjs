@@ -4,12 +4,14 @@ import { expect, userEvent } from 'storybook/test';
 import { html } from '../../lib/html.mjs';
 import { TagInput } from '../tag-input.mjs';
 
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+
 /** @param {Parameters<typeof TagInput>[0]} props - Initial state */
 const Tags = props => {
   const [values, set] = useState(props.values);
   return html`<${TagInput} ...${props} values=${values} onChange=${set} />`;
 };
-/** @type {import('@storybook/preact-vite').Meta<typeof TagInput>} */
+/** @type {Meta<typeof TagInput>} */
 export default {
   title: 'Forms/TagInput',
   component: TagInput,
@@ -33,7 +35,7 @@ export const Empty = {};
 export const Full = {
   args: { values: Array.from({ length: 20 }, (_, i) => String(i)) },
 };
-/** @type {import('@storybook/preact-vite').StoryObj<typeof TagInput>} */
+/** @type {StoryObj<typeof TagInput>} */
 export const Keyboard = {
   play: async ({ canvas }) => {
     const input = canvas.getByRole('combobox');
@@ -63,7 +65,7 @@ export const Keyboard = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof TagInput>} */
+/** @type {StoryObj<typeof TagInput>} */
 export const RejectedCandidates = {
   args: { values: Array.from({ length: 19 }, (_, i) => String(i)) },
   play: async ({ canvas }) => {
@@ -81,7 +83,7 @@ export const RejectedCandidates = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof TagInput>} */
+/** @type {StoryObj<typeof TagInput>} */
 export const RejectedCandidateNavigation = {
   render: args => html`
     <button type="button">Before tags</button>

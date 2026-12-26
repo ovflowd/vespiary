@@ -3,7 +3,7 @@ import { assertNoUnauthorizedAsk } from '#mcp/tools/request-checks.mjs';
 
 /** @import { Auth } from '#api/types.d.ts' */
 /** @import { Actor, Job, Services } from '#services/types.d.ts' */
-/** @import { enqueueSchema } from '#services/queue/manage.mjs' */
+/** @import { enqueueSchema } from '#services/queue/enqueue.mjs' */
 /** @import { z } from 'zod' */
 
 /**

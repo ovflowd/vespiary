@@ -5,8 +5,10 @@ import { clarify } from '#orchestrator/decisions.mjs';
 import { assertRequestClaim } from '#orchestrator/request-claim.mjs';
 import { replyProjectSchema, requestTextSchema } from '#services/requests.mjs';
 
+import { audit } from './audit.mjs';
+import { defineTool } from './definition.mjs';
 import { requestId } from './input-schemas.mjs';
-import { audit, defineTool, result } from './shared.mjs';
+import { result } from './result.mjs';
 
 /** @import { ToolCall } from '../types.d.ts' */
 
@@ -54,8 +56,8 @@ export const requestReply = defineTool({
   input: replyInput,
   annotations: { destructiveHint: false, openWorldHint: true },
   /** Answer the request.
-   * @param args - Validated input
-   * @param call - Authenticated caller
+   * @param {z.output<typeof replyInput>} args - Validated input
+   * @param {ToolCall} call - Authenticated caller
    */
   async run(args, call) {
     await assertRequestClaim(call.services, call.ctx.clock, call.auth, args.id);
@@ -73,8 +75,8 @@ export const requestEscalate = defineTool({
   input: z.strictObject({ id: requestId, reason: requestTextSchema.max(2000) }),
   annotations: { destructiveHint: false, openWorldHint: false },
   /** Hand the request to an owner.
-   * @param args - Validated input
-   * @param call - Authenticated caller
+   * @param {{ id: string; reason: string }} args - Validated input
+   * @param {ToolCall} call - Authenticated caller
    */
   async run(args, call) {
     await assertRequestClaim(call.services, call.ctx.clock, call.auth, args.id);

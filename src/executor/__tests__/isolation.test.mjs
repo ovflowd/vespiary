@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { withTimeout } from '#core/schedule.mjs';
 import { accountHome } from '#providers/accounts.mjs';
 import { WAIT_TIMEOUT_MS } from '#test/constants.mjs';

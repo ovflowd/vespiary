@@ -1,9 +1,7 @@
-import {
-  CheckField,
-  ChipsField,
-  TextField,
-} from '../../../components/fields.mjs';
-import { FormError } from '../../../components/ui.mjs';
+import { ChipsField } from '../../../components/chips-field.mjs';
+import { CheckField } from '../../../components/fields/check-field.mjs';
+import { TextField } from '../../../components/fields/text-field.mjs';
+import { FormError } from '../../../components/ui/form-error.mjs';
 import { numberInput } from '../../../lib/format.mjs';
 import { html } from '../../../lib/html.mjs';
 import { optionsOf, otherOptionErrors } from './defaults.mjs';

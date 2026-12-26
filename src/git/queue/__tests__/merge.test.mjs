@@ -7,12 +7,14 @@ import { addOwner, createTestServices } from '#test/services.mjs';
 
 import { generateSshKey, keyTools } from '../../keys.mjs';
 import { saveOutcome } from '../audit.mjs';
+import { control, controls } from '../control.mjs';
 import { regressions } from '../evidence.mjs';
 import { fastForward } from '../fast-forward.mjs';
 import { prune } from '../hygiene.mjs';
-import { control, controls, nextEntry, readLane, saveLane } from '../merge.mjs';
+import { nextEntry } from '../merge.mjs';
 import { processProject, tick } from '../processor.mjs';
 import { approver } from '../standing-grant.mjs';
+import { readLane, saveLane } from '../state.mjs';
 import { repository } from './merge-repo.mjs';
 import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
 
@@ -987,7 +989,7 @@ it('asks nobody to land work the queue took, and keeps a newer review alert', as
   await using t = await createTestServices();
   const { ctx, p, work, head, finish } = await enrollment(t);
   const { reviews, eventsLog } = t.services;
-  /** @returns The review states that still ask */
+  /** @returns {Promise<unknown[]>} The review states that still ask */
   const asking = async () => {
     await eventsLog.sweepAlerts();
     const open = await eventsLog.recent({ alerts: 'open' });

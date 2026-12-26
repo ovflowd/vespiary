@@ -1,9 +1,9 @@
 import { useState } from 'preact/hooks';
 import { expect, userEvent, within } from 'storybook/test';
 
-import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { TextField } from '../fields.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
+import { TextField } from '../fields/text-field.mjs';
 import { FormFooter } from '../forms/form-footer.mjs';
 import { SubmitForm } from '../forms/submit-form.mjs';
 

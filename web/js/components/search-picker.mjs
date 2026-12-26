@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { classes, html } from '../lib/html.mjs';
-import { Field } from './fields.mjs';
-import { usePrefixedId } from './ui.mjs';
+import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
+import { Field } from './fields/field.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { TOOL_GROUPS } from '#mcp/server.mjs';
-import { ACCESS_ROLES } from '#mcp/tools/shared.mjs';
+import { ACCESS_ROLES } from '#mcp/tools/access.mjs';
 
 import { escapeTablePipes, markdownTable } from './docs/table.mjs';
 

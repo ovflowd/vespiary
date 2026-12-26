@@ -1,7 +1,9 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { isProcessAlive } from '#core/proc.mjs';
+import { listProcesses } from '#core/process-tree.mjs';
+
 import { carrying } from './job-activity.mjs';
-import { isProcessAlive, listProcesses } from './proc.mjs';
 import { reap } from './reap.mjs';
 import { bestEffort } from './runtime.mjs';
 

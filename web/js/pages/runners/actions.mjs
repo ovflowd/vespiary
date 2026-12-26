@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { confirmAction } from '../../components/dialog.mjs';
-import { CheckField } from '../../components/fields.mjs';
+import { CheckField } from '../../components/fields/check-field.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';

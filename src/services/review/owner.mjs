@@ -3,6 +3,7 @@ import { assertIdle, enrollmentOptions } from '#git/queue/edit-entry.mjs';
 import { digest } from '#git/queue/policy.mjs';
 import { landingHead, readLane } from '#git/queue/state.mjs';
 import { sweepSites } from '#src/review/convergence.mjs';
+import { fromJson } from '#store/columns.mjs';
 
 import { record } from '../audit.mjs';
 import { toJob } from '../job-model.mjs';
@@ -11,7 +12,6 @@ import { latestRound } from '../merge-policy.mjs';
 import { assertReviewActive } from '../queue/review-stop.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { matchingRule } from '../standing-approvals.mjs';
-import { fromJson } from '../utils.mjs';
 import { canShipAfterTriage } from './convergence.mjs';
 import {
   latestPinnedReview,

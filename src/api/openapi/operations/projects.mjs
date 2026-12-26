@@ -1,5 +1,5 @@
-import { idParams } from '#api/helpers.mjs';
 import { listQuery } from '#api/routes/projects.mjs';
+import { idParams } from '#api/validation.mjs';
 import {
   createSchema as projectCreate,
   updateSchema as projectUpdate,

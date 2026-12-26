@@ -2,7 +2,7 @@ import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
 import { cutText, truncate } from '#core/text.mjs';
 import { orchestratorOf } from '#services/events-log.mjs';
-import { publicEventData } from '#services/logs.mjs';
+import { publicEventData } from '#services/logs/redaction.mjs';
 import { PUSH_CAUSES } from '#web/lib/push-outcome.mjs';
 
 import { DETAIL_CHARS, PROGRESS_CHARS, TITLE_CHARS } from './constants.mjs';

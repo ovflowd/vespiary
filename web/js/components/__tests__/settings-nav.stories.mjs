@@ -6,7 +6,7 @@ import { humanize } from '../../lib/settings-labels.mjs';
 import { searchSettings, settingsIndex } from '../../lib/settings-search.mjs';
 import { SchemaForm, SettingsMatches } from '../schema-form.mjs';
 import { SettingsNav, SettingsSearch } from '../settings-nav.mjs';
-import { Card } from '../ui.mjs';
+import { Card } from '../ui/card.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

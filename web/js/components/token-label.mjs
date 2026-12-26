@@ -2,7 +2,8 @@ import { actorOf } from '../lib/actors.mjs';
 import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { JobTitle, TruncatedText } from './truncated-text.mjs';
-import { Badge, StateBadge } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { StateBadge } from './ui/state-badge.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

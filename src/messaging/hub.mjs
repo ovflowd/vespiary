@@ -1,6 +1,6 @@
 import { notFound } from '#core/errors.mjs';
 import { every, stopTimers } from '#core/schedule.mjs';
-import { parseInput } from '#services/utils.mjs';
+import { parseInput } from '#core/validation.mjs';
 
 import { recordApprovalMessage } from './approval-notices.mjs';
 import { sendDueBrief } from './brief.mjs';
@@ -24,7 +24,7 @@ import { createProgressReporter } from './progress.mjs';
 import { createRateLimiter } from './ratelimit.mjs';
 import { createReplyRelay } from './replies.mjs';
 import { createRouter } from './router.mjs';
-import { runDetached } from './utils.mjs';
+import { runDetached } from './task-runners.mjs';
 import { createTranscriber } from './voice.mjs';
 import { channelsWithWeb, pruneWebChat, webIdTaken } from './web-chat.mjs';
 

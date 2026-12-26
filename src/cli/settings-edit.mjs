@@ -6,8 +6,9 @@ import { join } from 'node:path';
 
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
-import { isPlainObject, sameJson } from '#config/utils.mjs';
+import { isPlainObject } from '#config/plain-object.mjs';
 import { invalid } from '#core/errors.mjs';
+import { sameJson } from '#core/same-json.mjs';
 
 /** @import { Client, Io } from './types.d.ts' */
 

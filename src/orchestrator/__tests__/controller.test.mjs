@@ -37,7 +37,7 @@ import {
 import { drafts, logins } from './fixtures/login-panes.mjs';
 import { paneFixture as fixture } from './fixtures/pane-fixture.mjs';
 
-/** @import { InteractiveSeed } from '#providers/types.d.ts' */
+/** @import { DetectResult, InteractiveSeed } from '#providers/types.d.ts' */
 
 const MIN = 60_000;
 
@@ -2359,7 +2359,7 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
   });
 
   it('detects the provider again on a manual restart, and says when its CLI is not executable', async () => {
-    /** @type {{ detected: import('#providers/types.d.ts').DetectResult }} */
+    /** @type {{ detected: DetectResult }} */
     const options = {
       detected: {
         installed: false,

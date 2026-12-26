@@ -1,6 +1,6 @@
 import { needsSignIn } from '../../components/account-status.mjs';
 import { Icon } from '../../components/icons.mjs';
-import { Badge } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
 import { html } from '../../lib/html.mjs';
 import { needsReview } from './card.mjs';
 import { SECTIONS } from './sections.mjs';

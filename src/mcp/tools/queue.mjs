@@ -2,34 +2,33 @@ import { z } from 'zod';
 
 import { enqueueWatched } from '#runners/hold.mjs';
 import { JOB_STATES, QUEUE_LIST_LIMIT } from '#services/constants.mjs';
-import { enqueueSchema } from '#services/queue/manage.mjs';
-import { prioritySchema } from '#services/utils.mjs';
+import { prioritySchema } from '#services/input-schemas.mjs';
+import { enqueueSchema } from '#services/queue/enqueue.mjs';
 import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 
 import { IDEMPOTENT_WRITE } from '../constants.mjs';
+import { audit } from './audit.mjs';
 import {
   confirmIfPerson,
   confirmInput,
   confirmsDestructive,
 } from './confirm.mjs';
+import { defineTool } from './definition.mjs';
 import { searchInput } from './history.mjs';
 import { jobId } from './input-schemas.mjs';
-import { authorizeEnqueue } from './queue-authorization.mjs';
-import { queueClearTool } from './queue-clear.mjs';
-import { queueControlTools } from './queue-controls.mjs';
 import {
-  audit,
-  clip,
   WHOLE_JOB,
-  defineTool,
   jobLine,
   jobSummary,
   projectNames,
-  result,
   unpushedLine,
-} from './shared.mjs';
+} from './job-view.mjs';
+import { authorizeEnqueue } from './queue-authorization.mjs';
+import { queueClearTool } from './queue-clear.mjs';
+import { queueControlTools } from './queue-controls.mjs';
+import { clip, result } from './result.mjs';
 
-/** @import { ToolCall } from '../types.d.ts' */
+/** @import { ToolCall, ToolResult } from '../types.d.ts' */
 
 const cancelInput = z.strictObject({
   id: jobId,
@@ -73,6 +72,56 @@ const emptyQueueText = args => {
     : 'The queue is empty.';
 };
 
+const queueListInput = z.strictObject({
+  state: z.array(z.enum(JOB_STATES)).min(1).optional(),
+  project: z.string().min(1).max(100).optional(),
+  search: searchInput,
+  after: z.string().min(1).max(512).optional(),
+  limit: z.number().int().min(1).max(QUEUE_LIST_LIMIT).optional(),
+});
+
+const queueEnqueueInput = z.strictObject({
+  project: enqueueSchema.shape.project.describe('project name or id'),
+  title: enqueueSchema.shape.title,
+  links: enqueueSchema.shape.links,
+  prompt: enqueueSchema.shape.prompt,
+  kind: enqueueSchema.shape.kind,
+  parent_id: jobId
+    .optional()
+    .describe('the job this one reviews or follows up'),
+  account_id: enqueueSchema.shape.accountId,
+  account_failover: enqueueSchema.shape.accountFailover,
+  provider: enqueueSchema.shape.provider,
+  model: enqueueSchema.shape.model,
+  effort: enqueueSchema.shape.effort,
+  mode: enqueueSchema.shape.mode,
+  base_ref: enqueueSchema.shape.baseRef.describe(
+    'branch, tag or commit to start from'
+  ),
+  branch: enqueueSchema.shape.branch.describe(
+    'work branch name (default vespiary/<job id>)'
+  ),
+  labels: enqueueSchema.shape.labels.describe('node labels the job needs'),
+  gpu: enqueueSchema.shape.gpu.describe(
+    'run on a GPU node; its containers get the GPU (adds the gpu label)'
+  ),
+  node_affinity: enqueueSchema.shape.nodeAffinity.describe(
+    'node id that must run it'
+  ),
+  priority: enqueueSchema.shape.priority,
+  max_attempts: enqueueSchema.shape.maxAttempts,
+  request_id: z
+    .string()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe(
+      'the request this job does; required when a chat request asked for it: Vespiary refuses the job when ' +
+        'its sender may not request jobs in this project, and refuses jobs without request_id while requests ' +
+        'from such senders are open'
+    ),
+});
+
 export const queueTools = [
   defineTool({
     name: 'queue_list',
@@ -81,20 +130,14 @@ export const queueTools = [
       'The job queue in scheduling order (priority, then rank). Defaults to queued, leased, running and parked jobs; ' +
       'pass state to see others (succeeded, failed, cancelled), and search to narrow by text. Pass next as after to continue.',
     access: 'read',
-    input: z.strictObject({
-      state: z.array(z.enum(JOB_STATES)).min(1).optional(),
-      project: z.string().min(1).max(100).optional(),
-      search: searchInput,
-      after: z.string().min(1).max(512).optional(),
-      limit: z.number().int().min(1).max(QUEUE_LIST_LIMIT).optional(),
-    }),
+    input: queueListInput,
     annotations: { readOnlyHint: true, openWorldHint: false },
     /**
      * Runs `queue_list`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {z.output<typeof queueListInput>} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const { jobs, ...counts } = await call.services.queue.page({
@@ -123,54 +166,14 @@ export const queueTools = [
       "review of parent_id's recorded commit. Reviews default to ro. With parent_id, omit branch and use ro. " +
       'Higher priority runs first. For work a chat request asked for, pass request_id.',
     access: 'steer',
-    input: z.strictObject({
-      project: enqueueSchema.shape.project.describe('project name or id'),
-      title: enqueueSchema.shape.title,
-      links: enqueueSchema.shape.links,
-      prompt: enqueueSchema.shape.prompt,
-      kind: enqueueSchema.shape.kind,
-      parent_id: jobId
-        .optional()
-        .describe('the job this one reviews or follows up'),
-      account_id: enqueueSchema.shape.accountId,
-      account_failover: enqueueSchema.shape.accountFailover,
-      provider: enqueueSchema.shape.provider,
-      model: enqueueSchema.shape.model,
-      effort: enqueueSchema.shape.effort,
-      mode: enqueueSchema.shape.mode,
-      base_ref: enqueueSchema.shape.baseRef.describe(
-        'branch, tag or commit to start from'
-      ),
-      branch: enqueueSchema.shape.branch.describe(
-        'work branch name (default vespiary/<job id>)'
-      ),
-      labels: enqueueSchema.shape.labels.describe('node labels the job needs'),
-      gpu: enqueueSchema.shape.gpu.describe(
-        'run on a GPU node; its containers get the GPU (adds the gpu label)'
-      ),
-      node_affinity: enqueueSchema.shape.nodeAffinity.describe(
-        'node id that must run it'
-      ),
-      priority: enqueueSchema.shape.priority,
-      max_attempts: enqueueSchema.shape.maxAttempts,
-      request_id: z
-        .string()
-        .min(1)
-        .max(100)
-        .optional()
-        .describe(
-          'the request this job does; required when a chat request asked for it: Vespiary refuses the job when ' +
-            'its sender may not request jobs in this project, and refuses jobs without request_id while requests ' +
-            'from such senders are open'
-        ),
-    }),
+    input: queueEnqueueInput,
     annotations: { destructiveHint: false, openWorldHint: false },
     /**
      * Runs `queue_enqueue`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {z.output<typeof queueEnqueueInput>} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const actor = await authorizeEnqueue(call, args);
@@ -241,9 +244,9 @@ export const queueTools = [
     /**
      * Runs `queue_cancel`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ approval_ref?: string; wait_sec: number; id: string; reason?: string }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const summary = await jobAction(call, 'Cancel', args.id);
@@ -258,7 +261,7 @@ export const queueTools = [
         /**
          * Cancels the job.
          *
-         * @returns The text and structured result
+         * @returns {Promise<ToolResult>} The text and structured result
          */
         async act() {
           const job = await call.services.queue.cancel(args.id, {
@@ -290,9 +293,9 @@ export const queueTools = [
     /**
      * Runs `queue_move`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ id: string; to: "bottom" | "down" | "top" | "up" }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const job = await call.services.queue.move(args.id, args.to, call.actor);
@@ -315,9 +318,9 @@ export const queueTools = [
     /**
      * Runs `queue_set_priority`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ id: string; priority: number }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const job = await call.services.queue.setPriority(
@@ -349,9 +352,9 @@ export const queueTools = [
     /**
      * Runs `ack_jobs`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ ids: string[] }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const acked = await call.services.jobs.ack(args.ids, call.actor);
@@ -379,9 +382,9 @@ export const queueTools = [
     /**
      * Runs `jobs_unacked`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ limit: number }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const jobs = await call.services.jobs.unacked({ limit: args.limit });

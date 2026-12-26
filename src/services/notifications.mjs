@@ -8,7 +8,7 @@ import { conflict, notFound } from '#core/errors.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
 import { cutText } from '#core/text.mjs';
 
-import { keepActors } from './logs.mjs';
+import { keepActors } from './logs/redaction.mjs';
 import { readState, groupNotices, feedOf } from './notification-groups.mjs';
 import { derive } from './notification-inbox.mjs';
 import { readableProjects } from './read-scope.mjs';
@@ -96,7 +96,9 @@ export const inboxRecipient = owner =>
  * @param {Person} person - Current recipient
  * @param {number} now - Clock
  * @param {number} [limit] - Delivery window or all current items for history
- * @returns Scoped inbox
+ * @returns {Promise<Awaited<ReturnType<typeof notifications>> & {
+ * projectIds: string[] | null
+ * }>} Scoped inbox
  */
 export const inboxOf = async (services, person, now, limit = 500) => {
   const projectIds = await readableProjects(services.projects, person);
@@ -159,7 +161,6 @@ export const digestBatch = (lines, limit = NOTIFICATION_TEXT_LIMIT) => {
  * @param {Scope} scope - Caller
  * @param {number} now - Clock
  * @param {z.infer<typeof notificationQuery> & {change?:z.infer<typeof inboxChange>,groupAdvisories?:boolean}} page - Window and optional personal action
- * @returns Current page and totals
  */
 export const notifications = async (s, scope, now, page) => {
   const { change } = page;

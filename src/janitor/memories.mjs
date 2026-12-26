@@ -1,4 +1,4 @@
-import { perform } from './utils.mjs';
+import { perform } from './actions.mjs';
 
 /** @import { JanitorPass } from './types.d.ts' */
 

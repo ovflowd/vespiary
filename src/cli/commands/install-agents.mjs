@@ -5,14 +5,16 @@ import {
   AGENT_NAMES,
   parseAgentList,
   planAgentInstall,
-  runAgentInstall,
   userNpmPrefix,
-} from '#providers/installers.mjs';
+} from '#providers/install-plan.mjs';
+import { runAgentInstall } from '#providers/installers.mjs';
 
 import { choice, examples, list } from '../arguments.mjs';
 import { bind, optionPath } from '../context.mjs';
 import { CliExit } from '../prompts.mjs';
 import { installTerms } from '../terms.mjs';
+
+/** @import { InstallStep } from '../types.d.ts' */
 /** @import { Command } from 'commander' */
 /**
  * @import { CommandContext, InstallResult, Io } from '../types.d.ts'
@@ -82,7 +84,7 @@ export const installAgents = async (ctx, names) => {
   }
   const agents = await runAgentInstall(steps, {
     env: ctx.io.env,
-    /** @param {import("../types.d.ts").InstallStep} step - Planned agent installation */
+    /** @param {InstallStep} step - Planned agent installation */
     onStep: step =>
       ctx.out.info(`installing ${step.agent} (${step.method})...`),
   });

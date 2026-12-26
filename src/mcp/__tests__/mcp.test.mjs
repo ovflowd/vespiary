@@ -22,7 +22,7 @@ import { TOOLS } from '../server.mjs';
 import { landingCase } from './landing-case.mjs';
 
 /** @import { Client } from '@modelcontextprotocol/sdk/client/index.js' */
-/** @import { Approval } from '#services/types.d.ts' */
+/** @import { Actor, Approval } from '#services/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 const ORCHESTRATOR_ONLY = [
@@ -1208,7 +1208,7 @@ describe('MCP server', () => {
     /**
      * Lets the agent of a job in alpha ask the orchestrator for work.
      *
-     * @param {import('#services/types.d.ts').Actor} actor - Who queued the job
+     * @param {Actor} actor - Who queued the job
      * @returns {Promise<string>} The id of the request
      */
     const askFromJob = async actor => {

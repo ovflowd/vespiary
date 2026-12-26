@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 
 import { conflict, unavailable } from '#core/errors.mjs';
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { commandFailure, exitStatus, runCommand } from '#core/process.mjs';
 import { shellQuote } from '#core/shell.mjs';
 import { parseJsonOrNull } from '#core/text.mjs';

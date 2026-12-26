@@ -1,7 +1,7 @@
 import { MAX_CONCURRENT_JOBS, NODE_CAPABILITIES } from '#config/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { isRoot } from '#core/owners.mjs';
-import { AGENT_NAMES } from '#providers/installers.mjs';
+import { AGENT_NAMES } from '#providers/install-plan.mjs';
 import { PERSON_ROLES } from '#services/constants.mjs';
 
 import {
@@ -26,7 +26,14 @@ import { reviewInit } from '../terms.mjs';
 import { parseProviderSpec } from '../values.mjs';
 
 /** @import { Command } from 'commander' */
-/** @import { CommandContext, Io, ServiceKind } from '../types.d.ts' */
+/**
+ * @import {
+ *   CommandContext,
+ *   InitInput,
+ *   Io,
+ *   ServiceKind,
+ * } from '../types.d.ts'
+ */
 
 /**
  * Parses `--service`: `systemd` picks the system unit as root, else the user
@@ -210,7 +217,7 @@ const setupOptions = command =>
     )
     .option('--json', 'print a JSON report');
 
-/** @param {import('../types.d.ts').InitInput} input - Requested setup
+/** @param {InitInput} input - Requested setup
  * @param {NodeJS.ProcessEnv} env - Installer environment
  */
 const selectServiceHome = async (input, env) => {
@@ -233,7 +240,7 @@ const selectServiceHome = async (input, env) => {
  * As root, refuses a data directory that is another user's, before init reads
  * or writes anything there.
  *
- * @param {import('../types.d.ts').InitInput} input - Requested setup
+ * @param {InitInput} input - Requested setup
  * @param {NodeJS.ProcessEnv} env - Installer environment
  * @returns {Promise<void>}
  */

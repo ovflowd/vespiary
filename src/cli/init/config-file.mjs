@@ -9,9 +9,11 @@ import {
   loadBootstrapConfig,
   writeBootstrapConfig,
 } from '#config/bootstrap.mjs';
-import { isPlainObject, mergePatch } from '#config/utils.mjs';
+import { mergePatch } from '#config/merge-patch.mjs';
+import { isPlainObject } from '#config/plain-object.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { invalid } from '#core/errors.mjs';
-import { isNotFound, writeFileAtomic } from '#core/fs.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
 import { resolveHome } from '#core/paths.mjs';
 
 import { SERVICE_KINDS } from '../constants.mjs';

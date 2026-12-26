@@ -1,6 +1,8 @@
 import { invalid } from '#core/errors.mjs';
 
 import { LOCAL_PROVIDER_IDS } from './constants.mjs';
+import { mergePatch } from './merge-patch.mjs';
+import { isPlainObject } from './plain-object.mjs';
 import {
   applyAccountPatch,
   orchestratorSchema,
@@ -21,7 +23,6 @@ import {
   securitySchema,
 } from './sections/system.mjs';
 import { updatesSchema } from './sections/updates.mjs';
-import { isPlainObject, mergePatch } from './utils.mjs';
 
 /** @import { Settings, SettingsSection, ValuePath } from './types.d.ts' */
 

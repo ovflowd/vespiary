@@ -6,6 +6,7 @@ import { transcriptRows } from '../../lib/transcript.mjs';
 import { LogPanel } from '../../pages/job/log-view.mjs';
 import { Transcript } from '../transcript.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const message =
@@ -19,7 +20,7 @@ const start = JSON.stringify({ type: 'item.started', item: command });
 
 /**
  * @param {{output:string,code:number,live:boolean,script?:string,stderr?:string}} props - Command scenario
- * @returns {import('../../types.d.ts').Markup} Output panel
+ * @returns {Markup} Output panel
  */
 const Example = ({ output, code, live, script, stderr }) => {
   const [done, setDone] = useState(!live);

@@ -2,10 +2,12 @@ import { useState } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
 import { dateTime, numberInput } from '../../lib/format.mjs';
-import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { SecretOnce } from '../buttons.mjs';
-import { FormActions, SelectField, TextField } from '../fields.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
+import { SecretOnce } from '../buttons/secret-once.mjs';
+import { FormActions } from '../fields/form-actions.mjs';
+import { SelectField } from '../fields/select-field.mjs';
+import { TextField } from '../fields/text-field.mjs';
 import { FormFooter } from '../forms/form-footer.mjs';
 import { RolesField } from '../forms/person-form.mjs';
 import { Notice } from '../notice.mjs';

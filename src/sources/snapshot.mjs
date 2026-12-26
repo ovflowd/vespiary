@@ -9,8 +9,10 @@ import {
 } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { writeJsonAtomic } from '#core/atomic-write.mjs';
 import { MINUTE_MS, SECOND_MS } from '#core/constants.mjs';
-import { pathExists, readJson, writeJsonAtomic } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { readJson } from '#core/fs.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 import { commitAlone } from '#executor/workspace-context.mjs';
 
@@ -24,6 +26,8 @@ import { sourcesDir, writeRunFiles } from './credentials.mjs';
 import { newIndex } from './snapshot-index.mjs';
 import { transportOf } from './transports.mjs';
 import { checkTree } from './tree.mjs';
+
+/** @import { ExtractReport } from './types.d.ts' */
 
 /**
  * @import {
@@ -209,7 +213,7 @@ const commitSnapshot = async (git, repoDir, pull) => {
  *
  * @param {PullInput} input - The remote, its credentials and the limits
  * @param {string} dir - A fresh temporary folder
- * @returns {Promise<{ tree: string, report: import('./types.d.ts').ExtractReport }>}
+ * @returns {Promise<{ tree: string, report: ExtractReport }>}
  * The checked tree and what was skipped
  */
 export const pullTree = async (input, dir) => {

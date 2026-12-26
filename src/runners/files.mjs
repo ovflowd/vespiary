@@ -1,11 +1,8 @@
 import { chmod, rm, truncate } from 'node:fs/promises';
 
-import {
-  isNotFound,
-  pathExists,
-  readTextFile,
-  writeFileAtomic,
-} from '#core/fs.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
+import { isNotFound, pathExists } from '#core/file-entry.mjs';
+import { readTextFile } from '#core/fs.mjs';
 
 /** @import { RunnerFiles } from './types.d.ts' */
 

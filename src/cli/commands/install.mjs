@@ -5,26 +5,10 @@ import { bind } from '../context.mjs';
 import { registerInstallAgents } from './install-agents.mjs';
 import { registerInstallGpu } from './install-gpu.mjs';
 import { registerInstallRunners } from './install-runners.mjs';
+import { registerInstallRuntime } from './install-runtime.mjs';
+import { registerInstallService } from './install-service.mjs';
 import { registerInstallSystemUpdates } from './install-system-updates.mjs';
 import { registerInstallTools } from './install-tools.mjs';
-export {
-  printInstalls,
-  installAgents,
-  registerInstallAgents,
-} from './install-agents.mjs';
-import { registerInstallRuntime } from './install-runtime.mjs';
-export {
-  announceRuntimeStep,
-  installRuntime,
-  registerInstallRuntime,
-} from './install-runtime.mjs';
-import { registerInstallService } from './install-service.mjs';
-export {
-  printService,
-  assertLoginUser,
-  installUnit,
-  registerInstallService,
-} from './install-service.mjs';
 /** @import { Command } from 'commander' */
 /**
  * @import { Io } from '../types.d.ts'

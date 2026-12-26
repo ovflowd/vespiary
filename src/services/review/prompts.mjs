@@ -4,13 +4,14 @@ import { JOB_PROMPT_MAX } from '../constants.mjs';
 import { consolidate } from './consolidation.mjs';
 import { convergenceGuidance, triage } from './policy.mjs';
 
+/** @import { TriageEvidence } from '#src/review/triage.mjs' */
 /** @import { FindingDecision } from '#src/review/convergence.mjs' */
 /** @import { Job } from '../types.d.ts' */
 /** @import { policyFor } from './policy.mjs' */
 /** @import { parseVerdict } from './verdict.mjs' */
 /** @typedef {Awaited<ReturnType<typeof policyFor>>} Policy */
 /** @typedef {{id:string,status:string,detail:string}} Response */
-/** @typedef {ReturnType<typeof parseVerdict> & {reviewFailure?:string,round?:number,reviewId:string,finishedAt?:number|null,workId:string,head:string,report?:string,provider?:string,model?:string|null,accountId?:string|null,checksPassed?:boolean,responses?:Response[],rulings?:Response[],recurring?:string[],findings?:FindingDecision[], policy?:Policy['convergence'], sweep?:FindingDecision[], filed?:Record<string,string>, fixed?:string[], triage?:import('#src/review/triage.mjs').TriageEvidence}} Round */
+/** @typedef {ReturnType<typeof parseVerdict> & {reviewFailure?:string,round?:number,reviewId:string,finishedAt?:number|null,workId:string,head:string,report?:string,provider?:string,model?:string|null,accountId?:string|null,checksPassed?:boolean,responses?:Response[],rulings?:Response[],recurring?:string[],findings?:FindingDecision[], policy?:Policy['convergence'], sweep?:FindingDecision[], filed?:Record<string,string>, fixed?:string[], triage?:TriageEvidence}} Round */
 
 /** @param {Round[]} history - Prior attempts */
 export const summary = history =>

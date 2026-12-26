@@ -1,6 +1,6 @@
 import { transcriptOf } from '../composer.mjs';
 import { markTyped } from '../guard.mjs';
-import { paneSignature } from '../pane.mjs';
+import { paneSignature } from '../pane-capture.mjs';
 import { endAlerts } from '../start-backoff.mjs';
 import { turnWatch } from '../turn-watch.mjs';
 import { queuedMessages } from '../wake-events.mjs';

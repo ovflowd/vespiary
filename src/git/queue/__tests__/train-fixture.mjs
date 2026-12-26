@@ -3,8 +3,9 @@ import { join } from 'node:path';
 
 import { addOwner } from '#test/services.mjs';
 
-import { control, readLane } from '../merge.mjs';
+import { control } from '../control.mjs';
 import { processProject } from '../processor.mjs';
+import { readLane } from '../state.mjs';
 import { repository } from './merge-repo.mjs';
 import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
 

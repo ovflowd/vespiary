@@ -7,7 +7,7 @@ import { JobHeader } from '../../pages/job/job-header.mjs';
 import { JobsTable } from '../../pages/queue.mjs';
 import { ConfirmHost, Modal } from '../dialog.mjs';
 import { JobActions } from '../job-actions.mjs';
-import { Pagination } from '../pagination.mjs';
+import { Pagination } from '../pagination/pagination.mjs';
 import { expectAttached } from './attached-pager.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -32,7 +32,7 @@ const job = {
   maxAttempts: 1,
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof JobsTable>} */
+/** @type {StoryObj<typeof JobsTable>} */
 export const ActiveQueue = {
   render: () =>
     html`<${JobsTable}
@@ -108,7 +108,7 @@ const following = { ...job, id: 'j_next', title: 'Verify the next deployment' };
  * Simulates the jobs resource removing the preceding row from its response.
  * @param {'queued' | 'parked'} state - State of the edited job
  * @param {'Model' | 'Priority'} action - Draft to edit
- * @returns {import('@storybook/preact-vite').StoryObj<typeof JobsTable>} The refresh interaction
+ * @returns {StoryObj<typeof JobsTable>} The refresh interaction
  */
 const refreshDraft = (state, action) => {
   const first = { ...job, state: 'running' };
@@ -181,7 +181,7 @@ export const RefreshWithParkedPriorityDraft = refreshDraft(
 /**
  * @param {string} action - Editor to open from the first row
  * @param {boolean} scroll - Scroll the row away or press Escape with the menu open
- * @returns {import('@storybook/preact-vite').StoryObj<typeof JobsTable>} The phone interaction
+ * @returns {StoryObj<typeof JobsTable>} The phone interaction
  */
 const queueDialog = (action, scroll) => ({
   parameters: {

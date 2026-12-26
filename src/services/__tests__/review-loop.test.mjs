@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { control, readLane } from '#git/queue/merge.mjs';
+import { control } from '#git/queue/control.mjs';
 import { digest } from '#git/queue/policy.mjs';
 import { tick } from '#git/queue/processor.mjs';
+import { readLane } from '#git/queue/state.mjs';
 import { readText } from '#test/repo.mjs';
 import {
   approved,
@@ -23,6 +24,10 @@ import { runAgain } from '../queue/rerun.mjs';
 import { consolidate } from '../review/consolidation.mjs';
 import { includeReport } from '../review/prompts.mjs';
 import { structuredVerdict, outcomes } from '../review/reports.mjs';
+
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { TestServices } from '#test/types.d.ts' */
+/** @import { ApprovalDecision } from '../types.d.ts' */
 
 it('requires a single final decision matching checkout and findings', () => {
   for (const text of [
@@ -263,7 +268,7 @@ const landingOverrides = {
 };
 
 /** Prepare a pending landing decision with executor evidence from a Git project.
- * @param {import('#test/types.d.ts').TestServices} t - Test store
+ * @param {TestServices} t - Test store
  * @param {boolean} pushed - Whether the work was published */
 async function prepareLanding(t, pushed) {
   const { reviews, approvals, queue, projects } = t.services;
@@ -306,7 +311,7 @@ for (const [scenario, patch] of Object.entries({
     await using t = await createTestServices();
     const { job, request } = await prepareLanding(t, true);
     const { approvals, projects, reviews, kv } = t.services;
-    const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
+    const ctx = /** @type {ModuleContext} */ (
       /** @type {unknown} */ ({ ...t, isLeader: () => true, log: console })
     );
     const project = await projects.get(job.projectId);
@@ -316,7 +321,7 @@ for (const [scenario, patch] of Object.entries({
     } else {
       await control(ctx, { action: 'manual', id: project.id }, 'owner', true);
     }
-    /** @type {import('../types.d.ts').ApprovalDecision} */
+    /** @type {ApprovalDecision} */
     const decision = {
       approve: true,
       reviewChoice: 'land',

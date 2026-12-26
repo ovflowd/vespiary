@@ -21,7 +21,10 @@ import { onTarget, SIGHTINGS } from '../branches/plan.mjs';
 import { inspectLanded } from '../landed-work.mjs';
 import { digest } from '../queue/policy.mjs';
 
-/** @param {import('#test/types.d.ts').TestServices} t - Scratch home */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { TestServices } from '#test/types.d.ts' */
+
+/** @param {TestServices} t - Scratch home */
 async function clone(t) {
   const env = {
     PATH: process.env.PATH ?? '',
@@ -74,9 +77,7 @@ async function clone(t) {
     const file = join(cwd, 'fetch-head');
     await writeFile(file, lines.join(''), { mode: 0o600 });
   }
-  const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
-    /** @type {unknown} */ (t)
-  );
+  const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
   /** @param {string[]} heads - Commits to look for */
   async function look(...heads) {
     const sites = heads.map(head => ({
@@ -331,9 +332,7 @@ it('uses an exact host sighting on a primary with no clone, only after the revie
     { project: project.id, title: 'work', prompt: 'edit', branch: 'topic' },
     { by: 'test' }
   );
-  const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
-    /** @type {unknown} */ (t)
-  );
+  const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
   const head = 'a'.repeat(40);
   const site = { id, projectId: project.id, branches: ['topic'], head };
   const key = digest(JSON.stringify([project.id, project.source]));

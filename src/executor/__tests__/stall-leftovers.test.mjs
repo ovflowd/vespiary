@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { processStartTime } from '#core/proc.mjs';
 import {
   createExecutorHarness,
   isAlive,
@@ -15,7 +16,6 @@ import { requiresProc } from '#test/host.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { endLeftovers } from '../leftovers.mjs';
-import { processStartTime } from '../proc.mjs';
 import {
   agentOf,
   enqueueSleeper,

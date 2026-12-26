@@ -1,7 +1,7 @@
 import { conflict, forbidden } from '#core/errors.mjs';
+import { fromJson } from '#store/columns.mjs';
 
 import { copyKey, noteKey } from './memory-content.mjs';
-import { fromJson } from './utils.mjs';
 
 /** @import {Job,ServiceDeps} from './types.d.ts' */
 /** @import {Deps,Principal} from './memory-access.mjs' */

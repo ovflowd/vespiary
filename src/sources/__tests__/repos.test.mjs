@@ -10,11 +10,13 @@ import {
   searchRepos,
 } from '../repos.mjs';
 
+/** @import { FetchLike } from '../types.d.ts' */
+
 /**
  * A fetch that answers from a table of path prefixes, recording each call.
  *
  * @param {Record<string, unknown>} routes - Body by path (query included)
- * @returns {{ fetch: import('../types.d.ts').FetchLike, calls: { url: string, auth?: string }[] }}
+ * @returns {{ fetch: FetchLike, calls: { url: string, auth?: string }[] }}
  * The fake and its calls
  */
 const fakeFetch = routes => {

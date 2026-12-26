@@ -3,8 +3,10 @@ import { z } from 'zod';
 import { CATALOGUE_TAGS } from '#providers/local/constants.mjs';
 import { clusterCatalogue } from '#providers/local/model-routes.mjs';
 
-import { defineTool, result } from './shared.mjs';
+import { defineTool } from './definition.mjs';
+import { result } from './result.mjs';
 
+/** @import { ToolCall, ToolResult } from '../types.d.ts' */
 /** @import { CatalogueModel } from '#providers/local/types.d.ts' */
 
 /**
@@ -25,6 +27,16 @@ const lines = model =>
     );
   });
 
+const searchModelsInput = z.strictObject({
+  q: z
+    .string()
+    .max(200)
+    .optional()
+    .describe('words to match, such as coder or qwen3'),
+  runtime: z.enum(['ollama', 'mlx']).optional().describe('only this runtime'),
+  tag: z.enum(CATALOGUE_TAGS).optional().describe('only this capability'),
+});
+
 export const modelTools = [
   defineTool({
     name: 'search_models',
@@ -33,25 +45,14 @@ export const modelTools = [
       'Popular Ollama and MLX models to run on the nodes, each size with its download and the nodes whose GPU it fits. ' +
       'Read-only: an admin pulls a model (vespiary models pull) before a job can use it as ollama:<model> or mlx:<repo>.',
     access: 'read',
-    input: z.strictObject({
-      q: z
-        .string()
-        .max(200)
-        .optional()
-        .describe('words to match, such as coder or qwen3'),
-      runtime: z
-        .enum(['ollama', 'mlx'])
-        .optional()
-        .describe('only this runtime'),
-      tag: z.enum(CATALOGUE_TAGS).optional().describe('only this capability'),
-    }),
+    input: searchModelsInput,
     annotations: { readOnlyHint: true, openWorldHint: false },
     /**
      * Runs `search_models`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {z.output<typeof searchModelsInput>} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const catalogue = await clusterCatalogue(call.ctx, args);

@@ -13,7 +13,7 @@ import {
   VespiaryError,
 } from '#core/errors.mjs';
 
-import { validate } from '../helpers.mjs';
+import { validate } from '../validation.mjs';
 import { toPasskey } from './passkeys.mjs';
 import { resolveRelyingParty } from './relying-party.mjs';
 import {

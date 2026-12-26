@@ -1,5 +1,7 @@
 import { initialWaitingOn } from '#core/request-routing.mjs';
 
+/** @import { Queryable } from '../types.d.ts' */
+
 export const id = '035_request_waiting';
 export const replaces = '034_request_waiting';
 
@@ -18,7 +20,7 @@ CREATE INDEX requests_waiting ON requests(waiting_on, updated_at);
 export const postgres = sqlite;
 
 /** Route existing unread questions using the same rules as new ones.
- * @param {import('../types.d.ts').Queryable} db - Migration transaction
+ * @param {Queryable} db - Migration transaction
  */
 export const backfill = async db => {
   const rows = await db.all(

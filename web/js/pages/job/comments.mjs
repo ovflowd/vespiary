@@ -2,13 +2,19 @@ import { useState } from 'preact/hooks';
 
 import { Markdown } from '../../components/markdown.mjs';
 import { ReferenceTextarea } from '../../components/reference-textarea.mjs';
-import { Card, ErrorNotice, FormError, Time } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { FormError } from '../../components/ui/form-error.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { requestDraft } from '../../lib/request-drafts.mjs';
 import { deniedReason } from '../../lib/rights.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
+
+/** @import { Submission } from '../../types.d.ts' */
 
 /**
  * Job discussion. Uses the same composer suggestions and Markdown as chat.
@@ -73,7 +79,7 @@ export const JobComments = ({ job }) => {
   <//>`;
 };
 
-/** @param {{load:import('../../types.d.ts').Submission}} props - Next page */
+/** @param {{load:Submission}} props - Next page */
 const OlderComments = ({ load }) =>
   html`<form class="row" onSubmit=${load.onSubmit}>
     <button type="submit" class="secondary" disabled=${load.busy}>

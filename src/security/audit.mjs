@@ -153,6 +153,6 @@ export const writeAudit = async ({ file, now, server, ...entry }) => {
   try {
     await appendAuditLine(file, { t: now().toISOString(), ...fields });
   } catch {
-    return;
+    // A failed fallback write must leave the gate decision intact.
   }
 };

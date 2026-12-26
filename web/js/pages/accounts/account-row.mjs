@@ -7,13 +7,13 @@ import {
   TestButton,
 } from '../../components/account-status.mjs';
 import { ActionMenu } from '../../components/action-menu.mjs';
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { LoginTool } from '../../components/login-tool.mjs';
 import { InlineCode } from '../../components/markdown.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
-import { Time } from '../../components/ui.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
 import { KEPT_CREDENTIAL } from '../../lib/constants.mjs';

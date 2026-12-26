@@ -3,7 +3,7 @@ import { forbidden } from '#core/errors.mjs';
 import { currentUserName } from '#core/process.mjs';
 
 import { requireAdmin } from '../auth/guard.mjs';
-import { mountRoutes } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
 
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */

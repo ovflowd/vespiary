@@ -8,7 +8,7 @@ import { stubWindow } from '../../../__tests__/window.mjs';
 stubWindow('#/queue');
 const { JobRow } = await import('../job-row.mjs');
 const { PushBadge } = await import('../push-badge.mjs');
-const { Badge } = await import('../../../components/ui.mjs');
+const { Badge } = await import('../../../components/ui/badge.mjs');
 const { JobHeader } = await import('../../job/job-header.mjs');
 const { savedText } = await import('../../../lib/push-outcome.mjs');
 

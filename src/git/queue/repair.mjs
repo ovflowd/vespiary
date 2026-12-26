@@ -4,7 +4,8 @@ import { providerId } from '#config/fields.mjs';
 import { conflict } from '#core/errors.mjs';
 import { named, newReview } from '#executor/landing-rule.mjs';
 
-import { enqueueUnplanned, generatedConflict } from './candidate-plan.mjs';
+import { enqueueUnplanned } from './candidate-jobs.mjs';
+import { generatedConflict } from './candidate-placement.mjs';
 import {
   MERGE_QUEUE_ACTOR,
   REPAIR_BASE_RULE,

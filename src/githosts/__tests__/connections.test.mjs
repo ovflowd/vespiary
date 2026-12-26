@@ -29,7 +29,7 @@ import { gitHostNotices } from '../notices.mjs';
 import { requestPermission } from '../requests.mjs';
 import { createManagedAccount, prepareDevice } from '../sign-in.mjs';
 
-/** @import { HostKind, HostTarget } from '../types.d.ts' */
+/** @import { Connection, HostKind, HostTarget } from '../types.d.ts' */
 
 it('preserves caller headers when setting the GitHub API version', async () => {
   const host = createFakeHost({});
@@ -353,7 +353,7 @@ describe('git host connections', () => {
     'app',
   ])) {
     it(`requires evidence before replacing a ${auth} credential`, () => {
-      /** @type {import('../types.d.ts').Connection} */
+      /** @type {Connection} */
       const candidate = {
         auth,
         baseUrl: presets.github,

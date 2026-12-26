@@ -6,9 +6,11 @@ import {
   identityPlaceholder,
 } from '../../lib/identities.mjs';
 import { href } from '../../lib/router.mjs';
-import { ChipsField, Fieldset } from '../fields.mjs';
+import { ChipsField } from '../chips-field.mjs';
+import { Fieldset } from '../fields/fieldset.mjs';
 import { Identity, PlatformIcon } from '../identity.mjs';
 
+/** @import { DraftForm } from '../draft-status.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
@@ -89,7 +91,7 @@ const IdentitiesIntro = ({ anyChannel, chatSetup }) =>
  * only removable.
  *
  * @param
- * {{ identities: Record<string, string[]>, saved: Record<string, string[]>, configured: string[] | null, chatSetup?: string, draftForm?: import('../draft-status.mjs').DraftForm, onChange: (identities: Record<string, string[]>) => void }}
+ * {{ identities: Record<string, string[]>, saved: Record<string, string[]>, configured: string[] | null, chatSetup?: string, draftForm?: DraftForm, onChange: (identities: Record<string, string[]>) => void }}
  * props - Ids by platform as edited and as saved, the platforms with a
  * channel (null when unknown), where to set up a channel (Integrations → Chat
  * by default), and the change handler

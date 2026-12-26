@@ -72,8 +72,8 @@ export interface PhoneNumber {
 /**
  * Parses a number.
  *
- * @param text - The number, with its country calling code
- * @returns The number, or undefined when the text is none
+ * @param {string} text - The number, with its country calling code
+ * @returns {PhoneNumber | undefined} The number, or undefined when the text is none
  */
 export function parsePhoneNumberFromString(
   text: string

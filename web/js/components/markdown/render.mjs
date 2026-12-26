@@ -1,7 +1,7 @@
 import { h } from 'preact';
 
 import { classes } from '../../lib/html.mjs';
-import { CopyButton } from '../buttons.mjs';
+import { CopyButton } from '../buttons/copy-button.mjs';
 import { CodeBlock } from './code.mjs';
 import { toggleTask } from './extensions.mjs';
 import { sectionUrl } from './heading-links.mjs';

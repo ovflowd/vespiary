@@ -19,6 +19,7 @@ import {
 } from './system-helper.mjs';
 import { findPackageManager, inContainer, queryPackage } from './system.mjs';
 
+/** @import { CommandResult } from '#core/types.d.ts' */
 /** @import { InspectContext, HelperState, SystemPackage, SystemRun, SystemUpdates, UpdateRequest, UpdatesDeps } from './types.d.ts' */
 
 /** The most a run's summary keeps, as an update's note may hold. */
@@ -232,7 +233,7 @@ export const runSummary = run => {
  * else, and waits for it; never asks for a password.
  *
  * @param {UpdatesDeps} deps - The system
- * @returns {Promise<import('#core/types.d.ts').CommandResult>} How
+ * @returns {Promise<CommandResult>} How
  * `systemctl` ended
  */
 const startHelper = deps =>

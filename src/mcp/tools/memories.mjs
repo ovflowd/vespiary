@@ -1,7 +1,10 @@
 import { memoryCommand } from '#api/routes/memories.mjs';
 import { memoryInput } from '#services/memories.mjs';
 
-import { defineTool, result } from './shared.mjs';
+import { defineTool } from './definition.mjs';
+import { result } from './result.mjs';
+
+/** @import { output } from 'zod' */
 
 const commands = /** @type {const} */ ([
   [
@@ -61,8 +64,8 @@ export const memoryTools = commands.map(([name, action, description, input]) =>
     },
     /**
      * Dispatch through the same memory policy as REST.
-     * @param args - Validated input
-     * @param call - Authenticated caller
+     * @param {output<typeof input>} args - Validated input
+     * @param {ToolCall} call - Authenticated caller
      */
     async run(args, call) {
       const data = await memoryCommand(

@@ -1,5 +1,5 @@
-import { idParams } from '#api/helpers.mjs';
 import { listQuery as accountsQuery } from '#api/routes/accounts.mjs';
+import { idParams } from '#api/validation.mjs';
 import { signInQrQuery } from '#core/qr.mjs';
 import { acceptance } from '#integrations/terms.mjs';
 import {
@@ -7,14 +7,11 @@ import {
   modelActionBody,
   modelsQuery,
 } from '#providers/local/model-routes.mjs';
+import { loginStartBody } from '#providers/login-routes.mjs';
 import { loginToolParams } from '#providers/login-tools.mjs';
-import {
-  detectQuery,
-  loginCodeBody,
-  loginStartBody,
-  providerListQuery,
-  providerModelsQuery,
-} from '#providers/routes.mjs';
+import { detectQuery, providerModelsQuery } from '#providers/model-routes.mjs';
+import { providerListQuery } from '#providers/routes.mjs';
+import { loginCodeBody } from '#providers/session-routes.mjs';
 import {
   createSchema as accountCreate,
   updateSchema as accountUpdate,

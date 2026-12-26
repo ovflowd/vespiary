@@ -9,8 +9,6 @@ import {
 import { senderText } from '#web/lib/actors.mjs';
 import { redactText } from '#web/lib/redact.mjs';
 
-export { MAX_LOG_TEXT };
-
 /**
  * Clean terminal output before applying the shared diagnostic masks and limit.
  * @param {string} text - Log text

@@ -7,7 +7,9 @@ import { createProject } from '#test/services.mjs';
 
 import { createMcpModule } from '../index.mjs';
 
-/** @type {import('#test/types.d.ts').TestDaemon} */
+/** @import { TestDaemon } from '#test/types.d.ts' */
+
+/** @type {TestDaemon} */
 let d;
 before(async () => {
   d = await startTestDaemon({ modules: [createMcpModule()] });

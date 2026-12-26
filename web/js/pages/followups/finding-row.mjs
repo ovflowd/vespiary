@@ -6,19 +6,17 @@ import { Markdown } from '../../components/markdown.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import { SkeletonText } from '../../components/skeleton.mjs';
 import { JobTitle, TruncatedText } from '../../components/truncated-text.mjs';
-import {
-  Badge,
-  ErrorNotice,
-  Time,
-  usePrefixedId,
-} from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { selectionCheckbox } from '../../lib/selection-checkbox.mjs';
+import { usePrefixedId } from '../../lib/use-prefixed-id.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { FindingActions, MoreActions } from './actions.mjs';
 import { classLabel, siteOf, statusOf } from './filters.mjs';
 

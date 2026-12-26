@@ -10,6 +10,7 @@ import { createFakeHost } from '#test/fake-git-host.mjs';
 
 import { cli } from './fixtures/cli.mjs';
 
+/** @import { CliResult } from './fixtures/cli.mjs' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 const FAKE_CLI = fileURLToPath(import.meta.resolve('#test/fake-git-cli.mjs'));
@@ -25,7 +26,7 @@ let d;
  * @param {string[]} args - The arguments
  * @param {{ code?: number, stdin?: string }} [options] - The exit code it must
  * end with (0), and what it reads
- * @returns {Promise<import('./fixtures/cli.mjs').CliResult>} The result
+ * @returns {Promise<CliResult>} The result
  */
 const run = async (args, options = {}) => {
   const result = await cli(args, {

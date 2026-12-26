@@ -1,10 +1,10 @@
+import { audit } from '#api/audit.mjs';
 import {
   requireAdmin,
   requireRead,
   requireRole,
   requireWholeRead,
 } from '#api/auth/guard.mjs';
-import { audit } from '#api/helpers.mjs';
 import { PLATFORMS } from '#config/constants.mjs';
 
 import { buildBrief } from '../brief.mjs';

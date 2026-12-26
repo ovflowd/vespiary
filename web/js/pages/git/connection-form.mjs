@@ -1,22 +1,21 @@
 import { useState } from 'preact/hooks';
 
-import { SubmitButton } from '../../components/buttons.mjs';
-import {
-  CheckField,
-  FormActions,
-  SelectField,
-  TextField,
-} from '../../components/fields.mjs';
+import { SubmitButton } from '../../components/buttons/submit-button.mjs';
+import { CheckField } from '../../components/fields/check-field.mjs';
+import { FormActions } from '../../components/fields/form-actions.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import {
   GROUPS,
   GitPermissionPicker,
   permissionPreset,
 } from '../../components/git-permission-picker.mjs';
-import { FormError } from '../../components/ui.mjs';
+import { FormError } from '../../components/ui/form-error.mjs';
 import { api } from '../../lib/api.mjs';
 import { unionSelection } from '../../lib/git-selection.mjs';
-import { useDraft, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { useDraft } from '../../lib/use-draft.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
 import { DeviceProgress } from './device-sign-in.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */

@@ -9,6 +9,7 @@ import {
   testedStatus,
 } from '../shared.mjs';
 
+/** @import { TestDeps } from '../types.d.ts' */
 /** @import { RunnerPool } from '#runners/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
 /**
@@ -115,7 +116,7 @@ export const ciIntegrations = {
    * Checks the pool's credential, its permissions and its scope with
    * GitHub: the part of `runners doctor` that does not need the node.
    *
-   * @param {import('../types.d.ts').TestDeps} deps - Services and GitHub
+   * @param {TestDeps} deps - Services and GitHub
    * @param {string} ref - The pool id
    * @returns {ReturnType<IntegrationAdapter['test']>} The outcome
    */

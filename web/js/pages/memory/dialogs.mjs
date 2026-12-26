@@ -6,16 +6,18 @@ import {
   Modal,
 } from '../../components/dialog.mjs';
 import { DraftStatus } from '../../components/draft-status.mjs';
-import { SelectField, TextField } from '../../components/fields.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { MarkdownField } from '../../components/markdown-field.mjs';
 import { Snippet } from '../../components/snippet.mjs';
 import { TagInput, mergeTags } from '../../components/tag-input.mjs';
 import { api } from '../../lib/api.mjs';
-import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { scopes } from '../../lib/memory-filters.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
 
+/** @import { TagGroup } from '../../components/tag-input.mjs' */
 /** @import {Project} from '../../components/project-link.mjs' */
 /** @import {Markup} from '../../types.d.ts' */
 
@@ -135,7 +137,7 @@ const invalidMemory = ({ scope, project, title, body }, tagError) =>
   (scope === 'project' && !project);
 
 /** Scope and project are fixed once the record has been created.
- * @param {{item:any,projects:Project[],suggestions:string[],groups?:import('../../components/tag-input.mjs').TagGroup[],admin:boolean,personal:boolean,done:(scope:string,project:string)=>void,refresh:()=>Promise<void>,close:()=>void}} props - Destination and permissions
+ * @param {{item:any,projects:Project[],suggestions:string[],groups?:TagGroup[],admin:boolean,personal:boolean,done:(scope:string,project:string)=>void,refresh:()=>Promise<void>,close:()=>void}} props - Destination and permissions
  */
 const useEditor = ({ item, admin, personal, done, refresh }) => {
   const active = useRef(true);

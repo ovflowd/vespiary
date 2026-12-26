@@ -1,6 +1,7 @@
 import { html } from '../lib/html.mjs';
+import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
-import { Badge, usePrefixedId } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
 

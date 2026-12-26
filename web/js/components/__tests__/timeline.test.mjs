@@ -5,7 +5,7 @@ import { nodes as elements, renderer } from '../../__tests__/nodes.mjs';
 import { LiveBadge } from '../live-badge.mjs';
 import { Timeline } from '../timeline.mjs';
 import { Tooltip } from '../tooltip.mjs';
-import { Time } from '../ui.mjs';
+import { Time } from '../ui/time.mjs';
 
 /** @import { TimelineEntry } from '../../types.d.ts' */
 

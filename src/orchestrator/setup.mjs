@@ -21,6 +21,9 @@ import { STATUS_LINE_FILE } from './constants.mjs';
 import { orchestratorSpecs } from './instances.mjs';
 import { buildInstructions, writeInstructions } from './prompt.mjs';
 
+/** @import { Commands } from '#security/deployed-hooks.mjs' */
+/** @import { Account } from '#services/types.d.ts' */
+/** @import { OrchestratorRuntime } from './runtime.mjs' */
 /** @import { Settings } from '#config/types.d.ts' */
 /**
  * @import {
@@ -326,7 +329,7 @@ export class SessionSetup {
 
   /**
    * @param {Settings['orchestrator']} settings - Current preferences
-   * @param {import('#security/deployed-hooks.mjs').Commands|undefined} saved - Last launch
+   * @param {Commands|undefined} saved - Last launch
    * @returns {Promise<boolean>} Whether adoption requires a fresh session
    */
   async staleHooks(settings, saved) {
@@ -381,7 +384,7 @@ export class SessionSetup {
   /**
    * Try the launch builder without writing files or issuing a token.
    * @param {Settings} all - Candidate configuration
-   * @param {import('#services/types.d.ts').Account | undefined} selected - Candidate login
+   * @param {Account | undefined} selected - Candidate login
    */
   async canLaunch(all, selected) {
     const { provider, mode } = all.orchestrator;
@@ -493,7 +496,7 @@ export class SessionSetup {
  * Why nothing may be sent through a provider now: its CLI hands it to a model
  * server on this machine that is down or not one Vespiary uses.
  *
- * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+ * @param {OrchestratorRuntime} runtime - Active session
  * @param {string} provider - The provider
  * @returns {Promise<string | null>} The reason, or null when it may
  */
@@ -510,7 +513,7 @@ export const serverProblem = async ({ services, getProvider }, provider) => {
 const MODEL_SERVER = 'Model server: ';
 
 /** Leave a persistent terminal untouched until its provider can run.
- * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+ * @param {OrchestratorRuntime} runtime - Active session
  * @param {Settings['orchestrator']} settings - Selected orchestrator
  */
 export async function providerReady(runtime, settings) {

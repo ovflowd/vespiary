@@ -3,10 +3,11 @@ import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { classes, html } from '../lib/html.mjs';
 import { InMenu } from '../lib/menu.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
 import { Icon } from './icons.mjs';
 import { Toggletip } from './tooltip.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
 
 /**
@@ -44,14 +45,14 @@ export const CardAction = ({
 
 /**
  * @param {Markup} action - A child of the action row
- * @returns {action is import('preact').VNode<Parameters<typeof CardAction>[0]>} Whether it supplies card action props
+ * @returns {action is VNode<Parameters<typeof CardAction>[0]>} Whether it supplies card action props
  */
 const isCardAction = action =>
   isValidElement(action) && action.type === CardAction;
 
 /**
+ * Returns the movable buttons and the active dialog.
  * @param {Markup} children - Actions in priority order
- * @returns The movable buttons and the active dialog
  */
 const useCardActions = children => {
   // Only triggers change parents. Keep the active editor mounted beside the row.

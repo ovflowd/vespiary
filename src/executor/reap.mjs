@@ -1,8 +1,9 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { verifiedProcess, signalGroup } from '#core/proc.mjs';
+
 import { REAP_POLL_MS } from './constants.mjs';
 import { readPid } from './job-files.mjs';
-import { verifiedProcess, signalGroup } from './proc.mjs';
 
 /** @import { ExecutorRuntime, TrackedJob } from './types.d.ts' */
 

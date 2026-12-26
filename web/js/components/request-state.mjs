@@ -1,5 +1,7 @@
 import { html } from '../lib/html.mjs';
-import { Badge, StateBadge, Time } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { StateBadge } from './ui/state-badge.mjs';
+import { Time } from './ui/time.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @typedef {{waitingOn?: 'agent'|'human'|'none', status?: string, closeReason?: string|null, updatedAt: number, waitingForName?:string}} RequestStateData */

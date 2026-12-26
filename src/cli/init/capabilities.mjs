@@ -1,5 +1,5 @@
 import { NODE_CAPABILITIES, PROVIDER_IDS } from '#config/constants.mjs';
-import { AGENT_NAMES } from '#providers/installers.mjs';
+import { AGENT_NAMES } from '#providers/install-plan.mjs';
 import {
   initialCapabilities,
   runsProviderJobs,

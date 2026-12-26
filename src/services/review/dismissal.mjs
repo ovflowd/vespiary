@@ -1,7 +1,8 @@
 import { conflict } from '#core/errors.mjs';
+import { fromJson } from '#store/columns.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { toJob } from '../job-model.mjs';
-import { forUpdate, fromJson } from '../utils.mjs';
 import { canDismiss } from './metrics.mjs';
 import { manualCutoff, transition, withdrawOwnerRequest } from './state.mjs';
 

@@ -12,6 +12,7 @@
  */
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { isProcessAlive } from '#core/proc.mjs';
 import { currentUserName } from '#core/process.mjs';
 import { shellJoin } from '#core/shell.mjs';
 
@@ -20,7 +21,6 @@ import { keepsPort, requestAgent } from './isolation.mjs';
 import { AGENT_GROUP } from './job-group.mjs';
 import { controlJob } from './pool/cgroup.mjs';
 import { resumeMemoryJob } from './pool/pressure.mjs';
-import { isProcessAlive } from './proc.mjs';
 import { bestEffort } from './runtime.mjs';
 import { alert } from './save-branch.mjs';
 import { saveState } from './state.mjs';

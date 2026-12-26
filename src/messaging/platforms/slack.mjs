@@ -1,7 +1,7 @@
+import { trimOldest } from '#core/collections.mjs';
 import { forbidden, invalid, unavailable } from '#core/errors.mjs';
 
 import { SLACK_THREADS_KEPT } from '../constants.mjs';
-import { trimOldest } from '../utils.mjs';
 import { PlatformBase } from './base.mjs';
 import {
   createSlackCall,
@@ -23,6 +23,7 @@ import {
   slackError,
 } from './slack-events.mjs';
 
+/** @import { WebClient } from '@slack/web-api' */
 /** @import { App } from '@slack/bolt' */
 /** @import { ReactionAddedEvent } from '@slack/types' */
 /** @import { Logger } from 'pino' */
@@ -416,7 +417,7 @@ class SlackPlatform extends PlatformBase {
   /**
    * Posts a message, remembering the thread it went to.
    *
-   * @param {import('@slack/web-api').WebClient['apiCall']} call - Web API request
+   * @param {WebClient['apiCall']} call - Web API request
    * @param {string} chatId - Channel
    * @param {string} text - Slack mrkdwn
    * @param {string | null} threadTs - Thread to answer in

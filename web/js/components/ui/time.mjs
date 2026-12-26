@@ -1,6 +1,6 @@
 import { ago, dateTime } from '../../lib/format.mjs';
-import { useTick } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { useTick } from '../../lib/use-poll.mjs';
 import { Tooltip } from '../tooltip.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */

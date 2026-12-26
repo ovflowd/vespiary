@@ -8,8 +8,10 @@ import { checkLandingChoice } from '#git/queue/landing-decision.mjs';
 import { decisionAnswer, isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
+import { audit } from '../audit.mjs';
+import { actorOf, authOf } from '../auth/caller.mjs';
 import { visibleApproval } from '../auth/scope.mjs';
-import { actorOf, audit, authOf, validate } from '../helpers.mjs';
+import { validate } from '../validation.mjs';
 import { consumePasskey } from './merge-queue.mjs';
 
 /** @import { Approval, PersonPermissions } from '#services/types.d.ts' */

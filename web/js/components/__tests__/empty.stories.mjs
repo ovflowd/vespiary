@@ -1,5 +1,6 @@
 import { html } from '../../lib/html.mjs';
-import { Card, Empty } from '../ui.mjs';
+import { Card } from '../ui/card.mjs';
+import { Empty } from '../ui/empty.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

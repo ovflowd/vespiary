@@ -7,16 +7,6 @@ import { runInstallerScript } from './installer-download.mjs';
 
 /** @import { InstallResult, InstallStep } from '#cli/types.d.ts' */
 
-export {
-  AGENTS,
-  AGENT_NAMES,
-  parseAgentList,
-  planAgentInstall,
-  stepCommand,
-  userNpmPrefix,
-} from './install-plan.mjs';
-export { downloadHttps, runInstallerScript } from './installer-download.mjs';
-
 /**
  * Runs the command of one install step.
  *

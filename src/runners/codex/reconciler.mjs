@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-import { readTail } from '#core/fs.mjs';
+import { readTail } from '#core/file-tail.mjs';
 
 import { renderArgsEnv } from '../claude/units.mjs';
 import { INACTIVE_UNIT, STARTUP_GRACE_MS } from '../constants.mjs';

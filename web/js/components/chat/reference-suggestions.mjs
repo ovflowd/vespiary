@@ -10,6 +10,7 @@ import {
 import { ReferenceMark } from '../reference-chip.mjs';
 import { wrapIndex } from '../selection-index.mjs';
 
+/** @import { searchReferences } from '../../lib/references.mjs' */
 /** @import {Reference} from '../../lib/references.d.ts' */
 /** @import {Markup} from '../../types.d.ts' */
 
@@ -18,7 +19,7 @@ import { wrapIndex } from '../selection-index.mjs';
  * @param {string} text - Composer value
  * @param {(text:string)=>void} setText - Update the draft
  * @param {{current:HTMLTextAreaElement|null}} input - Composer field
- * @param {{load?:typeof import("../../lib/references.mjs").searchReferences,project?:string}} [options] - Search and scope
+ * @param {{load?:typeof searchReferences,project?:string}} [options] - Search and scope
  */
 export const useReferencePicker = (
   text,

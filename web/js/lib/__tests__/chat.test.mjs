@@ -2,24 +2,20 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { delayText } from '../../components/chat/waiting.mjs';
+import { textOfMarkdown as plainText } from '../../components/markdown/parse.mjs';
 import { api, ApiError } from '../api.mjs';
+import { chatPaste } from '../chat-paste.mjs';
+import { matchCommands } from '../chat/commands.mjs';
 import {
-  chatError,
   chatLoadError,
-  chatLoading,
-  chatMessages,
-  chatPaste,
-  clampWidth,
   dayLabel,
   loadChat,
-  matchCommands,
   mergeMessages,
-  MIN_WIDTH,
-  plainText,
   rateLimitText,
   sameDay,
-  shortcutLabel,
-} from '../chat.mjs';
+} from '../chat/messages.mjs';
+import { clampWidth, MIN_WIDTH, shortcutLabel } from '../chat/preferences.mjs';
+import { chatError, chatLoading, chatMessages } from '../chat/state.mjs';
 import { unreadOf } from '../conversation.mjs';
 import { sentence } from '../format.mjs';
 

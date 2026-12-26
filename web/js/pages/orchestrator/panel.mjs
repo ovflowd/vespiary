@@ -1,8 +1,9 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { Icon } from '../../components/icons.mjs';
-import { Card } from '../../components/ui.mjs';
+import { NudgeDialog } from '../../components/nudge-dialog.mjs';
+import { Card } from '../../components/ui/card.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
@@ -11,7 +12,6 @@ import {
   CONTROL_PROGRESS,
   controlOrchestrator,
   Controls,
-  NudgeDialog,
   removeOrchestrator,
 } from './controls.mjs';
 import { MAIN, showTab } from './fleet.mjs';

@@ -7,10 +7,12 @@ import { finalizeWorkspace } from '#executor/finalize.mjs';
 import { git, gitTry } from '#executor/git.mjs';
 import { addOwner } from '#test/services.mjs';
 
+import { control } from '../control.mjs';
 import { completeReport } from '../equivalence.mjs';
-import { control, lanes, readLane } from '../merge.mjs';
+import { lanes } from '../merge.mjs';
 import { digest } from '../policy.mjs';
 import { processProject } from '../processor.mjs';
+import { readLane } from '../state.mjs';
 import { group } from '../summary.mjs';
 import { repository } from './merge-repo.mjs';
 import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';

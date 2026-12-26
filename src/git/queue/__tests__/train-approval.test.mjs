@@ -6,8 +6,9 @@ import { it } from 'node:test';
 import { backfill } from '#store/migrations/063_merge_queue.mjs';
 import { createTestServices } from '#test/services.mjs';
 
+import { control } from '../control.mjs';
 import { fastForward } from '../fast-forward.mjs';
-import { control, readLane, saveLane } from '../merge.mjs';
+import { readLane, saveLane } from '../state.mjs';
 import { addFile, patches, setup } from './train-fixture.mjs';
 
 it('keeps the full reviewed range when a continuation supersedes queued work', async () => {

@@ -1,3 +1,5 @@
+/** @import { Queryable } from '../types.d.ts' */
+
 export const id = '060_review_convergence_mode';
 export const sqlite = 'SELECT 1;';
 export const postgres = sqlite;
@@ -102,7 +104,7 @@ const migrated = (row, instance) => {
  * chains without one so a manual replacement review keeps its format. A
  * strict reviewer still running keeps its strict report format.
  *
- * @param {import('../types.d.ts').Queryable} db - Migration transaction
+ * @param {Queryable} db - Migration transaction
  * @returns {Promise<void>}
  */
 export async function backfill(db) {

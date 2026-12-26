@@ -1,5 +1,6 @@
 import { DialogActions, Modal } from '../../components/dialog.mjs';
-import { SelectField, TextField } from '../../components/fields.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { TargetFields } from '../../components/model-picker.mjs';
 import { ProviderFallback } from '../../components/provider-fallback.mjs';
 import { api } from '../../lib/api.mjs';

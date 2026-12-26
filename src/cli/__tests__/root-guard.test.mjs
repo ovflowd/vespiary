@@ -17,6 +17,8 @@ import { assertReachable, serviceAccount } from '../service-account.mjs';
 import { renderAgentUnits } from '../systemd.mjs';
 import { tempDir } from './fixtures/cli.mjs';
 
+/** @import { Command } from 'commander' */
+
 const me = userInfo();
 const linux = process.platform === 'linux' && me.uid !== 0;
 
@@ -44,9 +46,9 @@ const ROOT_COMMANDS = new Set([
 /**
  * Every command of the program that does something, by its full name.
  *
- * @param {import('commander').Command} command - Where to look
+ * @param {Command} command - Where to look
  * @param {string[]} [names] - The names above it
- * @returns {[string, import('commander').Command][]} The commands
+ * @returns {[string, Command][]} The commands
  */
 const leaves = (command, names = []) =>
   command.commands.flatMap(child => {

@@ -1,14 +1,17 @@
 import { notFound } from '#core/errors.mjs';
 import { digest } from '#git/queue/policy.mjs';
 import { parseRemote, repoWebUrl } from '#git/remote.mjs';
+import { fromJson } from '#store/columns.mjs';
+import { inProjects, whereClause } from '#store/sql.mjs';
 
 import { createAuditService } from '../audit.mjs';
-import { scrubActor } from '../logs.mjs';
-import { fromJson, inProjects, whereClause } from '../utils.mjs';
+import { scrubActor } from '../logs/redaction.mjs';
 import { groupedRows } from './followup-groups.mjs';
 import { followupText, makeCleanUp, makeQueueJob } from './followup-jobs.mjs';
 import { audiences, decisionFor, openCondition } from './followup-rules.mjs';
 import { makeTick } from './followup-upkeep.mjs';
+
+/** @import { GroupQuery } from './followup-groups.mjs' */
 
 export { followupText };
 
@@ -154,7 +157,7 @@ const exportClaims = (deps, get) => ({
 const makeGroups =
   deps =>
   /** @param {Scope} scope - Authorized visibility
-   * @param {import('./followup-groups.mjs').GroupQuery} options - Group page */
+   * @param {GroupQuery} options - Group page */
   async (scope, options) => {
     const result = await groupedRows(
       deps.store,

@@ -1,7 +1,8 @@
 import { listensTo } from '#services/permissions.mjs';
 
+import { notOpen, verdictText } from './approval-text.mjs';
 import { tryDecide } from './chat-approvals.mjs';
-import { notOpen, recordInbound, verdictText } from './chat-utils.mjs';
+import { recordInbound } from './chat-audit.mjs';
 import { THUMBS_DOWN, THUMBS_UP } from './constants.mjs';
 import { baseEmoji } from './intent.mjs';
 import { mayApprove, platformReactionSchema } from './model.mjs';

@@ -41,7 +41,7 @@ import { saveWithoutEnter } from './pending-chip.mjs';
  * A group with a single text setting.
  *
  * @param {string} name - The field key
- * @returns The group schema
+ * @returns {{ type: string; properties: { [x: string]: { type: string; }; }; }} The group schema
  */
 const group = name => ({
   type: 'object',

@@ -9,10 +9,12 @@ import {
   setRequestDraftOwner,
 } from '../request-drafts.mjs';
 
+/** @import * as RequestDraftsModule from '../request-drafts.mjs' */
+
 /**
  * Reload the draft module with the same tab storage and no in-memory state.
  * @param {string} reload - Identifies the new module instance
- * @returns {Promise<typeof import('../request-drafts.mjs')>} Fresh module
+ * @returns {Promise<typeof RequestDraftsModule>} Fresh module
  */
 const reloadDrafts = reload => {
   const url = new URL('../request-drafts.mjs', import.meta.url);

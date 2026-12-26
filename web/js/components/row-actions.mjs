@@ -2,7 +2,7 @@ import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { classes, html } from '../lib/html.mjs';
 import { InMenu } from '../lib/menu.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
 import { Icon } from './icons.mjs';
 import { Toggletip } from './tooltip.mjs';
 

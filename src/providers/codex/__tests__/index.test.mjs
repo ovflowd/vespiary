@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 
 import { defaultSettings } from '#config/settings.mjs';
 import { nudgeText } from '#orchestrator/messages.mjs';
-import { classifyPane } from '#orchestrator/pane.mjs';
+import { classifyPane } from '#orchestrator/pane-input.mjs';
 
 import {
   buildOptions,

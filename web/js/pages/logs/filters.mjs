@@ -1,17 +1,15 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import {
-  SEARCH_DELAY_MS,
-  SelectField,
-  TextField,
-} from '../../components/fields.mjs';
+import { SEARCH_DELAY_MS } from '../../components/fields/search-field.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { FilterChips } from '../../components/filter-chips.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
-import { useDebounced } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { scrubText } from '../../lib/log-text.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { setQuery } from '../../lib/router.mjs';
+import { useDebounced } from '../../lib/use-poll.mjs';
 import { CATEGORY_LABELS, LEVELS } from './rows.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */

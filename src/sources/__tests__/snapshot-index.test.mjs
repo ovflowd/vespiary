@@ -37,6 +37,8 @@ import { SNAPSHOT_INDEX_PREFIX } from '../constants.mjs';
 import { createSourceGit } from '../git.mjs';
 import { pullSnapshot } from '../snapshot.mjs';
 
+/** @import { PullInput } from '../types.d.ts' */
+
 const git = createSourceGit();
 
 /** A loop that keeps trying to make a folder at the path it is given. */
@@ -55,7 +57,7 @@ const KEEP_MAKING = `
  *
  * @param {AsyncDisposableStack} stack - Removes the folders at the end
  * @param {string} [home] - A Vespiary home that is there already
- * @returns {Promise<{ site: string, gitDir: string, base: string, input: import('../types.d.ts').PullInput }>}
+ * @returns {Promise<{ site: string, gitDir: string, base: string, input: PullInput }>}
  * The project
  */
 const pulledProject = async (stack, home) => {
@@ -124,7 +126,7 @@ const indexFolders = async gitDir => {
  * Pulls after the server changed, and checks that the snapshot holds what
  * the server holds and that the pull left no lock behind.
  *
- * @param {{ site: string, gitDir: string, input: import('../types.d.ts').PullInput }} project
+ * @param {{ site: string, gitDir: string, input: PullInput }} project
  * - The project
  * @returns {Promise<string>} The snapshot's commit
  */

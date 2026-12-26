@@ -3,7 +3,8 @@ import { expect } from 'storybook/test';
 import { html } from '../../lib/html.mjs';
 import { ActionsCell } from '../row-actions.mjs';
 import { RowCards } from '../row-cards.mjs';
-import { ACTIONS_COLUMN, Badge } from '../ui.mjs';
+import { Badge } from '../ui/badge.mjs';
+import { ACTIONS_COLUMN } from '../ui/data-table.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

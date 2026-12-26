@@ -5,9 +5,10 @@ import { effort, validEffort } from '#config/effort.mjs';
 import { modelId } from '#config/fields.mjs';
 import { providerEffort } from '#config/provider-default.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
+import { parseInput } from '#core/validation.mjs';
 import { jobRoleQuery, roleProblem } from '#providers/roles.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 
-import { fromJson, parseInput, toJson } from '../utils.mjs';
 import { accountFields, changeAccount } from './account.mjs';
 import {
   resetProviderWait,
@@ -17,6 +18,8 @@ import {
 import { validatePin } from './pin.mjs';
 import { jobSubject, lockJob, reload } from './rows.mjs';
 
+/** @import { Settings } from '#config/types.d.ts' */
+/** @import { Row } from '#store/types.d.ts' */
 /** @import { Actor, Job, QueueDeps } from '../types.d.ts' */
 
 export const modelSchema = z.strictObject({
@@ -72,7 +75,7 @@ function selectNodes(nodes, { saved, model }, choose) {
 
 /**
  * Resolve the base and node choices before validating the effort.
- * @param {Pick<import('#config/types.d.ts').Settings, 'providers'|'swarm'>} config - Routing defaults
+ * @param {Pick<Settings, 'providers'|'swarm'>} config - Routing defaults
  * @param {Record<string, unknown>} overrides - Project overrides
  * @param {string} provider - Provider id
  * @param {{model?:string|null, effort?:string|null,nodeAffinity?:string|null,saved?:z.output<typeof nodeTargets>,job?:{kind:string,mode:"rw"|"ro"}}} input - Job fields
@@ -340,7 +343,7 @@ export const resolveTarget = async (deps, overrides, provider, input) => {
 };
 
 /** Reads snapshots from current and pre-snapshot queued jobs.
- * @param {import('#store/types.d.ts').Row} row - Locked job
+ * @param {Row} row - Locked job
  */
 export function savedTargets(row) {
   return parseInput(
@@ -355,7 +358,7 @@ export function savedTargets(row) {
   );
 }
 
-/** @param {import('#store/types.d.ts').Row} row - Current job
+/** @param {Row} row - Current job
  * @param {number} [revision] - Expected job update stamp */
 function assertRevision(row, revision) {
   const current = {
@@ -372,7 +375,7 @@ function assertRevision(row, revision) {
 
 /** Resolve a queued job edit against its routing context.
  * @param {QueueDeps} deps - Queue services
- * @param {import('#store/types.d.ts').Row} row - Locked job
+ * @param {Row} row - Locked job
  * @param {string} provider - Provider after applying the edit
  * @param {{patch: z.output<typeof modelPatchSchema>, partial?: boolean}} edit - Model edit
  */
@@ -446,7 +449,7 @@ export const setModel = async (deps, id, input, { by, ...actor }) => {
 
 /**
  * Apply the node snapshot before checking rejected or exhausted models.
- * @param {import('#store/types.d.ts').Row} candidate - Queued job
+ * @param {Row} candidate - Queued job
  * @param {string} nodeId - Leasing node
  */
 export const selectNodeTarget = (candidate, nodeId) => {

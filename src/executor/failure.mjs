@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 
-import { readTail } from '#core/fs.mjs';
+import { readTail } from '#core/file-tail.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { redactUserinfo } from '#core/url.mjs';
 

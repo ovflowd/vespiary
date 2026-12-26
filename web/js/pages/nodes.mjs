@@ -8,18 +8,15 @@ import { LiveBadge } from '../components/live-badge.mjs';
 import { NodeCard } from '../components/node-card.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
 import { TunnelSettings } from '../components/tunnel-summary.mjs';
-import {
-  Badge,
-  Card,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  PageHeader,
-} from '../components/ui.mjs';
+import { Badge } from '../components/ui/badge.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { Empty } from '../components/ui/empty.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { Loaded } from '../components/ui/loaded.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
 import { api } from '../lib/api.mjs';
 import { CLUSTER_EVENTS } from '../lib/constants.mjs';
 import { pct } from '../lib/format.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { cpuScale, loadCluster } from '../lib/node-stats.mjs';
 import { isAdmin } from '../lib/rights.mjs';
@@ -28,6 +25,7 @@ import { loadSection } from '../lib/settings.mjs';
 import { status } from '../lib/status.mjs';
 import { TunnelContext, tunnelState } from '../lib/tunnel.mjs';
 import { availableUpdates } from '../lib/updates.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { AddNodeDialog } from './nodes/add-node.mjs';
 import { NodeCapabilities } from './nodes/capabilities.mjs';
 import { NodeFiles } from './nodes/files.mjs';

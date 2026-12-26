@@ -1,7 +1,7 @@
 import { api } from './api.mjs';
 import { PROVIDERS } from './constants.mjs';
 import { providerLabel } from './format.mjs';
-import { useResource } from './hooks.mjs';
+import { useResource } from './use-resource.mjs';
 
 /** @import { ProviderInfo } from '../types.d.ts' */
 

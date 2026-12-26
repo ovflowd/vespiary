@@ -1,7 +1,7 @@
 import { api } from './api.mjs';
-import { useResource } from './hooks.mjs';
 import { providerModelsVersion } from './provider-models.mjs';
 import { loadSection } from './settings.mjs';
+import { useResource } from './use-resource.mjs';
 
 /** @typedef {{name:string,disabledEfforts?:Record<string,string>,defaultEffort?:string,label?:string,description?:string,disabledReason?:string,efforts?:string[],context?:number|null}} Choice */
 /** @typedef {{model?:string|null,effort?:string|null,effortOverride?:boolean,swarm?:{model?:string|null,effort?:string|null}|null,lastRuns?:{accountId:string|null,model:string}[]}} KnownDefaults */

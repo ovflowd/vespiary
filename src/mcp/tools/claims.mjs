@@ -9,9 +9,11 @@ import {
 import { orchestratorOfScope } from '#orchestrator/instances.mjs';
 
 import { IDEMPOTENT_WRITE } from '../constants.mjs';
-import { audit, defineTool, isoTime, result } from './shared.mjs';
+import { audit } from './audit.mjs';
+import { defineTool } from './definition.mjs';
+import { isoTime, result } from './result.mjs';
 
-/** @import { ToolCall } from '../types.d.ts' */
+/** @import { ToolCall, ToolResult } from '../types.d.ts' */
 
 const workKey = z
   .string()
@@ -66,9 +68,9 @@ export const claimTools = [
     /**
      * Runs `claim_work`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ key: string; ttl_min: number }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const holder = holderOf(call);
@@ -103,9 +105,9 @@ export const claimTools = [
     /**
      * Runs `release_work`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ key: string }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const holder = holderOf(call);
@@ -143,9 +145,9 @@ export const claimTools = [
     /**
      * Runs `list_claims`.
      *
-     * @param _args - The validated input (unused)
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {Record<string, never>} _args - The validated input (unused)
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(_args, call) {
       const leases = await call.services.leases.list(WORK_CLAIM_PREFIX);

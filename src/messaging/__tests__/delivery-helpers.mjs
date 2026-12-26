@@ -13,6 +13,8 @@ import { createPlatform as discordPlatform } from '../platforms/discord.mjs';
 import { createPlatform as slackPlatform } from '../platforms/slack.mjs';
 import { createPlatform as telegramPlatform } from '../platforms/telegram.mjs';
 
+/** @import { ClientOptions } from 'discord.js' */
+/** @import { TestContext } from 'node:test' */
 /** @import { Harness } from './fixtures/harness.mjs' */
 
 const { Events, GatewayIntentBits, Partials } = Discord;
@@ -72,7 +74,7 @@ const pausedAdapter = (boundary, pause, sent) => {
   };
   class Client extends EventEmitter {
     rest = { request: async () => {} };
-    /** @param {import('discord.js').ClientOptions} options - REST transport */
+    /** @param {ClientOptions} options - REST transport */
     constructor(options) {
       super();
       this.request = options.rest?.makeRequest ?? makeRequest;
@@ -154,7 +156,7 @@ const pausedAdapter = (boundary, pause, sent) => {
 
 /**
  * Runs Bolt's HTTP client with a fake receiver and one retried content request.
- * @param {import('node:test').TestContext} test - The current test
+ * @param {TestContext} test - The current test
  * @param {() => Promise<void>} pause - Point at which access changes
  * @param {string[]} sent - Delivered content
  * @param {object} [config] - HTTP retry and transport overrides

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { Badge } from '../../../components/ui.mjs';
+import { Badge } from '../../../components/ui/badge.mjs';
 import { CheckBadge } from '../shared.mjs';
 
 const CHECK = {

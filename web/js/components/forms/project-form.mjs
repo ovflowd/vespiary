@@ -1,10 +1,12 @@
 import { api } from '../../lib/api.mjs';
 import { clusterPush, CLUSTER_PUSH_NOTE } from '../../lib/branch-push.mjs';
-import { useDraft } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { useDraft } from '../../lib/use-draft.mjs';
+import { ChipsField } from '../chips-field.mjs';
 import { useProjectSubmit } from '../dialog.mjs';
-import { ChipsField, SelectField, TextField } from '../fields.mjs';
+import { SelectField } from '../fields/select-field.mjs';
+import { TextField } from '../fields/text-field.mjs';
 import { FormFooter } from './form-footer.mjs';
 import { SubmitForm } from './submit-form.mjs';
 

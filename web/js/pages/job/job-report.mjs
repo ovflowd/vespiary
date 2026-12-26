@@ -1,14 +1,14 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { Markdown } from '../../components/markdown.mjs';
 import { SkeletonText } from '../../components/skeleton.mjs';
-import { FormError } from '../../components/ui.mjs';
+import { FormError } from '../../components/ui/form-error.mjs';
 import { api } from '../../lib/api.mjs';
 import { RESULT_SUMMARY_CHARS } from '../../lib/constants.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 
 /**
  * @param {string} jobId - The job

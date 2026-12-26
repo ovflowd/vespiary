@@ -22,6 +22,8 @@ import {
 } from './constants.mjs';
 import { endAlerts } from './start-backoff.mjs';
 
+/** @import { Said } from '#providers/sign-in-refusal.mjs' */
+/** @import { OrchestratorRuntime } from './runtime.mjs' */
 /** @import { ChildProcess } from 'node:child_process' */
 /**
  * @import {
@@ -44,7 +46,7 @@ import { endAlerts } from './start-backoff.mjs';
  * @property {string | null} error - Why the turn failed, once known
  * @property {boolean} completed - Saw the provider's final success event
  * @property {string | null} providerError - An error from the output stream
- * @property {import('#providers/sign-in-refusal.mjs').Said} said - The same,
+ * @property {Said} said - The same,
  * by what kind of event said it
  * @property {NodeJS.Signals | null} signal - Signal that ended the child
  * @property {string} stderr - The end of the provider's stderr, longer than
@@ -430,7 +432,7 @@ export const wakePrompt = lines =>
 /**
  * Ends the alert about a child that would not stop once it is gone.
  * @param {Promise<TurnResult | null>} turn - The turn it runs
- * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Session owner
+ * @param {OrchestratorRuntime} runtime - Session owner
  * @param {string} kind - The alert's kind
  */
 const endOnExit = async (turn, runtime, kind) => {
@@ -471,7 +473,7 @@ export class HeadlessTermination {
   /**
    * Bound the caller's wait without resolving the underlying turn.
    * @param {Promise<TurnResult | null> | null} turn - The running turn
-   * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Session owner
+   * @param {OrchestratorRuntime} runtime - Session owner
    * @returns {Promise<boolean>} Whether the turn ended before the deadline
    */
   async wait(turn, runtime) {

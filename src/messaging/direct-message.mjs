@@ -10,7 +10,13 @@ import { readableProjects, seesProject } from '#services/read-scope.mjs';
 import { identityOn } from './model.mjs';
 import { canUseWebChat, channelsWithWeb } from './web-chat.mjs';
 
-/** @import { Person, Services } from '#services/types.d.ts' */
+/**
+ * @import {
+ *   NotificationVisibility,
+ *   Person,
+ *   Services,
+ * } from '#services/types.d.ts'
+ */
 /** @import { ChannelConfig, ChannelRuntime, HubDeps, OutboundMessage, PlatformMessage, ReplyOptions } from './types.d.ts' */
 
 /**
@@ -150,7 +156,7 @@ export const lookupRecipient = async (services, id) => {
 };
 
 /** @param {Person} person - Current recipient
- * @param {import('#services/types.d.ts').NotificationVisibility} visibility - Required grants
+ * @param {NotificationVisibility} visibility - Required grants
  * @param {boolean} deferred - Whether the reply answers a request
  */
 const canReceiveReply = (person, visibility, deferred) => {
@@ -177,7 +183,7 @@ const canReceiveReply = (person, visibility, deferred) => {
  * Guard a chat reply at every submission attempt, including adapter retries.
  * @param {HubDeps} deps - Current resources and channel state
  * @param {{ person: Person, runtime: ChannelRuntime, destination: string,
- * visibility?: import('#services/types.d.ts').NotificationVisibility,
+ * visibility?: NotificationVisibility,
  * deferred?: boolean }} reply - Prepared reply
  * @returns {DispatchDm} Submission guard
  */

@@ -1,6 +1,7 @@
 import { html } from '../lib/html.mjs';
-import { DataTable } from './ui.mjs';
+import { DataTable } from './ui/data-table.mjs';
 
+/** @import { ComponentProps } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
 
 /**
@@ -10,7 +11,7 @@ import { DataTable } from './ui.mjs';
  * and ends with the actions. `row-extra` cells only show as a column, and
  * `wide-only` ones not where the columns are tight.
  *
- * @param {import('preact').ComponentProps<typeof DataTable>} props - Those of
+ * @param {ComponentProps<typeof DataTable>} props - Those of
  * the table
  * @returns {Markup} The table
  */

@@ -3,6 +3,8 @@ import { relative, resolve } from 'node:path';
 
 import { z } from 'zod';
 
+/** @import { TestEvent } from 'node:test/reporters' */
+
 const transition = z.tuple([
   z.enum(['test:enqueue', 'test:dequeue', 'test:complete']),
   z.string(),
@@ -11,7 +13,7 @@ const transition = z.tuple([
 /**
  * File wrappers complete immediately even when ordered test results are waiting
  * for an earlier file. Save each transition before the runner can be stopped.
- * @param {import('node:test/reporters').TestEvent} event - Runner event
+ * @param {TestEvent} event - Runner event
  */
 export function recordProgress(event) {
   const path = process.env.VESPIARY_GATE_REPORT;

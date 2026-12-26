@@ -3,9 +3,11 @@ import {
   resolveReference,
 } from '../components/reference-chip.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
-import { Card, ErrorNotice, PageHeader } from '../components/ui.mjs';
-import { useResource } from '../lib/hooks.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
 import { html } from '../lib/html.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 
 /**
  * Public mention profile, limited to the directory fields.

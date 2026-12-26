@@ -2,7 +2,8 @@ import { chmod, mkdir, mkdtemp, rename, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { unavailable } from '#core/errors.mjs';
-import { pathExists, readTextFile } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { readTextFile } from '#core/fs.mjs';
 
 import { GIT_TIMEOUTS, HARDENED_GIT } from './constants.mjs';
 import { chmodNoFollow } from './files.mjs';

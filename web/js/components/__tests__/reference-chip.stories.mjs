@@ -12,6 +12,8 @@ import {
   ReferenceMark,
 } from '../reference-chip.mjs';
 
+/** @import { resolveReference } from '../reference-chip.mjs' */
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 /** @import { Reference } from '../../lib/references.d.ts' */
 /** @type {Reference} */
 const issue = {
@@ -27,7 +29,7 @@ const issue = {
   assignee: 'alice',
 };
 
-/** @type {import('@storybook/preact-vite').Meta<typeof ReferenceChip>} */
+/** @type {Meta<typeof ReferenceChip>} */
 export default {
   title: 'Components/ReferenceChip',
   component: ReferenceChip,
@@ -201,7 +203,7 @@ export const ProgressReferences = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof ReferenceChip>} */
+/** @type {StoryObj<typeof ReferenceChip>} */
 export const ProjectChange = {
   render: () => {
     const [project, setProject] = useState('first');
@@ -226,6 +228,6 @@ export const ProjectChange = {
   },
 };
 
-/** @type {typeof import('../reference-chip.mjs').resolveReference} */
+/** @type {typeof resolveReference} */
 const resolveForProject = async (_ref, _signal, project) =>
   project === 'first' ? issue : new Promise(() => {});

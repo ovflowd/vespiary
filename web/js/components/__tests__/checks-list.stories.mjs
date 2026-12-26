@@ -2,7 +2,8 @@ import { expect, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { ChecksList } from '../checks-list.mjs';
-import { Card, Empty } from '../ui.mjs';
+import { Card } from '../ui/card.mjs';
+import { Empty } from '../ui/empty.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 /** @import { CheckItem } from '../../types.d.ts' */

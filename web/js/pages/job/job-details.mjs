@@ -7,7 +7,7 @@ import { ProjectLink } from '../../components/project-link.mjs';
 import { RelationEvents } from '../../components/relations.mjs';
 import { Timeline } from '../../components/timeline.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
-import { Card } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { actorText } from '../../lib/actors.mjs';
 import { api } from '../../lib/api.mjs';
@@ -18,13 +18,14 @@ import {
   duration,
   sentenceCase,
 } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { status } from '../../lib/status.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { JobAccount, loadAccount } from './job-account.mjs';
 import { JobReport } from './job-report.mjs';
 
+/** @import { Project } from '../../components/project-link.mjs' */
 /** @import { Markup, TimelineEntry, TimelineKind } from '../../types.d.ts' */
 
 /**
@@ -233,7 +234,7 @@ const WhereItRuns = ({ job, nodeName }) =>
  * accounts as given.
  *
  * @param
- * {{ job: any, reload?:()=>void, project?: import('../../components/project-link.mjs').Project, nodeName?: string | null, accounts?: any[] }}
+ * {{ job: any, reload?:()=>void, project?: Project, nodeName?: string | null, accounts?: any[] }}
  * props - The job, the names of its project and node, and the accounts, when
  * known
  * @returns {Markup} The card

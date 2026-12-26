@@ -1,20 +1,22 @@
 import { useEffect, useState } from 'preact/hooks';
 
+import { loadCommands } from '../../lib/chat/commands.mjs';
+import { markChatRead } from '../../lib/chat/messages.mjs';
+import {
+  chatPreference,
+  OPEN_KEY,
+  coarsePointer,
+  toggleChat,
+} from '../../lib/chat/preferences.mjs';
 import {
   chatDraft,
   chatGeneration,
-  chatPreference,
-  followChat,
-  OPEN_KEY,
   resetChat,
   chatIdentity,
   chatOpen,
   inboxOpen,
-  coarsePointer,
-  loadCommands,
-  markChatRead,
-  toggleChat,
-} from '../../lib/chat.mjs';
+} from '../../lib/chat/state.mjs';
+import { followChat } from '../../lib/chat/subscription.mjs';
 import { useMedia } from '../../lib/hooks.mjs';
 import { requestDraft } from '../../lib/request-drafts.mjs';
 

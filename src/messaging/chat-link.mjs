@@ -1,6 +1,7 @@
 import { hasErrorCode } from '#core/errors.mjs';
 
-import { recordInbound, replyTo } from './chat-utils.mjs';
+import { recordInbound } from './chat-audit.mjs';
+import { replyTo } from './chat-replies.mjs';
 import { LINK_ATTEMPTS_PER_HOUR } from './constants.mjs';
 import { platformLabel } from './model.mjs';
 

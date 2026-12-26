@@ -3,28 +3,26 @@ import { useState } from 'preact/hooks';
 import { Modal } from '../components/dialog.mjs';
 import { AccountForm } from '../components/forms/account-form.mjs';
 import { Icon } from '../components/icons.mjs';
-import { useRecords } from '../components/pagination.mjs';
 import { ProviderStatus } from '../components/providers.mjs';
 import { RowCards } from '../components/row-cards.mjs';
-import {
-  ACTIONS_COLUMN,
-  Card,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  SectionHeader,
-} from '../components/ui.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { ACTIONS_COLUMN } from '../components/ui/data-table.mjs';
+import { Empty } from '../components/ui/empty.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { Loaded } from '../components/ui/loaded.mjs';
+import { SectionHeader } from '../components/ui/section-header.mjs';
 import { useWindowsByAccount } from '../components/usage-windows.mjs';
 import { api } from '../lib/api.mjs';
 import { PROVIDERS } from '../lib/constants.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { canSignIn } from '../lib/login.mjs';
+import { useRecords } from '../lib/use-pagination.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { ChangeWeight, ReplaceSecret } from './accounts/account-dialogs.mjs';
 import { AccountRow } from './accounts/account-row.mjs';
 import { SignIn } from './accounts/sign-in.mjs';
 
-/** @import { Markup } from '../types.d.ts' */
+/** @import { Markup, Resource } from '../types.d.ts' */
 
 export const ACCOUNT_COLUMNS = [
   'Account',
@@ -115,7 +113,7 @@ const AccountDialogs = ({
  * Every account, kept fresh: limits reset and shares move while the page is
  * open.
  *
- * @returns {import('../types.d.ts').Resource<any>} The accounts
+ * @returns {Resource<any>} The accounts
  */
 const useAccounts = () =>
   useResource(signal => api.get('/accounts', { signal }), [], {

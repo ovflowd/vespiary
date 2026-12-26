@@ -6,6 +6,7 @@ import { hostRequest } from '#git/http.mjs';
 import { adapters, callHost, hostOperation, targetOf } from './adapters.mjs';
 import { authMethods, capability, permissions } from './catalogue.mjs';
 
+/** @import { HostResponse } from '#git/http.mjs' */
 /** @import { FetchLike } from '#git/types.d.ts' */
 /** @import { AuthKind, Capability, Grant, HostTarget, Inspection, Level, Selection } from './types.d.ts' */
 
@@ -112,7 +113,7 @@ const reportsScopes = (target, auth, token) =>
  * Read the host's self-reported scopes and expiry.
  * @param {FetchLike} fetch - Guarded transport
  * @param {HostTarget} target - Host and base
- * @param {{auth:AuthKind,token:string,identity:import('#git/http.mjs').HostResponse}} input - Credential and identity response
+ * @param {{auth:AuthKind,token:string,identity:HostResponse}} input - Credential and identity response
  * @returns {Promise<{scopes:string[]|null,expiresAt:number|null}>} Reported grants
  */
 const tokenInfo = async (fetch, target, { auth, token, identity }) => {
@@ -188,7 +189,7 @@ export const covers = (kind, scopes, wanted) => {
 
 /**
  * Determine whether a provider supplied a continuation marker.
- * @param {import('#git/http.mjs').HostResponse} response - Page of results
+ * @param {HostResponse} response - Page of results
  * @returns {boolean} Whether another page may exist
  */
 const hasMore = ({ headers, body }) =>
@@ -218,7 +219,7 @@ const listingSample = (sample, items, preferPrivate) =>
     ? (items.find(privateRepo) ?? sample ?? items[0])
     : sample;
 
-/** @param {import('#git/http.mjs').HostResponse} result - Current page
+/** @param {HostResponse} result - Current page
  * @param {number|null} total - Reported total
  * @param {number} count - Items seen so far
  * @param {boolean} needsPrivate - Whether a private sample is still sought
@@ -278,7 +279,7 @@ const listing = async (fetch, target, path, credential) => {
 
 /**
  * Is an API response explicit about denied access?
- * @param {import('#git/http.mjs').HostResponse} response - Provider response
+ * @param {HostResponse} response - Provider response
  * @returns {boolean} Whether the credential was denied
  */
 export const permissionDenied = ({ status, body, headers }) =>
@@ -319,15 +320,17 @@ const check = async (fetch, target, context, { group, access }) => {
         : 'missing',
     };
   }
-  const response = await Promise.resolve()
-    .then(() =>
-      hostOperation(fetch, target, {
-        ...credential,
-        group,
-        resource: { repo, organization },
-      })
-    )
-    .catch(() => null);
+  let response;
+  try {
+    response = await hostOperation(fetch, target, {
+      ...credential,
+      group,
+      resource: { repo, organization },
+    });
+  } catch {
+    // Unsupported probes and transport failures leave the grant unverified.
+    response = null;
+  }
   let status = /** @type {Grant['status']} */ ('unverified');
   if (response && permissionDenied(response)) {
     status = 'missing';
@@ -349,7 +352,7 @@ const check = async (fetch, target, context, { group, access }) => {
 
 /**
  * Verify the identity before storing or reporting any grant.
- * @param {import('#git/http.mjs').HostResponse} identity - Identity response
+ * @param {HostResponse} identity - Identity response
  * @param {HostTarget} target - Host
  * @param {string} token - Credential to mask
  * @returns {string} Verified account name

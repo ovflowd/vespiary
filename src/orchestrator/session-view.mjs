@@ -1,4 +1,4 @@
-import { classifyPane } from './pane.mjs';
+import { classifyPane } from './pane-input.mjs';
 
 /** @import { TmuxDriver } from './tmux/driver.mjs' */
 /** @import { Session } from './types.d.ts' */

@@ -7,16 +7,20 @@ import { previewLink } from '../lib/job-references.mjs';
 import { scopes } from '../lib/memory-filters.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { authState } from '../lib/session.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
 import { countWords } from './count-label.mjs';
 import { ClampedMarkdown } from './markdown.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { RowAction, RowActions } from './row-actions.mjs';
 import { Snippet } from './snippet.mjs';
 import { workTitle } from './truncated-text.mjs';
-import { Badge, Card, Time } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { Card } from './ui/card.mjs';
+import { Time } from './ui/time.mjs';
 import { UserLink } from './user-link.mjs';
 
+/** @import { Pages } from '../lib/bulk.mjs' */
+/** @import { Project } from './project-link.mjs' */
 /** @import { Markup } from '../types.d.ts' */
 /** @param {string} scope - Where a memory counts
  * @returns {string|undefined} That for one memory, e.g. `Project` */
@@ -25,7 +29,7 @@ const scopeLabel = scope =>
     ? 'Project'
     : scopes.find(({ value }) => value === scope)?.label;
 
-/** @typedef {{projects?:import('./project-link.mjs').Project[],items:any[],pages?:import('../lib/bulk.mjs').Pages<any>,remove?:(items:any[])=>Promise<void>,admin?:boolean,personal?:boolean,edit?:(item:any)=>void,history?:(item:any)=>void,change?:(action:string,item:any)=>unknown,openRouteLinksInNewTab?:boolean}} ListProps */
+/** @typedef {{projects?:Project[],items:any[],pages?:Pages<any>,remove?:(items:any[])=>Promise<void>,admin?:boolean,personal?:boolean,edit?:(item:any)=>void,history?:(item:any)=>void,change?:(action:string,item:any)=>unknown,openRouteLinksInNewTab?:boolean}} ListProps */
 
 /** @param {{item:any,edit:(item:any)=>void,history?:(item:any)=>void,change:(action:string,item:any)=>unknown}} props - Allowed row operations */
 const Actions = ({ item, edit, history, change }) => {

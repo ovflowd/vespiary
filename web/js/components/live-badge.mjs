@@ -2,9 +2,9 @@ import { classes, html } from '../lib/html.mjs';
 import { connection, CONNECTION_TEXT } from '../lib/live.mjs';
 import { Tooltip } from './tooltip.mjs';
 
-/** @import { ConnectionState, Markup } from '../types.d.ts' */
+/** @import { ConnectionState, Markup, Tone } from '../types.d.ts' */
 
-/** @type {Record<ConnectionState, import('../types.d.ts').Tone>} */
+/** @type {Record<ConnectionState, Tone>} */
 const TONES = { open: 'ok', connecting: 'warn', offline: 'danger' };
 
 /** What each state of the stream means for the view, in its tooltip. */

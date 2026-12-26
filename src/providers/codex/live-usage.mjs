@@ -2,18 +2,17 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
-import { lstatOrNull, readFrom } from '#core/fs.mjs';
+import { readFrom } from '#core/file-follow.mjs';
+import { lstatOrNull } from '#core/fs.mjs';
 
 import { CODEX_WINDOW_SCAN } from '../constants.mjs';
-import {
-  findCodexRollout,
-  newestWindows,
-  rolloutLineWindows,
-} from '../usage-windows.mjs';
+import { newestWindows } from '../usage-windows.mjs';
 import { parseJsonLine } from '../utils.mjs';
 import { codexUsage } from './parser.mjs';
+import { findCodexRollout } from './rollouts.mjs';
+import { rolloutLineWindows } from './usage-windows.mjs';
 
-/** @import { UsageEntry } from '../types.d.ts' */
+/** @import { ObservedWindow, UsageEntry } from '../types.d.ts' */
 
 const modelId = z.string().min(1).max(200);
 const count = z.number().int().nonnegative();
@@ -30,7 +29,7 @@ const totals = z.object({
  * incomplete writes and long stretches of tool output.
  *
  * @param {Record<string,string>} env - The wrapper environment
- * @returns {(thread: string | null, final?: boolean) => Promise<{usage: UsageEntry | null, windows: import("../types.d.ts").ObservedWindow[]} | null>} Latest totals and limits
+ * @returns {(thread: string | null, final?: boolean) => Promise<{usage: UsageEntry | null, windows: ObservedWindow[]} | null>} Latest totals and limits
  */
 export const codexUsageReader = env => {
   /** @type {string | null} */
@@ -40,7 +39,7 @@ export const codexUsageReader = env => {
   /** @type {string | null} */
   let model = null;
 
-  /** @type {import("../types.d.ts").ObservedWindow[]} */
+  /** @type {ObservedWindow[]} */
   let windows = [];
   let offset = 0;
 

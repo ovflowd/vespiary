@@ -13,6 +13,7 @@ import { pickFlow, startCli } from './login-cli.mjs';
 import { readLoginOutput, viewOf } from './login-output.mjs';
 import { getProvider } from './registry.mjs';
 
+/** @import { TestResult } from './types.d.ts' */
 /** @import { Logger } from 'pino' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { SignInLink } from '#core/qr.mjs' */
@@ -207,7 +208,7 @@ const verify = async (manager, session) => {
   session.state = 'verifying';
   const { token } = session;
   session.token = null;
-  /** @type {import('./types.d.ts').TestResult | undefined} */
+  /** @type {TestResult | undefined} */
   let result;
   await release(session, async stage => {
     result = await accounts.test(session.account.id, stage);
@@ -600,7 +601,6 @@ const submitCode = async (manager, { id, owner, code }) => {
  *
  * @param {LoginSessionsDeps} deps - Services, logger, clock, settings and the
  * terminal factory
- * @returns The sign-in operations
  */
 export const createLoginSessions = deps => {
   const manager = {

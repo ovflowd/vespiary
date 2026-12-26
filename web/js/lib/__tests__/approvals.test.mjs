@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { describeChanges } from '#sources/summary.mjs';
-import { approvalHeading } from '#sources/write-back.mjs';
+import { approvalHeading } from '#sources/write-proposal.mjs';
 
 import {
   approvalEffect,

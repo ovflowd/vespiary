@@ -1,10 +1,17 @@
 import { forbidden } from '#core/errors.mjs';
-import { control, controls, lanes } from '#git/queue/merge.mjs';
+import { control, controls } from '#git/queue/control.mjs';
+import { lanes } from '#git/queue/merge.mjs';
 
+import { batchAudit } from '../audit.mjs';
+import { authOf } from '../auth/caller.mjs';
 import { requireAdmin } from '../auth/guard.mjs';
-import { authOf, batchAudit, validate } from '../helpers.mjs';
+import { validate } from '../validation.mjs';
 import { landingView } from './landing-view.mjs';
-/** @import {Auth,RouteSpec} from '../types.d.ts' */
+
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Viewed } from './landing-view.mjs' */
+/** @import { FastifyRequest } from 'fastify' */
+/** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 /** Whether a caller acts as an owner of the queue, over HTTP and MCP alike: a
  * passkey session or the server's own socket does, a token never.
  * @param {Pick<Auth,'via'>} auth - Request identity */
@@ -17,8 +24,8 @@ export const MERGE_ROUTES = [
     preHandler: requireAdmin(),
     /**
      * Lists queues.
-     * @param ctx - Daemon
-     * @param request - Who looks at them
+     * @param {RouteContext} ctx - Daemon
+     * @param {FastifyRequest} request - Who looks at them
      */
     async handler(ctx, request) {
       const queues = await lanes(ctx);
@@ -31,7 +38,7 @@ export const MERGE_ROUTES = [
         )
       );
       const labels = await ctx.services.jobs.mergeLabels([...new Set(ids)]);
-      /** @type {Map<string,import('./landing-view.mjs').Viewed>} */
+      /** @type {Map<string,Viewed>} */
       const views = new Map();
       for (const queue of queues) {
         const undecided = queue.entries.filter(
@@ -68,8 +75,8 @@ export const MERGE_ROUTES = [
     preHandler: requireAdmin(),
     /**
      * Changes the queue.
-     * @param ctx - Daemon
-     * @param request - Queue command
+     * @param {RouteContext} ctx - Daemon
+     * @param {FastifyRequest} request - Queue command
      */
     handler: async (ctx, request) => {
       const auth = authOf(request);
@@ -90,8 +97,8 @@ export const MERGE_ROUTES = [
 ];
 /** Limit each fresh owner sign-in to one landing authorization, including
  * concurrent decisions on different nodes.
- * @param {import('#src/types.d.ts').ModuleContext} ctx - Daemon
- * @param {import('../types.d.ts').Auth} auth - Request identity
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Auth} auth - Request identity
  * @param {string} scope - Authorized operation */
 export async function consumePasskey(ctx, auth, scope = 'landing') {
   const { authenticatedAt, personId } = auth;

@@ -6,6 +6,8 @@ import { cutText } from '#core/text.mjs';
 import { forPerson, passing } from './failure-cause.mjs';
 import { rawReport, unconfirmed } from './summary.mjs';
 import { assertJudged, withoutReport } from './unjudged.mjs';
+
+/** @import { FailureKind, Job } from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Entry} from './merge.mjs' */
 /** @import {policyFor} from './policy.mjs' */
@@ -65,7 +67,7 @@ function assertRan([results = [], baseline = []], problems, checks) {
 export const regressions = (baseline, result) =>
   result.flatMap((v, i) => (v === 'ok' || baseline[i] === v ? [] : [i + 1]));
 
-/** @param {import('#services/types.d.ts').Job} job - Finished integration
+/** @param {Job} job - Finished integration
  * @returns {string} Why it left no candidate, without its raw report */
 function failureOf({ error, pushError, resultSummary }) {
   const summary = resultSummary?.trim() ?? '';
@@ -73,7 +75,7 @@ function failureOf({ error, pushError, resultSummary }) {
   return error ?? pushError ?? (report || 'Integration failed');
 }
 
-/** @param {import('#services/types.d.ts').Job} job - Finished integration
+/** @param {Job} job - Finished integration
  * @param {Entry} e - Expected base
  * @param {string} sourceHash - Original remote
  * @param {string} method - History policy */
@@ -104,7 +106,7 @@ export function validateIntegration(job, e, sourceHash, method) {
   e.candidate = m.commit;
 }
 /** Limits of a job that the checks of the target kept.
- * @type {Partial<Record<import('#services/types.d.ts').FailureKind,string>>} */
+ * @type {Partial<Record<FailureKind,string>>} */
 const limits = {
   timeout: 'took longer than a job may run',
   memory: 'ran out of memory',
@@ -113,7 +115,7 @@ const limits = {
 
 /** The target ran the same commands before, so a change that ends them is at
  * fault. The target itself is no fault of the change.
- * @param {import('#services/types.d.ts').Job} job - Checks that failed as a whole
+ * @param {Job} job - Checks that failed as a whole
  * @param {'target'|'change'} part - What they tested
  * @returns {VespiaryError} The error to throw */
 function unfinished({ error, failureKind }, part) {
@@ -135,7 +137,7 @@ function unfinished({ error, failureKind }, part) {
       );
 }
 
-/** @param {import('#services/types.d.ts').Job} job - Checks that succeeded as a job
+/** @param {Job} job - Checks that succeeded as a job
  * @param {{ref:string|undefined,count:number,sourceHash:string}} expected - Tested commit, number of checks and original remote
  * @returns {string[]|undefined} One result per check, if it has them all for this commit */
 function reportOf({ metadata }, { ref, count, sourceHash }) {
@@ -239,7 +241,7 @@ function evaluate(e, reports, policy, problems) {
 }
 
 /** An older executor compared only the net change of a repaired rebase.
- * @param {import('#services/types.d.ts').Job['metadata']} m - Integration evidence
+ * @param {Job['metadata']} m - Integration evidence
  * @param {string} method - History policy */
 function verifyComparison({ replay }, method) {
   if (method === 'rebase' && replay?.equivalent === false && !replay.applied) {
@@ -249,7 +251,7 @@ function verifyComparison({ replay }, method) {
   }
 }
 
-/** @param {import('#services/types.d.ts').Job['metadata']} m - Integration evidence
+/** @param {Job['metadata']} m - Integration evidence
  * @param {Entry} e - Expected range */
 function verifyRange(m, e) {
   // Entries from before the upgrade may hold a candidate written by an agent,

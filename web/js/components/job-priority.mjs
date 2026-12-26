@@ -6,9 +6,10 @@ import { toast, toastError } from '../lib/toast.mjs';
 import { draftFields, useDraftForm } from '../lib/use-draft-form.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
 import { DraftStatus } from './draft-status.mjs';
-import { TextField } from './fields.mjs';
-import { Badge } from './ui.mjs';
+import { TextField } from './fields/text-field.mjs';
+import { Badge } from './ui/badge.mjs';
 
+/** @import { RefObject } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
 
 /**
@@ -35,7 +36,7 @@ export const PriorityBadge = ({ priority }) => {
  * Sets a waiting job's priority in a small dialog. The job goes to the end of
  * its new priority, as `vespiary queue prio` does.
  *
- * @param {{job:any, reload:()=>void, showRef:import('preact').RefObject<(() => void) | null>}} props - Job, refresh and editor trigger
+ * @param {{job:any, reload:()=>void, showRef:RefObject<(() => void) | null>}} props - Job, refresh and editor trigger
  * @returns {Markup} The dialog
  */
 export const PriorityDialog = ({ job, reload, showRef }) => {

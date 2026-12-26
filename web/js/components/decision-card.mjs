@@ -1,17 +1,19 @@
 import { useState } from 'preact/hooks';
 
 import { DEADLINE_TICK_MS } from '../lib/constants.mjs';
-import { useTick } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { FROM_ORCHESTRATOR, isQuoted } from '../lib/landing-change.mjs';
 import { decisionDraft } from '../lib/request-drafts.mjs';
 import { useApprovalDetail, useOpened } from '../lib/use-approval-detail.mjs';
+import { useTick } from '../lib/use-poll.mjs';
+import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
 import { ApprovalRow } from './approval-card.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
 import { QuotedText } from './landing-change.mjs';
 import { ClampedMarkdown, Markdown } from './markdown.mjs';
-import { Badge, usePrefixedId } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
 
+/** @import { OpenOne } from '../lib/use-approval-detail.mjs' */
 /** @import { Markup } from '../types.d.ts' */
 /** @typedef {{label:string, consequence:string, action?:{type:string, connection?:string, integration?:string, workItem?:string, job?:string, sha?:string, target?:{provider:string,model?:string}}}} DecisionOption */
 /** @typedef {{context:string, options:DecisionOption[], recommendation?:string, default?:string, choice?:string,note?:string,detected?:boolean,landing?:object}} DecisionDetail */
@@ -150,7 +152,7 @@ const Consequences = ({ detail, quoted }) =>
     </ul>
   </div>`;
 
-/** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, denied?:string|null, list?:import('../lib/use-approval-detail.mjs').OpenOne, startOpen?:boolean}} props - Decision and answer controls
+/** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, denied?:string|null, list?:OpenOne, startOpen?:boolean}} props - Decision and answer controls
  * @returns {Markup} Approval card with consequences and an optional note
  */
 export const DecisionCard = ({

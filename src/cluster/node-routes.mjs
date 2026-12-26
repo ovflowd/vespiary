@@ -1,6 +1,6 @@
 import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
 import { dashboardBaseUrl } from '#api/auth/relying-party.mjs';
-import { idParams, validate } from '#api/helpers.mjs';
+import { idParams, validate } from '#api/validation.mjs';
 import { conflict, unavailable } from '#core/errors.mjs';
 
 import { nodeHealth } from './health.mjs';
@@ -8,13 +8,13 @@ import { createNodeOps } from './node-ops.mjs';
 import { getRemoteQueue } from './queue.mjs';
 import { tunnelQuery } from './schemas.mjs';
 import { bareUrl } from './tunnel/client-state.mjs';
-import { tunnelUrl } from './tunnel/client.mjs';
+import { tunnelUrl } from './tunnel/connect.mjs';
 import { getTunnelHub } from './tunnel/hub.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { HubTunnelView } from './types.d.ts' */
+/** @import { HubTunnelView, TunnelHub } from './types.d.ts' */
 
 /**
  * Asks a node how it is, live: this node answers itself, a satellite over
@@ -160,9 +160,9 @@ export const nodeRoutes = () => [
     url: '/cluster/tunnel/sessions',
     preHandler: requireAdmin(),
     /** List sessions for the local listener.
-     * @param ctx - Module context
-     * @param request - Filters
-     * @returns Session history
+     * @param {ModuleContext} ctx - Module context
+     * @param {FastifyRequest} request - Filters
+     * @returns {ReturnType<TunnelHub['history']>} Session history
      */
     handler: (ctx, request) => {
       const hub = getTunnelHub(ctx);

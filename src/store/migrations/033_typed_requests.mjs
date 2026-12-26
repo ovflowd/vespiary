@@ -1,3 +1,5 @@
+/** @import { Queryable } from '../types.d.ts' */
+
 export const id = '033_typed_requests';
 export const replaces = '032_typed_requests';
 
@@ -14,7 +16,7 @@ CREATE UNIQUE INDEX requests_approval ON requests(approval_ref);
 export const postgres = sqlite;
 
 /** Recover the executor label only for housekeeping after token pruning.
- * @param {import('../types.d.ts').Queryable} db - Migration transaction
+ * @param {Queryable} db - Migration transaction
  */
 export const backfill = async db => {
   const rows = await db.all(

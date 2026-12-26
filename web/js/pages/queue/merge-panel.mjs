@@ -1,10 +1,12 @@
 import { FilterChips } from '../../components/filter-chips.mjs';
 import { RowAction } from '../../components/row-actions.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { Empty, Card, ErrorNotice, Loaded } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Loaded } from '../../components/ui/loaded.mjs';
 import { api } from '../../lib/api.mjs';
 import { batchOptions } from '../../lib/bulk.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { afterRow } from '../../lib/list-focus.mjs';
 import { mergeEntries } from '../../lib/merge-queue.mjs';
@@ -12,6 +14,7 @@ import { beingFixed } from '../../lib/merge-reasons.mjs';
 import { useMergeQueue } from '../../lib/queue-resource.mjs';
 import { href, location, setQuery } from '../../lib/router.mjs';
 import { signIn } from '../../lib/session.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { needsReconciliation } from './merge-actions.mjs';
 import {
   confirmFailed,

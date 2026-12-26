@@ -7,6 +7,9 @@ import { DEFAULT_TIMING } from '../whatsapp-lib.mjs';
 import { WhatsAppNumbers } from '../whatsapp-numbers.mjs';
 import { silentLog } from './fixtures/fakes.mjs';
 
+/** @import { USyncQuery } from '@whiskeysockets/baileys' */
+/** @import { TestContext } from 'node:test' */
+
 const ALICE = '15555550100';
 const BOB = '15555550101';
 const LID = '98765432101234@lid';
@@ -16,7 +19,7 @@ const OTHER_LID = '98765432109999@lid';
 const jid = phone => `${phone}@s.whatsapp.net`;
 
 /**
- * @param {import('node:test').TestContext} t
+ * @param {TestContext} t
  */
 const setup = t => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_765_000_000_000 });
@@ -29,7 +32,7 @@ const setup = t => {
   /** @type {string[][]} */
   const asked = [];
   const socket = {
-    /** @param {import('@whiskeysockets/baileys').USyncQuery} query */
+    /** @param {USyncQuery} query */
     executeUSyncQuery: query => {
       assert.deepEqual(
         [query.context, query.protocols.map(({ name }) => name)],

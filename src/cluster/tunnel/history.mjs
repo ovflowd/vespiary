@@ -11,7 +11,7 @@ import { closeReason } from './stats.mjs';
  * @param {string|null} closing - Local cause
  * @param {number} code - Socket close code
  * @param {boolean} [resumed] - Replaced by the same satellite process
- * @returns Plain session category
+ * @returns {"drained and removed" | "heartbeat timeout" | "invalid frame" | "network lost" | "node restarted" | "primary restarted" | "token revoked"} Plain session category
  */
 export const sessionReason = (closing, code, resumed = false) => {
   switch (closing ?? closeReason(code)) {
@@ -112,7 +112,7 @@ export const ended = (state, tunnel, code, resumed) => {
 /** Include ping samples still held by live sockets.
  * @param {HubState} state - Listener
  * @param {Parameters<TunnelHub['history']>[0]} query - Filters
- * @returns Session page
+ * @returns {ReturnType<TunnelHub['history']>} Session page
  */
 export const history = async (state, query) => {
   const { ctx, tunnels } = state;
@@ -130,7 +130,7 @@ export const history = async (state, query) => {
 
 /** Read the tracking start after pending transitions have reached the store.
  * @param {HubState} state - Listener
- * @returns Listener snapshot
+ * @returns {ReturnType<TunnelHub['summary']>} Listener snapshot
  */
 export const snapshot = async state => {
   await state.writes;

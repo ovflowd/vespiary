@@ -4,18 +4,19 @@ import { PairingPanel } from '../../components/channels/pairing-panel.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { EmptyIntegrationCard } from '../../components/integration-card.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { ErrorNotice, Loaded } from '../../components/ui.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Loaded } from '../../components/ui/loaded.mjs';
 import { useWindowsByAccount } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { byName } from '../../lib/integration-kinds.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { SignIn } from '../accounts/sign-in.mjs';
 import { ConnectionForm } from '../git/connection-form.mjs';
 import { DeviceSignIn } from '../git/device-sign-in.mjs';
 import { IntegrationItem } from './card.mjs';
 
-/** @import { Markup, UsageWindow } from '../../types.d.ts' */
+/** @import { Markup, Resource, UsageWindow } from '../../types.d.ts' */
 
 /** Events after which the list may have changed. */
 const INTEGRATION_EVENTS = [
@@ -49,7 +50,7 @@ const CONNECT = /** @type {Record<string, string>} */ ({
  * Every integration, or one group's, kept fresh.
  *
  * @param {string | null} group - The group, or null for all
- * @returns {import('../../types.d.ts').Resource<any>} The list
+ * @returns {Resource<any>} The list
  */
 export const useIntegrations = group =>
   useResource(

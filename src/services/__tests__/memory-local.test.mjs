@@ -6,6 +6,8 @@ import { createLogger } from '#core/logger.mjs';
 import * as localServer from '#providers/local/local-fetch.mjs';
 import { migrate } from '#store/migrate.mjs';
 
+/** @import { TestContext } from 'node:test' */
+
 // memory-server.test.mjs covers who the server may belong to.
 mock.module('#providers/local/local-fetch.mjs', {
   namedExports: {
@@ -27,7 +29,7 @@ const admin = /** @type {const} */ ({
 });
 
 /** Simulate the marketplace probe, local weights and inference.
- * @param {import('node:test').TestContext} t - Test
+ * @param {TestContext} t - Test
  */
 const runtime = t => {
   const calls = /** @type {string[]} */ ([]);

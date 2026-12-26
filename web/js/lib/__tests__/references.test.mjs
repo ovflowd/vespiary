@@ -4,6 +4,8 @@ import { describe, it } from 'node:test';
 import { inlineReferences } from '../../components/reference-inline.mjs';
 import { referenceQuery, referenceText } from '../references.mjs';
 
+/** @import { VNode } from 'preact' */
+
 describe('chat reference tokens', () => {
   it('finds the token at the caret and shares plain-text wire representations', () => {
     assert.deepEqual(referenceQuery('Fix org/repo#12 next', 15), {
@@ -33,7 +35,7 @@ describe('chat reference tokens', () => {
       true
     );
     assert.equal(nodes.length, 3);
-    const item = /** @type {import('preact').VNode} */ (nodes[1]);
+    const item = /** @type {VNode} */ (nodes[1]);
     assert.equal(item.props.refText, 'https://github.com/acme/demo/issues/1');
     assert.equal(nodes[2], ', done');
   });

@@ -7,13 +7,16 @@ import {
 } from '../../components/marketplace.mjs';
 import { ReleaseNotes } from '../../components/release-notes.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { Card, DataTable, Empty, ErrorNotice } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { DataTable } from '../../components/ui/data-table.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { parseChangelog, releaseOrder } from '../../lib/release-notes.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { location, href, jobPath } from '../../lib/router.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { Activity } from './activity.mjs';
 import { confirmRemovals, download, sourceLink } from './hubs.mjs';
 import { declaration, InstallCard } from './install-card.mjs';

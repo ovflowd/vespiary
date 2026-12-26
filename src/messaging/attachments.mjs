@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { fileTypeFromBuffer } from 'file-type';
 
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
-import { writeFileAtomic } from '#core/fs.mjs';
 
 import {
   ATTACHMENT_FILE_MODE,

@@ -22,7 +22,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { join, resolve } from 'node:path';
 import { it } from 'node:test';
 
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { git } from '#test/executor.mjs';
 
 import { addCheckout } from '../checkouts.mjs';

@@ -6,6 +6,8 @@ import { cutText } from '#core/text.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';
 import { incompleteInspection, sha } from '#services/review/verdict.mjs';
 
+/** @import { Job } from '#services/types.d.ts' */
+
 const blockBudget = RESULT_TEXT_MAX - 8192;
 export const completionStatus = z.enum(['complete', 'incomplete']);
 export const reportBudget = `Keep the entire report within ${RESULT_TEXT_MAX} UTF-8 bytes and the JSON within ${blockBudget} bytes. Use compact JSON and concise reproductions and suggestions so every finding or answer fits.`;
@@ -73,7 +75,7 @@ export const finding = z.strictObject({
  * with a completed review, because a fix can continue work nobody reviewed yet.
  * Without one, and for a disputed, unchanged checkout, inspect everything since
  * the original branch base.
- * @param {Pick<import('#services/types.d.ts').Job,'metadata'|'createdBy'>} work - Reviewed job */
+ * @param {Pick<Job,'metadata'|'createdBy'>} work - Reviewed job */
 export function reviewBase(work) {
   const { fixCommit, commit, baseCommit, originalBase } = work.metadata;
   if (work.createdBy !== 'review-autopilot' || typeof fixCommit !== 'string') {

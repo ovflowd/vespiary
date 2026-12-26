@@ -1,7 +1,8 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import { isNotFound, writeFileAtomic } from '#core/fs.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
 
 import { SOCKET_UNIT } from './constants.mjs';
 import { enableUnit } from './service-control.mjs';

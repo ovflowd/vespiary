@@ -21,6 +21,8 @@ import {
 } from './state.mjs';
 import { inspectSystemUpdates } from './system-updates.mjs';
 
+/** @import { RemoteQueueClient } from '#cluster/types.d.ts' */
+/** @import { ReleaseReport } from './rollout/node.mjs' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { NodeReport, UpdatesDeps } from './types.d.ts' */
 
@@ -31,7 +33,7 @@ import { inspectSystemUpdates } from './system-updates.mjs';
  */
 export class UpdatesRunner {
   #deps;
-  /** @type {import('./rollout/node.mjs').ReleaseReport|undefined} */
+  /** @type {ReleaseReport|undefined} */
   #progress;
 
   /** @type {Promise<NodeReport> | null} */
@@ -102,7 +104,7 @@ export class UpdatesRunner {
     }
   }
 
-  /** @param {import('#cluster/types.d.ts').RemoteQueueClient} client - Primary */
+  /** @param {RemoteQueueClient} client - Primary */
   #releaseReport(client) {
     return client.supports(ROLLOUT_FEATURE)
       ? (this.#progress ?? { channel: channel(), version: VERSION })

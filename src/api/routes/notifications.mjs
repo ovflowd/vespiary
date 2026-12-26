@@ -7,8 +7,10 @@ import {
   notifications,
 } from '#services/notifications.mjs';
 
+import { audit } from '../audit.mjs';
+import { authOf } from '../auth/caller.mjs';
 import { readScope, requestPosterOf } from '../auth/scope.mjs';
-import { audit, authOf, validate } from '../helpers.mjs';
+import { validate } from '../validation.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { RouteContext } from '../types.d.ts' */
@@ -29,7 +31,6 @@ function inboxAction(request) {
  * Resolve visibility before reading personal state.
  * @param {RouteContext} ctx - Daemon
  * @param {FastifyRequest} request - Caller
- * @returns The scoped page
  */
 export const inbox = async (ctx, request) => {
   const auth = authOf(request);

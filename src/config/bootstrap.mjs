@@ -4,13 +4,10 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { z } from 'zod';
 
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { invalid, isVespiaryError, VespiaryError } from '#core/errors.mjs';
-import {
-  isNotFound,
-  lstatOrNull,
-  openNoFollow,
-  writeFileAtomic,
-} from '#core/fs.mjs';
+import { isNotFound, openNoFollow } from '#core/file-entry.mjs';
+import { lstatOrNull } from '#core/fs.mjs';
 import { defaultNodeName } from '#core/node-name.mjs';
 import { othersOnTheWay } from '#core/owners.mjs';
 import { resolveHome } from '#core/paths.mjs';
@@ -24,7 +21,7 @@ import {
   SQLITE_FILE_NAME,
 } from './constants.mjs';
 import { applyEnvOverrides } from './env.mjs';
-import { mergePatch } from './utils.mjs';
+import { mergePatch } from './merge-patch.mjs';
 import { resolveValueRef } from './value-ref.mjs';
 
 /**

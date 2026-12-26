@@ -4,11 +4,11 @@ import { DASH, plural, reviewVerdictLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
-import { CopyButton } from './buttons.mjs';
+import { CopyButton } from './buttons/copy-button.mjs';
 import { Modal } from './dialog.mjs';
 import { LogBox } from './log-box.mjs';
 import { Markdown } from './markdown.mjs';
-import { Badge } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
 
 /** Keep the complete revision available without putting it in the layout.
  * @param {{head:string}} props - Commit hash */

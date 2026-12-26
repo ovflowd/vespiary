@@ -9,7 +9,8 @@ import { JobLinkFields, linkFields } from '../forms/job-links.mjs';
 import { IssuePicker } from '../reference-picker.mjs';
 import { ReferenceTextarea } from '../reference-textarea.mjs';
 
-/** @import {Reference} from '../../lib/references.d.ts' */
+/** @import { Meta } from '@storybook/preact-vite' */
+/** @import { Reference, ReferenceSearch } from '../../lib/references.d.ts' */
 /** @type {Reference} */
 const item = {
   title: 'Add reference suggestions',
@@ -21,7 +22,7 @@ const item = {
   key: '42',
 };
 
-/** @type {import('@storybook/preact-vite').Meta<typeof IssuePicker>} */
+/** @type {Meta<typeof IssuePicker>} */
 export default {
   title: 'Components/ReferencePicker',
   component: IssuePicker,
@@ -84,11 +85,9 @@ export const PeopleAutocomplete = {
   },
 };
 
-const debounceSearch = fn(
-  async (
-    /** @type {import('../../lib/references.d.ts').ReferenceSearch} */ _query
-  ) => [item]
-);
+const debounceSearch = fn(async (/** @type {ReferenceSearch} */ _query) => [
+  item,
+]);
 
 export const DebouncedSearch = {
   beforeEach: () => {

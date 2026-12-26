@@ -1,4 +1,5 @@
-import { ChipsField, TextField } from '../../components/fields.mjs';
+import { ChipsField } from '../../components/chips-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
 import { html } from '../../lib/html.mjs';
 

@@ -3,17 +3,18 @@ import { useMemo, useState } from 'preact/hooks';
 import { api } from '../lib/api.mjs';
 import { buildTree, treeFiles, treeRows } from '../lib/file-tree.mjs';
 import { plural, sentenceCase } from '../lib/format.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { ChangeList } from './change-list.mjs';
 import { Modal } from './dialog.mjs';
 import { DiffView } from './diff-view.mjs';
 import { Disclosure } from './disclosure.mjs';
-import { SearchField } from './fields.mjs';
+import { SearchField } from './fields/search-field.mjs';
 import { SkeletonCard } from './skeleton.mjs';
 import { TreeView } from './tree-view.mjs';
-import { Empty, ErrorNotice } from './ui.mjs';
 import { Badge } from './ui/badge.mjs';
+import { Empty } from './ui/empty.mjs';
+import { ErrorNotice } from './ui/error-notice.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
 /** @import { TreeFile, TreeNode } from '../lib/file-tree.mjs' */

@@ -9,6 +9,8 @@ import {
 import { accountSecret, parseOauthSecret } from './credentials.mjs';
 import { webBase } from './hosts.mjs';
 
+/** @import { ConnectionDeps } from '#src/githosts/connection.mjs' */
+/** @import { Connection } from '#src/githosts/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { DeviceOwner, DeviceStart } from './device.mjs' */
 /** @import { GitAccountRecord, HostDeps } from './types.d.ts' */
@@ -82,11 +84,11 @@ export const assertOauthLabel = (existing, label) => {
 
 /**
  * Verify a managed device credential before claiming its account write.
- * @param {import('#src/githosts/connection.mjs').ConnectionDeps} deps - Host services
+ * @param {ConnectionDeps} deps - Host services
  * @param {DeviceStart} input - Sign-in parameters
  * @param {string} token - Candidate token
  * @param {number|null} expiresAt - Reported expiry
- * @returns {Promise<import('#src/githosts/types.d.ts').Connection|undefined>} Verified report
+ * @returns {Promise<Connection|undefined>} Verified report
  */
 const verifyDeviceToken = async (deps, input, token, expiresAt) => {
   if (!input.connection) {
@@ -198,7 +200,7 @@ export const storeToken = async (
  * @param {DeviceOwner} owner - Who started the sign-in
  * @param {DeviceStart} input - Sign-in destination
  * @param {{id?:string, expectedDir?:string, secret:string,
- * expiresAt:number|null, state?:import('#src/githosts/types.d.ts').Connection}} login - Verified credentials and prior account
+ * expiresAt:number|null, state?:Connection}} login - Verified credentials and prior account
  * @returns {Promise<string>} The saved account id
  */
 export const saveSignIn = (services, owner, input, login) =>

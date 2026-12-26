@@ -1,7 +1,14 @@
 import { api } from '../../lib/api.mjs';
+import {
+  gitHostOf,
+  isFileProject,
+  syncBody,
+  syncDraft,
+} from '../../lib/project-sources.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
 import { accountOnHost, saveAccount } from './project-git.mjs';
-import { gitHostOf, isFileProject, syncBody, syncDraft } from './sources.mjs';
+
+/** @import { ProjectGit } from './project-git.mjs' */
 
 /** @param {any} project - Saved project
  * @param {Record<string, any>} patch - Changed fields
@@ -138,7 +145,7 @@ export async function saveProjectFields(form, project, only, onPatched) {
 }
 
 /** @param {ReturnType<typeof useDraftForm>} form - Project draft
- * @param {import('./project-git.mjs').ProjectGit} git - Loaded mappings and accounts */
+ * @param {ProjectGit} git - Loaded mappings and accounts */
 function selectedAccount(form, git) {
   const { source, account } = form.values;
   if (
@@ -152,7 +159,7 @@ function selectedAccount(form, git) {
 
 /** @param {ReturnType<typeof useDraftForm>} form - Project draft
  * @param {any} project - Server project
- * @param {{git:import('./project-git.mjs').ProjectGit,onPatched?:(project:any)=>void}} options - Mapping and project list update */
+ * @param {{git:ProjectGit,onPatched?:(project:any)=>void}} options - Mapping and project list update */
 export async function saveProject(form, project, { git, onPatched }) {
   const { source, account: picked } = form.values;
   const ready = project.sourceKind === 'git' && git.accountReady;

@@ -2,6 +2,7 @@ import { githubRepository } from './github-repository.mjs';
 import { hostDeps } from './host-deps.mjs';
 import { requiredContexts } from './required-ci.mjs';
 
+/** @import { HostDeps } from './types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 
@@ -10,7 +11,7 @@ import { requiredContexts } from './required-ci.mjs';
  * @param {ModuleContext} ctx - Leader
  * @param {Project} project - Repository
  * @param {string} base - Protected branch
- * @param {import('./types.d.ts').HostDeps} [host] - Reaches GitHub
+ * @param {HostDeps} [host] - Reaches GitHub
  * @returns {Promise<(sha:string,named?:boolean)=>Promise<boolean>>} Required checks reader
  */
 export const requiredCheckReader = async (

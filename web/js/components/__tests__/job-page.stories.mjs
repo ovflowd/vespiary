@@ -27,6 +27,7 @@ import { GATE_ERROR, GATE_OUTPUT } from './gate-failure-output.mjs';
 import { restoreSpies } from './restore-spies.mjs';
 import storyLayout from './story-layout.module.css';
 
+/** @import { Markup } from '../../types.d.ts' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const MINUTE = 60_000;
@@ -589,7 +590,7 @@ export const PromptOpened = {
  * The tabs with a story's own state, as the page keeps it.
  *
  * @param {{ initial: string }} props - The tab open first
- * @returns {import('../../types.d.ts').Markup} The tabs
+ * @returns {Markup} The tabs
  */
 const Files = ({ initial }) => {
   const [tab, setTab] = useState(initial);

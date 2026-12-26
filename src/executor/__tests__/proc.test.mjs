@@ -2,16 +2,15 @@ import assert from 'node:assert/strict';
 import { uptime } from 'node:os';
 import { describe, it } from 'node:test';
 
-import { requiresProc } from '#test/host.mjs';
-
 import {
   isProcessAlive,
   nodeStartedAt,
   parseProcStat,
   processStartTime,
-  processTree,
   verifiedProcess,
-} from '../proc.mjs';
+} from '#core/proc.mjs';
+import { processTree } from '#core/process-tree.mjs';
+import { requiresProc } from '#test/host.mjs';
 
 /**
  * @param {number} pid

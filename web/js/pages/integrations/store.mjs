@@ -1,13 +1,14 @@
-import { SearchField, SelectField } from '../../components/fields.mjs';
+import { SearchField } from '../../components/fields/search-field.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
 import { FilterChips } from '../../components/filter-chips.mjs';
 import { Marketplace, changeFilter } from '../../components/marketplace.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { ErrorNotice } from '../../components/ui.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { location, setQuery } from '../../lib/router.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { Activity } from './activity.mjs';
 import { listing } from './catalogue-detail.mjs';
 import { modelListing } from './families.mjs';

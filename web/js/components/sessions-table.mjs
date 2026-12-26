@@ -1,10 +1,13 @@
 import { html } from '../lib/html.mjs';
-import { ActionButton, CopyButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
+import { CopyButton } from './buttons/copy-button.mjs';
 import { Icon } from './icons.mjs';
 import { ActionsCell } from './row-actions.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { TruncatedText } from './truncated-text.mjs';
-import { ACTIONS_COLUMN, Badge, DataTable, Time } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { ACTIONS_COLUMN, DataTable } from './ui/data-table.mjs';
+import { Time } from './ui/time.mjs';
 import { UserLink } from './user-link.mjs';
 
 /** @import { Markup } from '../types.d.ts' */

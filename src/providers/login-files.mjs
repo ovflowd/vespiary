@@ -5,7 +5,7 @@
 import { hash } from 'node:crypto';
 import { join } from 'node:path';
 
-import { openNoFollow } from '#core/fs.mjs';
+import { openNoFollow } from '#core/file-entry.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 
 import { LOGIN_FILE_MAX_BYTES } from './constants.mjs';

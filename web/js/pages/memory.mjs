@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 
-import { SearchField } from '../components/fields.mjs';
+import { SearchField } from '../components/fields/search-field.mjs';
 import { FilterChips } from '../components/filter-chips.mjs';
 import { FilteredEmpty } from '../components/filtered-empty.mjs';
 import { Icon } from '../components/icons.mjs';
@@ -11,10 +11,12 @@ import { MemoryList } from '../components/memory-list.mjs';
 import { PagingFooter, useCursorList } from '../components/paging.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
 import { TagInput } from '../components/tag-input.mjs';
-import { PageHeader, Card, Empty, ErrorNotice } from '../components/ui.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { Empty } from '../components/ui/empty.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
 import { api } from '../lib/api.mjs';
 import { batchOptions } from '../lib/bulk.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import {
   activeFilters,
@@ -30,6 +32,7 @@ import {
 } from '../lib/memory-filters.mjs';
 import { location, href } from '../lib/router.mjs';
 import { refreshStatus } from '../lib/status.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { confirmChange, Editor, ProjectPicker } from './memory/dialogs.mjs';
 import { Retrieval } from './memory/retrieval.mjs';
 

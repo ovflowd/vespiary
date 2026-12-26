@@ -8,7 +8,7 @@ import { sentenceCase } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { countWords } from './count-label.mjs';
 import { Icon } from './icons.mjs';
-import { Badge } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
 

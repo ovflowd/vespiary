@@ -2,7 +2,7 @@ import { forbidden, invalid, unavailable } from '#core/errors.mjs';
 import { redactUserinfo } from '#core/url.mjs';
 
 import { SUBMISSION_TIMEOUT_MS, TELEGRAM_API_ROOT } from '../constants.mjs';
-import { runDetached } from '../utils.mjs';
+import { runDetached } from '../task-runners.mjs';
 import { PlatformBase, sendDirectly } from './base.mjs';
 import {
   decodeId,

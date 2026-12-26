@@ -1,5 +1,6 @@
 import { html } from '../../lib/html.mjs';
-import { Meter, ShareBar } from '../ui.mjs';
+import { Meter } from '../ui/meter.mjs';
+import { ShareBar } from '../ui/share-bar.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

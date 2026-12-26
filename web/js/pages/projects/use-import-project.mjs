@@ -1,7 +1,7 @@
 import { useProjectSubmit } from '../../components/dialog.mjs';
 import { useClearDraft, useDiscardDraft } from '../../lib/draft-scope.mjs';
-import { useDraft } from '../../lib/hooks.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { useDraft } from '../../lib/use-draft.mjs';
 
 /**
  * Sets up a project import draft with the shared save and Back actions.

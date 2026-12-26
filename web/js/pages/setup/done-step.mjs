@@ -1,16 +1,16 @@
 import { useState } from 'preact/hooks';
 
 import { Modal } from '../../components/dialog.mjs';
-import { FormActions } from '../../components/fields.mjs';
+import { FormActions } from '../../components/fields/form-actions.mjs';
 import { EnqueueForm } from '../../components/forms/enqueue-form.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { ErrorNotice } from '../../components/ui.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { api } from '../../lib/api.mjs';
 import { DOCS_URL } from '../../lib/constants.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, navigate } from '../../lib/router.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { WizardAction } from './action.mjs';
 import { STEPS } from './steps.mjs';
 

@@ -4,9 +4,9 @@
  */
 
 import { mainModel } from '#providers/usage.mjs';
+import { fromJson } from '#store/columns.mjs';
 
 import { getValue, setValue } from './kv.mjs';
-import { fromJson } from './utils.mjs';
 
 /** @import { ServiceDeps } from './types.d.ts' */
 

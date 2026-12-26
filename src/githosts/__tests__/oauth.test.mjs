@@ -16,6 +16,9 @@ import { targetOf } from '../adapters.mjs';
 import { finishBrowserOAuth, startBrowserOAuth } from '../browser-oauth.mjs';
 import { createManagedAccount } from '../sign-in.mjs';
 
+/** @import { GitRouteContext } from '#git/routes.mjs' */
+/** @import { FastifyBaseLogger } from 'fastify' */
+
 const NOW = Date.UTC(2026, 11, 19);
 
 /**
@@ -57,7 +60,7 @@ const browserRoundTrip = async baseUrl => {
       };
     },
   });
-  const ctx = /** @type {import('#git/routes.mjs').GitRouteContext} */ (
+  const ctx = /** @type {GitRouteContext} */ (
     /** @type {unknown} */ ({
       services: fixture.services,
       clock: { now: () => NOW },
@@ -98,7 +101,7 @@ const browserRoundTrip = async baseUrl => {
   callback.searchParams.set('error_description', 'provider-private-detail');
   let logs = '';
   await using app = Fastify({
-    loggerInstance: /** @type {import('fastify').FastifyBaseLogger} */ (
+    loggerInstance: /** @type {FastifyBaseLogger} */ (
       createLogger({
         level: 'debug',
         destination: {

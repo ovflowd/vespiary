@@ -10,6 +10,8 @@ import { shortDirectory, tempDirectory } from '#test/temp.mjs';
 import { command, selection, SUITE_TIMEOUT_MINUTES } from './affected.mjs';
 import { fileSummary, unfinished } from './gate-progress.mjs';
 
+/** @import { SpawnSyncReturns } from 'node:child_process' */
+
 /** @param {unknown[]} args - Diagnostics for stderr */
 const diagnose = (...args) => process.stderr.write(`${format(...args)}\n`);
 /** @param {string} line - Summary output */
@@ -156,7 +158,7 @@ async function run(step, selected, known) {
 /**
  * A timeout can interrupt the reporter before it writes a final result.
  * @param {string} step - Script name
- * @param {import('node:child_process').SpawnSyncReturns<string>} child - Step process
+ * @param {SpawnSyncReturns<string>} child - Step process
  * @param {string} path - Gate report path
  * @param {z.infer<typeof exceptions>} known - Approved failures
  */

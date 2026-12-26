@@ -8,10 +8,13 @@ import { MergeProjects } from '../../pages/settings/merge-project.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { MergeBadge } from '../merge-badge.mjs';
 import { Tabs, TabPanel } from '../tabs.mjs';
-import { Badge, StateBadge } from '../ui.mjs';
+import { Badge } from '../ui/badge.mjs';
+import { StateBadge } from '../ui/state-badge.mjs';
 import { expectHeaderAlignment } from './header-alignment.mjs';
 import { openQueue } from './merge-fixtures.mjs';
 import { policySettings } from './policy-settings.mjs';
+
+/** @import { StoryObj } from '@storybook/preact-vite' */
 
 export default {
   title: 'Pages/MergeQueue',
@@ -124,7 +127,7 @@ function panel(queue) {
     /><//> `;
 }
 export const Empty = { render: () => panel({ ...lane, entries: [] }) };
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const Several = {
   render: () => panel(lane),
   play: async ({ canvasElement }) => {
@@ -177,7 +180,7 @@ export const Several = {
     }
   },
 };
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const Paused = {
   render: () =>
     panel({ ...lane, paused: true, pauseReason: 'Base checks failed' }),
@@ -186,7 +189,7 @@ export const Paused = {
     await expect(badge).toHaveTextContent('Paused, Base checks failed');
   },
 };
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const Rebasing = {
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
@@ -211,7 +214,7 @@ const members = ['Polish job filters', 'Show build times', 'Update docs'].map(
     status: `In progress · checking · batch ${i + 1} of ${all.length}`,
   })
 );
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const Batch = {
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
@@ -224,7 +227,7 @@ export const Batch = {
   },
   render: () => panel({ ...lane, entries: members }),
 };
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const CheckRepair = {
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
@@ -322,7 +325,7 @@ export const Badges = {
     </div>`,
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const Selection = {
   render: () => panel(lane),
   play: async ({ canvasElement }) => {
@@ -350,7 +353,7 @@ export const Selection = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const FilterOnMount = {
   render: () => {
     const [open, show] = useState(false);
@@ -373,7 +376,7 @@ export const FilterOnMount = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const ConcurrentPolicies = {
   render: () => {
     const [open, show] = useState(false);
@@ -475,7 +478,7 @@ function LongQueue() {
   return html`<${MergeList} resource=${resource} /><${ConfirmHost} />`;
 }
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const RemoveInPlace = {
   render: () => html`<${LongQueue} />`,
   beforeEach: () => {

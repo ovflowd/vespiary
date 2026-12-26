@@ -16,7 +16,7 @@ import { createJobComments } from './issues/job-comments.mjs';
 import { createJobsService } from './jobs.mjs';
 import { createKvService } from './kv.mjs';
 import { createLeasesService } from './leases.mjs';
-import { createLogsService } from './logs.mjs';
+import { createLogsService } from './logs/index.mjs';
 import { createMemoriesService } from './memories.mjs';
 import { createNodesService } from './nodes.mjs';
 import { createNotificationLock } from './notification-lock.mjs';
@@ -43,7 +43,15 @@ import { createWebChatService } from './web-chat.mjs';
 import { createWebSessionsService } from './web-sessions.mjs';
 
 /** @import { Store } from '#store/types.d.ts' */
-/** @import { CreateServicesOptions, Services } from './types.d.ts' */
+/**
+ * @import {
+ *   ApprovalsDeps,
+ *   CreateServicesOptions,
+ *   Person,
+ *   ServiceDeps,
+ *   Services,
+ * } from './types.d.ts'
+ */
 
 /**
  * Wires every service over one store, event bus and transactor.
@@ -70,7 +78,7 @@ export const createServices = options => {
   const { audit, people } = services;
   const requestServices = { paths, projects, settings, approvals, audit };
 
-  /** @param {import('./types.d.ts').Person} person - Current thread owner */
+  /** @param {Person} person - Current thread owner */
   const inbox = person => inboxOf(result, person, clock.now(), Infinity);
   /** @type {Services} */
   const result = {
@@ -112,9 +120,9 @@ export const createServices = options => {
 
 /**
  * Wires the project, approval, queue and review services together.
- * @param {import('./types.d.ts').ServiceDeps} deps - Shared service dependencies
+ * @param {ServiceDeps} deps - Shared service dependencies
  * @param {CreateServicesOptions} options - Paths and workflow tuning
- * @param {import('./types.d.ts').ApprovalsDeps['verifyTerms']} verifyTerms - Verify the terms workflow
+ * @param {ApprovalsDeps['verifyTerms']} verifyTerms - Verify the terms workflow
  */
 const createWorkflowServices = (deps, options, verifyTerms) => {
   const { paths } = options;
@@ -134,13 +142,13 @@ const createWorkflowServices = (deps, options, verifyTerms) => {
     { secrets: secretsService }
   );
   const services = { settings, projects, accounts };
-  /** @type {import('./types.d.ts').ApprovalsDeps['queue']} */
+  /** @type {ApprovalsDeps['queue']} */
   const queueActions = {
-    /** @param {Parameters<import('./types.d.ts').ApprovalsDeps['queue']['cancel']>} args - Job and actor */
+    /** @param {Parameters<ApprovalsDeps['queue']['cancel']>} args - Job and actor */
     cancel: (...args) => queue.cancel(...args),
-    /** @param {Parameters<import('./types.d.ts').ApprovalsDeps['queue']['resume']>} args - Job, actor and options */
+    /** @param {Parameters<ApprovalsDeps['queue']['resume']>} args - Job, actor and options */
     resume: (...args) => queue.resume(...args),
-    /** @param {Parameters<import('./types.d.ts').ApprovalsDeps['queue']['setModel']>} args - Job, target and actor */
+    /** @param {Parameters<ApprovalsDeps['queue']['setModel']>} args - Job, target and actor */
     setModel: (...args) => queue.setModel(...args),
   };
   const { clock, log, events } = deps;

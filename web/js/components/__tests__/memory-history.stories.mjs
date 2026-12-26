@@ -4,6 +4,8 @@ import { api } from '../../lib/api.mjs';
 import { MemoryHistory } from '../memory-history.mjs';
 import { MemoryAuthor } from '../memory-list.mjs';
 
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+
 const versions = [
   {
     version: 7,
@@ -23,7 +25,7 @@ const versions = [
   },
 ];
 
-/** @type {import('@storybook/preact-vite').Meta<typeof MemoryHistory>} */
+/** @type {Meta<typeof MemoryHistory>} */
 export default {
   title: 'Memory/History',
   component: MemoryHistory,
@@ -35,7 +37,7 @@ export default {
   },
 };
 
-/** @typedef {import('@storybook/preact-vite').StoryObj<typeof MemoryHistory>} Story */
+/** @typedef {StoryObj<typeof MemoryHistory>} Story */
 
 /** @type {Story} */
 export const Versions = {

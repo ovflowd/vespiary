@@ -1,7 +1,8 @@
 import { conflict, invalid } from '#core/errors.mjs';
+import { parseInput } from '#core/validation.mjs';
 
 import { MIN_RANK_GAP, QUEUE_MOVES, RANK_STEP } from '../constants.mjs';
-import { parseInput, prioritySchema } from '../utils.mjs';
+import { prioritySchema } from '../input-schemas.mjs';
 import {
   endRank,
   jobSubject,

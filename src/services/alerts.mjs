@@ -1,5 +1,6 @@
 import { cutText } from '#core/text.mjs';
 
+/** @import { Subject } from './types.d.ts' */
 /** @import {VespiaryEvent} from '#core/types.d.ts' */
 
 const TITLE_CHARS = 110;
@@ -126,7 +127,7 @@ function titleOf(kind, message) {
 }
 
 /** Normalize before persistence so bus and history consumers see the same fields.
- * @param {import('./types.d.ts').Subject|null} subject - Event reference
+ * @param {Subject|null} subject - Event reference
  * @param {Record<string,unknown>} data - Producer fields */
 export function structuredAlert(subject, data) {
   const kind = String(data.kind ?? 'general');

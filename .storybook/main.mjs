@@ -1,5 +1,6 @@
 import { markdownAssets } from './markdown-assets.mjs';
 
+/** @import { InlineConfig } from 'vite' */
 /** @import { StorybookConfig } from '@storybook/preact-vite' */
 
 /**
@@ -58,8 +59,8 @@ export const previewHead = head => `${head}
 
 /**
  * Serves the diagram iframe under the dashboard's policy in interactive stories.
- * @param {import('vite').InlineConfig} config - Storybook's Vite configuration
- * @returns {import('vite').InlineConfig} Configuration with the sandbox assets
+ * @param {InlineConfig} config - Storybook's Vite configuration
+ * @returns {InlineConfig} Configuration with the sandbox assets
  */
 export const viteFinal = config => ({
   ...config,

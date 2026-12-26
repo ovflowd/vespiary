@@ -12,7 +12,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 
-import { readJson, writeJsonAtomic } from '#core/fs.mjs';
+import { writeJsonAtomic } from '#core/atomic-write.mjs';
+import { readJson } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
 import {
   claudeStream,

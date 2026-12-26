@@ -17,12 +17,8 @@ import {
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 import { conflict, VespiaryError } from '#core/errors.mjs';
-import {
-  isNotFound,
-  lstatOrNull,
-  pathExists,
-  readTextFile,
-} from '#core/fs.mjs';
+import { isNotFound, pathExists } from '#core/file-entry.mjs';
+import { lstatOrNull, readTextFile } from '#core/fs.mjs';
 import { GIT_DIR as OWN_FILES } from '#git/constants.mjs';
 
 import { keepList } from '../checkout-list.mjs';

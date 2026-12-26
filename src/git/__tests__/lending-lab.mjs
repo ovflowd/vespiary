@@ -13,7 +13,7 @@ import { serveSigner } from '#security/signer.mjs';
 import { socketDirectory } from '#test/temp.mjs';
 
 import { lab, submitAll } from '../queue/__tests__/queue-lab.mjs';
-import { LENDING } from '../queue/candidate-plan.mjs';
+import { LENDING } from '../queue/candidate-jobs.mjs';
 import { processProject } from '../queue/processor.mjs';
 import { signForJob } from '../signing.mjs';
 

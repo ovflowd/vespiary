@@ -1,14 +1,15 @@
 import { useState } from 'preact/hooks';
 
 import { AdvisoryRow, AdvisoryToggle } from '../../components/advisories.mjs';
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { ReleaseButton } from '../../components/release-history.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import { Snippet } from '../../components/snippet.mjs';
 import { Toggletip } from '../../components/tooltip.mjs';
-import { ACTIONS_COLUMN, Badge, usePrefixedId } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { ACTIONS_COLUMN } from '../../components/ui/data-table.mjs';
 import { hasFixableAdvisories, pendingFixNote } from '../../lib/advisories.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH, sentenceCase } from '../../lib/format.mjs';
@@ -19,6 +20,7 @@ import {
   INSTALL_HELPER,
   SYSTEM_NODE_TARGET,
 } from '../../lib/updates.mjs';
+import { usePrefixedId } from '../../lib/use-prefixed-id.mjs';
 
 /** @import { Markup, Tone } from '../../types.d.ts' */
 

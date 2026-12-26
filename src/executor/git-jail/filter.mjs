@@ -12,8 +12,8 @@ import { mkdir } from 'node:fs/promises';
 import { arch } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { unavailable } from '#core/errors.mjs';
-import { writeFileAtomic } from '#core/fs.mjs';
 import { GIT_DIR } from '#git/constants.mjs';
 
 import {

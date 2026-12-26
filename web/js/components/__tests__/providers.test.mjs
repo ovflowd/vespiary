@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { nodes as descendants, textPieces } from '../../__tests__/nodes.mjs';
-import { CopyCommand } from '../buttons.mjs';
+import { CopyCommand } from '../buttons/copy-command.mjs';
 import { installCommands, InstalledBadge, LoginBadge } from '../providers.mjs';
-import { Badge } from '../ui.mjs';
+import { Badge } from '../ui/badge.mjs';
 
 /**
  * Every text child of a rendered tree, in order, trimmed and without blanks.

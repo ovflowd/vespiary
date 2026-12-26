@@ -5,22 +5,6 @@ import { updateDocs } from '#updates/ownership.mjs';
 import { findPackageManager, inContainer } from '#updates/system.mjs';
 import { systemItem } from '#updates/tools.mjs';
 
-export {
-  agentInstall,
-  agentItem,
-  providerEnv,
-} from '#updates/inspect-agent.mjs';
-export {
-  packageJson,
-  prereleaseNote,
-  releaseCommand,
-  releaseIssue,
-  vespiaryInstall,
-  vespiaryItem,
-  vespiaryLatestFor,
-} from '#updates/inspect-vespiary.mjs';
-export { allWritable, npmInstall, npmPrefixOf } from '#updates/npm-install.mjs';
-
 /** @import { ScanContext, UpdateItem } from './types.d.ts' */
 
 /**

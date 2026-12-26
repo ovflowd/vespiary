@@ -1,6 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 /** @import {z} from 'zod' */
-/** @import {Entry,controls} from './merge.mjs' */
+/** @import {Entry} from './merge.mjs' */
+/** @import { controls } from './control.mjs' */
 /** @param {Entry} entry - Stored landing outcome */
 export function needsReconciliation(entry) {
   return ['unknown: verify', 'needs verification'].includes(entry.state);

@@ -5,15 +5,14 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { parseClaudeLine } from '../claude/parser.mjs';
-import { createCodexAdapter } from '../codex/index.mjs';
 import {
   claudeRateLimitWindow,
   claudeStatusLineWindows,
-  codexRateLimitWindows,
-  newestWindows,
-  readCodexWindows,
-  readWrittenWindows,
-} from '../usage-windows.mjs';
+} from '../claude/usage-windows.mjs';
+import { createCodexAdapter } from '../codex/index.mjs';
+import { readCodexWindows } from '../codex/rollouts.mjs';
+import { codexRateLimitWindows } from '../codex/usage-windows.mjs';
+import { newestWindows, readWrittenWindows } from '../usage-windows.mjs';
 
 const NOW = Date.UTC(2026, 11, 17, 10, 0);
 const RESET_SECONDS = Math.floor(NOW / 1000) + 3600;

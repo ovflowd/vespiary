@@ -1,3 +1,5 @@
+import { readCgroupStats } from '#core/cgroup-stats.mjs';
+import { verifiedProcess } from '#core/proc.mjs';
 import { DEFAULT_JOB_MEMORY } from '#services/queue/memory.mjs';
 
 import { readJobMemory } from '../job-memory.mjs';
@@ -7,7 +9,6 @@ import {
   heldByLimit,
   stalledByLimit,
 } from '../memory-policy.mjs';
-import { readCgroupStats, verifiedProcess } from '../proc.mjs';
 import { anonymousMemory, jobGroup, memoryCounter } from './cgroup.mjs';
 import { growing, rampingUp } from './model.mjs';
 

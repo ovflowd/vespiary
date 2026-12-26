@@ -8,7 +8,8 @@ import { IssueLinks } from '../../components/reference-chip.mjs';
 import { names, RelationBadge } from '../../components/relations.mjs';
 import { Toggletip, Tooltip } from '../../components/tooltip.mjs';
 import { JobTitle } from '../../components/truncated-text.mjs';
-import { StateBadge, Time } from '../../components/ui.mjs';
+import { StateBadge } from '../../components/ui/state-badge.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { STOPPED_STATES } from '../../lib/constants.mjs';
 import { attemptLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
@@ -18,6 +19,7 @@ import { selectionCheckbox } from '../../lib/selection-checkbox.mjs';
 import { JobMore } from './job-more.mjs';
 import { PushBadge } from './push-badge.mjs';
 
+/** @import { Project } from '../../components/project-link.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
 
 /** @param {any} job - Current work */
@@ -109,7 +111,7 @@ const JobLine = ({ job }) => {
  * @property {boolean} active - Whether the active view is shown (else the
  * history)
  * @property {boolean} [linked] - Whether any listed job has an issue
- * @property {import('../../components/project-link.mjs').Project} [project] - The job's project
+ * @property {Project} [project] - The job's project
  * @property {() => void} reload - Reloads the jobs
  * @property {boolean} [selected] - Whether the job is picked (history only)
  * @property {(id: string, on: boolean) => void} [onSelect] - Picks or drops

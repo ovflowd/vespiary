@@ -5,11 +5,10 @@ import { z } from 'zod';
 
 import { SECTION_SCHEMAS } from '#config/settings.mjs';
 import { createLogger } from '#core/logger.mjs';
+import { fromJson } from '#store/columns.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 import { sectionPatch } from '#web/pages/settings/section-draft.mjs';
-
-import { fromJson } from '../utils.mjs';
 
 for (const driver of DRIVERS) {
   describe(`settings service (${driver})`, () => {

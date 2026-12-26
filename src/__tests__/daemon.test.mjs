@@ -29,6 +29,8 @@ import { tempDaemonHome } from '#test/daemon-home.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+/** @import { BootstrapConfig } from '#config/types.d.ts' */
+/** @import { Services } from '#services/types.d.ts' */
 /** @import { Readable } from 'node:stream' */
 
 const run = promisify(execFile);
@@ -39,7 +41,7 @@ const BIN = join(import.meta.dirname, '..', '..', 'bin', 'vespiary.mjs');
  *
  * @param {{ path: string, socket: string }} home - Home of the node
  * @param {string} version - What its Git reports
- * @param {Partial<import('#config/types.d.ts').BootstrapConfig['cluster']>} [cluster] -
+ * @param {Partial<BootstrapConfig['cluster']>} [cluster] -
  * Kind of node
  * @returns {Promise<string[]>} Their texts
  */
@@ -281,7 +283,7 @@ describe('daemon', () => {
     /**
      * Starts the daemon once and reads what it says about its key.
      *
-     * @param {(services: import('#services/types.d.ts').Services) => Promise<unknown>} [use] -
+     * @param {(services: Services) => Promise<unknown>} [use] -
      * What to do before it stops
      */
     const start = async use => {

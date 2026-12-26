@@ -15,7 +15,8 @@ import { createGzip } from 'node:zlib';
 
 import { MINUTE_MS } from '#core/constants.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
-import { isNotFound, lstatOrNull, openNoFollow } from '#core/fs.mjs';
+import { isNotFound, openNoFollow } from '#core/file-entry.mjs';
+import { lstatOrNull } from '#core/fs.mjs';
 import { removeTree } from '#executor/remove-tree.mjs';
 
 import { MTIME_DEPTH, MTIME_SKIP, SIZE_SCAN_LIMIT } from './constants.mjs';

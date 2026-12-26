@@ -27,7 +27,7 @@ import { registerTermsRoutes } from './terms.mjs';
 import { registerTokenRoutes } from './tokens.mjs';
 import { registerUsageRoutes } from './usage.mjs';
 
-/** @import { FastifyInstance } from 'fastify' */
+/** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { RouteContext } from '../types.d.ts' */
 
 const REGISTRARS = [
@@ -71,7 +71,7 @@ export const registerCoreRoutes = async (app, ctx) => {
     max: 20,
     timeWindow: 1000,
     allowList: [],
-    /** @param {import('fastify').FastifyRequest} request - Authenticated history request */
+    /** @param {FastifyRequest} request - Authenticated history request */
     keyGenerator: request => {
       const { auth } = request;
       return auth?.personId ?? auth?.tokenId ?? auth?.actor ?? 'anonymous';

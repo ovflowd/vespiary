@@ -1,10 +1,10 @@
 import { SkeletonRow } from '../../components/skeleton.mjs';
 import { TunnelDetails } from '../../components/tunnel-status.mjs';
 import { Connections } from '../../components/tunnel-summary.mjs';
-import { ErrorNotice } from '../../components/ui.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

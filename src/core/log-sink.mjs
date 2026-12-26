@@ -92,7 +92,7 @@ const createAdmission = now => {
  * feed the sink again.
  *
  * @param {{ now?: () => number }} [options] - The clock, for tests
- * @returns The sink: `write` for pino, `attach` to start writing, `flush`
+ * @returns {{ write(chunk: string): void; attach(write: SinkWriter, timing?: { intervalMs?: number; }): () => Promise<void>; flush: () => Promise<void>; }} The sink: `write` for pino, `attach` to start writing, `flush`
  */
 export const createLogSink = (options = {}) => {
   const admit = createAdmission(options.now ?? Date.now);

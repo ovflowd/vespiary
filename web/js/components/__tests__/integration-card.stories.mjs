@@ -8,6 +8,7 @@ import {
   INTEGRATION_STATUSES,
 } from '../../lib/integration-kinds.mjs';
 import { IntegrationItem } from '../../pages/integrations/card.mjs';
+import { AgentDefault, AgentSettings } from '../agent-default.mjs';
 import { CardAction, CardActions } from '../card-actions.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { EmptyIntegrationCard, IntegrationCard } from '../integration-card.mjs';
@@ -15,13 +16,14 @@ import { InlineCode } from '../markdown.mjs';
 import { modelSetting } from '../model-settings.mjs';
 import { expectCardPadding } from './card-padding.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 /**
  * The details and actions the Integrations page puts below the tags.
  *
  * @param {{ step?: 'pair' | 'setup' }} props - The step left
- * @returns The details and actions
+ * @returns {VNode} The details and actions
  */
 const Body = ({ step }) =>
   html`<p class="muted small">Used by project acme-web · checked 2 hours ago</p>
@@ -39,7 +41,7 @@ const Body = ({ step }) =>
 export default {
   title: 'Layout/IntegrationCard',
   component: IntegrationCard,
-  subcomponents: { EmptyIntegrationCard },
+  subcomponents: { AgentDefault, AgentSettings, EmptyIntegrationCard },
   args: {
     kind: 'github',
     group: 'git',
@@ -94,7 +96,7 @@ const connect = fn();
 /**
  * Render the live actions in the integrations grid.
  * @param {string} status - Account status
- * @returns The integration card
+ * @returns {VNode} The integration card
  */
 const agent = status =>
   html`<div class="integration-grid">

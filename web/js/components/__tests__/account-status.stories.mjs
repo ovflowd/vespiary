@@ -12,7 +12,7 @@ import {
   SignInButton,
   TestButton,
 } from '../account-status.mjs';
-import { DataTable } from '../ui.mjs';
+import { DataTable } from '../ui/data-table.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

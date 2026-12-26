@@ -23,12 +23,14 @@ import { knownFindings } from './followup-filing.mjs';
 import { fitPrompt, fixPrompt } from './prompts.mjs';
 import { retireParked, save } from './state.mjs';
 
+/** @import { Job, ServiceDeps } from '../types.d.ts' */
+/** @import { Round } from './prompts.mjs' */
 /** @import {Context} from './autopilot.mjs' */
 
 /** Prefer independent configured targets without pinning an account or
  * overriding the normal lease-time availability checks.
  * @param {Context} ctx - Current work
- * @param {import('./prompts.mjs').Round|undefined} prior - Original reviewer */
+ * @param {Round|undefined} prior - Original reviewer */
 async function reviewer({ deps, project, root, work }, prior) {
   if (!prior) {
     return;
@@ -78,7 +80,7 @@ async function reviewer({ deps, project, root, work }, prior) {
 }
 
 /** @param {Context['deps']} deps - Services
- * @param {import('./prompts.mjs').Round} prior - Original reviewer */
+ * @param {Round} prior - Original reviewer */
 async function anotherAccount(deps, prior) {
   if (prior.provider && prior.accountId) {
     const provider = providerId.parse(prior.provider);
@@ -239,8 +241,8 @@ async function attach({ deps, root }, id) {
   ]);
 }
 
-/** @param {import('../types.d.ts').ServiceDeps} deps - Job store
- * @param {import('../types.d.ts').Job} work - Work to review */
+/** @param {ServiceDeps} deps - Job store
+ * @param {Job} work - Work to review */
 export async function latestPinnedReview(deps, work) {
   const job = await latestReview(deps, work.id);
   if (job && matchesReview(job, work)) {

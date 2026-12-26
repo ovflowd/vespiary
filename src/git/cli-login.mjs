@@ -10,9 +10,9 @@ import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { EXIT_CANNOT_START } from '#core/constants.mjs';
 import { invalid, isVespiaryError, unavailable } from '#core/errors.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
+import { parseInput } from '#core/validation.mjs';
 import { readLoginOutput } from '#providers/login-output.mjs';
 import { startPipeTerminal } from '#providers/login-terminal.mjs';
-import { parseInput } from '#services/utils.mjs';
 
 import {
   CLI_LOGIN_CODE_WAIT_MS,
@@ -21,6 +21,7 @@ import {
   GIT_DIR,
 } from './constants.mjs';
 
+/** @import { CommandResult } from '#core/types.d.ts' */
 /** @import { LoginFlow, LoginTerminal } from '#providers/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { GitAccountRecord, HostDeps } from './types.d.ts' */
@@ -215,7 +216,7 @@ export const exists = async path => {
  * @param {GitCli} cli - Tool name
  * @param {string} bin - Actual executable
  * @param {NodeJS.ProcessEnv} env - Search path
- * @param {import('#core/types.d.ts').CommandResult} result - Token command
+ * @param {CommandResult} result - Token command
  */
 const checkTokenCommand = (cli, bin, env, result) => {
   if (cliMissing(result, bin, env)) {

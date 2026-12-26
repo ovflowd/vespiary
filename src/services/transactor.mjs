@@ -1,11 +1,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-import { deliveryData } from '#services/logs.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { deliveryData } from '#services/logs/redaction.mjs';
+import { toJson } from '#store/columns.mjs';
 
 import { isNotice, structuredAlert } from './alerts.mjs';
 import { PG_EVENTS_LOCK } from './constants.mjs';
 import { levelOf } from './log-levels.mjs';
-import { bindOperations, toJson } from './utils.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { TxOptions } from '#store/types.d.ts' */

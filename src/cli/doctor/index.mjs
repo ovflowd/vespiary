@@ -1,5 +1,4 @@
-import { existsSync } from 'node:fs';
-
+import { pathExistsSync } from '#core/file-entry.mjs';
 import { homeSelection, resolveHome } from '#core/paths.mjs';
 import { jobTotal } from '#executor/capacity.mjs';
 
@@ -26,6 +25,8 @@ import { sandboxCheck } from './sandbox.mjs';
 import { systemUpdatesCheck } from './system-updates.mjs';
 import { webauthnCheck } from './webauthn.mjs';
 
+/** @import { BootstrapConfig } from '#config/types.d.ts' */
+/** @import { DaemonEnvironment } from './types.d.ts' */
 /** @import { Check, Client } from '../types.d.ts' */
 /** @import { DaemonState } from './daemon.mjs' */
 /** @import { DoctorEnvironment } from './daemon-environment.mjs' */
@@ -120,10 +121,10 @@ const jobChecks = async (daemon, environment) => {
 };
 
 /**
- * @param {import('#config/types.d.ts').BootstrapConfig|null} config - Local config
+ * @param {BootstrapConfig|null} config - Local config
  * @param {string|undefined} home - Requested home
  * @param {NodeJS.ProcessEnv} env - CLI environment
- * @param {import('./types.d.ts').DaemonEnvironment|null} daemon - Daemon environment
+ * @param {DaemonEnvironment|null} daemon - Daemon environment
  * @returns {Promise<Check>} Deployed hooks
  */
 const checkDeployed = (config, home, env, daemon) =>
@@ -145,7 +146,7 @@ export const homeCheck = (selection, home = selection.home, flag) => {
     home === selection.home ? selection.reason : 'bootstrap config';
   const legacy = !flag && selection.legacy && home === selection.home;
   const other =
-    legacy && existsSync(selection.target)
+    legacy && pathExistsSync(selection.target)
       ? ` Also found ${selection.target}.`
       : '';
   const warning = legacy

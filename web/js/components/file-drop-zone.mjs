@@ -6,7 +6,7 @@ import {
   walkFiles,
 } from '../lib/file-selection.mjs';
 import { html } from '../lib/html.mjs';
-import { IconButton } from './buttons.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { countWords } from './count-label.mjs';
 import { Icon } from './icons.mjs';
 import { Badge } from './ui/badge.mjs';

@@ -1,7 +1,7 @@
 import { ago } from '../lib/format.mjs';
-import { useTick } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { CopyButton } from './buttons.mjs';
+import { useTick } from '../lib/use-poll.mjs';
+import { CopyButton } from './buttons/copy-button.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

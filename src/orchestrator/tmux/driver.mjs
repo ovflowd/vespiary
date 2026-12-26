@@ -11,7 +11,8 @@ import { detectDecision, finalPaneReply } from '../decisions.mjs';
 import { manageDoctor } from '../doctor.mjs';
 import { evaluateGuard, renewedGuardState } from '../guard.mjs';
 import { launchTarget } from '../instances.mjs';
-import * as panes from '../pane.mjs';
+import { maskedCapture } from '../pane-capture.mjs';
+import { inputReader, blocksTyping } from '../pane-input.mjs';
 import { serverProblem } from '../setup.mjs';
 import { endAlerts, StartBackoff } from '../start-backoff.mjs';
 import { TranscriptUsage } from '../transcript-usage.mjs';
@@ -90,7 +91,7 @@ export class TmuxDriver {
     this.starts = new StartBackoff(deps.runtime);
     this.setup = deps.setup;
     this.tmux = deps.tmux;
-    this.captureInput = panes.inputReader(this.tmux);
+    this.captureInput = inputReader(this.tmux);
     this.stands = deps.stands;
     this.relaunch = deps.relaunch;
     this.sleep = deps.sleep;
@@ -137,7 +138,7 @@ export class TmuxDriver {
     });
     await runtime.kvSet('node', runtime.nodeId);
     runtime.launches += 1;
-    this.captureInput = panes.inputReader(this.tmux);
+    this.captureInput = inputReader(this.tmux);
     this.pendingTurn = null;
     this.unconfirmed.clear();
     this.uncertain = false;
@@ -399,11 +400,11 @@ export class TmuxDriver {
       provider,
       activity
     );
-    if (this.#wakeRequests.length && view.ready && !panes.blocksTyping(view)) {
+    if (this.#wakeRequests.length && view.ready && !blocksTyping(view)) {
       await runtime.services.requests.recordWake(this.#wakeRequests);
       this.#wakeRequests = [];
     }
-    if (view.ready && !panes.blocksTyping(view)) {
+    if (view.ready && !blocksTyping(view)) {
       await detectDecision(runtime, finalPaneReply(text, provider));
     }
     const gathered = await runtime.gatherPending();
@@ -445,9 +446,9 @@ export class TmuxDriver {
 
     if (pane) {
       this.#exitProvider = this.runtime.session?.provider ?? null;
-      this.#exitText = await panes
-        .maskedCapture(this.tmux, EXIT_LINES)
-        .catch(() => '');
+      this.#exitText = await maskedCapture(this.tmux, EXIT_LINES).catch(
+        () => ''
+      );
       await this.tmux.killSession();
     }
 

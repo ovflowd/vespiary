@@ -8,7 +8,7 @@ import { requestSignature } from '#security/signer.mjs';
 
 import { parseCommit, signedCommitId } from './commit-payload.mjs';
 import { difference, plannedCommit, refusal } from './lent-commit.mjs';
-import { LENDING, REFUSED } from './queue/candidate-plan.mjs';
+import { LENDING, REFUSED } from './queue/candidate-jobs.mjs';
 import { readLane } from './queue/state.mjs';
 
 /** @import { Job, Project, Services } from '#services/types.d.ts' */

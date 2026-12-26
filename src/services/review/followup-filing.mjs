@@ -3,9 +3,10 @@ import { hash } from 'node:crypto';
 import { scrubText } from '#core/scrub.mjs';
 import { cutText } from '#core/text.mjs';
 import { digest } from '#git/queue/policy.mjs';
+import { fromJson } from '#store/columns.mjs';
+import { assignments, forUpdate, sqlList } from '#store/sql.mjs';
 
 import { toJob } from '../job-model.mjs';
-import { assignments, forUpdate, fromJson, sqlList } from '../utils.mjs';
 import {
   followupOutcomes,
   KEEPER,
@@ -19,8 +20,9 @@ import {
 } from './followup-rules.mjs';
 import { reportersOf, withReporter } from './followup-work.mjs';
 
+/** @import { Context as ImportedContext, Series } from './autopilot.mjs' */
 /** @import {ProjectsService,ServiceDeps} from '../types.d.ts' */
-/** @typedef {Pick<import('./autopilot.mjs').Context,'root'|'project'|'data'> & {deps:ServiceDeps}} Context Locked work item */
+/** @typedef {Pick<ImportedContext,'root'|'project'|'data'> & {deps:ServiceDeps}} Context Locked work item */
 /** @import {Round} from './prompts.mjs' */
 /** @import {FindingDecision} from '#src/review/convergence.mjs' */
 /** @import {Row,SqlValue} from '#store/types.d.ts' */
@@ -295,7 +297,7 @@ export async function fileAfterLoop(deps, work) {
     ]);
     root = row ?? work;
   }
-  /** @type {import('./autopilot.mjs').Series} */
+  /** @type {Series} */
   const data = fromJson(root.review_data, {});
   if (!data.history?.length) {
     return;

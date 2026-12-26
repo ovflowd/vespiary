@@ -7,16 +7,18 @@ import { html } from '../lib/html.mjs';
 import { sentence } from '../lib/review-rounds.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
-import { namesOf } from '../pages/job/relation-list.mjs';
 import { AccountChoice } from './account-status.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
 import { CancelButton, confirmAction, Modal } from './dialog.mjs';
 import { Disclosure } from './disclosure.mjs';
-import { FormActions } from './fields.mjs';
+import { FormActions } from './fields/form-actions.mjs';
 import { Icon } from './icons.mjs';
+import { namesOf } from './relation-names.mjs';
 import { Toggletip, Tooltip } from './tooltip.mjs';
 import { workTitle } from './truncated-text.mjs';
-import { Badge, StateBadge, Card } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { Card } from './ui/card.mjs';
+import { StateBadge } from './ui/state-badge.mjs';
 import { UserLink } from './user-link.mjs';
 
 /** @type {Record<string,string>} */

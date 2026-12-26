@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { sameJson } from '../utils.mjs';
+import { sameJson } from '#core/same-json.mjs';
 
 describe('sameJson', () => {
   it('ignores key order', () => {

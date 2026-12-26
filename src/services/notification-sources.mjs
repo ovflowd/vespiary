@@ -11,9 +11,10 @@ import { TERMS } from '#web/lib/terms.mjs';
 
 import { pendingReviews } from './terms.mjs';
 
-/** @import {Services} from './types.d.ts' */
-/** @typedef {{person?:import('./types.d.ts').Person,mayReview?:boolean,projectIds:string[]|null,personId?:string,recipientId?:string,owner:string,admin:boolean}} Scope */
-/** @typedef {{key:string,kind:string,ci?:{project:string,name:string,sha:string,url?:string},title:string,detail:string,at:number,path:string,severity:string,sourceNode?:{id:string,name:string},ref?:string,change?:string[],digest?:string,account?:Pick<import('./models.d.ts').Account,'authKind'|'provider'|'lastErrorClass'|'cooldownUntil'>,activity?:string,state?:string,failure?:{series:string,count:number},initiallyRead?:boolean,projectId?:string,projectName?:string,personId?:string,personName?:string,requestedBy?:string,requesterPersonId?:string,review?:{id:string,kind:string,name:string,version:string},update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
+/** @import { Account } from './models.d.ts' */
+/** @import { NodeInfo, Person, Services } from './types.d.ts' */
+/** @typedef {{person?:Person,mayReview?:boolean,projectIds:string[]|null,personId?:string,recipientId?:string,owner:string,admin:boolean}} Scope */
+/** @typedef {{key:string,kind:string,ci?:{project:string,name:string,sha:string,url?:string},title:string,detail:string,at:number,path:string,severity:string,sourceNode?:{id:string,name:string},ref?:string,change?:string[],digest?:string,account?:Pick<Account,'authKind'|'provider'|'lastErrorClass'|'cooldownUntil'>,activity?:string,state?:string,failure?:{series:string,count:number},initiallyRead?:boolean,projectId?:string,projectName?:string,personId?:string,personName?:string,requestedBy?:string,requesterPersonId?:string,review?:{id:string,kind:string,name:string,version:string},update?:{node:{id:string,name:string},item:{id:string,label:string,latest:string|null}}}} Item */
 const hour = 3600000;
 
 /** Emoji that open a title, also inside bold or italic text. */
@@ -56,7 +57,7 @@ export const item = (
 /**
  * Ignore sleeping file-only nodes and prefer a stale heartbeat over a tunnel alert.
  * @param {Services} s - Live sources
- * @param {import('./types.d.ts').NodeInfo} node - Cluster member
+ * @param {NodeInfo} node - Cluster member
  * @param {number} now - Clock
  * @param {Item[]} rows - Destination
  * @returns {Promise<void>}

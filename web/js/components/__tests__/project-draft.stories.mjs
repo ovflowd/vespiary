@@ -11,6 +11,8 @@ import { MergeProjects } from '../../pages/settings/merge-project.mjs';
 import { DraftProvider } from '../draft-status.mjs';
 import { saveWithoutEnter } from './pending-chip.mjs';
 
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+
 const project = {
   id: 'p1',
   name: 'demo',
@@ -61,8 +63,10 @@ function ProjectAndQueue() {
   <//>`;
 }
 
-/** @param {string} id - Story
- * @returns Whether it shows the queue settings, and what else is listed there */
+/**
+ * Whether a story shows the queue settings, and what else is listed there.
+ * @param {string} id - Story
+ */
 function listing(id) {
   const folders = id.endsWith('--folder-project');
   return {
@@ -71,7 +75,7 @@ function listing(id) {
   };
 }
 
-/** @type {import('@storybook/preact-vite').Meta<typeof EditProject>} */
+/** @type {Meta<typeof EditProject>} */
 export default {
   title: 'Forms/ProjectDraft',
   component: EditProject,
@@ -149,7 +153,7 @@ export default {
     /><//>`,
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof EditProject>} */
+/** @type {StoryObj<typeof EditProject>} */
 export const PartialSaveRetry = {
   play: async ({ canvas }) => {
     const branch = await canvas.findByLabelText('Default branch');
@@ -173,7 +177,7 @@ export const PartialSaveRetry = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof EditProject>} */
+/** @type {StoryObj<typeof EditProject>} */
 export const QueueOnly = {
   render: () => html`<${ProjectAndQueue} />`,
   play: async ({ canvas }) => {
@@ -213,7 +217,7 @@ export const QueueOnly = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof EditProject>} */
+/** @type {StoryObj<typeof EditProject>} */
 export const FolderProject = {
   render: () =>
     html`<${DraftProvider} scope="folder-project-story"
@@ -234,7 +238,7 @@ export const FolderProject = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof EditProject>} */
+/** @type {StoryObj<typeof EditProject>} */
 export const MemoryOnlyPending = {
   play: async ({ canvas }) => {
     const queue = await canvas.findByRole('region', { name: 'Merge queue' });
@@ -254,7 +258,7 @@ export const MemoryOnlyPending = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof EditProject>} */
+/** @type {StoryObj<typeof EditProject>} */
 export const InstallStep = {
   play: async ({ canvas }) => {
     const queue = await canvas.findByRole('region', { name: 'Merge queue' });
@@ -276,7 +280,7 @@ export const InstallStep = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof EditProject>} */
+/** @type {StoryObj<typeof EditProject>} */
 export const PendingWorkflow = {
   render: () =>
     html`<${EditProject}
@@ -292,7 +296,7 @@ export const PendingWorkflow = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof EditProject>} */
+/** @type {StoryObj<typeof EditProject>} */
 export const FolderProjectTrust = {
   render: () =>
     html`<${DraftProvider} scope="folder-project-story"

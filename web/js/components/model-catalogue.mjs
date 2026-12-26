@@ -5,7 +5,7 @@ import {
   nodeRequirements,
   summarizeFits,
 } from '../lib/marketplace.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
 import { FieldRow } from './field-row.mjs';
 import { Icon } from './icons.mjs';
 import { MarketplaceDetail } from './marketplace.mjs';
@@ -13,7 +13,8 @@ import { Installations, nodeLabels } from './model-installation.mjs';
 import { Notice } from './notice.mjs';
 import { ActionsCell } from './row-actions.mjs';
 import { Toggletip } from './tooltip.mjs';
-import { ACTIONS_COLUMN, Badge, DataTable } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { ACTIONS_COLUMN, DataTable } from './ui/data-table.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
 

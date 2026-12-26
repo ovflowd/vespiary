@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { unavailable } from '#core/errors.mjs';
 import { cutText } from '#core/text.mjs';
-import { scrubText } from '#services/logs.mjs';
+import { scrubText } from '#services/logs/redaction.mjs';
 
 /** @import { ModelPull } from './types.d.ts' */
 

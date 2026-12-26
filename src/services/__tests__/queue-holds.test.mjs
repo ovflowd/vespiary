@@ -8,7 +8,9 @@ import { TERMS } from '#web/lib/terms.mjs';
 import { accountReasons } from '../queue/fallbacks.mjs';
 import { by, queueSuite } from './queue-fixture.mjs';
 
-/** @type {Awaited<ReturnType<typeof import('#test/services.mjs').createTestServices>>} */
+/** @import { createTestServices } from '#test/services.mjs' */
+
+/** @type {Awaited<ReturnType<typeof createTestServices>>} */
 let t;
 
 /** @param {string} id @param {'member'|'satellite'} role */

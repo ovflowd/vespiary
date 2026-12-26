@@ -1,7 +1,9 @@
 import { useState } from 'preact/hooks';
 
 import { html } from '../../lib/html.mjs';
-import { SearchField, SelectField, TextField } from '../fields.mjs';
+import { SearchField } from '../fields/search-field.mjs';
+import { SelectField } from '../fields/select-field.mjs';
+import { TextField } from '../fields/text-field.mjs';
 import { FilterBar } from '../list-controls.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */

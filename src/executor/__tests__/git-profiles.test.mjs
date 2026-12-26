@@ -7,12 +7,12 @@ import { buffer } from 'node:stream/consumers';
 import { describe, it } from 'node:test';
 
 import { generateSshKey, keyTools } from '#git/keys.mjs';
+import { planCandidate } from '#git/queue/candidate-history.mjs';
 import {
   LENDING,
-  planCandidate,
   recordCandidate,
   REFUSED,
-} from '#git/queue/candidate-plan.mjs';
+} from '#git/queue/candidate-jobs.mjs';
 import { trainKey } from '#git/queue/lease.mjs';
 import { readLane } from '#git/queue/state.mjs';
 import { signForJob } from '#git/signing.mjs';
@@ -96,7 +96,7 @@ const signingCluster = async t => {
   h.track(source);
   const { home } = h.paths;
   /** @param {string} name - Whose signer
-   * @returns A running signer with a key of its own */
+   * @returns {Promise<{ [Symbol.asyncDispose](): PromiseLike<void>; close: () => Promise<void>; publicKey: string; socket: string; }>} A running signer with a key of its own */
   const signer = async name => {
     const key = await ensureSigningKey({
       keyDir: join(home, name),

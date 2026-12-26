@@ -1,6 +1,8 @@
 import { can, projectResource } from '#access/index.mjs';
 import { actorName } from '#core/actors.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { toJson } from '#store/columns.mjs';
 
 import { create } from './approval-create.mjs';
 import { checkSelfDecision } from './approval-decision.mjs';
@@ -36,7 +38,6 @@ import { assertLandDecision } from './land-decision.mjs';
 import { settleRequest } from './request-thread.mjs';
 import { assertOwnerChoice } from './review/owner.mjs';
 import { listRules, revokeRule, saveRule } from './standing-approvals.mjs';
-import { bindOperations, toJson } from './utils.mjs';
 
 /**
  * @import {
@@ -296,7 +297,6 @@ export const cancel = async (deps, idOrRef, actor) => {
  * @param {{ settings: SettingsService, projects: ApprovalsDeps['projects'], kv: ApprovalsDeps['kv'], queue: ApprovalsDeps['queue'], verifyTerms: ApprovalsDeps['verifyTerms'] }} services - Settings and queue
  * @param {{ pollMs?: number }} [options] - How often `waitFor` re-reads the
  * row
- * @returns The approvals service
  */
 export const createApprovalsService = (
   deps,

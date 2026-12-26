@@ -1,4 +1,5 @@
-import { bindOperations, fromJson, toJson } from './utils.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 
 /** @import { ServiceDeps } from './types.d.ts' */
 
@@ -73,7 +74,6 @@ export const forgetIntegration = async ({ store }, integrationId) => {
  * repository listing. Safe to empty at any time.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
- * @returns The integration cache service
  */
 export const createIntegrationCacheService = deps =>
   bindOperations(deps, { get, put });

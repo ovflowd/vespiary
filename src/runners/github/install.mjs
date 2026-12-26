@@ -31,16 +31,18 @@ import {
   CI_UNIT,
   CI_USER_PREFIX,
 } from './constants.mjs';
+import { renderJobHook } from './job-hook.mjs';
+import {
+  renderSlotCleanup,
+  renderSlotCredential,
+  renderSlotPrepare,
+  renderSlotRun,
+} from './slot-scripts.mjs';
 import {
   renderCiPolkitRule,
   renderCiSlotDropIn,
   renderCiUnit,
   renderCiUserSliceDropIn,
-  renderJobHook,
-  renderSlotCleanup,
-  renderSlotCredential,
-  renderSlotPrepare,
-  renderSlotRun,
 } from './units.mjs';
 
 /** @import { InstallStep, RunnerManifest } from '../types.d.ts' */

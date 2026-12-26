@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { ActionMenu } from '../components/action-menu.mjs';
-import { ActionButton } from '../components/buttons.mjs';
+import { ActionButton } from '../components/buttons/action-button.mjs';
 import {
   BranchCi,
   KnownChecks,
@@ -15,23 +15,22 @@ import { ActionsCell } from '../components/row-actions.mjs';
 import { RowCards } from '../components/row-cards.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import { TruncatedText } from '../components/truncated-text.mjs';
-import {
-  ACTIONS_COLUMN,
-  Card,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  PageHeader,
-  SectionHeader,
-  Time,
-} from '../components/ui.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { ACTIONS_COLUMN } from '../components/ui/data-table.mjs';
+import { Empty } from '../components/ui/empty.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { Loaded } from '../components/ui/loaded.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
+import { SectionHeader } from '../components/ui/section-header.mjs';
+import { Time } from '../components/ui/time.mjs';
 import { api } from '../lib/api.mjs';
 import { DraftScope, useClearDraft } from '../lib/draft-scope.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { isFileProject, sourceIcon } from '../lib/project-sources.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, location, setQuery } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { AddButton } from './projects/add-button.mjs';
 import { EditProject } from './projects/edit-project.mjs';
 import { ImportProject } from './projects/import-dialog.mjs';
@@ -42,7 +41,6 @@ import {
   useProjectGit,
 } from './projects/project-git.mjs';
 import { RemotesPanel } from './projects/remotes-panel.mjs';
-import { isFileProject, sourceIcon } from './projects/sources.mjs';
 import { WritesPanel } from './projects/writes-panel.mjs';
 
 /** @import { Markup } from '../types.d.ts' */

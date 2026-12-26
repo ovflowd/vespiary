@@ -1,4 +1,5 @@
-import { authOf, validate } from '#api/helpers.mjs';
+import { authOf } from '#api/auth/caller.mjs';
+import { validate } from '#api/validation.mjs';
 import { signInQr, signInQrQuery } from '#core/qr.mjs';
 import { requireTerms } from '#integrations/terms.mjs';
 import { prepareDevice } from '#src/githosts/sign-in.mjs';

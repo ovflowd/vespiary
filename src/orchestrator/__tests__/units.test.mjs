@@ -18,7 +18,7 @@ import { parseClaudeLine } from '#providers/claude/parser.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { socketRoot } from '#test/socket.mjs';
 
-import { CODEX_FRAME } from '../composer.mjs';
+import { CODEX_FRAME, submittedLine } from '../composer.mjs';
 import { MAX_READ_BYTES } from '../constants.mjs';
 import {
   adminLine,
@@ -26,14 +26,8 @@ import {
   nudgeText,
   ownerChatMessage,
 } from '../messages.mjs';
-import {
-  classifyPane,
-  submittedLine,
-  typeableLine,
-  paneSignature,
-  promptInput,
-  viewableCapture,
-} from '../pane.mjs';
+import { paneSignature, viewableCapture } from '../pane-capture.mjs';
+import { classifyPane, typeableLine, promptInput } from '../pane-input.mjs';
 import {
   buildInstructions,
   renderTemplate,
@@ -49,6 +43,9 @@ import {
   transcriptDir,
 } from '../transcripts.mjs';
 import { createHarness } from './fixtures/fakes.mjs';
+
+/** @import { ProviderAdapter } from '#providers/types.d.ts' */
+/** @import { OrchestratorRuntime } from '../runtime.mjs' */
 
 const HINTS = {
   busy: [/esc to interrupt/i],
@@ -816,15 +813,12 @@ describe('transcript usage', () => {
         log: { warn: t.mock.fn() },
       };
       const usage = new TranscriptUsage(
-        /** @type {import('../runtime.mjs').OrchestratorRuntime} */ (
-          /** @type {unknown} */ (runtime)
-        )
+        /** @type {OrchestratorRuntime} */ (/** @type {unknown} */ (runtime))
       );
-      const adapter =
-        /** @type {import('#providers/types.d.ts').ProviderAdapter} */ ({
-          id: 'claude',
-          parseOutputLine: parseClaudeLine,
-        });
+      const adapter = /** @type {ProviderAdapter} */ ({
+        id: 'claude',
+        parseOutputLine: parseClaudeLine,
+      });
       await usage.start(adapter, null, { cursor });
       const first = await usage.collect();
       assert.equal(first, false);

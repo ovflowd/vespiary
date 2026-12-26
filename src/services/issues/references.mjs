@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { scrubText } from '#core/scrub.mjs';
 import { truncate } from '#core/text.mjs';
 
+/** @import { IssueItem, IssueRepository, ItemKind } from './types.d.ts' */
+
 export const hostKind = z.enum(['github', 'gitlab', 'gitea']);
 export const itemKind = z.enum(['issue', 'pull', 'commit', 'repo']);
 const number = /^[1-9]\d{0,14}$/;
@@ -69,8 +71,8 @@ export const validRepo = path =>
 /**
  * Resolve an address relative to an already authorized repository.
  * @param {string} value - Pasted web URL
- * @param {import('./types.d.ts').IssueRepository} repo - Authorized source
- * @returns {{kind: import('./types.d.ts').ItemKind, key: string} | null} Requested resource
+ * @param {IssueRepository} repo - Authorized source
+ * @returns {{kind: ItemKind, key: string} | null} Requested resource
  */
 export const urlItem = (value, repo) => {
   const url = URL.parse(value);
@@ -128,7 +130,7 @@ export const closingRefs = text =>
 
 /**
  * Frame remote issue data as escaped JSON on a single line.
- * @param {import('./types.d.ts').IssueItem[]} items - Fresh issue details
+ * @param {IssueItem[]} items - Fresh issue details
  */
 export const issueContext = items => {
   if (items.length === 0) {

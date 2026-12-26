@@ -8,6 +8,8 @@ import { socketDirectory } from '#test/temp.mjs';
 
 import { main } from '../../index.mjs';
 
+/** @import { Server } from 'node:http' */
+
 /**
  * @typedef {object} CliResult
  * @property {number} code
@@ -93,7 +95,7 @@ export async function socketHome() {
 
 /**
  * Report bind errors immediately, including a too-long socket path.
- * @param {import('node:http').Server} server - Fake daemon
+ * @param {Server} server - Fake daemon
  * @param {string} home - A home from `socketHome`
  */
 export async function listenAtHome(server, home) {

@@ -5,13 +5,16 @@ import { secretPaths } from '#config/settings.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { bindOperations } from '#core/operations.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
 import { parseJsonOrNull } from '#core/text.mjs';
+import { parseInput } from '#core/validation.mjs';
 import { getAt } from '#core/value-path.mjs';
+import { toBuffer } from '#store/columns.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { SECRET_MAX_BYTES } from './constants.mjs';
 import { forgetAccountWindows } from './usage-windows.mjs';
-import { bindOperations, forUpdate, parseInput, toBuffer } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { SecretMeta, SecretsService, ServiceDeps } from './types.d.ts' */
@@ -502,7 +505,6 @@ const opens = async deps => {
  * nothing that serves HTTP or MCP may return their result.
  *
  * @param {ServiceDeps} deps - The store, master key and clock
- * @returns The secrets service
  */
 export const createSecretsService = deps =>
   bindOperations(deps, {

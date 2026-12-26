@@ -2,14 +2,17 @@ import { useState } from 'preact/hooks';
 import { expect, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
-import { Pagination } from '../pagination.mjs';
-import { Card, DataTable } from '../ui.mjs';
+import { Pagination } from '../pagination/pagination.mjs';
+import { Card } from '../ui/card.mjs';
+import { DataTable } from '../ui/data-table.mjs';
 import {
   expectAttached,
   expectSeparate,
   expectWholeRing,
 } from './attached-pager.mjs';
 import layout from './story-layout.module.css';
+
+/** @import { StoryObj } from '@storybook/preact-vite' */
 
 export default {
   title: 'Lists/Pagination',
@@ -42,7 +45,7 @@ const example = (page, total = 340, loading = false) => ({
     html`<${Demo} initial=${page} total=${total} loading=${loading} />`,
 });
 export const FirstPage = example(1);
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Demo>} */
+/** @type {StoryObj<typeof Demo>} */
 export const MiddlePage = {
   ...example(5, 1000),
   play: async ({ canvasElement }) => {
@@ -74,7 +77,7 @@ const hidden = total => ({
 export const SinglePage = hidden(50);
 export const OneItem = hidden(1);
 export const Empty = hidden(0);
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Demo>} */
+/** @type {StoryObj<typeof Demo>} */
 export const SmallScreen = {
   ...example(4),
   play: async ({ canvasElement }) => {
@@ -108,7 +111,7 @@ export const SmallScreen = {
  * @param {number} total - Matching rows
  * @param {number} initialSize - Starting page size
  * @param {number} larger - Size that fits every row
- * @returns {import('@storybook/preact-vite').StoryObj<typeof Demo>} Resize and restore the page size
+ * @returns {StoryObj<typeof Demo>} Resize and restore the page size
  */
 const resize = (total, initialSize, larger) => ({
   render: () =>
@@ -160,7 +163,7 @@ const PagedTable = ({ total, count = 5, wrapper, card, wide, busy }) =>
 
 /** @param {() => any} render - Paged list
  * @param {(root:HTMLElement) => Promise<void>} [check] - What the bar must look like
- * @returns {import('@storybook/preact-vite').StoryObj} */
+ * @returns {StoryObj} */
 const placed = (render, check = expectAttached) => ({
   render,
   play: async ({ canvasElement }) => {
@@ -273,7 +276,7 @@ export const LoadingInsideCard = unpaged(
     /><//>`
 );
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const LongTable = {
   render: () => html`<${PagedTable} card total=${340} count=${50} />`,
   play: async ({ canvas, canvasElement }) => {

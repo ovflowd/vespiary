@@ -322,7 +322,12 @@ export const LineChart = ({
 
 /** Calculate segment offsets after hiding series.
  * @param {{series: Series[],labels:string[],hidden:string[],horizontal:boolean}} props - Chart inputs
- * @returns Bars in display order
+ * @returns {{
+ * visible: (Series & {index: number})[],
+ * bars: {label: string, total: number, segments: {
+ * value: number, start: number, index: number, name: string
+ * }[]}[]
+ * }} Bars in display order
  */
 const countBars = ({ series, labels, hidden, horizontal }) => {
   const visible = series

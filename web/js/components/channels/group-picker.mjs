@@ -2,14 +2,16 @@ import { useState } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
 import { PLATFORMS } from '../../lib/constants.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { ActionButton } from '../buttons.mjs';
-import { FormActions, SelectField, TextField } from '../fields.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
+import { ActionButton } from '../buttons/action-button.mjs';
+import { FormActions } from '../fields/form-actions.mjs';
+import { SelectField } from '../fields/select-field.mjs';
+import { TextField } from '../fields/text-field.mjs';
 import { Icon } from '../icons.mjs';
 import { SkeletonRow } from '../skeleton.mjs';
-import { ErrorNotice } from '../ui.mjs';
+import { ErrorNotice } from '../ui/error-notice.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

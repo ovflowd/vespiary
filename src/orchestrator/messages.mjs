@@ -9,7 +9,7 @@ import { agoInWords } from '#core/time.mjs';
 import { FINISHED_STATES } from '#services/constants.mjs';
 
 import { MAX_LISTED, MAX_TYPED_LINE } from './constants.mjs';
-import { pasteableText, typeableLine } from './pane.mjs';
+import { pasteableText, typeableLine } from './pane-input.mjs';
 
 /** @import { GuardState, PendingWork } from './types.d.ts' */
 

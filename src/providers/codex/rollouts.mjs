@@ -1,7 +1,7 @@
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { readTail } from '#core/fs.mjs';
+import { readTail } from '#core/file-tail.mjs';
 
 import { CODEX_SESSIONS_DIR, CODEX_WINDOW_SCAN } from '../constants.mjs';
 import { rolloutLineWindows } from './usage-windows.mjs';

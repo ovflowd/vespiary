@@ -1,7 +1,7 @@
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
-import { inboxOpen } from '../../lib/chat.mjs';
+import { inboxOpen } from '../../lib/chat/state.mjs';
 import { html } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { Shell } from '../layout.mjs';
@@ -9,6 +9,8 @@ import { Bell, Inbox, Notifications } from '../notifications.mjs';
 import { SideSheet } from '../side-sheet.mjs';
 import { notificationCanvas } from './notification-canvas.mjs';
 import { expectSheetAlignment } from './sheet-surface.mjs';
+
+/** @import { StoryObj } from '@storybook/preact-vite' */
 
 const items = Array.from({ length: 50 }, (_, i) => ({
   key: String(i),
@@ -80,7 +82,7 @@ const parked = items.slice(0, 31).map((row, i) => ({
 /** @type {ReturnType<typeof liveFeed>} */
 let feed;
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const RevokedProject = {
   parameters: { layout: 'fullscreen' },
   beforeEach: () => {
@@ -122,7 +124,7 @@ const approval = {
   path: '/approvals?ref=ABCD',
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const NavigationOnly = {
   ...RevokedProject,
   beforeEach: () => {
@@ -154,7 +156,7 @@ export const NavigationOnly = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const RevokedDuringLoad = {
   ...RevokedProject,
   play: async ({ canvasElement }) => {
@@ -199,7 +201,7 @@ const alerts = items.slice(0, 32).map((row, i) => ({
   detail: 'build-3 · Ubuntu 24.04',
 }));
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const GroupedAlerts = {
   parameters: { layout: 'fullscreen' },
   render: () => html`<${Shell}><h1>Queue</h1><//>`,
@@ -283,13 +285,13 @@ export const GroupedAlerts = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const CompactAlerts = {
   ...GroupedAlerts,
   globals: { viewport: { value: 'compact' } },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const SheetWithCards = {
   ...GroupedAlerts,
   beforeEach: () => {
@@ -345,7 +347,7 @@ const repeatedFailure = {
 /**
  * Check the toolbar alignment and reserved end gutter in a real sheet.
  * @param {boolean} overflow - Whether the feed fills the panel
- * @returns {import('@storybook/preact-vite').StoryObj<typeof Inbox>} Layout story
+ * @returns {StoryObj<typeof Inbox>} Layout story
  */
 const alignment = overflow => ({
   ...RevokedProject,
@@ -389,7 +391,7 @@ const alignment = overflow => ({
   },
 });
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const RunAgain = {
   ...RevokedProject,
   beforeEach: () => {

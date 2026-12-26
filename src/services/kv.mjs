@@ -1,4 +1,5 @@
-import { bindOperations, forUpdate } from './utils.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 /** @import { KvEntry, KvService, ServiceDeps } from './types.d.ts' */
 
@@ -186,7 +187,6 @@ const clear = async ({ store }, namespace) => {
  * seals the value with the master key (bound to namespace and key).
  *
  * @param {ServiceDeps} deps - The store, the master key and the clock
- * @returns The kv service
  */
 export const createKvService = deps => ({
   /** Group related writes in one store transaction. */

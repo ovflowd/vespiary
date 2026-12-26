@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { it } from 'node:test';
 
-import { isProcessAlive, listProcesses, signalGroup } from '../proc.mjs';
+import { isProcessAlive, signalGroup } from '#core/proc.mjs';
+import { listProcesses } from '#core/process-tree.mjs';
+
 import { createSupervisor } from '../supervisor.mjs';
 
 const cancelGraceMs = 150;

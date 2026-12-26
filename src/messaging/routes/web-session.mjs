@@ -1,4 +1,4 @@
-import { authOf } from '#api/helpers.mjs';
+import { authOf } from '#api/auth/caller.mjs';
 import {
   forbidden,
   hasErrorCode,

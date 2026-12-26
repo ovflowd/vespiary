@@ -7,13 +7,10 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { conflict } from '#core/errors.mjs';
-import {
-  lstatOrNull,
-  openNoFollow,
-  readTextFile,
-  writeFileAtomic,
-} from '#core/fs.mjs';
+import { openNoFollow } from '#core/file-entry.mjs';
+import { lstatOrNull, readTextFile } from '#core/fs.mjs';
 import { commandFailure, runCommand } from '#core/process.mjs';
 
 import { COMMAND_PROBE_TIMEOUT_MS, GIT_AUTH_ENV } from '../constants.mjs';

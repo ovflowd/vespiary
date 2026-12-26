@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { truncate } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { dismiss, holdToasts, toasts, toastError } from '../lib/toast.mjs';
-import { IconButton } from './buttons.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { openDialogs } from './dialog.mjs';
 import { StartFailure } from './terms.mjs';
 

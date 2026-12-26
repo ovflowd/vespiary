@@ -17,36 +17,35 @@ import { after, before, describe, it } from 'node:test';
 
 import { METADATA_DENY } from '#core/constants.mjs';
 import { assertAccessible } from '#runners/__tests__/paths.mjs';
-import {
-  installManifest,
-  installOptions,
-  planRunnerInstall,
-} from '#runners/claude/install.mjs';
+import { planRunnerInstall } from '#runners/claude/install.mjs';
+import { installManifest, installOptions } from '#runners/install-options.mjs';
 import { manifestSchema } from '#runners/manifest.mjs';
 import { startFakeGithub } from '#test/fake-github.mjs';
 import { runRootScript, statAnswers } from '#test/root-script.mjs';
 import { swapFolders } from '#test/swapped-folders.mjs';
 
 import { createGithubClient } from '../client.mjs';
+import { renderCiEnv } from '../environment.mjs';
 import { createGithubHost, RUNNERS_CGROUP, sliceCgroupPath } from '../host.mjs';
 import {
   githubInstallOptions,
   githubManifest,
   planGithubInstall,
 } from '../install.mjs';
+import { renderJobHook } from '../job-hook.mjs';
 import { eventsDir, jobFromEvent, parseEvent, takeEvents } from '../jobs.mjs';
 import { parseScope } from '../options.mjs';
 import { cachedVersion, ensureRunner } from '../release.mjs';
 import {
-  renderCiEnv,
-  renderCiPolkitRule,
-  renderCiSlotDropIn,
-  renderCiUnit,
-  renderJobHook,
   renderSlotCleanup,
   renderSlotCredential,
   renderSlotPrepare,
   renderSlotRun,
+} from '../slot-scripts.mjs';
+import {
+  renderCiPolkitRule,
+  renderCiSlotDropIn,
+  renderCiUnit,
 } from '../units.mjs';
 
 /** @import { RootScriptOptions } from '#test/types.d.ts' */

@@ -4,6 +4,8 @@ import { describe, it } from 'node:test';
 import { buildTree, treeFiles, treeRows } from '../file-tree.mjs';
 import { noLinesReason, parsePatch } from '../patch.mjs';
 
+/** @import { TreeRow } from '../file-tree.mjs' */
+
 const FILES = [
   { path: 'sitemap.xml', status: 'modify', additions: 1, deletions: 0 },
   { path: 'pricing/styles/a.css', status: 'add', additions: 4, deletions: 0 },
@@ -27,7 +29,7 @@ const FILES = [
 /**
  * Each row as its indent and name.
  *
- * @param {import('../file-tree.mjs').TreeRow[]} rows - The rows
+ * @param {TreeRow[]} rows - The rows
  * @returns {string[]} The rows
  */
 const shown = rows =>

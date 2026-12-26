@@ -11,7 +11,7 @@ import { CLAUDE_DONE, CLAUDE_SPINNER } from '#providers/claude/constants.mjs';
 
 import { statusRow } from './activity.mjs';
 import { matchesAny } from './composer.mjs';
-import { classifyPane } from './pane.mjs';
+import { classifyPane } from './pane-input.mjs';
 
 /** @import { PaneHints, ProviderAdapter } from '#providers/types.d.ts' */
 

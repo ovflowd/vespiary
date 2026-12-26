@@ -2,10 +2,12 @@ import { z } from 'zod';
 
 import { QUEUE_CLEAR_KIND } from '#services/constants.mjs';
 
+import { audit } from './audit.mjs';
 import { approvedJobs, confirmInput, elicitConfirmation } from './confirm.mjs';
+import { defineTool } from './definition.mjs';
 import { approvalFor, onceApproved } from './gate.mjs';
 import { approvalWait, confirmationRef } from './input-schemas.mjs';
-import { audit, defineTool, result } from './shared.mjs';
+import { result } from './result.mjs';
 
 /** @import { ToolCall, ToolResult } from '../types.d.ts' */
 
@@ -67,9 +69,9 @@ export const queueClearTool = defineTool({
   /**
    * Runs `queue_clear` once the person at the client or a human approves.
    *
-   * @param args - The validated input
-   * @param call - The caller, its context and the services
-   * @returns The text and structured result
+   * @param {{ approval_ref?: string; wait_sec: number; project?: string; state: "parked" | "queued" }} args - The validated input
+   * @param {ToolCall} call - The caller, its context and the services
+   * @returns {Promise<ToolResult>} The text and structured result
    */
   async run(args, call) {
     let project = null;

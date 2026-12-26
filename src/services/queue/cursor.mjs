@@ -9,7 +9,7 @@ import { z } from 'zod';
 
 import { invalid, VespiaryError } from '#core/errors.mjs';
 
-import { idCursor } from '../utils.mjs';
+import { idCursor } from '../input-schemas.mjs';
 
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {QueueFilters} from './listing.mjs' */
@@ -26,7 +26,7 @@ const sign = payload =>
 /**
  * @param {string} cursor - Opaque queue position
  * @param {string} filter - Selection and caller scope
- * @returns The scheduling tuple in ascending order
+ * @returns {[number, number, number, number, string]} The scheduling tuple in ascending order
  */
 const decodePosition = (cursor, filter) => {
   try {
@@ -65,7 +65,7 @@ const decodePosition = (cursor, filter) => {
  * @param {QueueFilters} query - Caller filters
  * @param {string[]} states - Selected states
  * @param {string|null} projectId - Resolved project
- * @returns The key to seek past and encoder for the next page
+ * @returns {{key: [] | ReturnType<typeof decodePosition>, encode: (last: Row) => string}} The key to seek past and encoder for the next page
  */
 export const queueCursor = (query, states, projectId) => {
   const filter = createHash('sha256')
@@ -79,9 +79,10 @@ export const queueCursor = (query, states, projectId) => {
       ])
     )
     .digest('base64url');
+  /** @type {[] | ReturnType<typeof decodePosition>} */
   const key = query.after ? decodePosition(query.after, filter) : [];
   /** @param {Row} last - Final row of a non-terminal page
-   * @returns Encoded scheduling position
+   * @returns {string} Encoded scheduling position
    */
   const encode = last => {
     const payload = Buffer.from(

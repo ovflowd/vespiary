@@ -1,12 +1,14 @@
 import { useState } from 'preact/hooks';
 
-import { SubmitButton, ActionButton } from '../../components/buttons.mjs';
-import { FormActions } from '../../components/fields.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
+import { SubmitButton } from '../../components/buttons/submit-button.mjs';
+import { FormActions } from '../../components/fields/form-actions.mjs';
 import { Icon } from '../../components/icons.mjs';
-import { FormError, usePrefixedId } from '../../components/ui.mjs';
+import { FormError } from '../../components/ui/form-error.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, navigate } from '../../lib/router.mjs';
 import { authState } from '../../lib/session.mjs';
+import { usePrefixedId } from '../../lib/use-prefixed-id.mjs';
 import { WizardAction } from './action.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */

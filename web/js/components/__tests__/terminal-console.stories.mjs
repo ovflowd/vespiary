@@ -4,8 +4,10 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { terminalRows } from '../../lib/terminal.mjs';
 import { PaneSnapshot } from '../../pages/orchestrator/pane-snapshot.mjs';
-import { IconButton } from '../buttons.mjs';
+import { IconButton } from '../buttons/icon-button.mjs';
 import { TerminalConsole } from '../terminal-console.mjs';
+
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const idle = [
   '╭────────────────────────────╮',
@@ -22,7 +24,7 @@ const busy = [
   '\x1b[4mhttps://example.org\x1b[0m',
 ];
 
-/** @type {import('@storybook/preact-vite').Meta<typeof TerminalConsole>} */
+/** @type {Meta<typeof TerminalConsole>} */
 export default {
   title: 'Data/TerminalConsole',
   component: TerminalConsole,
@@ -30,9 +32,9 @@ export default {
   args: { columns: 80, rows: terminalRows(idle) },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof TerminalConsole>} */
+/** @type {StoryObj<typeof TerminalConsole>} */
 export const Idle = {};
-/** @type {import('@storybook/preact-vite').StoryObj<typeof TerminalConsole>} */
+/** @type {StoryObj<typeof TerminalConsole>} */
 export const Busy = {
   args: { rows: terminalRows(busy) },
   play: async ({ canvasElement }) => {
@@ -48,7 +50,7 @@ export const Busy = {
     await userEvent.click(canvas.getByLabelText('Exit full screen'));
   },
 };
-/** @type {import('@storybook/preact-vite').StoryObj<typeof TerminalConsole>} */
+/** @type {StoryObj<typeof TerminalConsole>} */
 export const LongLines = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -75,7 +77,7 @@ export const LongLines = {
     ]),
   },
 };
-/** @type {import('@storybook/preact-vite').StoryObj<typeof TerminalConsole>} */
+/** @type {StoryObj<typeof TerminalConsole>} */
 export const SmallScreen = {
   render: () =>
     html`<div class="card">
@@ -89,7 +91,7 @@ export const SmallScreen = {
 let endpoint = '';
 let opens = 0;
 let closes = 0;
-/** @type {import('@storybook/preact-vite').StoryObj<typeof TerminalConsole>} */
+/** @type {StoryObj<typeof TerminalConsole>} */
 export const Live = {
   render: () =>
     html`<${PaneSnapshot} id="main" item=${{ state: 'working' }} />`,
@@ -161,7 +163,7 @@ export const Live = {
     await waitFor(() => expect(closes).toBe(5));
   },
 };
-/** @type {import('@storybook/preact-vite').StoryObj<typeof TerminalConsole>} */
+/** @type {StoryObj<typeof TerminalConsole>} */
 export const Fallback = {
   render: () =>
     html`<${PaneSnapshot} id="main" item=${{ state: 'working' }} />`,
@@ -256,7 +258,7 @@ const cards = expanded => ({
 });
 export const Collapsed = cards(false);
 export const Expanded = cards(true);
-/** @type {import('@storybook/preact-vite').StoryObj<typeof TerminalConsole>} */
+/** @type {StoryObj<typeof TerminalConsole>} */
 export const Paused = {
   ...cards(true),
   render: () =>
@@ -274,7 +276,7 @@ export const Paused = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof TerminalConsole>} */
+/** @type {StoryObj<typeof TerminalConsole>} */
 export const Blocked = {
   ...cards(false),
   render: () =>

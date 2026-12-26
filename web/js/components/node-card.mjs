@@ -9,7 +9,9 @@ import { JobModelButton } from './model-picker.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { JobTitle } from './truncated-text.mjs';
 import { TunnelBadge, tunnelDropped } from './tunnel-status.mjs';
-import { Badge, Meter, Time } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { Meter } from './ui/meter.mjs';
+import { Time } from './ui/time.mjs';
 
 /** @import { Markup, NodeMetrics } from '../types.d.ts' */
 

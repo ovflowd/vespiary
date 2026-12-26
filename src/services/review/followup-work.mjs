@@ -1,4 +1,5 @@
-import { fromJson, sqlList } from '../utils.mjs';
+import { fromJson } from '#store/columns.mjs';
+import { sqlList } from '#store/sql.mjs';
 
 /** @import {ServiceDeps} from '../types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */

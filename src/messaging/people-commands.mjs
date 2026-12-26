@@ -10,7 +10,8 @@ import {
   effectivePermissions,
 } from '#services/permissions.mjs';
 
-import { auditCommand, CommandError } from './command-utils.mjs';
+import { auditCommand } from './command-audit.mjs';
+import { CommandError } from './command-errors.mjs';
 import { platformLabel } from './model.mjs';
 
 /**

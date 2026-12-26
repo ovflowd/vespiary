@@ -3,12 +3,15 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
+import { control } from '../control.mjs';
 import { validateIntegration } from '../evidence.mjs';
 import { trainKey } from '../lease.mjs';
-import { control, readLane } from '../merge.mjs';
 import { digest } from '../policy.mjs';
 import { approver } from '../standing-grant.mjs';
+import { readLane } from '../state.mjs';
 import { addFile, patches, setup } from './train-fixture.mjs';
+
+/** @import { Entry } from '../merge.mjs' */
 
 it('queues a single repair only for verified squash conflicts', async () => {
   for (const conflict of [true, false]) {
@@ -122,7 +125,7 @@ for (const scenario of ['retry', 'disabled', 'exhausted']) {
 
 it('refuses a repaired rebase that was compared only as a whole', () => {
   const [base, head, commit] = ['a', 'b', 'c'].map(s => s.repeat(40));
-  const entry = /** @type {import('../merge.mjs').Entry} */ (
+  const entry = /** @type {Entry} */ (
     /** @type {unknown} */ ({ base, head, reviewedBase: base })
   );
   const replay = { files: [], hunks: [], intent: '', equivalent: false };
@@ -182,7 +185,7 @@ it('limits standing grants to vetted repairs', () => {
     grant: { actor: 'owner', since: 0, until: 20 },
   };
   /** @param {Parameters<typeof approver>[3]} rules - Queue settings
-   * @param {import('../merge.mjs').Entry} work - Tested work */
+   * @param {Entry} work - Tested work */
   const granted = (rules, work) => approver(lane, work, 15, rules) === 'owner';
   /** @param {boolean} equivalent - Patch comparison
    * @param {string} [approved] - Commit seen by the reviewer */

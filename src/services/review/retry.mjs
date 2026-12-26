@@ -4,13 +4,14 @@ import { reviewStage } from './dispatch.mjs';
 import { escalate, requestReview, requestTriage } from './owner.mjs';
 import { retireParked, save } from './state.mjs';
 
+/** @import { Round } from './prompts.mjs' */
 /** @import {Context} from './autopilot.mjs' */
 /** @import {Job} from '../types.d.ts' */
 
 /** Retry infrastructure failures independently of the review round budget.
  * @param {Context} ctx - Locked work
  * @param {Job} job - Failed review
- * @param {import('./prompts.mjs').Round} [round] - Ordinary or tie-break attempt, absent for triage */
+ * @param {Round} [round] - Ordinary or tie-break attempt, absent for triage */
 export async function failedReview(ctx, job, round) {
   const { data, deps } = ctx;
   if (data.retryAt) {
@@ -94,7 +95,7 @@ async function standingEscalation(ctx) {
 }
 
 /** @param {Job} job - Failed attempt
- * @param {import('./prompts.mjs').Round} [round] - Reviewer evidence */
+ * @param {Round} [round] - Reviewer evidence */
 function failureReason(job, round) {
   if (job.state !== 'succeeded') {
     return job.error ?? job.id;

@@ -2,12 +2,13 @@ import { LineChart } from '../../components/chart.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { ListCard } from '../../components/list-card.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { Card, ErrorNotice } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { UsageCost } from '../../components/usage-cost.mjs';
 import { api } from '../../lib/api.mjs';
 import { bytes, num, pct, totalTokens } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

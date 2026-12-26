@@ -23,15 +23,6 @@ import {
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { GitRouteContext } from './routes.mjs' */
 
-export {
-  accountPatch,
-  idParams,
-  mappingBody,
-  profilePatch,
-  projectParams,
-} from './manage-inputs.mjs';
-export { projectRows } from './mapping-routes.mjs';
-
 /**
  * The account, device sign-in, profile and mapping routes.
  *

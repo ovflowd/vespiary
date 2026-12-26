@@ -6,12 +6,14 @@ import { KEY_CACHE_MS } from '#git/constants.mjs';
 import { doctorChecks } from '#git/doctor.mjs';
 import { noreplyOf } from '#git/key-check.mjs';
 import { createKeyCache } from '#git/key-listing.mjs';
-import { fromJson } from '#services/utils.mjs';
+import { fromJson } from '#store/columns.mjs';
 import { migrate } from '#store/migrate.mjs';
 import { MIGRATIONS } from '#store/migrations/index.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { createTestStore, DRIVERS } from '#test/stores.mjs';
+
+/** @import { CheckDeps } from '#git/checks.mjs' */
 
 const NOW = Date.parse('2026-12-18T12:00:00Z');
 const KEY =
@@ -26,7 +28,7 @@ const OCTO_ID = 'GET https://api.github.com/user/583231';
  * @param {Awaited<ReturnType<typeof createTestServices>>} t - The services
  * @param {ReturnType<typeof createFakeHost>} host - The fake host
  * @param {{ now: number }} clock - The time
- * @returns {import('#git/checks.mjs').CheckDeps} The dependencies
+ * @returns {CheckDeps} The dependencies
  */
 const depsOf = (t, host, clock = { now: NOW }) => ({
   services: t.services,

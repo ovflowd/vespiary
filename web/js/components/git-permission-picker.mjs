@@ -1,5 +1,5 @@
 import { html } from '../lib/html.mjs';
-import { CheckField } from './fields.mjs';
+import { CheckField } from './fields/check-field.mjs';
 
 export const GROUPS = [
   [

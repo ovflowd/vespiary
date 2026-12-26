@@ -1,8 +1,10 @@
 import { appendFile, chmod, mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { UNIT_METADATA_DENY } from '#core/constants.mjs';
-import { pathExists, readTextFile, writeFileAtomic } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { readTextFile } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
 
 import { AGENT_USER, ETC_DIR, SYSTEM_UNIT_DIR } from './constants.mjs';

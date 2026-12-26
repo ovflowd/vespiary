@@ -1,5 +1,6 @@
+import { fromJson } from '#store/columns.mjs';
+
 import { toJob } from '../job-model.mjs';
-import { fromJson } from '../utils.mjs';
 import { activeSeries } from './state.mjs';
 import { sha } from './verdict.mjs';
 

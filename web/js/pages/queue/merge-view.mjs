@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 
-import { readPage } from '../../components/pagination.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { retiringActions } from '../../lib/merge-reasons.mjs';
+import { readPage } from '../../lib/pagination.mjs';
 import { location, setQuery } from '../../lib/router.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
+
+/** @import { Resource } from '../../types.d.ts' */
 
 export const LANE_TABS = ['Active', 'Waiting', 'Landing', 'Failed', 'History'];
 
@@ -65,7 +67,7 @@ export const useLinkedPage = (rows, { target, prefix, loading }) => {
 
 /** Entries do not store who removed them or when, but the audit log does.
  * @param {any[]} entries - Retired entries
- * @returns {import('../../types.d.ts').Resource<any[]>} Matching audit entries */
+ * @returns {Resource<any[]>} Matching audit entries */
 export const useRetirementAudit = entries => {
   const audit = useResource(async signal => {
     const pages = await Promise.all(

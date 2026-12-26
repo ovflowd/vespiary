@@ -1,8 +1,9 @@
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
-import { lstatOrNull, writeFileAtomic } from '#core/fs.mjs';
+import { lstatOrNull } from '#core/fs.mjs';
 import { HARDENED_GIT } from '#executor/constants.mjs';
 
 import {

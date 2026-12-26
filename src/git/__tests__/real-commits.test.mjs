@@ -17,8 +17,8 @@ import {
 } from '#test/executor.mjs';
 import { addOwner } from '#test/services.mjs';
 
+import { control } from '../queue/control.mjs';
 import { discover } from '../queue/enrollment.mjs';
-import { control } from '../queue/merge.mjs';
 import { processProject } from '../queue/processor.mjs';
 
 const ROOT = new URL('../../', import.meta.url).pathname;

@@ -1,5 +1,5 @@
 import { hasErrorCode } from '#core/errors.mjs';
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { stateFile } from '#executor/state.mjs';
 
 import { ACTIVE_JOB_STATES } from './constants.mjs';

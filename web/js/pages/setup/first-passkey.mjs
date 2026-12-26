@@ -1,16 +1,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { SubmitButton } from '../../components/buttons.mjs';
-import {
-  Fieldset,
-  FormActions,
-  SelectField,
-  TextField,
-} from '../../components/fields.mjs';
+import { SubmitButton } from '../../components/buttons/submit-button.mjs';
+import { Fieldset } from '../../components/fields/fieldset.mjs';
+import { FormActions } from '../../components/fields/form-actions.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { Icon } from '../../components/icons.mjs';
-import { FormError } from '../../components/ui.mjs';
+import { FormError } from '../../components/ui/form-error.mjs';
 import { platformLabel } from '../../lib/format.mjs';
-import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { identityPlaceholder, isPhonePlatform } from '../../lib/identities.mjs';
 import { focusPageTitle } from '../../lib/page-focus.mjs';
@@ -23,6 +20,7 @@ import {
   registerPasskey,
 } from '../../lib/session.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
 import { keyIcon, SupportNotice } from '../auth.mjs';
 import { CodeStep } from './code-step.mjs';
 import { SetupFrame } from './frame.mjs';

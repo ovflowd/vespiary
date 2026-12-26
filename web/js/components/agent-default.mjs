@@ -1,27 +1,26 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton } from '../../components/buttons.mjs';
-import { levelName } from '../../components/effort-scale.mjs';
-import { Icon } from '../../components/icons.mjs';
-import { ModelPicker } from '../../components/model-popover.mjs';
-import { SkeletonText } from '../../components/skeleton.mjs';
-import { orchestratorDefaults } from '../../lib/default-model.mjs';
-import { providerLabel } from '../../lib/format.mjs';
-import { html } from '../../lib/html.mjs';
-import {
-  display,
-  modelRow,
-  prettyModelName,
-} from '../../lib/model-choices.mjs';
-import { savedDefault } from '../../lib/provider-default.mjs';
-import { useProviderModels } from '../../lib/provider-models.mjs';
-import { loadSection, patchSection } from '../../lib/settings.mjs';
+import { orchestratorDefaults } from '../lib/default-model.mjs';
+import { providerLabel } from '../lib/format.mjs';
+import { html } from '../lib/html.mjs';
+import { display, modelRow, prettyModelName } from '../lib/model-choices.mjs';
+import { savedDefault } from '../lib/provider-default.mjs';
+import { useProviderModels } from '../lib/provider-models.mjs';
+import { loadSection, patchSection } from '../lib/settings.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
+import { levelName } from './effort-scale.mjs';
+import { Icon } from './icons.mjs';
+import { ModelPicker } from './model-popover.mjs';
+import { SkeletonText } from './skeleton.mjs';
 
-/** @import { Selection } from '../../components/model-popover.mjs' */
+/** @import { Catalogue } from '../lib/model-choices.mjs' */
+/** @import { Markup } from '../types.d.ts' */
+
+/** @import { Selection } from './model-popover.mjs' */
 
 /**
  * @param {string} provider - Provider id
- * @param {import('../../lib/model-choices.mjs').Catalogue|null} known - Its catalogue
+ * @param {Catalogue|null} known - Its catalogue
  * @returns {string} The model or who chooses it
  */
 const defaultName = (provider, known) => {
@@ -39,7 +38,7 @@ const defaultName = (provider, known) => {
 
 /**
  * @param {string} provider - Provider id
- * @param {import('../../lib/model-choices.mjs').Catalogue} known - Its catalogue
+ * @param {Catalogue} known - Its catalogue
  * @returns {string} The default effort or who decides it, empty for a saved
  * model that has no effort levels
  */
@@ -76,7 +75,7 @@ export const AgentDefault = ({ provider }) => {
       </p>`;
 };
 
-/** @param {{provider:string,label:string,enabled?:boolean,reload:()=>void,children?:import('../../types.d.ts').Markup}} props - Provider settings and other gear actions */
+/** @param {{provider:string,label:string,enabled?:boolean,reload:()=>void,children?:Markup}} props - Provider settings and other gear actions */
 export const AgentSettings = ({
   provider,
   label,

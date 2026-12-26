@@ -7,7 +7,7 @@ import { LiveBadge } from '../live-badge.mjs';
 import { LoginBadge } from '../providers.mjs';
 import { placeTooltip, Tooltip } from '../tooltip.mjs';
 import { ReasonBadge } from '../tunnel-status.mjs';
-import { Badge } from '../ui.mjs';
+import { Badge } from '../ui/badge.mjs';
 import { UsageCost } from '../usage-cost.mjs';
 import { IdentityChip } from '../user-link.mjs';
 

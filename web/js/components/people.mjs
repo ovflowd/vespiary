@@ -2,28 +2,33 @@ import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { sentenceCase } from '../lib/format.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { permissionsText } from '../lib/people.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, location, setQuery } from '../lib/router.mjs';
 import { authState, refreshAuth } from '../lib/session.mjs';
 import { toast } from '../lib/toast.mjs';
-import { ActionButton } from './buttons.mjs';
+import { useRecords } from '../lib/use-pagination.mjs';
+import { useResource } from '../lib/use-resource.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
 import { confirmAction } from './dialog.mjs';
-import { SearchField } from './fields.mjs';
+import { SearchField } from './fields/search-field.mjs';
 import { FilteredEmpty } from './filtered-empty.mjs';
 import { Icon } from './icons.mjs';
 import { ItemCard } from './item-card.mjs';
 import { FilterBar } from './list-controls.mjs';
 import { Notice } from './notice.mjs';
-import { useRecords } from './pagination.mjs';
 import { AccessDialogs, PeopleDialogs } from './people/dialogs.mjs';
 import { ProfileIdentities } from './people/identities.mjs';
 import { useNameLookup } from './people/names.mjs';
 import { accessOf, PersonPasskeys, useAccess } from './people/passkeys.mjs';
 import { SkeletonCard } from './skeleton.mjs';
-import { Badge, Card, Empty, ErrorNotice, Loaded, PageHeader } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { Card } from './ui/card.mjs';
+import { Empty } from './ui/empty.mjs';
+import { ErrorNotice } from './ui/error-notice.mjs';
+import { Loaded } from './ui/loaded.mjs';
+import { PageHeader } from './ui/page-header.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { AccessDialog, LinkCode } from './people/dialogs.mjs' */

@@ -1,10 +1,10 @@
 import { useState } from 'preact/hooks';
 
 import { SkeletonText } from '../components/skeleton.mjs';
-import { ErrorNotice } from '../components/ui.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
 import { api } from './api.mjs';
-import { useResource } from './hooks.mjs';
 import { html } from './html.mjs';
+import { useResource } from './use-resource.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

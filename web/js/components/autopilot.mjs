@@ -5,7 +5,8 @@ import { html } from '../lib/html.mjs';
 import { sentence } from '../lib/review-rounds.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath, location } from '../lib/router.mjs';
-import { ActionButton, IconActionButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
+import { IconActionButton } from './buttons/icon-action-button.mjs';
 import { Icon } from './icons.mjs';
 import { RelatedRunAgain } from './job-actions.mjs';
 import { FreshReview, OwnerActions } from './review-decisions.mjs';
@@ -14,7 +15,8 @@ import { ReviewProgress } from './review-progress.mjs';
 import { ReviewCommit, ReviewRounds } from './review-rounds.mjs';
 import { SkeletonText } from './skeleton.mjs';
 import { Toggletip } from './tooltip.mjs';
-import { Badge, Card } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { Card } from './ui/card.mjs';
 
 /** Accepting the findings ends the loop, but the merge queue still wants an
  * approved review. A blocker then remains in the last round.

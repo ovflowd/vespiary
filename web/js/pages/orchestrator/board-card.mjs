@@ -1,6 +1,8 @@
 import { ClampedMarkdown } from '../../components/markdown.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { Card, ErrorNotice, Time } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';

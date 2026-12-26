@@ -22,6 +22,8 @@ import {
   withinWindow,
 } from '../index.mjs';
 
+/** @import { Control } from '../plan.mjs' */
+
 const first = 'n_aaaaaaaaaa';
 const second = 'n_bbbbbbbbbb';
 const worker = { channel: /** @type {const} */ ('docker'), version: '0.0.9' };
@@ -57,7 +59,7 @@ const fixture = async (members = false) => {
     });
     await exchange(ctx, id, worker);
   }
-  /** @param {import('../plan.mjs').Control['action']} action - Input */
+  /** @param {Control['action']} action - Input */
   const act = action => control(ctx, { action }, 'owner');
   /** Runs one primary interval with a healthy local daemon. */
   const tick = () =>

@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { isNotFound } from '#core/fs.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
 import { accountHome } from '#providers/accounts.mjs';
 
 /** @import { ProviderAdapter } from '#providers/types.d.ts' */

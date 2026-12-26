@@ -1,7 +1,7 @@
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
-import { decideApproval } from '../pages/approvals/decide.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
+import { decideApproval } from './decide-approval.mjs';
 
 /** @param {{approval:any,reload:()=>void}} props - Allowed owner decisions */
 export function OwnerActions({ approval, reload }) {

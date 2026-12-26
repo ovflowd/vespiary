@@ -3,8 +3,11 @@ import { z } from 'zod';
 import { orchestratorOfScope } from '#orchestrator/instances.mjs';
 import { boardTextSchema } from '#services/board.mjs';
 
+import { audit } from '../audit.mjs';
+import { actorOf } from '../auth/caller.mjs';
 import { requireRole, requireWholeRead } from '../auth/guard.mjs';
-import { actorOf, audit, mountRoutes, validate } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { validate } from '../validation.mjs';
 
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */

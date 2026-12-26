@@ -8,11 +8,13 @@ import {
   runnerKind,
 } from '#runners/kinds.mjs';
 
+import { audit } from './audit.mjs';
 import { confirmIfPerson, confirmInput } from './confirm.mjs';
-import { audit, defineTool, result } from './shared.mjs';
+import { defineTool } from './definition.mjs';
+import { result } from './result.mjs';
 
 /** @import { RunnerPool, RunnerSlot } from '#runners/types.d.ts' */
-/** @import { ToolCall } from '../types.d.ts' */
+/** @import { ToolCall, ToolResult } from '../types.d.ts' */
 
 /** @type {Record<string, 'running' | 'stopped' | 'drained'>} */
 const ACTION_DESIRED = { start: 'running', stop: 'stopped', drain: 'drained' };
@@ -92,6 +94,13 @@ const poolLine = pool =>
   `- ${pool.name} (${pool.kind} on ${pool.nodeId}): wants ${pool.desired}, is ${pool.status.state}, ` +
   `${pool.instances} slot(s)${pool.status.busy ? `, ${pool.status.busy} busy` : ''}`;
 
+const runnerControlInput = z.strictObject({
+  pool: poolRef,
+  action: z.enum(RUNNER_ACTIONS),
+  slot: z.number().int().min(1).optional(),
+  ...confirmInput,
+});
+
 export const runnerPoolTools = [
   defineTool({
     name: 'runners_list',
@@ -105,9 +114,9 @@ export const runnerPoolTools = [
     /**
      * Runs `runners_list`.
      *
-     * @param _args - The validated input (unused)
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {Record<string, never>} _args - The validated input (unused)
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(_args, call) {
       const pools = await call.services.runners.listPools();
@@ -136,9 +145,9 @@ export const runnerPoolTools = [
     /**
      * Runs `runner_get`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ pool: string }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const pool = await call.services.runners.getPool(args.pool);
@@ -157,12 +166,7 @@ export const runnerPoolTools = [
       'work (a stop; for Codex also a drain, a restart, or a start of a failed pool) is confirmed by the person first ' +
       '(or a human approves, then call again with the same arguments and approval_ref).',
     access: 'operate',
-    input: z.strictObject({
-      pool: poolRef,
-      action: z.enum(RUNNER_ACTIONS),
-      slot: z.number().int().min(1).optional(),
-      ...confirmInput,
-    }),
+    input: runnerControlInput,
     annotations: { destructiveHint: true, openWorldHint: false },
     confirm: 'ask',
     /**
@@ -170,9 +174,9 @@ export const runnerPoolTools = [
      * widens what a node runs, so it stays an admin's, as on the REST API
      * and as turning a node's capability on does.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {z.output<typeof runnerControlInput>} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       if (STARTS.has(args.action) && call.auth.role !== 'admin') {
@@ -207,7 +211,7 @@ export const runnerPoolTools = [
       /**
        * Sets what the pool's node should do, and audits it.
        *
-       * @returns The text and structured result
+       * @returns {Promise<ToolResult>} The text and structured result
        */
       const act = async () => {
         const change = restart

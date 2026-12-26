@@ -19,7 +19,7 @@ import { assertAccessible } from '#runners/__tests__/paths.mjs';
 import { runnerLayout } from '#runners/manifest.mjs';
 import { runRootScript, statAnswers } from '#test/root-script.mjs';
 
-import { installManifest, installOptions } from '../install.mjs';
+import { installManifest, installOptions } from '../../install-options.mjs';
 import {
   RUNNER_CREDENTIALS_DIR,
   renderRunnerCredential,

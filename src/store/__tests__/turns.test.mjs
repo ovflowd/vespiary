@@ -4,7 +4,7 @@ import { it } from 'node:test';
 import { createTestStore } from '#test/stores.mjs';
 import { hold } from '#test/turns.mjs';
 
-import { createFairMutex } from '../utils.mjs';
+import { createFairMutex } from '../mutex.mjs';
 
 it('lets timers in between statements that follow one another', async () => {
   const exclusive = createFairMutex(5);

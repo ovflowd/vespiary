@@ -21,6 +21,7 @@ import { classifyBash, maskSecrets } from '../gate-rules.mjs';
 import { evaluateGate } from '../gate.mjs';
 import { splitSegments } from '../segments.mjs';
 
+/** @import { Arbitrary } from 'fast-check' */
 /** @import { GateRules } from '../types.d.ts' */
 
 /** @type {GateRules} */
@@ -76,7 +77,7 @@ const SECRETIVE = [
  *
  * @param {boolean} quotes - Whether quotes and backslashes may appear, which
  * can turn what follows into a mere argument
- * @returns {import('fast-check').Arbitrary<string>} The text
+ * @returns {Arbitrary<string>} The text
  */
 const shellText = quotes =>
   string({

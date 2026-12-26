@@ -11,10 +11,12 @@ import { assertMayUndrain } from '#updates/rollout/index.mjs';
 import { getRequest } from '#updates/state.mjs';
 
 import { IDEMPOTENT_WRITE } from '../constants.mjs';
+import { audit } from './audit.mjs';
 import { confirmThen, confirmInput } from './confirm.mjs';
-import { audit, defineTool, result } from './shared.mjs';
+import { defineTool } from './definition.mjs';
+import { result } from './result.mjs';
 
-/** @import { ToolCall } from '../types.d.ts' */
+/** @import { ToolCall, ToolDefinition, ToolResult } from '../types.d.ts' */
 
 /** @typedef {Awaited<ReturnType<typeof clusterView>>['nodes'][number]} NodeView */
 
@@ -75,7 +77,7 @@ const findNode = async (call, ref) => {
  * The tool that drains or undrains a node.
  *
  * @param {boolean} draining - Whether it drains
- * @returns The tool
+ * @returns {ToolDefinition} The tool
  */
 const drainTool = draining =>
   defineTool({
@@ -90,9 +92,9 @@ const drainTool = draining =>
     /**
      * Drains or undrains the node and audits it.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ node: string }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const found = await findNode(call, args.node);
@@ -115,6 +117,13 @@ const drainTool = draining =>
     },
   });
 
+const nodeSetCapabilitiesInput = z.strictObject({
+  node: nodeRef,
+  enable: capabilityChangeSchema.shape.enable,
+  disable: capabilityChangeSchema.shape.disable,
+  ...confirmInput,
+});
+
 export const nodeTools = [
   defineTool({
     name: 'nodes_list',
@@ -127,9 +136,9 @@ export const nodeTools = [
     /**
      * Runs `nodes_list`.
      *
-     * @param _args - The validated input (unused)
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {Record<string, never>} _args - The validated input (unused)
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(_args, call) {
       const view = await clusterView(call.ctx);
@@ -154,9 +163,9 @@ export const nodeTools = [
     /**
      * Runs `node_get`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ node: string }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const node = await findNode(call, args.node);
@@ -184,12 +193,7 @@ export const nodeTools = [
       'pools), files (shares folders). Every change is confirmed by the person first (or a human approves, then ' +
       'call again with the same arguments and approval_ref). Operators may only turn capabilities off.',
     access: 'operate',
-    input: z.strictObject({
-      node: nodeRef,
-      enable: capabilityChangeSchema.shape.enable,
-      disable: capabilityChangeSchema.shape.disable,
-      ...confirmInput,
-    }),
+    input: nodeSetCapabilitiesInput,
     annotations: { destructiveHint: true, openWorldHint: false },
     confirm: 'ask',
     /**
@@ -197,9 +201,9 @@ export const nodeTools = [
      * on widens what a node does (sharing its folders, joining the job
      * pool), which REST leaves to admins, so MCP does too.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {z.output<typeof nodeSetCapabilitiesInput>} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const change = { enable: args.enable, disable: args.disable };
@@ -218,7 +222,7 @@ export const nodeTools = [
       /**
        * Changes the capabilities and audits it.
        *
-       * @returns The text and structured result
+       * @returns {Promise<ToolResult>} The text and structured result
        */
       const act = async () => {
         const node = await call.services.nodes.setCapabilities(

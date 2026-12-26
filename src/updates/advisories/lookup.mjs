@@ -1,4 +1,4 @@
-import { scrubText } from '#services/logs.mjs';
+import { scrubText } from '#services/logs/redaction.mjs';
 
 import {
   ADVISORY_BUDGET_MS,

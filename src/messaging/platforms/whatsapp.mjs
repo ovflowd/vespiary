@@ -1,7 +1,8 @@
+import { trimOldest } from '#core/collections.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
 
 import { WHATSAPP_INBOUND_REMEMBERED } from '../constants.mjs';
-import { runAfter, runDetached, trimOldest } from '../utils.mjs';
+import { runAfter, runDetached } from '../task-runners.mjs';
 import { PlatformBase, sendDirectly } from './base.mjs';
 import { normalizeInbound } from './whatsapp-inbound.mjs';
 import { digits, isLidJid, jidOf, userOf } from './whatsapp-jid.mjs';

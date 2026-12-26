@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { access, stat, statfs } from 'node:fs/promises';
 
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
-import { isNotFound } from '#core/fs.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
 import { runCommand } from '#core/process.mjs';
 import { oldGitProblem } from '#git/version.mjs';
 import { deployedProblems, RECOVERY } from '#security/deployed-hooks.mjs';

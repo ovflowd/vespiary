@@ -4,9 +4,13 @@ import { can } from '#access/index.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, hasErrorCode, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { bindOperations } from '#core/operations.mjs';
 import { initialWaitingOn } from '#core/request-routing.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { MAX_OPEN_PER_ACCOUNT, REQUEST_TITLE_MAX } from './constants.mjs';
+import { prioritySchema } from './input-schemas.mjs';
 import { requestNotices as notices } from './notification-query.mjs';
 import { markDelivered, parentOf } from './request-delivery.mjs';
 import {
@@ -37,12 +41,8 @@ import {
   restoreOwed,
 } from './request-sla.mjs';
 import { reply, requestTextSchema } from './request-thread.mjs';
-import {
-  bindOperations,
-  forUpdate,
-  parseInput,
-  prioritySchema,
-} from './utils.mjs';
+
+/** @import { Row } from '#store/types.d.ts' */
 
 export { replyProjectSchema, requestTextSchema } from './request-thread.mjs';
 /** @import { Actor, HumanRequest, RequestDeps, ServiceDeps } from './types.d.ts' */
@@ -243,7 +243,7 @@ const post = async (deps, input) => {
 
 /**
  * @param {RequestDeps} deps - People
- * @param {import('#store/types.d.ts').Row} row - Thread being reopened
+ * @param {Row} row - Thread being reopened
  * @returns {Promise<'agent' | 'human'>} The queue it joins
  */
 const reopenQueue = async (deps, row) =>
@@ -346,7 +346,6 @@ const reopen = (deps, id, actor) => setStatus(deps, id, actor, 'open');
  * web, or from agents over MCP) and their replies.
  *
  * @param {RequestDeps} deps - The store, transactor and clock
- * @returns The requests service
  */
 export const createRequestsService = deps =>
   bindOperations(deps, {

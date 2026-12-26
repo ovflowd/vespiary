@@ -2,9 +2,9 @@ import { useRef, useState, useLayoutEffect } from 'preact/hooks';
 
 import { Tooltip } from '../../components/tooltip.mjs';
 import { api } from '../../lib/api.mjs';
-import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
 import { ProjectPicker } from './dialogs.mjs';
 
 /** @import {Project} from '../../components/project-link.mjs' */

@@ -1,7 +1,6 @@
 import { GPU_LABEL } from '#config/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
-
-import { fromJson } from '../utils.mjs';
+import { fromJson } from '#store/columns.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 

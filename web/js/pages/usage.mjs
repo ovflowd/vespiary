@@ -1,20 +1,18 @@
 import { useState } from 'preact/hooks';
 
 import { LineChart } from '../components/chart.mjs';
-import { SelectField } from '../components/fields.mjs';
+import { SelectField } from '../components/fields/select-field.mjs';
 import { RowCards } from '../components/row-cards.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
 import { StatGrid } from '../components/stat-grid.mjs';
 import { TruncatedText } from '../components/truncated-text.mjs';
-import {
-  Card,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  PageHeader,
-  ShareBar,
-  Stat,
-} from '../components/ui.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { Empty } from '../components/ui/empty.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { Loaded } from '../components/ui/loaded.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
+import { ShareBar } from '../components/ui/share-bar.mjs';
+import { Stat } from '../components/ui/stat.mjs';
 import { UsageCost } from '../components/usage-cost.mjs';
 import { UsageWindows } from '../components/usage-windows.mjs';
 import { api } from '../lib/api.mjs';
@@ -26,10 +24,10 @@ import {
   providerLabel,
   totalTokens,
 } from '../lib/format.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isProjectLimited } from '../lib/rights.mjs';
 import { href, jobPath, location, setQuery } from '../lib/router.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

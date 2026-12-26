@@ -1,5 +1,6 @@
+import { mergePatch } from '#config/merge-patch.mjs';
 import { needsPerplexityOn, PERPLEXITY_ON } from '#config/perplexity.mjs';
-import { mergePatch, sameJson } from '#config/utils.mjs';
+import { sameJson } from '#core/same-json.mjs';
 
 /** @import { ApiServices, ChannelInput, InitInput } from '../types.d.ts' */
 

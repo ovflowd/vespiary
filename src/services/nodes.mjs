@@ -13,17 +13,11 @@ import {
   registeredNodeName,
   sameNodeName,
 } from '#core/node-name.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { fromFlag, fromJson, num, toFlag, toJson } from '#store/columns.mjs';
 
 import { ACTIVE_STATES_SQL } from './constants.mjs';
-import {
-  bindOperations,
-  fromFlag,
-  fromJson,
-  num,
-  parseInput,
-  toFlag,
-  toJson,
-} from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /**
@@ -447,7 +441,6 @@ const remove = (deps, id, actor) =>
  * The cluster's nodes: registration, heartbeats, draining and capabilities.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
- * @returns The nodes service
  */
 export const createNodesService = deps =>
   bindOperations(deps, {

@@ -6,17 +6,14 @@ import { invalid } from '#core/errors.mjs';
 import { installCommand } from '#git/install-command.mjs';
 import { withCi } from '#services/ci.mjs';
 
+import { audit } from '../audit.mjs';
+import { authOf } from '../auth/caller.mjs';
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { readScope, visibleProject } from '../auth/scope.mjs';
-import {
-  audit,
-  authOf,
-  idParams,
-  mountRoutes,
-  queryFlag,
-  validate,
-} from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { queryFlag } from '../query-schemas.mjs';
 import { expectedVersion } from '../revision.mjs';
+import { idParams, validate } from '../validation.mjs';
 import { followupScope } from './followups.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */

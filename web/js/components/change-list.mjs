@@ -1,6 +1,6 @@
 import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import { Badge } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
 

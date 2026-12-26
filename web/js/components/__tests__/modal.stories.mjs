@@ -1,10 +1,11 @@
 import { useState } from 'preact/hooks';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
-import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
 import { CancelButton, ConfirmHost, DialogActions, Modal } from '../dialog.mjs';
-import { FormLock, TextField } from '../fields.mjs';
+import { FormLock } from '../fields/form-lock.mjs';
+import { TextField } from '../fields/text-field.mjs';
 import { FormFooter } from '../forms/form-footer.mjs';
 import { MarkdownField } from '../markdown-field.mjs';
 import { opened } from './opened.mjs';

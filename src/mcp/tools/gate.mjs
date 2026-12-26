@@ -4,7 +4,8 @@ import { conflict, forbidden } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
 import { scrubRecord, scrubText } from '#core/scrub.mjs';
 
-import { audit, isoTime, result } from './shared.mjs';
+import { audit } from './audit.mjs';
+import { isoTime, result } from './result.mjs';
 
 /** @import { Approval } from '#services/types.d.ts' */
 /** @import { ToolCall, ToolResult } from '../types.d.ts' */

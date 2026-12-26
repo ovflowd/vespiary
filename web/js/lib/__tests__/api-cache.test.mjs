@@ -3,10 +3,12 @@ import { it } from 'node:test';
 
 import { api } from '../api.mjs';
 
+/** @import { TestContext } from 'node:test' */
+
 /**
  * Answers like the daemon does for a list: 304 for the current ETag.
  *
- * @param {import('node:test').TestContext} t - The test
+ * @param {TestContext} t - The test
  * @param {{ etag: string, status?: number }} state - The current ETag
  * @returns {(string | null)[]} The `If-None-Match` of every request
  */

@@ -1,24 +1,20 @@
 import { useRef, useState } from 'preact/hooks';
 
-import { ActionButton } from '../components/buttons.mjs';
+import { ActionButton } from '../components/buttons/action-button.mjs';
 import { confirmAction, Modal } from '../components/dialog.mjs';
 import { FilteredEmpty } from '../components/filtered-empty.mjs';
 import { EnqueueForm } from '../components/forms/enqueue-form.mjs';
 import { HeldJobs } from '../components/held-jobs.mjs';
 import { Icon } from '../components/icons.mjs';
 import { Tabs } from '../components/tabs.mjs';
-import {
-  ACTIONS_COLUMN,
-  Card,
-  DataTable,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  PageHeader,
-} from '../components/ui.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { ACTIONS_COLUMN, DataTable } from '../components/ui/data-table.mjs';
+import { Empty } from '../components/ui/empty.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { Loaded } from '../components/ui/loaded.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
 import { api } from '../lib/api.mjs';
 import { plural } from '../lib/format.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { mergeEntries, queueViews } from '../lib/merge-queue.mjs';
 import { useMergeQueue } from '../lib/queue-resource.mjs';
@@ -30,6 +26,7 @@ import {
 } from '../lib/selection-checkbox.mjs';
 import { status } from '../lib/status.mjs';
 import { toast } from '../lib/toast.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { JobBulk } from './queue/bulk.mjs';
 import { HISTORY_STATES } from './queue/history.mjs';
 import { JobRow } from './queue/job-row.mjs';

@@ -1,22 +1,14 @@
 import { modelChanged } from '#integrations/terms.mjs';
 import { changedTermsMessage, installVersion } from '#services/terms.mjs';
 import { settingsConnections, termsFor } from '#web/lib/terms.mjs';
-export {
-  serviceConfig,
-  rootTarget,
-  installationTarget,
-} from './install-target.mjs';
+
+/** @import { Row } from '#store/types.d.ts' */
+/** @import { InitInput } from './types.d.ts' */
 /** @import { savedReviews } from '#services/installation-reviews.mjs' */
-export {
-  targetVersions,
-  savedReviews,
-  upgradesOf,
-  readTarget,
-} from '#services/installation-reviews.mjs';
 
 /** Resolve the same connection references before and after seeding.
- * @param {import('./types.d.ts').InitInput} input - Requested setup
- * @param {import('#store/types.d.ts').Row[]} accounts - Target accounts
+ * @param {InitInput} input - Requested setup
+ * @param {Row[]} accounts - Target accounts
  */
 export const initConnections = (input, accounts) => {
   const seed = input.file?.bootstrap.seed;
@@ -43,7 +35,7 @@ const isSaved = ({ kind, ref }, { accounts, connections }) =>
 
 /** Without --force a saved section keeps its models.
  * @param {string} kind - Selected service
- * @param {import('./types.d.ts').InitInput} input - Requested setup
+ * @param {InitInput} input - Requested setup
  * @param {any} providers - Saved section, if any
  */
 const changesModel = (kind, input, providers) =>
@@ -57,7 +49,7 @@ const changesModel = (kind, input, providers) =>
 /** Replaying an existing connection or updating installed software does
  * not authorize a new version. New connections, first installs and other local
  * models still need explicit consent.
- * @param {import('./types.d.ts').InitInput} input - Requested setup
+ * @param {InitInput} input - Requested setup
  * @param {Awaited<ReturnType<typeof savedReviews>>} saved - Target receipts
  * @param {(text:string)=>void} warn - Update notices
  */

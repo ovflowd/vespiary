@@ -1,6 +1,8 @@
 import { hash } from 'node:crypto';
 
 import { randomToken } from '#core/ids.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { fromJson } from '#store/columns.mjs';
 
 import {
   LAST_USED_RESOLUTION_MS,
@@ -9,7 +11,6 @@ import {
   SESSION_MAX_AGE_MS,
   USER_AGENT_MAX,
 } from './constants.mjs';
-import { bindOperations, fromJson } from './utils.mjs';
 import {
   addCredential,
   getCredential,
@@ -254,7 +255,6 @@ const pruneExpired = async ({ store, clock }) => {
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {{ people: PeopleService }} services - The people passkeys and
  * invites belong to
- * @returns The web sessions service
  */
 export const createWebSessionsService = (deps, { people }) =>
   bindOperations(

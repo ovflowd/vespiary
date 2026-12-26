@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { fromJson } from '../utils.mjs';
+import { fromJson } from '#store/columns.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { JobResult, LeaseRequest, ServiceDeps } from '../types.d.ts' */

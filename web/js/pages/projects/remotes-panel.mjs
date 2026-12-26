@@ -1,28 +1,26 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { RowCards } from '../../components/row-cards.mjs';
-import {
-  ACTIONS_COLUMN,
-  Badge,
-  Card,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  SectionHeader,
-} from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { ACTIONS_COLUMN } from '../../components/ui/data-table.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Loaded } from '../../components/ui/loaded.mjs';
+import { SectionHeader } from '../../components/ui/section-header.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { kindLabel } from '../../lib/project-sources.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { AddButton } from './add-button.mjs';
 import { PinForm } from './pin-form.mjs';
 import { RemoteForm } from './remote-form.mjs';
-import { kindLabel } from './sources.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

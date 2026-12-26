@@ -1,4 +1,4 @@
-import { SelectField } from '../../components/fields.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';

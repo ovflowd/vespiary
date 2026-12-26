@@ -5,7 +5,9 @@ import { afterEach, beforeEach, it } from 'node:test';
 
 import { createProject, createTestServices } from '#test/services.mjs';
 
-/** @type {import('#test/types.d.ts').TestServices} */
+/** @import { TestServices } from '#test/types.d.ts' */
+
+/** @type {TestServices} */
 let t;
 /** @type {string} */
 let jobId;

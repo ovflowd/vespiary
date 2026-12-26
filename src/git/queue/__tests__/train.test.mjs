@@ -8,8 +8,9 @@ import { DRIVERS } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { generateSshKey, keyTools } from '../../keys.mjs';
+import { control } from '../control.mjs';
 import { leased, leaseKey } from '../lease.mjs';
-import { control, readLane } from '../merge.mjs';
+import { readLane } from '../state.mjs';
 import { summary } from '../summary.mjs';
 import { patches, setup } from './train-fixture.mjs';
 

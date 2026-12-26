@@ -7,13 +7,9 @@ import { createTestServices } from '#test/services.mjs';
 import { parseCommit, signedCommitId } from '../commit-payload.mjs';
 import { generateSshKey, keyTools } from '../keys.mjs';
 import { submitAll } from '../queue/__tests__/queue-lab.mjs';
-import {
-  enqueueUnplanned,
-  LENDING,
-  placeCandidate,
-  signsHere,
-} from '../queue/candidate-plan.mjs';
-import { control } from '../queue/merge.mjs';
+import { enqueueUnplanned, LENDING } from '../queue/candidate-jobs.mjs';
+import { placeCandidate, signsHere } from '../queue/candidate-placement.mjs';
+import { control } from '../queue/control.mjs';
 import { processProject } from '../queue/processor.mjs';
 import { readLane } from '../queue/state.mjs';
 import { signForJob } from '../signing.mjs';

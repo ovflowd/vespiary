@@ -21,7 +21,7 @@ import {
   STDIO_ROLES,
 } from './constants.mjs';
 import { buildMcpServer, clientOf } from './server.mjs';
-import { callerData } from './tools/shared.mjs';
+import { callerData } from './tools/audit.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { IncomingMessage, ServerResponse } from 'node:http' */

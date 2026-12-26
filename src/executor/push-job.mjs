@@ -1,13 +1,13 @@
 import { join } from 'node:path';
 
 import { conflict, unavailable } from '#core/errors.mjs';
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 import { watchPush } from '#git/branches/ownership.mjs';
 import { buildGrant, releaseGrants } from '#git/grant.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
-import { scrubText } from '#services/logs.mjs';
+import { scrubText } from '#services/logs/redaction.mjs';
 import { isFileProject } from '#services/projects.mjs';
 
 import { HARDENED_GIT } from './constants.mjs';
@@ -60,7 +60,7 @@ const savedCommit = (job, nodeId) => {
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} project - Job's project
  * @param {string} commit - Saved object
- * @returns The verified target and git options
+ * @returns {Promise<{ cwd: string; env: Record<string, string>; }>} The verified target and git options
  */
 const pushTarget = async (ctx, project, commit) => {
   const defaults = await ctx.services.settings.get('gitPolicy');

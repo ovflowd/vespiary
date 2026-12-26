@@ -4,6 +4,7 @@ import { OFFLINE_GIT } from '#executor/constants.mjs';
 import { git, gitEnvironmentFrom } from '#executor/git.mjs';
 import { reviewPaths } from '#executor/worktree.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 
 import { published } from '../ci.mjs';
@@ -14,7 +15,6 @@ import { closeObsolete } from '../request-maintenance.mjs';
 import { onCompletion } from '../review/completion.mjs';
 import { sha } from '../review/verdict.mjs';
 import { retainUsageLease, startUsage } from '../usage-lease.mjs';
-import { fromJson, toJson } from '../utils.mjs';
 import { applyFailure } from './failure.mjs';
 import { nodeNames } from './job-node.mjs';
 import { recordMemory } from './memory.mjs';
@@ -22,6 +22,8 @@ import { references } from './relations.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 import { assertHolder, jobSubject, lockJob, reload } from './rows.mjs';
 
+/** @import { launchLimits } from '#executor/controls.mjs' */
+/** @import { output } from 'zod' */
 /** @import { PushFields } from '#web/lib/push-outcome.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { FailureKind, Job, JobFailure, JobResult, QueueDeps } from '../types.d.ts' */
@@ -68,7 +70,7 @@ export const heartbeat = async ({ store, clock, leaseTtlMs }, id, token) => {
  * @param {QueueDeps} deps - The store, transactor, clock and lease TTL
  * @param {string} id - The job id
  * @param {string} token - The lease token
- * @param {{ usedAccountId?:string|null, usedAccountLabel?:string|null,attempt?: string, limits?: import('zod').output<typeof import('#executor/controls.mjs').launchLimits>, pid?: number | null, branch?: string | null }} [info] - The
+ * @param {{ usedAccountId?:string|null, usedAccountLabel?:string|null,attempt?: string, limits?: output<typeof launchLimits>, pid?: number | null, branch?: string | null }} [info] - The
  * agent's pid and the branch it works on
  * @returns {Promise<Job>} The job
  */

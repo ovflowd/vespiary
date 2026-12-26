@@ -1,19 +1,22 @@
 import { z } from 'zod';
 
+import { audit } from '#api/audit.mjs';
+import { actorOf, authOf } from '#api/auth/caller.mjs';
 import { requireAdmin, requireAction } from '#api/auth/guard.mjs';
 import { assertMayIn } from '#api/auth/rights.mjs';
 import { visibleProject } from '#api/auth/scope.mjs';
-import { actorOf, audit, authOf, idParams, validate } from '#api/helpers.mjs';
+import { idParams, validate } from '#api/validation.mjs';
 import { invalid, conflict, unavailable } from '#core/errors.mjs';
 import { enqueueFor } from '#runners/hold.mjs';
 import { fingerprint, settingsFor } from '#services/ci.mjs';
 
 import { github } from './github.mjs';
 
+/** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import {GitRouteContext} from '../routes.mjs' */
 /** @import {Project} from '#services/types.d.ts' */
-/** @import {Result,Snapshot} from './types.d.ts' */
-/** @typedef {import('#api/types.d.ts').RouteSpec<GitRouteContext>} Route */
+/** @import { CiHost, Result, Snapshot } from './types.d.ts' */
+/** @typedef {RouteSpec<GitRouteContext>} Route */
 
 export const fixBody = z.strictObject({
   sha: z.string().regex(/^[0-9a-f]{40}$/),
@@ -164,7 +167,7 @@ export const ciRoutes = [
 
 /** On first import, verify all selected checks before using an older run
  * as a baseline. A single successful workflow is insufficient.
- * @param {import('./types.d.ts').CiHost} host - Read-only adapter
+ * @param {CiHost} host - Read-only adapter
  * @param {Project} p - Saved project
  * @param {Snapshot} snapshot - Branch history
  * @param {string} sha - Failing head */

@@ -22,7 +22,8 @@ const { location, match } = await import('../../../lib/router.mjs');
 const { Notice } = await import('../../../components/notice.mjs');
 const { TabBar, TabLabel } = await import('../../../components/tab-bar.mjs');
 const { Tabs } = await import('../../../components/tabs.mjs');
-const { Badge, StateBadge } = await import('../../../components/ui.mjs');
+const { Badge } = await import('../../../components/ui/badge.mjs');
+const { StateBadge } = await import('../../../components/ui/state-badge.mjs');
 const {
   FleetState,
   FleetTabs,

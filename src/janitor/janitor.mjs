@@ -27,10 +27,10 @@ import {
 import { pruneDocker } from './docker.mjs';
 import { busyPaths, diskUsage } from './files.mjs';
 import { cleanJobDirs, cleanLogDir } from './job-files.mjs';
+import { byLevel } from './levels.mjs';
 import { cleanMemories } from './memories.mjs';
 import { cleanNodeFiles } from './node-files.mjs';
 import { pruneTables } from './tables.mjs';
-import { byLevel } from './utils.mjs';
 import { cleanWorktrees } from './worktrees.mjs';
 
 /** @import { Logger } from 'pino' */

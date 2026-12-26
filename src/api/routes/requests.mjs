@@ -5,14 +5,16 @@ import { principalOf } from '#access/principal.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { notifyMentions } from '#messaging/mentions.mjs';
 import { assertRequestClaim } from '#orchestrator/request-claim.mjs';
+import { idCursor } from '#services/input-schemas.mjs';
 import { requestGroup } from '#services/request-query.mjs';
 import {
   postSchema,
   replyProjectSchema,
   requestTextSchema,
 } from '#services/requests.mjs';
-import { idCursor } from '#services/utils.mjs';
 
+import { audit } from '../audit.mjs';
+import { actorOf, authOf } from '../auth/caller.mjs';
 import {
   callerRef,
   jobFor,
@@ -21,14 +23,8 @@ import {
   requireRole,
 } from '../auth/guard.mjs';
 import { readScope, requestPosterOf, visibleRequest } from '../auth/scope.mjs';
-import {
-  actorOf,
-  audit,
-  authOf,
-  idParams,
-  mountRoutes,
-  validate,
-} from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { idParams, validate } from '../validation.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */

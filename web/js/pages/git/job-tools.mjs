@@ -1,5 +1,5 @@
-import { CheckField } from '../../components/fields.mjs';
-import { Badge } from '../../components/ui.mjs';
+import { CheckField } from '../../components/fields/check-field.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
 import { html } from '../../lib/html.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */

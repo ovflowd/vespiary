@@ -8,7 +8,9 @@ import { Modal } from './dialog.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { FilteredEmpty } from './filtered-empty.mjs';
 import { SkeletonRow } from './skeleton.mjs';
-import { DataTable, ErrorNotice, Time } from './ui.mjs';
+import { DataTable } from './ui/data-table.mjs';
+import { ErrorNotice } from './ui/error-notice.mjs';
+import { Time } from './ui/time.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
 /** @typedef {{total:number,failed:number,timedOut:number,series:number[],p50Ms:number|null,p95Ms:number|null,lastSeen:number,bytesIn:number,bytesOut:number}} Counts */
@@ -31,7 +33,9 @@ const keys = /** @type {(keyof typeof columns)[]} */ (Object.keys(columns));
 
 /** Keep the operation label intact and separate HTTP verbs for sorting.
  * @param {WindowData} view - Selected time range
- * @returns Rows ranked by call count
+ * @returns {(Counts & {
+ * label: string, method: string, path: string, errors: number, rate: number
+ * })[]} Rows ranked by call count
  */
 const breakdown = view =>
   [view.calls, view.requests]
@@ -88,7 +92,7 @@ const download = rows => {
 /** Align the five chart colours with their interval labels.
  * @param {Rows} rows - Ranked calls
  * @param {WindowData} view - Interval boundaries
- * @returns Chart inputs
+ * @returns {{ length: number; labels: string[]; series: { label: string; values: number[]; }[]; }} Chart inputs
  */
 const chartData = (rows, view) => {
   const length = rows[0].series?.length ?? 0;
@@ -193,7 +197,9 @@ const shownKeys = /** @type {(keyof typeof shown)[]} */ (Object.keys(shown));
 
 /** Sort the filtered measurements by the activated column.
  * @param {Rows} rows - Matching rows
- * @returns Headers and ordered results
+ * @returns {{
+ * filtered: Rows, headers: {label: Markup, sort: string | undefined}[]
+ * }} Headers and ordered results
  */
 const useSorting = rows => {
   const [sort, setSort] = useState(/** @type {keyof typeof shown} */ ('total'));

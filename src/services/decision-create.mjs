@@ -1,13 +1,15 @@
 import { invalid, notFound } from '#core/errors.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
 import { cutText } from '#core/text.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { create } from './approval-create.mjs';
 import { DECISION_KIND } from './constants.mjs';
 import { decisionInput, isReviewAction } from './decision-input.mjs';
 import { workRoot } from './decisions.mjs';
-import { forUpdate, parseInput } from './utils.mjs';
 
+/** @import { z } from 'zod' */
 /** @import { ApprovalsDeps, Approval } from './types.d.ts' */
 /** @import { DecisionInput, DecisionOrigin } from './decision-types.d.ts' */
 
@@ -88,7 +90,7 @@ const escalationReason = context =>
   cutText(context, 2000, { where: 'the approval has the whole text' });
 
 /** @param {ApprovalsDeps} deps - Approval store
- * @param {import('zod').z.input<typeof decisionInput>} input - Decision, without trusted metadata
+ * @param {z.input<typeof decisionInput>} input - Decision, without trusted metadata
  * @param {DecisionOrigin} origin - Trusted filing context
  * @returns {Promise<Approval>} Recorded decision
  */

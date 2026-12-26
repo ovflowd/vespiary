@@ -1,16 +1,19 @@
 import { useState } from 'preact/hooks';
 
-import { IconButton, SubmitButton } from '../../components/buttons.mjs';
-import { FormActions, TextField } from '../../components/fields.mjs';
+import { IconButton } from '../../components/buttons/icon-button.mjs';
+import { SubmitButton } from '../../components/buttons/submit-button.mjs';
+import { FormActions } from '../../components/fields/form-actions.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { MarkdownField } from '../../components/markdown-field.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { Card, ErrorNotice } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { patchSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 /** @typedef {{question:string,answer:string}} Rule */

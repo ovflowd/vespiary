@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { detectWithLogin } from '../detect.mjs';
 import { CODEX_LOGIN_FLOWS } from '../login-flows.mjs';
 import { CODEX_STORED_LOGIN } from '../stored-logins.mjs';
-import { readCodexWindows } from '../usage-windows.mjs';
 import { copyPaneHints } from '../utils.mjs';
 import {
   CODEX_CAPABILITIES,
@@ -18,6 +17,7 @@ import {
   codexCredentialEnv,
 } from './invocation.mjs';
 import { parseCodexLine } from './parser.mjs';
+import { readCodexWindows } from './rollouts.mjs';
 
 /**
  * @import {

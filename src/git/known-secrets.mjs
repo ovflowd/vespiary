@@ -1,9 +1,11 @@
 import { parseJsonOrNull } from '#core/text.mjs';
 
+/** @import { GitAccountRecord } from './types.d.ts' */
+
 /**
  * Include the individual tokens in an OAuth or CLI account's stored JSON.
  *
- * @param {import('./types.d.ts').GitAccountRecord} account - The account
+ * @param {GitAccountRecord} account - The account
  * @param {string | null} secret - Its stored credential
  * @returns {string[]} Values to exclude from diagnostics and URLs
  */

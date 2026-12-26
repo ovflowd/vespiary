@@ -1,4 +1,4 @@
-import { forUpdate, sqlList } from './utils.mjs';
+import { forUpdate, sqlList } from '#store/sql.mjs';
 
 /** @import { ServiceDeps } from './types.d.ts' */
 

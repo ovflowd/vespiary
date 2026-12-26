@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
+import { audit } from '../audit.mjs';
 import { requireAdmin } from '../auth/guard.mjs';
-import { audit, idParams, mountRoutes, validate } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { idParams, validate } from '../validation.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */

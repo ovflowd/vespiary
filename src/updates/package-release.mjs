@@ -16,6 +16,8 @@ import { promisify } from 'node:util';
 
 import { checkedNode } from './system-helper-node.mjs';
 
+/** @import { HelperConfig } from './system-helper.mjs' */
+
 const execute = promisify(execFile);
 export const RELEASE = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9]+(?:\.[a-zA-Z0-9]+)*)?$/;
 const PATH = '/usr/local/bin:/usr/bin:/bin';
@@ -136,7 +138,7 @@ export const awaitHealth = async (request, id) => {
 
 /**
  * Regenerates daemon and agent units with the release's service installer.
- * @param {import('./system-helper.mjs').HelperConfig} config - Root configuration
+ * @param {HelperConfig} config - Root configuration
  * @param {string} cli - Root-owned entry point of the package
  * @param {{node:string,path:string,run?:typeof execute,unitDir?:string}} tools - The Node.js the install checked, root's PATH and stand-ins for tests
  */
@@ -289,7 +291,7 @@ export const activatePackage = async (
 /**
  * Keeps the old dependency tree intact until the new daemon passes checks.
  * @param {{id:string,vespiary:string}} request - Validated request
- * @param {import('./system-helper.mjs').HelperConfig} config - Root configuration
+ * @param {HelperConfig} config - Root configuration
  */
 export const replacePackage = async ({ id, vespiary }, config) => {
   const local = await lstat('/usr/local/bin/vespiary').catch(() => null);

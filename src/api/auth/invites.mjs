@@ -1,7 +1,8 @@
 import { HOUR_MS } from '#core/constants.mjs';
 import { notFound } from '#core/errors.mjs';
 
-import { audit, validate } from '../helpers.mjs';
+import { audit } from '../audit.mjs';
+import { validate } from '../validation.mjs';
 import { dashboardBaseUrl } from './relying-party.mjs';
 import { inviteBody, inviteParams } from './schemas.mjs';
 

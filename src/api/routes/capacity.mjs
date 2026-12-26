@@ -4,9 +4,11 @@ import { recentPool } from '#cluster/pool-reading.mjs';
 import { jobTotal } from '#executor/capacity.mjs';
 import { liveCapacity } from '#executor/pool/index.mjs';
 
+import { audit } from '../audit.mjs';
+import { authOf } from '../auth/caller.mjs';
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { readScope } from '../auth/scope.mjs';
-import { audit, authOf, mountRoutes } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
 
 /** @import {FastifyInstance, FastifyRequest} from 'fastify' */
 /** @import {LimitReason} from '#cluster/types.d.ts' */

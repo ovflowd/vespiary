@@ -12,6 +12,7 @@ import { StringDecoder } from 'node:string_decoder';
 
 import { unavailable } from '#core/errors.mjs';
 import { createPaths } from '#core/paths.mjs';
+import { processStartTime } from '#core/proc.mjs';
 
 import {
   AGENT_LINE_MAX_BYTES,
@@ -21,7 +22,6 @@ import {
 import { probeGpu } from './gpu.mjs';
 import { killGroup } from './job-group.mjs';
 import { isPortRefused } from './port-probe.mjs';
-import { processStartTime } from './proc.mjs';
 import { clearReviews } from './review-scratch.mjs';
 import { probeSandbox } from './sandbox-probe.mjs';
 import { agentReplySchema, agentRequestSchema } from './schemas.mjs';
@@ -203,9 +203,8 @@ const grantLaunch = async (socket, request, reply) => {
     const [word, key = ''] = answer.split(' ');
 
     return word === 'start' ? key : null;
-  } else {
-    await sendReply(socket, reply);
   }
+  await sendReply(socket, reply);
 
   return '';
 };

@@ -20,30 +20,6 @@ import { loop } from '#cluster/tunnel/reconnect.mjs';
  * } from '#cluster/types.d.ts'
  */
 
-export {
-  answer,
-  failPending,
-  helloFrame,
-  onFrame,
-  sendRequest,
-  sendText,
-  settle,
-  TUNNEL_FALLBACK,
-} from '#cluster/tunnel/client-frames.mjs';
-export {
-  closed,
-  connectOnce,
-  HANDSHAKE_MS,
-  OPEN_MS,
-  TunnelAgent,
-  tunnelUrl,
-} from '#cluster/tunnel/connect.mjs';
-export {
-  logFailure,
-  loop,
-  whetherToAnnounce,
-} from '#cluster/tunnel/reconnect.mjs';
-
 /**
  * A node's end of the tunnel: one outbound WebSocket to the primary,
  * authenticated with the node token, reconnecting with a backoff (2 to 60 s

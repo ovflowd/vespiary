@@ -2,7 +2,9 @@ import { html } from '../../lib/html.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { JobActions } from '../job-actions.mjs';
 import { ActionsCell, RowAction, RowActions } from '../row-actions.mjs';
-import { ACTIONS_COLUMN, DataTable, StateBadge, Time } from '../ui.mjs';
+import { ACTIONS_COLUMN, DataTable } from '../ui/data-table.mjs';
+import { StateBadge } from '../ui/state-badge.mjs';
+import { Time } from '../ui/time.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

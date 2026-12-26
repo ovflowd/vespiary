@@ -3,14 +3,15 @@ import { JobTitle } from '../../components/truncated-text.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { useJobTitles } from '../../lib/job-titles.mjs';
 import { usePeople } from '../../lib/people.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 
+/** @import { Project } from '../../components/project-link.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
-/** @typedef {Map<string,string> & {projects?:Map<string,import('../../components/project-link.mjs').Project>}} Names */
+/** @typedef {Map<string,string> & {projects?:Map<string,Project>}} Names */
 
 /** @type {[string, (signal: AbortSignal) => Promise<any>, string, string][]} */
 const SOURCES = [

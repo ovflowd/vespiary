@@ -1,7 +1,8 @@
 import { html } from '../lib/html.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
 import { GROUPS } from './git-permission-picker.mjs';
-import { Badge, Time } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { Time } from './ui/time.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

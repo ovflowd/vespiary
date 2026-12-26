@@ -1,8 +1,8 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { unavailable } from '#core/errors.mjs';
-import { writeFileAtomic } from '#core/fs.mjs';
 import { shellJoin } from '#core/shell.mjs';
 import { gitConfigEnv } from '#executor/git.mjs';
 

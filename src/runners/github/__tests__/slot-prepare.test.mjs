@@ -19,7 +19,7 @@ import { describe, it } from 'node:test';
 
 import { githubInstallOptions, githubManifest } from '../install.mjs';
 import { installRunner } from '../release.mjs';
-import { renderSlotPrepare } from '../units.mjs';
+import { renderSlotPrepare } from '../slot-scripts.mjs';
 
 describe('slot-prepare', () => {
   it("copies the runner out of the daemon's cache without the daemon's own marker, which slot users may not be able to read", async () => {

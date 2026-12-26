@@ -18,7 +18,8 @@ import { it } from 'node:test';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { pathToFileURL } from 'node:url';
 
-import { isAccessible, pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { isAccessible } from '#core/fs.mjs';
 import { shellJoin } from '#core/shell.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { appKey } from '#test/app-key.mjs';

@@ -1,4 +1,3 @@
-import { idParams } from '#api/helpers.mjs';
 import {
   bulkBody,
   bulkDecisionBody,
@@ -17,6 +16,7 @@ import {
   replyBody,
   cleanupBody,
 } from '#api/routes/requests.mjs';
+import { idParams } from '#api/validation.mjs';
 import { decisionAnswer } from '#services/decision-input.mjs';
 
 import { V1 } from '../constants.mjs';

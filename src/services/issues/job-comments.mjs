@@ -1,7 +1,7 @@
 import { newId } from '#core/ids.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
-import { scrubActor } from '../logs.mjs';
+import { scrubActor } from '../logs/redaction.mjs';
 
 /** @import {Job, ServiceDeps} from '../types.d.ts' */
 

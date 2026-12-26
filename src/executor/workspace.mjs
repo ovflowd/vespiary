@@ -1,7 +1,7 @@
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 import { isFileProject } from '#services/projects.mjs';
 

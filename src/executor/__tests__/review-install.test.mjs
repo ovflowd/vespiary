@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { runCommand } from '#core/process.mjs';
 import { reviewSandbox } from '#test/bubblewrap.mjs';
 import {

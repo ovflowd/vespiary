@@ -156,7 +156,9 @@
     "jsdoc-js/check-alignment": "error",
     "jsdoc-js/check-indentation": [
       "error",
-      { "excludeTags": ["example", "import"] }
+      {
+        "excludeTags": ["example", "import"]
+      }
     ],
     "jsdoc-js/check-param-names": "error",
     "jsdoc-js/no-multi-asterisks": "error",
@@ -178,9 +180,69 @@
     "jsdoc-js/require-param-description": "error",
     "jsdoc-js/require-param-name": "error",
     "jsdoc-js/require-returns-description": "error",
-    "vespiary/await-statement": "error"
+    "vespiary/await-statement": "error",
+    "no-else-return": "error",
+    "no-useless-return": "error",
+    "no-lonely-if": "error",
+    "no-unneeded-ternary": "error",
+    "prefer-arrow-callback": "error",
+    "max-nested-callbacks": "error",
+    "jsdoc-js/require-param-type": "error",
+    "jsdoc-js/require-returns-type": "error",
+    "vespiary/no-then": "error",
+    "vespiary/no-inline-import-type": "error"
   },
   "overrides": [
+    {
+      "files": ["src/**", "bin/**", "web/js/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "fs",
+                "importNames": ["existsSync"],
+                "message": "Use the file-entry helpers for path checks."
+              },
+              {
+                "name": "node:fs",
+                "importNames": ["existsSync"],
+                "message": "Use the file-entry helpers for path checks."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["web/js/components/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "fs",
+                "importNames": ["existsSync"],
+                "message": "Use the file-entry helpers for path checks."
+              },
+              {
+                "name": "node:fs",
+                "importNames": ["existsSync"],
+                "message": "Use the file-entry helpers for path checks."
+              }
+            ],
+            "patterns": [
+              {
+                "regex": "(^|/)pages/",
+                "message": "Move shared code to components or lib."
+              }
+            ]
+          }
+        ]
+      }
+    },
     {
       "files": ["web/js/**"],
       "env": {
@@ -221,7 +283,8 @@
         "jsdoc-js/require-param": "off",
         "jsdoc-js/require-param-description": "off",
         "jsdoc-js/require-param-name": "off",
-        "jsdoc-js/require-returns-description": "off"
+        "jsdoc-js/require-returns-description": "off",
+        "no-restricted-imports": "off"
       },
       "env": {
         "node": true

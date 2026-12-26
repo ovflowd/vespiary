@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 import { sentence } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { loginStatus } from '../lib/login.mjs';
-import { FormActions } from './fields.mjs';
+import { FormActions } from './fields/form-actions.mjs';
 import { Icon } from './icons.mjs';
 
 /** @import { Markup } from '../types.d.ts' */

@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { bytes } from '../../lib/format.mjs';
 import { classes, html } from '../../lib/html.mjs';
-import { IconButton } from '../buttons.mjs';
+import { IconButton } from '../buttons/icon-button.mjs';
 import { Modal } from '../dialog.mjs';
 import { Icon } from '../icons.mjs';
 import { SkeletonText } from '../skeleton.mjs';

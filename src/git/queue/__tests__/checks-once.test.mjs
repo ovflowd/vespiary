@@ -3,7 +3,8 @@ import { it } from 'node:test';
 
 import { addOwner, createTestServices } from '#test/services.mjs';
 
-import { control, readLane, saveLane } from '../merge.mjs';
+import { control } from '../control.mjs';
+import { readLane, saveLane } from '../state.mjs';
 import {
   entriesOf,
   filesAt,

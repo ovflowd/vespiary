@@ -15,6 +15,8 @@ import {
   TMUX_WIDTH,
 } from '../constants.mjs';
 
+/** @import { ConsoleSize } from '#web/lib/console-size.mjs' */
+/** @import { CursorCapture } from './types.d.ts' */
 /** @import { PaneState, Tmux, TmuxProbe, TmuxRunner } from '../types.d.ts' */
 
 /**
@@ -204,7 +206,7 @@ const capturePane = (run, pane, { lines = PANE_LINES, ansi = false } = {}) =>
  * so soft wraps and history do not shift its row in the capture.
  * @param {TmuxRunner} run - Terminal runner
  * @param {string} pane - Pane target
- * @returns {Promise<import('./types.d.ts').CursorCapture>} Capture and cursor
+ * @returns {Promise<CursorCapture>} Capture and cursor
  */
 const captureWithCursor = async (run, pane) => {
   const result = await run([
@@ -249,7 +251,7 @@ const captureWithCursor = async (run, pane) => {
  * Let tmux follow real clients again immediately after a detached resize.
  * @param {TmuxRunner} run - Socket runner
  * @param {string} pane - Exact session target
- * @param {import('#web/lib/console-size.mjs').ConsoleSize} size - Desired cells
+ * @param {ConsoleSize} size - Desired cells
  */
 const resizeWindow = async (run, pane, size) => {
   const { columns, rows } = consoleSize(size.columns, size.rows);
@@ -302,7 +304,7 @@ const windowAccess = (run, pane) => {
   };
   return {
     read,
-    /** @param {import('#web/lib/console-size.mjs').ConsoleSize} size - Requested cells */
+    /** @param {ConsoleSize} size - Requested cells */
     async resize(size) {
       const previous = settled;
       let attached = false;

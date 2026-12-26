@@ -6,17 +6,17 @@ import { html } from '../lib/html.mjs';
 import { prettyModelName, useListing } from '../lib/model-choices.mjs';
 import { useProviderModels } from '../lib/provider-models.mjs';
 import { toastError } from '../lib/toast.mjs';
+import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
 import { AgentIcon, shortModel } from './agent-label.mjs';
-import { IconButton } from './buttons.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { levelName } from './effort-scale.mjs';
-import { Field } from './fields.mjs';
+import { Field } from './fields/field.mjs';
 import { Icon } from './icons.mjs';
 import { defaultControl, effortControl } from './model-defaults.mjs';
 import { ModelControl, useModelDropdown } from './model-menu.mjs';
 import { ProviderChips } from './provider-chips.mjs';
 import { LoadingStatus } from './skeleton.mjs';
 import { usePlacement, Tooltip } from './tooltip.mjs';
-import { usePrefixedId } from './ui.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
 /** @import {Catalogue} from '../lib/model-choices.mjs' */

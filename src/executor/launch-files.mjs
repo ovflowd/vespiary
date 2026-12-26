@@ -1,8 +1,10 @@
 import { join } from 'node:path';
 
+import { writeJsonAtomic } from '#core/atomic-write.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { invalid } from '#core/errors.mjs';
-import { pathExists, readTextFile, writeJsonAtomic } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { readTextFile } from '#core/fs.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { shellJoin } from '#core/shell.mjs';
 import { effectivePolicy } from '#git/policy.mjs';

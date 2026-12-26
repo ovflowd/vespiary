@@ -2,7 +2,7 @@ import { useRef, useState } from 'preact/hooks';
 
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
-import { SelectField } from '../../components/fields.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
 import { Icon } from '../../components/icons.mjs';
 import {
   Marketplace,
@@ -18,21 +18,20 @@ import {
 } from '../../components/model-catalogue.mjs';
 import { InstalledModels } from '../../components/model-inventory.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import {
-  Empty,
-  ErrorNotice,
-  Loaded,
-  SectionHeader,
-} from '../../components/ui.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Loaded } from '../../components/ui/loaded.mjs';
+import { SectionHeader } from '../../components/ui/section-header.mjs';
 import { api } from '../../lib/api.mjs';
 import { bytes } from '../../lib/format.mjs';
-import { usePoll, useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { browse } from '../../lib/marketplace.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { location } from '../../lib/router.mjs';
 import { loadSection, patchSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { usePoll } from '../../lib/use-poll.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { Activity } from './activity.mjs';
 import {
   modelListing,
@@ -41,7 +40,12 @@ import {
   loadNodeModels,
 } from './families.mjs';
 import { ModelAction } from './model-action.mjs';
-/** @import { InventoryRow } from '../../components/model-inventory.mjs' */
+/**
+ * @import {
+ *   Choose,
+ *   InventoryRow,
+ * } from '../../components/model-inventory.mjs'
+ */
 /** @import { Markup } from '../../types.d.ts' */
 
 /** How often a node is asked again while it pulls. */
@@ -375,7 +379,7 @@ export const ModelsPanel = ({ name }) => {
   const library = useRef(/** @type {HTMLElement|null} */ (null));
   const admin = isAdmin();
   const nodeId = location.value.query.get('node') ?? '';
-  /** @type {import('../../components/model-inventory.mjs').Choose} */
+  /** @type {Choose} */
   const choose = (action, row) =>
     action === 'Use for swarm'
       ? useForSwarm(nodes, row.runtime, row)

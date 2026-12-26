@@ -13,9 +13,9 @@ import {
   AGENTS,
   parseAgentList,
   planAgentInstall,
-  runAgentInstall,
-  runInstallerScript,
-} from '#providers/installers.mjs';
+} from '#providers/install-plan.mjs';
+import { runInstallerScript } from '#providers/installer-download.mjs';
+import { runAgentInstall } from '#providers/installers.mjs';
 import { pendingReviews } from '#services/terms.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { useFixtureUmask } from '#test/host.mjs';

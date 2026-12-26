@@ -1,10 +1,11 @@
 import { bytes } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { nodeRequirements } from '../lib/marketplace.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
 import { Icon } from './icons.mjs';
 import { Tooltip } from './tooltip.mjs';
-import { Badge, Meter } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { Meter } from './ui/meter.mjs';
 
 /** @import { ModelCardProps } from './model-catalogue.mjs' */
 /** @import { Markup } from '../types.d.ts' */

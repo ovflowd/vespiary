@@ -4,11 +4,13 @@ import { calendarDate } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { releaseOrder, sectionsFor } from '../lib/release-notes.mjs';
 import { countWords } from './count-label.mjs';
-import { CheckField, SearchField } from './fields.mjs';
+import { CheckField } from './fields/check-field.mjs';
+import { SearchField } from './fields/search-field.mjs';
 import { FilteredEmpty } from './filtered-empty.mjs';
 import { Markdown } from './markdown.mjs';
 import { imageTarget } from './markdown/urls.mjs';
-import { Badge, Time } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { Time } from './ui/time.mjs';
 
 /** @import { Release, Section } from '../lib/release-notes.mjs' */
 /** @import { Reference } from './markdown/types.d.ts' */

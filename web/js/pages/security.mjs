@@ -3,7 +3,7 @@ import { useEffect } from 'preact/hooks';
 import { Icon } from '../components/icons.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
-import { PageHeader } from '../components/ui.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
 import { html } from '../lib/html.mjs';
 import { href, location, navigate, setQuery } from '../lib/router.mjs';
 import { AuditPanel } from './security/audit-panel.mjs';

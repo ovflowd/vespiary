@@ -3,15 +3,15 @@ import { useState } from 'preact/hooks';
 import { ChannelForm } from '../../components/channels/channel-form.mjs';
 import { GroupPicker } from '../../components/channels/group-picker.mjs';
 import { PairingPanel } from '../../components/channels/pairing-panel.mjs';
-import { FormActions } from '../../components/fields.mjs';
+import { FormActions } from '../../components/fields/form-actions.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { api } from '../../lib/api.mjs';
 import { platformLabel } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { StepFooter, StepSection } from './steps.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */

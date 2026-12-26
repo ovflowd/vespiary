@@ -4,21 +4,19 @@ import { ChecksCard } from '../components/checks-card.mjs';
 import { CliCommands } from '../components/cli-commands.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
-import { useRecords } from '../components/pagination.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
-import {
-  Card,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  SectionHeader,
-} from '../components/ui.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { Empty } from '../components/ui/empty.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { Loaded } from '../components/ui/loaded.mjs';
+import { SectionHeader } from '../components/ui/section-header.mjs';
 import { api } from '../lib/api.mjs';
 import { checkStatus, splitFix } from '../lib/checks.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { useNodes } from '../lib/provider-hosts.mjs';
 import { href } from '../lib/router.mjs';
+import { useRecords } from '../lib/use-pagination.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { unknownKind } from './runners/kinds/index.mjs';
 import { PoolCard } from './runners/pool-card.mjs';
 import { PoolForm } from './runners/pool-form.mjs';

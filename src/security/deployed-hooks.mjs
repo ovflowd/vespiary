@@ -3,7 +3,8 @@ import { access, readdir, realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import { pathExists, readJsonFile } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { readJsonFile } from '#core/fs.mjs';
 import { currentUserName, runCommand } from '#core/process.mjs';
 import { shellJoin } from '#core/shell.mjs';
 
@@ -11,6 +12,8 @@ import { GATE_CONFIG_FILE } from './constants.mjs';
 import { gateConfigSchema } from './gate-config.mjs';
 import { claudeGateSettings, gateHookArgv } from './gate.mjs';
 import { hookEntry, hookPaths } from './hook-entry.mjs';
+
+/** @import { BuildOptions } from '#providers/types.d.ts' */
 
 export const RECOVERY =
   'Restore trusted ownership and permissions on the daemon bin links and their targets, run sudo systemctl restart vespiary (systemctl --user restart vespiary for a user service), then vespiary orchestrator restart and vespiary doctor.';
@@ -20,7 +23,7 @@ const JOB_SETTINGS = 'claude-settings.json';
 /** @typedef {{gate:string|null,statusLine:string|null}} Commands */
 
 /**
- * @param {Pick<import('#providers/types.d.ts').BuildOptions,'gateCommand'|'statusLine'>} build - Launch options
+ * @param {Pick<BuildOptions,'gateCommand'|'statusLine'>} build - Launch options
  * @returns {Commands} Exactly the strings passed to the shell
  */
 export const commandsOf = build => ({

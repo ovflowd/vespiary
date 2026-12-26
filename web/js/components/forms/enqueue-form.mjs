@@ -2,7 +2,6 @@ import { ModelPicker } from '../../components/model-picker.mjs';
 import { api } from '../../lib/api.mjs';
 import { jobDefaults } from '../../lib/default-model.mjs';
 import { numberInput } from '../../lib/format.mjs';
-import { useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import {
   jobRole,
@@ -17,15 +16,15 @@ import { isAdmin } from '../../lib/rights.mjs';
 import { loadSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
 import { AccountChoice } from '../account-status.mjs';
+import { ChipsField } from '../chips-field.mjs';
 import { DraftStatus } from '../draft-status.mjs';
-import {
-  CheckField,
-  ChipsField,
-  FormLock,
-  SelectField,
-  TextField,
-} from '../fields.mjs';
+import { CheckField } from '../fields/check-field.mjs';
+import { FormLock } from '../fields/form-lock.mjs';
+import { SelectField } from '../fields/select-field.mjs';
+import { TextField } from '../fields/text-field.mjs';
 import { MarkdownField } from '../markdown-field.mjs';
 import { StartFailure } from '../terms.mjs';
 import { FormFooter } from './form-footer.mjs';

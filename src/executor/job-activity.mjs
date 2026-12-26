@@ -1,11 +1,8 @@
 import { readFile } from 'node:fs/promises';
 
-import {
-  cgroupUsage,
-  listProcesses,
-  processTree,
-  systemConstants,
-} from './proc.mjs';
+import { cgroupUsage } from '#core/cgroup-stats.mjs';
+import { systemConstants } from '#core/proc.mjs';
+import { listProcesses, processTree } from '#core/process-tree.mjs';
 
 /** @import { JobActivity, ProcStat, TrackedJob } from './types.d.ts' */
 

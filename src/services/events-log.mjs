@@ -1,7 +1,10 @@
 import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
+import { bindOperations } from '#core/operations.mjs';
 import { every, stopTimers } from '#core/schedule.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
-import { deliveryData, keepActors } from '#services/logs.mjs';
+import { deliveryData, keepActors } from '#services/logs/redaction.mjs';
+import { fromJson, num } from '#store/columns.mjs';
+import { sqlList, whereClause } from '#store/sql.mjs';
 
 import {
   ALERT_VIEWS,
@@ -21,14 +24,7 @@ import {
   ORCHESTRATOR_STATE_SCAN,
   RECENT_LIMIT,
 } from './constants.mjs';
-import {
-  bindOperations,
-  clampLimit,
-  fromJson,
-  num,
-  sqlList,
-  whereClause,
-} from './utils.mjs';
+import { clampLimit } from './pagination.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -424,7 +420,6 @@ const startRemoteTail = (deps, options = {}) => {
  * and the alerts kept in it.
  *
  * @param {ServiceDeps} deps - The store, transactor, bus, node id and logger
- * @returns The events log service
  */
 export const createEventsLogService = deps =>
   bindOperations(

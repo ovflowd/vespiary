@@ -25,7 +25,8 @@ import { jobFileSource } from '../../job-files.mjs';
 import { getQueue } from '../../queue.mjs';
 import { createRemoteQueueClient } from '../../remote-queue.mjs';
 import { primaryTakesOps } from '../../satellite.mjs';
-import { createTunnelClient, tunnelUrl } from '../client.mjs';
+import { createTunnelClient } from '../client.mjs';
+import { tunnelUrl } from '../connect.mjs';
 import { getTunnelHub } from '../hub.mjs';
 import {
   nodeFrame,
@@ -34,6 +35,7 @@ import {
   primaryFrame,
 } from '../protocol.mjs';
 
+/** @import { AddressInfo } from 'node:net' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { TunnelHub } from '../../types.d.ts' */
 
@@ -656,9 +658,7 @@ describe('node tunnel', () => {
         ws.close(4002, 'bad frame');
       })
     );
-    const { port } = /** @type {import('node:net').AddressInfo} */ (
-      older.address()
-    );
+    const { port } = /** @type {AddressInfo} */ (older.address());
     let takesOps = false;
     const tunnel = createTunnelClient({
       primaryUrl: `http://127.0.0.1:${port}`,

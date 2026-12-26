@@ -1,15 +1,18 @@
 import { transcript } from '#web/lib/transcript.mjs';
 
+/** @import { Entry } from '#web/lib/transcript.mjs' */
+/** @import { Output } from './types.d.ts' */
+
 /**
  * Repeats the heading when another command has taken its place. Keep
  * redirected output free of terminal controls, including provider colours.
  * @param {string} provider - Job provider
  * @param {(text:string)=>void} write - Output sink
- * @param {import('./types.d.ts').Output['style']} [style] - TTY formatter
+ * @param {Output['style']} [style] - TTY formatter
  * @returns {(chunk:string, final?:boolean)=>void} Stream consumer
  */
 export const prettyLogs = (provider, write, style) => {
-  /** @type {import('#web/lib/transcript.mjs').Entry | undefined} */
+  /** @type {Entry | undefined} */
   let current;
   return transcript(provider, (row, previous) => {
     if (row.kind === 'command') {

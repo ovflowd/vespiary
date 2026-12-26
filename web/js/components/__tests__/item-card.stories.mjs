@@ -1,6 +1,7 @@
 import { html } from '../../lib/html.mjs';
 import { ItemCard } from '../item-card.mjs';
-import { Badge, StateBadge } from '../ui.mjs';
+import { Badge } from '../ui/badge.mjs';
+import { StateBadge } from '../ui/state-badge.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

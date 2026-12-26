@@ -1,6 +1,7 @@
 import { AdvisoryCheckFailed } from '../../components/advisories.mjs';
 import { FilterChips } from '../../components/filter-chips.mjs';
-import { Card, Empty } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
 import {
   advisoriesChecked,
   advisoriesOf,

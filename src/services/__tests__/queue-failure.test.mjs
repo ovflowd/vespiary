@@ -3,7 +3,9 @@ import { it } from 'node:test';
 
 import { by, queueSuite } from './queue-fixture.mjs';
 
-/** @type {Awaited<ReturnType<typeof import('#test/services.mjs').createTestServices>>} */
+/** @import { createTestServices } from '#test/services.mjs' */
+
+/** @type {Awaited<ReturnType<typeof createTestServices>>} */
 let t;
 
 queueSuite(

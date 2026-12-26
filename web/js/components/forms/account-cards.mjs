@@ -1,8 +1,8 @@
 import { useState } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import {
   accountMethod,
   AccountStatus,
@@ -16,7 +16,9 @@ import { IntegrationIcon } from '../integration-icon.mjs';
 import { ItemCard } from '../item-card.mjs';
 import { LoginTool } from '../login-tool.mjs';
 import { SkeletonCard } from '../skeleton.mjs';
-import { Card, ErrorNotice, Loaded } from '../ui.mjs';
+import { Card } from '../ui/card.mjs';
+import { ErrorNotice } from '../ui/error-notice.mjs';
+import { Loaded } from '../ui/loaded.mjs';
 import { AccountForm } from './account-form.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */

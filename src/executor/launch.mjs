@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { USAGE_SETTLEMENT_FEATURE } from '#cluster/constants.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { hasErrorCode, unavailable } from '#core/errors.mjs';
-import { writeFileAtomic } from '#core/fs.mjs';
 
 import { cleanup, failPreparation } from './cleanup.mjs';
 import { PID_WAIT, STOP_FILE, WRAPPER_LOG_FILE } from './constants.mjs';

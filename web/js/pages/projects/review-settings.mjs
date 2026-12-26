@@ -1,13 +1,13 @@
 import { AccountChoice } from '../../components/account-status.mjs';
-import {
-  CheckField,
-  SelectField,
-  TextField,
-} from '../../components/fields.mjs';
+import { CheckField } from '../../components/fields/check-field.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { MarkdownField } from '../../components/markdown-field.mjs';
 import { ModelPicker } from '../../components/model-picker.mjs';
 import { queueDefaults } from '../../lib/default-model.mjs';
 import { html } from '../../lib/html.mjs';
+
+/** @import { Selection } from '../../components/model-popover.mjs' */
 
 /** @param {{label:string,value:any,change:(value:any)=>void}} props - Override one role */
 const Target = ({ label, value = {}, change }) =>
@@ -24,7 +24,7 @@ const Target = ({ label, value = {}, change }) =>
       defaults=${queueDefaults}
       accountId=${value.accountId}
       summary
-      apply=${(/** @type {import('../../components/model-popover.mjs').Selection} */ { model, effort }) => change({ ...value, provider: value.provider, model: model || undefined, effort: effort || undefined })}
+      apply=${(/** @type {Selection} */ { model, effort }) => change({ ...value, provider: value.provider, model: model || undefined, effort: effort || undefined })}
     />
     ${value.provider && html`<${AccountChoice} inherit target=${{ provider: value.provider, account: value.accountId, accountFailover: value.accountFailover }} onChange=${(/** @type {any} */ next) => change({ ...value, accountId: next.account, accountFailover: next.accountFailover })} />`}
   </fieldset>`;

@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 
 import { parseRemote } from '#git/remote.mjs';
-
-import { fromJson, inProjects, sqlList } from './utils.mjs';
+import { fromJson } from '#store/columns.mjs';
+import { inProjects, sqlList } from '#store/sql.mjs';
 
 /** @import {Project,Job,ServiceDeps,Services} from './types.d.ts' */
 /** @import {Watch,Snapshot,Result} from '#git/ci/types.d.ts' */
@@ -32,7 +32,7 @@ export function settingsFor(p) {
       return readCiSettings(p.providerOverrides?.ci);
     }
   } catch {
-    return;
+    // A malformed remote cannot identify a GitHub repository.
   }
 }
 

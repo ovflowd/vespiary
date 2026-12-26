@@ -4,11 +4,14 @@ import { enqueueWatched } from '#runners/hold.mjs';
 import { accountFields } from '#services/queue/account.mjs';
 import { runAgain } from '#services/queue/rerun.mjs';
 
+import { audit } from './audit.mjs';
+import { defineTool } from './definition.mjs';
 import { jobId } from './input-schemas.mjs';
+import { jobSummary } from './job-view.mjs';
 import { assertNoUnauthorizedAsk } from './request-checks.mjs';
-import { audit, defineTool, jobSummary, result } from './shared.mjs';
+import { result } from './result.mjs';
 
-/** @import { ToolCall } from '../types.d.ts' */
+/** @import { ToolCall, ToolResult } from '../types.d.ts' */
 
 const jobAccountInput = z.strictObject({
   id: jobId,
@@ -53,9 +56,9 @@ export const queueControlTools = [
     /**
      * Runs `queue_park`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ id: string }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const job = await call.services.queue.park(args.id, call.actor);
@@ -74,8 +77,8 @@ export const queueControlTools = [
     input: jobAccountInput,
     annotations: { destructiveHint: false, openWorldHint: false },
     /** Run again with the same restrictions as queue_enqueue.
-     * @param args - Job id
-     * @param call - Caller
+     * @param {z.output<typeof jobAccountInput>} args - Job id
+     * @param {ToolCall} call - Caller
      */
     async run(args, call) {
       const { mode, job, approvalRef } = await runAgain(
@@ -106,9 +109,9 @@ export const queueControlTools = [
     /**
      * Runs `queue_resume`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {z.output<typeof jobAccountInput>} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const job = await call.services.queue.resume(
@@ -133,9 +136,9 @@ export const queueControlTools = [
     /**
      * Runs `job_retry`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {z.output<typeof jobAccountInput>} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const job = await call.services.queue.retry(
@@ -163,9 +166,9 @@ export const queueControlTools = [
     /**
      * Runs `job_rerun`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {z.output<typeof jobAccountInput>} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const input = await call.services.queue.rerunInput(args.id, {

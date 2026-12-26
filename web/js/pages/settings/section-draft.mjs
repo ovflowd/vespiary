@@ -4,6 +4,8 @@ import { fieldValue, sameValue } from '../../lib/draft-store.mjs';
 import { MANAGED_ELSEWHERE } from '../../lib/settings-labels.mjs';
 import { useDraftForm } from '../../lib/use-draft-form.mjs';
 
+/** @import { Resource, SettingsEntry } from '../../types.d.ts' */
+
 /** @param {any} schema - Input schema
  * @param {Record<string, any>} value - Current section
  * @param {string} section - Section name
@@ -52,7 +54,7 @@ export const draftValue = (section, value) =>
 
 /** @param {string} section - Settings section
  * @param {any} schema - Section schema
- * @param {import('../../types.d.ts').Resource<import('../../types.d.ts').SettingsEntry | undefined>} entry - Shared settings */
+ * @param {Resource<SettingsEntry | undefined>} entry - Shared settings */
 export function useSectionDraft(section, schema, entry) {
   const value = entry.data?.value ?? {};
   return useDraftForm({

@@ -3,7 +3,8 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { control, lanes } from '../merge.mjs';
+import { control } from '../control.mjs';
+import { lanes } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
 import { lab } from './queue-lab.mjs';
 import { workers } from './repair-lab.mjs';

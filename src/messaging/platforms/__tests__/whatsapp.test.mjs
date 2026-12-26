@@ -20,6 +20,9 @@ import {
   tick,
 } from './fixtures/fakes.mjs';
 
+/** @import { AddressInfo } from 'node:net' */
+/** @import { TestContext } from 'node:test' */
+
 const GROUP = '120363000000000001@g.us';
 const BOT = '15550000000';
 const ALICE = '15555550100';
@@ -221,16 +224,14 @@ async function setup(options = {}) {
 /**
  * Gives the adapter the library's own sockets, connected to a local server that
  * never answers instead of to WhatsApp.
- * @param {import('node:test').TestContext} t
+ * @param {TestContext} t
  * @param {ReturnType<typeof fakeBaileys>} fake
  */
 async function useLibrarySockets(t, fake) {
   const silent = createServer().listen(0, '127.0.0.1');
   t.after(() => silent.close());
   await once(silent, 'listening');
-  const { port } = /** @type {import('node:net').AddressInfo} */ (
-    silent.address()
-  );
+  const { port } = /** @type {AddressInfo} */ (silent.address());
   /** @type {ReturnType<typeof baileys.makeWASocket>[]} */
   const sockets = [];
   Object.assign(fake.lib, {

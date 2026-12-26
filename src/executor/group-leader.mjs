@@ -4,8 +4,10 @@ import { readlink } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
+import { signalGroup } from '#core/proc.mjs';
+import { listProcesses } from '#core/process-tree.mjs';
+
 import { REAP_POLL_MS } from './constants.mjs';
-import { listProcesses, signalGroup } from './proc.mjs';
 
 /** @import { ChildExit } from './types.d.ts' */
 

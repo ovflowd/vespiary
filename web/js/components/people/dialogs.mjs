@@ -1,8 +1,8 @@
 import { html } from '../../lib/html.mjs';
-import { SecretOnce } from '../buttons.mjs';
+import { SecretOnce } from '../buttons/secret-once.mjs';
 import { Modal } from '../dialog.mjs';
 import { PersonForm } from '../forms/person-form.mjs';
-import { Time } from '../ui.mjs';
+import { Time } from '../ui/time.mjs';
 import { InviteForm, InviteLink } from './invites.mjs';
 import { PasskeyForm } from './passkeys.mjs';
 

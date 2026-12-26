@@ -1,8 +1,9 @@
 import { z } from 'zod';
 
+import { audit } from '#api/audit.mjs';
 import { requireAdmin } from '#api/auth/guard.mjs';
 import { MAX_ID_LENGTH } from '#api/constants.mjs';
-import { audit, validate } from '#api/helpers.mjs';
+import { validate } from '#api/validation.mjs';
 
 import {
   checkPairable,

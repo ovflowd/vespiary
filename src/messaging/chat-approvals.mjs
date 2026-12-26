@@ -4,16 +4,9 @@ import { isDecision } from '#services/decision-input.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
 
 import { approvableInChat } from './approval-notices.mjs';
-import {
-  acknowledge,
-  auditChat,
-  notClear,
-  notOpen,
-  recordInbound,
-  replyTo,
-  stillOpen,
-  verdictText,
-} from './chat-utils.mjs';
+import { notClear, notOpen, stillOpen, verdictText } from './approval-text.mjs';
+import { auditChat, recordInbound } from './chat-audit.mjs';
+import { acknowledge, replyTo } from './chat-replies.mjs';
 import {
   DM_CONTEXT_NAMESPACE,
   THUMBS_DOWN,
@@ -24,7 +17,14 @@ import { isBareAnswer } from './intent.mjs';
 import { mayApprove } from './model.mjs';
 
 /** @import { Approval, Person } from '#services/types.d.ts' */
-/** @import { ChannelRuntime, HubDeps, Inbound } from './types.d.ts' */
+/**
+ * @import {
+ *   ChannelRuntime,
+ *   HubDeps,
+ *   Inbound,
+ *   ReplyOptions,
+ * } from './types.d.ts'
+ */
 /** @import { ApprovalAnswer } from './intent.mjs' */
 
 /** @typedef {ApprovalAnswer & { quoted: Approval | null }} Answer */
@@ -138,7 +138,7 @@ const canReveal = async ({ services }, { person }, approval) => {
  * Keep a private receipt scoped to the approval's current project.
  * @param {HubDeps['services']} services - Approval lookups
  * @param {Approval} approval - Decision being acknowledged
- * @returns {Promise<import('./types.d.ts').ReplyOptions>} Receipt visibility
+ * @returns {Promise<ReplyOptions>} Receipt visibility
  */
 const approvalReply = async (services, approval) => {
   const project = await services.approvals.projectOf(approval);

@@ -6,7 +6,8 @@ import { reviewed, saveLane } from './state.mjs';
 /** @import {z} from 'zod' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
-/** @import {Entry,Lane,controls} from './merge.mjs' */
+/** @import {Entry,Lane} from './merge.mjs' */
+/** @import { controls } from './control.mjs' */
 
 /** @param {string} action - Queue command
  * @returns {boolean} Whether it covers every failed entry */

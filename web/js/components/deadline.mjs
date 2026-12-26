@@ -7,10 +7,10 @@ import {
   HOUR_S,
 } from '../lib/constants.mjs';
 import { ago, dateTime } from '../lib/format.mjs';
-import { useTick } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { useTick } from '../lib/use-poll.mjs';
 import { Icon } from './icons.mjs';
-import { Badge } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
 

@@ -18,7 +18,7 @@ import { setImmediate, setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { hasErrorCode } from '#core/errors.mjs';
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { runCommand } from '#core/process.mjs';
 import { createTmux } from '#orchestrator/tmux/client.mjs';
 import { shortDirectory } from '#test/temp.mjs';
@@ -34,6 +34,7 @@ import {
 import { getProvider } from '../registry.mjs';
 import { createAccountTester } from '../testers.mjs';
 
+/** @import { LoginTerminalFactory } from '../types.d.ts' */
 /** @import { Account } from '#services/types.d.ts' */
 /**
  * @import {
@@ -103,7 +104,7 @@ const providers = async () => ({
  * Sign-ins over pipes (or tmux) with the fake CLI, real account testers and
  * recorded audit rows and credential updates.
  *
- * @param {{ timeoutMs?: number, terminals?: import('../types.d.ts').LoginTerminalFactory }} [options] - Timings and
+ * @param {{ timeoutMs?: number, terminals?: LoginTerminalFactory }} [options] - Timings and
  * the terminal
  */
 const setup = (options = {}) => {

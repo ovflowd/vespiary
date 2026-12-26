@@ -2,7 +2,10 @@ import { catalogRequest } from '#api/routes/catalog.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN } from '../roles.mjs';
-/** @type {import('../types.d.ts').Operation[]} */
+
+/** @import { Operation } from '../types.d.ts' */
+
+/** @type {Operation[]} */
 export const CATALOG_OPERATIONS = [
   {
     method: 'GET',

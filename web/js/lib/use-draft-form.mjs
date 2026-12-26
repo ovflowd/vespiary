@@ -15,7 +15,17 @@ import {
   updateDraftCount,
 } from './draft-store.mjs';
 
-/** @import { Changes, Field, Revision, Snapshot, Values } from './draft-store.mjs' */
+/**
+ * @import {
+ *   Changes,
+ *   Draft,
+ *   Edit,
+ *   Field,
+ *   Revision,
+ *   Snapshot,
+ *   Values,
+ * } from './draft-store.mjs'
+ */
 
 export const DraftSession = createContext({
   scope: 'local',
@@ -160,7 +170,7 @@ export function bindDraftForm(
   };
 }
 
-/** @param {import('./draft-store.mjs').Draft} draft - Shared form
+/** @param {Draft} draft - Shared form
  * @param {Record<string, Field>} fields - Editable fields
  * @param {DraftView} view - Current server state and visible fields */
 function draftEditor(draft, fields, view) {
@@ -203,7 +213,7 @@ function draftEditor(draft, fields, view) {
   return { set, replace, values, ...controls };
 }
 
-/** @param {import('./draft-store.mjs').Draft} draft - Shared form
+/** @param {Draft} draft - Shared form
  * @param {Record<string, Field>} fields - Editable fields
  * @param {DraftView} view - Current server state and visible fields */
 function draftControls(draft, fields, { server, publish, only }) {
@@ -268,7 +278,7 @@ function draftControls(draft, fields, { server, publish, only }) {
   return { setPending, clearPending, useTheirs, keepMine, discard };
 }
 
-/** @param {import('./draft-store.mjs').Draft} draft - Shared form
+/** @param {Draft} draft - Shared form
  * @param {DraftView} view - Current server state and visible fields */
 function draftSaver(draft, { server, publish, only }) {
   const { changes } = draft;
@@ -338,7 +348,7 @@ function draftSaver(draft, { server, publish, only }) {
 
 /** @param {Values} values - Captured full form
  * @param {Snapshot} before - Original server values
- * @param {Record<string, import('./draft-store.mjs').Edit>} sent - Submitted edits */
+ * @param {Record<string, Edit>} sent - Submitted edits */
 function includeDefaults(values, before, sent) {
   const clean = Object.entries(values).map(([path, value]) => [
     path,
@@ -347,7 +357,7 @@ function includeDefaults(values, before, sent) {
   return { ...Object.fromEntries(clean), ...sent };
 }
 
-/** @param {Record<string, import('./draft-store.mjs').Edit>} fields - Local edits
+/** @param {Record<string, Edit>} fields - Local edits
  * @param {Snapshot} before - Current server state
  * @param {boolean} [unchanged] - Allow submitting with no edits */
 function submissionFields(fields, before, unchanged) {
@@ -362,7 +372,7 @@ function submissionFields(fields, before, unchanged) {
 }
 
 /** @param {Values} base - Server values or empty patch
- * @param {Record<string, import('./draft-store.mjs').Edit>} fields - Local edits */
+ * @param {Record<string, Edit>} fields - Local edits */
 function applyEdits(base, fields) {
   return Object.entries(fields).reduce(
     (out, [path, item]) => putField(out, path, item.value),
@@ -372,7 +382,7 @@ function applyEdits(base, fields) {
 
 /** @param {Values} stored - Latest server values
  * @param {string} path - Field name
- * @param {import('./draft-store.mjs').Edit} edit - Local edit */
+ * @param {Edit} edit - Local edit */
 function fieldConflict(stored, path, edit) {
   const current = fieldValue(stored, path);
   return !sameValue(edit.base, current) && !sameValue(edit.value, current);

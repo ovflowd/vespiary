@@ -3,9 +3,9 @@ import { DEFAULT_TAIL_BYTES } from '#core/constants.mjs';
 import { every } from '#core/schedule.mjs';
 import { FINISHED_STATES } from '#services/constants.mjs';
 
+import { authOf } from './auth/caller.mjs';
 import { accessHolds } from './auth/scope.mjs';
 import { FOLLOW_POLL_MS } from './constants.mjs';
-import { authOf } from './helpers.mjs';
 import { openSse } from './sse.mjs';
 
 /** @import {FastifyRequest,FastifyReply} from 'fastify' */

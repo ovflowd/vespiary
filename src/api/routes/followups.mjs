@@ -4,18 +4,15 @@ import { exportIssue, publicIssueTarget } from '#git/followup-issue.mjs';
 import { resolveProject } from '#git/grant.mjs';
 import { followupText } from '#services/review/followups.mjs';
 
+import { actorOf, authOf } from '../auth/caller.mjs';
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { readScope } from '../auth/scope.mjs';
-import {
-  actorOf,
-  authOf,
-  idParams,
-  mountRoutes,
-  validate,
-} from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { idParams, validate } from '../validation.mjs';
 
+/** @import { Followup } from '#services/review/followups.mjs' */
 /** @import {RouteContext,Auth} from '../types.d.ts' */
-/** @import {FastifyInstance} from 'fastify' */
+/** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 const audience = z
   .enum(['person', 'agents', 'checks'])
   .describe(
@@ -89,8 +86,8 @@ export async function registerFollowupRoutes(app, ctx) {
       method: 'POST',
       url: '/followups/:id/dismiss',
       preHandler: requireAdmin(),
-      /** @param context - Services
-       * @param request - HTTP request */
+      /** @param {RouteContext} context - Services
+       * @param {FastifyRequest} request - HTTP request */
       async handler(context, request) {
         const auth = authOf(request);
         const scope = await scopeFor(context.services, auth);
@@ -112,8 +109,8 @@ const metricsRoute = {
   method: 'GET',
   url: '/review/metrics',
   preHandler: requireRead(),
-  /** @param context - Services
-   * @param request - HTTP request */
+  /** @param {RouteContext} context - Services
+   * @param {FastifyRequest} request - HTTP request */
   async handler(context, request) {
     const scope = await scopeFor(context.services, authOf(request));
     const metrics = await context.services.reviews.metrics(scope.projects);
@@ -128,8 +125,8 @@ const registryRoutes = [
     method: 'GET',
     url: '/followups',
     preHandler: requireRead(),
-    /** @param context - Services
-     * @param request - HTTP request */
+    /** @param {RouteContext} context - Services
+     * @param {FastifyRequest} request - HTTP request */
     async handler(context, request) {
       const scope = await scopeFor(context.services, authOf(request));
       const options = validate(followupQuery, request.query);
@@ -162,8 +159,8 @@ const registryRoutes = [
     method: 'GET',
     url: '/followups/:id',
     preHandler: requireRead(),
-    /** @param context - Services
-     * @param request - HTTP request */
+    /** @param {RouteContext} context - Services
+     * @param {FastifyRequest} request - HTTP request */
     async handler(context, request) {
       const scope = await scopeFor(context.services, authOf(request));
       const item = await context.services.followups.get(
@@ -182,8 +179,8 @@ const registryRoutes = [
     method: 'POST',
     url: '/followups/job',
     preHandler: requireAdmin(),
-    /** @param context - Services
-     * @param request - HTTP request */
+    /** @param {RouteContext} context - Services
+     * @param {FastifyRequest} request - HTTP request */
     async handler(context, request) {
       const scope = await scopeFor(context.services, authOf(request));
       const { ids, note } = validate(jobInput, request.body);
@@ -196,8 +193,8 @@ const registryRoutes = [
     method: 'POST',
     url: '/followups/clean-up',
     preHandler: requireAdmin(),
-    /** @param context - Services
-     * @param request - HTTP request */
+    /** @param {RouteContext} context - Services
+     * @param {FastifyRequest} request - HTTP request */
     async handler(context, request) {
       const scope = await scopeFor(context.services, authOf(request));
       const { project } = validate(cleanUpInput, request.body);
@@ -215,8 +212,8 @@ const exportRoute = {
   method: 'POST',
   url: '/followups/:id/export',
   preHandler: requireAdmin(),
-  /** @param context - Services
-   * @param request - HTTP request */
+  /** @param {RouteContext} context - Services
+   * @param {FastifyRequest} request - HTTP request */
   async handler(context, request) {
     const auth = authOf(request);
     const scope = await scopeFor(context.services, auth);
@@ -235,7 +232,7 @@ const exportRoute = {
 
 /** @param {RouteContext} context - Daemon
  * @param {boolean} admin - Can publish
- * @param {import('#services/review/followups.mjs').Followup[]} items - Visible findings */
+ * @param {Followup[]} items - Visible findings */
 async function withExport(context, admin, items) {
   const connected = new Set();
   if (admin) {

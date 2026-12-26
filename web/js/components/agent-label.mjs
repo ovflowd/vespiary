@@ -2,7 +2,7 @@ import { defaultModel, orchestratorDefaults } from '../lib/default-model.mjs';
 import { providerLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { useProviderModels } from '../lib/provider-models.mjs';
-import { useCopy } from './buttons.mjs';
+import { useCopy } from '../lib/use-copy.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { TruncatedText } from './truncated-text.mjs';

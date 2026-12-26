@@ -16,7 +16,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { pathExists, readFileOrNull } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { readFileOrNull } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { modeOf, createSourceRepo, git } from '#test/executor.mjs';
 import { sandboxProblem } from '#test/git-jail.mjs';

@@ -1,9 +1,9 @@
 import { hasErrorCode } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 
 import { toJob } from '../job-model.mjs';
 import { lockJob } from '../queue/rows.mjs';
-import { fromJson, toJson } from '../utils.mjs';
 import { policyFor } from './policy.mjs';
 import { save } from './state.mjs';
 

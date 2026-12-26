@@ -1,11 +1,13 @@
 import { warnSerialQueue } from '#config/sections/merge-queue.mjs';
 
+/** @import { MigrationContext, Queryable } from '../types.d.ts' */
+
 export const id = '018_serial_queue';
 export const sqlite = 'SELECT 1;';
 export const postgres = sqlite;
 
-/** @param {import('../types.d.ts').Queryable} db - Migration transaction
- * @param {import('../types.d.ts').MigrationContext} context - Database dialect */
+/** @param {Queryable} db - Migration transaction
+ * @param {MigrationContext} context - Database dialect */
 export async function backfill(db, { driver, now }) {
   let changed = false;
   for (const [table, column, path] of [

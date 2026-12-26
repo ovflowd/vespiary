@@ -3,7 +3,7 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { control } from '../merge.mjs';
+import { control } from '../control.mjs';
 import { processProject } from '../processor.mjs';
 import { entriesOf, lab, shown, started, submitAll } from './queue-lab.mjs';
 

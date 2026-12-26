@@ -1,17 +1,12 @@
 import { ID_PREFIX } from '#core/constants.mjs';
 import { newId } from '#core/ids.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
+import { sqlList, textSearch, whereClause } from '#store/sql.mjs';
 import { actionsNamed, actionsReading } from '#web/lib/audit-actions.mjs';
 
-import { publicEventData, scrubActor, scrubText } from './logs.mjs';
-import {
-  bindOperations,
-  clampLimit,
-  fromJson,
-  sqlList,
-  textSearch,
-  toJson,
-  whereClause,
-} from './utils.mjs';
+import { publicEventData, scrubActor, scrubText } from './logs/redaction.mjs';
+import { clampLimit } from './pagination.mjs';
 
 /**
  * Extract a person id from a trusted principal used by approvals.
@@ -284,7 +279,6 @@ const prune = async ({ store }, olderThan) => {
  * The audit log of administrative actions.
  *
  * @param {ServiceDeps} deps - The store and clock
- * @returns The audit service
  */
 export const createAuditService = deps =>
   bindOperations(deps, {

@@ -6,6 +6,7 @@ import { LOG_CATEGORIES, LOG_LEVEL_NAMES } from '#services/log-levels.mjs';
 
 import { stubWindow } from '../../../__tests__/window.mjs';
 
+/** @import { LogRow } from '../../../components/log-table.mjs' */
 /** @import { LogEntry } from '../rows.mjs' */
 
 // The router reads the location when it loads.
@@ -16,7 +17,7 @@ const { CATEGORY_LABELS, LEVELS, fromLive, logsQuery, passes, toRow } =
 /**
  * A row as one reads it: what it was about, then who did it from its own line.
  *
- * @param {import('../../../components/log-table.mjs').LogRow} row - The row
+ * @param {LogRow} row - The row
  * @returns {string} e.g. `Janitor, by the CLI`
  */
 const read = row => {

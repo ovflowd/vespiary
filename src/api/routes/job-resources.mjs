@@ -5,7 +5,7 @@ import { liveCapacity } from '#executor/pool/index.mjs';
 
 /** @import { RouteContext } from '../types.d.ts' */
 /** @import { z } from 'zod' */
-/** @import { Job } from '#services/types.d.ts' */
+/** @import { Job, Sample } from '#services/types.d.ts' */
 
 /**
  * Memory is the blocker only when every matching online node is waiting.
@@ -53,7 +53,7 @@ const sampledCeilings = (data = {}, limits) => ({
 });
 
 /**
- * @param {import('#services/types.d.ts').Sample|null} last - Executing node sample
+ * @param {Sample|null} last - Executing node sample
  * @param {z.output<typeof launchLimits>|undefined} limits - Launch snapshot
  */
 const usageFields = (last, limits) => ({
@@ -68,8 +68,8 @@ const usageFields = (last, limits) => ({
 /**
  * Prefer live cgroup memory, falling back to the executing node's sample.
  * @param {RouteContext} ctx - Services
- * @param {import('#services/types.d.ts').Job} job - Requested job
- * @param {import('#services/types.d.ts').Sample|null} last - Executing node sample
+ * @param {Job} job - Requested job
+ * @param {Sample|null} last - Executing node sample
  * @param {ReturnType<typeof usageFields>} fields - Resource limits and sample
  */
 const resourceMemory = (ctx, job, last, fields) => {
@@ -92,7 +92,7 @@ const resourceMemory = (ctx, job, last, fields) => {
 
 /**
  * @param {RouteContext} ctx - Services
- * @param {import('#services/types.d.ts').Job} job - Requested job
+ * @param {Job} job - Requested job
  */
 export const jobResources = async (ctx, job) => {
   const { id } = job;

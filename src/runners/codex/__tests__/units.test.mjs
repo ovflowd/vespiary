@@ -7,12 +7,12 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { isAccessible } from '#core/fs.mjs';
-import { installManifest, installOptions } from '#runners/claude/install.mjs';
 import { MAX_SLOTS } from '#runners/constants.mjs';
 import {
   githubInstallOptions,
   githubManifest,
 } from '#runners/github/install.mjs';
+import { installManifest, installOptions } from '#runners/install-options.mjs';
 import { kindOptions, runnerKind } from '#runners/kinds.mjs';
 import { FAKE_CODEX } from '#test/codex-driver.mjs';
 import { waitUntil } from '#test/wait.mjs';

@@ -3,14 +3,16 @@ import { useState } from 'preact/hooks';
 import { api } from '../lib/api.mjs';
 import { AUTH_KIND_LABELS, SECOND_MS } from '../lib/constants.mjs';
 import { dateTime, providerLabel, sentenceCase } from '../lib/format.mjs';
-import { useResource, useTick } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { canSignIn } from '../lib/login.mjs';
 import { toast } from '../lib/toast.mjs';
-import { ActionButton } from './buttons.mjs';
-import { CheckField, SelectField } from './fields.mjs';
+import { useTick } from '../lib/use-poll.mjs';
+import { useResource } from '../lib/use-resource.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
+import { CheckField } from './fields/check-field.mjs';
+import { SelectField } from './fields/select-field.mjs';
 import { Icon } from './icons.mjs';
-import { Badge } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
 

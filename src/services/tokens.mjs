@@ -9,6 +9,9 @@ import {
 import { ID_PREFIX } from '#core/constants.mjs';
 import { forbidden, notFound } from '#core/errors.mjs';
 import { newId, randomToken } from '#core/ids.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { fromFlag, fromJson, num } from '#store/columns.mjs';
 
 import { personPrincipal, record } from './audit.mjs';
 import {
@@ -21,13 +24,6 @@ import {
   TOKEN_SECRET_BYTES,
 } from './constants.mjs';
 import { lockPeople } from './people-checks.mjs';
-import {
-  bindOperations,
-  fromFlag,
-  fromJson,
-  num,
-  parseInput,
-} from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /**
@@ -433,7 +429,6 @@ const prune = ({ store, tx, clock }) =>
  * stored; the token is shown once at creation.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
- * @returns The tokens service
  */
 export const createTokensService = deps =>
   bindOperations(deps, {

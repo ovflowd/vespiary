@@ -3,6 +3,8 @@ import { expect, fireEvent, userEvent } from 'storybook/test';
 import { FileDropZone } from '../file-drop-zone.mjs';
 import { MemoryFiles } from '../memory-files.mjs';
 
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+
 /** @param {any} canvas - Story queries */
 const openDialog = async canvas => {
   await userEvent.click(
@@ -26,7 +28,7 @@ const dropNotes = async (canvas, files) => {
   await canvas.findByText(/files? · .* skipped$/);
 };
 
-/** @type {import('@storybook/preact-vite').Meta<typeof MemoryFiles>} */
+/** @type {Meta<typeof MemoryFiles>} */
 export default {
   title: 'Memory/Markdown',
   component: MemoryFiles,
@@ -82,7 +84,7 @@ export default {
     };
   },
 };
-/** @typedef {import('@storybook/preact-vite').StoryObj<typeof MemoryFiles>} Story */
+/** @typedef {StoryObj<typeof MemoryFiles>} Story */
 /** @type {Story} */
 export const Empty = {
   play: async ({ canvas }) => {
@@ -218,7 +220,7 @@ export const Project = launcherDestination('project', 'one');
 const importBody =
   'Run npm test.\n\n[View jobs](#/jobs) · [View memory][memory]\n\n[memory]: #/memory';
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof MemoryFiles>} */
+/** @type {StoryObj<typeof MemoryFiles>} */
 export const Preview = {
   name: 'Preview preserves the pending import when following dashboard links',
   play: async ({ canvas }) => {

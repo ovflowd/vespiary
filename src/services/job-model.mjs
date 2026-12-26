@@ -1,16 +1,16 @@
 import { modelId } from '#config/fields.mjs';
 import { actorName } from '#core/actors.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { fromJson, num } from '#store/columns.mjs';
 
 import { FAILURE_KINDS } from './constants.mjs';
 import { ownBranch } from './job-branch.mjs';
 import { seriesMetrics } from './review/metrics.mjs';
 import { findingsVerdict, structuredVerdict } from './review/reports.mjs';
 import { parseVerdict } from './review/verdict.mjs';
-import { fromJson, num } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { Job, JobState, LeasedJob } from './types.d.ts' */
+/** @import { Job, JobResult, JobState, LeasedJob } from './types.d.ts' */
 
 /**
  * Older executors recorded only the commit, push flag and Git error. File
@@ -188,7 +188,7 @@ const pushedBranch = (row, { pushed, mergeBranch }) =>
 
 /** Never accept evidence supplied as enqueue metadata.
  * @param {Row} row - Leased job
- * @param {import('./types.d.ts').JobResult} result - Executor outcome */
+ * @param {JobResult} result - Executor outcome */
 export function completionOutcome(row, result) {
   const previous = fromJson(row.metadata, {});
   const metadata = {
@@ -229,7 +229,7 @@ export function completionOutcome(row, result) {
 
 /** Records the review verdict using the commit from stored evidence.
  * @param {Row} row - Leased review
- * @param {import('./types.d.ts').JobResult} result - Executor outcome
+ * @param {JobResult} result - Executor outcome
  * @param {Record<string,unknown>} metadata - Output metadata
  * @param {unknown} reviewCommit - Stored review commit
  */

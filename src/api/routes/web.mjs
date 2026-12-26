@@ -6,8 +6,8 @@ import { notFound } from '#core/errors.mjs';
 
 import { IMMUTABLE, STATIC_ROUTE } from '../constants.mjs';
 import { allowSource } from '../csp.mjs';
-import { idParams, validate } from '../helpers.mjs';
 import { registerApiReferenceRoutes } from '../openapi/routes.mjs';
+import { idParams, validate } from '../validation.mjs';
 import { approvalNoticeParams } from './approvals.mjs';
 import { MERMAID_ASSET, markdownAssetHeaders } from './markdown-assets.mjs';
 import {

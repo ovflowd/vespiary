@@ -6,9 +6,10 @@ import { reviewedAccount } from '#test/terms.mjs';
 
 import { by, queueSuite } from './queue-fixture.mjs';
 
+/** @import { createTestServices } from '#test/services.mjs' */
 /** @import { Project } from '../types.d.ts' */
 
-/** @type {Awaited<ReturnType<typeof import('#test/services.mjs').createTestServices>>} */
+/** @type {Awaited<ReturnType<typeof createTestServices>>} */
 let t;
 /** @type {Project} */
 let project;

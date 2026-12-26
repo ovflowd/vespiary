@@ -93,10 +93,10 @@ const useAuditStream = (filters, snapshot, receive) => {
 };
 
 /**
- * Keep at most a page of waiting rows, even during a long pause.
+ * Keep at most a page of waiting rows, even during a long pause. Returns the
+ * head and live controls.
  * @param {string} filters - Applied query
  * @param {Page|undefined} snapshot - Initial read
- * @returns The head and live controls
  */
 export const useAuditLive = (filters, snapshot) => {
   const [head, setHead] = useState(/** @type {Page|undefined} */ (undefined));

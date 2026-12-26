@@ -12,7 +12,7 @@ import {
 import { join } from 'node:path';
 import { it } from 'node:test';
 
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
 import { attemptScratch, clearReviews } from '../review-scratch.mjs';

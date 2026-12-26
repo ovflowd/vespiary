@@ -16,8 +16,6 @@ import { summary } from './summary.mjs';
  * @typedef {QueueEntry} Entry
  * @typedef {QueueLane} Lane
  */
-export { readLane, saveLane, reviewed } from './state.mjs';
-export { control, controls } from './control.mjs';
 
 /** What an owner looks at before approving, for the entries that wait for it.
  * @param {ModuleContext} ctx - Daemon

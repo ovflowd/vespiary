@@ -6,12 +6,14 @@ import { after, before, describe, it } from 'node:test';
 
 import { isRootsAlone, othersOnTheWay, ownerOf } from '../owners.mjs';
 
+/** @import { Entry } from '../owners.mjs' */
+
 const uid = process.getuid?.() ?? 0;
 
 /**
  * Where an entry is, and whose.
  *
- * @param {import('../owners.mjs').Entry | null} entry - The entry
+ * @param {Entry | null} entry - The entry
  * @returns {{ path?: string, uid?: number }} Both
  */
 const where = entry => ({ path: entry?.path, uid: entry?.uid });

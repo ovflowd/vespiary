@@ -1,12 +1,16 @@
 import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { AccountChoice } from './account-status.mjs';
-import { IconButton } from './buttons.mjs';
-import { Fieldset, SelectField } from './fields.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
+import { Fieldset } from './fields/fieldset.mjs';
+import { SelectField } from './fields/select-field.mjs';
 import { ModelPicker, PreferenceList } from './model-picker.mjs';
+
+/** @import { Choice } from '../lib/model-choices.mjs' */
+/** @import { Project } from './project-link.mjs' */
 
 /** Each project opts into local generation by choosing an installed model.
  * @param {{models:Record<string,string>,onChange:(models:Record<string,string>)=>void}} props - Project overrides
@@ -14,7 +18,7 @@ import { ModelPicker, PreferenceList } from './model-picker.mjs';
 const SuggestionModels = ({ models = {}, onChange }) => {
   const [id, setProject] = useState('');
   const projects = useResource(signal => api.get('/projects', { signal }), []);
-  /** @type {import('./project-link.mjs').Project[]} */
+  /** @type {Project[]} */
   const rows = projects.data?.projects ?? [];
   /** @param {string} key - Project id */
   const name = key => rows.find(row => row.id === key)?.name ?? key;
@@ -68,7 +72,7 @@ const LocalModel = ({ provider, value: selected, onChange }) => {
     signal => api.get(`/providers/${provider}/models?refresh=1`, { signal }),
     [provider]
   );
-  /** @type {import('../lib/model-choices.mjs').Choice[]} */
+  /** @type {Choice[]} */
   const models = listing.data?.models ?? [];
   const name = value.startsWith(`${provider}/`)
     ? value.slice(provider.length + 1)

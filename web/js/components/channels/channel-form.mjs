@@ -1,12 +1,15 @@
 import { api } from '../../lib/api.mjs';
 import { PLATFORMS } from '../../lib/constants.mjs';
-import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isSecretRef } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
 import { DraftStatus } from '../draft-status.mjs';
-import { CheckField, Fieldset, SelectField, TextField } from '../fields.mjs';
+import { CheckField } from '../fields/check-field.mjs';
+import { Fieldset } from '../fields/fieldset.mjs';
+import { SelectField } from '../fields/select-field.mjs';
+import { TextField } from '../fields/text-field.mjs';
 import { FormFooter } from '../forms/form-footer.mjs';
 import { Notice } from '../notice.mjs';
 

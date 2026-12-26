@@ -3,8 +3,9 @@ import { readTextFile } from '#core/fs.mjs';
 
 import { ALIVE_UNIT_STATES, INACTIVE_UNIT } from '../constants.mjs';
 import { ciUnit, runnerLayout } from '../manifest.mjs';
+import { renderCiEnv } from './environment.mjs';
 import { takeEvents } from './jobs.mjs';
-import { githubInstall, renderCiEnv } from './units.mjs';
+import { githubInstall } from './slot-scripts.mjs';
 
 /** @import { Logger } from 'pino' */
 /**

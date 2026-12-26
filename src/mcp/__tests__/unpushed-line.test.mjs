@@ -3,7 +3,7 @@ import { it } from 'node:test';
 
 import { savedText } from '#web/lib/push-outcome.mjs';
 
-import { unpushedLine } from '../tools/shared.mjs';
+import { unpushedLine } from '../tools/job-view.mjs';
 
 /** @import { Job } from '#services/types.d.ts' */
 

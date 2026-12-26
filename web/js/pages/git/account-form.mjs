@@ -1,16 +1,14 @@
 import { useState } from 'preact/hooks';
 
-import { SubmitButton } from '../../components/buttons.mjs';
+import { SubmitButton } from '../../components/buttons/submit-button.mjs';
 import { useDialogSubmit } from '../../components/dialog.mjs';
-import {
-  CheckField,
-  FormActions,
-  SelectField,
-  TextField,
-} from '../../components/fields.mjs';
+import { CheckField } from '../../components/fields/check-field.mjs';
+import { FormActions } from '../../components/fields/form-actions.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { GitLoginTool } from '../../components/login-tool.mjs';
-import { FormError } from '../../components/ui.mjs';
+import { FormError } from '../../components/ui/form-error.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import {

@@ -1,15 +1,16 @@
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { NodeReadings } from '../../components/node-card.mjs';
 import { SkeletonRow } from '../../components/skeleton.mjs';
-import { ErrorNotice, Time } from '../../components/ui.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { api } from '../../lib/api.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { jobLimitText } from '../../lib/node-stats.mjs';
 import { href } from '../../lib/router.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import {
   AvailableUpdates,
   CheckedLine,

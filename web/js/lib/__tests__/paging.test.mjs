@@ -20,7 +20,7 @@ it('replays expired history through overlapping pages and resumes at the fresh c
   const rows = [{ id: 4 }, { id: 3 }, { id: 2 }];
   const calls = /** @type {string[]} */ ([]);
   /** @param {string} before - Page token
-   * @returns Number appended
+   * @returns {Promise<number>} Number appended
    */
   const append = async before => {
     const page = await readMore(

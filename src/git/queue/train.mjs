@@ -6,7 +6,7 @@ import { transient } from './retry.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {QueueWork} from './land.mjs' */
-/** @import {Lane} from './merge.mjs' */
+/** @import { Entry, Lane } from './merge.mjs' */
 
 /** Promote a follower only on the exact commit it prepared against.
  * @param {Lane} lane - Current queue */
@@ -94,7 +94,7 @@ export async function prepareFollowers(
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {QueueWork & {leader?:string}} work - Follower, and the batch it joins
- * @param {import('./merge.mjs').Entry} parent - Predecessor with a candidate
+ * @param {Entry} parent - Predecessor with a candidate
  * @returns {Promise<boolean>} Whether the follower advanced */
 export async function prepare(
   ctx,

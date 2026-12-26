@@ -6,8 +6,9 @@ import { html } from '../lib/html.mjs';
 import { humanize } from '../lib/settings-labels.mjs';
 import { DraftSession } from '../lib/use-draft-form.mjs';
 
+/** @import { useDraftForm } from '../lib/use-draft-form.mjs' */
 /** @import { Markup } from '../types.d.ts' */
-/** @typedef {ReturnType<typeof import('../lib/use-draft-form.mjs').useDraftForm>} DraftForm */
+/** @typedef {ReturnType<typeof useDraftForm>} DraftForm */
 
 export const DraftFieldScope = createContext(
   /** @type {{form: DraftForm, path: string, secret?: boolean} | null} */ (null)

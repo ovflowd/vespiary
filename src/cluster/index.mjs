@@ -7,6 +7,7 @@ import { registerClusterRoutes } from './routes.mjs';
 import { createSatelliteAgent } from './satellite.mjs';
 import { createTunnelHub } from './tunnel/hub.mjs';
 
+/** @import { TunnelHubOptions } from './types.d.ts' */
 /** @import { FastifyInstance } from 'fastify' */
 /** @import { IncomingMessage } from 'node:http' */
 /** @import { Duplex } from 'node:stream' */
@@ -51,7 +52,7 @@ const mountTunnelHub = async (app, ctx, timings) => {
     return;
   }
 
-  /** @type {import('./types.d.ts').TunnelHubOptions['inject']} */
+  /** @type {TunnelHubOptions['inject']} */
   const inject = request => app.inject(request);
   await ctx.services.tunnelSessions.recover();
   const hub = createTunnelHub(ctx, { ...timings, inject });

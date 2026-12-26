@@ -5,7 +5,8 @@ import { dateTime } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { LiveBadge } from '../live-badge.mjs';
 import { Timeline } from '../timeline.mjs';
-import { Card, Empty } from '../ui.mjs';
+import { Card } from '../ui/card.mjs';
+import { Empty } from '../ui/empty.mjs';
 import layout from './story-layout.module.css';
 import { EVERY_KIND } from './timeline-entries.mjs';
 

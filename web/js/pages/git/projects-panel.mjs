@@ -1,30 +1,28 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { Modal, useDialogSubmit } from '../../components/dialog.mjs';
 import { DraftStatus } from '../../components/draft-status.mjs';
-import { SelectField } from '../../components/fields.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
 import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import { RowCards } from '../../components/row-cards.mjs';
-import {
-  ACTIONS_COLUMN,
-  Card,
-  Empty,
-  Loaded,
-  SectionHeader,
-} from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { ACTIONS_COLUMN } from '../../components/ui/data-table.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { Loaded } from '../../components/ui/loaded.mjs';
+import { SectionHeader } from '../../components/ui/section-header.mjs';
 import { api } from '../../lib/api.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { kindLabel } from '../../lib/project-sources.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
-import { kindLabel } from '../projects/sources.mjs';
 import {
   accountFor,
   JobToolsBadge,

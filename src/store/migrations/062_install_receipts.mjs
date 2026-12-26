@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+/** @import { Queryable } from '../types.d.ts' */
+
 export const id = '062_install_receipts';
 export const sqlite = 'SELECT 1;';
 export const postgres = sqlite;
@@ -15,7 +17,7 @@ const receipt = z.looseObject({
 
 /** Older standalone installs consumed an owner challenge but stored the
  * receipt only in audit. Init also needs to read it before migrations run.
- * @param {import('../types.d.ts').Queryable} db - Target database
+ * @param {Queryable} db - Target database
  */
 export const historicalReviews = async db => {
   const existing = await db.all(
@@ -46,7 +48,7 @@ export const historicalReviews = async db => {
   return reviews;
 };
 
-/** @param {import('../types.d.ts').Queryable} db - Migration transaction */
+/** @param {Queryable} db - Migration transaction */
 export async function backfill(db) {
   const reviews = await historicalReviews(db);
   for (const [kind, review] of reviews) {

@@ -7,7 +7,9 @@ import { OUTBOX_NAMESPACE } from '../constants.mjs';
 import { enqueueInternal, enqueueNotification } from '../outbox.mjs';
 import { createHarness } from './fixtures/harness.mjs';
 
-/** @type {import('./fixtures/harness.mjs').Harness} */
+/** @import { Harness } from './fixtures/harness.mjs' */
+
+/** @type {Harness} */
 let h;
 afterEach(async () => h?.stop());
 

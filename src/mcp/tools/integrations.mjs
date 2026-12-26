@@ -9,8 +9,12 @@ import { listIntegrations, visibleTo } from '#integrations/registry.mjs';
 import { capability, level } from '#src/githosts/catalogue.mjs';
 import { requestPermission } from '#src/githosts/requests.mjs';
 
-import { audit, defineTool, result } from './shared.mjs';
+import { audit } from './audit.mjs';
+import { defineTool } from './definition.mjs';
+import { result } from './result.mjs';
 
+/** @import { Project } from '#services/types.d.ts' */
+/** @import { ToolCall, ToolResult } from '../types.d.ts' */
 /** @import { Integration } from '#integrations/types.d.ts' */
 
 /**
@@ -26,9 +30,9 @@ const line = item =>
 
 /**
  * Limit job requests to the repository the job is running in.
- * @param {import('../types.d.ts').ToolCall} call - Scoped caller
+ * @param {ToolCall} call - Scoped caller
  * @param {string|undefined} requested - Named project for orchestrators
- * @returns {Promise<import('#services/types.d.ts').Project>} Resolved project
+ * @returns {Promise<Project>} Resolved project
  */
 const requestProject = async ({ services, auth }, requested) => {
   const jobId = jobFor(auth, null);
@@ -53,6 +57,13 @@ const requestProject = async ({ services, auth }, requested) => {
   return project;
 };
 
+const requestPermissionInput = z.strictObject({
+  capability,
+  access: level.default('read'),
+  reason: z.string().trim().min(1).max(500),
+  project: z.string().min(1).max(100).optional(),
+});
+
 export const integrationTools = [
   defineTool({
     name: 'request_permission',
@@ -60,17 +71,12 @@ export const integrationTools = [
     description:
       'Notify administrators that this project’s git host connection needs a permission. Jobs use their own project. Never include a credential.',
     access: 'agent',
-    input: z.strictObject({
-      capability,
-      access: level.default('read'),
-      reason: z.string().trim().min(1).max(500),
-      project: z.string().min(1).max(100).optional(),
-    }),
+    input: requestPermissionInput,
     annotations: { destructiveHint: false, openWorldHint: false },
     /**
      * Raise a request for the scoped repository.
-     * @param args - Requested feature and reason
-     * @param call - Authenticated caller
+     * @param {z.output<typeof requestPermissionInput>} args - Requested feature and reason
+     * @param {ToolCall} call - Authenticated caller
      */
     async run(args, call) {
       const { services } = call;
@@ -113,9 +119,9 @@ export const integrationTools = [
     /**
      * Runs `list_integrations`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ group?: "agent" | "chat" | "ci" | "file" | "git" }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const all = await listIntegrations(call.services, {

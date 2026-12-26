@@ -1,6 +1,6 @@
-import { CopyValue } from '../../components/buttons.mjs';
+import { CopyValue } from '../../components/buttons/copy-value.mjs';
 import { STATUS_LOOKS } from '../../components/checks-list.mjs';
-import { Badge } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
 import { api } from '../../lib/api.mjs';
 import { checkStatus } from '../../lib/checks.mjs';
 import { html } from '../../lib/html.mjs';

@@ -8,8 +8,11 @@ import { createTestServices } from '#test/services.mjs';
 import { fastForward } from '../fast-forward.mjs';
 import { repository } from './merge-repo.mjs';
 
+/** @import { TestServices } from '#test/types.d.ts' */
+/** @import { Candidate } from '../reviewed-range.mjs' */
+
 /** Approved work C on top of B, which nobody reviewed.
- * @param {import('#test/types.d.ts').TestServices} t - Scratch home */
+ * @param {TestServices} t - Scratch home */
 async function fixture(t) {
   const repo = await repository(t.paths.home);
   const { run, base, moved, source } = repo;
@@ -32,7 +35,7 @@ async function fixture(t) {
   await run('branch', 'reviewed', c);
   let attempts = 0;
   /** @param {string} head - Candidate
-   * @param {{expected?:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:string[],parts?:import('../reviewed-range.mjs').Candidate[]}} target - Method, target tip and reviewed range */
+   * @param {{expected?:string,method?:string,reviewed?:string,reviewedBase?:string,repaired?:string[],parts?:Candidate[]}} target - Method, target tip and reviewed range */
   async function land(head, { expected = moved, ...target }) {
     const cwd = join(t.paths.home, `landing-${attempts++}`);
     await mkdir(cwd);

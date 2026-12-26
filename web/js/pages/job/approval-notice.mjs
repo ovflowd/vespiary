@@ -3,12 +3,11 @@ import { Deadline } from '../../components/deadline.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { PagingFooter } from '../../components/paging.mjs';
 import { SkeletonRow } from '../../components/skeleton.mjs';
-import { ErrorNotice } from '../../components/ui.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { approvalPath, headline } from '../../lib/approvals.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 /** @import { usePending } from '../approvals/use-pending.mjs' */
-
 /** @import { Markup } from '../../types.d.ts' */
 
 /**

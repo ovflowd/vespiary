@@ -1,5 +1,5 @@
+/** @import { EventBus } from '#core/events.mjs' */
 /** @import { createPeopleService } from './people.mjs' */
-
 /** @import { Logger } from 'pino' */
 /** @import { Person } from './types.d.ts' */
 
@@ -11,13 +11,12 @@
  * change of a person's roles or permissions, and their removal, from the
  * dashboard, chat or the CLI alike, so what they authorized can follow them.
  * Listeners are called once the change is committed; one that fails is
- * logged, as the change stands.
+ * logged, as the change stands. Each subscription returns a function
+ * that removes its listener.
  *
  * @param {Logger} log - Where a failing listener is logged
- * @param {import('#core/events.mjs').EventBus} events - Live session invalidation
+ * @param {EventBus} events - Live session invalidation
  * @param {PeopleOperations} people - The people operations
- * @returns The service, whose `onAccessChange` adds a listener and returns
- * what removes it
  */
 export const withAccessFeed = (log, events, people) => {
   /** @type {Set<AccessListener>} */

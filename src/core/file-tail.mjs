@@ -5,6 +5,7 @@ import { DEFAULT_TAIL_BYTES, MAX_GUNZIP_BYTES } from './constants.mjs';
 import { openNoFollow, pathExists } from './file-entry.mjs';
 import { NEWLINE, utf8Prefix } from './file-follow.mjs';
 
+/** @import { FileHandle } from 'node:fs/promises' */
 /** @import { ReadLimit, TailResult } from './types.d.ts' */
 
 const gunzipAsync = promisify(gunzip);
@@ -43,7 +44,7 @@ const lastLines = (buffer, cut, lines, follow = false) => {
 /**
  * Whether a window starting at `start` begins inside a line.
  *
- * @param {import('node:fs/promises').FileHandle} handle - The open file
+ * @param {FileHandle} handle - The open file
  * @param {number} start - The window's byte offset
  * @returns {Promise<boolean>} True unless a line starts there
  */

@@ -1,11 +1,9 @@
 import { html } from '../../lib/html.mjs';
-import {
-  CheckField,
-  Fieldset,
-  FormActions,
-  FormLock,
-  TextField,
-} from '../fields.mjs';
+import { CheckField } from '../fields/check-field.mjs';
+import { Fieldset } from '../fields/fieldset.mjs';
+import { FormActions } from '../fields/form-actions.mjs';
+import { FormLock } from '../fields/form-lock.mjs';
+import { TextField } from '../fields/text-field.mjs';
 import { FormFooter } from '../forms/form-footer.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */

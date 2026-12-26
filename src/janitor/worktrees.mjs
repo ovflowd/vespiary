@@ -1,13 +1,15 @@
 import { basename, join } from 'node:path';
 
 import { HOUR_MS } from '#core/constants.mjs';
-import { lstatOrNull, pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { lstatOrNull } from '#core/fs.mjs';
 import { dropGone, dropNew, isOwnList } from '#executor/checkout-list.mjs';
 import { isUnfinished } from '#executor/checkouts.mjs';
 import { HARDENED_GIT } from '#executor/constants.mjs';
 import { hasJail } from '#executor/git-jail/index.mjs';
 import { assertLockedDown } from '#executor/repo-guard.mjs';
 
+import { keep, perform } from './actions.mjs';
 import {
   inUse,
   isDirectory,
@@ -16,7 +18,7 @@ import {
   safeRemoveTree,
   treeSize,
 } from './files.mjs';
-import { jobActive, keep, perform } from './utils.mjs';
+import { jobActive } from './job-status.mjs';
 
 /** @import { CommandRunner, JanitorPass } from './types.d.ts' */
 

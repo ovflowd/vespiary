@@ -2,12 +2,13 @@ import { leaderOf } from './batch.mjs';
 import { group } from './summary.mjs';
 import { lostJob, nodeOf } from './unjudged.mjs';
 
+/** @import { FailureKind, Job } from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Entry,Lane} from './merge.mjs' */
 /** @import {Policy} from './retry.mjs' */
 /** `node` is the name of its node, `outcome` what a finished fix left, and `step`
  * what it needs from a person.
- * @typedef {{state:string,startedAt:number|null,error:string|null,failureKind?:import('#services/types.d.ts').FailureKind,node?:string,parkReason?:string,outcome?:string,step?:string}} Worker */
+ * @typedef {{state:string,startedAt:number|null,error:string|null,failureKind?:FailureKind,node?:string,parkReason?:string,outcome?:string,step?:string}} Worker */
 /** @typedef {'fix'|'fixReview'|'repair'|'repairReview'|'conflict'|'integration'|'checks'} Kind */
 /** @typedef {{kind:Kind,ids:string[]}} Task */
 /** `text` says what the job is and how far it got, `failed` whether that is bad
@@ -232,7 +233,7 @@ export function workOf(e, { kind, ids }, workers) {
   };
 }
 
-/** @param {import('#services/types.d.ts').Job['metadata']} left - Result of a fix that succeeded
+/** @param {Job['metadata']} left - Result of a fix that succeeded
  * @param {unknown} verdict - Of its review
  * @returns {Pick<Worker,'outcome'|'step'>} How the row words it */
 function outcomeOf({ pushed, commits }, verdict) {
@@ -260,7 +261,7 @@ async function currentFix(ctx, id) {
   const latest = await jobs.latestRound(fix);
   // If the fix failed, this is the work before it.
   const round = latest.id > id ? latest : fix;
-  /** @type {import('#services/types.d.ts').Job|null} */
+  /** @type {Job|null} */
   let review = null;
   if (round.state === 'succeeded') {
     review = await jobs.latestReview(round.id);

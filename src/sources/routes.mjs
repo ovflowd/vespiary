@@ -1,14 +1,17 @@
 import { z } from 'zod';
 
+import { audit } from '#api/audit.mjs';
+import { authOf } from '#api/auth/caller.mjs';
 import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
 import { readScope, visibleProject } from '#api/auth/scope.mjs';
 import { MAX_ID_LENGTH } from '#api/constants.mjs';
-import { audit, authOf, mountRoutes, validate } from '#api/helpers.mjs';
+import { mountRoutes } from '#api/mount-routes.mjs';
+import { validate } from '#api/validation.mjs';
 import { invalid, notFound } from '#core/errors.mjs';
 import { requireTerms, recordTerms } from '#integrations/terms.mjs';
+import { idCursor } from '#services/input-schemas.mjs';
 import { isFileProject } from '#services/projects.mjs';
 import { seesProject } from '#services/read-scope.mjs';
-import { idCursor } from '#services/utils.mjs';
 
 import { WRITE_STATES } from './constants.mjs';
 import { fileDiff, writeFiles } from './diff.mjs';
@@ -20,10 +23,11 @@ import {
   snapshotState,
 } from './manager.mjs';
 
+/** @import { Project } from '#services/types.d.ts' */
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { SourcesDeps } from './types.d.ts' */
+/** @import { SourceWrite, SourcesDeps } from './types.d.ts' */
 
 /** @typedef {ModuleContext & { sources: () => SourcesDeps }} SourcesRouteContext */
 
@@ -294,7 +298,7 @@ const testRemote = async (ctx, request) => {
  *
  * @param {SourcesRouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<import('#services/types.d.ts').Project>} The project
+ * @returns {Promise<Project>} The project
  */
 const fileProject = async (ctx, request) => {
   const { id } = validate(remoteParams, request.params, 'params');
@@ -378,7 +382,7 @@ const listWrites = async (ctx, request) => {
  *
  * @param {SourcesRouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {Promise<{ write: import('./types.d.ts').SourceWrite, project: { id: string, name: string } }>}
+ * @returns {Promise<{ write: SourceWrite, project: { id: string, name: string } }>}
  * The write and its project
  */
 const visibleWrite = async (ctx, request) => {

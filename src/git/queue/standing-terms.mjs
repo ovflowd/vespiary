@@ -1,4 +1,4 @@
-import { isPlainObject } from '#config/utils.mjs';
+import { isPlainObject } from '#config/plain-object.mjs';
 
 /** @import {landPolicy} from '#config/sections/merge-queue.mjs' */
 /** @import {Settings} from '#config/types.d.ts' */

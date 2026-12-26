@@ -9,13 +9,15 @@ import { createTranscriber } from '#messaging/voice.mjs';
 import { collectHostStats } from '#metrics/host.mjs';
 import { createTmuxRunner } from '#orchestrator/tmux/client.mjs';
 import { createProvidersModule } from '#providers/index.mjs';
-import { planAgentInstall, runAgentInstall } from '#providers/installers.mjs';
+import { planAgentInstall } from '#providers/install-plan.mjs';
+import { runAgentInstall } from '#providers/installers.mjs';
 import { canSupervise, runInstaller } from '#providers/login-install.mjs';
 import { startPipeTerminal } from '#providers/login-terminal.mjs';
 import { runToFile } from '#sources/stream.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+/** @import { LaunchRequest } from '#executor/types.d.ts' */
 /** @import { VoiceSettings } from '#messaging/voice.mjs' */
 
 const skip = process.platform === 'win32' && 'Windows has no umask';
@@ -216,7 +218,7 @@ describe('a daemon with an agent user', { skip }, () => {
 
     const logFile = join(daemon.home, 'wrapper.log');
     await launchWrapper(
-      /** @type {import('#executor/types.d.ts').LaunchRequest} */ ({
+      /** @type {LaunchRequest} */ ({
         launcher: 'detached',
         jobId: 'j_one',
         argv: ['/bin/sh', '-c', 'umask'],

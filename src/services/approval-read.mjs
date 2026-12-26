@@ -2,6 +2,8 @@ import { OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
 import { actorName, nameMasked } from '#core/actors.mjs';
 import { notFound } from '#core/errors.mjs';
 import { normalizeApprovalRef } from '#core/ids.mjs';
+import { fromJson, num } from '#store/columns.mjs';
+import { whereClause } from '#store/sql.mjs';
 
 import {
   approvalConditions,
@@ -10,7 +12,7 @@ import {
 } from './approval-query.mjs';
 import { DECISION_KIND, RUNNER_JOB_KIND } from './constants.mjs';
 import { STALE_DECISION_MS } from './decision-input.mjs';
-import { fromJson, num, clampLimit, whereClause } from './utils.mjs';
+import { clampLimit } from './pagination.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { ApprovalQuery } from './approval-query.mjs' */

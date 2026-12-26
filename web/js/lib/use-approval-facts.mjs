@@ -1,10 +1,10 @@
 import { useRef } from 'preact/hooks';
 
-import { api } from '../../lib/api.mjs';
-import { vespiaryWorded } from '../../lib/approvals.mjs';
-import { useResource } from '../../lib/hooks.mjs';
+import { api } from './api.mjs';
+import { vespiaryWorded } from './approvals.mjs';
+import { useResource } from './use-resource.mjs';
 
-/** @import { ApprovalFacts } from '../../components/approval-card.mjs' */
+/** @import { ApprovalFacts } from '../components/approval-card.mjs' */
 
 /** How many jobs one request names. */
 const JOBS_PER_REQUEST = 100;

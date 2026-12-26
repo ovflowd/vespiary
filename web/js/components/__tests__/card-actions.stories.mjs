@@ -1,7 +1,7 @@
 import { expect, fn, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
-import { ActionButton } from '../buttons.mjs';
+import { ActionButton } from '../buttons/action-button.mjs';
 import { CardAction, CardActions } from '../card-actions.mjs';
 import { Icon } from '../icons.mjs';
 import styles from './card-actions.module.css';

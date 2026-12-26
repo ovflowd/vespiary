@@ -2,7 +2,7 @@ import type { Readable, Writable } from 'node:stream';
 import type { styleText } from 'node:util';
 
 import type { SeedReport, SeedServices } from '#config/types.d.ts';
-import type { AGENTS } from '#providers/installers.mjs';
+import type { AGENTS } from '#providers/install-plan.mjs';
 import type { LocalRuntimeStatus } from '#providers/types.d.ts';
 import type { NodeCapability, Services } from '#services/types.d.ts';
 

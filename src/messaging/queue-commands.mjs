@@ -1,13 +1,10 @@
 import { truncate } from '#core/text.mjs';
 
-import {
-  actorOf,
-  auditCommand,
-  CommandError,
-  jobProjectScope,
-  resolveQueueJob,
-} from './command-utils.mjs';
+import { jobProjectScope } from './command-access.mjs';
+import { actorOf, auditCommand } from './command-audit.mjs';
+import { CommandError } from './command-errors.mjs';
 import { shortId } from './format.mjs';
+import { resolveQueueJob } from './job-resolution.mjs';
 
 /** @import { CommandContext, CommandSpec } from './types.d.ts' */
 

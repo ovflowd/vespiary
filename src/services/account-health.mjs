@@ -2,10 +2,11 @@ import { hash } from 'node:crypto';
 
 import { scrubText } from '#core/scrub.mjs';
 import { redactUrl } from '#core/url.mjs';
+import { fromFlag, fromJson, num } from '#store/columns.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { classifyFailure } from './account-failure.mjs';
 import { ACCOUNT_ERROR_MAX } from './constants.mjs';
-import { forUpdate, fromFlag, fromJson, num } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Account, AccountFailure, AccountsDeps, AccountTester, AccountTestResult } from './types.d.ts' */

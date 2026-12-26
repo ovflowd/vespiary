@@ -12,6 +12,9 @@ import { failNextTurns } from './delivery-helpers.mjs';
 import { createFakeProvider, createHarness } from './fixtures/fakes.mjs';
 import { paneFixture } from './fixtures/pane-fixture.mjs';
 
+/** @import { PaneHints } from '#providers/types.d.ts' */
+/** @import { TestContext } from 'node:test' */
+
 const TICK = 10_000;
 const MIN = 60_000;
 const START = Date.UTC(2026, 0, 1, 10);
@@ -75,7 +78,7 @@ const postRequest = (text = 'What is the status?') =>
 
 /**
  * Starts a session in tmux on one account.
- * @param {import('#providers/types.d.ts').PaneHints} hints
+ * @param {PaneHints} hints
  */
 const openPane = async hints => {
   const provider = createFakeProvider();
@@ -120,7 +123,7 @@ const openHeadless = async errors => {
 
 /**
  * Stops the orchestrator and starts a new one, as a daemon restart does.
- * @param {import('node:test').TestContext} t
+ * @param {TestContext} t
  */
 const restartDaemon = async t => {
   await h.orchestrator.stop();

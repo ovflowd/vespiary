@@ -1,6 +1,8 @@
 import { z } from 'zod';
 
-import { audit, authOf, idParams, validate } from '#api/helpers.mjs';
+import { audit } from '#api/audit.mjs';
+import { authOf } from '#api/auth/caller.mjs';
+import { idParams, validate } from '#api/validation.mjs';
 import { accountView } from '#git/job-tools.mjs';
 import { requireTerms } from '#integrations/terms.mjs';
 
@@ -20,6 +22,8 @@ import {
 } from './connection.mjs';
 import { discover } from './inspection.mjs';
 
+/** @import { requireAdmin } from '#api/auth/guard.mjs' */
+/** @import { FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { GitRouteContext } from '#git/routes.mjs' */
 
@@ -33,7 +37,7 @@ export const replaceBody = z.strictObject({
 
 /**
  * Bind the OAuth round trip to a single browser or CLI session.
- * @param {import('fastify').FastifyRequest} request - Administrator
+ * @param {FastifyRequest} request - Administrator
  * @returns {{key:string,actor:string,web:boolean}} Sign-in owner
  */
 const browserOwner = request => {
@@ -47,7 +51,7 @@ const browserOwner = request => {
 
 /**
  * Mount browser authorization entry points.
- * @param {ReturnType<typeof import('#api/auth/guard.mjs').requireAdmin>} admin - Integrations guard
+ * @param {ReturnType<typeof requireAdmin>} admin - Integrations guard
  * @returns {RouteSpec<GitRouteContext>[]} Browser OAuth routes
  */
 const browserRoutes = admin => [
@@ -57,9 +61,9 @@ const browserRoutes = admin => [
     preHandler: admin,
     /**
      * Begin a browser sign-in.
-     * @param ctx - Host services
-     * @param request - OAuth app and installation
-     * @param reply - No-store response
+     * @param {GitRouteContext} ctx - Host services
+     * @param {FastifyRequest} request - OAuth app and installation
+     * @param {FastifyReply} reply - No-store response
      */
     async handler(ctx, request, reply) {
       const receipt = await requireTerms(
@@ -82,9 +86,9 @@ const browserRoutes = admin => [
     preHandler: admin,
     /**
      * Complete a browser sign-in.
-     * @param ctx - Host services
-     * @param request - Callback code and state
-     * @param reply - No-store response
+     * @param {GitRouteContext} ctx - Host services
+     * @param {FastifyRequest} request - Callback code and state
+     * @param {FastifyReply} reply - No-store response
      */
     async handler(ctx, request, reply) {
       const body = validate(browserFinish, request.body, 'body');
@@ -101,7 +105,7 @@ const browserRoutes = admin => [
 
 /**
  * Register administrator-only host configuration and verification.
- * @param {ReturnType<typeof import('#api/auth/guard.mjs').requireAdmin>} admin - Integrations guard
+ * @param {ReturnType<typeof requireAdmin>} admin - Integrations guard
  * @returns {RouteSpec<GitRouteContext>[]} Host routes
  */
 export const gitHostRoutes = admin => [
@@ -112,8 +116,8 @@ export const gitHostRoutes = admin => [
     preHandler: admin,
     /**
      * Report public server information.
-     * @param ctx - Host transport
-     * @param request - Discovery input
+     * @param {GitRouteContext} ctx - Host transport
+     * @param {FastifyRequest} request - Discovery input
      */
     handler: (ctx, request) =>
       discover(ctx.host.fetch, validate(hostInput, request.body, 'body')),
@@ -124,8 +128,8 @@ export const gitHostRoutes = admin => [
     preHandler: admin,
     /**
      * Prepare a scope string or PAT settings URL.
-     * @param _ctx - Integration services
-     * @param request - Permission selection
+     * @param {GitRouteContext} _ctx - Integration services
+     * @param {FastifyRequest} request - Permission selection
      */
     handler: (_ctx, request) => {
       const body = validate(planBody, request.body, 'body');
@@ -138,8 +142,8 @@ export const gitHostRoutes = admin => [
     preHandler: admin,
     /**
      * Verify the current credential.
-     * @param ctx - Integration services
-     * @param request - Account identifier
+     * @param {GitRouteContext} ctx - Integration services
+     * @param {FastifyRequest} request - Account identifier
      */
     async handler(ctx, request) {
       const { id } = validate(idParams, request.params, 'params');
@@ -154,8 +158,8 @@ export const gitHostRoutes = admin => [
     preHandler: admin,
     /**
      * Verify and replace a PAT.
-     * @param ctx - Integration services
-     * @param request - Account identifier and replacement
+     * @param {GitRouteContext} ctx - Integration services
+     * @param {FastifyRequest} request - Account identifier and replacement
      */
     async handler(ctx, request) {
       const { id } = validate(idParams, request.params, 'params');

@@ -4,7 +4,8 @@ import { classes, html } from '../lib/html.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { Icon } from './icons.mjs';
 import { TruncatedText, workTitle } from './truncated-text.mjs';
-import { Empty, Time } from './ui.mjs';
+import { Empty } from './ui/empty.mjs';
+import { Time } from './ui/time.mjs';
 
 /** @import { Markup, TimelineEntry, TimelineKind, TimelineStep } from '../types.d.ts' */
 

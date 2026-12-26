@@ -2,13 +2,12 @@ import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { git } from '#executor/git.mjs';
 
 import { opensBatch } from './batch.mjs';
+import { recordCandidate, refusedLending } from './candidate-jobs.mjs';
 import {
   placeAgain,
   placeEntry,
   prepareCandidate,
-  recordCandidate,
-  refusedLending,
-} from './candidate-plan.mjs';
+} from './candidate-placement.mjs';
 import { assertSigned } from './candidate-signature.mjs';
 import { startChecks } from './check-jobs.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';

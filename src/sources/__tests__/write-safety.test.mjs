@@ -29,6 +29,8 @@ import { createSourceGit } from '../git.mjs';
 import { pullSnapshot } from '../snapshot.mjs';
 import { applyWrite, changeSet } from '../writes.mjs';
 
+/** @import { ApplyResult, PullInput } from '../types.d.ts' */
+
 /**
  * @import {
  *   FileChange,
@@ -79,7 +81,7 @@ const seed = async dir => {
  * @param {{ base: string, tools: SourceTools, remote: FileRemote, credentials: RemoteCredentials }}
  * setup - A temporary folder, the tools and the remote
  * @param {(worktree: string) => Promise<void>} edit - The job's work
- * @returns {Promise<{ input: import('../types.d.ts').PullInput, baseCommit: string, headCommit: string, hidden: string[] }>}
+ * @returns {Promise<{ input: PullInput, baseCommit: string, headCommit: string, hidden: string[] }>}
  * What applyWrite needs, the commits and what the pull skipped
  */
 const jobOnSnapshot = async (setup, edit) => {
@@ -120,7 +122,7 @@ const jobOnSnapshot = async (setup, edit) => {
  *
  * @param {Awaited<ReturnType<typeof jobOnSnapshot>>} job - The job
  * @param {FileChange[]} changes - The changes to write
- * @returns {Promise<import('../types.d.ts').ApplyResult>} The outcome
+ * @returns {Promise<ApplyResult>} The outcome
  */
 const writeBack = (job, changes) =>
   applyWrite({

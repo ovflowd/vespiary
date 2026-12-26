@@ -8,6 +8,7 @@ import { createTestServices } from '#test/services.mjs';
 
 import { inspectPlaces } from '../followup-places.mjs';
 
+/** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import {Site} from '#services/review/followup-upkeep.mjs' */
 
 /** @param {string} dir - Repository
@@ -53,7 +54,7 @@ async function fixture(clone = []) {
     await chmod(answer, 0o600);
     await utimes(answer, 100, 100);
   };
-  const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
+  const ctx = /** @type {ModuleContext} */ (
     /** @type {unknown} */ ({ services: t.services, paths: t.paths })
   );
   /** @param {Partial<Site>} values - Differences

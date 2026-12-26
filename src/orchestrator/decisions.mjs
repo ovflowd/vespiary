@@ -5,7 +5,7 @@ import { truncate } from '#core/text.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 
 import { chatView } from './chat-view.mjs';
-import { newestReply } from './pane.mjs';
+import { newestReply } from './pane-capture.mjs';
 
 /** @import { ProviderAdapter } from '#providers/types.d.ts' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */

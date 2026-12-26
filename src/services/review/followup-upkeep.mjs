@@ -1,11 +1,12 @@
 import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { fromJson } from '#store/columns.mjs';
+import { assignments } from '#store/sql.mjs';
 
 import { createAuditService } from '../audit.mjs';
 import { passing } from '../ci.mjs';
 import { getValue, setValue } from '../kv.mjs';
-import { assignments, fromJson } from '../utils.mjs';
 import {
   followupOutcomes,
   KEEPER,

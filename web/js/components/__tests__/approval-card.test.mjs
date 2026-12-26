@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { stubWindow } from '../../__tests__/window.mjs';
-import { Badge, StateBadge } from '../ui.mjs';
+import { Badge } from '../ui/badge.mjs';
+import { StateBadge } from '../ui/state-badge.mjs';
 
 // The router reads the location when it loads.
 stubWindow('#/approvals');

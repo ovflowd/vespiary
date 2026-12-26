@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { CopyValue } from '../../../components/buttons.mjs';
+import { CopyValue } from '../../../components/buttons/copy-value.mjs';
 import { DeviceSignInLayout } from '../../../components/device-sign-in-layout.mjs';
 import {
   DeviceCode,

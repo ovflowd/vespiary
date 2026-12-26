@@ -2,7 +2,7 @@ import { open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
-import { writeFileAtomic } from '#core/fs.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { maskDiagnosticBlocks, scrubText } from '#core/scrub.mjs';
 import { cutStart, cutText } from '#core/text.mjs';
 import {

@@ -1,7 +1,9 @@
 import { expect, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
-import { Badge, DataTable, StateBadge } from '../ui.mjs';
+import { Badge } from '../ui/badge.mjs';
+import { DataTable } from '../ui/data-table.mjs';
+import { StateBadge } from '../ui/state-badge.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

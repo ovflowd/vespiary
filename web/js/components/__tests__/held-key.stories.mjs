@@ -5,7 +5,7 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { useKeepFocus } from '../../lib/list-focus.mjs';
 import { MergeList } from '../../pages/queue/merge-panel.mjs';
-import { ActionButton } from '../buttons.mjs';
+import { ActionButton } from '../buttons/action-button.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { entry, lane, openQueue } from './merge-fixtures.mjs';
 

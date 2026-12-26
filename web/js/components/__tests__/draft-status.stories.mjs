@@ -3,14 +3,17 @@ import { expect, userEvent, waitFor } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
+import { ChipsField } from '../chips-field.mjs';
 import {
   DraftConflict,
   DraftFieldScope,
   DraftProvider,
   DraftStatus,
 } from '../draft-status.mjs';
-import { ChipsField, TextField } from '../fields.mjs';
-import { FormError } from '../ui.mjs';
+import { TextField } from '../fields/text-field.mjs';
+import { FormError } from '../ui/form-error.mjs';
+
+/** @import { StoryObj } from '@storybook/preact-vite' */
 
 const initial = { name: 'Original', branch: 'main', labels: [], secret: '' };
 
@@ -113,7 +116,7 @@ export default {
   subcomponents: { DraftConflict, DraftFieldScope, DraftProvider },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof DraftStatus>} */
+/** @type {StoryObj<typeof DraftStatus>} */
 export const Dirty = {
   render: render('dirty'),
   play: async ({ canvas }) => {
@@ -133,7 +136,7 @@ export const Dirty = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof DraftStatus>} */
+/** @type {StoryObj<typeof DraftStatus>} */
 export const Conflict = {
   render: render('conflict'),
   play: async ({ canvas }) => {
@@ -152,7 +155,7 @@ export const Conflict = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof DraftStatus>} */
+/** @type {StoryObj<typeof DraftStatus>} */
 export const Unfinished = {
   render: render('unfinished'),
   play: async ({ canvas }) => {
@@ -171,7 +174,7 @@ export const Unfinished = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof DraftStatus>} */
+/** @type {StoryObj<typeof DraftStatus>} */
 export const FailedSection = {
   render: render('partial'),
   play: async ({ canvas }) => {
@@ -187,7 +190,7 @@ export const FailedSection = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof DraftStatus>} */
+/** @type {StoryObj<typeof DraftStatus>} */
 export const LateSave = {
   render: render('late'),
   play: async ({ canvas }) => {

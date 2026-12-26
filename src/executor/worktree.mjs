@@ -1,6 +1,6 @@
 import { basename, dirname, join } from 'node:path';
 
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 
 import { chooseBranch, resolveBase, resolveCommit } from './branches.mjs';
 import {

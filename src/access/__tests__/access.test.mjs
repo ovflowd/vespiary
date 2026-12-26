@@ -5,6 +5,7 @@ import { it } from 'node:test';
 import { accessFor, can, recipientsFor } from '#access/index.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 
+/** @import { PersonPermissions } from '#services/types.d.ts' */
 /** @import { AccessEvent } from '#access/index.mjs' */
 
 it('resolves feature, project, system and person grants against the current directory', async () => {
@@ -87,13 +88,12 @@ it('limits administrators to their grant scope', () => {
   const admin = {
     id: 'admin',
     roles: ['admin'],
-    permissions:
-      /** @type {import('#services/types.d.ts').PersonPermissions} */ ({
-        actions: [],
-        projects: ['app'],
-        chats: ['dm'],
-        channels: null,
-      }),
+    permissions: /** @type {PersonPermissions} */ ({
+      actions: [],
+      projects: ['app'],
+      chats: ['dm'],
+      channels: null,
+    }),
   };
   assert.ok(can(admin, 'job.approve', { scope: 'project', id: 'app' }));
   assert.ok(!can(admin, 'job.approve', { scope: 'project', id: 'other' }));

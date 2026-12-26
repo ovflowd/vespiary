@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { dayLabel, plainText, sameDay } from '../../lib/chat.mjs';
+import { dayLabel, sameDay } from '../../lib/chat/messages.mjs';
 import { cutText } from '../../lib/cut.mjs';
 import { html } from '../../lib/html.mjs';
+import { textOfMarkdown as plainText } from '../markdown/parse.mjs';
 import { ChatMessageItem } from './message.mjs';
 import { ChatWaiting, delayText } from './waiting.mjs';
 

@@ -5,7 +5,7 @@ import { rankContext } from './memory-content.mjs';
 import { similarities } from './memory-embeddings.mjs';
 
 /** @import {Principal,Deps} from './memory-access.mjs' */
-/** @import {Input} from './memory-content.mjs' */
+/** @import { Input, Memory } from './memory-content.mjs' */
 
 /** Select job context without recording retrieval or changing the job prompt.
  * @param {Deps} deps - Services
@@ -26,7 +26,7 @@ export const retrieve = async (deps, p, query, budget) => {
 };
 
 /** Explain eligibility before sending any notes to the embedding model.
- * @param {import('./memory-content.mjs').Memory} item - Caller-visible note
+ * @param {Memory} item - Caller-visible note
  * @param {string} project - Simulated job project
  * @param {number} now - Current time
  */

@@ -1,4 +1,4 @@
-import { SelectField } from '../../components/fields.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
 import { html } from '../../lib/html.mjs';
 import { useCatalogDraft } from './catalog-draft.mjs';
 const choices = [

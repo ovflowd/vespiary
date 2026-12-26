@@ -7,6 +7,7 @@ import { maskPane } from '#web/lib/pane-lines.mjs';
 import { matchesAny, withoutCode } from './composer.mjs';
 import { NOTICE_LINES } from './constants.mjs';
 
+/** @import { Tmux } from './types.d.ts' */
 /** @import { PaneHints, UsageLimit } from '#providers/types.d.ts' */
 
 /**
@@ -91,7 +92,7 @@ export const viewableCapture = text =>
     .trimEnd();
 
 /**
- * @param {import('./types.d.ts').Tmux} tmux - Live terminal
+ * @param {Tmux} tmux - Live terminal
  * @param {number} lines - Requested history
  * @param {boolean} [ansi] - Keep terminal colours
  * @returns {Promise<string>} Snapshot safe for storage or delivery

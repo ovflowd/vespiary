@@ -9,6 +9,7 @@ import { modelId } from '#config/fields.mjs';
 import { accountHome } from './accounts.mjs';
 import { claudeModelResolutions } from './claude/models.mjs';
 import { KEY_CHECKS, KEY_CHECK_TIMEOUT_MS } from './constants.mjs';
+/** @import { Settings } from '#config/types.d.ts' */
 import modelLists from './model-lists.json' with { type: 'json' };
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -349,7 +350,7 @@ export const discoverModels = async (
  * what the settings give, else what the CLI picked in the last such runs.
  *
  * @param {Pick<ModuleContext, 'services'>} ctx - Daemon services
- * @param {import('#config/types.d.ts').Settings} all - Every settings section
+ * @param {Settings} all - Every settings section
  * @param {string} id - The provider
  */
 export const modelDefaults = async ({ services }, { providers, swarm }, id) => {
@@ -369,7 +370,7 @@ export const modelDefaults = async ({ services }, { providers, swarm }, id) => {
 };
 
 /**
- * @param {import('#config/types.d.ts').Settings} all - Every settings section
+ * @param {Settings} all - Every settings section
  * @param {string} id - Provider
  * @returns {string[]} Preferred models and models saved for this provider
  */

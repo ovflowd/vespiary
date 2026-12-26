@@ -7,7 +7,7 @@ import {
   mappingBody,
   profilePatch,
   projectParams,
-} from '#git/routes-manage.mjs';
+} from '#git/manage-inputs.mjs';
 import { grantBody, releaseBody, signBody } from '#git/routes.mjs';
 import { acceptance } from '#integrations/terms.mjs';
 

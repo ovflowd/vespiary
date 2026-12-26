@@ -1,8 +1,8 @@
 import { useState } from 'preact/hooks';
 
 import { Modal } from '../../components/dialog.mjs';
-import { SelectField } from '../../components/fields.mjs';
-import { SectionHeader } from '../../components/ui.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
+import { SectionHeader } from '../../components/ui/section-header.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { confirmRemovals, Mirror, download, sourceLink } from './hubs.mjs';

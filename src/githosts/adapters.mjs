@@ -3,6 +3,7 @@ import { hostRequest } from '#git/http.mjs';
 
 import { targetUrl } from './network.mjs';
 
+/** @import { HostRequest } from '#git/http.mjs' */
 /** @import { FetchLike } from '#git/types.d.ts' */
 /** @import { Capability, HostKind, HostTarget } from './types.d.ts' */
 
@@ -171,7 +172,7 @@ export const targetOf = ({ kind, baseUrl }) => {
  * @param {FetchLike} fetch - Guarded host transport
  * @param {HostTarget} target - Installation
  * @param {string} path - Adapter resource
- * @param {import('#git/http.mjs').HostRequest} [options] - HTTP request and credential
+ * @param {HostRequest} [options] - HTTP request and credential
  * @returns {ReturnType<typeof hostRequest>} Response
  */
 export const callHost = (fetch, target, path, options) => {

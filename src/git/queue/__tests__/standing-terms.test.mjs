@@ -7,6 +7,8 @@ import { reviewPolicy } from '#services/review/policy.mjs';
 
 import { laneFor } from '../policy.mjs';
 
+/** @import { Project } from '#services/types.d.ts' */
+
 /** @typedef {Record<string,unknown>} Values */
 /** @typedef {{queue?:Values,swarm?:Values,review?:Values,overrides?:Values}} Setup */
 
@@ -48,9 +50,7 @@ async function termsOf({ queue = {}, swarm = {}, review, overrides }) {
     /** @type {Parameters<typeof laneFor>[0]} */ (
       /** @type {unknown} */ ({ services: { settings } })
     ),
-    /** @type {import('#services/types.d.ts').Project} */ (
-      /** @type {unknown} */ (project)
-    )
+    /** @type {Project} */ (/** @type {unknown} */ (project))
   );
   return terms;
 }

@@ -5,7 +5,9 @@ import { html } from '../../lib/html.mjs';
 import { IntegrationItem } from '../../pages/integrations/card.mjs';
 import { TermsStatus } from '../terms.mjs';
 
-/** @type {import('@storybook/preact-vite').Meta<typeof TermsStatus>} */
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+
+/** @type {Meta<typeof TermsStatus>} */
 export default {
   title: 'Integrations/TermsStatus',
   component: TermsStatus,
@@ -15,7 +17,7 @@ export default {
 const item = { kind: 'github', id: 'git:demo' };
 export const Legacy = { args: { item } };
 const at = Date.UTC(2026, 11, 19, 11, 36);
-/** @type {import('@storybook/preact-vite').StoryObj<typeof TermsStatus>} */
+/** @type {StoryObj<typeof TermsStatus>} */
 export const Accepted = {
   args: {
     item: {
@@ -42,7 +44,7 @@ export const Accepted = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof TermsStatus>} */
+/** @type {StoryObj<typeof TermsStatus>} */
 export const LocalOperator = {
   args: {
     item: { ...item, acceptance: { person: 'cli', at, version: '2026-12-19' } },
@@ -56,7 +58,7 @@ export const LocalOperator = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof TermsStatus>} */
+/** @type {StoryObj<typeof TermsStatus>} */
 export const Card = {
   render: () =>
     html`<div class="integration-grid">

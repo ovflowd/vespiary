@@ -4,8 +4,9 @@ import { join } from 'node:path';
 
 import { which } from '#cli/system.mjs';
 import { getRemoteQueue } from '#cluster/queue.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { unavailable } from '#core/errors.mjs';
-import { pathExists, writeFileAtomic } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { currentUserName, runCommand } from '#core/process.mjs';
 import { every } from '#core/schedule.mjs';
 import { VERSION } from '#core/version.mjs';

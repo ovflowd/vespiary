@@ -24,6 +24,7 @@ import {
 } from './delivery-helpers.mjs';
 import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
 
+/** @import { PollingOptions } from 'grammy' */
 /** @import { Harness } from './fixtures/harness.mjs' */
 
 /** @type {Harness | null} */
@@ -270,7 +271,7 @@ for (const [platform, path] of /** @type {const} */ ([
         constructor() {
           super('123:abc', { client: { fetch: respond } });
         }
-        /** @param {import('grammy').PollingOptions} [options] - Polling options */
+        /** @param {PollingOptions} [options] - Polling options */
         async start(options) {
           await options?.onStart?.(this.botInfo);
         }

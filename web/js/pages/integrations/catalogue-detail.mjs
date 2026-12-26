@@ -1,10 +1,12 @@
 import { needsSignIn } from '../../components/account-status.mjs';
 import { ActionMenu } from '../../components/action-menu.mjs';
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { MarketplaceDetail } from '../../components/marketplace.mjs';
-import { Badge, DataTable, Time } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { DataTable } from '../../components/ui/data-table.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import {
   PROVIDERS,
   AUTH_KIND_LABELS,
@@ -20,6 +22,7 @@ import { Activity } from './activity.mjs';
 import { RemoveAction } from './card.mjs';
 import { GROUP_TITLES, sectionOf, sectionPath } from './sections.mjs';
 
+/** @import { Listing } from '../../lib/marketplace.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
 
 /** Agent kinds that are a model server on the node, not an account. */
@@ -29,7 +32,7 @@ export const LOCAL_KINDS = new Set(['ollama', 'mlx']);
  * @param {any} kind - Server kind
  * @param {any[]} connections - Instances of this kind
  * @param {number|null} count - Known connections
- * @returns {import('../../lib/marketplace.mjs').Listing} Browse entry
+ * @returns {Listing} Browse entry
  */
 export const listing = (kind, connections, count) => {
   const info = kindInfo(kind.kind, kind.group);

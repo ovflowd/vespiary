@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { connect, Limited, MissingAccess, reasonOf } from './client.mjs';
 
+/** @import { Project } from '#services/types.d.ts' */
 /** @import {Context,Gap,Run,Failure,Result,State,CiHost} from './types.d.ts' */
 /** @typedef {Awaited<ReturnType<typeof connect>>} Client */
 
@@ -280,7 +281,7 @@ async function result(client, commit, names) {
 }
 
 /** @param {Context} ctx - Daemon
- * @param {import('#services/types.d.ts').Project} project - Saved remote
+ * @param {Project} project - Saved remote
  * @returns {Promise<CiHost>} Read-only CI adapter */
 export async function github(ctx, project) {
   const client = await part('Git account', () => connect(ctx, project));
@@ -298,11 +299,11 @@ export async function github(ctx, project) {
       );
       return { branch: name, sha: commit.sha };
     },
-    /** @param commit - Pinned SHA
-     * @param names - Workflow selection */
+    /** @param {string} commit - Pinned SHA
+     * @param {string[]} names - Workflow selection */
     result: (commit, names) => result(client, commit, names),
-    /** @param name - Resolved default branch
-     * @param names - Workflow selection */
+    /** @param {string} name - Resolved default branch
+     * @param {string[]} names - Workflow selection */
     async history(name, names) {
       const path = `/actions/runs?branch=${encodeURIComponent(name)}&per_page=100`;
       const page = await part('Recent runs', () => client.get(path, workflows));

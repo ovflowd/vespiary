@@ -3,10 +3,14 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { control, lanes, readLane, saveLane } from '../merge.mjs';
+import { control } from '../control.mjs';
+import { lanes } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
 import { assertCandidate } from '../reviewed-range.mjs';
+import { readLane, saveLane } from '../state.mjs';
 import { lab } from './queue-lab.mjs';
+
+/** @import { GitOptions } from '#executor/types.d.ts' */
 /** @import {Lab} from './queue-lab.mjs' */
 
 const checks = [['npm', 'test']];
@@ -23,7 +27,7 @@ const policies = [
 const differs = /differs from the reviewed change in \S/;
 
 /** @param {Lab} repo - Checkout
- * @returns {import('#executor/types.d.ts').GitOptions} Git access of a leader */
+ * @returns {GitOptions} Git access of a leader */
 const options = ({ root, t }) => ({
   cwd: root,
   env: { PATH: process.env.PATH ?? '', HOME: t.paths.home },

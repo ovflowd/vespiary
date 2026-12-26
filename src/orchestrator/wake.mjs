@@ -8,7 +8,19 @@ import {
   workForTimeouts,
 } from './messages.mjs';
 
-/** @import { GuardAction, GuardResult, GuardSettings, GuardState, PaneObservation, PendingWork } from './types.d.ts' */
+/** @import { OrchestratorRuntime } from './runtime.mjs' */
+
+/**
+ * @import {
+ *   DoctorState,
+ *   GuardAction,
+ *   GuardResult,
+ *   GuardSettings,
+ *   GuardState,
+ *   PaneObservation,
+ *   PendingWork,
+ * } from './types.d.ts'
+ */
 /** @import { TmuxDriver } from './tmux/driver.mjs' */
 
 const RESPONSE_MS = 5 * 60_000;
@@ -34,7 +46,7 @@ export const retireInput = guard => {
   }
 };
 
-/** @param {import('./types.d.ts').DoctorState} doctor - May predate explicit membership */
+/** @param {DoctorState} doctor - May predate explicit membership */
 export const doctorParticipants = doctor =>
   doctor.episodeKeys ??
   Object.keys(doctor.waiting).filter(
@@ -254,7 +266,7 @@ export const beforeDelivery = (previous, { state, actions }) => {
 
 /**
  * Count a usage probe when the provider can receive it.
- * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+ * @param {OrchestratorRuntime} runtime - Active session
  * @param {number | undefined} reset - Planned reset, if this wake is a probe
  * @returns {(() => void) | undefined} Submission callback for either driver
  */

@@ -2,7 +2,9 @@ import { DASH, dateTime } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { stateOf, TunnelBadge } from './tunnel-status.mjs';
-import { Badge, DataTable, Time } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { DataTable } from './ui/data-table.mjs';
+import { Time } from './ui/time.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

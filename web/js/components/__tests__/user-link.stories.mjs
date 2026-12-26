@@ -12,6 +12,7 @@ import { ProfileIdentities } from '../people/identities.mjs';
 import { RelationEvents } from '../relations.mjs';
 import { IdentityChip, UserLink } from '../user-link.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const person = {
@@ -236,7 +237,7 @@ const related = {
 };
 const byJob = `token:job ${jobId}`;
 /** Every other view that shows an actor, by its heading.
- * @type {[string, () => import('../../types.d.ts').Markup][]}
+ * @type {[string, () => Markup][]}
  */
 const views = [
   [

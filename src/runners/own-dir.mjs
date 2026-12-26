@@ -2,7 +2,7 @@ import { lstat, realpath } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
-import { isNotFound } from '#core/fs.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
 
 /** @import {Stats} from 'node:fs' */
 /**

@@ -1,4 +1,4 @@
-import { inProjects, whereClause } from './utils.mjs';
+import { inProjects, whereClause } from '#store/sql.mjs';
 /** @import {ServiceDeps} from './types.d.ts' */
 
 /** How a job is tied to the job it runs again. */
@@ -59,7 +59,6 @@ const NOT_MOVED_ON = `NOT EXISTS (
  * Completed work is ordered by finish time even for a long-running job.
  * @param {ServiceDeps} deps - Job store
  * @param {{projectIds:string[]|null,finished?:boolean,before?:string}} options - Scope and page
- * @returns Job notices
  */
 export const jobNotices = async (
   { store },
@@ -106,7 +105,7 @@ export const jobNotices = async (
  * orchestrator is late with needs another human although it still owes it.
  * @param {ServiceDeps} deps - Store
  * @param {{personId?:string,viewerId?:string,before?:string}} options - Poster, reader and cursor
- * @returns The pending requests
+ * @returns {Promise<{ id: string; title: string; createdAt: number; revision: number; late: boolean; personId: string | undefined; personName: string | undefined; }[]>} The pending requests
  */
 export const requestNotices = async (
   { store },

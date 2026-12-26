@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { requireAdmin } from '#api/auth/guard.mjs';
-import { idParams, validate } from '#api/helpers.mjs';
+import { idParams, validate } from '#api/validation.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { shellJoin, shellQuote } from '#core/shell.mjs';
 

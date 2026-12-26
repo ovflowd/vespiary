@@ -1,15 +1,13 @@
 import { useRef, useState } from 'preact/hooks';
 
-import {
-  chatPaste,
-  chatGeneration,
-  coarsePointer,
-  failureText,
-} from '../../lib/chat.mjs';
+import { chatPaste } from '../../lib/chat-paste.mjs';
+import { failureText } from '../../lib/chat/messages.mjs';
+import { coarsePointer } from '../../lib/chat/preferences.mjs';
+import { chatGeneration } from '../../lib/chat/state.mjs';
 import { html } from '../../lib/html.mjs';
-import { IconButton } from '../buttons.mjs';
+import { usePrefixedId } from '../../lib/use-prefixed-id.mjs';
+import { IconButton } from '../buttons/icon-button.mjs';
 import { MarkdownField } from '../markdown-field.mjs';
-import { usePrefixedId } from '../ui.mjs';
 import {
   CommandList,
   commandNotice,
@@ -23,6 +21,7 @@ import {
 } from './reference-suggestions.mjs';
 import { useAttachments, useKept } from './use-attachments.mjs';
 
+/** @import { searchReferences } from '../../lib/references.mjs' */
 /** @import { Signal } from '@preact/signals' */
 /** @import { ChatCommand, ChatFile, Markup } from '../../types.d.ts' */
 
@@ -32,7 +31,7 @@ import { useAttachments, useKept } from './use-attachments.mjs';
  * @typedef {object} ComposerProps
  * @property {(text: string, uploads: string[]) => Promise<void>} onSend -
  * Sends a message
- * @property {typeof import('../../lib/references.mjs').searchReferences} [referenceSearch] - Reference directory
+ * @property {typeof searchReferences} [referenceSearch] - Reference directory
  * @property {ChatCommand[]} [commands] - The commands for suggestions
  * @property {{ current: HTMLTextAreaElement | null }} [inputRef] - The text
  * box
@@ -115,7 +114,13 @@ const useSend = (props, attachments) => {
  * @param
  * {{ canAttach: boolean, inputRef?: { current: HTMLTextAreaElement | null } }}
  * view - Whether files are taken, and the text box
- * @returns The handlers
+ * @returns {{
+ * remove: (file: ChatFile) => void, edit: (file: ChatFile) => void,
+ * onKeyDown: (event: KeyboardEvent) => void,
+ * onPaste: (event: ClipboardEvent) => void,
+ * onPicked: (event: Event) => void, onInput: (value: string) => void,
+ * onSubmit: (event: Event) => void
+ * }} Keyboard, clipboard, attachment and form handlers
  */
 const handlersOf = (sending, attachments, picker, { canAttach, inputRef }) => ({
   /** @param {ChatFile} file - The chip to take off */

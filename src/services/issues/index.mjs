@@ -1,17 +1,29 @@
 import { invalid, notFound } from '#core/errors.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 
 import { lockJob, reload } from '../queue/rows.mjs';
 import { seesProject } from '../read-scope.mjs';
-import { bindOperations, fromJson, toJson } from '../utils.mjs';
 import { drainOutcomes, stageOutcome } from './lifecycle.mjs';
 import { closingRefs, issueContext, parseRef, urlItem } from './references.mjs';
 import { appliesTo, policyOf, write, writeOutcome } from './writes.mjs';
 
+/** @import { linkInput } from './references.mjs' */
+/** @import { output } from 'zod' */
 /** @import {Job, Project} from '../types.d.ts' */
-/** @import {IssueItem, IssueSummary, JobLinks, IssueDeps} from './types.d.ts' */
+/**
+ * @import {
+ *   HostKind,
+ *   IssueDeps,
+ *   IssueItem,
+ *   IssueRepository,
+ *   IssueSummary,
+ *   JobLinks,
+ * } from './types.d.ts'
+ */
 /** @typedef {readonly string[] | null} Scope */
 /** @typedef {{actor:string, via:string}} Writer */
-/** @typedef {import('zod').output<typeof import('./references.mjs').linkInput>} LinkInput */
+/** @typedef {output<typeof linkInput>} LinkInput */
 
 /**
  * Save the association identity for later revalidation.
@@ -95,7 +107,7 @@ const visibleJob = async (deps, job, scope) => {
  * Translate a query for one authorized repository.
  * @param {string} text - Full input
  * @param {ReturnType<typeof parseRef>} ref - Parsed shorthand
- * @param {import('./types.d.ts').IssueRepository} repo - Authorized source
+ * @param {IssueRepository} repo - Authorized source
  */
 const matchIn = (text, ref, repo) => {
   if (!ref) {
@@ -152,7 +164,7 @@ const lookup = async ({ projects, provider }, scope, text, current) => {
  * Forward draft terms only after identifying one intended readable repository.
  * @param {IssueDeps} deps - Issue services
  * @param {Scope} scope - Accessible project ids
- * @param {{q:string, repo?:string, project?:string, host?:import('./types.d.ts').HostKind, kind?:'issue'|'pull'}} query - Search terms
+ * @param {{q:string, repo?:string, project?:string, host?:HostKind, kind?:'issue'|'pull'}} query - Search terms
  */
 const search = async (
   { projects, provider },

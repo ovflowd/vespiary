@@ -9,6 +9,7 @@ import {
 import { inspectConnection, plan, validateReplacement } from './connection.mjs';
 import { inspectApp } from './github-app.mjs';
 
+/** @import { accountBody, deviceBody } from '#git/inputs.mjs' */
 /** @import { DeviceStart } from '#git/device.mjs' */
 /** @import { GitAccountRecord } from '#git/types.d.ts' */
 /** @import { ConnectionDeps } from './connection.mjs' */
@@ -17,7 +18,7 @@ import { inspectApp } from './github-app.mjs';
 /**
  * Verify a credential before storing it in the git account service.
  * @param {ConnectionDeps} deps - Host and services
- * @param {z.output<typeof import('#git/inputs.mjs').accountBody>} body - API request
+ * @param {z.output<typeof accountBody>} body - API request
  * @returns {Promise<GitAccountRecord>} Account
  */
 export const createManagedAccount = async (deps, body) => {
@@ -103,7 +104,7 @@ const validateDeviceTarget = (current, input, baseUrl) => {
 /**
  * Bind permissions and replacement to the same host and account.
  * @param {ConnectionDeps} deps - Account services
- * @param {z.output<typeof import('#git/inputs.mjs').deviceBody> & {hostType:'github'|'gitlab'}} body - API request
+ * @param {z.output<typeof deviceBody> & {hostType:'github'|'gitlab'}} body - API request
  * @returns {Promise<DeviceStart>} Device flow inputs
  */
 export const prepareDevice = async ({ services }, body) => {

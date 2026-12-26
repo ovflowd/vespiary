@@ -2,7 +2,7 @@ import { api } from '../lib/api.mjs';
 import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
 import { confirmAction } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 import { Toggletip } from './tooltip.mjs';

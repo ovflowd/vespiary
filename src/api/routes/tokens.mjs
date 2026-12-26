@@ -2,16 +2,13 @@ import { z } from 'zod';
 
 import { TOKEN_ROLES } from '#services/constants.mjs';
 
+import { audit } from '../audit.mjs';
+import { tokenOwnerOf } from '../auth/caller.mjs';
 import { requireAdmin } from '../auth/guard.mjs';
 import { OAUTH_SCOPE_PREFIX } from '../auth/oauth/constants.mjs';
-import {
-  audit,
-  idParams,
-  mountRoutes,
-  queryFlag,
-  tokenOwnerOf,
-  validate,
-} from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { queryFlag } from '../query-schemas.mjs';
+import { idParams, validate } from '../validation.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */

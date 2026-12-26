@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { mkdir, open, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { conflict, invalid, unavailable } from '#core/errors.mjs';
-import { readTextFile, writeFileAtomic } from '#core/fs.mjs';
+import { readTextFile } from '#core/fs.mjs';
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 
 import { GITHUB_WEB } from '../constants.mjs';

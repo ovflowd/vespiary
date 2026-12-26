@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { CheckField } from '../../components/fields.mjs';
+import { CheckField } from '../../components/fields/check-field.mjs';
 import { LogBox } from '../../components/log-box.mjs';
 import { PagingFooter, usePrepend } from '../../components/paging.mjs';
 import { SkeletonText } from '../../components/skeleton.mjs';
 import { Transcript } from '../../components/transcript.mjs';
-import { ErrorNotice } from '../../components/ui.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { html } from '../../lib/html.mjs';
 import { transcriptRows } from '../../lib/transcript.mjs';
 import { requestTail, useJobFile } from './use-job-file.mjs';
@@ -17,7 +17,6 @@ import { requestTail, useJobFile } from './use-job-file.mjs';
 /**
  * Holds the scroll anchor while paging back through a live or finished file.
  * @param {{jobId:string,kind:JobFile,active:boolean}} options - Stream identity
- * @returns File and scroll state
  */
 const useTranscript = options => {
   const { jobId, kind, active } = options;

@@ -1,11 +1,13 @@
-import { idParams } from '#api/helpers.mjs';
 import { commentsQuery, commentsBody } from '#api/routes/job-comments.mjs';
 import { referenceQuery, referenceSearch } from '#api/routes/references.mjs';
+import { idParams } from '#api/validation.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN, READ } from '../roles.mjs';
 
-/** @type {import('../types.d.ts').Operation[]} */
+/** @import { Operation } from '../types.d.ts' */
+
+/** @type {Operation[]} */
 export const REFERENCE_OPERATIONS = [
   {
     method: 'GET',

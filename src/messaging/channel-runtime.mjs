@@ -7,8 +7,9 @@ import {
   RESTART_MAX_DOUBLINGS,
   RESTART_MAX_MS,
 } from './constants.mjs';
-import { runAfter } from './utils.mjs';
+import { runAfter } from './task-runners.mjs';
 
+/** @import { Services } from '#services/types.d.ts' */
 /** @import { Logger } from 'pino' */
 /**
  * @import {
@@ -254,7 +255,7 @@ export const channelView = (config, runtime) => {
 /**
  * The ids that People has on a platform.
  *
- * @param {import('#services/types.d.ts').Services} services - People
+ * @param {Services} services - People
  * @param {ChannelConfig['platform']} platform - The platform
  * @returns {Promise<string[]>} Everybody's ids there
  */
@@ -267,7 +268,7 @@ export const identitiesOn = async ({ people }, platform) => {
 /**
  * Resolves a channel's secret references.
  *
- * @param {import('#services/types.d.ts').Services} services - Secrets
+ * @param {Services} services - Secrets
  * @param {ChannelConfig} config - Channel settings
  * @returns {Promise<Record<string, string>>} Plaintext secrets that resolved
  * to a value
@@ -288,7 +289,7 @@ export const resolveSecrets = async (services, config) => {
 };
 
 /** Keep the runtime registered while the owner's review holds delivery.
- * @param {import('#services/types.d.ts').Services} services - Receipts
+ * @param {Services} services - Receipts
  * @param {ChannelRuntime} runtime - Connecting channel
  */
 export const channelReady = async ({ kv }, runtime) => {

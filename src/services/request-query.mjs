@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { whereClause } from './utils.mjs';
+import { whereClause } from '#store/sql.mjs';
 
 /** @import { ServiceDeps } from './types.d.ts' */
 /** @typedef {z.infer<typeof requestGroup>} Group */

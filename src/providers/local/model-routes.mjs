@@ -1,11 +1,13 @@
 import { z } from 'zod';
 
+import { audit } from '#api/audit.mjs';
+import { authOf } from '#api/auth/caller.mjs';
 import {
   requireAdmin,
   requireRead,
   requireWholeRead,
 } from '#api/auth/guard.mjs';
-import { authOf, audit, validate } from '#api/helpers.mjs';
+import { validate } from '#api/validation.mjs';
 import { nodeByRef } from '#cluster/node-ref.mjs';
 import { getTunnelHub } from '#cluster/tunnel/hub.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
@@ -23,7 +25,14 @@ import { LOCAL_RUNTIMES } from './runtimes.mjs';
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { NodeInfo } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { FitNode, NodeHardware, NodeModels } from './types.d.ts' */
+/**
+ * @import {
+ *   FitNode,
+ *   ModelPull,
+ *   NodeHardware,
+ *   NodeModels,
+ * } from './types.d.ts'
+ */
 
 /** A node by id or name; every node that runs agents when left out. */
 const nodeRef = z.string().min(1).max(100).optional();
@@ -239,7 +248,7 @@ const nodeModels = async (ctx, node, used) => {
 /** Keep only the caller identity while the background download runs.
  * @param {ModuleContext} ctx - Daemon
  * @param {FastifyRequest} request - Authenticated caller
- * @returns {(pull:import('./types.d.ts').ModelPull)=>Promise<void>} Completion recorder */
+ * @returns {(pull:ModelPull)=>Promise<void>} Completion recorder */
 const completion = (ctx, request) => {
   const { actor, via } = authOf(request);
   return async pull => {

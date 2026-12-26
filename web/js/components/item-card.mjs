@@ -1,5 +1,5 @@
 import { classes, html } from '../lib/html.mjs';
-import { usePrefixedId } from './ui.mjs';
+import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

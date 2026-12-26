@@ -9,6 +9,8 @@ import { USUAL_FALLBACKS } from '#web/lib/orchestrator-fallbacks.mjs';
 
 import { createFakeProvider, createHarness } from './fixtures/fakes.mjs';
 
+/** @import { ProviderAdapter } from '#providers/types.d.ts' */
+
 /** @typedef {'claude' | 'grok' | 'codex' | 'ollama'} Id */
 
 const MIN = 60_000;
@@ -33,7 +35,7 @@ const OUTAGE = `process.stderr.write('API Error: 500'); process.exitCode = 1;`;
 
 /**
  * @param {Id} id - Provider
- * @param {import('#providers/types.d.ts').ProviderAdapter} real - Whose pane
+ * @param {ProviderAdapter} real - Whose pane
  * patterns it has
  * @param {string} [headlessScript] - What a turn does, when not to answer
  */

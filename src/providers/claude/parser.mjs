@@ -1,12 +1,12 @@
 import { claudeBlocks, claudeFailed } from '#web/lib/provider-lines.mjs';
 
-import { claudeRateLimitWindow } from '../usage-windows.mjs';
 import {
   messageUsageFields,
   parseJsonLine,
   runTotalUsage,
   usageEntry,
 } from '../utils.mjs';
+import { claudeRateLimitWindow } from './usage-windows.mjs';
 
 /** @import { ProviderEvent } from '../types.d.ts' */
 

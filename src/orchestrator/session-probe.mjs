@@ -1,6 +1,8 @@
 import { TICK_MS } from './constants.mjs';
 import { endAlerts } from './start-backoff.mjs';
 
+/** @import { HeadlessDriver } from './headless-driver.mjs' */
+/** @import { OrchestratorRuntime } from './runtime.mjs' */
 /** @import { Tmux, TmuxProbe } from './types.d.ts' */
 
 /** @type {TmuxProbe} */
@@ -15,8 +17,8 @@ export class SessionProbe {
   #alerted = true;
 
   /**
-   * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - The session owner
-   * @param {import('./headless-driver.mjs').HeadlessDriver} headless - The local turn
+   * @param {OrchestratorRuntime} runtime - The session owner
+   * @param {HeadlessDriver} headless - The local turn
    * @param {Tmux} tmux - The persistent session
    * @param {number} [probeAlertMs] - How long to wait before alerting
    */

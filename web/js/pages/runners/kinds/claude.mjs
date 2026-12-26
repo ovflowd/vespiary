@@ -1,9 +1,7 @@
-import {
-  CheckField,
-  SelectField,
-  TextField,
-} from '../../../components/fields.mjs';
-import { FormError } from '../../../components/ui.mjs';
+import { CheckField } from '../../../components/fields/check-field.mjs';
+import { SelectField } from '../../../components/fields/select-field.mjs';
+import { TextField } from '../../../components/fields/text-field.mjs';
+import { FormError } from '../../../components/ui/form-error.mjs';
 import { numberInput } from '../../../lib/format.mjs';
 import { html } from '../../../lib/html.mjs';
 import { capitalized, SlotTable } from '../slots.mjs';

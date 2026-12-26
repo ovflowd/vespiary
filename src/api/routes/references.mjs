@@ -4,10 +4,13 @@ import { orchestratorSpecs } from '#orchestrator/instances.mjs';
 import { hostKind } from '#services/issues/references.mjs';
 import { readableProjects, sharesProject } from '#services/read-scope.mjs';
 
+import { authOf } from '../auth/caller.mjs';
 import { requireRole } from '../auth/guard.mjs';
 import { readScope, visibleProject } from '../auth/scope.mjs';
-import { authOf, mountRoutes, validate } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { validate } from '../validation.mjs';
 
+/** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import {RouteContext, RouteSpec} from '../types.d.ts' */
 
 export const referenceQuery = z.strictObject({
@@ -86,9 +89,9 @@ const routes = [
     preHandler: requireRole('admin', 'observer', 'operator'),
     /**
      * Resolve directory entries under the caller’s read scope.
-     * @param ctx - Daemon services
-     * @param request - Caller and query
-     * @param reply - Cache controls
+     * @param {RouteContext} ctx - Daemon services
+     * @param {FastifyRequest} request - Caller and query
+     * @param {FastifyReply} reply - Cache controls
      */
     async handler(ctx, request, reply) {
       const { ref, project } = validate(referenceQuery, request.query, 'query');
@@ -115,9 +118,9 @@ const routes = [
     preHandler: requireRole('admin', 'observer', 'operator'),
     /**
      * Resolve directory entries under the caller’s read scope.
-     * @param ctx - Daemon services
-     * @param request - Caller and query
-     * @param reply - Cache controls
+     * @param {RouteContext} ctx - Daemon services
+     * @param {FastifyRequest} request - Caller and query
+     * @param {FastifyReply} reply - Cache controls
      */
     async handler(ctx, request, reply) {
       const { kind, ...query } = validate(
@@ -144,7 +147,7 @@ const routes = [
 
 /**
  * Serve reference metadata through the daemon so credentials remain server side.
- * @param {import('fastify').FastifyInstance} app - API
+ * @param {FastifyInstance} app - API
  * @param {RouteContext} ctx - Daemon services
  */
 export const registerReferenceRoutes = async (app, ctx) => {

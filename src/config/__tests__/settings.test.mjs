@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { mergePatch } from '../merge-patch.mjs';
 import {
   defaultSettings,
   secretPaths,
   SECTION_SCHEMAS,
   SETTINGS_SECTIONS,
 } from '../settings.mjs';
-import { mergePatch } from '../utils.mjs';
 
 /**
  * Whether the cluster section takes these tunnel timings.

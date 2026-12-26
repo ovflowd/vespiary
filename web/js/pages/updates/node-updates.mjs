@@ -1,9 +1,11 @@
 import { AdvisoryCheckFailed } from '../../components/advisories.mjs';
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { RowCards } from '../../components/row-cards.mjs';
-import { Badge, Card, Time } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import {
   advisoryError,
   onlyDetailsMissing,

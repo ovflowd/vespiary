@@ -6,9 +6,11 @@ import { isLoopbackAddress } from '#core/net.mjs';
 import { NODE_NAME_MAX, randomNodeName } from '#core/node-name.mjs';
 import { shellJoin, shellQuote } from '#core/shell.mjs';
 
+import { audit } from '../audit.mjs';
+import { tokenOwnerOf } from '../auth/caller.mjs';
 import { requireAdmin } from '../auth/guard.mjs';
 import { dashboardBaseUrl } from '../auth/relying-party.mjs';
-import { audit, tokenOwnerOf, validate } from '../helpers.mjs';
+import { validate } from '../validation.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */

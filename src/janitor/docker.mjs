@@ -4,7 +4,7 @@ import {
   DOCKER_TIMEOUT_MS,
   RECLAIMED,
 } from './constants.mjs';
-import { byLevel } from './utils.mjs';
+import { byLevel } from './levels.mjs';
 
 /** @import { CommandRunner, JanitorPass } from './types.d.ts' */
 

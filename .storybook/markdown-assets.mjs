@@ -10,6 +10,8 @@ import {
   MARKDOWN_FRAME_PAGE,
 } from '../src/api/routes/markdown-assets.mjs';
 
+/** @import { Plugin, ViteDevServer } from 'vite' */
+
 /**
  * Finds a diagram asset at the same path the daemon serves it.
  * @param {string} url - Dashboard asset URL
@@ -46,11 +48,11 @@ const buildFrameScript = async () => {
 
 /**
  * Runs diagram stories under the dashboard policy in dev and static builds.
- * @returns {import('vite').Plugin} Storybook diagram assets
+ * @returns {Plugin} Storybook diagram assets
  */
 export const markdownAssets = () => ({
   name: 'vespiary-markdown-assets',
-  /** @param {import('vite').ViteDevServer} server - Storybook server */
+  /** @param {ViteDevServer} server - Storybook server */
   configureServer(server) {
     server.middlewares.use(async (request, response, next) => {
       const url = request.url?.split('?')[0] ?? '';

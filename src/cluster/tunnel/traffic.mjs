@@ -9,7 +9,7 @@ const MINUTE = 60000;
 
 /** Allocate series only on the aggregate, never on individual minutes.
  * @param {number} size - Number of plotted intervals
- * @returns Empty measurements
+ * @returns {{ total: number; failed: number; timedOut: number; bytesIn: number; bytesOut: number; lastSeen: number; samples: number[]; series: number[]; }} Empty measurements
  */
 const row = size => ({
   total: 0,
@@ -26,7 +26,7 @@ const row = size => ({
  * @param {Map<string,ReturnType<typeof row>>} rows - Operation or path counters
  * @param {string} key - Requested label
  * @param {number} size - Chart width
- * @returns Mutable measurements
+ * @returns {ReturnType<typeof row>} Mutable measurements
  */
 const slot = (rows, key, size) => {
   const label = boundedKey(rows, key);
@@ -37,7 +37,7 @@ const slot = (rows, key, size) => {
 
 /** Make one minute of counters, also used to sum a window.
  * @param {number} minute - Unix minute
- * @returns The empty counters
+ * @returns {{ minute: number; bytesIn: number; bytesOut: number; total: number; errors: number; calls: Map<string, ReturnType<typeof row>>; requests: Map<string, ReturnType<typeof row>>; }} The empty counters
  */
 const bucket = minute => ({
   minute,
@@ -62,7 +62,7 @@ const append = (samples, next) => {
 
 /** Replace raw measurements with nearest-rank percentiles.
  * @param {ReturnType<typeof bucket>['calls']} rows - Rolling counters
- * @returns Public breakdown
+ * @returns {{ [k: string]: { total: number; failed: number; timedOut: number; bytesIn: number; bytesOut: number; lastSeen: number; series: number[]; p50Ms: number; p95Ms: number; }; }} Public breakdown
  */
 const summarize = rows =>
   Object.fromEntries(
@@ -84,7 +84,11 @@ const summarize = rows =>
  * @param {number} now - Current minute
  * @param {number} length - Minutes
  * @param {number} step - Minutes per chart interval
- * @returns Totals and bounded call rows
+ * @returns {{
+ * from: number, intervalMs: number, bytesIn: number, bytesOut: number,
+ * total: number, errors: number, calls: ReturnType<typeof summarize>,
+ * requests: ReturnType<typeof summarize>
+ * }} Totals and bounded call rows
  */
 const sum = (minutes, now, length, step) => {
   const start = now - length + 1;
@@ -126,14 +130,13 @@ const sum = (minutes, now, length, step) => {
 
 /** Count across all links so reconnects and per-node eviction never reset a window.
  * @param {{now(): number}} clock - Hub clock
- * @returns The traffic recorder
  */
 export const createTraffic = clock => {
   const startedAt = clock.now();
   /** @type {ReturnType<typeof bucket>[]} */
   const minutes = [];
   /** Current minute, recycling the same slot after a week.
-   * @returns The active bucket
+   * @returns {ReturnType<typeof bucket>} The active bucket
    */
   const current = () => {
     const minute = Math.floor(clock.now() / MINUTE);
@@ -167,7 +170,7 @@ export const createTraffic = clock => {
   return {
     frame,
     count,
-    /** @returns Rolling traffic since startup */
+    /** @returns {{startedAt:number,hour:ReturnType<typeof sum>,day:ReturnType<typeof sum>,week:ReturnType<typeof sum>}} Rolling traffic since startup */
     view: () => {
       const now = current().minute;
       return {

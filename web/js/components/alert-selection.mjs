@@ -1,7 +1,7 @@
 import { useBulk } from '../lib/bulk.mjs';
 import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
 import { confirmAction } from './dialog.mjs';
 
 /** @import {AlertGroup} from '../lib/alerts.mjs' */

@@ -1,6 +1,6 @@
 import { hash } from 'node:crypto';
 
-import { bindOperations } from '#services/utils.mjs';
+import { bindOperations } from '#core/operations.mjs';
 
 import {
   CODE_TTL_MS,
@@ -399,7 +399,6 @@ const findUsed = async ({ services }, kind, value) => {
  * once.
  *
  * @param {StoreDeps} deps - The services and clock
- * @returns The store
  */
 export const createOAuthStore = deps =>
   bindOperations(deps, {

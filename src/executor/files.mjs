@@ -10,7 +10,7 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { conflict } from '#core/errors.mjs';
-import { openNoFollow } from '#core/fs.mjs';
+import { openNoFollow } from '#core/file-entry.mjs';
 
 import {
   OWNER_RW_BITS,

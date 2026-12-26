@@ -1,10 +1,10 @@
 import { api } from '../lib/api.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
-import { CopyButton } from './buttons.mjs';
+import { useResource } from '../lib/use-resource.mjs';
+import { CopyButton } from './buttons/copy-button.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { PushBranch } from './job-actions.mjs';
 import { Notice } from './notice.mjs';

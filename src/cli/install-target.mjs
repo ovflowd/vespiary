@@ -8,11 +8,14 @@ import { optionPath } from './context.mjs';
 import { assertPort, rootConfig } from './root-config.mjs';
 import { installedHome } from './systemd.mjs';
 
+/** @import { PlainConfig } from '#config/types.d.ts' */
+/** @import { Client, CommandContext } from './types.d.ts' */
+
 /** Root reads plain fields only. The daemon defers changed terms as it starts,
  * so root leaves its store alone.
- * @param {import('./types.d.ts').CommandContext} ctx - Service installer
+ * @param {CommandContext} ctx - Service installer
  * @param {boolean} system - System unit
- * @returns {Promise<Pick<import('#config/types.d.ts').PlainConfig,'home'|'configFile'|'listen'|'seed'>>} What the units need
+ * @returns {Promise<Pick<PlainConfig,'home'|'configFile'|'listen'|'seed'>>} What the units need
  */
 export const serviceConfig = async (ctx, system) => {
   const { opts, io } = ctx;
@@ -35,7 +38,7 @@ export const serviceConfig = async (ctx, system) => {
 };
 
 /** The daemon root names. Its answers are data, and may never come.
- * @param {import('./types.d.ts').CommandContext} ctx - Installer
+ * @param {CommandContext} ctx - Installer
  */
 export const rootTarget = async ctx => {
   const { opts, io } = ctx;
@@ -61,8 +64,8 @@ export const rootTarget = async ctx => {
 };
 
 /** Resolve an explicit target before falling back to the installed unit.
- * @param {import('./types.d.ts').CommandContext} ctx - Installer or updater
- * @returns {Promise<{client:import('./types.d.ts').Client,home?:string}>} Daemon, and the home whose store may be read
+ * @param {CommandContext} ctx - Installer or updater
+ * @returns {Promise<{client:Client,home?:string}>} Daemon, and the home whose store may be read
  */
 export const installationTarget = async ctx => {
   const { env } = ctx.io;

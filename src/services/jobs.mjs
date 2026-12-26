@@ -1,6 +1,10 @@
 import { conflict, notFound } from '#core/errors.mjs';
+import { bindOperations } from '#core/operations.mjs';
 import { cutText } from '#core/text.mjs';
-import { scrubText } from '#services/logs.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { scrubText } from '#services/logs/redaction.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
+import { forUpdate, sqlList, whereClause } from '#store/sql.mjs';
 
 import {
   DELETE_CHUNK,
@@ -35,18 +39,9 @@ import {
 } from './job-set.mjs';
 import { latestReview, latestRound } from './merge-policy.mjs';
 import { jobNotices as notices } from './notification-query.mjs';
+import { clampLimit } from './pagination.mjs';
 import { reviewContext } from './review/context.mjs';
 import { outsideReview } from './review/state.mjs';
-import {
-  bindOperations,
-  clampLimit,
-  forUpdate,
-  fromJson,
-  parseInput,
-  sqlList,
-  toJson,
-  whereClause,
-} from './utils.mjs';
 
 /** @import { z } from 'zod' */
 /** @import { Paths } from '#core/types.d.ts' */
@@ -384,7 +379,6 @@ const removeOne = async (deps, id, actor) => {
  * @param {ServiceDeps & { paths: Paths }} deps - The store, transactor,
  * clock and the home's paths
  * @param {{ projects: ProjectsService }} services - The projects service
- * @returns The jobs service
  */
 export const createJobsService = (deps, { projects }) =>
   bindOperations(

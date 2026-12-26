@@ -2,9 +2,12 @@ import { z } from 'zod';
 
 import { PLATFORMS } from '#config/constants.mjs';
 
+import { audit } from '../audit.mjs';
+import { authOf } from '../auth/caller.mjs';
 import { requireAdmin, requireWholeRead } from '../auth/guard.mjs';
 import { MAX_LINK_CODE_TTL_SEC } from '../constants.mjs';
-import { audit, authOf, idParams, mountRoutes, validate } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { idParams, validate } from '../validation.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { Person } from '#services/models.d.ts' */

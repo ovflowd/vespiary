@@ -1,5 +1,6 @@
+import { audit } from '#api/audit.mjs';
 import { requireAdmin } from '#api/auth/guard.mjs';
-import { audit, validate } from '#api/helpers.mjs';
+import { validate } from '#api/validation.mjs';
 import { drawQr } from '#core/qr.mjs';
 
 import { channelParams, pairBody, qrQuery, testBody } from './schemas.mjs';

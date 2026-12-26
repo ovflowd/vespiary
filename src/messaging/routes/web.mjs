@@ -1,4 +1,4 @@
-import { validate } from '#api/helpers.mjs';
+import { validate } from '#api/validation.mjs';
 import { forbidden, invalid, VespiaryError } from '#core/errors.mjs';
 
 import { chatWait } from '../chat-wait.mjs';
@@ -191,5 +191,3 @@ export const WEB_CHAT_ROUTES = [
     handler: deleteUpload,
   },
 ];
-
-export { registerWebUploadRoute } from './web-uploads.mjs';

@@ -26,21 +26,6 @@ import { unavailable } from '#core/errors.mjs';
  * } from '#cluster/types.d.ts'
  */
 
-export {
-  attach,
-  register,
-  unregister,
-  upgrade,
-} from '#cluster/tunnel/connections.mjs';
-export {
-  answers,
-  callNode,
-  CLOSE,
-  dispatch,
-  onFrame,
-} from '#cluster/tunnel/dispatch.mjs';
-export { scheduleTick, tick } from '#cluster/tunnel/heartbeat.mjs';
-
 /** @type {WeakMap<ModuleContext['config'], TunnelHub>} */
 const hubs = new WeakMap();
 
@@ -122,12 +107,12 @@ export const createTunnelHub = (ctx, options) => {
      */
     stats: nodeId => tunnelView(state, nodeId),
     /** Read persisted sessions.
-     * @param query - Filters
-     * @returns Session page
+     * @param {Parameters<typeof history>[1]} query - Filters
+     * @returns {ReturnType<typeof history>} Session page
      */
     history: query => history(state, query),
     /** Local listener and aggregate activity.
-     * @returns The hub snapshot
+     * @returns {ReturnType<typeof snapshot>} The hub snapshot
      */
     summary: () => snapshot(state),
     /** When a known satellite returned.

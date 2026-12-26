@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
+import { audit } from '../audit.mjs';
+import { actorOf } from '../auth/caller.mjs';
 import { requireAdmin } from '../auth/guard.mjs';
-import { actorOf, audit, idParams, validate } from '../helpers.mjs';
+import { idParams, validate } from '../validation.mjs';
 import { assertMayChangeJob, mutationResult } from './queue-again.mjs';
 
 /** @import { RouteSpec } from '../types.d.ts' */

@@ -10,9 +10,6 @@ import { runnerLayout } from '#runners/manifest.mjs';
 
 import { denyScheduling, copySkeleton } from '../plan-steps.mjs';
 
-export { installOptions, installManifest } from '#runners/install-options.mjs';
-export { runRunnerInstall } from '#runners/run-install.mjs';
-
 /** @import { InstallOptions, InstallStep, RunnerManifest } from '#runners/types.d.ts' */
 
 /**

@@ -5,10 +5,12 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
+import { control } from '../control.mjs';
 import { finishedWork, forgetFinished } from '../finished-work.mjs';
-import { control, lanes, readLane, saveLane } from '../merge.mjs';
+import { lanes } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
 import { tidy } from '../retention.mjs';
+import { readLane, saveLane } from '../state.mjs';
 import { repository } from './merge-repo.mjs';
 import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
 

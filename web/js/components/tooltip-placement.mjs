@@ -106,7 +106,7 @@ export const scrollParents = trigger => {
 
 /**
  * @param {HTMLElement[]} panels - Scroll ancestors
- * @returns Visible area in fixed coordinates, excluding scrollbars
+ * @returns {{ x: number; y: number; width: number; height: number; }} Visible area in fixed coordinates, excluding scrollbars
  */
 const visibleBounds = panels => {
   const root = document.documentElement;

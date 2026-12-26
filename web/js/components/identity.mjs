@@ -3,7 +3,7 @@ import { html } from '../lib/html.mjs';
 import { identityText } from '../lib/identities.mjs';
 import { kindInfo } from '../lib/integration-kinds.mjs';
 import { SIMPLE_ICONS } from '../vendor/simple-icons/icons.mjs';
-import { CopyButton } from './buttons.mjs';
+import { CopyButton } from './buttons/copy-button.mjs';
 import { Icon } from './icons.mjs';
 import { Tooltip } from './tooltip.mjs';
 

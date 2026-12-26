@@ -2,8 +2,10 @@ import { h } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
 import { classes, html } from '../../lib/html.mjs';
-import { CopyButton } from '../buttons.mjs';
+import { CopyButton } from '../buttons/copy-button.mjs';
 import { MARKDOWN_LIMITS } from './limits.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
 
 const aliases = new Map(
   Object.entries({
@@ -122,7 +124,7 @@ const highlightCode = async (text, language, signal) => {
 /**
  * Keeps a fence readable while its optional grammar is loading.
  * @param {{ text: string, language?: string, wrap?: boolean }} props - Code and display options
- * @returns {import('../../types.d.ts').Markup} The code with its controls
+ * @returns {Markup} The code with its controls
  */
 export const CodeBlock = ({ text, language = '', wrap = false }) => {
   const [wrapLines, setWrapLines] = useState(wrap);

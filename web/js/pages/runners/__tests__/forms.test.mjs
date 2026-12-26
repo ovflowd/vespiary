@@ -10,8 +10,8 @@ import {
 } from '#runners/kinds.mjs';
 
 import { stubWindow } from '../../../__tests__/window.mjs';
-import { ActionButton } from '../../../components/buttons.mjs';
-import { FormError } from '../../../components/ui.mjs';
+import { ActionButton } from '../../../components/buttons/action-button.mjs';
+import { FormError } from '../../../components/ui/form-error.mjs';
 import { fieldErrors } from '../../../lib/api.mjs';
 
 // The router reads the location when it loads.

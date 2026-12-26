@@ -8,7 +8,8 @@ import {
 import { installVersion } from '#services/terms.mjs';
 
 import { requireAdmin } from '../auth/guard.mjs';
-import { mountRoutes, validate } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { validate } from '../validation.mjs';
 
 /** @import {FastifyInstance, FastifyRequest} from 'fastify' */
 /** @import {RouteContext,RouteSpec} from '../types.d.ts' */

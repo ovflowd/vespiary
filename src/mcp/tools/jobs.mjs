@@ -10,20 +10,17 @@ import { ago } from '#core/time.mjs';
 import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 
 import { MAX_OUTPUT_CHARS, MAX_RESULT_CHARS } from '../constants.mjs';
+import { defineTool } from './definition.mjs';
 import { jobId } from './input-schemas.mjs';
+import { WHOLE_PUSH, jobSummary, unpushedLine } from './job-view.mjs';
 import { mergeTools } from './merge-queue.mjs';
-import {
-  clip,
-  WHOLE_PUSH,
-  defineTool,
-  isoTime,
-  jobSummary,
-  result,
-  unpushedLine,
-} from './shared.mjs';
+import { clip, isoTime, result } from './result.mjs';
 import { spawnTools } from './spawn.mjs';
 
-/** @param {import('#services/types.d.ts').Job} job - Job being shown */
+/** @import { JobFileSource } from '#cluster/types.d.ts' */
+/** @import { Job } from '#services/types.d.ts' */
+
+/** @param {Job} job - Job being shown */
 const errorLines = job => {
   if (!job.error) {
     return [];
@@ -34,9 +31,9 @@ const errorLines = job => {
     : [`error: ${job.error}`];
 };
 
-/** @import { ToolCall } from '../types.d.ts' */
+/** @import { ToolCall, ToolResult } from '../types.d.ts' */
 
-/** @typedef {Awaited<ReturnType<import('#cluster/types.d.ts').JobFileSource['tail']>>} OutputPage */
+/** @typedef {Awaited<ReturnType<JobFileSource['tail']>>} OutputPage */
 
 /**
  * Cuts a satellite's page to the size of one read here, moving its cursor by
@@ -88,7 +85,7 @@ const satelliteOutput = async (call, { id, tail, before }) => {
 /**
  * Show a cancellation even when the job had already failed.
  *
- * @param {import('#services/types.d.ts').Job} job - The job
+ * @param {Job} job - The job
  * @param {number} now - The current time
  * @returns {string[]} The lines
  */
@@ -110,8 +107,8 @@ export const jobTools = [
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
     /** Resolve the review from the token.
-     * @param args - Optional review for non-worker callers
-     * @param call - Authenticated caller
+     * @param {{ review_id?: string; id?: string }} args - Optional review for non-worker callers
+     * @param {ToolCall} call - Authenticated caller
      */
     async run(args, call) {
       const id = jobFor(call.auth, args.review_id);
@@ -137,16 +134,16 @@ export const jobTools = [
     /**
      * Runs `job_get`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ id: string }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       assertCanReadJob(call.auth, args.id);
       const found = await call.services.jobs.get(args.id);
       const agent = call.auth.role === 'agent';
       const job = agent ? ownView(found) : found;
-      /** @type {import('#services/types.d.ts').Job[]} */
+      /** @type {Job[]} */
       let children = [];
       if (!agent) {
         children = await call.services.jobs.list({
@@ -223,9 +220,9 @@ export const jobTools = [
     /**
      * Runs `job_output`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ id: string; before?: number; paged?: boolean; tail: number }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       assertCanReadJob(call.auth, args.id);
@@ -281,9 +278,9 @@ export const jobTools = [
     /**
      * Runs `job_result`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ id: string }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const own = jobFor(call.auth, undefined);
@@ -342,9 +339,9 @@ export const jobTools = [
     /**
      * Runs `report_progress`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ text: string; job_id?: string }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const id = jobFor(call.auth, args.job_id);
@@ -369,7 +366,7 @@ export const jobTools = [
   }),
 ];
 
-/** @param {import('#services/types.d.ts').Job} job - Visible job */
+/** @param {Job} job - Visible job */
 function lineage(job) {
   return (job.relations ?? []).map(
     r => `${r.type}: ${r.id} [${r.state}] ${r.title}`

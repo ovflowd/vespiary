@@ -19,7 +19,8 @@ import { planCodexInstall } from '#runners/codex/install.mjs';
 import { planGithubInstall } from '#runners/github/install.mjs';
 import { mockScratchParents } from '#test/scratch-parents.mjs';
 
-import { planRunnerInstall, runRunnerInstall } from '../install.mjs';
+import { runRunnerInstall } from '../../run-install.mjs';
+import { planRunnerInstall } from '../install.mjs';
 
 /** @import { InstallStep } from '#runners/types.d.ts' */
 

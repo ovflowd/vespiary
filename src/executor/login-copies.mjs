@@ -5,7 +5,7 @@
  */
 import { hash } from 'node:crypto';
 
-import { writeFileAtomic } from '#core/fs.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { LOGIN_FILE_MAX_BYTES } from '#providers/constants.mjs';
 import { loginKey, readLogin } from '#providers/login-files.mjs';
 

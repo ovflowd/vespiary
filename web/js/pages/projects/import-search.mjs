@@ -5,12 +5,16 @@ import { Notice } from '../../components/notice.mjs';
 import { PagingFooter, usePaging } from '../../components/paging.mjs';
 import { SearchPicker } from '../../components/search-picker.mjs';
 import { SkeletonRow, SkeletonText } from '../../components/skeleton.mjs';
-import { Badge, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Loaded } from '../../components/ui/loaded.mjs';
 import { SEARCH_DEBOUNCE_MS } from '../../lib/constants.mjs';
 import { ago } from '../../lib/format.mjs';
-import { useDebounced } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { accountIcon } from '../../lib/project-sources.mjs';
 import { href } from '../../lib/router.mjs';
+import { useDebounced } from '../../lib/use-poll.mjs';
 import {
   ALL,
   entriesOf,
@@ -19,8 +23,8 @@ import {
   REMOTES,
   searchEntries,
 } from './import-sources.mjs';
-import { accountIcon } from './sources.mjs';
 
+/** @import { ComponentChildren } from 'preact' */
 /** @import { Markup } from '../../types.d.ts' */
 /** @import { FilterChip } from '../../components/filter-chips.mjs' */
 /** @import { Listing, SourceEntry } from './import-sources.mjs' */
@@ -224,7 +228,7 @@ const NothingConnected = () =>
  * @param {ImportSources} sources - Account snapshots
  * @param {string} chip - Selected source
  * @param {string} query - Current search
- * @returns Paging control inside the scrollable picker
+ * @returns {ComponentChildren} Paging control inside the scrollable picker
  */
 const useRepoFooter = (sources, chip, query) => {
   const search = query.trim();

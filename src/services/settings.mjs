@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { z } from 'zod';
 
+import { isPlainObject } from '#config/plain-object.mjs';
 import { storedMergeQueue } from '#config/sections/merge-queue.mjs';
 import {
   assertSection,
@@ -11,18 +12,18 @@ import {
   SECTION_SCHEMAS,
   SETTINGS_SECTIONS,
 } from '#config/settings.mjs';
-import { isPlainObject } from '#config/utils.mjs';
 import {
   conflict,
   invalid,
   isVespiaryError,
   VespiaryError,
 } from '#core/errors.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 
 import { validateTargets } from './queue/model.mjs';
 import { assertWritable, markUnreadable } from './settings-guard.mjs';
 import { storeSecrets } from './settings-secrets.mjs';
-import { bindOperations, fromJson, toJson } from './utils.mjs';
 
 /** @import { Settings, SettingsSection } from '#config/types.d.ts' */
 /**

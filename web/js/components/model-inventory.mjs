@@ -2,7 +2,7 @@ import { ago, bytes, plural } from '../lib/format.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { nodeNames } from '../lib/node-names.mjs';
 import { ActionMenu } from './action-menu.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
 import { FilterChips } from './filter-chips.mjs';
 import { Icon } from './icons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
@@ -16,7 +16,10 @@ import { ActionsCell } from './row-actions.mjs';
 import { RowCards } from './row-cards.mjs';
 import { SplitButton } from './split-button.mjs';
 import { TruncatedText } from './truncated-text.mjs';
-import { ACTIONS_COLUMN, Badge, Card, Empty } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { Card } from './ui/card.mjs';
+import { ACTIONS_COLUMN } from './ui/data-table.mjs';
+import { Empty } from './ui/empty.mjs';
 import { UnreachableNodes } from './unreachable-nodes.mjs';
 
 /** @import {Markup} from '../types.d.ts' */

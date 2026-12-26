@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 
-import { writeJsonAtomic } from '#core/fs.mjs';
+import { writeJsonAtomic } from '#core/atomic-write.mjs';
 
 import { GATE_AUDIT_FILE, GATE_CONFIG_FILE } from './constants.mjs';
 import { gateProtection } from './gate-config.mjs';

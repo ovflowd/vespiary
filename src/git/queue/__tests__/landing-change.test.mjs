@@ -17,6 +17,7 @@ import { lanes } from '../merge.mjs';
 import { comparison, projectPage, repositoryPage } from '../policy.mjs';
 import { readLane, saveLane } from '../state.mjs';
 
+/** @import { Approval } from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {GitAccount} from '../../types.d.ts' */
 /** @import {Entry} from '../merge.mjs' */
@@ -419,7 +420,7 @@ const queueOf = async (t, source, candidates = [head], name = 'web') => {
   return { ctx, before, lane: { ...before, entries }, entries };
 };
 
-/** @param {import('#services/types.d.ts').Approval} approval */
+/** @param {Approval} approval */
 const landingOf = approval => /** @type {any} */ (approval.detail).landing;
 
 it('attaches the comparison of the entry to its decision and to the queue', async () => {

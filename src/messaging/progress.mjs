@@ -1,6 +1,7 @@
 import { recipientsFor } from '#access/index.mjs';
+import { trimOldest } from '#core/collections.mjs';
 import { cutText, truncate } from '#core/text.mjs';
-import { publicEventData } from '#services/logs.mjs';
+import { publicEventData } from '#services/logs/redaction.mjs';
 import { alertProject, classify } from '#services/notification-posts.mjs';
 import { senderById } from '#web/lib/actors.mjs';
 
@@ -21,7 +22,7 @@ import {
 } from './constants.mjs';
 import { enqueueInternal } from './outbox.mjs';
 import { createLineWriter, short } from './progress-lines.mjs';
-import { createLane, trimOldest } from './utils.mjs';
+import { createLane } from './task-runners.mjs';
 
 /** @import { EventBus } from '#core/events.mjs' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */

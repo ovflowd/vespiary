@@ -27,7 +27,7 @@ import { HeadlessDriver } from './headless-driver.mjs';
 import { statusTarget, identityOf } from './instances.mjs';
 import { LAUNCHER_PATH } from './launch.mjs';
 import { manualWake } from './manual-wake.mjs';
-import { maskedCapture, viewableCapture } from './pane.mjs';
+import { maskedCapture, viewableCapture } from './pane-capture.mjs';
 import { takeRoute } from './provider-route.mjs';
 import { OrchestratorRuntime } from './runtime.mjs';
 import { SessionProbe } from './session-probe.mjs';
@@ -35,6 +35,7 @@ import { providerReady, SessionSetup } from './setup.mjs';
 import { TmuxDriver } from './tmux/driver.mjs';
 import { sessionWindows } from './windows-poll.mjs';
 
+/** @import { ConsoleSize } from '#web/lib/console-size.mjs' */
 /** @import { Settings } from '#config/types.d.ts' */
 /**
  * @import {
@@ -481,7 +482,7 @@ export class Orchestrator {
   }
 
   /**
-   * @param {import('#web/lib/console-size.mjs').ConsoleSize} [size] - Omit to restore the detached size
+   * @param {ConsoleSize} [size] - Omit to restore the detached size
    * @returns {Promise<boolean>} Whether a human controls the window
    */
   async resizeConsole(size) {

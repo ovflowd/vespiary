@@ -20,6 +20,7 @@ import { checkDirectory, pinDirectory } from './directory.mjs';
 import { copyHashed, removeCreated } from './drops.mjs';
 import { openRegular, sha256Of } from './roots.mjs';
 
+/** @import { FileHandle } from 'node:fs/promises' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { AskNode } from './types.d.ts' */
 
@@ -54,7 +55,7 @@ const stagingDir = ctx => join(ctx.paths.files, 'staging', 'puts');
  * @param {AskNode} ask - Asks the node
  * @param {{ root: string, path: string, size: number }} file - The file
  * and the size the node gave
- * @param {import('node:fs/promises').FileHandle} handle - Where to write
+ * @param {FileHandle} handle - Where to write
  * @returns {Promise<{ size: number, sha256: string }>} What arrived
  */
 const pull = async (ask, file, handle) => {
@@ -149,7 +150,7 @@ export const fetchFile = async (ctx, node, params) => {
  *
  * @param {string} path - Staged path
  * @param {string} digest - Approved sha256
- * @returns {Promise<import('node:fs/promises').FileHandle>} Owned handle
+ * @returns {Promise<FileHandle>} Owned handle
  */
 const verifiedAt = async (path, digest) => {
   await using stack = new AsyncDisposableStack();
@@ -171,7 +172,7 @@ const verifiedAt = async (path, digest) => {
  *
  * @param {string} path - Local destination of the fetch
  * @param {string} digest - Expected content
- * @returns {Promise<import('node:fs/promises').FileHandle>} Owned handle
+ * @returns {Promise<FileHandle>} Owned handle
  */
 export const verifiedFile = async (path, digest) => {
   await using stack = new AsyncDisposableStack();
@@ -183,7 +184,7 @@ export const verifiedFile = async (path, digest) => {
 /**
  * Creates a copy exclusively and checks the bytes actually written.
  *
- * @param {import('node:fs/promises').FileHandle} source - Open source
+ * @param {FileHandle} source - Open source
  * @param {string} path - New file
  * @param {string} digest - Expected content
  */
@@ -289,7 +290,7 @@ export const stageBytes = async (ctx, bytes) => {
  * drop's id.
  *
  * @param {AskNode} ask - Asks the node
- * @param {{ root: string, upload: string, opened: import("node:fs/promises").FileHandle }} drop - The
+ * @param {{ root: string, upload: string, opened: FileHandle }} drop - The
  * inbox, the drop's id and the staged file
  * @returns {Promise<number>} The bytes sent
  */

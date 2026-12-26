@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, it, mock } from 'node:test';
 
-import { pollLoop } from '../hooks.mjs';
+import { pollLoop } from '../use-poll.mjs';
+
+/** @import { TestContext } from 'node:test' */
 
 /**
  * Lets pending promise callbacks run.
@@ -79,7 +81,7 @@ describe('pollLoop', () => {
  * Loads the hooks with a component that renders once, and live events the test
  * sends.
  *
- * @param {import('node:test').TestContext} t - The test
+ * @param {TestContext} t - The test
  * @param {string} name - Makes the module fresh for this test
  * @returns {Promise<{ useResource: any, state: unknown[], handlers: (() => void)[] }>}
  * The hook, the state it set and its live event handlers

@@ -13,7 +13,9 @@ import {
 } from '../terms.mjs';
 import { opened } from './opened.mjs';
 
-/** @type {import('@storybook/preact-vite').Meta<typeof TermsHost>} */
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+
+/** @type {Meta<typeof TermsHost>} */
 export default {
   title: 'Integrations/Terms',
   component: TermsHost,
@@ -122,7 +124,7 @@ const prepare = () => {
     post.mockRestore();
   };
 };
-/** @type {import('@storybook/preact-vite').StoryObj<typeof TermsHost>} */
+/** @type {StoryObj<typeof TermsHost>} */
 export const Banner = {
   beforeEach: prepare,
   render: () => html`<${TermsBanner} reviews=${reviews} /><${TermsHost} />`,
@@ -132,7 +134,7 @@ export const Banner = {
     ).toBeVisible();
   },
 };
-/** @type {import('@storybook/preact-vite').StoryObj<typeof TermsHost>} */
+/** @type {StoryObj<typeof TermsHost>} */
 export const ReminderSeen = {
   beforeEach: prepare,
   render: () => {
@@ -160,7 +162,7 @@ export const ReminderSeen = {
     ).toBeVisible();
   },
 };
-/** @type {import('@storybook/preact-vite').StoryObj<typeof TermsHost>} */
+/** @type {StoryObj<typeof TermsHost>} */
 export const ReviewAll = {
   ...Banner,
   play: async ({ canvasElement }) => {
@@ -199,7 +201,7 @@ export const ReviewAll = {
     }
   },
 };
-/** @type {import('@storybook/preact-vite').StoryObj<typeof TermsHost>} */
+/** @type {StoryObj<typeof TermsHost>} */
 export const BlockedStart = {
   beforeEach: prepare,
   render: () =>

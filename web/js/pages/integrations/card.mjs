@@ -1,13 +1,17 @@
 import { needsSignIn } from '../../components/account-status.mjs';
 import { ActionMenu } from '../../components/action-menu.mjs';
-import { ActionButton } from '../../components/buttons.mjs';
+import {
+  AgentDefault,
+  AgentSettings,
+} from '../../components/agent-default.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { CardAction, CardActions } from '../../components/card-actions.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationCard } from '../../components/integration-card.mjs';
 import { InlineCode } from '../../components/markdown.mjs';
 import { TermsStatus } from '../../components/terms.mjs';
-import { Time } from '../../components/ui.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
 import { KEPT_CREDENTIAL, PLATFORMS } from '../../lib/constants.mjs';
@@ -18,7 +22,6 @@ import { href } from '../../lib/router.mjs';
 import { settingsPath } from '../../lib/settings-search.mjs';
 import { TERMS } from '../../lib/terms.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
-import { AgentDefault, AgentSettings } from './agent-default.mjs';
 import {
   GROUP_TITLES,
   sectionOf,

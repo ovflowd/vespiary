@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { createCodexAdapter } from '#providers/codex/index.mjs';
 
-import { classifyPane } from '../pane.mjs';
+import { classifyPane } from '../pane-input.mjs';
 
 const NOW = Date.UTC(2026, 11, 17, 10, 0);
 const CLAUDE = createClaudeAdapter().paneHints;

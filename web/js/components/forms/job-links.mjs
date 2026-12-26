@@ -1,11 +1,13 @@
 import { html } from '../../lib/html.mjs';
-import { TextField } from '../fields.mjs';
+import { TextField } from '../fields/text-field.mjs';
 import { IssuePicker } from '../reference-picker.mjs';
+
+/** @import { Reference } from '../../lib/references.d.ts' */
 
 /**
  * Include optional grouping and canonical issue URLs in the queue request.
  * @param {Record<string,string>} draft - Form fields
- * @param {import('../../lib/references.d.ts').Reference[]} issues - Selected issues
+ * @param {Reference[]} issues - Selected issues
  */
 export const linkFields = (draft, issues) => {
   const board = draft.board.trim();
@@ -23,7 +25,7 @@ export const linkFields = (draft, issues) => {
 
 /**
  * Collect issue associations and optional board or milestone grouping.
- * @param {{draft:Record<string,string>,set:(key:string)=>(value:string)=>void,form:{issues:import('../../lib/references.d.ts').Reference[],setIssues:(items:import('../../lib/references.d.ts').Reference[])=>void}}} props - Link fields
+ * @param {{draft:Record<string,string>,set:(key:string)=>(value:string)=>void,form:{issues:Reference[],setIssues:(items:Reference[])=>void}}} props - Link fields
  */
 export const JobLinkFields = ({
   draft,

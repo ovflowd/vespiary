@@ -2,41 +2,46 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
 import {
+  chatLoadError,
+  loadChat,
+  mergeMessages,
+  sendChat,
+} from '../../lib/chat/messages.mjs';
+import {
+  chatPreference,
+  saveChatPreference,
+  clampWidth,
+  DEFAULT_WIDTH,
+  MIN_WIDTH,
+  shortcutLabel,
+  toggleChat,
+  WIDTH_KEY,
+} from '../../lib/chat/preferences.mjs';
+import {
   chatCanAttach,
   chatCommands,
   chatDraft,
   chatDraftFiles,
   chatError,
-  chatLoadError,
   chatLoading,
   chatMessages,
   chatOpen,
   inboxOpen,
-  chatPreference,
-  saveChatPreference,
   chatSending,
   chatUnread,
   chatWaiting,
-  clampWidth,
-  DEFAULT_WIDTH,
-  loadChat,
-  mergeMessages,
-  MIN_WIDTH,
-  sendChat,
-  shortcutLabel,
-  toggleChat,
-  WIDTH_KEY,
-} from '../../lib/chat.mjs';
+} from '../../lib/chat/state.mjs';
 import { inConversation } from '../../lib/conversation.mjs';
 import { classes, html } from '../../lib/html.mjs';
 import { connection } from '../../lib/live.mjs';
 import { readMore } from '../../lib/paging.mjs';
-import { IconButton } from '../buttons.mjs';
+import { IconButton } from '../buttons/icon-button.mjs';
 import { Icon } from '../icons.mjs';
 import { PagingFooter, usePrepend } from '../paging.mjs';
 import { SideSheet } from '../side-sheet.mjs';
 import { SkeletonRow } from '../skeleton.mjs';
-import { Empty, ErrorNotice } from '../ui.mjs';
+import { Empty } from '../ui/empty.mjs';
+import { ErrorNotice } from '../ui/error-notice.mjs';
 import { Composer } from './composer.mjs';
 import {
   useNarrow,
@@ -224,7 +229,7 @@ const ChatState = ({ loading, error, offline, empty, canAttach, onRetry }) => {
  * Pages back from the earliest loaded message in the live dock.
  * @param {{current:HTMLDivElement|null}} list - Scroll container
  * @param {ChatPanelProps} props - Thread
- * @returns Top sentinel state
+ * @returns {ReturnType<typeof usePrepend> | null} Top sentinel state
  */
 const useHistory = (list, { history, messages }) => {
   const [resume, setResume] = useState(/** @type {string|null} */ (''));

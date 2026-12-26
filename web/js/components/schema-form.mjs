@@ -8,10 +8,11 @@ import {
   isByteCount,
   MANAGED_ELSEWHERE,
 } from '../lib/settings-labels.mjs';
-import { IconButton } from './buttons.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
 import { FieldRow } from './field-row.mjs';
-import { Fieldset, TextField } from './fields.mjs';
+import { Fieldset } from './fields/fieldset.mjs';
+import { TextField } from './fields/text-field.mjs';
 import { TargetFields } from './model-picker.mjs';
 import { modelSetting } from './model-settings.mjs';
 import { ProviderFallback } from './provider-fallback.mjs';

@@ -10,20 +10,22 @@ import { LoginTool } from '../../components/login-tool.mjs';
 import { PeoplePanel, useChatPlatforms } from '../../components/people.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
 import { SkeletonRow } from '../../components/skeleton.mjs';
-import { Badge, ErrorNotice, Loaded } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Loaded } from '../../components/ui/loaded.mjs';
 import { api } from '../../lib/api.mjs';
 import { AUTH_KIND_LABELS } from '../../lib/constants.mjs';
 import { useClearDraft, useDraftValue } from '../../lib/draft-scope.mjs';
 import { providerLabel } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { canSignIn } from '../../lib/login.mjs';
+import { accountIcon, sourceIcon } from '../../lib/project-sources.mjs';
 import { href } from '../../lib/router.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { SignIn } from '../accounts/sign-in.mjs';
 import { AccountForm as GitAccountForm } from '../git/account-form.mjs';
 import { DeviceSignIn } from '../git/device-sign-in.mjs';
 import { ProjectWithAccount } from '../projects/import-dialog.mjs';
-import { accountIcon, sourceIcon } from '../projects/sources.mjs';
 import { StepFooter, StepSection } from './steps.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */

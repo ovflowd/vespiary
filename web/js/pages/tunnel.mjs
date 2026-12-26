@@ -1,14 +1,17 @@
 import { useContext, useState } from 'preact/hooks';
 
 import { Connections, TunnelSummary } from '../components/tunnel-summary.mjs';
-import { ErrorNotice, PageHeader } from '../components/ui.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
 import { html } from '../lib/html.mjs';
 import { location, href } from '../lib/router.mjs';
 import { TunnelContext } from '../lib/tunnel.mjs';
 import { AddNodeDialog } from './nodes/add-node.mjs';
 
+/** @import { Markup } from '../types.d.ts' */
+
 /** Keep enrollment available while monitoring the local listener.
- * @returns {import('../types.d.ts').Markup} Tunnel page
+ * @returns {Markup} Tunnel page
  */
 export const TunnelPage = () => {
   const hub = useContext(TunnelContext);

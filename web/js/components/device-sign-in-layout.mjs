@@ -1,7 +1,7 @@
 import { html } from '../lib/html.mjs';
-import { CopyValue } from './buttons.mjs';
+import { CopyValue } from './buttons/copy-value.mjs';
 import { DeviceCode, QrCode, SIGN_IN_QR_ALT } from './qr-code.mjs';
-import { Badge } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
 

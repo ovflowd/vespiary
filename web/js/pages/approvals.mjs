@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'preact/hooks';
 
 import { CliCommands } from '../components/cli-commands.mjs';
 import { Tabs } from '../components/tabs.mjs';
-import { PageHeader } from '../components/ui.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
 import { DECIDED_APPROVAL_STATES } from '../lib/constants.mjs';
 import { html } from '../lib/html.mjs';
 import { focusPageTitle } from '../lib/page-focus.mjs';
@@ -14,13 +14,14 @@ import { PendingView } from './approvals/pending.mjs';
 import { SingleView } from './approvals/single.mjs';
 import { MergeQueue } from './queue/merge-panel.mjs';
 
+/** @import { Tab } from '../components/tabs.mjs' */
 /** @import { Markup } from '../types.d.ts' */
 
 /**
  * The tabs, the pending one with how many wait.
  *
  * @param {number | undefined} pending - Approvals waiting, when known
- * @returns {import('../components/tabs.mjs').Tab[]} The tabs
+ * @returns {Tab[]} The tabs
  */
 const tabsOf = pending => [
   { id: 'pending', label: 'Pending', count: pending },

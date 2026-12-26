@@ -1,13 +1,16 @@
 import { z } from 'zod';
 
+/** @import { Row } from '#store/types.d.ts' */
+/** @import { QueueDeps } from '../types.d.ts' */
+
 export const accountFields = {
   accountId: z.string().min(1).nullish(),
   accountFailover: z.boolean().optional(),
 };
 
 /** Update a pin under the caller's job lock, preserving it on unrelated edits.
- * @param {import('../types.d.ts').QueueDeps} deps - Queue
- * @param {import('#store/types.d.ts').Row} row - Locked job
+ * @param {QueueDeps} deps - Queue
+ * @param {Row} row - Locked job
  * @param {Record<string,unknown>} metadata - Metadata saved by the caller
  * @param {{accountId?:string|null,accountFailover?:boolean}} patch - Override
  */

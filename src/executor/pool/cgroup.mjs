@@ -2,11 +2,11 @@ import { readFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 
+import { readCgroupPath } from '#core/cgroup-stats.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 
 import { SYSTEMD_PROBE_TIMEOUT_MS } from '../constants.mjs';
 import { systemdAvailable, withUserRuntimeDir } from '../launcher.mjs';
-import { readCgroupPath } from '../proc.mjs';
 
 /** @import { ExecutorRuntime, TrackedJob } from '../types.d.ts' */
 

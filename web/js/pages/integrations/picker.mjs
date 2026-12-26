@@ -1,23 +1,21 @@
 import { useState } from 'preact/hooks';
 
-import { CopyValue } from '../../components/buttons.mjs';
+import { CopyValue } from '../../components/buttons/copy-value.mjs';
 import { ChannelForm } from '../../components/channels/channel-form.mjs';
 import { Modal } from '../../components/dialog.mjs';
 import { ProviderAccounts } from '../../components/forms/account-cards.mjs';
 import { MarketBack } from '../../components/marketplace.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import {
-  Empty,
-  PageHeader,
-  ErrorNotice,
-  Loaded,
-} from '../../components/ui.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Loaded } from '../../components/ui/loaded.mjs';
+import { PageHeader } from '../../components/ui/page-header.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { canSignIn } from '../../lib/login.mjs';
 import { href } from '../../lib/router.mjs';
 import { settingsPath } from '../../lib/settings-search.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { SignIn } from '../accounts/sign-in.mjs';
 import { AccountForm as GitAccountForm } from '../git/account-form.mjs';
 import { ConnectionForm } from '../git/connection-form.mjs';

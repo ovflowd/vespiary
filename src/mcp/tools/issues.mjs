@@ -13,9 +13,10 @@ import { assertIssueWrites } from '#services/issues/writes.mjs';
 import { readableProjects, seesProject } from '#services/read-scope.mjs';
 
 import { confirmIfPerson, confirmInput, confirmThen } from './confirm.mjs';
+import { defineTool } from './definition.mjs';
 import { jobId, requestId } from './input-schemas.mjs';
 import { issueScope, issueSender } from './issue-scope.mjs';
-import { defineTool, result } from './shared.mjs';
+import { result } from './result.mjs';
 
 /** @import {ToolCall} from '../types.d.ts' */
 
@@ -52,6 +53,18 @@ const writeProject = async (call, args) => {
 /** @param {ToolCall} call - Authenticated principal */
 const writerOf = call => ({ actor: call.auth.actor, via: 'mcp' });
 
+const issueCommentInput = z.strictObject({
+  ...numberInput,
+  ...confirmInput,
+  body: z.string().trim().min(1).max(1400),
+});
+
+const issueUpdateInput = z.strictObject({
+  ...numberInput,
+  ...confirmInput,
+  patch: issuePatch.refine(patch => Object.keys(patch).length > 0),
+});
+
 export const issueTools = [
   defineTool({
     name: 'issue_lookup',
@@ -67,8 +80,8 @@ export const issueTools = [
     }),
     /**
      * Process the validated issue command.
-     * @param args - Validated command
-     * @param call - Authenticated caller
+     * @param {{ request_id?: string; project?: string; ref: string }} args - Validated command
+     * @param {ToolCall} call - Authenticated caller
      */
     async run(args, call) {
       const sender = await issueSender(call, args.request_id);
@@ -101,8 +114,8 @@ export const issueTools = [
     }),
     /**
      * Process the validated issue command.
-     * @param args - Validated command
-     * @param call - Authenticated caller
+     * @param {{ job_id: string; ref: string; request_id?: string }} args - Validated command
+     * @param {ToolCall} call - Authenticated caller
      */
     async run(args, call) {
       const sender = await issueSender(call, args.request_id);
@@ -155,15 +168,11 @@ export const issueTools = [
       'Post an issue comment through the project grant. Chat actions require an assigned owner request_id and owner approval of the exact comment.',
     access: 'orchestrator',
     annotations: { destructiveHint: false, openWorldHint: true },
-    input: z.strictObject({
-      ...numberInput,
-      ...confirmInput,
-      body: z.string().trim().min(1).max(1400),
-    }),
+    input: issueCommentInput,
     /**
      * Process the validated issue command.
-     * @param args - Validated command
-     * @param call - Authenticated caller
+     * @param {z.output<typeof issueCommentInput>} args - Validated command
+     * @param {ToolCall} call - Authenticated caller
      */
     async run(args, call) {
       const { project, sender } = await writeProject(call, args);
@@ -221,15 +230,11 @@ export const issueTools = [
     access: 'orchestrator',
     confirm: 'ask',
     annotations: { destructiveHint: true, openWorldHint: true },
-    input: z.strictObject({
-      ...numberInput,
-      ...confirmInput,
-      patch: issuePatch.refine(patch => Object.keys(patch).length > 0),
-    }),
+    input: issueUpdateInput,
     /**
      * Process the validated issue command.
-     * @param args - Validated command
-     * @param call - Authenticated caller
+     * @param {z.output<typeof issueUpdateInput>} args - Validated command
+     * @param {ToolCall} call - Authenticated caller
      */
     async run(args, call) {
       const { project, sender } = await writeProject(call, args);

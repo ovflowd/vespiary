@@ -1,8 +1,9 @@
 import { z } from 'zod';
 
+import { authOf } from '#api/auth/caller.mjs';
 import { requireRead } from '#api/auth/guard.mjs';
 import { visibleProject } from '#api/auth/scope.mjs';
-import { authOf, idParams, validate } from '#api/helpers.mjs';
+import { idParams, validate } from '#api/validation.mjs';
 import { jobTotal, ownJobCapacity } from '#executor/capacity.mjs';
 
 import { DETECT_REFRESH_FLOOR_MS } from './constants.mjs';
@@ -13,17 +14,13 @@ import { providerRoles } from './provider-roles.mjs';
 import { getProvider, listProviders } from './registry.mjs';
 import { registerSessionRoutes } from './session-routes.mjs';
 
-export { loginStartBody } from './login-routes.mjs';
-export { detectQuery, providerModelsQuery } from './model-routes.mjs';
-export { loginCodeBody } from './session-routes.mjs';
-
+/** @import { JobTarget } from './provider-roles.mjs' */
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { JobCapacity } from '#executor/types.d.ts' */
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Account } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { LoginSessions } from './login-sessions.mjs' */
-
 /** @import { Detector, ProviderAdapter, ProviderStatus } from './types.d.ts' */
 
 export const providerListQuery = detectQuery.extend({
@@ -118,7 +115,7 @@ const needsLogin = (adapter, all, node) => {
  * @param {ProviderAdapter} adapter - The provider
  * @param {Settings} all - Every settings section
  * @param {ProviderStatus} status - What detection found, and the login
- * @param {{node:NodeInfo,target?:import('./provider-roles.mjs').JobTarget}} context - Host and job defaults
+ * @param {{node:NodeInfo,target?:JobTarget}} context - Host and job defaults
  * @returns {Record<string, unknown>} The status the API returns
  */
 const describeProvider = (

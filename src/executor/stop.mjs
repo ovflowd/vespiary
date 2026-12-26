@@ -1,10 +1,10 @@
 import { join } from 'node:path';
 
-import { writeFileAtomic } from '#core/fs.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
+import { verifiedProcess, signalGroup } from '#core/proc.mjs';
 
 import { KILL_SLACK_MS, STOP_FILE } from './constants.mjs';
 import { readPid } from './job-files.mjs';
-import { verifiedProcess, signalGroup } from './proc.mjs';
 import { bestEffort, hold, track } from './runtime.mjs';
 
 /** @import { ExecutorRuntime, StopReason, TrackedJob } from './types.d.ts' */

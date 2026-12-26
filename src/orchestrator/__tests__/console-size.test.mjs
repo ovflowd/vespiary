@@ -3,7 +3,7 @@ import { it } from 'node:test';
 
 import { consoleSize } from '#web/lib/console-size.mjs';
 
-import { promptInput } from '../pane.mjs';
+import { promptInput } from '../pane-input.mjs';
 import { createTmux } from '../tmux/client.mjs';
 
 it('fits whole cells and limits both dimensions', () => {

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { it, mock } from 'node:test';
 
-import { controls } from '#git/queue/merge.mjs';
+import { controls } from '#git/queue/control.mjs';
 
+mock.module('#git/queue/control.mjs', {
+  namedExports: { controls, control: async () => {} },
+});
 mock.module('#git/queue/merge.mjs', {
   namedExports: {
-    controls,
-    control: async () => {},
     lanes: async () => [
       {
         project: 'web',

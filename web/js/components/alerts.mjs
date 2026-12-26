@@ -6,18 +6,20 @@ import { html } from '../lib/html.mjs';
 import { previewLink } from '../lib/job-references.mjs';
 import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
-import { NudgeDialog } from '../pages/orchestrator/controls.mjs';
 import { emptyAlerts } from './alert-empty.mjs';
 import { useDismissal } from './alert-selection.mjs';
-import { CopyButton } from './buttons.mjs';
-import { SearchField } from './fields.mjs';
+import { CopyButton } from './buttons/copy-button.mjs';
+import { SearchField } from './fields/search-field.mjs';
 import { FilterChips } from './filter-chips.mjs';
 import { Icon } from './icons.mjs';
 import { FilterBar } from './list-controls.mjs';
+import { NudgeDialog } from './nudge-dialog.mjs';
 import { TruncatedText, workTitle } from './truncated-text.mjs';
-import { Badge, Card, Time } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { Card } from './ui/card.mjs';
+import { Time } from './ui/time.mjs';
 
-/** @import {LiveEvent} from '../types.d.ts' */
+/** @import { LiveEvent, Markup } from '../types.d.ts' */
 /** @import {AlertGroup} from '../lib/alerts.mjs' */
 /** @typedef {Map<string,string>} Names */
 /** @typedef {(id:string)=>void} Wake */
@@ -148,7 +150,7 @@ const groupLabel = ({ events, title }, bulk) =>
     ? `${new Set(events.map(e => e.data.workId ?? e.subject?.id)).size} ready to land`
     : title;
 
-/** @param {{group:AlertGroup,names:Names,wake:Wake,check?:import("../types.d.ts").Markup}} props - A single disclosure */
+/** @param {{group:AlertGroup,names:Names,wake:Wake,check?:Markup}} props - A single disclosure */
 const Row = ({ group, names, wake, check }) => {
   const { events, severity, ready, resolved, stale } = group;
   const [event] = events;
@@ -255,7 +257,7 @@ function useFading(events, groups) {
 }
 
 /** The dialog outlives its row, which can go while someone is still typing.
- * @returns {{wake:Wake,dialog:import('../types.d.ts').Markup}} Opener and dialog */
+ * @returns {{wake:Wake,dialog:Markup}} Opener and dialog */
 function useWake() {
   const [state, set] = useState({ id: 'main', open: false });
   /** @type {Wake} */
@@ -320,7 +322,7 @@ const Filters = ({ groups, filter, setFilter, query, search }) => {
     <//>`;
 };
 
-/** @param {{events:LiveEvent[],names:Names,full?:boolean,historyFooter?:import('../types.d.ts').Markup,dismiss?:(ids:number[])=>Promise<void>}} props - Scoped events, display names and what an owner may do */
+/** @param {{events:LiveEvent[],names:Names,full?:boolean,historyFooter?:Markup,dismiss?:(ids:number[])=>Promise<void>}} props - Scoped events, display names and what an owner may do */
 export const Alerts = ({
   events,
   names,
