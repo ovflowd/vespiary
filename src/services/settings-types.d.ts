@@ -30,7 +30,24 @@ export interface SettingsWriteOptions {
    * the write, before anything is stored: it throws to refuse.
    */
   check?: (changes: SettingsChange[]) => Promise<void> | void;
+  /**
+   * Asks an owner for their passkey before the landing approval rule gets
+   * looser. Without it such a write is refused.
+   */
+  confirmLoosening?: ConfirmLoosening;
 }
+
+/** The landing approval rule as it is and as a write would leave it. */
+export interface LandingChange {
+  before: Settings['landing'];
+  after: Settings['landing'];
+  /** Set for the rule of one project. */
+  project?: { id: string | null; name: string };
+}
+
+export type ConfirmLoosening = (
+  change: LandingChange & { sentence: string }
+) => Promise<void>;
 
 /** A section as it is and as a write would leave it. */
 export interface SettingsChange {

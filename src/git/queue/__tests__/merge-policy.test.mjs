@@ -3,11 +3,11 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
+import { grantCovers } from '../approvals.mjs';
 import { control, controls } from '../control.mjs';
 import { regressions } from '../evidence.mjs';
 import { nextEntry } from '../merge.mjs';
 import { tick } from '../processor.mjs';
-import { approver } from '../standing-grant.mjs';
 import { readLane } from '../state.mjs';
 import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
 
@@ -51,7 +51,7 @@ it('orders eligible work, skips failed dependencies and gates standing approvals
   /** @param {number} now - Current time
    * @param {object} [changes] - Other settings */
   const by = (now, changes) =>
-    approver(
+    grantCovers(
       lane,
       dependent,
       now,

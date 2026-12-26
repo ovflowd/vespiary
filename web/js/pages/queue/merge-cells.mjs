@@ -20,6 +20,7 @@ import {
   workText,
 } from '../../lib/merge-queue.mjs';
 import {
+  approvalCount,
   bareReason,
   plainReason,
   retirement,
@@ -157,6 +158,7 @@ export function statusCell({ e, active, byId }) {
   const status = blocked ? 'blocked' : visible;
   const reason = statusReason(e, byId);
   const tries = triesText(e, Date.now());
+  const approvals = approvalCount(e);
   const notes = [mostlyLanded(e), company(e)].filter(Boolean);
   return html`<td class="merge-state">
     <div class="merge-line merge-meta small muted">
@@ -168,6 +170,7 @@ export function statusCell({ e, active, byId }) {
       ${tries && html`<span>${tries}</span>`}
     </div>
     ${reason && html`<${Reason} text=${reason} whole=${Boolean(e.needsPerson || e.landingDenied)} />`}
+    ${approvals && html`<div class="small muted">${approvals}</div>`}
     ${e.work && html`<${Work} work=${e.work} />`}
     ${notes.map(note => html`<div class="small muted">${note}</div>`)}
   </td>`;

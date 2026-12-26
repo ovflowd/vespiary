@@ -1,6 +1,7 @@
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 
 import { needsReconciliation, waitingEntry } from './edit-entry.mjs';
+import { unapprove } from './entry-approvals.mjs';
 import { missingOrConflict } from './errors.mjs';
 import { replaced } from './range-approval.mjs';
 import { assertOrigins } from './repair-origin.mjs';
@@ -75,7 +76,7 @@ export async function heldRepairs(ctx, options, lane, { entry, source }) {
 export function retire(e, reason) {
   e.state = 'retired';
   e.reason = reason;
-  delete e.approved;
+  unapprove(e);
   delete e.retryAt;
 }
 

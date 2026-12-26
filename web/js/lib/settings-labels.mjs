@@ -8,6 +8,10 @@ import { sentenceCase } from './format.mjs';
 export const HINTS = /** @type {Record<string, string>} */ ({
   'providers.grok.allowRules':
     'Add one Grok Build rule at a time. Bash(cargo test) allows that prefix across all projects, including reviews.',
+  'landing.minApprovals':
+    'Different people who have to approve the same tested commit.',
+  'landing.countOwnApprovals':
+    'Off: whoever queued or wrote the work does not approve it, unless nobody else can.',
   'mergeQueue.checks':
     'One executable and its arguments per check. For Vespiary try npm test, npm run lint and npm run typecheck.',
   'mergeQueue.jobChecks':
@@ -159,6 +163,8 @@ export const HINTS = /** @type {Record<string, string>} */ ({
 export const SECTION_DESCRIPTIONS = /** @type {Record<string, string>} */ ({
   mergeQueue:
     'How reviewed work lands, for every project that sets nothing else.',
+  landing:
+    'Who has to approve a landing, for every project that sets nothing else. Loosening this asks for your passkey.',
   instance: 'Name, public address and time zone.',
   orchestrator:
     'Which agent coordinates, how it runs, and when it is nudged or restarted.',
@@ -206,6 +212,7 @@ const LABELS = /** @type {Record<string, string>} */ ({
   providers: 'Agents',
   allowRules: 'Allowed commands',
   mergeQueue: 'Merge queue',
+  landing: 'Landing approvals',
   fallbackRows: 'Fallbacks',
   queueReviewedWork: 'Add reviewed work automatically',
   autoCleanUp: 'Clean up follow-ups automatically',

@@ -473,7 +473,7 @@ it('keeps an open decision when only the update moved the queue', async () => {
     'Land tested commit',
     'person:owner'
   );
-  assert.deepEqual(valid, { lands: true, alone: false });
+  assert.deepEqual(valid, { lands: true, own: false, allowed: true });
 });
 
 it('withdraws a landing request that no queue knows', async () => {

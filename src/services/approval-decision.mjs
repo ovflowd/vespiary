@@ -119,11 +119,11 @@ const answersOwn = (approval, decision) =>
   clarifiesRequest(approval, decision) || settlesOwnLanding(approval, decision);
 
 /** Whoever queued work decides about its landing only if the merge queue found
- * that nobody else can.
+ * that they may.
  * @param {Approval} approval - Pending approval
  * @param {ApprovalDecision} decision - Authenticated response */
 function settlesOwnLanding(approval, decision) {
-  if (decision.onlyApprover !== true) {
+  if (decision.landingChecked !== true) {
     return false;
   }
   if (approval.kind === 'land') {

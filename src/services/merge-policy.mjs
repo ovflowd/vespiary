@@ -8,6 +8,7 @@ import {
   stallTimeoutMin,
 } from '#config/sections/agents.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
+import { projectRules } from '#config/sections/landing.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
@@ -213,6 +214,7 @@ const projectSettings = z.looseObject({
   protectedBranches: patterns.optional(),
   land: landPolicy.optional(),
   mergeQueue: landPolicy.optional(),
+  rules: projectRules.optional(),
 });
 
 /** Validate without materializing defaults over inherited settings.

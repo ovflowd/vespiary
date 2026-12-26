@@ -7,6 +7,7 @@ import {
   swarmSchema,
 } from '../../../../src/config/sections/agents.mjs';
 import { gitPolicySchema } from '../../../../src/config/sections/git-policy.mjs';
+import { landingSchema } from '../../../../src/config/sections/landing.mjs';
 import { mergeQueueSchema } from '../../../../src/config/sections/merge-queue.mjs';
 import { messagingSchema } from '../../../../src/config/sections/messaging.mjs';
 import { requestSettingsSchema } from '../../../../src/config/sections/requests.mjs';
@@ -127,6 +128,10 @@ export default {
         url.pathname.endsWith('/settings/executor')
       ) {
         return Response.json({ value: { limits: { memoryMax: null } } });
+      }
+      // The merge queue page shows a project's landing approvals too.
+      if (url.pathname.endsWith('/settings/landing')) {
+        return Response.json({ value: landingSchema.parse(undefined) });
       }
       if (url.pathname.endsWith(`/settings/${section}`)) {
         if (init?.method === 'PATCH') {

@@ -5,6 +5,7 @@ import { conflict, forbidden } from '#core/errors.mjs';
 
 import { contributors } from '../contributors.mjs';
 import { saveControl } from './adoption.mjs';
+import { holdsRight, NEEDS_OWNER, settle, turnedDownBy } from './approvals.mjs';
 import { settleBatches } from './batch.mjs';
 import {
   assertIdle,
@@ -13,6 +14,7 @@ import {
   sortEntries,
 } from './edit-entry.mjs';
 import { addReviewed, forgetRemoval } from './enrollment-commands.mjs';
+import { forgetApprovals } from './entry-approvals.mjs';
 import { rejectDuplicate } from './equivalence.mjs';
 import { changeFailed, coversFailed } from './failed-entries.mjs';
 import {
@@ -23,10 +25,10 @@ import {
 import { policyFor } from './policy.mjs';
 import { resolveOutcome } from './reconcile.mjs';
 import { setAutomatic } from './rules.mjs';
-import { grantStanding } from './standing-grant.mjs';
+import { grantStanding, TURNED_DOWN } from './standing-grant.mjs';
 import { readLane, reviewed } from './state.mjs';
 
-/** @import { QueueControl, Enrollment, Lane } from './types.d.ts' */
+/** @import { QueueControl, Enrollment, Entry, Lane } from './types.d.ts' */
 /** @import { Project, Job } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 
@@ -64,6 +66,7 @@ export const controls = z.strictObject({
     'fix',
     'retry-failed',
     'remove-failed',
+    'withdraw-rejection',
   ]),
   outcome: z.enum(['landed', 'landed-descendant', 'not-landed']).optional(),
   id: z.string().min(1).max(100),
@@ -81,6 +84,40 @@ export const controls = z.strictObject({
     .optional(),
 });
 
+/** Queue reviewed work.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Project} p - Its project
+ * @param {Lane} lane - Project queue
+ * @param {{job:Job,input:z.infer<typeof controls> & {enrollment?:Enrollment},actor:string,owner:boolean,behind?:{tokenId?:string}}} command - What to add, and who asks */
+async function add(ctx, p, lane, { job, input, actor, owner, behind }) {
+  const { entries } = lane;
+  const review = await reviewed(ctx, p, job, input.enrollment);
+  if (owner) {
+    forgetRemoval(entries, job.id);
+  }
+  const named = { id: job.id, author: job.createdBy, requester: actor };
+  const people = await contributors(ctx, lane, named, behind?.tokenId);
+  addReviewed(entries, job, review, { ...input, requester: actor, people });
+  await rejectDuplicate(ctx, p, lane, job);
+}
+/** Add the caller's approval, and mark the entry once there are enough.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Project queue
+ * @param {z.infer<typeof controls>} input - What to approve
+ * @param {{by:string,at:number,passkey?:string}} caller - Who, when and with which passkey
+ * @returns {Promise<boolean>} Whether they had a part in the work */
+async function approve(ctx, lane, input, caller) {
+  const own = await assertApprover(ctx, lane, input.id, caller.by);
+  edit(lane.entries, input, caller);
+  const entry = /** @type {Entry} */ (
+    lane.entries.find(e => e.id === input.id)
+  );
+  const enough = await settle(ctx, lane, entry);
+  if (enough) {
+    entry.state = 'approved';
+  }
+  return own;
+}
 /** @param {ModuleContext} ctx - Daemon
  * @param {z.infer<typeof controls> & {enrollment?:Enrollment}} input - Command */
 const resolveWork = async (ctx, { action, id, enrollment }) => {
@@ -97,12 +134,13 @@ const resolveWork = async (ctx, { action, id, enrollment }) => {
 /** @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Git project
  * @param {Lane} lane - Its queue
- * @param {QueueControl} command - Owner request */
-const configure = async (ctx, p, lane, { input, actor }) => {
+ * @param {QueueControl & {passkey?:string}} command - Owner request */
+const configure = async (ctx, p, lane, { input, actor, passkey }) => {
   const { action } = input;
   const { bases } = await policyFor(ctx, p);
   if (action === 'grant') {
-    await grantStanding(ctx, p, lane, { actor, hours: input.hours });
+    const { hours } = input;
+    await grantStanding(ctx, p, lane, { actor, hours, passkey });
   } else if (action === 'revoke') {
     delete lane.grant;
   } else if (switches.has(action)) {
@@ -118,6 +156,42 @@ const configure = async (ctx, p, lane, { input, actor }) => {
     }
   }
 };
+/** An owner takes back every rejection of an entry, so it can be approved.
+ * What those who said no had approved before, standing or not, stays gone. An
+ * older round cannot speak for a newer one, so only work that waits for a
+ * decision takes this.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Project queue
+ * @param {string} id - Turned down work
+ * @param {string} actor - Owner */
+async function withdrawRejection(ctx, lane, id, actor) {
+  const held = await holdsRight(ctx, lane, actor);
+  if (!held) {
+    throw forbidden(NEEDS_OWNER);
+  }
+  const entry = lane.entries.find(e => e.id === id);
+  if (entry?.state !== 'needs decision') {
+    throw conflict(
+      'Only work waiting for a decision can have its rejection withdrawn'
+    );
+  }
+  const { vetoes } = await turnedDownBy(ctx, lane, entry);
+  const rounds = lane.entries.filter(
+    row => row === entry || (row.series && row.series === entry.series)
+  );
+  for (const row of rounds) {
+    forgetApprovals(row, vetoes);
+  }
+  if (vetoes.includes(String(lane.grant?.actor))) {
+    delete lane.grant;
+  }
+  entry.lifted = { ...entry.lifted, '*': ctx.clock.now() };
+  delete entry.decisionRef;
+  if (entry.reason === TURNED_DOWN) {
+    delete entry.reason;
+    delete entry.unproven;
+  }
+}
 /** @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Project
  * @param {Job} job - Failed work
@@ -146,10 +220,15 @@ async function fix(ctx, lane, job, actor) {
   e.fix = child.id;
 }
 /** @param {ModuleContext} ctx - Daemon
- * @param {z.infer<typeof controls> & {enrollment?:Enrollment,batch?:{id:string,requested:number},behind?:{actorPersonId?:string|null,tokenId?:string}}} command - Validated command, with the person and token behind it for the audit log
+ * @param {z.infer<typeof controls> & {enrollment?:Enrollment,batch?:{id:string,requested:number},behind?:{actorPersonId?:string|null,tokenId?:string},passkey?:string}} command - Validated command, with the person and token behind it for the audit log and the passkey that confirmed it
  * @param {string} actor - Caller
  * @param {boolean} owner - Owner session or local socket */
-export async function control(ctx, { behind, ...input }, actor, owner) {
+export async function control(
+  ctx,
+  { behind, passkey, ...input },
+  actor,
+  owner
+) {
   const { action } = input;
   const { projects, audit, kv } = ctx.services;
   const job = await resolveWork(ctx, input);
@@ -164,35 +243,31 @@ export async function control(ctx, { behind, ...input }, actor, owner) {
   }
   const lane = structuredClone(old);
   const entries = lane.entries;
-  let alone = false;
+  let own = false;
   if (coversFailed(action)) {
     return changeFailed(ctx, p, { old, lane }, { input, actor, behind });
   }
   if (!job) {
-    await configure(ctx, p, lane, { input, actor });
+    await configure(ctx, p, lane, { input, actor, passkey });
+  } else if (action === 'withdraw-rejection') {
+    await withdrawRejection(ctx, lane, id, actor);
   } else if (action === 'fix') {
     await fix(ctx, lane, job, actor);
   } else if (action === 'add') {
-    const review = await reviewed(ctx, p, job, input.enrollment);
-    if (owner) {
-      forgetRemoval(entries, job.id);
-    }
-    const named = { id: job.id, author: job.createdBy, requester: actor };
-    const people = await contributors(ctx, lane, named, behind?.tokenId);
-    addReviewed(entries, job, review, { ...input, requester: actor, people });
-    await rejectDuplicate(ctx, p, lane, job);
+    await add(ctx, p, lane, { job, input, actor, owner, behind });
+  } else if (action === 'approve') {
+    const caller = { by: actor, at: ctx.clock.now(), passkey };
+    own = await approve(ctx, lane, input, caller);
   } else {
     if (action === 'retry') {
       // The next pass would retire it while its fix is still open.
       await reviewed(ctx, p, job);
-    } else if (action === 'approve') {
-      alone = await assertApprover(ctx, lane, id, actor);
     }
-    edit(entries, input, actor);
+    edit(entries, input, { by: actor, at: ctx.clock.now() });
   }
   settleBatches(lane);
   sortEntries(entries);
-  await recordLand(ctx, lane, input, { actor, alone });
+  await recordLand(ctx, lane, input, actor);
   // If a pass saved the queue in between, the setting must not change either.
   await kv.transaction(async () => {
     await saveControl(ctx, p, { old, lane, action });
@@ -205,7 +280,7 @@ export async function control(ctx, { behind, ...input }, actor, owner) {
       via: 'merge-queue',
       action: `merge.${action}`,
       target: id,
-      data: { ...input, ...ownApproval(alone) },
+      data: { ...input, ...ownApproval(own) },
     });
   });
 }

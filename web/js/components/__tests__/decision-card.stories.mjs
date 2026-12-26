@@ -255,6 +255,20 @@ export const LandingOwnWork = {
   },
 };
 
+/** The second of two approvals.
+ * @type {StoryObj<typeof DecisionCard>} */
+export const LandingSecondApproval = {
+  args: {
+    approval: { ...queued, counted: [{ name: 'Ada' }], needed: 2 },
+  },
+  render: Landing.render,
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByText('Details'));
+    const count = await canvas.findByText('1 of 2 approvals (Ada)');
+    await expect(count).toBeVisible();
+  },
+};
+
 /** An answered landing as the history opens it.
  * @type {StoryObj<typeof DecisionCard>} */
 export const LandingAnswered = {

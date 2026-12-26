@@ -14,6 +14,7 @@ import { forUpdate } from '#store/sql.mjs';
 
 import { raiseOnce } from './alert-lifecycle.mjs';
 import { SERIALIZABLE, SOURCE_WRITE_KIND } from './constants.mjs';
+import { assertProjectRules } from './landing-rules.mjs';
 import {
   serializeOverrides,
   overrideSchema,
@@ -28,7 +29,7 @@ import { changed as writeChanged } from './source-writes.mjs';
 
 /** @import { ProjectDeps as ImportedProjectDeps } from './push-default.mjs' */
 /** @import { SqlValue } from '#store/types.d.ts' */
-/** @import { Project, ProjectsService, ServiceDeps, SettingsService } from './types.d.ts' */
+/** @import { ConfirmLoosening, Project, ProjectsService, ServiceDeps, SettingsService } from './types.d.ts' */
 /** @typedef {ImportedProjectDeps & {settings: SettingsService}} ProjectDeps */
 
 export const PROJECT_NAME = /^[a-z0-9][a-z0-9._-]{0,62}$/;
@@ -265,9 +266,10 @@ const get = async (deps, idOrName, options) => {
  *
  * @param {ProjectDeps} deps - Project and Git services
  * @param {z.input<typeof createSchema>} input - Name, source and defaults
+ * @param {{ confirmLoosening?: ConfirmLoosening }} [options] - As of `update`
  * @returns {Promise<Project>} The project
  */
-const create = async (deps, input) => {
+const create = async (deps, input, { confirmLoosening } = {}) => {
   const { store, tx, clock } = deps;
   const data = parseInput(createSchema, input, 'project');
   const id = newId(ID_PREFIX.project);
@@ -290,6 +292,7 @@ const create = async (deps, input) => {
     }
 
     await validateProjectTargets(deps.settings, {}, data.providerOverrides);
+    await assertProjectRules(deps, null, data, confirmLoosening);
     await store.run(
       `INSERT INTO projects (id, name, source_kind, source, default_branch, setup_command, review_install, push_branches, labels,
          provider_overrides, remote_id, sync, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -324,13 +327,15 @@ const create = async (deps, input) => {
  * @param {ProjectDeps} deps - Project services
  * @param {string} idOrName - The project id or name
  * @param {z.input<typeof updateSchema>} patch - The fields to change
- * @param {{ revision?: number, check?: ProjectCheck }} [options] - The revision
- * it was made from, for a conditional update, and what must hold of the
- * change, checked inside the write before anything is stored
+ * @param {{ revision?: number, check?: ProjectCheck, confirmLoosening?: ConfirmLoosening }} [options] - The
+ * revision it was made from, for a conditional update, what must hold of the
+ * change, checked inside the write before anything is stored, and how to ask an
+ * owner before the landing approval rule gets looser
  * @returns {Promise<Project>} The updated project
  */
-const update = (deps, idOrName, patch, { revision, check } = {}) =>
+const update = (deps, idOrName, patch, options = {}) =>
   deps.tx.run(async () => {
+    const { revision, check, confirmLoosening } = options;
     const data = parseInput(updateSchema, patch, 'project update');
     const current = await get(deps, idOrName, {
       lock: true,
@@ -349,6 +354,7 @@ const update = (deps, idOrName, patch, { revision, check } = {}) =>
       data.providerOverrides
     );
     await check?.(current, data);
+    await assertProjectRules(deps, current, data, confirmLoosening);
 
     const changes = changedColumns(data, current.providerOverrides?.ci);
 

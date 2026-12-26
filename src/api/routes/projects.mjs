@@ -19,6 +19,7 @@ import { expectedVersion } from '../revision.mjs';
 import { projectAction } from '../sensitive-words.mjs';
 import { idParams, validate } from '../validation.mjs';
 import { followupScope } from './followups.mjs';
+import { confirmLoosening } from './landing-confirm.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */
@@ -137,7 +138,9 @@ const createProject = async (ctx, request, reply) => {
     await assertFolder(ctx.config, body.source);
   }
 
-  const project = await ctx.services.projects.create(body);
+  const project = await ctx.services.projects.create(body, {
+    confirmLoosening: confirmLoosening(ctx, authOf(request)),
+  });
 
   await audit(ctx.services, request, {
     action: 'project.create',
@@ -178,15 +181,20 @@ const updateProject = async (ctx, request) => {
     await assertFolder(ctx.config, body.source);
   }
 
+  const { rules } = /** @type {any} */ (current.providerOverrides);
   const project = await ctx.services.projects.update(id, body, {
     revision: expectedVersion(request),
     check: confirmedChange(ctx, authOf(request)),
+    confirmLoosening: confirmLoosening(ctx, authOf(request)),
   });
 
   await audit(ctx.services, request, {
     action: 'project.update',
     target: project.id,
-    data: request.body,
+    data: {
+      .../** @type {Record<string, unknown>} */ (request.body),
+      ...(rules && { rulesBefore: rules }),
+    },
   });
 
   return project;
@@ -230,7 +238,7 @@ const ROUTES = [
     method: 'POST',
     url: '/projects',
     preHandler: requireAdmin(),
-    sensitive: { lines: ['commands'], action: addsFolder },
+    sensitive: { lines: ['commands', 'landing'], action: addsFolder },
     handler: createProject,
   },
   {
@@ -238,7 +246,7 @@ const ROUTES = [
     url: '/projects/:id',
     preHandler: requireAdmin(),
     // Compared with the project as it is, inside the write.
-    sensitive: { lines: ['commands'] },
+    sensitive: { lines: ['commands', 'landing'] },
     handler: updateProject,
   },
   {

@@ -11,6 +11,7 @@ import {
 } from './sections/agents.mjs';
 import { clusterSchema } from './sections/cluster.mjs';
 import { gitPolicySchema } from './sections/git-policy.mjs';
+import { landingSchema } from './sections/landing.mjs';
 import { mergeQueueSchema } from './sections/merge-queue.mjs';
 import { messagingSchema } from './sections/messaging.mjs';
 import { requestSettingsSchema } from './sections/requests.mjs';
@@ -36,6 +37,7 @@ export const SECTION_SCHEMAS = Object.freeze({
   executor: executorSchema,
   gitPolicy: gitPolicySchema,
   mergeQueue: mergeQueueSchema,
+  landing: landingSchema,
   security: securitySchema,
   janitor: janitorSchema,
   runners: runnersSchema,

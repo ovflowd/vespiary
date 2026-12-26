@@ -98,7 +98,7 @@ const AREAS = {
   General: ['instance', 'dashboard'],
   Agents: ['orchestrator', 'swarm', 'executor'],
   Integrations: ['providers', 'messaging', 'runners'],
-  Git: ['gitPolicy', 'mergeQueue'],
+  Git: ['gitPolicy', 'mergeQueue', 'landing'],
   Access: ['security', 'requests', 'standingApprovals'],
   Maintenance: ['janitor', 'updates', 'cluster'],
 };

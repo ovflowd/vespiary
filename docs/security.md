@@ -105,8 +105,9 @@ an owner can; and then it still can't make one.
   before. It also ends when they or an owner revoke it, and when they are removed from People.
 - **It can't approve what its person asked for,** nor what another token of theirs did: two programs
   of one person could agree with each other. In person, that person can answer their programs. What
-  a token queued for landing counts as the work of its person, so another person has to
-  [approve it](merge-queue.md#authorize-landing). When the token that asked is gone, only a person can
+  a token queued for landing counts as the work of its person, so unless the
+  [landing approval rule](merge-queue.md#authorize-landing) counts such approvals, another person
+  has to approve it. When the token that asked is gone, only a person can
   answer. Somebody who holds the tokens of two people can still ask with one and answer with the
   other.
 - **Private notes stay out of the work it starts.** A job queued with a token, or for a request
@@ -748,10 +749,11 @@ All callers on the socket share one CLI principal, even across OS users.
 for. An MCP client that signed in is one asker, however often its token is replaced, and so is each
 orchestrator.
 
-Self-approval is allowed in two cases. An owner who is the only one with a passkey may land work they
-queued or wrote ([merge queue](merge-queue.md#authorize-landing)). It ends as soon as another
-owner has a passkey or an open invite, needs the same passkey confirmation as any landing, and is
-marked in the audit log. An owner who loses the role, the passkey or the account still counts for 24
+Self-approval is allowed in two cases. An owner may land work they queued or wrote where the
+[landing approval rule](merge-queue.md#authorize-landing) counts such approvals, or while they are
+the only one with a passkey. It needs the same passkey confirmation as any landing and is marked in
+the audit log. Where the rule does not count them, it ends as soon as another owner has a passkey or
+an open invite, and an owner who loses the role, the passkey or the account still counts for 24
 hours.
 
 The other case is an owner's own dashboard request to upgrade system packages or Node.js. The owner
@@ -781,6 +783,14 @@ the same as "only a person can": the admin socket, an `admin` token from `vespia
 and an owner's session can each create another sign-in for an owner, and that one can approve. For
 now, keep such a token as you would keep an owner's passkey, and set up the
 [agent user](#agent-user), so that jobs cannot open the socket.
+
+Two limits of the [landing approval rule](merge-queue.md#authorize-landing) are accepted:
+
+- Removing a project and adding it again drops the stricter rule it had, without a passkey. The
+  rule for all projects applies again.
+- An approval is tied to the passkey its owner's session signed in with, also where another of
+  their passkeys confirmed it. Removing the first one ends the approval, removing the other does not.
+
 The reserved `land` decision records the tested base and candidate or a time-limited grant.
 Every landing approval links to the change on the Git host, or says that Vespiary has no link. The
 queue builds the address from the project's source and its own commit ids, never from what an agent

@@ -3,6 +3,7 @@ import { git, gitTry } from '#executor/git.mjs';
 import { isContained } from '#executor/landing-rule.mjs';
 
 import { coverage } from './containment.mjs';
+import { unapprove } from './entry-approvals.mjs';
 import { live, prune, retire, supersede, withdraw } from './hygiene.mjs';
 import { access, fetchHistory } from './land.mjs';
 import { noteAnswer, noteOutage, resting } from './landing-pause.mjs';
@@ -27,7 +28,7 @@ const BATCH = 10;
  * @param {string} base - Target branch */
 export function equivalent(e, tip, base) {
   delete e.retryAt;
-  delete e.approved;
+  unapprove(e);
   delete e.overlap;
   e.state = 'landed-equivalent';
   e.observedBase = tip;

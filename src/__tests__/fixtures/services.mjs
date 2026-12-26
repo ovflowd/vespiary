@@ -95,6 +95,19 @@ export const addOwner = async (t, id) => {
 };
 
 /**
+ * The services of an upgraded installation, where approvals of people who had a
+ * part in the work do not count. An empty test store is a new one.
+ *
+ * @param {Parameters<typeof createTestServices>[0]} [options] - Service overrides
+ * @returns {ReturnType<typeof createTestServices>} The services
+ */
+export const createUpgradedServices = async options => {
+  const t = await createTestServices(options);
+  await t.services.settings.update('landing', { countOwnApprovals: false });
+  return t;
+};
+
+/**
  * Creates a path-backed project, the minimum most job tests need.
  *
  * @param {Services} services - The services to create it with

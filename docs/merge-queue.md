@@ -517,33 +517,64 @@ approval themselves;
 [Job pushes and experimental Land](security.md#job-pushes-and-experimental-land) says what that does
 not cover yet. If nobody answers the request within 24 hours, the queue asks again.
 
-Whoever queued or wrote the work cannot approve it, and the request says so instead of offering it.
-This covers everyone the records name: whoever wrote, queued or ran again the work itself, an
-earlier round of it, or the failed work it fixes. Someone who only selects **Queue fix** does not
-become its author.
+Two settings decide how many approvals a landing takes and whose count, under
+**Settings → Git → Landing approvals** for all projects and on a project for its own:
 
-The one exception is an owner who is the only person able to approve landings. Another owner counts
-as able to approve while they
+- **Approvals needed** (`landing.minApprovals`), 1 to 5. That many different people have to approve
+  the same candidate on the same base. One person counts once, whatever they approve with.
+- **Approvals of people who had a part count** (`landing.countOwnApprovals`). This covers everyone
+  the records name: whoever wrote, queued or ran again the work itself, an earlier round of it, or
+  the failed work it fixes, also through their token or the orchestrator. Someone who only selects
+  **Queue fix** does not become its author.
+
+An installation that is upgraded starts with one approval and with approvals of people who had a
+part switched off. A new installation starts with it on. A project's own values are kept in
+`providerOverrides.rules`.
+
+Only owners change these settings. Making one stricter for all projects needs nothing more. Making
+one looser needs a passkey confirmation on the dashboard: the CLI, tokens, agents and `vespiary`
+seeding refuse it, and the prompt says how many waiting jobs a lower number lets land. A project's
+own value stays when the value for all projects gets stricter later, so setting one needs the same
+confirmation, except 5 approvals and **No**. A number above the number of people
+who can approve is refused, and so is raising it while a cluster member runs an older release.
+Releases before this one ignore both settings and land on one approval of another person, so set the
+number back to 1 before you return to one.
+
+With approvals of people who had a part off, the request tells them so instead of offering it. The
+one exception is an owner who is the only person able to approve landings. Another owner counts as
+able to approve while they
 
 - have a passkey,
 - have an open invite, or
 - could approve within the last 24 hours, and then lost the role, the passkey or the account.
 
 A passkey that belongs to nobody in **People** counts too. The request names what stands in the way.
-The audit log marks an approval of your own work with `onlyApprover`. The queue checks the rule again
-right before it lands. If another owner can approve by then, nothing lands and the queue asks again.
 
-An approval ends when the person who gave it loses the right: they are removed or are no longer an
-owner. The queue checks this again right before it lands. The entry goes back to **needs decision**,
-its history says why, and the queue asks again. The same ends a
-[standing approval](#standing-approvals) its giver set up.
+An approval ends when the person who gave it loses the right (they are removed or are no longer an
+owner), when the passkey it was confirmed with is removed, and with the candidate it was given for.
+Every approval is checked again each time they are counted and right before the push. If the rest
+is no longer enough, nothing lands and the queue asks again. A raised number holds waiting work at
+once. A [standing approval](#standing-approvals) counts as one approval, of its giver, and ends for
+good with its giver's right, its passkey or a change of either setting. The audit log marks an
+approval of your own work with `selfApproved`.
 
-If everyone who can approve had a part in the work, nobody can approve it. Add another owner, or
-queue the change as a new job that does not continue it.
+The queue page shows how far a landing is, such as `1 of 2 approvals (Ada, 10:42)`. Each request is
+answered once, so the queue files the next one for the next person.
 
-A request closes on its own once someone approves the work in the merge queue, or once its commit
-changes, lands or leaves the queue. **Approve selected** in **Approvals** leaves these requests out.
-Select **Land tested commit** there instead.
+An answer to a request that is not **Land tested commit**, such as **Keep parked**, holds the job:
+no approval counts, also after the queue rebuilds it, until the person who gave that answer
+approves it or an owner selects **Withdraw rejection** on the newest round, while it waits for a
+decision. Withdrawing does not bring back what that person approved before, and ends a standing
+approval they gave. A later round of the same work is held too, even if the answered one was
+removed: the queue keeps such an entry in its [history](#old-failures-and-history) until the
+rejection is taken back.
+
+If nobody is able to approve, add another owner, or queue the change as a new job that does not
+continue the work.
+
+A request closes on its own once enough people approve the work in the merge queue, or once its
+commit changes, lands or leaves the queue. **Approve selected** in **Approvals** leaves these
+requests out. Select **Land tested commit** there instead.
 
 Every request links to the comparison of the target and the candidate on the Git host, such as
 **See the change on GitHub**. Look at it there before you approve: the host shows the true content,
@@ -563,7 +594,9 @@ If the candidate changes, the queue withdraws the request and asks again for the
 ### Standing approvals
 
 To authorize a time window instead, select standing approval in settings,
-then grant it in **Approvals → Merge queue**. It never covers work that its owner queued or wrote.
+then grant it in **Approvals → Merge queue**. It counts as its giver's approval, so with two
+approvals needed one more person has to approve each job. It never covers work that its owner queued
+or wrote.
 Only work reviewed during the window
 qualifies, and earlier approved work that lands with it needs a review from that window too.
 Revoke the grant there or with `vespiary merge-queue revoke demo`.
@@ -583,8 +616,7 @@ While a check has not reported or still runs, or GitHub does not answer for now,
 and its row says so. You can approve it yourself in the meantime. After 30 minutes the queue also
 files the landing request, unless `waitForRequiredCI` is set. The standing approval still lands the
 entry if the checks pass before anybody answers. Any other answer to a landing request of a job than
-yes, such as **Keep parked**, stops standing approvals from landing that job, also after the queue
-rebuilds it: only your approval does.
+yes holds the job, as [above](#authorize-landing).
 
 Where there is no proof to be had, such as on another host, an unprotected branch, a rule without a
 required check or a failed check, the standing approval does not apply to that candidate: the queue
@@ -737,8 +769,9 @@ once no entry has retired for a minute, or after about 15 minutes at the latest.
 
 Landed, retired, replaced and removed entries stay in **History** for `mergeQueue.historyDays`
 (default 30), and at least until their review is older than `mergeQueue.staleDays`. They then
-leave the queue record. Entries that live work depends on, repairs or replaced stay longer. The
-audit events remain. [Branch cleanup](git.md#cleanup) still knows which branches landed.
+leave the queue record. Entries that live work depends on, repairs or replaced stay longer, and so
+do entries with a [rejection](#authorize-landing) that nobody took back. The audit events remain.
+[Branch cleanup](git.md#cleanup) still knows which branches landed.
 
 A moved target or checkout mismatch discards the old decision and triggers fresh
 integration and checks, even when the changed files do not overlap. The executor

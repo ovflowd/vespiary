@@ -21,7 +21,7 @@ import { assertApprovals } from './range-approval.mjs';
 import { assertOrigins, origins } from './repair-origin.mjs';
 import { assertPolicy } from './repair.mjs';
 import { candidateOf, landingMethod } from './reviewed-range.mjs';
-import { approver, holdGranted } from './standing-grant.mjs';
+import { holdGranted } from './standing-grant.mjs';
 import { readLane, reviewed } from './state.mjs';
 import { SettingsChanged, settingsChanged } from './terms.mjs';
 
@@ -52,8 +52,7 @@ async function authorizeEntry(authority, entry) {
     active.reviewedBase !== entry.reviewedBase ||
     active.actor !== entry.actor ||
     review.id !== entry.review ||
-    job.metadata.commit !== entry.head ||
-    approver(state, active, ctx.clock.now(), policy) !== entry.actor
+    job.metadata.commit !== entry.head
   ) {
     throw conflict('Landing authorization changed');
   }
@@ -119,7 +118,7 @@ async function authorize(ctx, project, lane, { entry, options }) {
     throw new SettingsChanged();
   }
   for (const item of landingUnits(lane, entry)) {
-    await assertStands(ctx, lane, item);
+    await assertStands(ctx, lane, item, policy);
   }
 }
 /** The reviewed work branch: the job's own, else the name the executor chose.

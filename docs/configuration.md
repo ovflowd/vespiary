@@ -459,6 +459,19 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
   least one entry in `mergeQueue.checks`. The review gets the reviewed change and the result of
   every file that [differs or had a conflict](merge-queue.md#what-may-land).
 
+### landing
+
+Who has to approve a landing. A project's own values are in `providerOverrides.rules`. Only an owner
+changes them; loosening one, or giving a project a value of its own, takes a passkey on the dashboard
+([merge queue](merge-queue.md#authorize-landing)).
+
+| Key                         | Default | Meaning                                                           |
+| --------------------------- | ------- | ----------------------------------------------------------------- |
+| `landing.minApprovals`      | `1`     | 1–5: how many different people approve a tested commit.           |
+| `landing.countOwnApprovals` | `false` | Whether approvals of people who had a part in the work count too. |
+
+A new installation starts with `landing.countOwnApprovals` on.
+
 ### security
 
 | Key                         | Default | Meaning                                                                                  |

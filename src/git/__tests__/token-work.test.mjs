@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { mergeTools } from '#mcp/tools/merge-queue.mjs';
-import { createTestServices } from '#test/services.mjs';
+import { createUpgradedServices } from '#test/services.mjs';
 
 import { contributors } from '../contributors.mjs';
 import { lab } from '../queue/__tests__/queue-lab.mjs';
+import { landingRight } from '../queue/approvals.mjs';
 import { control } from '../queue/control.mjs';
-import { landingRight } from '../queue/landing-approval.mjs';
 import { readLane } from '../queue/state.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
@@ -43,7 +43,7 @@ const tokenOf = async (t, personId) => {
 };
 
 it('counts what a token queued for landing as the work of its person', async () => {
-  await using t = await createTestServices();
+  await using t = await createUpgradedServices();
   const ada = await owner(t, 'Ada');
   const ben = await owner(t, 'Ben');
   const token = await tokenOf(t, ada);
@@ -91,7 +91,7 @@ it('counts what a token queued for landing as the work of its person', async () 
 });
 
 it('counts a job a token asked for as the work of its person, whatever name it carries', async () => {
-  await using t = await createTestServices();
+  await using t = await createUpgradedServices();
   const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
   const ada = await owner(t, 'Ada');
   await owner(t, 'Ben');
@@ -130,7 +130,7 @@ it('counts a job a token asked for as the work of its person, whatever name it c
 });
 
 it('counts what a token queued over MCP as the work of its person', async () => {
-  await using t = await createTestServices();
+  await using t = await createUpgradedServices();
   const ada = await owner(t, 'Ada');
   await owner(t, 'Ben');
   const token = await tokenOf(t, ada);
@@ -167,7 +167,7 @@ it('counts what a token queued over MCP as the work of its person', async () => 
 });
 
 it('counts a job the orchestrator made for what a token asked as the work of its person', async () => {
-  await using t = await createTestServices();
+  await using t = await createUpgradedServices();
   const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
   const ada = await owner(t, 'Ada');
   await owner(t, 'Ben');

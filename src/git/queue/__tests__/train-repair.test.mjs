@@ -3,11 +3,11 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
+import { grantCovers } from '../approvals.mjs';
 import { control } from '../control.mjs';
 import { validateIntegration } from '../evidence.mjs';
 import { trainKey } from '../lease.mjs';
 import { digest } from '../policy.mjs';
-import { approver } from '../standing-grant.mjs';
 import { readLane } from '../state.mjs';
 import { addFile, patches, setup } from './train-fixture.mjs';
 
@@ -184,9 +184,10 @@ it('limits standing grants to vetted repairs', () => {
     entries: [entry],
     grant: { actor: 'owner', since: 0, until: 20 },
   };
-  /** @param {Parameters<typeof approver>[3]} rules - Queue settings
+  /** @param {Parameters<typeof grantCovers>[3]} rules - Queue settings
    * @param {Entry} work - Tested work */
-  const granted = (rules, work) => approver(lane, work, 15, rules) === 'owner';
+  const granted = (rules, work) =>
+    grantCovers(lane, work, 15, rules) === 'owner';
   /** @param {boolean} equivalent - Patch comparison
    * @param {string} [approved] - Commit seen by the reviewer */
   const repaired = (equivalent, approved) => ({

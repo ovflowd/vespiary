@@ -11,6 +11,18 @@ All notable changes to Vespiary are listed here.
 - One passkey confirmation now covers every sensitive action for ten minutes in that browser
   session, landing and bulk approval included, where each took a sign-in of its own before. Letting
   the merge queue land for some hours asks first instead.
+- Two new settings decide who approves a landing, for all projects and per project: **Approvals
+  needed** (1 to 5) and **Approvals of people who had a part count**. An upgraded installation
+  starts with 1 and off, which is what it did before; a new one starts with it on. Only owners
+  change them. Loosening one asks for a passkey, and so does giving a project a value of its own
+  other than 5 approvals or No.
+- Approving, then losing the right or the passkey, takes the approval back, also a standing one.
+  A standing approval also ends when one of these settings changes.
+- A request to land that somebody answers with anything but yes now holds the job against every
+  approval, until that person approves it or an owner selects **Withdraw rejection**. Before, it
+  only stopped standing approvals.
+- Releases up to 0.1.0 ignore the two settings. Set **Approvals needed** back to 1 before you go
+  back to one, and update all cluster members before you raise it.
 
 ### Fixed
 

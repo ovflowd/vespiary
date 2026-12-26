@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { DEADLINE_TICK_MS } from '../lib/constants.mjs';
 import { html } from '../lib/html.mjs';
 import { FROM_ORCHESTRATOR, isQuoted } from '../lib/landing-change.mjs';
+import { approvalCount } from '../lib/merge-reasons.mjs';
 import { decisionDraft } from '../lib/request-drafts.mjs';
 import { useApprovalDetail, useOpened } from '../lib/use-approval-detail.mjs';
 import { useTick } from '../lib/use-poll.mjs';
@@ -163,11 +164,14 @@ const Consequences = ({ detail, quoted }) =>
     </ul>
   </div>`;
 
-/** @param {{options:DecisionOption[]}} props - Choices of a decision
- * @returns {Markup} What an agent proposes with them, for the owner to check */
-const Proposals = ({ options }) =>
-  html`${options.map(({ action }) => action?.type === 'connect_channel' && html`<${ChannelProposal} action=${action} />`)}
+/** @param {{approval:{counted?:{name:string,at?:number}[],needed?:number},options:DecisionOption[]}} props - A decision and its choices
+ * @returns {Markup} How far its approvals are, and what an agent proposes, for the owner to check */
+const Proposals = ({ approval, options }) => {
+  const count = approvalCount(approval);
+  return html`${count ? html`<p class="muted small">${count}</p>` : null}
+  ${options.map(({ action }) => action?.type === 'connect_channel' && html`<${ChannelProposal} action=${action} />`)}
   ${options.map(({ action }) => action?.type === 'add_checks' && html`<${ChecksProposal} action=${action} />`)}`;
+};
 
 /** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, denied?:string|null, list?:OpenOne, startOpen?:boolean}} props - Decision and answer controls
  * @returns {Markup} Approval card with consequences and an optional note
@@ -227,7 +231,7 @@ export const DecisionCard = ({
     onToggle=${toggle}
   >
     ${waiting ?? (quoted ? html`<${QuotedText} text=${detail.context} />` : html`<${ClampedMarkdown} body=${detail.context} />`)}
-    <${Proposals} options=${detail.options} />
+    <${Proposals} approval=${approval} options=${detail.options} />
     ${detail.detected ? html`<p class="muted small">Created from the orchestrator’s message.</p>` : null}
     <${Outcome} state=${approval.state} detail=${detail} />
     ${answerable && mayAnswer(approval, denied) ? html`<${Note} note=${note} onInput=${edit} />` : null}

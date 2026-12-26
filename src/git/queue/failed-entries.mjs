@@ -62,7 +62,7 @@ export async function changeFailed(
     );
   }
   for (const { id } of failed) {
-    edit(lane.entries, { action, id }, actor);
+    edit(lane.entries, { action, id }, { by: actor, at: ctx.clock.now() });
   }
   sortEntries(lane.entries);
   await saveLane(ctx, old, lane);

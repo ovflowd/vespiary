@@ -227,6 +227,8 @@ function useProjectPolicies(project, form) {
       draftForm=${form}
       patch=${draft.mergeQueue ?? {}}
       edit=${set('mergeQueue')}
+      rules=${draft.rules}
+      editRules=${set('rules')}
       onInvalid=${setQueueError}
       git=${{ value: draft.policy, onInput: set('policy'), onInvalid: setGitError }}
     />`;

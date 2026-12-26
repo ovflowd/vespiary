@@ -93,6 +93,16 @@ function fixItem(props) {
   );
 }
 
+/** @param {RowProps} props - Entry that somebody turned down */
+function withdrawItem(props) {
+  const { e } = props;
+  return (
+    e.state === 'needs decision' &&
+    e.turnedDown &&
+    commander(props, true)('withdraw-rejection', 'rerun', 'Withdraw rejection')
+  );
+}
+
 /** The next step stays visible. Everything else sits in the menu.
  * @param {RowProps} props - Entry and lane commands */
 export function rowActions(props) {
@@ -112,7 +122,7 @@ export function rowActions(props) {
       alignEnd
     >
       ${index >= 0 && orderItems(props)} ${failed && fixItem(props)}
-      ${jobLink(e.review, 'search', 'View review')}
+      ${withdrawItem(props)} ${jobLink(e.review, 'search', 'View review')}
       ${e.integration && jobLink(e.integration, 'logs', 'Integration log')}
       ${e.checks?.map((/** @type {string} */ id, /** @type {number} */ i) => jobLink(id, 'terminal', i === e.checks.length - 1 ? 'Candidate log' : 'Baseline log'))}
       ${e.gate?.job && jobLink(e.gate.job, 'wrench', 'Check repair')}

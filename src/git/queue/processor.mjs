@@ -2,6 +2,7 @@ import { conflict } from '#core/errors.mjs';
 
 import { advanceProposals } from '../check-proposal.mjs';
 import { adoptQueues, closeForgotten } from './adoption.mjs';
+import { approver } from './approvals.mjs';
 import { saveOutcome, deliver } from './audit.mjs';
 import { advanceBatch, failBatch } from './batch-run.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
@@ -9,6 +10,7 @@ import { judge } from './check-jobs.mjs';
 import { flushDigest } from './digest.mjs';
 import { eachQueue } from './each-queue.mjs';
 import { discover } from './enrollment.mjs';
+import { unapprove } from './entry-approvals.mjs';
 import { sweep } from './equivalence.mjs';
 import { compare, failedGate, validateIntegration } from './evidence.mjs';
 import { needsPerson } from './failure-cause.mjs';
@@ -32,7 +34,7 @@ import {
   transient,
 } from './retry.mjs';
 import { landingMethod } from './reviewed-range.mjs';
-import { approver, ciReady, holdGranted } from './standing-grant.mjs';
+import { ciReady, holdGranted } from './standing-grant.mjs';
 import { readLane, reviewed, saveLane, saveTerms } from './state.mjs';
 import { failureText } from './summary.mjs';
 import { SettingsChanged, settingsChanged } from './terms.mjs';
@@ -204,7 +206,7 @@ const park = ({ lane, entry }, policy, error) => {
   if (entry.repair) {
     entry.repair.stage = 'parked';
   }
-  delete entry.approved;
+  unapprove(entry);
   entry.reason = reason;
 };
 
@@ -217,7 +219,7 @@ function doubt(lane, entry, reason) {
   for (const item of landingUnits(lane, entry)) {
     item.state = 'unknown: verify';
     item.reason = reason;
-    delete item.approved;
+    unapprove(item);
   }
 }
 /** @param {ModuleContext} ctx - Leader
@@ -408,7 +410,7 @@ async function decide(ctx, p, work, { source, policy }) {
   await verifyRepair(ctx, e);
   const held = await holdGranted(ctx, p, work, policy);
   await requestLanding(ctx, p, { ...work, held }, policy);
-  const who = approver(lane, e, ctx.clock.now(), policy);
+  const who = await approver(ctx, lane, e, policy);
   if (policy.waitForRequiredCI && (checking || who)) {
     const ready = await ciReady(ctx, p, lane, e);
     if (!ready) {

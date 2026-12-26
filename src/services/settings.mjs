@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 
 import { isPlainObject } from '#config/plain-object.mjs';
-import { storedMergeQueue } from '#config/sections/merge-queue.mjs';
 import {
   assertSection,
   mergeSection,
@@ -21,8 +20,14 @@ import {
 import { bindOperations } from '#core/operations.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
+import { assertRuleChange, loosensDefaults } from './landing-rules.mjs';
 import { validateTargets } from './queue/model.mjs';
-import { assertWritable, markUnreadable } from './settings-guard.mjs';
+import {
+  assertNotNeeded,
+  assertWritable,
+  markUnreadable,
+  STORED_SCHEMAS,
+} from './settings-guard.mjs';
 import { storeSecrets } from './settings-secrets.mjs';
 
 /** @import { Settings, SettingsSection } from '#config/types.d.ts' */
@@ -53,8 +58,7 @@ import { storeSecrets } from './settings-secrets.mjs';
  * cannot be read, since the defaults shown for it hide what a write replaces
  */
 const read = async (deps, section, replace = false) => {
-  const schema =
-    section === 'mergeQueue' ? storedMergeQueue : SECTION_SCHEMAS[section];
+  const schema = STORED_SCHEMAS[section];
   const row = await deps.store.get('SELECT * FROM settings WHERE key = ?', [
     section,
   ]);
@@ -68,14 +72,15 @@ const read = async (deps, section, replace = false) => {
     };
   }
 
-  // Falling back to an empty list would silently unprotect stored bases.
+  // Falling back to defaults would silently unprotect stored bases and land
+  // on fewer approvals.
   const stored = fromJson(
     row.value,
-    ['gitPolicy', 'mergeQueue'].includes(section) ? null : {}
+    ['gitPolicy', 'landing', 'mergeQueue'].includes(section) ? null : {}
   );
   const parsed = schema.safeParse(stored);
-  if (section === 'gitPolicy' && !parsed.success) {
-    throw invalid('Cannot determine Git policy');
+  if (!parsed.success) {
+    assertNotNeeded(section);
   }
   if (section === 'mergeQueue' && !parsed.success && !replace) {
     throw invalid('Cannot determine protected merge queue bases');
@@ -258,11 +263,14 @@ const persist = async ({ store, tx, clock, cache }, current, { value, by }) => {
   const { section } = current;
   const now = clock.now();
   const version = current.version + 1;
+  // A row of version 0 holds the default of a new installation.
   const [sql, params] =
     current.version === 0
       ? [
           `INSERT INTO settings (key, value, version, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT (key) DO NOTHING`,
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value, version = excluded.version,
+               updated_at = excluded.updated_at, updated_by = excluded.updated_by
+             WHERE settings.version = 0`,
           [section, toJson(value), version, now, by],
         ]
       : [
@@ -361,6 +369,17 @@ const write = async (deps, names, patches, options) => {
       after: value,
     }))
   );
+  for (const { current, value } of changes) {
+    if (current.section === 'landing') {
+      const before = /** @type {Settings['landing']} */ (current.value);
+      await assertRuleChange(deps, {
+        before,
+        after: value,
+        loosens: loosensDefaults(before, value),
+        confirm: options.confirmLoosening,
+      });
+    }
+  }
 
   const entries = [];
   for (const { current, value } of changes) {
@@ -507,9 +526,10 @@ const updateMany = async (deps, patches, options = {}) => {
  * @returns {Promise<boolean>} True once written
  */
 const isWritten = async ({ store }, section) => {
-  const row = await store.get('SELECT version FROM settings WHERE key = ?', [
-    assertSection(section),
-  ]);
+  const row = await store.get(
+    'SELECT version FROM settings WHERE key = ? AND version > 0',
+    [assertSection(section)]
+  );
 
   return Boolean(row);
 };

@@ -1078,6 +1078,7 @@ describe('landing what a token queued', () => {
 
   it('needs another person, like what its person queued themselves', async () => {
     const { ctx } = d.daemon;
+    await d.services.settings.update('landing', { countOwnApprovals: false });
     const project = await d.services.projects.create({
       name: 'landing',
       sourceKind: 'git',

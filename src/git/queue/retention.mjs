@@ -1,5 +1,6 @@
 import { isVespiaryError } from '#core/errors.mjs';
 
+import { turnedDownBy } from './approvals.mjs';
 import { stamp } from './digest.mjs';
 import { saveFinished } from './finished-work.mjs';
 import { live, retire } from './hygiene.mjs';
@@ -95,6 +96,13 @@ export async function tidy(ctx, p, lane, { historyDays, staleDays }) {
     now - (e.leftAt ?? now) > historyDays * DAY &&
     now - e.reviewedAt > staleDays * DAY;
   const kept = new Set(lane.entries.filter(live).flatMap(e => e.depends));
+  // A rejection must not run out: a later round of the work reads it here.
+  for (const e of lane.entries.filter(old)) {
+    const { vetoes } = await turnedDownBy(ctx, lane, e);
+    if (vetoes.length) {
+      kept.add(e.id);
+    }
+  }
   // An entry can only be replaced by newer work.
   for (const e of lane.entries.toSorted((a, b) => b.id.localeCompare(a.id))) {
     if (!old(e) || kept.has(e.id) || kept.has(e.supersededBy ?? '')) {

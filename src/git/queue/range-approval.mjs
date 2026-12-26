@@ -10,7 +10,7 @@ import { currentApproval } from './state.mjs';
 /** @import { Entry, Lane } from './types.d.ts' */
 /** @typedef {{base:string,net:boolean,reworked:boolean}} Origin */
 
-/** @param {Lane} lane - Stored replacement links
+/** @param {Pick<Lane,'entries'>} lane - Stored replacement links
  * @param {Entry} entry - Latest approved work */
 export function replaced(lane, entry) {
   const ids = new Set([entry.id]);

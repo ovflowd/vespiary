@@ -4,8 +4,8 @@ import { it } from 'node:test';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { createTestServices } from '#test/services.mjs';
 
+import { grantCovers } from '../approvals.mjs';
 import { digest, laneFor, policyFor } from '../policy.mjs';
-import { approver } from '../standing-grant.mjs';
 import { readLane } from '../state.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
@@ -206,7 +206,7 @@ it('names no grant owner for repaired work once its settings loosen', async () =
     const p = await t.services.projects.get(q.project.id);
     const lane = await q.lane();
     const policy = await policyFor(q.ctx, p);
-    return approver(lane, lane.entries[0], 3, policy);
+    return grantCovers(lane, lane.entries[0], 3, policy);
   };
   const before = await who();
   assert.equal(before, undefined);

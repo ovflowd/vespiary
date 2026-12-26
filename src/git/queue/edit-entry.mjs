@@ -1,4 +1,7 @@
 import { conflict } from '#core/errors.mjs';
+
+import { addApproval } from './entry-approvals.mjs';
+
 /** @import {z} from 'zod' */
 /** @import {Entry} from './merge.mjs' */
 /** @import { controls } from './control.mjs' */
@@ -52,8 +55,8 @@ export function enrollmentOptions(entries, id, review, requested) {
 
 /** @param {Entry[]} entries - In queue order
  * @param {z.infer<typeof controls>} input - Requested edit
- * @param {string} actor - Caller, whose right to approve was checked */
-export function edit(entries, input, actor) {
+ * @param {{by:string,at:number,passkey?:string}} caller - Whose right to approve was checked, the time and the passkey they used */
+export function edit(entries, input, caller) {
   const { action, id } = input;
   const index = entries.findIndex(e => e.id === id);
   const entry = entries[index];
@@ -79,10 +82,7 @@ export function edit(entries, input, actor) {
     input.candidate &&
     input.candidate === entry.candidate
   ) {
-    entry.state = 'approved';
-    entry.approved = actor;
-    entry.approvedBase = input.expected;
-    entry.approvedHead = input.candidate;
+    addApproval(entry, caller);
   } else if (action === 'remove') {
     entry.state = 'removed';
   } else if (action === 'retry' && entry.state === 'failed') {
@@ -158,6 +158,7 @@ export function waitingEntry(entry) {
     author: entry.author,
     requester: entry.requester,
     people: entry.people,
+    lifted: entry.lifted,
     reviewedAt: entry.reviewedAt,
     review: entry.review,
     head: entry.head,

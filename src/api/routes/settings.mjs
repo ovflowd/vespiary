@@ -15,6 +15,7 @@ import { queryFlag } from '../query-schemas.mjs';
 import { expectedVersion } from '../revision.mjs';
 import { settingsAction } from '../sensitive-words.mjs';
 import { validate } from '../validation.mjs';
+import { confirmLoosening } from './landing-confirm.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */
@@ -193,6 +194,20 @@ const confirmedWrite = (ctx, request) => changes =>
   assertConfirmed(ctx, authOf(request), settingsAction(changes));
 
 /**
+ * @param {RouteContext} ctx - The route context
+ * @param {string[]} sections - The sections about to be written
+ * @returns {Promise<{ landingBefore?: object }>} The landing approval rule as
+ * it was, which the audit log keeps next to the new one
+ */
+const ruleBefore = async (ctx, sections) => {
+  if (!sections.includes('landing')) {
+    return {};
+  }
+  const landingBefore = await ctx.services.settings.get('landing');
+  return { landingBefore };
+};
+
+/**
  * Patches several sections at once.
  *
  * @param {RouteContext} ctx - The route context
@@ -219,17 +234,19 @@ const patchSettings = async (ctx, request) => {
     });
   }
 
+  const landing = await ruleBefore(ctx, sections);
   const entries = await ctx.services.settings.updateMany(values, {
     ...actorOf(request),
     versions: expectedVersions(request, sections),
     check: confirmedWrite(ctx, request),
+    confirmLoosening: confirmLoosening(ctx, authOf(request)),
   });
 
   await save();
   await audit(ctx.services, request, {
     action: 'settings.update',
     target: sections.join(','),
-    data: values,
+    data: { ...values, ...landing },
   });
 
   return bySection(entries);
@@ -255,18 +272,20 @@ const writeSection = ({ replace }) =>
       force,
     });
 
+    const landing = await ruleBefore(ctx, [section]);
     const entry = await ctx.services.settings.update(section, value, {
       ...actorOf(request),
       expectedVersion: expectedVersion(request),
       ...(replace ? { replace: true } : {}),
       check: confirmedWrite(ctx, request),
+      confirmLoosening: confirmLoosening(ctx, authOf(request)),
     });
 
     await save();
     await audit(ctx.services, request, {
       action: replace ? 'settings.replace' : 'settings.update',
       target: section,
-      data: value,
+      data: { ...value, ...landing },
     });
 
     reply.header('etag', `"${entry.version}"`);
@@ -314,21 +333,27 @@ export const registerSettingsRoutes = async (app, ctx) => {
       method: 'PATCH',
       url: '/settings',
       preHandler: requireAdmin(),
-      sensitive: { lines: ['commands'], action: patches },
+      sensitive: { lines: ['commands', 'landing'], action: patches },
       handler: patchSettings,
     },
     {
       method: 'PATCH',
       url: '/settings/:section',
       preHandler: requireAdmin(),
-      sensitive: { lines: ['commands'], action: writes({ replace: false }) },
+      sensitive: {
+        lines: ['commands', 'landing'],
+        action: writes({ replace: false }),
+      },
       handler: writeSection({ replace: false }),
     },
     {
       method: 'PUT',
       url: '/settings/:section',
       preHandler: requireAdmin(),
-      sensitive: { lines: ['commands'], action: writes({ replace: true }) },
+      sensitive: {
+        lines: ['commands', 'landing'],
+        action: writes({ replace: true }),
+      },
       handler: writeSection({ replace: true }),
     },
   ]);

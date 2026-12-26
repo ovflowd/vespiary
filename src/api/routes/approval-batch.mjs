@@ -5,7 +5,10 @@ import { askerOf } from '#access/principal.mjs';
 import { assertConfirmed, counted } from '#access/sensitive.mjs';
 import { conflict, forbidden, isVespiaryError } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
-import { checkLandingChoice } from '#git/queue/landing-decision.mjs';
+import {
+  checkLandingChoice,
+  notePasskey,
+} from '#git/queue/landing-decision.mjs';
 import {
   decisionAnswer,
   isDecision,
@@ -224,6 +227,8 @@ export async function answerDecision(ctx, auth, pending, { now, ...answer }) {
       `Land the tested work of the decision ${pending.ref}`,
       now
     );
+    const passkey = auth.credentialId;
+    await notePasskey(ctx, pending, { by: actor, passkey });
   }
   // The route asked before. What is vouched for below is checked here, in case
   // the decision only became one that needs it since.
@@ -237,7 +242,8 @@ export async function answerDecision(ctx, auth, pending, { now, ...answer }) {
       via: auth.via,
       principal: askerOf(auth),
       passkeyConfirmed: landing?.lands === true || action !== null,
-      onlyApprover: landing?.alone,
+      landingChecked: landing?.allowed,
+      ownLanding: landing?.own,
       ...deciderOf(auth),
     });
   return approval;

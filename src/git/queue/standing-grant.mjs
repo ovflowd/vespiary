@@ -1,28 +1,37 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 import { onOneLine } from '#core/text.mjs';
-import { decisionDetail } from '#services/decisions.mjs';
+import { digestRules } from '#services/landing-rules.mjs';
 
-import { ownPart } from '../contributors.mjs';
 import { requiredCheckReader } from '../required-reader.mjs';
+import {
+  holdsRight,
+  NEEDS_OWNER,
+  rulesFor,
+  tally,
+  turnedDownBy,
+} from './approvals.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
-import { holdsRight, NEEDS_OWNER } from './landing-approval.mjs';
 import { policyFor } from './policy.mjs';
-import { replaced } from './range-approval.mjs';
 import { transient } from './retry.mjs';
 import { failureText } from './summary.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {Entry,Lane,QueuePosition} from './types.d.ts' */
-/** @typedef {Pick<Awaited<ReturnType<typeof policyFor>>,'approvalMode'|'autoLandAfterRepair'>} Rules */
+/** @typedef {Awaited<ReturnType<typeof policyFor>>} Rules */
 
 /** Give a standing approval, which counts from now on.
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Git project
  * @param {Lane} lane - Its queue
- * @param {{actor:string,hours?:number}} command - Who gives it, and for how long */
-export const grantStanding = async (ctx, p, lane, { actor, hours }) => {
+ * @param {{actor:string,hours?:number,passkey?:string}} command - Who gives it, for how long and with which passkey */
+export const grantStanding = async (
+  ctx,
+  p,
+  lane,
+  { actor, hours, passkey }
+) => {
   const { approvalMode, approvalHours } = await policyFor(ctx, p);
   if (approvalMode !== 'standing') {
     throw conflict('Select standing approval in merge queue settings first');
@@ -33,61 +42,15 @@ export const grantStanding = async (ctx, p, lane, { actor, hours }) => {
   }
   const since = ctx.clock.now();
   const length = Math.min(hours ?? approvalHours, approvalHours);
-  lane.grant = { actor, since, until: since + length * 3600000 };
+  const rules = await rulesFor(ctx, lane);
+  lane.grant = {
+    actor,
+    since,
+    until: since + length * 3600000,
+    passkey,
+    rules: digestRules(rules),
+  };
 };
-
-/** @param {Entry} entry - Tested candidate
- * @returns {boolean} Whether a person approved exactly this base and candidate */
-const byPerson = ({ approved, approvedBase, approvedHead, base, candidate }) =>
-  Boolean(approved && approvedBase === base && approvedHead === candidate);
-
-/** Earlier work that lands with an entry: what its combined range adds, and
- * check repairs, unless the queue found that the entry does not hold them.
- * @param {Lane} lane - Current queue
- * @param {Entry} entry - Approved work
- * @returns {Entry[]} The entries it replaced */
-function carried(lane, { range, repairs, ...entry }) {
-  const heads = new Set(range?.bases.slice(0, -1));
-  return replaced(lane, entry).filter(
-    ({ id, head, gate }) =>
-      heads.has(head) || (gate?.of && (repairs?.includes(id) ?? true))
-  );
-}
-
-/** Who allows an entry to land. A standing grant must cover the entry and all
- * that lands with it. A waived review leaves a changed patch to the owner.
- * @param {Lane} lane - Current queue and grant
- * @param {Entry} entry - Tested candidate
- * @param {number} now - Current time
- * @param {Rules} policy - Queue requirements
- * @returns {string|undefined} Nobody if it needs a decision */
-export function approver(lane, entry, now, policy) {
-  const { repair, candidate } = entry;
-  if (byPerson(entry)) {
-    return entry.approved;
-  }
-  const { grant } = lane;
-  const vetted =
-    !repair ||
-    repair.report.equivalent === true ||
-    Boolean(candidate && repair.approved === candidate);
-  const parts = [entry, ...carried(lane, entry)];
-  const repaired = repair || parts.some(({ gate }) => gate?.of);
-  if (
-    !grant ||
-    grant.until <= now ||
-    (entry.unproven && entry.unproven === candidate) ||
-    policy.approvalMode !== 'standing' ||
-    !vetted ||
-    (!policy.autoLandAfterRepair && repaired)
-  ) {
-    return;
-  }
-  const covered = parts.every(
-    part => !ownPart(part, grant.actor) && grant.since <= part.reviewedAt
-  );
-  return covered ? grant.actor : undefined;
-}
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote
@@ -111,31 +74,8 @@ export const waitsForChecks = ({ reason }) =>
 export const waitedLong = ({ checksWait }, now) =>
   Boolean(checksWait) && now - Number(checksWait?.since) >= ASK_AFTER_MS;
 
-/** Whether somebody answered a request to land this work and did not say yes.
- * The queue can rebuild the work, or a check pass later, but that answer was
- * about the change, so no standing approval lands it afterwards.
- * @param {ModuleContext} ctx - Leader
- * @param {Lane} lane - Queue of the request
- * @param {Entry} entry - Its work
- * @returns {Promise<boolean>} Whether there is such an answer */
-const turnedDown = async ({ services }, { base }, { id }) => {
-  const answered = await services.approvals.list({
-    jobId: id,
-    state: 'decided',
-    limit: 200,
-  });
-  return answered.some(approval => {
-    const { landing, options, choice } = decisionDetail(approval);
-    if (landing?.base !== base) {
-      return false;
-    }
-    const picked = options.find(({ label }) => label === choice);
-    return (
-      approval.state === 'denied' ||
-      (approval.state === 'approved' && picked?.action?.type !== 'land')
-    );
-  });
-};
+export const TURNED_DOWN =
+  'The standing approval does not apply: a request to land this work was answered without approving it';
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Protected branch
@@ -145,19 +85,30 @@ const turnedDown = async ({ services }, { base }, { id }) => {
 const refuseTurnedDown = async (ctx, lane, granted) => {
   let found = false;
   for (const item of granted) {
-    // A newer round or a repair of work somebody turned down still holds it.
-    for (const part of [item, ...replaced(lane, item)]) {
-      const refused = await turnedDown(ctx, lane, part);
-      if (refused) {
-        item.unproven = item.candidate;
-        item.reason =
-          'The standing approval does not apply: a request to land this work was answered without approving it';
-        found = true;
-        break;
-      }
+    const { all } = await turnedDownBy(ctx, lane, item);
+    if (all.length) {
+      item.unproven = item.candidate;
+      item.reason = TURNED_DOWN;
+      found = true;
     }
   }
   return found;
+};
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {{lane:Lane,units:Entry[]}} work - What one push would land
+ * @param {Rules} policy - Queue requirements
+ * @returns {Promise<Entry[]>} Those that would land on the standing approval, for want of enough people */
+const restingOnGrant = async (ctx, { lane, units }, policy) => {
+  /** @type {Entry[]} */
+  const granted = [];
+  for (const item of lane.grant ? units : []) {
+    const { people, needed, covers } = await tally(ctx, lane, item, policy);
+    if (people.length < needed && (item.actor ?? covers)) {
+      granted.push(item);
+    }
+  }
+  return granted;
 };
 
 /** A standing approval lands only a commit that passed the required checks of
@@ -173,9 +124,7 @@ const refuseTurnedDown = async (ctx, lane, granted) => {
 export async function holdGranted(ctx, project, { lane, entry }, policy) {
   const now = ctx.clock.now();
   const units = landingUnits(lane, entry);
-  const granted = units.filter(
-    item => !byPerson(item) && (item.actor ?? approver(lane, item, now, policy))
-  );
+  const granted = await restingOnGrant(ctx, { lane, units }, policy);
   if (!granted.length) {
     // Nothing waits any more once the grant ended or a person approved.
     for (const item of units) {

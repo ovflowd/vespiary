@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { gitPolicySchema } from '../../../../src/config/sections/git-policy.mjs';
+import { landingSchema } from '../../../../src/config/sections/landing.mjs';
 import { mergeQueueSchema } from '../../../../src/config/sections/merge-queue.mjs';
 
 const SECTIONS = {
@@ -10,11 +11,12 @@ const SECTIONS = {
 const DEFAULTS = {
   mergeQueue: mergeQueueSchema.parse({}),
   gitPolicy: gitPolicySchema.parse({}),
+  landing: landingSchema.parse({}),
 };
 
 /**
- * Answers the requests of the project editor's merge queue and Git policy
- * cards, so a story that opens the editor mocks only what it tests.
+ * Answers the requests of the project editor's merge queue, landing approval
+ * and Git policy cards, so a story that opens the editor mocks only what it tests.
  *
  * @param {string} path - The request path
  * @returns {Response | null} The answer, or null for any other path

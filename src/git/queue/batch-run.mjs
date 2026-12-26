@@ -1,3 +1,4 @@
+import { approver } from './approvals.mjs';
 import {
   candidateFor,
   dissolve,
@@ -15,7 +16,7 @@ import { UnknownSwap } from './land.mjs';
 import { ApprovalEnded } from './landing-approval.mjs';
 import { requestLanding } from './landing-decision.mjs';
 import { transient } from './retry.mjs';
-import { approver, ciReady, holdGranted } from './standing-grant.mjs';
+import { ciReady, holdGranted } from './standing-grant.mjs';
 import { failureText } from './summary.mjs';
 import { SettingsChanged } from './terms.mjs';
 import { prepare } from './train.mjs';
@@ -23,7 +24,7 @@ import { prepare } from './train.mjs';
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {QueueWork} from './land.mjs' */
-/** @import {Entry} from './merge.mjs' */
+/** @import {Entry,Lane} from './merge.mjs' */
 /** @import {Batch} from './batch.mjs' */
 /** @import {Policy} from './retry.mjs' */
 /** @typedef {QueueWork & {batch:Batch}} BatchWork */
@@ -111,13 +112,13 @@ export function failBatch({ lane, entry: e }, policy, error) {
  * @param {Policy} policy - Batch limits */
 async function collect(ctx, p, { lane, entry: e, cleanup, batch }, policy) {
   const now = ctx.clock.now();
-  const granted = approver(lane, e, now, policy);
+  const ungranted = await needingDecisions(ctx, lane, { leader: e, policy });
   /** Work that needs its own decision must not hold back work that does not.
    * @param {Entry} item - Waiting work */
   const fits = item =>
     !batch.skipped?.includes(item.id) &&
     (item.retryAt ?? 0) <= now &&
-    (!granted || Boolean(approver(lane, item, now, policy)));
+    !ungranted.has(item);
   for (;;) {
     const units = landingUnits(lane, e);
     const last = /** @type {Entry} */ (units.at(-1));
@@ -158,6 +159,25 @@ async function collect(ctx, p, { lane, entry: e, cleanup, batch }, policy) {
     }
   }
   batch.sealed = true;
+}
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Current queue
+ * @param {{leader:Entry,policy:Policy}} batch - Its first member and limits
+ * @returns {Promise<Set<Entry>>} Waiting work that would hold up a leader which is approved already */
+async function needingDecisions(ctx, lane, { leader, policy }) {
+  /** @type {Set<Entry>} */
+  const found = new Set();
+  const approved = await approver(ctx, lane, leader, policy);
+  for (const item of approved ? lane.entries : []) {
+    if (item.state === 'waiting') {
+      const who = await approver(ctx, lane, item, policy);
+      if (!who) {
+        found.add(item);
+      }
+    }
+  }
+  return found;
 }
 
 /** Test the whole batch once. After a failure, test shorter prefixes until one
@@ -295,7 +315,6 @@ async function accept(ctx, { lane, entry: e, batch }, { policy, sourceHash }) {
  * @param {Policy} policy - Approval mode */
 async function decide(ctx, p, { lane, entry: e }, policy) {
   const units = landingUnits(lane, e);
-  const now = ctx.clock.now();
   const held = await holdGranted(ctx, p, { lane, entry: e }, policy);
   /** @type {(string|undefined)[]} */
   const actors = [];
@@ -303,7 +322,8 @@ async function decide(ctx, p, { lane, entry: e }, policy) {
     // The required CI of the tested commit already passed.
     const rules = { ...policy, waitForRequiredCI: false };
     await requestLanding(ctx, p, { lane, entry, held }, rules);
-    actors.push(approver(lane, entry, now, policy));
+    const who = await approver(ctx, lane, entry, policy);
+    actors.push(who);
   }
   if (held || !actors.every(Boolean)) {
     return;

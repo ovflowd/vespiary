@@ -63,6 +63,9 @@ const OPEN_SETTINGS = [
   'providers.*.maxConcurrentJobs',
   'requests',
   'cluster',
+  // Stricter is free. The write itself asks for what loosens it
+  // (`assertRuleChange`), which a token cannot give.
+  'landing',
 ].map(path => path.split('.'));
 
 /**
@@ -79,6 +82,7 @@ const OPEN_PROJECT = [
   'providerOverrides.ci',
   'providerOverrides.issues',
   'providerOverrides.spawn',
+  'providerOverrides.rules',
   'providerOverrides.review.maxRounds',
   'providerOverrides.review.softLimit',
   'providerOverrides.review.reviewer',

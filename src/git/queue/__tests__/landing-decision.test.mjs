@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-import { addOwner, createTestServices } from '#test/services.mjs';
+import { addOwner, createUpgradedServices } from '#test/services.mjs';
 
 import { checkLandingChoice, landingDecision } from '../landing-decision.mjs';
 import { readLane, saveLane } from '../state.mjs';
@@ -10,7 +10,7 @@ import { readLane, saveLane } from '../state.mjs';
 /** @import {Entry} from '../merge.mjs' */
 
 it('binds a landing choice to the checked candidate and requires a distinct owner with a passkey', async () => {
-  await using t = await createTestServices();
+  await using t = await createUpgradedServices();
   const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
   const { projects, queue, approvals } = t.services;
   const project = await projects.create({
@@ -74,7 +74,7 @@ it('binds a landing choice to the checked candidate and requires a distinct owne
     choice,
     'person:owner'
   );
-  assert.deepEqual(canConfirm, { lands: true, alone: false });
+  assert.deepEqual(canConfirm, { lands: true, own: false, allowed: true });
   const decision = {
     approve: true,
     by: 'person:owner',

@@ -1,21 +1,97 @@
-import { landingRight, NEEDS_OWNER } from '#git/queue/landing-approval.mjs';
+import {
+  approversOf,
+  mayApprove,
+  namesOf,
+  NEEDS_OWNER,
+  tally,
+} from '#git/queue/approvals.mjs';
+import { policyFor } from '#git/queue/policy.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Entry,Lane} from '#git/queue/merge.mjs' */
 /** @import {Auth} from '../types.d.ts' */
-/** @typedef {{landingDenied?:string}} Viewed */
+/**
+ * @typedef {object} Viewed
+ * @property {string} [landingDenied] - Why this caller cannot approve
+ * @property {{name:string,at?:number,standing?:boolean}[]} [counted] - Who counts now
+ * @property {number} [needed] - How many it takes, if more than one or some are given
+ * @property {string[]} [turnedDown] - Whose rejection holds the work
+ * @property {string} [short] - Why nobody will reach the number
+ */
 
-/** Say beforehand what the queue would answer this caller.
- * @param {ModuleContext} ctx - Daemon
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Pick<Lane,'project'|'name'|'base'|'entries'|'grant'>} lane - Queue of the entry
+ * @param {Entry} entry - Tested work
+ * @returns {Promise<Viewed>} The approvals it has and lacks. Nothing to say while one is needed and none given */
+const standing = async (ctx, lane, entry) => {
+  const project = await ctx.services.projects.get(lane.project);
+  const policy = await policyFor(ctx, project);
+  const { kept, granted, turned, needed } = await tally(
+    ctx,
+    lane,
+    entry,
+    policy
+  );
+  const names = await namesOf(
+    ctx,
+    kept.map(({ by }) => by)
+  );
+  /** @type {NonNullable<Viewed['counted']>} */
+  const counted = kept.map(({ at }, i) => ({ name: names[i], at }));
+  if (granted && !kept.some(({ by }) => by === granted)) {
+    const [name] = await namesOf(ctx, [granted]);
+    counted.push({ name, standing: true });
+  }
+  /** @type {Viewed} */
+  const view = {};
+  if (counted.length) {
+    view.counted = counted;
+  }
+  if (counted.length || needed > 1) {
+    view.needed = needed;
+  }
+  if (turned.length) {
+    view.turnedDown = await namesOf(ctx, turned);
+  }
+  if (needed > 1) {
+    const able = await approversOf(ctx, lane);
+    if (able.length + (granted ? 1 : 0) < needed) {
+      view.short = `Needs ${needed} approvals, only ${able.length} ${able.length === 1 ? 'person' : 'people'} can give one`;
+    }
+  }
+  return view;
+};
+
+const UNKNOWN = 'Vespiary cannot tell who can approve this. Its log says why.';
+
+/** @param {ModuleContext} ctx - Daemon
  * @param {Auth} auth - Caller
- * @param {Pick<Lane,'project'|'name'|'entries'>} lane - Queue of the entry
- * @param {Pick<Entry,'id'|'author'|'requester'|'people'>} entry - Tested work
- * @returns {Promise<Viewed>} Why they cannot approve its landing, or nothing if they can */
-export const landingView = async (ctx, auth, lane, entry) => {
+ * @param {Pick<Lane,'project'|'name'|'base'|'entries'|'grant'>} lane - Queue of the entry
+ * @param {Entry} entry - Tested work
+ * @returns {Promise<Viewed>} Where its approvals stand, and why this caller cannot approve */
+const answerFor = async (ctx, auth, lane, entry) => {
+  const view = await standing(ctx, lane, entry);
   if (auth.via !== 'web' || auth.role !== 'admin' || !auth.personId) {
-    return { landingDenied: NEEDS_OWNER };
+    return { ...view, landingDenied: NEEDS_OWNER };
   }
   const actor = `person:${auth.personId}`;
-  const { denied } = await landingRight(ctx, lane, entry, actor);
-  return denied ? { landingDenied: denied } : {};
+  const { denied } = await mayApprove(ctx, lane, entry, actor);
+  return denied ? { ...view, landingDenied: denied } : view;
+};
+
+/** Say beforehand what the queue would answer this caller. Work it cannot judge
+ * says so, and the list it is in still opens.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Auth} auth - Caller
+ * @param {Pick<Lane,'project'|'name'|'base'|'entries'|'grant'>} lane - Queue of the entry
+ * @param {Entry} entry - Tested work
+ * @returns {Promise<Viewed>} Where its approvals stand, and why this caller cannot approve */
+export const landingView = async (ctx, auth, lane, entry) => {
+  try {
+    const view = await answerFor(ctx, auth, lane, entry);
+    return view;
+  } catch (error) {
+    ctx.log.warn({ err: error, job: entry.id }, 'Cannot judge a landing');
+    return { landingDenied: UNKNOWN };
+  }
 };

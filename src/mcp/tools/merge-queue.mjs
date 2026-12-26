@@ -5,6 +5,7 @@ import { jobFor } from '#api/auth/guard.mjs';
 import { assertLandingConfirmed, ownsQueue } from '#api/routes/merge-queue.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
+import { withoutPasskeys } from '#git/queue/approvals.mjs';
 import { controls, control } from '#git/queue/control.mjs';
 import { lanes } from '#git/queue/merge.mjs';
 
@@ -90,7 +91,8 @@ export const mergeTools = [
     /** @param {Record<string, never>} args - No filters
      * @param {ToolCall} call - Authenticated caller */
     async run(args, call) {
-      let queues = await lanes(call.ctx);
+      const all = await lanes(call.ctx);
+      let queues = all.map(withoutPasskeys);
       if (call.auth.role === 'agent') {
         const job = await agentJob(call);
         queues = queues.filter(queue => queue.project === job.projectId);

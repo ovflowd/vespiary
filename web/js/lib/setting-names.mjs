@@ -60,6 +60,8 @@ const POLICY_NAMES = /** @type {Record<string, string>} */ ({
 
 /** Names by dotted path, where the key alone does not say enough. */
 const NAMES = /** @type {Record<string, string>} */ ({
+  'landing.minApprovals': 'Approvals needed',
+  'landing.countOwnApprovals': 'Approvals of people who had a part count',
   'instance.publicUrl': 'Public address',
   'instance.timezone': 'Time zone',
   'instance.issueBase': 'Issue links lead to',

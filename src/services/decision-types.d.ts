@@ -67,10 +67,12 @@ export interface ApprovalDecision {
   /** Only the REST guard can attest to an interactive confirmation. */
   passkeyConfirmed?: boolean;
   /**
-   * Only the merge queue can attest that the decider lands their own work
-   * because nobody else can approve it.
+   * Only the merge queue can attest that the decider may approve this
+   * landing, which matters when they asked for it themselves.
    */
-  onlyApprover?: boolean;
+  landingChecked?: boolean;
+  /** Whether the decider had a part in the work they land. */
+  ownLanding?: boolean;
   /** Who answers: a person, or the token that does. */
   principal?: string;
   /** The person behind it, and the token they answer through. */

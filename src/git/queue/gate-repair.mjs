@@ -9,6 +9,7 @@ import { reviewPrompt } from '#src/review/review-prompt.mjs';
 
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { needsReconciliation } from './edit-entry.mjs';
+import { unapprove } from './entry-approvals.mjs';
 import {
   attemptOf,
   dismiss,
@@ -59,7 +60,7 @@ export async function startRepair(scope, e, failure) {
     check: e.checks?.at(-1),
     failure: cutText(scrubText(failure).replace(/^\w+Error: /, ''), 500),
   };
-  delete e.approved;
+  unapprove(e);
   delete e.decisionRef;
   e.state = 'repairing';
   e.reason = e.gate.failure;

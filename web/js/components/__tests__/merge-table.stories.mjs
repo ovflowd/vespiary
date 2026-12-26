@@ -238,6 +238,40 @@ export const OwnWork = tab(
   }
 );
 
+const approvedAt = new Date(2026, 0, 5, 10, 42).getTime();
+/** Two approvals are needed: one is given, and somebody turned the other down. */
+export const Approvals = tab(
+  'landing',
+  [
+    entry('j_1', 'needs decision', {
+      candidate: '26dab488'.repeat(5),
+      counted: [{ name: 'Ada', at: approvedAt }],
+      needed: 2,
+    }),
+    entry('j_2', 'needs decision', {
+      candidate: '26dab488'.repeat(5),
+      needed: 2,
+      turnedDown: ['Bea'],
+      landingDenied: 'Bea turned this down. Withdraw that before you approve.',
+    }),
+  ],
+  async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText(/^1 of 2 approvals \(Ada, /)).toBeVisible();
+    await expect(canvas.getByText('0 of 2 approvals')).toBeVisible();
+    await expect(
+      canvas.getAllByRole('button', { name: /^Approve Land/ })
+    ).toHaveLength(1);
+    await userEvent.click(
+      canvas.getByRole('button', { name: /^Actions for .*navigation 2/ })
+    );
+    const withdraw = await canvas.findByRole('button', {
+      name: 'Withdraw rejection',
+    });
+    await expect(withdraw).toBeVisible();
+    await expectNoOverflow(canvasElement);
+  }
+);
+
 /** One request and one confirmation cover the whole group.
  * @param {string} name - Button
  * @param {string} title - Dialog title

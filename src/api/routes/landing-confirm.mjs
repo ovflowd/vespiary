@@ -1,0 +1,54 @@
+import { assertConfirmed, counted } from '#access/sensitive.mjs';
+import { approvalsOf, ofThisVersion } from '#git/queue/entry-approvals.mjs';
+import { lanes } from '#git/queue/merge.mjs';
+
+/** @import { ConfirmLoosening, LandingChange } from '#services/settings-types.d.ts' */
+/** @import { Auth, RouteContext } from '../types.d.ts' */
+
+/** @param {RouteContext} ctx - Daemon
+ * @param {LandingChange} change - A lower minimum
+ * @returns {Promise<number>} Waiting work whose approvals become enough with it */
+const unblocked = async (ctx, { before, after, project }) => {
+  const queues = await lanes(ctx);
+  let jobs = 0;
+  for (const queue of queues) {
+    const found = await ctx.services.projects.get(queue.project);
+    const { rules } = /** @type {any} */ (found.providerOverrides);
+    const applies = project
+      ? queue.project === project.id
+      : rules?.minApprovals === undefined;
+    for (const entry of applies ? queue.entries : []) {
+      const given = approvalsOf(entry).length && ofThisVersion(entry).length;
+      if (
+        entry.state === 'needs decision' &&
+        given >= after.minApprovals &&
+        given < before.minApprovals
+      ) {
+        jobs += 1;
+      }
+    }
+  }
+  return jobs;
+};
+
+/** How a request from the dashboard loosens the landing approval rule: an
+ * owner confirms it with a passkey. Tokens and the CLI socket are refused.
+ *
+ * @param {RouteContext} ctx - Daemon
+ * @param {Auth} auth - Request identity
+ * @returns {ConfirmLoosening} Asks */
+export const confirmLoosening = (ctx, auth) => async change => {
+  const { before, after } = change;
+  let { sentence } = change;
+  if (after.minApprovals < before.minApprovals) {
+    const jobs = await unblocked(ctx, change);
+    if (jobs) {
+      sentence += `. ${counted(jobs, 'waiting job')} may then land`;
+    }
+  }
+  await assertConfirmed(ctx, auth, {
+    line: 'landing',
+    sessionOnly: true,
+    sentence,
+  });
+};

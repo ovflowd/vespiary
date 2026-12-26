@@ -20,6 +20,20 @@ export type Enrollment = {
   autopilot?: boolean;
 };
 
+/** One person's approval of one tested version of an entry. Up to 0.1.0 an
+ * entry held one, in `approved`, without a time or passkey. */
+export type Approval = {
+  by: string;
+  /** Milliseconds since the Unix epoch. */
+  at?: number;
+  /** Id of the passkey it was confirmed with. */
+  passkey?: string;
+  base?: string;
+  candidate?: string;
+  review?: string;
+  head?: string;
+};
+
 export type Entry = {
   id: string;
   head: string;
@@ -48,6 +62,10 @@ export type Entry = {
   inFlight?: string;
   requester?: string;
   people?: string[];
+  approvals?: Approval[];
+  /** When a person, or with `*` an owner, took back a rejection. */
+  lifted?: Record<string, number>;
+  /** Set once enough people approved. */
   approved?: string;
   /** Target revision paired with the approved candidate. */
   approvedBase?: string;
@@ -111,7 +129,14 @@ export type Lane = {
   pauseReason?: string;
   automatic?: boolean;
   entries: Entry[];
-  grant?: { actor: string; until: number; since: number };
+  grant?: {
+    actor: string;
+    until: number;
+    since: number;
+    passkey?: string;
+    /** The landing approval rule it was given under (`digestRules`). */
+    rules?: string;
+  };
   digest?: Digest;
 };
 

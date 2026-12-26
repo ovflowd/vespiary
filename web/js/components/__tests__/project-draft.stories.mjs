@@ -1,15 +1,13 @@
 import { useState } from 'preact/hooks';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-import { z } from 'zod';
 
-import { gitPolicySchema } from '../../../../src/config/sections/git-policy.mjs';
-import { mergeQueueSchema } from '../../../../src/config/sections/merge-queue.mjs';
 import { FOLDER_QUEUE } from '../../lib/folder-queue.mjs';
 import { html } from '../../lib/html.mjs';
 import { EditProject } from '../../pages/projects/edit-project.mjs';
 import { MergeProjects } from '../../pages/settings/merge-project.mjs';
 import { DraftProvider } from '../draft-status.mjs';
 import { saveWithoutEnter } from './pending-chip.mjs';
+import { policySettings } from './policy-settings.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -90,25 +88,9 @@ export default {
       if (url.pathname.endsWith('/projects') && queueStory) {
         return Response.json({ projects: [remote, ...others] });
       }
-      if (url.pathname.endsWith('/settings/schema')) {
-        return Response.json({
-          sections: {
-            gitPolicy: z.toJSONSchema(gitPolicySchema, {
-              io: 'input',
-              unrepresentable: 'any',
-            }),
-            mergeQueue: z.toJSONSchema(mergeQueueSchema, {
-              io: 'input',
-              unrepresentable: 'any',
-            }),
-          },
-        });
-      }
-      if (url.pathname.endsWith('/settings/gitPolicy')) {
-        return Response.json({ value: gitPolicySchema.parse(undefined) });
-      }
-      if (url.pathname.endsWith('/settings/mergeQueue')) {
-        return Response.json({ value: mergeQueueSchema.parse(undefined) });
+      const policy = policySettings(url.pathname);
+      if (policy) {
+        return policy;
       }
       if (url.pathname.endsWith('/projects/p1') && config?.method !== 'PATCH') {
         return Response.json({ ...remote, installCommand: ['npm', 'ci'] });

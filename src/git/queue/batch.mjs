@@ -1,6 +1,7 @@
 import { conflict } from '#core/errors.mjs';
 
 import { resetEntry } from './edit-entry.mjs';
+import { unapprove } from './entry-approvals.mjs';
 
 /** @import { Entry, Lane } from './types.d.ts' */
 /** Every member keeps its own candidate, built on the one before it, so the
@@ -201,7 +202,7 @@ export function failAll(lane, e, reason) {
     delete item.batch;
     delete item.leader;
     delete item.stackedOn;
-    delete item.approved;
+    unapprove(item);
   }
 }
 
@@ -289,9 +290,7 @@ function undecide(e) {
   }
   e.checks = [];
   delete e.actor;
-  delete e.approved;
-  delete e.approvedBase;
-  delete e.approvedHead;
+  unapprove(e);
   delete e.decisionRef;
   // The batch gets another tip, which has checks of its own.
   delete e.unproven;

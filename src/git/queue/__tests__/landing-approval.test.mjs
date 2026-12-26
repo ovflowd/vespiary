@@ -5,11 +5,11 @@ import { answerDecision } from '#api/routes/approval-batch.mjs';
 import { viewLanding } from '#api/routes/approval-view.mjs';
 import { landingView } from '#api/routes/landing-view.mjs';
 import { DAY_MS } from '#core/constants.mjs';
-import { createProject, createTestServices } from '#test/services.mjs';
+import { createProject, createUpgradedServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
+import { landingRight, NEEDS_OWNER } from '../approvals.mjs';
 import { control } from '../control.mjs';
-import { landingRight, NEEDS_OWNER } from '../landing-approval.mjs';
 import { landingDecision } from '../landing-decision.mjs';
 import { lanes } from '../merge.mjs';
 import { digest } from '../policy.mjs';
@@ -115,7 +115,7 @@ const asking = async (t, people) => {
 for (const driver of DRIVERS) {
   describe(`Approving one's own work (${driver})`, () => {
     it('needs another person who holds the right and a passkey', async () => {
-      await using t = await createTestServices({ driver });
+      await using t = await createUpgradedServices({ driver });
       const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
       const lane = { project: 'p_demo', name: 'demo', entries: [] };
       await createProject(t.services, 'other');
@@ -133,7 +133,7 @@ for (const driver of DRIVERS) {
           const right = await landingRight(ctx, lane, entry, `person:${me}`);
           assert.deepEqual(
             right,
-            alone ? { alone } : { own: true, denied: text + hint },
+            alone ? { own: true } : { own: true, denied: text + hint },
             why
           );
         }
@@ -176,7 +176,7 @@ for (const driver of DRIVERS) {
       ],
     ])) {
       it(`counts another approver who is ${how} for one more day`, async () => {
-        await using t = await createTestServices({ driver });
+        await using t = await createUpgradedServices({ driver });
         const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
         const lane = { project: 'p_demo', name: 'demo', entries: [] };
         const ada = await person(t, 'Ada');
@@ -194,12 +194,12 @@ for (const driver of DRIVERS) {
         assert.match(String(later.denied), /yourself in 1 hour\.$/);
         t.clock.advance(1);
         const over = await ask();
-        assert.deepEqual(over, { alone: true });
+        assert.deepEqual(over, { own: true });
       });
     }
 
     it('counts whoever may become an approver any moment', async () => {
-      await using t = await createTestServices({ driver });
+      await using t = await createUpgradedServices({ driver });
       const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
       const lane = { project: 'p_demo', name: 'demo', entries: [] };
       const { webSessions } = t.services;
@@ -212,7 +212,7 @@ for (const driver of DRIVERS) {
       });
       await webSessions.createInvite({ personId: member, label: 'Phone' });
       const invitedMember = await ask();
-      assert.deepEqual(invitedMember, { alone: true });
+      assert.deepEqual(invitedMember, { own: true });
       const ben = await person(t, 'Ben', { passkey: false });
       const { idHash } = await webSessions.createInvite({
         personId: ben,
@@ -225,7 +225,7 @@ for (const driver of DRIVERS) {
       );
       await webSessions.revokeInvite(idHash);
       const alone = await ask();
-      assert.deepEqual(alone, { alone: true });
+      assert.deepEqual(alone, { own: true });
       await addPasskey(t, member);
       await t.store.run(
         'UPDATE webauthn_credentials SET person_id = NULL WHERE person_id = ?',
@@ -236,7 +236,7 @@ for (const driver of DRIVERS) {
     });
 
     it('refuses every caller that is not a person', async () => {
-      await using t = await createTestServices({ driver });
+      await using t = await createUpgradedServices({ driver });
       const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
       const me = await person(t, 'Ada');
       const lane = { project: 'p_demo', name: 'demo', entries: [] };
@@ -262,7 +262,7 @@ for (const driver of DRIVERS) {
 
     for (const role of /** @type {const} */ (['author', 'requester'])) {
       it(`lets the only owner land work as its ${role} and says so in the audit log`, async () => {
-        await using t = await createTestServices({ driver });
+        await using t = await createUpgradedServices({ driver });
         const me = await person(t, 'Ada');
         const actor = `person:${me}`;
         const { ctx, lane, entry, approval } = await asking(t, {
@@ -288,12 +288,11 @@ for (const driver of DRIVERS) {
         });
         assert.equal(entries[0]?.actor, actor);
         assert.equal(entries[0]?.data.selfApproved, true);
-        assert.equal(entries[0]?.data.onlyApprover, true);
       });
     }
 
     it('asks again when a second owner can approve after the answer', async () => {
-      await using t = await createTestServices({ driver });
+      await using t = await createUpgradedServices({ driver });
       const me = await person(t, 'Ada');
       const { ctx, lane, entry, approval } = await asking(t, {
         author: `person:${me}`,
@@ -331,7 +330,7 @@ for (const driver of DRIVERS) {
 
     for (const role of /** @type {const} */ (['author', 'requester'])) {
       it(`keeps the request open for the others if the ${role} wants to park it`, async () => {
-        await using t = await createTestServices({ driver });
+        await using t = await createUpgradedServices({ driver });
         const me = await person(t, 'Ada');
         const ben = await person(t, 'Ben');
         const { ctx, approval } = await asking(t, {
@@ -355,7 +354,7 @@ for (const driver of DRIVERS) {
       });
 
       it(`lets the only owner park their own work as its ${role}`, async () => {
-        await using t = await createTestServices({ driver });
+        await using t = await createUpgradedServices({ driver });
         const me = await person(t, 'Ada');
         const { ctx, approval } = await asking(t, {
           author: 'token:agent',
@@ -380,7 +379,7 @@ for (const driver of DRIVERS) {
     }
 
     it('never approves a landing request with its default answer', async () => {
-      await using t = await createTestServices({ driver });
+      await using t = await createUpgradedServices({ driver });
       const me = await person(t, 'Ada');
       const { approval } = await asking(t, {
         author: 'token:agent',
@@ -412,7 +411,7 @@ for (const driver of DRIVERS) {
       ['was removed', () => ({ state: 'removed' })],
     ])) {
       it(`closes the request of work that ${what}`, async () => {
-        await using t = await createTestServices({ driver });
+        await using t = await createUpgradedServices({ driver });
         const { ctx, project, entry, approval } = await asking(t, {
           author: 'token:agent',
           requester: 'merge-queue',
@@ -429,7 +428,7 @@ for (const driver of DRIVERS) {
     }
 
     it('says so if a request outlived its work', async () => {
-      await using t = await createTestServices({ driver });
+      await using t = await createUpgradedServices({ driver });
       const me = await person(t, 'Ada');
       const { ctx, project, approval } = await asking(t, {
         author: 'token:agent',
@@ -443,7 +442,7 @@ for (const driver of DRIVERS) {
     });
 
     it('tells callers without a passkey session where to approve', async () => {
-      await using t = await createTestServices({ driver });
+      await using t = await createUpgradedServices({ driver });
       const { ctx, lane, entry, approval } = await asking(t, {
         author: 'token:agent',
         requester: 'merge-queue',
@@ -507,7 +506,7 @@ const ownWork = async (t, actor, settings = policy) => {
 };
 
 it('lands the own work of the only owner', async () => {
-  await using t = await createTestServices();
+  await using t = await createUpgradedServices();
   const me = await person(t, 'Ada');
   const work = await ownWork(t, `person:${me}`);
   await work.settle();
@@ -519,7 +518,6 @@ it('lands the own work of the only owner', async () => {
   assert.equal(landed.state, 'landed', landed.reason);
   const entries = await t.services.audit.list({ action: 'merge.approve' });
   assert.equal(entries[0]?.data.selfApproved, true);
-  assert.equal(entries[0]?.data.onlyApprover, true);
 });
 
 for (const moment of [
@@ -528,7 +526,7 @@ for (const moment of [
   'after the last look at the remote branches',
 ]) {
   it(`fails closed and asks again for an owner added ${moment}`, async () => {
-    await using t = await createTestServices();
+    await using t = await createUpgradedServices();
     const me = await person(t, 'Ada');
     const work = await ownWork(t, `person:${me}`);
     await work.settle();
@@ -595,7 +593,7 @@ for (const moment of [
 }
 
 it("never lets a standing grant cover its owner's own work, alone or not", async () => {
-  await using t = await createTestServices();
+  await using t = await createUpgradedServices();
   const me = await person(t, 'Ada');
   const work = await ownWork(t, `person:${me}`, {
     ...policy,
@@ -680,7 +678,7 @@ const queueFix = async (t, { mode, ada, by, requester, round }) => {
 };
 
 it('does not take whoever asks for a fix for its author', async () => {
-  await using t = await createTestServices();
+  await using t = await createUpgradedServices();
   const ada = await person(t, 'Ada');
   await person(t, 'Ben');
   const work = await queueFix(t, {
@@ -725,7 +723,7 @@ for (const [
 ])) {
   for (const mode of ['standing', 'per-entry']) {
     it(`never lets the fix of work that someone ${what} land on their word (${mode})`, async () => {
-      await using t = await createTestServices();
+      await using t = await createUpgradedServices();
       const ada = await person(t, 'Ada');
       await person(t, 'Ben');
       const work = await queueFix(t, { mode, ada, ...made(ada) });
@@ -754,7 +752,7 @@ for (const [
 }
 
 it('names the people behind a rerun, also for entries from before', async () => {
-  await using t = await createTestServices();
+  await using t = await createUpgradedServices();
   const ada = await person(t, 'Ada');
   const ben = await person(t, 'Ben');
   const { ctx, project, entry } = await asking(t, {

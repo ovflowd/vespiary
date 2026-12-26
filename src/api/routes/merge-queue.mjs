@@ -1,7 +1,7 @@
 import { assertConfirmed, counted, shown } from '#access/sensitive.mjs';
 import { forbidden } from '#core/errors.mjs';
+import { NEEDS_OWNER, withoutPasskeys } from '#git/queue/approvals.mjs';
 import { control, controls } from '#git/queue/control.mjs';
-import { NEEDS_OWNER } from '#git/queue/landing-approval.mjs';
 import { lanes } from '#git/queue/merge.mjs';
 
 import { batchAudit } from '../audit.mjs';
@@ -58,7 +58,7 @@ export const MERGE_ROUTES = [
         }
       }
 
-      return queues.map((queue, i) => ({
+      return queues.map(withoutPasskeys).map((queue, i) => ({
         ...queue,
         // Approved work goes to the first branch of its project.
         refused: refused.filter(
@@ -95,7 +95,8 @@ export const MERGE_ROUTES = [
     handler: async (ctx, request) => {
       const auth = authOf(request);
       const input = validate(controls, request.body, 'body');
-      if (['approve', 'grant', 'reconcile'].includes(input.action)) {
+      const lands = ['approve', 'grant', 'reconcile', 'withdraw-rejection'];
+      if (lands.includes(input.action)) {
         await assertLandingConfirmed(ctx, auth, landingSentence(input));
       }
       // A program is named as itself. What it adds still counts as the work
@@ -108,6 +109,7 @@ export const MERGE_ROUTES = [
         ctx,
         {
           ...input,
+          passkey: auth.credentialId ?? undefined,
           batch: batchAudit(request),
           behind: { actorPersonId: auth.personId, tokenId: auth.tokenId },
         },
@@ -172,6 +174,10 @@ const landingSentence = ({ action, id, base, hours, outcome }) => {
     const time = hours ? ` for ${counted(hours, 'hour')}` : '';
 
     return `Let the merge queue of ${shown(id)} land${target} without asking${time}`;
+  }
+
+  if (action === 'withdraw-rejection') {
+    return `Take back the rejection of ${shown(id)}${target}, so it can be approved`;
   }
 
   return action === 'approve'

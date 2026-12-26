@@ -1,29 +1,34 @@
-import { accessFor, projectResource } from '#access/index.mjs';
-import { HOUR_MS } from '#core/constants.mjs';
-import { forbidden, VespiaryError } from '#core/errors.mjs';
-import { lostApprovers } from '#services/landing-approvers.mjs';
+import { forbidden, conflict, VespiaryError } from '#core/errors.mjs';
 
-import { contributors, nameContributors, ownPart } from '../contributors.mjs';
+import { nameContributors } from '../contributors.mjs';
+import {
+  approver,
+  countedApprovals,
+  grantState,
+  mayApprove,
+  rulesFor,
+  turnedDownBy,
+} from './approvals.mjs';
 import { landingUnits, leaderOf } from './batch.mjs';
+import { approvalsOf, ofThisVersion } from './entry-approvals.mjs';
+import { policyFor } from './policy.mjs';
 import { group } from './summary.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Entry, Lane } from './types.d.ts' */
 /** @import { output } from 'zod' */
 /** @import { controls } from './control.mjs' */
-/** @typedef {{denied?:string,own?:boolean,alone?:boolean,lost?:boolean}} Right */
-/** @typedef {Pick<Lane,'project'|'name'|'entries'>} Owned */
-/** @typedef {Pick<Entry,'id'|'author'|'requester'|'people'>} Tested */
-
-export const NEEDS_OWNER =
-  'Only an owner can approve landing, on the dashboard with a passkey.';
+/** @typedef {Awaited<ReturnType<typeof policyFor>>} Policy */
 
 const ended =
   'Another person can approve this work now, so the queue asks again';
 const approvalLost =
   'Whoever approved this can no longer authorize landings, so the queue asks again';
+const raised = 'This needs more approvals now, so the queue waits for them';
 const grantLost =
   'Whoever gave the standing approval can no longer authorize landings, so it ended';
+const grantOutdated =
+  'The landing approval rule changed, so the standing approval ended';
 
 /** What allowed a landing stopped counting before the push. */
 export class ApprovalEnded extends VespiaryError {
@@ -33,125 +38,29 @@ export class ApprovalEnded extends VespiaryError {
   }
 }
 
-/** Whether a landing may rest on someone. Asked anew every time, because a
- * person can lose the role or the account after they approved.
- * @param {ModuleContext} ctx - Daemon
- * @param {Pick<Lane,'project'|'name'>} lane - Queue of the project
- * @param {string} actor - Who approved, or gave the standing approval
- * @returns {Promise<boolean>} Whether they are a person who can authorize landings on the project now */
-export const holdsRight = async ({ services }, { project, name }, actor) => {
-  const allowed = await accessFor(services.people).peopleWith(
-    'decision.authorize',
-    projectResource({ id: project, name })
-  );
-
-  return allowed.some(({ id }) => actor === `person:${id}`);
-};
-
-/** Another person who can approve landings, or may in a moment.
- * @param {ModuleContext} ctx - Daemon
- * @param {Owned} lane - Queue of the project
- * @param {string} me - Person who approves their own work
- * @returns {Promise<{hint?:string}|undefined>} Nobody, or what this person can do if the other cannot approve yet */
-const otherApprover = async ({ services, clock }, { project, name }, me) => {
-  const allowed = await accessFor(services.people).peopleWith(
-    'decision.authorize',
-    projectResource({ id: project, name })
-  );
-  const passkeys = await services.webSessions.listCredentials();
-  const holders = new Set(passkeys.map(({ personId }) => personId));
-  const able = allowed.filter(({ id }) => holders.has(id));
-  if (able.length !== 1 || able[0].id !== me) {
-    return {};
-  }
-  if (holders.has(null)) {
-    return {
-      hint: 'A passkey belongs to nobody. Give it to a person or remove it to approve this yourself.',
-    };
-  }
-  const invites = await services.webSessions.listInvites();
-  const invited = allowed.find(
-    ({ id }) => id !== me && invites.some(({ person }) => person?.id === id)
-  );
-  if (invited) {
-    return {
-      hint: `${invited.name} has an open invite as an owner. Withdraw it to approve this yourself.`,
-    };
-  }
-  const now = clock.now();
-  const lost = await lostApprovers(services.kv, now);
-  const last = lost
-    .filter(({ id }) => id !== me)
-    .toSorted((a, b) => b.until - a.until)[0];
-  if (last) {
-    const hours = Math.ceil((last.until - now) / HOUR_MS);
-
-    return {
-      hint: `${last.name} could until recently, so you can approve it yourself in ${hours} ${hours === 1 ? 'hour' : 'hours'}.`,
-    };
-  }
-};
-
-/** Decide whether someone may approve the landing of an entry. Another person
- * has to, unless nobody else can. An answer holds only for the moment it is
- * given, so the queue asks again before it lands.
- * @param {ModuleContext} ctx - Daemon
- * @param {Owned} lane - Queue of the entry
- * @param {Tested} entry - Tested work
- * @param {string} actor - Who approves. Only a person can
- * @returns {Promise<Right>} Why not, and whether it is their own work or they are the only approver */
-export const landingRight = async (ctx, lane, entry, actor) => {
-  const person = /^person:(.+)$/.exec(actor)?.[1];
-  if (!person) {
-    return { denied: NEEDS_OWNER };
-  }
-  const held = await holdsRight(ctx, lane, actor);
-  if (!held) {
-    return { denied: NEEDS_OWNER, lost: true };
-  }
-  let { people } = entry;
-  if (!people) {
-    people = await contributors(ctx, lane, entry);
-  }
-  const part = ownPart({ ...entry, people }, actor);
-  if (!part) {
-    return {};
-  }
-  const other = await otherApprover(ctx, lane, person);
-  if (!other) {
-    return { alone: true };
-  }
-  const denied = `${part}, so another person has to approve it.`;
-
-  return {
-    own: true,
-    denied: other.hint ? `${denied} ${other.hint}` : denied,
-  };
-};
-
 /** @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Current queue
  * @param {string} id - Work to approve
  * @param {string} actor - Caller
- * @returns {Promise<boolean>} Whether they approve their own work because nobody else can */
+ * @returns {Promise<boolean>} Whether they had a part in the work */
 export async function assertApprover(ctx, lane, id, actor) {
   const entry = lane.entries.find(e => e.id === id);
   if (!entry) {
     return false;
   }
-  const { denied, alone } = await landingRight(ctx, lane, entry, actor);
+  const { denied, own, already } = await mayApprove(ctx, lane, entry, actor);
   if (denied) {
-    throw forbidden(denied);
+    throw already ? conflict(denied) : forbidden(denied);
   }
-  return Boolean(alone);
+  return Boolean(own);
 }
 
 /** Keeps an owner's word on a landing as an answered approval.
  * @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Project queue
  * @param {output<typeof controls>} input - Decision
- * @param {{actor:string,alone:boolean}} owner - Who decided, and whether nobody else could */
-export async function recordLand(ctx, lane, input, { actor, alone }) {
+ * @param {string} actor - Who decided, whose right the queue checked */
+export async function recordLand(ctx, lane, input, actor) {
   const { action, id } = input;
   if (action === 'approve' || action === 'grant') {
     const requester =
@@ -171,34 +80,26 @@ export async function recordLand(ctx, lane, input, { actor, alone }) {
       by: actor,
       via: 'merge-queue',
       roles: ['owner'],
-      onlyApprover: alone,
+      landingChecked: true,
     });
   }
 }
 
-/** The last word before a push.
+/** The last word before a push: everything counts again.
  * @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Current queue
- * @param {Entry} entry - Work about to land */
-export const assertStands = async (ctx, lane, entry) => {
-  const actor = entry.actor ?? '';
-  if (entry.approved !== actor) {
-    const held = await holdsRight(ctx, lane, actor);
-    if (!held) {
-      throw new ApprovalEnded();
-    }
-    return;
-  }
-  const { denied } = await landingRight(ctx, lane, entry, actor);
-  if (denied) {
+ * @param {Entry} entry - Work about to land
+ * @param {Policy} policy - Queue requirements */
+export const assertStands = async (ctx, lane, entry, policy) => {
+  const who = await approver(ctx, lane, entry, policy);
+  if (!who || who !== entry.actor) {
     throw new ApprovalEnded();
   }
 };
 
 /** What the audit log keeps of an approval of one's own work.
- * @param {boolean} [alone] - Whether nobody else could approve */
-export const ownApproval = alone =>
-  alone ? { selfApproved: true, onlyApprover: true } : {};
+ * @param {boolean} [own] - Whether the person had a part in it */
+export const ownApproval = own => (own ? { selfApproved: true } : {});
 
 const open = new Set(['needs decision', 'approved', 'landing', 'checking']);
 
@@ -224,16 +125,16 @@ const note = (entry, why) => {
   entry.history = [...(entry.history ?? []), why].slice(-20);
 };
 
-/** A standing approval ends for good once its giver loses the right.
+/** A standing approval ends for good once its giver loses the right or the
+ * rule it was given under changes.
  * @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Queue without a push under way */
 const endGrant = async (ctx, lane) => {
-  const { grant } = lane;
-  if (!grant) {
+  if (!lane.grant) {
     return;
   }
-  const held = await holdsRight(ctx, lane, grant.actor);
-  if (held) {
+  const state = await grantState(ctx, lane);
+  if (state === 'stands') {
     return;
   }
   delete lane.grant;
@@ -242,14 +143,13 @@ const endGrant = async (ctx, lane) => {
       if (entry.state === 'landing') {
         takeBack(lane, entry);
       }
-      note(entry, grantLost);
+      note(entry, state === 'lost' ? grantLost : grantOutdated);
     }
   }
 };
 
-/** Take back what no longer allows a landing: a standing approval or an approval
- * whose giver lost the right, and an approval that its own author or requester
- * gave while nobody else could, once somebody else can. The rest of a batch
+/** Take back what no longer allows a landing: a standing approval, and every
+ * approval that stopped counting, which is gone for good. The rest of a batch
  * keeps its own.
  * Work from before the queue kept the names of its people gets them first.
  * @param {ModuleContext} ctx - Leader
@@ -261,23 +161,35 @@ export const withdrawEnded = async (ctx, lane) => {
   await nameContributors(ctx, lane);
   await endGrant(ctx, lane);
   for (const entry of lane.entries) {
-    if (!entry.approved || !open.has(entry.state)) {
+    if (!open.has(entry.state) || !approvalsOf(entry).length) {
       continue;
     }
-    const { denied, lost } = await landingRight(
-      ctx,
-      lane,
-      entry,
-      entry.approved
-    );
-    if (!denied) {
+    const { kept, lost } = await countedApprovals(ctx, lane, entry);
+    const dropped = kept.length < ofThisVersion(entry).length;
+    entry.approvals = kept;
+    const { minApprovals } = await rulesFor(ctx, lane);
+    let short = kept.length < minApprovals;
+    if (entry.approved && !short) {
+      const { vetoes } = await turnedDownBy(ctx, lane, entry);
+      short = vetoes.length > 0;
+    }
+    const unmarked = short && Boolean(entry.approved);
+    if (unmarked) {
+      delete entry.approved;
+      delete entry.approvedBase;
+      delete entry.approvedHead;
+    }
+    if (!dropped && !unmarked) {
       continue;
     }
-    takeBack(lane, entry);
-    delete entry.approved;
-    delete entry.approvedBase;
-    delete entry.approvedHead;
-    delete entry.decisionRef;
-    note(entry, lost ? approvalLost : ended);
+    const project = await ctx.services.projects.get(lane.project);
+    const policy = await policyFor(ctx, project);
+    const stands = await approver(ctx, lane, entry, policy);
+    if (!stands) {
+      takeBack(lane, entry);
+      delete entry.decisionRef;
+      const why = lost ? approvalLost : ended;
+      note(entry, dropped ? why : raised);
+    }
   }
 };

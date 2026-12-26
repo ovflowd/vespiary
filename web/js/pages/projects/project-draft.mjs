@@ -39,9 +39,12 @@ const patchBody = (project, patch, values) => {
   ) {
     result.sync = syncBody(values);
   }
-  if (['preferences', 'policy', 'mergeQueue'].some(key => key in patch)) {
+  if (
+    ['preferences', 'policy', 'mergeQueue', 'rules'].some(key => key in patch)
+  ) {
     result.providerOverrides = {
       ...values.preferences,
+      rules: values.rules,
       gitPolicy: JSON.parse(values.policy),
       mergeQueue: values.mergeQueue,
     };
@@ -65,9 +68,10 @@ const projectDraft = (project, account) => ({
   account,
   preferences: Object.fromEntries(
     Object.entries(project.providerOverrides ?? {}).filter(
-      ([key]) => !['gitPolicy', 'mergeQueue'].includes(key)
+      ([key]) => !['gitPolicy', 'mergeQueue', 'rules'].includes(key)
     )
   ),
+  rules: project.providerOverrides?.rules,
   mergeQueue: project.providerOverrides?.mergeQueue,
   pushBranches: project.pushBranches,
   labels: project.labels,
@@ -94,6 +98,7 @@ export function useProjectDraft(project, account, only) {
       'setupCommand',
       'policy',
       'mergeQueue',
+      'rules',
     ]),
   });
 }

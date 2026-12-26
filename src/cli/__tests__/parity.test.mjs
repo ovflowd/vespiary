@@ -765,6 +765,7 @@ describe('CLI parity with the dashboard', () => {
       await run(['config', 'get', 'orchestrator'], { check: true });
       await run(['config', 'get', 'messaging'], { check: true });
       await run(['config', 'get', 'requests'], { check: true });
+      await run(['config', 'get', 'landing'], { check: true });
       await run(['config', 'schema'], { check: true });
       await run(['config', 'set', 'swarm.maxAttempts', '4'], { check: true });
       await run(['config', 'edit', 'instance'], {
