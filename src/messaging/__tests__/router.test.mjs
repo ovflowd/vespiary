@@ -30,6 +30,24 @@ const reactions = harness =>
   harness.sent().filter(item => item.type === 'react');
 
 /**
+ * Creates the web project and grants Carol permission to answer its approvals.
+ *
+ * @param {Harness} harness - The active harness
+ */
+const webApprovalProject = async ({ services }) => {
+  const project = await services.projects.create({
+    name: 'web',
+    sourceKind: 'path',
+    source: '/srv/web',
+  });
+  await services.people.update('Carol', {
+    permissions: { actions: ['ask', 'approve'], projects: ['web'] },
+  });
+
+  return project;
+};
+
+/**
  * An approval delivered privately, as the orchestrator's gate would create
  * it.
  * @param {Harness} harness
@@ -314,14 +332,7 @@ describe('messaging router', () => {
     });
 
     it('tells nobody of an approval outside their projects', async () => {
-      const project = await h.services.projects.create({
-        name: 'web',
-        sourceKind: 'path',
-        source: '/srv/web',
-      });
-      await h.services.people.update('Carol', {
-        permissions: { actions: ['ask', 'approve'], projects: ['web'] },
-      });
+      const project = await webApprovalProject(h);
       const job = await h.services.queue.enqueue(
         { project: project.id, title: 'T', prompt: 'p' },
         { by: 'cli' }
@@ -728,14 +739,7 @@ describe('messaging router', () => {
     });
 
     it('lets a member allowed to approve answer, within their projects', async () => {
-      await h.services.projects.create({
-        name: 'web',
-        sourceKind: 'path',
-        source: '/srv/web',
-      });
-      await h.services.people.update('Carol', {
-        permissions: { actions: ['ask', 'approve'], projects: ['web'] },
-      });
+      await webApprovalProject(h);
       const { approval } = await announced(h);
       const notices = h
         .sent()

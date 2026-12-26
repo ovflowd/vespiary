@@ -182,14 +182,14 @@ const poolSnapshot = async (runtime, limit) => {
     Math.min(ceiling, DEFAULT_JOB_MEMORY),
     { cpu, limit, running: jobs.length }
   );
+  const launcher = systemd ? 'systemd' : 'detached';
+
   return {
     max,
     requested,
     enforcedMax,
     enforcementHint:
-      enforcedMax === null
-        ? sliceHint(runtime.isolated, systemd ? 'systemd' : 'detached')
-        : null,
+      enforcedMax === null ? sliceHint(runtime.isolated, launcher) : null,
     reserve,
     ...headroom,
     hostFree: host.available,

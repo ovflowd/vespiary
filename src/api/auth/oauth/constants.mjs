@@ -127,3 +127,7 @@ export const CLIENT_AUTH_METHODS = /** @type {const} */ ([
 
 /** A PKCE code verifier (RFC 7636 §4.1). */
 export const CODE_VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/;
+
+/** Help link published in the authorization server metadata. */
+export const OAUTH_DOCS_URL =
+  'https://github.com/ovflowd/vespiary/blob/main/docs/mcp.md';

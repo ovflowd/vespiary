@@ -1,3 +1,5 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
 import type {
   ElicitRequestFormParams,
   ElicitResult,
@@ -98,6 +100,18 @@ export interface ToolDefinition {
   run: (args: any, call: ToolCall) => Promise<ToolResult>;
 }
 
+/**
+ * Tool registration with the handler's arguments inferred from its schema.
+ * Invoke through the MCP server so it validates the input before dispatch.
+ */
+export type TypedToolDefinition<S extends z.ZodObject> = Omit<
+  ToolDefinition,
+  'input' | 'run'
+> & {
+  input: S;
+  run: (args: z.output<S>, call: ToolCall) => Promise<ToolResult>;
+};
+
 export interface McpSession {
   id: string;
   /** The token or actor the session belongs to; no one else may use it. */
@@ -106,8 +120,8 @@ export interface McpSession {
   client: McpClient | null;
   lastSeen: number;
   handle(
-    request: import('node:http').IncomingMessage,
-    response: import('node:http').ServerResponse,
+    request: IncomingMessage,
+    response: ServerResponse,
     body?: unknown
   ): Promise<void>;
   close(): Promise<void>;

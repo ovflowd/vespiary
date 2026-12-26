@@ -8,7 +8,6 @@ import {
   readdir,
   readFile,
   rm,
-  stat,
   symlink,
   writeFile,
 } from 'node:fs/promises';
@@ -19,7 +18,7 @@ import { describe, it } from 'node:test';
 
 import { pathExists, readFileOrNull } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
-import { createSourceRepo, git } from '#test/executor.mjs';
+import { modeOf, createSourceRepo, git } from '#test/executor.mjs';
 import { sandboxProblem } from '#test/git-jail.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -27,6 +26,7 @@ import { waitUntil } from '#test/wait.mjs';
 import { gitConfigEnv } from '../git.mjs';
 import { backend } from './fixtures/git-backend.mjs';
 
+/** @import {AddressInfo, Server} from 'node:net' */
 /** @import { TestContext } from 'node:test' */
 /** @import { Workspace } from '../types.d.ts' */
 
@@ -35,16 +35,14 @@ const fixture = (/** @type {string} */ name) =>
 
 /**
  * @param {TestContext} t - Cleanup scope
- * @param {import('node:net').Server} server - Local test server
+ * @param {Server} server - Local test server
  * @returns {Promise<string>} Its address
  */
 const listen = async (t, server) => {
   server.listen(0, '127.0.0.1');
   t.after(() => server.close());
   await once(server, 'listening');
-  const { port } = /** @type {import('node:net').AddressInfo} */ (
-    server.address()
-  );
+  const { port } = /** @type {AddressInfo} */ (server.address());
   return `http://127.0.0.1:${port}`;
 };
 
@@ -192,15 +190,6 @@ exit $code
       return { child, done: done() };
     },
   };
-};
-
-/**
- * @param {string} path - A file or folder
- * @returns {Promise<string>} Its mode
- */
-const modeOf = async path => {
-  const info = await stat(path);
-  return (info.mode & 0o7777).toString(8);
 };
 
 const skip = await (async () => {

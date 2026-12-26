@@ -3,11 +3,16 @@ import { z } from 'zod';
 import { requireAdmin } from '../auth/guard.mjs';
 import { visibleJob } from '../auth/scope.mjs';
 import { validate, actorOf, audit, authOf, idParams } from '../helpers.mjs';
+/** @import {Job} from '#services/types.d.ts' */
 /** @import {FastifyRequest} from 'fastify' */
 /** @import {RouteSpec,RouteContext} from '../types.d.ts' */
 export const stackBody = z.strictObject({ detached: z.boolean() });
-/** Agents see their own job, not the work around it.
- * @param {Record<string, any>} job - Decorated job */
+/**
+ * Omit related jobs from an agent's own job view.
+ * @template {Job} T
+ * @param {T} job - Job with any additional fields needed by its caller
+ * @returns {Omit<T, 'relations' | 'relatedJobs' | 'children' | 'followUps'>} The agent's job view
+ */
 export const ownView = ({
   relations: _relations,
   relatedJobs: _relatedJobs,

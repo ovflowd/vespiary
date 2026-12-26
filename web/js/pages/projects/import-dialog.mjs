@@ -1,6 +1,4 @@
-import { useProjectSubmit } from '../../components/dialog.mjs';
-import { ChipsField, TextField } from '../../components/fields.mjs';
-import { FormFooter } from '../../components/forms/form-footer.mjs';
+import { TextField } from '../../components/fields.mjs';
 import { ProjectForm } from '../../components/forms/project-form.mjs';
 import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { Icon } from '../../components/icons.mjs';
@@ -10,15 +8,14 @@ import { Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
 import { api } from '../../lib/api.mjs';
 import {
   DraftScope,
-  useClearDraft,
   useDraftValue,
   useDiscardDraft,
 } from '../../lib/draft-scope.mjs';
-import { useDraft, useResource } from '../../lib/hooks.mjs';
+import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { toast } from '../../lib/toast.mjs';
 import { SyncFields } from './file-settings.mjs';
 import { GitFlow } from './git-import.mjs';
+import { importFooter, importLabels, importName } from './import-fields.mjs';
 import { ImportSearch } from './import-search.mjs';
 import { ALL } from './import-sources.mjs';
 import { AccountField, accountOnHost } from './project-git.mjs';
@@ -29,6 +26,7 @@ import {
   parentPath,
   projectNameFrom,
 } from './sources.mjs';
+import { useBackToSources, useImportProject } from './use-import-project.mjs';
 import { useImportSources } from './use-listings.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
@@ -139,14 +137,12 @@ const fileProjectDraft = (remote, path) => ({
  * @returns {Markup} The step
  */
 const FileSettings = ({ remote, path, onDone, onBack }) => {
-  const [draft, set] = useDraft(fileProjectDraft(remote, path), 'project');
-  const cancel = useDiscardDraft(onBack);
-  const form = useProjectSubmit(
-    () => api.post('/projects', fileProjectBody(remote, { ...draft, path })),
-    project => {
-      toast(`Project ${project.name} imported.`, 'ok');
-      onDone(project);
-    }
+  const { draft, set, form, cancel } = useImportProject(
+    fileProjectDraft(remote, path),
+    values =>
+      api.post('/projects', fileProjectBody(remote, { ...values, path })),
+    onDone,
+    onBack
   );
 
   return html`<${SubmitForm} submission=${form}>
@@ -159,13 +155,7 @@ const FileSettings = ({ remote, path, onDone, onBack }) => {
       >
     </p>
     <div class="form-grid">
-      <${TextField}
-        label="Name"
-        value=${draft.name}
-        onInput=${(/** @type {string} */ value) => set('name')(value.toLowerCase())}
-        required=${true}
-        error=${form.errors.name}
-      />
+      ${importName(draft.name, set('name'), form.errors.name)}
       <${TextField}
         label="Setup command"
         value=${draft.setupCommand}
@@ -175,18 +165,8 @@ const FileSettings = ({ remote, path, onDone, onBack }) => {
       />
     </div>
     <${SyncFields} draft=${draft} set=${set} />
-    <${ChipsField}
-      label="Labels"
-      draftState=${form.labelDraft}
-      values=${draft.labels}
-      onChange=${set('labels')}
-    />
-    <${FormFooter}
-      ...${form}
-      label="Import project"
-      onCancel=${cancel}
-      cancelLabel="Back"
-    />
+    ${importLabels(draft.labels, set('labels'), form.labelDraft)}
+    ${importFooter(form, cancel)}
   <//>`;
 };
 
@@ -198,7 +178,7 @@ const FileSettings = ({ remote, path, onDone, onBack }) => {
  * @returns {Markup} The current step
  */
 const RemoteFlow = ({ remote, onDone, onBack }) => {
-  const clear = useClearDraft();
+  const backToSources = useBackToSources(onBack);
   const [path, setPath] = useDraftValue(
     'path',
     /** @type {string | null} */ (null)
@@ -208,10 +188,7 @@ const RemoteFlow = ({ remote, onDone, onBack }) => {
     ? html`<${BrowseRemote}
         remote=${remote}
         onPick=${setPath}
-        onBack=${() => {
-          clear();
-          onBack();
-        }}
+        onBack=${backToSources}
       />`
     : html`<${FileSettings}
         remote=${remote}

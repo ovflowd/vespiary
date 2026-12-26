@@ -13,6 +13,18 @@ beforeEach(async () => {
 });
 afterEach(() => t.cleanup());
 
+/** @import { TestServices } from '#test/types.d.ts' */
+
+/** Creates the reviewed CLI login used by account health tests.
+ * @param {TestServices['services']} services - Test services
+ */
+const reviewedCodexLogin = services =>
+  reviewedAccount(services, {
+    provider: 'codex',
+    label: 'login',
+    authKind: 'cli_login',
+  });
+
 describe('accounts service', () => {
   it('skips missing CLI logins, rejected credentials and quota holds within the provider', async () => {
     const { accounts } = t.services;
@@ -53,11 +65,7 @@ describe('accounts service', () => {
 
   it('removes URL credentials from legacy errors, checks and logs before storage', async () => {
     const { accounts, git } = t.services;
-    const { id } = await reviewedAccount(t.services, {
-      provider: 'codex',
-      label: 'login',
-      authKind: 'cli_login',
-    });
+    const { id } = await reviewedCodexLogin(t.services);
     const account = await git.createAccount({
       label: 'git',
       host: 'host.example',
@@ -217,11 +225,7 @@ describe('accounts service', () => {
 
   it('classifies login paths independently of digits and prefers structured failures', async () => {
     const { accounts } = t.services;
-    const { id } = await reviewedAccount(t.services, {
-      provider: 'codex',
-      label: 'login',
-      authKind: 'cli_login',
-    });
+    const { id } = await reviewedCodexLogin(t.services);
     await accounts.setError(
       id,
       'not logged in: CODEX_HOME=/accounts/acc_429abc'
@@ -342,11 +346,7 @@ describe('accounts service', () => {
 
   it('scrubs test responses, stored cooldowns and legacy diagnostics', async () => {
     const { accounts } = t.services;
-    const { id } = await reviewedAccount(t.services, {
-      provider: 'codex',
-      label: 'login',
-      authKind: 'cli_login',
-    });
+    const { id } = await reviewedCodexLogin(t.services);
     const detail = 'Bearer sk-private123456';
     accounts.registerTester('codex', async () => ({ ok: false, detail }));
     const result = await accounts.test(id);
@@ -366,11 +366,7 @@ describe('accounts service', () => {
 
   it('records verification without consuming usage or clearing cooldown', async () => {
     const { accounts } = t.services;
-    const { id } = await reviewedAccount(t.services, {
-      provider: 'codex',
-      label: 'login',
-      authKind: 'cli_login',
-    });
+    const { id } = await reviewedCodexLogin(t.services);
     const until = t.clock.now() + 1000;
     await accounts.setCooldown(id, { until, error: 'limit' });
     accounts.registerTester('codex', async () => ({ ok: true }));

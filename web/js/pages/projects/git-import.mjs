@@ -1,33 +1,24 @@
 import { useState } from 'preact/hooks';
 
-import { useProjectSubmit } from '../../components/dialog.mjs';
 import { FieldRow } from '../../components/field-row.mjs';
-import {
-  ChipsField,
-  SelectField,
-  TextField,
-} from '../../components/fields.mjs';
-import { FormFooter } from '../../components/forms/form-footer.mjs';
+import { SelectField, TextField } from '../../components/fields.mjs';
 import { PushSelect } from '../../components/forms/project-form.mjs';
 import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { api } from '../../lib/api.mjs';
-import {
-  useClearDraft,
-  useDraftValue,
-  useDiscardDraft,
-} from '../../lib/draft-scope.mjs';
-import { useDraft, useResource } from '../../lib/hooks.mjs';
+import { useDraftValue } from '../../lib/draft-scope.mjs';
+import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { toast } from '../../lib/toast.mjs';
 import { JobToolsField } from '../git/job-tools.mjs';
+import { importFooter, importLabels, importName } from './import-fields.mjs';
 import {
   accountIcon,
   gitImportBody,
   kindLabel,
   projectNameFrom,
 } from './sources.mjs';
+import { useBackToSources, useImportProject } from './use-import-project.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -204,14 +195,12 @@ const gitProjectDraft = path => ({
  * @returns {Markup} The form
  */
 const GitSettings = ({ account, repo, onDone, onBack }) => {
-  const [draft, set] = useDraft(gitProjectDraft(repo.path), 'project');
-  const cancel = useDiscardDraft(onBack);
-  const form = useProjectSubmit(
-    () => api.post('/projects/import', gitImportBody(account, repo, draft)),
-    project => {
-      toast(`Project ${project.name} imported.`, 'ok');
-      onDone(project);
-    }
+  const { draft, set, form, cancel } = useImportProject(
+    gitProjectDraft(repo.path),
+    values =>
+      api.post('/projects/import', gitImportBody(account, repo, values)),
+    onDone,
+    onBack
   );
 
   return html`<${SubmitForm} submission=${form}>
@@ -223,13 +212,7 @@ const GitSettings = ({ account, repo, onDone, onBack }) => {
       >
     </p>
     <div class="form-grid">
-      <${TextField}
-        label="Name"
-        value=${draft.name}
-        onInput=${(/** @type {string} */ value) => set('name')(value.toLowerCase())}
-        required=${true}
-        error=${form.errors.name}
-      />
+      ${importName(draft.name, set('name'), form.errors.name)}
       <${BranchField}
         account=${account}
         repo=${repo}
@@ -238,12 +221,7 @@ const GitSettings = ({ account, repo, onDone, onBack }) => {
       />
     </div>
     <${SetupAndProfile} draft=${draft} set=${set} />
-    <${ChipsField}
-      label="Labels"
-      draftState=${form.labelDraft}
-      values=${draft.labels}
-      onChange=${set('labels')}
-    />
+    ${importLabels(draft.labels, set('labels'), form.labelDraft)}
     <${GitOptions}
       account=${account}
       push=${draft.push}
@@ -251,12 +229,7 @@ const GitSettings = ({ account, repo, onDone, onBack }) => {
       tools=${draft.tools}
       setTools=${set('tools')}
     />
-    <${FormFooter}
-      ...${form}
-      label="Import project"
-      onCancel=${cancel}
-      cancelLabel="Back"
-    />
+    ${importFooter(form, cancel)}
   <//>`;
 };
 
@@ -271,7 +244,7 @@ const GitSettings = ({ account, repo, onDone, onBack }) => {
  * @returns {Markup} The current step
  */
 export const GitFlow = ({ account, repo: picked, onDone, onBack }) => {
-  const clear = useClearDraft();
+  const backToSources = useBackToSources(onBack);
   const [typed, setTyped] = useDraftValue('typed', /** @type {any} */ (null));
   const repo = picked ?? typed;
 
@@ -279,10 +252,7 @@ export const GitFlow = ({ account, repo: picked, onDone, onBack }) => {
     return html`<${TypedRepo}
       account=${account}
       onPick=${setTyped}
-      onBack=${() => {
-        clear();
-        onBack();
-      }}
+      onBack=${backToSources}
     />`;
   }
 

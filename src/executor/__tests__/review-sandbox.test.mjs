@@ -11,6 +11,7 @@ import { readJson, writeJsonAtomic } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { reviewSandbox } from '#test/bubblewrap.mjs';
 import {
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   git,
@@ -95,22 +96,11 @@ echo installed > "$HOME/.cache/tool"
 echo built > built.txt
 `;
 
-it('lets neither the reviewed commit nor its setup configure the reviewer', async t => {
-  const works = await reviewSandbox(t);
-  if (!works) {
-    return;
-  }
-  const h = await createExecutorHarness();
-  const own = Object.entries(process.env).filter(
-    ([name]) => !name.startsWith('XDG_')
-  );
-  const executor = h.executor({
-    env: { ...Object.fromEntries(own), HOME: h.paths.home },
-  });
-  t.after(async () => {
-    await executor.stop();
-    await h.cleanup();
-  });
+/** @import {ExecutorHarness} from '#test/types.d.ts' */
+/** Build competing instruction files in the base, target and reviewed trees.
+ * @param {ExecutorHarness} h - Owns the repository
+ */
+const reviewBranches = async h => {
   const source = await createSourceRepo();
   h.track(source);
   /** @param {Record<string,string>} files - New content
@@ -168,6 +158,14 @@ it('lets neither the reviewed commit nor its setup configure the reviewer', asyn
     'work'
   );
   git(source, ['checkout', '-q', branch]);
+  return { source, branch, head };
+};
+
+/** Queue the pinned review after cancelling its author job.
+ * @param {ExecutorHarness} h - Test services
+ */
+const queueReview = async h => {
+  const { source, branch, head } = await reviewBranches(h);
   await h.services.projects.create({
     name: 'local',
     sourceKind: 'path',
@@ -191,41 +189,59 @@ it('lets neither the reviewed commit nor its setup configure the reviewer', asyn
     { ...input, kind: 'review', mode: 'ro', parentId: parent.id },
     actor
   );
-  const wanted = [
-    'CLAUDE.md',
-    'AGENTS.md',
-    'pkg/AGENTS.md',
-    'pkg/CLAUDE.md',
-    '.mcp.json',
-    'opencode.json',
-    '.claude/settings.json',
-    '.claude/skills/one/SKILL.md',
-    '.codex/config.toml',
-    '.opencode/plugins/x.js',
-    'pkg/.claude/settings.json',
-    '.github/copilot-instructions.md',
-    '.github/instructions/ours.instructions.md',
-    '.github/instructions/theirs.instructions.md',
-    '.vscode/mcp.json',
-    'pkg/.vscode/mcp.json',
-    'pkg/.github/lsp.json',
-    'gh/mcp.json',
-    'node_modules/kept/AGENTS.md',
-    'node_modules/left/AGENTS.md',
-    '.git/config',
-    'pkg/index.js',
-    'pkg/kept.js',
-    'lib/index.js',
-    'docs/agents.md',
-    'built.txt',
-  ];
+  return review;
+};
+
+/** Files whose visibility the fake reviewer reports. */
+const WANTED = [
+  'CLAUDE.md',
+  'AGENTS.md',
+  'pkg/AGENTS.md',
+  'pkg/CLAUDE.md',
+  '.mcp.json',
+  'opencode.json',
+  '.claude/settings.json',
+  '.claude/skills/one/SKILL.md',
+  '.codex/config.toml',
+  '.opencode/plugins/x.js',
+  'pkg/.claude/settings.json',
+  '.github/copilot-instructions.md',
+  '.github/instructions/ours.instructions.md',
+  '.github/instructions/theirs.instructions.md',
+  '.vscode/mcp.json',
+  'pkg/.vscode/mcp.json',
+  'pkg/.github/lsp.json',
+  'gh/mcp.json',
+  'node_modules/kept/AGENTS.md',
+  'node_modules/left/AGENTS.md',
+  '.git/config',
+  'pkg/index.js',
+  'pkg/kept.js',
+  'lib/index.js',
+  'docs/agents.md',
+  'built.txt',
+];
+it('lets neither the reviewed commit nor its setup configure the reviewer', async t => {
+  const works = await reviewSandbox(t);
+  if (!works) {
+    return;
+  }
+  const h = await createExecutorHarness();
+  const own = Object.entries(process.env).filter(
+    ([name]) => !name.startsWith('XDG_')
+  );
+  const executor = h.executor({
+    env: { ...Object.fromEntries(own), HOME: h.paths.home },
+  });
+  cleanupExecutors(t, h, executor);
+  const review = await queueReview(h);
   const command = join(h.paths.home, 'reviewer');
   await writeFile(command, REVIEWER, { mode: 0o700 });
   await h.services.settings.update('providers', {
     claude: {
       command,
       env: {
-        WANTED: JSON.stringify(wanted),
+        WANTED: JSON.stringify(WANTED),
         CHECKOUT: h.paths.worktree('local', review.id),
         SOCKETS: h.paths.run,
         GIT_SETTINGS,
@@ -251,7 +267,7 @@ it('lets neither the reviewed commit nor its setup configure the reviewer', asyn
     assert.ok(String(folder).startsWith(`${seen.home}/`), folder);
   }
   assert.deepEqual(seen.export, {
-    ...Object.fromEntries(wanted.map(path => [path, null])),
+    ...Object.fromEntries(WANTED.map(path => [path, null])),
     'CLAUDE.md': 'rules of the project',
     'AGENTS.md': 'rules of the project',
     '.claude/skills/one/SKILL.md': 'a skill',

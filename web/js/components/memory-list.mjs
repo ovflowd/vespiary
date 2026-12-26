@@ -8,6 +8,7 @@ import { scopes } from '../lib/memory-filters.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { authState } from '../lib/session.mjs';
 import { ActionButton } from './buttons.mjs';
+import { countWords } from './count-label.mjs';
 import { ClampedMarkdown } from './markdown.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { RowAction, RowActions } from './row-actions.mjs';
@@ -115,7 +116,7 @@ const Usage = ({ item }) => {
     return null;
   }
   const jobs = item.uses
-    ? `${item.uses} ${item.uses === 1 ? 'job' : 'jobs'} · `
+    ? `${item.uses} ${countWords(item.uses, 'job')} · `
     : '';
   return html`<span class="memory-usage"
     >${item.lastUsed ? html`${jobs}Last used <${Time} at=${item.lastUsed} />` : 'Not used yet'}</span

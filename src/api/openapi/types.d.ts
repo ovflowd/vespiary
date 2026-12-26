@@ -35,6 +35,7 @@ export interface Operation {
   id: string;
   /** The reference section, one of `TAGS`. */
   tag: string;
+  /** Whether the route is deprecated. */
   deprecated?: boolean;
   /** A short sentence for the sidebar, without a final period. */
   summary: string;

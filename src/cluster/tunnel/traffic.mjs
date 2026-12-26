@@ -1,5 +1,5 @@
-import { TUNNEL_CALL_KEYS, TUNNEL_LATENCY_SAMPLES } from '../constants.mjs';
-import { OTHER_KEY, countCall, rank } from './stats.mjs';
+import { TUNNEL_LATENCY_SAMPLES } from '../constants.mjs';
+import { boundedKey, countCall, rank } from './stats.mjs';
 
 /** @import { LinkStats } from '../types.d.ts' */
 
@@ -29,8 +29,7 @@ const row = size => ({
  * @returns Mutable measurements
  */
 const slot = (rows, key, size) => {
-  const label =
-    rows.has(key) || rows.size < TUNNEL_CALL_KEYS - 1 ? key : OTHER_KEY;
+  const label = boundedKey(rows, key);
   const entry = rows.get(label) ?? row(size);
   rows.set(label, entry);
   return entry;

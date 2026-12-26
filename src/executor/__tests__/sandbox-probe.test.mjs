@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
   chmod,
@@ -21,11 +20,10 @@ import { socketPath } from '#test/socket.mjs';
 import { requestAgent } from '../isolation.mjs';
 import { attemptScratch } from '../review-scratch.mjs';
 import { probeSandbox } from '../sandbox-probe.mjs';
-
-const LAUNCHER_ENTRY = new URL(
-  './fixtures/agent-launcher-entry.mjs',
-  import.meta.url
-).pathname;
+import {
+  spawnLauncher,
+  LAUNCHER_PATHNAME,
+} from './fixtures/agent-launcher.mjs';
 
 /**
  * A directory holding a fake `bwrap` that logs its arguments and runs `body`.
@@ -51,10 +49,12 @@ async function fakeBwrap(dir, body) {
  */
 async function startLauncher(socket, path, home = tmpdir()) {
   const server = createServer(connection => {
-    const child = spawn(process.execPath, [LAUNCHER_ENTRY, home], {
-      stdio: [connection, 'ignore', 'inherit'],
-      env: { PATH: path },
-    });
+    const child = spawnLauncher(
+      connection,
+      [LAUNCHER_PATHNAME, home],
+      'inherit',
+      { env: { PATH: path } }
+    );
     child.once('spawn', () => connection.destroy());
   });
   server.listen(socket);

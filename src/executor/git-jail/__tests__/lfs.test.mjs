@@ -6,13 +6,13 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 
 import { pathExists } from '#core/fs.mjs';
+import { serveGit } from '#executor/__tests__/fixtures/git-login-host.mjs';
+import { jailHome, jailJob } from '#executor/__tests__/fixtures/jail-home.mjs';
+import { gitConfigEnv } from '#executor/git.mjs';
 import { git } from '#test/executor.mjs';
 
-import { serveGit } from '../../__tests__/fixtures/git-login-host.mjs';
-import { jailHome, jailJob } from '../../__tests__/fixtures/jail-home.mjs';
-import { gitConfigEnv } from '../../git.mjs';
-
-/** @import { FinalizeInput } from '../../types.d.ts' */
+/** @import {AddressInfo} from 'node:net' */
+/** @import { FinalizeInput } from '#executor/types.d.ts' */
 
 const installed = await pathExists('/usr/bin/git-lfs');
 const skip = !installed && 'needs Git LFS in /usr/bin';
@@ -192,9 +192,7 @@ it(
       other.listen(0, '127.0.0.1', () => resolve(undefined));
     });
     t.after(() => other.close());
-    const { port } = /** @type {import('node:net').AddressInfo} */ (
-      other.address()
-    );
+    const { port } = /** @type {AddressInfo} */ (other.address());
     await writeFile(
       join(h.root, '.lfsconfig'),
       `[lfs]\n\turl = http://127.0.0.1:${port}/lfs\n`

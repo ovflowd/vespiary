@@ -5,8 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, before, describe, it } from 'node:test';
 
 import { landingDecision } from '#git/queue/landing-decision.mjs';
-import { readLane, saveLane } from '#git/queue/state.mjs';
-import { startTestDaemon } from '#test/daemon.mjs';
+import { readLane } from '#git/queue/state.mjs';
+import { approve, startTestDaemon } from '#test/daemon.mjs';
 import {
   call,
   connect,
@@ -19,6 +19,7 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { createMcpModule } from '../index.mjs';
 import { TOOLS } from '../server.mjs';
+import { landingCase } from './landing-case.mjs';
 
 /** @import { Client } from '@modelcontextprotocol/sdk/client/index.js' */
 /** @import { Approval } from '#services/types.d.ts' */
@@ -260,7 +261,7 @@ describe('MCP server', () => {
       modules: [createMcpModule()],
     });
     await using cleanup = new AsyncDisposableStack();
-    const { approvals, projects, queue } = isolated.services;
+    const { approvals } = isolated.services;
     const ctx = isolated.daemon.ctx;
     const token = await isolated.services.tokens.create({
       label: 'landing test',
@@ -268,42 +269,11 @@ describe('MCP server', () => {
     });
     const client = await connect(isolated.url, token.token);
     cleanup.defer(() => client.close());
-    const project = await projects.create({
-      name: 'landing-followup',
-      sourceKind: 'git',
-      source: 'https://example.test/owner/landing.git',
-      defaultBranch: 'main',
-      pushBranches: true,
-      providerOverrides: { mergeQueue: { enabled: true } },
-    });
-    const job = await queue.enqueue(
-      { project: project.id, title: 'Tested work', prompt: 'Implement it.' },
-      { by: 'author' }
+    const { decisionRef, job, project, sha } = await landingCase(
+      ctx,
+      'landing-followup'
     );
-    const old = await readLane(ctx, project);
-    const sha = 'b'.repeat(40);
-    const base = 'c'.repeat(40);
-    /** @type {import('#git/queue/merge.mjs').Entry} */
-    const entry = {
-      id: job.id,
-      head: 'a'.repeat(40),
-      candidate: sha,
-      base,
-      checkedHead: sha,
-      checkedBase: base,
-      reviewedAt: ctx.clock.now(),
-      review: 'review',
-      priority: 0,
-      depends: [],
-      state: 'needs decision',
-      requester: 'author',
-      author: 'author',
-    };
-    const lane = { ...old, entries: [entry] };
-    await landingDecision(ctx, lane, entry);
-    await saveLane(ctx, old, lane);
-    assert.ok(entry.decisionRef);
-    await approvals.decide(entry.decisionRef, {
+    await approvals.decide(decisionRef, {
       roles: ['owner'],
       by: 'Owner',
       via: 'web',
@@ -326,7 +296,7 @@ describe('MCP server', () => {
     const filed = await ok(client, 'decision_request', input);
     const { approval } = filed.data;
     assert.equal(approval.state, 'pending');
-    assert.notEqual(approval.ref, entry.decisionRef);
+    assert.notEqual(approval.ref, decisionRef);
     const repeated = await ok(client, 'decision_request', input);
     assert.equal(repeated.data.approval.ref, approval.ref);
     const attached = await readLane(ctx, project);
@@ -986,12 +956,7 @@ describe('MCP server', () => {
       limit: 1,
     });
     assert.deepEqual(older.data.approvals, []);
-    await d.services.approvals.decide(pending[0].ref, {
-      approve: true,
-      by: 'owner',
-      via: 'test',
-      roles: ['owner'],
-    });
+    await approve(d, pending[0].ref);
     const decided = await waiting;
     assert.equal(decided.isError, false);
     assert.equal(decided.data.approval.state, 'approved');
@@ -1025,12 +990,7 @@ describe('MCP server', () => {
     });
     assert.match(mismatch.text, /E_FORBIDDEN: .*different project/);
 
-    await d.services.approvals.decide(ref, {
-      approve: true,
-      by: 'owner',
-      via: 'test',
-      roles: ['owner'],
-    });
+    await approve(d, ref);
     const cleared = await ok(clients.orchestrator, 'queue_clear', {
       project: 'demo',
       approval_ref: ref,
@@ -1052,12 +1012,7 @@ describe('MCP server', () => {
       'pending',
       "an admin's client that cannot ask its person waits for an approval too"
     );
-    await d.services.approvals.decide(asAdmin.data.ref, {
-      approve: true,
-      by: 'owner',
-      via: 'test',
-      roles: ['owner'],
-    });
+    await approve(d, asAdmin.data.ref);
     const direct = await ok(clients.admin, 'queue_clear', {
       approval_ref: asAdmin.data.ref,
     });
@@ -1071,12 +1026,7 @@ describe('MCP server', () => {
     assert.equal(request.data.status, 'pending');
     const original = await ok(clients.admin, tool, {});
     assert.equal(original.data.value.maxRetries, 3);
-    await d.services.approvals.decide(request.data.ref, {
-      approve: true,
-      by: 'owner',
-      via: 'test',
-      roles: ['owner'],
-    });
+    await approve(d, request.data.ref);
     const saved = await ok(clients.admin, tool, {
       patch,
       approval_ref: request.data.ref,

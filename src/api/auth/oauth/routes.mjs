@@ -1,6 +1,7 @@
+import { BASIC_AUTH_PREFIX } from '#api/constants.mjs';
+import { audit, idParams, mountRoutes, validate } from '#api/helpers.mjs';
 import { notFound } from '#core/errors.mjs';
 
-import { audit, idParams, mountRoutes, validate } from '../../helpers.mjs';
 import { requireAdmin } from '../guard.mjs';
 import {
   authenticateClient,
@@ -13,6 +14,7 @@ import {
   CLIENT_AUTH_METHODS,
   FORM_BODY_LIMIT,
   OAUTH_ROLES,
+  OAUTH_DOCS_URL,
   PATHS,
   REGISTER_RATE_LIMIT,
 } from './constants.mjs';
@@ -32,11 +34,7 @@ import { createOAuthStore } from './store.mjs';
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { OAuthStore } from './store.mjs' */
-
-/** @typedef {{ ctx: ModuleContext, store: OAuthStore }} OAuthDeps */
-/** @typedef {(deps: OAuthDeps, request: FastifyRequest, reply: FastifyReply) => Promise<unknown>} OAuthHandler */
-
-const DOCS = 'https://github.com/ovflowd/vespiary/blob/main/docs/mcp.md';
+/** @import { OAuthDeps, OAuthHandler } from './types.d.ts' */
 
 /** Headers that let browser-based clients read the public endpoints. */
 const CORS = {
@@ -67,7 +65,7 @@ const serverMetadata = issuer => ({
   revocation_endpoint_auth_methods_supported: CLIENT_AUTH_METHODS,
   scopes_supported: OAUTH_ROLES,
   authorization_response_iss_parameter_supported: true,
-  service_documentation: DOCS,
+  service_documentation: OAUTH_DOCS_URL,
 });
 
 /**
@@ -82,7 +80,7 @@ const resourceMetadata = issuer => ({
   scopes_supported: OAUTH_ROLES,
   bearer_methods_supported: ['header'],
   resource_name: 'Vespiary',
-  resource_documentation: DOCS,
+  resource_documentation: OAUTH_DOCS_URL,
 });
 
 /**
@@ -133,7 +131,7 @@ const endpoint = (deps, handler) =>
 
       if (
         error.status === 401 &&
-        /^Basic\s/i.test(request.headers.authorization ?? '')
+        BASIC_AUTH_PREFIX.test(request.headers.authorization ?? '')
       ) {
         reply.header('www-authenticate', 'Basic realm="vespiary"');
       }

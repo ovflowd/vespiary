@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { notFound } from '#core/errors.mjs';
 
-import { IMMUTABLE } from '../constants.mjs';
+import { IMMUTABLE, STATIC_ROUTE } from '../constants.mjs';
 import { allowSource } from '../csp.mjs';
 import { idParams, validate } from '../helpers.mjs';
 import { registerApiReferenceRoutes } from '../openapi/routes.mjs';
@@ -26,13 +26,6 @@ import {
 /** @import { Asset } from './web-assets.mjs' */
 
 /**
- * A first page load fetches some 450 modules; counted against the API's
- * per-IP limit, a second one would lock the dashboard out. The files are
- * served from memory, so they skip the limiter.
- */
-const STATIC_ROUTE = { config: { rateLimit: false } };
-
-/**
  * Adds a hash source to `script-src` of an existing policy, leaving every
  * other directive alone.
  *
@@ -44,26 +37,35 @@ const allowScriptHash = (policy, source) =>
   allowSource(policy, 'script-src', source);
 
 /**
- * A handler that serves files from an in-memory asset table.
- *
+ * Look up a resolved asset path and send it with the caller's cache policy.
+ * @param {FastifyRequest} request - HTTP request
+ * @param {FastifyReply} reply - HTTP response
  * @param {Map<string, Asset>} assets - The assets by URL path
- * @param {string} cacheControl - The Cache-Control header value
- * @returns
- * {(request: FastifyRequest, reply: FastifyReply) => Promise<FastifyReply>} The
- * handler
+ * @param {{path: string, cacheControl: string}} options - Resolved URL path and cache policy
  */
-const serve = (assets, cacheControl) =>
-  async function serveAsset(request, reply) {
-    const path = request.url.split('?')[0] ?? '';
-    const asset = assets.get(path);
+const servePath = async (request, reply, assets, { path, cacheControl }) => {
+  const asset = assets.get(path);
 
-    if (!asset) {
-      throw notFound(`no file ${path}`);
-    }
+  if (!asset) {
+    throw notFound(`no file ${path}`);
+  }
 
-    reply.headers(markdownAssetHeaders(path));
-    return sendAsset(request, reply, { asset, cacheControl });
-  };
+  reply.headers(markdownAssetHeaders(path));
+
+  return sendAsset(request, reply, { asset, cacheControl });
+};
+
+/**
+ * Serve a static asset under its unversioned URL.
+ * @param {Map<string, Asset>} assets - The assets by URL path
+ * @param {string} cacheControl - How long the response may be cached
+ * @returns {(request: FastifyRequest, reply: FastifyReply) => Promise<FastifyReply>} The asset handler
+ */
+const serve = (assets, cacheControl) => (request, reply) => {
+  const path = request.url.split('?')[0] ?? '';
+
+  return servePath(request, reply, assets, { path, cacheControl });
+};
 
 /**
  * Loads the optional Mermaid bundle on its first diagram request.
@@ -112,24 +114,15 @@ const serveUi = assets => {
  * @param {string} prefix - The current prefix
  * @returns {(request: FastifyRequest, reply: FastifyReply) => Promise<FastifyReply>} The handler
  */
-const serveVersioned = (assets, prefix) =>
-  async function serveVersionedAsset(request, reply) {
-    const { digest, '*': rest } =
-      /** @type {{ digest: string, '*': string }} */ (request.params);
-    const path = `/${rest}`;
-    const asset = assets.get(path);
+const serveVersioned = (assets, prefix) => (request, reply) => {
+  const { digest, '*': rest } = /** @type {{ digest: string, '*': string }} */ (
+    request.params
+  );
+  const path = `/${rest}`;
+  const cacheControl = prefix === `/assets/${digest}` ? IMMUTABLE : 'no-cache';
 
-    if (!asset) {
-      throw notFound(`no file ${path}`);
-    }
-
-    reply.headers(markdownAssetHeaders(path));
-
-    return sendAsset(request, reply, {
-      asset,
-      cacheControl: prefix === `/assets/${digest}` ? IMMUTABLE : 'no-cache',
-    });
-  };
+  return servePath(request, reply, assets, { path, cacheControl });
+};
 
 /**
  * The page: the template with every file below the versioned prefix, the

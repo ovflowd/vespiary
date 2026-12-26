@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdir, open, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
@@ -7,6 +6,7 @@ import { it } from 'node:test';
 import { gitPolicySchema } from '#config/sections/git-policy.mjs';
 import { instanceSchema } from '#config/sections/system.mjs';
 import { invalid } from '#core/errors.mjs';
+import { runCommand } from '#core/process.mjs';
 import { runGitHooks } from '#executor/git-hooks.mjs';
 import { checkProtection } from '#executor/push.mjs';
 import { deliverBranch } from '#executor/save-branch.mjs';
@@ -20,6 +20,8 @@ import { hostDeps } from '#git/host-deps.mjs';
 import { deliveryFor, effectivePolicy, renderBody } from '#git/policy.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
+
+/** @import { LaunchSpec } from '#executor/types.d.ts' */
 
 const source = 'https://github.com/acme/demo.git';
 const name = 'vespiary/j_01ma5y04jy5szvrcrdfh45';
@@ -49,6 +51,7 @@ it('pins the push activity and invalidates on a later not-found response', async
     source,
   });
   const api = 'https://api.github.com';
+
   const account = {
     kind: /** @type {const} */ ('https'),
     host: 'github.com',
@@ -204,7 +207,7 @@ it('runs argv hooks in order, strips secrets, warns and blocks', async test => {
       { command: [process.execPath, '-e', 'process.exit(2)'], network: true },
     ],
   });
-  const spec = /** @type {import('#executor/types.d.ts').LaunchSpec} */ ({
+  const spec = /** @type {LaunchSpec} */ ({
     shared: true,
     cwd,
     prePush,
@@ -222,7 +225,7 @@ it('runs argv hooks in order, strips secrets, warns and blocks', async test => {
   assert.equal(options.env?.SECRET, undefined);
   assert.equal(options.env?.HOME, '/run/home');
   const text = await readFile(file, 'utf8');
-  const probe = spawnSync(
+  const probe = await runCommand(
     '/usr/bin/bwrap',
     [
       '--unshare-all',
@@ -242,9 +245,9 @@ it('runs argv hooks in order, strips secrets, warns and blocks', async test => {
       '/proc',
       '/usr/bin/true',
     ],
-    { timeout: 5000, env: {} }
+    { timeoutMs: 5000, env: {} }
   );
-  if (probe.status !== 0) {
+  if (probe.code !== 0) {
     assert.doesNotMatch(text, /visible/);
   } else {
     assert.match(text, /visible/);
@@ -818,6 +821,7 @@ it('requires a live unprotected destination on GitHub and GitLab', async () => {
             : { errors: [{ message: 'Forbidden' }] },
         },
       });
+
       return checkProtection(
         {
           url: `https://${host}/acme/demo.git`,

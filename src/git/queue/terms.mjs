@@ -4,14 +4,15 @@ import { needsReconciliation, resetEntry } from './edit-entry.mjs';
 import { laneFor } from './policy.mjs';
 import { group } from './summary.mjs';
 
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Lane,Entry} from './merge.mjs' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Lane, Entry } from './types.d.ts' */
 
 const restarted =
   'The queue settings changed, so the checks and the approval start over';
 
 /** Someone changed the settings while a step ran under the old ones. */
 export class SettingsChanged extends VespiaryError {
+  /** Invalidate work that began under the previous queue settings. */
   constructor() {
     super('E_CONFLICT', restarted);
   }
@@ -23,6 +24,7 @@ export class SettingsChanged extends VespiaryError {
 export function pushed({ entries }) {
   const open = entries.filter(e => e.inFlight || needsReconciliation(e));
   const ids = new Set(open.map(e => e.id));
+
   return new Set(entries.filter(e => ids.has(e.id) || ids.has(e.leader ?? '')));
 }
 
@@ -43,6 +45,7 @@ export function underTerms(lane, terms) {
     return lane;
   }
   const busy = pushed(lane);
+
   return {
     ...lane,
     terms,
@@ -64,6 +67,7 @@ export async function settingsChanged(ctx, lane) {
   try {
     const project = await ctx.services.projects.get(lane.project);
     const { key, terms } = await laneFor(ctx, project, lane.base);
+
     return key !== lane.key || terms !== lane.terms;
   } catch (error) {
     if (!isVespiaryError(error)) {

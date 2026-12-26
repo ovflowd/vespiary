@@ -1,35 +1,20 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { renderer } from '../../../__tests__/nodes.mjs';
 import { stubWindow } from '../../../__tests__/window.mjs';
 import { Notice } from '../../../components/notice.mjs';
+import { joinedText } from './joined-text.mjs';
 
 // The router reads the location when it loads.
 stubWindow('#/jobs/j_1');
 const { ApprovalNotice } = await import('../approval-notice.mjs');
 const { ApprovalKind } = await import('../../../components/approval-card.mjs');
 
-/**
- * Every string under a node, joined, an approval's kind rendered.
- *
- * @param {any} node - A node of the html tag's output
- * @returns {string} Its text
- */
-const text = node => {
-  if (node === null || typeof node !== 'object') {
-    return node === null || node === undefined ? '' : String(node);
-  }
+const expandKind = renderer(type => type === ApprovalKind);
 
-  if (Array.isArray(node)) {
-    return node.map(text).join('');
-  }
-
-  if (node.type === ApprovalKind) {
-    return text(ApprovalKind(node.props));
-  }
-
-  return text(node.props?.children);
-};
+/** @param {any} node - The notice whose approval kind is rendered */
+const text = node => joinedText(expandKind(node));
 
 /**
  * The links under a node.

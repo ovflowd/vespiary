@@ -1,15 +1,15 @@
+/** @import {createExecutorHarness} from '#test/executor.mjs' */
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { readJson } from '#core/fs.mjs';
+import { jobActivity } from '#executor/job-activity.mjs';
+import { STALL_SAMPLE_MS } from '#executor/stall.mjs';
 import { createSourceRepo } from '#test/executor.mjs';
 import { childProcPid } from '#test/proc.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { jobActivity } from '../../job-activity.mjs';
-import { STALL_SAMPLE_MS } from '../../stall.mjs';
-
-/** @import { JobActivity, PidInfo, ProcStat, TrackedJob } from '../../types.d.ts' */
-/** @typedef {Awaited<ReturnType<typeof import('#test/executor.mjs').createExecutorHarness>>} Harness */
+/** @import { JobActivity, PidInfo, ProcStat, TrackedJob } from '#executor/types.d.ts' */
+/** @typedef {Awaited<ReturnType<typeof createExecutorHarness>>} Harness */
 
 /** A job that neither computes nor moves bytes, whatever this host is doing. */
 export const quiet = async () => ({ cpuUsec: 1, ioBytes: 1 });

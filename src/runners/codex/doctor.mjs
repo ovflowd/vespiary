@@ -3,7 +3,12 @@ import { join } from 'node:path';
 
 import { isAccessible, readTextFile } from '#core/fs.mjs';
 
-import { gradeInstall, NOT_NEEDED } from '../doctor-status.mjs';
+import {
+  check,
+  diagnoseManifest,
+  gradeInstall,
+  NOT_NEEDED,
+} from '../doctor-status.mjs';
 import { kindOptions } from '../kinds.mjs';
 import {
   CODEX_LOGIN_UNIT,
@@ -17,47 +22,21 @@ import { codexLayout, readCodexManifest } from './manifest.mjs';
 /** @import { CodexManifest, DoctorCheck, RunnerPool } from '../types.d.ts' */
 
 /**
- * A check whose detail depends on the outcome.
- *
- * @param {string} name - What was checked
- * @param {boolean} ok - Whether it passed
- * @param {[string, string]} details - What to say when it passed, and when
- * not
- * @returns {DoctorCheck} The check
- */
-const check = (name, ok, [passed, failed]) => ({
-  name,
-  ok,
-  detail: ok ? passed : failed,
-});
-
-/**
  * Reads the Codex manifest as a check.
  *
  * @param {string} path - The manifest
  * @returns {Promise<{ manifest: CodexManifest | null, check: DoctorCheck }>}
  * The manifest and its check
  */
-const manifestCheck = async path => {
-  try {
-    const manifest = await readCodexManifest(path);
-
-    return {
-      manifest,
-      check: check('codex install', manifest !== null, [
-        `${manifest?.instances.length} instance(s) under ${manifest?.root}`,
-        `no ${path}: run vespiary install runners --kind codex as root`,
-      ]),
-    };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-
-    return {
-      manifest: null,
-      check: { ...check('codex install', false, ['', message]), stale: true },
-    };
-  }
-};
+const manifestCheck = path =>
+  diagnoseManifest(
+    'codex install',
+    () => readCodexManifest(path),
+    manifest => [
+      `${manifest?.instances.length} instance(s) under ${manifest?.root}`,
+      `no ${path}: run vespiary install runners --kind codex as root`,
+    ]
+  );
 
 /**
  * Whether the server unit is there and current: one from before root
@@ -221,9 +200,7 @@ export const codexDoctor = async (settings, pools, where = {}) => {
     checks.push(...gradeInstall(installed, needing));
   }
 
-  for (const { pool, slots } of pools) {
-    checks.push(...poolChecks(pool, slots));
-  }
-
-  return checks;
+  return checks.concat(
+    pools.flatMap(({ pool, slots }) => poolChecks(pool, slots))
+  );
 };

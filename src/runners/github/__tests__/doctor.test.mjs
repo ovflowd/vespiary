@@ -4,12 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { runnerDoctor } from '#runners/doctor.mjs';
+import { runnerLayout } from '#runners/manifest.mjs';
 import { TEST_NODE_ID } from '#test/constants.mjs';
 import { startFakeGithub } from '#test/fake-github.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import { runnerDoctor } from '../../doctor.mjs';
-import { runnerLayout } from '../../manifest.mjs';
 import { githubInstallOptions, githubManifest } from '../install.mjs';
 import {
   renderCiUnit,

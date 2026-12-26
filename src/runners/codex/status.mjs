@@ -53,7 +53,7 @@ const AUTH_ERROR =
 export const isAuthError = line => line !== null && AUTH_ERROR.test(line);
 
 /**
- * Parses one line as JSON, or null.
+ * Ignore plain log lines interspersed with structured status events.
  *
  * @param {string} line - The line
  * @returns {unknown} The value, or null

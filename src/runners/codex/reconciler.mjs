@@ -5,7 +5,7 @@ import { readTail } from '#core/fs.mjs';
 import { renderArgsEnv } from '../claude/units.mjs';
 import { INACTIVE_UNIT, STARTUP_GRACE_MS } from '../constants.mjs';
 import { kindOptions } from '../kinds.mjs';
-import { slotScope } from '../slot-token.mjs';
+import { issueSlotToken, slotScope } from '../slot-token.mjs';
 import { ALIVE, CODEX_UNIT, MCP_TOKEN_ENV } from './constants.mjs';
 import { codexKind } from './kind.mjs';
 import { loginFields, settleLogin, SIGNED_OUT } from './login-state.mjs';
@@ -16,7 +16,6 @@ import { isAuthError, readServerLog } from './status.mjs';
 /** @import { LoginOutcome } from './login-state.mjs' */
 /**
  * @import {
- *   CodexManifest,
  *   PoolStatus,
  *   ReconcilerDeps,
  *   RunnerPool,
@@ -26,7 +25,7 @@ import { isAuthError, readServerLog } from './status.mjs';
  * } from '../types.d.ts'
  */
 
-/** @typedef {ReturnType<typeof codexLayout>} CodexLayout */
+/** @import {CodexLayout,CodexConfigInput,TokenTarget,InstanceObservation,ActiveObservation,UnitPlan,InstanceFiles,InstanceAvailability,HealthInput,InstanceInput,PoolObservation,PoolSummary,PoolInput} from './types.d.ts' */
 
 /**
  * Why a running instance is degraded when its log says nothing: Vespiary
@@ -55,7 +54,7 @@ const NOT_INSTALLED = {
  * commands sessions run, and Vespiary's MCP server when the instance has a
  * token. The token itself stays in the environment file.
  *
- * @param {{ pool: RunnerPool, n: number, mcpUrl: string | null }} input - The
+ * @param {CodexConfigInput} input - The
  * pool, the instance and the MCP endpoint
  * @returns {string} The file
  */
@@ -86,8 +85,7 @@ const renderCodexConfig = ({ pool, n, mcpUrl }) =>
  *
  * @param {ModuleContext} ctx - The module context
  * @param {ReconcilerDeps} deps - The files
- * @param {{ pool: RunnerPool, slot: RunnerSlot, layout: CodexLayout,
- * wanted: boolean }} target - The instance, and whether it gets MCP
+ * @param {TokenTarget} target - The instance, and whether it gets MCP
  * @returns {Promise<boolean>} Whether the instance has a token now
  */
 const syncToken = async (ctx, deps, { pool, slot, layout, wanted }) => {
@@ -118,13 +116,7 @@ const syncToken = async (ctx, deps, { pool, slot, layout, wanted }) => {
     return true;
   }
 
-  await ctx.services.tokens.revokeScope(scope);
-
-  const token = await ctx.services.tokens.create({
-    label: `runner ${pool.name}/${slot.n}`,
-    role: 'runner',
-    scope,
-  });
+  const token = await issueSlotToken(ctx, scope, pool, slot);
 
   // Only root reads it, and hands systemd the token line alone
   // (codex-credential), so the instance user, and the sessions it runs, get
@@ -139,9 +131,7 @@ const syncToken = async (ctx, deps, { pool, slot, layout, wanted }) => {
  * The state of one instance from its unit and its log.
  *
  * @param {UnitState} unit - The server's unit
- * @param {{ shouldRun: boolean, enabled: boolean, held: boolean,
- * started: boolean, connected: boolean | null, launch: string,
- * young: boolean, signedIn: boolean, authError: boolean }} seen - What the
+ * @param {InstanceObservation} seen - What the
  * reconciler saw and did; `held` when an admin drained this instance, or
  * the pool no longer uses it; `signedIn` when a sign-in through Vespiary
  * succeeded, and `authError` when the server's log, since its last start,
@@ -178,8 +168,7 @@ export const instanceState = (unit, seen) => {
  * The state of an instance whose server is active and was not just
  * started.
  *
- * @param {{ connected: boolean | null, launch: string, young: boolean,
- * signedIn: boolean, authError: boolean }} seen - What its log and its
+ * @param {ActiveObservation} seen - What its log and its
  * sign-in say
  * @returns {string} The state
  */
@@ -205,7 +194,7 @@ const activeState = seen => {
  *
  * @param {ReconcilerDeps} deps - The driver
  * @param {number} n - The instance
- * @param {{ unit: UnitState, shouldRun: boolean, restart: boolean }} seen - Its
+ * @param {UnitPlan} seen - Its
  * unit, whether it should run, and whether to restart it
  * @returns {Promise<boolean>} Whether it was started or restarted
  */
@@ -247,8 +236,7 @@ const driveInstance = async (deps, n, { unit, shouldRun, restart }) => {
  * Writes what an instance's units read: its flags and its config.toml.
  *
  * @param {ReconcilerDeps} deps - The files
- * @param {{ pool: RunnerPool, n: number, layout: CodexLayout,
- * options: Record<string, any>, mcpUrl: string | null }} input - The
+ * @param {InstanceFiles} input - The
  * instance, its options and its MCP endpoint when it has a token
  * @returns {Promise<void>}
  */
@@ -279,7 +267,7 @@ const writeInstanceFiles = async (deps, input) => {
  *
  * @param {RunnerPool} pool - The pool
  * @param {RunnerSlot} slot - The instance
- * @param {{ enabled: boolean, ready: boolean }} seen - Whether Codex runners
+ * @param {InstanceAvailability} seen - Whether Codex runners
  * are turned on, and whether the instance is the pool's yet (not still
  * holding another pool's login)
  * @returns {{ usable: boolean, held: boolean, shouldRun: boolean }} The plan
@@ -300,9 +288,7 @@ const instancePlan = (pool, slot, { enabled, ready }) => {
  * and the end of its log.
  *
  * @param {CodexLayout} layout - The install's paths
- * @param {{ pool: RunnerPool, n: number, unit: UnitState,
- * login: LoginOutcome, seen: { shouldRun: boolean, enabled: boolean,
- * held: boolean, started: boolean, launch: string, young: boolean } }}
+ * @param {HealthInput}
  * instance - The instance, its server unit, its sign-in, and what the
  * reconciler saw and did
  * @returns {Promise<{ state: string, connected: boolean | null,
@@ -336,9 +322,7 @@ const instanceHealth = async (layout, { pool, n, unit, login, seen }) => {
  *
  * @param {ModuleContext} ctx - The module context
  * @param {ReconcilerDeps} deps - systemd and files
- * @param {{ pool: RunnerPool, slot: RunnerSlot, layout: CodexLayout,
- * options: Record<string, any>, units: Map<string, UnitState>,
- * enabled: boolean, ready: boolean, restart: boolean, now: number }} input
+ * @param {InstanceInput} input
  * - The instance, whether it is the pool's yet, and what the pool decided
  * @returns {Promise<SlotStatus>} Its status
  */
@@ -412,7 +396,7 @@ const reconcileInstance = async (ctx, deps, input) => {
  * pool runs when every instance it should run does.
  *
  * @param {RunnerPool} pool - The pool
- * @param {{ states: string[], enabled: boolean }} seen - The instances'
+ * @param {PoolObservation} seen - The instances'
  * states, and whether Codex runners are turned on
  * @returns {string} The state
  */
@@ -455,8 +439,7 @@ export const codexPoolState = (pool, { states, enabled }) => {
  * The status a Codex pool records, from its instances.
  *
  * @param {RunnerPool} pool - The pool
- * @param {{ slots: { n: number, status: SlotStatus }[], enabled: boolean,
- * restart: boolean, installed: number, now: number }} seen - Its
+ * @param {PoolSummary} seen - Its
  * instances, the setting, whether this tick restarted them, the install's
  * size and the time
  * @returns {PoolStatus} The status
@@ -492,8 +475,7 @@ const codexPoolStatus = (pool, seen) => {
  *
  * @param {ModuleContext} ctx - The module context
  * @param {ReconcilerDeps} deps - systemd and files
- * @param {{ pool: RunnerPool, manifest: CodexManifest | null,
- * enabled: boolean, ready: Set<number> }} input - The pool, the Codex
+ * @param {PoolInput} input - The pool, the Codex
  * install, the setting, and the instances that are the pool's (see
  * `sweepCodexInstances`)
  * @returns {Promise<void>}

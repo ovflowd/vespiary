@@ -2,29 +2,38 @@ import { html } from '../../lib/html.mjs';
 import { Field, valueOf } from './field.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
+/** @import { FieldWiring, SelectFieldProps } from './types.d.ts' */
 
 /**
  * A select in a Field.
  *
- * @param
- * {{ label: Markup, hint?: Markup, error?: string | null, value: string, onChange: (value: string) => void, options: (string | { value: string, label: string, disabled?: boolean })[], required?: boolean }}
- * props - Label, value, change handler and the options
+ * @param {SelectFieldProps} props - Label, options, change handler and native attributes
  * @returns {Markup} The field
  */
-export const SelectField = props =>
+export const SelectField = ({
+  label,
+  hint,
+  error,
+  required,
+  value,
+  onChange,
+  options,
+  ...native
+}) =>
   html`<${Field}
-    label=${props.label}
-    hint=${props.hint}
-    error=${props.error}
-    required=${props.required}
+    label=${label}
+    hint=${hint}
+    error=${error}
+    required=${required}
   >
-    ${(/** @type {Record<string, any>} */ wiring) =>
+    ${(/** @type {FieldWiring} */ wiring) =>
       html`<select
+        ...${native}
         ...${wiring}
-        value=${props.value}
-        onChange=${(/** @type {Event} */ event) => props.onChange(valueOf(event))}
+        value=${value}
+        onChange=${(/** @type {Event} */ event) => onChange(valueOf(event))}
       >
-        ${props.options.map(option =>
+        ${options.map(option =>
           typeof option === 'string'
             ? html`<option value=${option}>${option}</option>`
             : html`<option value=${option.value} disabled=${option.disabled}>

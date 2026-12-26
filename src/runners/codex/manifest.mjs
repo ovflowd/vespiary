@@ -2,10 +2,8 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
-import { invalid } from '#core/errors.mjs';
-import { readTextFile } from '#core/fs.mjs';
-
 import { DEFAULT_DAEMON_PORT, MAX_SLOTS } from '../constants.mjs';
+import { readValidatedManifest } from '../manifest.mjs';
 import {
   CODEX_LOGIN_UNIT,
   CODEX_PAIR_UNIT,
@@ -45,29 +43,8 @@ export const codexManifestSchema = z.strictObject({
  * @returns {Promise<CodexManifest | null>} The manifest, or null when this
  * node has no Codex instances installed
  */
-export const readCodexManifest = async path => {
-  const text = await readTextFile(path);
-
-  if (text === null) {
-    return null;
-  }
-
-  let value;
-
-  try {
-    value = JSON.parse(text);
-  } catch (error) {
-    throw invalid(`codex manifest ${path} is not JSON`, undefined, error);
-  }
-
-  const parsed = codexManifestSchema.safeParse(value);
-
-  if (!parsed.success) {
-    throw invalid(`codex manifest ${path} is not valid`, parsed.error.issues);
-  }
-
-  return parsed.data;
-};
+export const readCodexManifest = path =>
+  readValidatedManifest(path, codexManifestSchema, 'codex');
 
 /**
  * Every path the Codex units and the daemon agree on, under the root.

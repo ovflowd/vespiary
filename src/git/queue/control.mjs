@@ -19,9 +19,10 @@ import { assertApprover, ownApproval } from './landing-approval.mjs';
 import { resolveOutcome } from './reconcile.mjs';
 import { grantStanding } from './standing-grant.mjs';
 import { readLane, reviewed } from './state.mjs';
-/** @import {Project, Job} from '#services/types.d.ts' */
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Enrollment,Lane} from './types.d.ts' */
+
+/** @import { QueueControl, Enrollment, Lane } from './types.d.ts' */
+/** @import { Project, Job } from '#services/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
 
 const projectActions = new Set([
   'pause',
@@ -73,7 +74,7 @@ export const controls = z.strictObject({
 
 /** @param {ModuleContext} ctx - Daemon
  * @param {z.infer<typeof controls> & {enrollment?:Enrollment}} input - Command */
-async function resolveWork(ctx, { action, id, enrollment }) {
+const resolveWork = async (ctx, { action, id, enrollment }) => {
   const { jobs } = ctx.services;
   let job = null;
   if (!projectActions.has(action)) {
@@ -83,12 +84,12 @@ async function resolveWork(ctx, { action, id, enrollment }) {
     }
   }
   return job;
-}
+};
 /** @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Git project
  * @param {Lane} lane - Its queue
- * @param {{input:z.infer<typeof controls>,actor:string}} command - Owner request */
-async function configure(ctx, p, lane, { input, actor }) {
+ * @param {QueueControl} command - Owner request */
+const configure = async (ctx, p, lane, { input, actor }) => {
   const { action } = input;
   if (action === 'grant') {
     await grantStanding(ctx, p, lane, { actor, hours: input.hours });
@@ -102,7 +103,7 @@ async function configure(ctx, p, lane, { input, actor }) {
       delete lane.pauseReason;
     }
   }
-}
+};
 /** @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Project
  * @param {Job} job - Failed work

@@ -1,3 +1,5 @@
+/** @import { AtomicWriteOptions } from "./types.d.ts" */
+
 import { randomBytes } from 'node:crypto';
 import { mkdir, open, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -25,7 +27,7 @@ export const syncDir = async dir => {
  *
  * @param {string} path - The file to write
  * @param {string | Uint8Array} data - The new contents
- * @param {{ mode?: number }} [options] - The file mode, 0600 by default
+ * @param {AtomicWriteOptions} [options] - The file mode, 0600 by default
  * @returns {Promise<void>}
  */
 export const writeFileAtomic = async (path, data, options = {}) => {
@@ -61,7 +63,7 @@ export const writeFileAtomic = async (path, data, options = {}) => {
  *
  * @param {string} path - The file to write
  * @param {unknown} value - The value to serialize
- * @param {{ mode?: number }} [options] - The file mode, 0600 by default
+ * @param {AtomicWriteOptions} [options] - The file mode, 0600 by default
  * @returns {Promise<void>}
  */
 export const writeJsonAtomic = async (path, value, options) => {

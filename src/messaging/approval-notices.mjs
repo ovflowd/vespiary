@@ -19,6 +19,7 @@ import { stamp } from './format.mjs';
 import { enqueueInternal } from './outbox.mjs';
 import { short } from './progress-lines.mjs';
 
+/** @import { ApprovalNoticeOptions } from './options.d.ts' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Approval, Services } from '#services/types.d.ts' */
 /** @import { ChannelRuntime, HubDeps, OutboundMessage } from './types.d.ts' */
@@ -128,7 +129,7 @@ export const approvableInChat = approval => {
  * be denied here, and the line says where to read and approve it.
  *
  * @param {Approval} approval - The approval
- * @param {{ timezone: string, inDm: boolean, reactions: boolean }} options - The
+ * @param {ApprovalNoticeOptions} options - The
  * instance's time zone, and whether private messages and reactions answer it
  * @returns {string} The line
  */
@@ -166,7 +167,7 @@ const answerLine = (approval, { timezone, inDm, reactions }) => {
  * may not approve comes first: masking can hide all that follows a word.
  *
  * @param {Approval} approval - The approval
- * @param {{ timezone: string, inDm: boolean, reactions: boolean }} options - The
+ * @param {ApprovalNoticeOptions} options - The
  * instance's time zone, and whether private messages and reactions answer it
  * @returns {string} The announcement as Markdown
  */
@@ -262,12 +263,13 @@ const outcomeNotice = event => {
   const ref = `\`${String(data.ref)}\``;
 
   if (isDecision({ kind: data.kind })) {
-    return event.type === 'approval.expired'
-      ? { kind: 'expired', text: `Decision ${ref} expired.` }
-      : {
-          kind: 'info',
-          text: `Decision ${ref} was ${data.state === 'cancelled' ? 'withdrawn' : 'answered'}.`,
-        };
+    if (event.type === 'approval.expired') {
+      return { kind: 'expired', text: `Decision ${ref} expired.` };
+    }
+
+    const outcome = data.state === 'cancelled' ? 'withdrawn' : 'answered';
+
+    return { kind: 'info', text: `Decision ${ref} was ${outcome}.` };
   }
   if (event.type === 'approval.expired') {
     return {

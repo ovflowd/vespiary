@@ -3,7 +3,7 @@ import { it } from 'node:test';
 
 import { startTestDaemon } from '#test/daemon.mjs';
 
-import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
+import { testSession } from '../auth/__tests__/session-case.mjs';
 
 /** @import {TestDaemon} from '#test/types.d.ts' */
 
@@ -16,17 +16,12 @@ const session = async (d, name, restricted = true) => {
     roles: ['member'],
     permissions: restricted ? { projects: [], actions: ['request'] } : null,
   });
-  await d.services.webSessions.addCredential({
-    id: name,
-    userLabel: name,
-    personId: id,
-    publicKey: new Uint8Array([1]),
-  });
-  const auth = await d.services.webSessions.create({
+  const { cookie } = await testSession(d.services, {
     credentialId: name,
-    ttlMs: 3600000,
+    personId: id,
+    userLabel: name,
   });
-  return { cookie: `${SESSION_COOKIE_INSECURE}=${auth.sessionId}` };
+  return { cookie };
 };
 
 /** @param {Response} response - Open stream */

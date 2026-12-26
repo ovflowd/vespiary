@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
-import { startTestDaemon } from '#test/daemon.mjs';
+import { approve, startTestDaemon } from '#test/daemon.mjs';
 import { call, connect, ok } from '#test/mcp-client.mjs';
 import { createProject } from '#test/services.mjs';
 
@@ -250,12 +250,7 @@ describe('MCP confirmations through elicitation', () => {
         const approval = await d.services.approvals.get(ref);
         assert.equal(approval.detail.projectId, b.id);
         assert.equal(approval.detail.count, 1);
-        await d.services.approvals.decide(ref, {
-          approve: true,
-          by: 'owner',
-          via: 'test',
-          roles: ['owner'],
-        });
+        await approve(d, ref);
         const cleared = await ok(client, 'queue_clear', {
           ...args,
           approval_ref: ref,
@@ -275,12 +270,7 @@ describe('MCP confirmations through elicitation', () => {
     const id = await queued('original');
     const args = { project: 'demo' };
     const { data } = await ok(client, 'queue_clear', args);
-    await d.services.approvals.decide(data.ref, {
-      approve: true,
-      by: 'owner',
-      via: 'test',
-      roles: ['owner'],
-    });
+    await approve(d, data.ref);
     await d.services.queue.cancel(id, { by: 'test' });
     const replacement = await queued('replacement');
     const refused = await call(client, 'queue_clear', {

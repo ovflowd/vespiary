@@ -8,6 +8,7 @@ import { authState } from '../lib/session.mjs';
 import { readPreference, writePreference } from '../lib/storage.mjs';
 import { statement, termsFor, TERMS, termsFailure } from '../lib/terms.mjs';
 import { ActionButton, IconButton } from './buttons.mjs';
+import { countWords } from './count-label.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
@@ -278,7 +279,7 @@ export const TermsBanner = ({ reviews }) => {
   return html`<div class="row terms-callout control-row" role="status">
     <${Icon} name="alert" />
     <strong
-      >${`${reviews.length} ${reviews.length === 1 ? 'integration needs' : 'integrations need'} a terms review`}</strong
+      >${`${reviews.length} ${countWords(reviews.length, 'integration needs', 'integrations need')} a terms review`}</strong
     >
     <${ActionButton}
       opensDialog=${true}

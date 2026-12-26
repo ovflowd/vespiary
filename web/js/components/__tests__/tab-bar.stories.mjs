@@ -5,6 +5,7 @@ import { html } from '../../lib/html.mjs';
 import { TabBar, TabLabel } from '../tab-bar.mjs';
 import { TabPanel } from '../tabs.mjs';
 import { Badge, Card, StateBadge } from '../ui.mjs';
+import layout from './story-layout.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -71,7 +72,7 @@ export const OneTab = {
 export const SelectedOutOfView = {
   args: { value: 'failing-one' },
   render: args =>
-    html`<div style="max-width: 22rem">
+    html`<div class=${layout.tabBarFrame}>
       <${Fleet} value=${args.value} count=${FLEET.length} />
     </div>`,
   play: async ({ canvasElement }) => {

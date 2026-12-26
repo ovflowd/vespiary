@@ -484,10 +484,11 @@ export class HeadlessTermination {
     const deadline = Promise.withResolvers();
     const timer = setTimeout(() => deadline.resolve(false), 30_000);
     try {
-      const stopped = await Promise.race([
-        turn.then(() => true),
-        deadline.promise,
-      ]);
+      const completed = (async () => {
+        await turn;
+        return true;
+      })();
+      const stopped = await Promise.race([completed, deadline.promise]);
       if (stopped) {
         return true;
       }

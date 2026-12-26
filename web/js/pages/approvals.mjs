@@ -5,11 +5,12 @@ import { Tabs } from '../components/tabs.mjs';
 import { PageHeader } from '../components/ui.mjs';
 import { DECIDED_APPROVAL_STATES } from '../lib/constants.mjs';
 import { html } from '../lib/html.mjs';
+import { focusPageTitle } from '../lib/page-focus.mjs';
 import { isAdmin, isProjectLimited } from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
 import { HistoryView } from './approvals/history.mjs';
-import { focusPageTitle, PendingView } from './approvals/pending.mjs';
+import { PendingView } from './approvals/pending.mjs';
 import { SingleView } from './approvals/single.mjs';
 import { MergeQueue } from './queue/merge-panel.mjs';
 

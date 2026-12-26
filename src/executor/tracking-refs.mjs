@@ -10,33 +10,22 @@ import { pinChild } from '#cluster/files/directory.mjs';
 import { conflict } from '#core/errors.mjs';
 import { lstatOrNull } from '#core/fs.mjs';
 
-import { HARDENED_GIT, OWN_GIT } from './constants.mjs';
+import {
+  HARDENED_GIT,
+  OWN_GIT,
+  TRACKING,
+  TRACKED,
+  TRACKED_HEAD,
+  TAGS,
+  HOST_HEAD,
+  REFSPECS,
+  NO_REF,
+  MAX_REF_NAME,
+} from './constants.mjs';
 import { pathForHand } from './git-jail/fixed.mjs';
 
-/** @import { GitOptions, WorkspaceContext } from './types.d.ts' */
-/** @typedef {Map<string, { id: string, link: string }>} Refs */
-
-/** Where a clone keeps the branches of its host. */
-export const TRACKING = 'refs/remotes/origin/';
-
-const TRACKED = TRACKING.slice(0, -1);
-const TRACKED_HEAD = `${TRACKING}HEAD`;
-const TAGS = 'refs/tags/';
-
-/** The commit of the host's `HEAD`, in the daemon's own repository. */
-const HOST_HEAD = 'refs/host/HEAD';
-
-/**
- * What to fetch. As a pattern, `HEAD` may be missing: that of a bare repository
- * can name a branch nobody has pushed.
- */
-export const REFSPECS = [`+refs/heads/*:${TRACKING}*`, `+HEAD*:${HOST_HEAD}*`];
-
-/** A name Git takes for a ref, and that was UTF-8. */
-const NO_REF = /(?:^|\/)\.|\.\.|\.lock$|[\0- ~^:?*[\\\u007F\uFFFD]|@\{|\.$/;
-
-/** No path is longer, so git cannot keep a ref of such a name in a file. */
-const MAX_NAME = 4096;
+/** @import { GitOptions, WorkspaceContext,Refs } from './types.d.ts' */
+export { TRACKING, REFSPECS };
 
 /** What opening a folder says when something else is there by now. */
 const REPLACED = new Set(['E_FORBIDDEN', 'ENOENT', 'ENOTDIR', 'ELOOP']);
@@ -279,7 +268,7 @@ const addNames = async (names, dir, prefix) => {
   });
   for (const entry of entries) {
     const name = `${prefix}${entry.name}`;
-    if (name.length > MAX_NAME || NO_REF.test(name)) {
+    if (name.length > MAX_REF_NAME || NO_REF.test(name)) {
       continue;
     }
 

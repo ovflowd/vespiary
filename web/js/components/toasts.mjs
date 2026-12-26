@@ -23,15 +23,8 @@ const toUndo = event => {
   }
 };
 
-/**
- * The toasts on screen, announced politely as they appear, errors at once.
- * Mount once. The list is the live region: a list item cannot take a live
- * role of its own without leaving the list. A modal dialog covers the page
- * and takes its clicks away, so the list moves into the top one.
- *
- * @returns {Markup} The toast list
- */
-export const Toasts = () => {
+/** Keeps the toast list reachable while a modal owns focus. */
+const useToastList = () => {
   const home = useRef(/** @type {HTMLDivElement | null} */ (null));
   const list = useRef(/** @type {HTMLUListElement | null} */ (null));
   const dialog = openDialogs.value.at(-1);
@@ -44,6 +37,19 @@ export const Toasts = () => {
       (dialog ?? home.current)?.append(list.current);
     }
   }, [dialog]);
+  return { home, list };
+};
+
+/**
+ * The toasts on screen, announced politely as they appear, errors at once.
+ * Mount once. The list is the live region: a list item cannot take a live
+ * role of its own without leaving the list. A modal dialog covers the page
+ * and takes its clicks away, so the list moves into the top one.
+ *
+ * @returns {Markup} The toast list
+ */
+export const Toasts = () => {
+  const { home, list } = useToastList();
 
   return html`<div ref=${home}>
     <ul

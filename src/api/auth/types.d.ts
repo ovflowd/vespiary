@@ -1,7 +1,22 @@
-import type { FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import type { Settings } from '#config/types.d.ts';
 import type { Clock } from '#core/types.d.ts';
+import type { Services } from '#services/types.d.ts';
+import type { ModuleContext } from '#src/types.d.ts';
+
+/** Authentication inputs provided by the API to each request. */
+export interface AuthDeps {
+  /** Live services for resolving tokens and sessions. */
+  services: Services;
+  /** Whether the request came through the local Unix socket. */
+  isSocket: boolean;
+  /** Reads the current session lifetime in milliseconds. */
+  sessionTtlMs: () => Promise<number>;
+}
+
+/** Fastify guard that may refuse a request before the body is read. */
+export type PreHandler = (request: FastifyRequest) => Promise<void>;
 
 export interface RelyingParty {
   /** The WebAuthn RP ID (a host name, never an IP address). */
@@ -65,7 +80,7 @@ export interface CeremonyStore {
   take(id: string, kind: Ceremony['kind']): Promise<Ceremony | null>;
 }
 
-export type AuthContext = import('#src/types.d.ts').ModuleContext & {
+export type AuthContext = ModuleContext & {
   ceremonies: CeremonyStore;
   setupThrottle: FailureThrottle;
   /** The dashboard settings section. */
@@ -76,7 +91,7 @@ export type AuthContext = import('#src/types.d.ts').ModuleContext & {
   /** Starts a session for a passkey and returns its expiry. */
   startSession(
     request: FastifyRequest,
-    reply: import('fastify').FastifyReply,
+    reply: FastifyReply,
     credentialId: string
   ): Promise<number>;
 };

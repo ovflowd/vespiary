@@ -7,6 +7,7 @@ import { Icon } from '../icons.mjs';
 import { Field, valueOf } from './field.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
+/** @import { FieldWiring, SearchFieldProps } from './types.d.ts' */
 
 /** Quiet time after the last keystroke before a SearchField applies. */
 export const SEARCH_DELAY_MS = 300;
@@ -15,8 +16,7 @@ export const SEARCH_DELAY_MS = 300;
  * A search input in a Field that applies as typing pauses, with a button that
  * clears it at once.
  *
- * @param {import('../fields.mjs').SearchFieldProps} props - Label, value, change handler, timing and
- * limits
+ * @param {SearchFieldProps} props - Label, change handler, timing and native attributes
  * @returns {Markup} The field
  */
 export const SearchField = ({
@@ -28,6 +28,7 @@ export const SearchField = ({
   delayMs = SEARCH_DELAY_MS,
   maxLength,
   inputRef,
+  ...native
 }) => {
   const { text, setText, clear } = useDebouncedSearch(value, onChange, delayMs);
   /** @type {{ current: HTMLInputElement | null }} */
@@ -40,10 +41,11 @@ export const SearchField = ({
   };
 
   return html`<${Field} label=${label}>
-    ${(/** @type {Record<string, any>} */ wiring) =>
+    ${(/** @type {FieldWiring} */ wiring) =>
       html`<div class="search-input">
         ${showIcon ? html`<${Icon} name="search" />` : null}
         <input
+          ...${native}
           ...${wiring}
           ref=${input}
           type="search"

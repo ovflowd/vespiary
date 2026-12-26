@@ -17,6 +17,7 @@ import { pathToFileURL } from 'node:url';
 import { createLogger } from '#core/logger.mjs';
 import { createPaths } from '#core/paths.mjs';
 import {
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   git,
@@ -33,6 +34,7 @@ import { dropJail } from '../git-jail/index.mjs';
 import { gitEnv } from '../git.mjs';
 import { createWorkspaceContext } from '../workspace-context.mjs';
 import { addWorktree } from '../worktree.mjs';
+import { restoreBuiltinsAfter } from './fixtures/builtin-mocks.mjs';
 
 /** @import { TestContext } from 'node:test' */
 /** @import { Job, Project } from '#services/types.d.ts' */
@@ -457,7 +459,12 @@ for (const [name, { leave, says }] of Object.entries(refused)) {
       await leave(clone);
       const before = await contents(elsewhere);
       advance();
-      const said = await fetch().then(() => '', String);
+      let said = '';
+      try {
+        await fetch();
+      } catch (error) {
+        said = String(error);
+      }
       const [, ...paths] = says.exec(said) ?? [said, ''];
       assert.match(said, says);
       assert.ok(!said.includes('touch'), said);
@@ -514,10 +521,7 @@ for (const [name, path] of [
         return entries;
       });
       syncBuiltinESMExports();
-      t.after(() => {
-        t.mock.restoreAll();
-        syncBuiltinESMExports();
-      });
+      restoreBuiltinsAfter(t);
       await assert.rejects(fetch(), /refs\/remotes/);
       assert.equal(listed.includes('behind'), false);
     }
@@ -682,10 +686,7 @@ for (const { name, defaultBranch, ref } of [
     const h = await createExecutorHarness();
     const options = await reviewOptions(h.paths.home);
     const executor = h.executor(options);
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     const { host } = await cloned(t);
     await h.services.projects.create({
       name: 'site',

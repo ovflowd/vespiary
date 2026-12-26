@@ -16,23 +16,21 @@ import { unavailable } from '#core/errors.mjs';
 import { writeFileAtomic } from '#core/fs.mjs';
 import { GIT_DIR } from '#git/constants.mjs';
 
-const S_ISUID = 0o4000;
-const S_ISVTX = 0o1000;
-/** What the group needs to change the entries of a folder. */
-const GROUP_CHANGES = 0o030;
-/** The same for everybody else. */
-const OTHERS_CHANGE = 0o003;
-/** `O_CREAT | O_TMPFILE` */
-const CREATES = 0o20000100;
-const DONE_NOTHING = 0x00050000;
-const EPERM = 0x00050001;
-const ENOSYS = 0x00050026;
-const ALLOW = 0x7fff0000;
-/** Every flag of `clone` that makes a namespace. */
-const NAMESPACES = 0x7e020000;
-const AF_UNIX = 1;
-const SOCK_SEQPACKET = 5;
-const SOCK_TYPE = 0xf;
+import {
+  S_ISUID,
+  S_ISVTX,
+  GROUP_CHANGES,
+  OTHERS_CHANGE,
+  CREATES,
+  DONE_NOTHING,
+  EPERM,
+  ENOSYS,
+  ALLOW,
+  NAMESPACES,
+  AF_UNIX,
+  SOCK_SEQPACKET,
+  SOCK_TYPE,
+} from './constants.mjs';
 
 /**
  * @typedef {object} SystemCalls

@@ -13,8 +13,9 @@ import {
   repositoryIdentity,
 } from '../publish.mjs';
 
+/** @import {TestContext} from 'node:test' */
 /**
- * @param {import('node:test').TestContext} t - Cleanup scope
+ * @param {TestContext} t - Cleanup scope
  * @returns {Promise<string>} Local repository
  */
 const repo = async t => {
@@ -24,7 +25,7 @@ const repo = async t => {
 };
 
 /**
- * @param {import('node:test').TestContext} t - Cleanup scope
+ * @param {TestContext} t - Cleanup scope
  * @returns Publication input and remote
  */
 const fixture = async t => {

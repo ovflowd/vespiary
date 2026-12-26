@@ -42,10 +42,10 @@ export const jobLine = (job, names) => {
 };
 
 /**
- * A job without its (potentially huge) prompt, for listings.
+ * Omit the full prompt and links from job listings to keep results compact.
  *
  * @param {Job} job - The job
- * @returns {Omit<Job, 'prompt'>} The job without its prompt
+ * @returns {Omit<Job, 'prompt' | 'links'>} The listing fields
  */
 export const jobSummary = job => {
   const { prompt: _prompt, links: _links, ...rest } = job;

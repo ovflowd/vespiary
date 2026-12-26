@@ -12,7 +12,7 @@ import { LENDING, REFUSED } from './queue/candidate-plan.mjs';
 import { readLane } from './queue/state.mjs';
 
 /** @import { Job, Project, Services } from '#services/types.d.ts' */
-/** @import { Lending } from './queue/candidate-plan.mjs' */
+/** @import { Lending } from './queue/types.d.ts' */
 /** @import { GitProfileRecord } from './types.d.ts' */
 
 /**

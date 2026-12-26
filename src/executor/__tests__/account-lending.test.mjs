@@ -38,6 +38,7 @@ import {
 import { cleanup, removeCredentials } from '../cleanup.mjs';
 import { ACCOUNT_DIR } from '../constants.mjs';
 import { loadState, saveState } from '../state.mjs';
+import { restoreBuiltinsAfter } from './fixtures/builtin-mocks.mjs';
 import { claudeLogin, codexLogin, holds, LOGINS } from './fixtures/logins.mjs';
 
 /** @import { TestContext } from 'node:test' */
@@ -788,10 +789,7 @@ describe(
           }
         );
         syncBuiltinESMExports();
-        t.after(() => {
-          t.mock.restoreAll();
-          syncBuiltinESMExports();
-        });
+        restoreBuiltinsAfter(t);
 
         const pass = keepLoginsCurrent(runtime);
         await reading.promise;

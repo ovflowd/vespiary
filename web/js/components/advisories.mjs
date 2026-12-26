@@ -6,6 +6,7 @@ import {
 } from '../lib/advisories.mjs';
 import { sentenceCase } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
+import { countWords } from './count-label.mjs';
 import { Icon } from './icons.mjs';
 import { Badge } from './ui.mjs';
 
@@ -28,7 +29,7 @@ const SEVERITY_TONES = {
  * @returns {string} The sentence
  */
 const badgeDetail = (advisories, fixed) => {
-  const known = `${advisories.length} known ${advisories.length === 1 ? 'advisory affects' : 'advisories affect'} the installed version`;
+  const known = `${advisories.length} known ${countWords(advisories.length, 'advisory affects', 'advisories affect')} the installed version`;
 
   if (fixed === advisories.length) {
     return `${known}; a newer version fixes ${fixed === 1 ? 'it' : 'them'}.`;
@@ -46,7 +47,7 @@ const badgeDetail = (advisories, fixed) => {
  * @returns {string} Such as `21 advisories`
  */
 const advisoryCount = count =>
-  `${count} ${count === 1 ? 'advisory' : 'advisories'}`;
+  `${count} ${countWords(count, 'advisory', 'advisories')}`;
 
 /**
  * One advisory on one line, as far as it fits: its id linked to its page,

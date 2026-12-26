@@ -9,6 +9,7 @@ import { control, readLane } from '#git/queue/merge.mjs';
 import { digest } from '#git/queue/policy.mjs';
 import { processProject } from '#git/queue/processor.mjs';
 import {
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   git,
@@ -21,11 +22,12 @@ import { waitUntil } from '#test/wait.mjs';
 import { gitEnv } from '../git.mjs';
 import { createWorkspaceManager } from '../workspace.mjs';
 
+/** @import {TestContext} from 'node:test' */
 /** @import {Job,Project} from '#services/types.d.ts' */
 
 /** Approved work next to a target that moved on, with a real executor for
  * everything the queue starts.
- * @param {import('node:test').TestContext} t - Cleanup
+ * @param {TestContext} t - Cleanup
  * @param {object} policy - Queue settings
  * @param {string[]} names - One new file per entry
  * @param {string} [setupCommand] - Also stands in for an agent's edits */
@@ -35,10 +37,7 @@ async function fixture(t, policy, names, setupCommand) {
   h.track(source);
   const options = await reviewOptions(h.paths.home, setupCommand);
   const executor = h.executor(options);
-  t.after(async () => {
-    await executor.stop();
-    await h.cleanup();
-  });
+  cleanupExecutors(t, h, executor);
   const { services, ctx } = h;
   await services.settings.update('swarm', { provider: 'claude' });
   const url = `file://${source}`;

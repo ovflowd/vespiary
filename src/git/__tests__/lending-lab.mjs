@@ -17,8 +17,10 @@ import { LENDING } from '../queue/candidate-plan.mjs';
 import { processProject } from '../queue/processor.mjs';
 import { signForJob } from '../signing.mjs';
 
-/** @import {Job} from '#services/types.d.ts' */
-/** @import {TestServices} from '#test/types.d.ts' */
+/** @import { TestContext } from 'node:test' */
+/** @import { Lending } from '../queue/types.d.ts' */
+/** @import { Job } from '#services/types.d.ts' */
+/** @import { TestServices } from '#test/types.d.ts' */
 
 export const SATELLITE = 'satellite';
 const checks = [['npm', 'test']];
@@ -27,7 +29,7 @@ const checks = [['npm', 'test']];
  * commits reach that signer only through `signForJob`, as its executor's own
  * commit does over the API.
  * @param {TestServices} t - Scratch home of the primary
- * @param {import('node:test').TestContext} test - Closes the sockets
+ * @param {TestContext} test - Closes the sockets
  * @param {object} policy - Queue settings
  * @param {string} [userName] - Who the project's profile commits as */
 export async function cluster(t, test, policy, userName = 'Author') {
@@ -81,6 +83,7 @@ export async function cluster(t, test, policy, userName = 'Author') {
       path: join(home, name),
       socket: to,
     });
+
     return signerGitConfig({ program, signingKey: `key::${key.publicKey}` });
   };
   const own = await signing('sign-own', socket);
@@ -124,8 +127,10 @@ export async function cluster(t, test, policy, userName = 'Author') {
   /** @returns {Promise<Record<string,any>[]>} What this node signed for others */
   const lentRows = async () => {
     const rows = await t.services.audit.list({ action: 'git.sign' });
+
     return rows.map(row => /** @type {Record<string,any>} */ (row.data));
   };
+
   return { repo, seen, own, lentRows, socket, access };
 }
 
@@ -133,12 +138,13 @@ export async function cluster(t, test, policy, userName = 'Author') {
  * @returns {Promise<string[]>} The commits the target got, oldest first */
 export async function landed({ run }) {
   const out = await run('rev-list', '--reverse', '--first-parent', 'main');
+
   return out.split('\n');
 }
 
 /** A candidate job that the satellite holds and has not committed yet.
  * @param {TestServices} t - Scratch home of the primary
- * @param {import('node:test').TestContext} test - Closes the sockets
+ * @param {TestContext} test - Closes the sockets
  * @param {object} [policy] - Queue settings
  * @param {boolean} [two] - A change of two commits instead of one */
 export async function leased(t, test, policy = {}, two = false) {
@@ -163,7 +169,7 @@ export async function leased(t, test, policy = {}, two = false) {
   const { id: jobId, leaseToken } = /** @type {NonNullable<typeof job>} */ (
     job
   );
-  /** @type {import('../queue/candidate-plan.mjs').Lending} */
+  /** @type {Lending} */
   const lending = await t.services.kv.get(LENDING, jobId);
   const profile = 'Author <author@example.org> 1700000000 +0000';
   /** The planned commit, as the executor would make it.
@@ -171,6 +177,7 @@ export async function leased(t, test, policy = {}, two = false) {
    * @param {string} [below] - The signed commit under a later one */
   const good = (index, below) => {
     const planned = lending.commits[index];
+
     return {
       tree: planned.tree,
       parents: below ? [below] : lending.first,
@@ -186,6 +193,7 @@ export async function leased(t, test, policy = {}, two = false) {
   const payload = (change = {}, index = 0, below = undefined) => {
     const c = { ...good(index, below), ...change };
     const parents = c.parents.map(parent => `parent ${parent}\n`).join('');
+
     return Buffer.from(
       `tree ${c.tree}\n${parents}author ${c.author}\ncommitter ${c.committer}\n${c.extra}\n${c.message}`,
       'latin1'
@@ -198,5 +206,6 @@ export async function leased(t, test, policy = {}, two = false) {
       { services: t.services, clock: t.clock },
       { jobId, leaseToken: token, format: 'ssh', data }
     );
+
   return { ...made, id, jobId, leaseToken, lending, payload, sign };
 }

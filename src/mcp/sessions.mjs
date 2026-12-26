@@ -45,17 +45,11 @@ const endIdle = async (table, now) => {
  * @returns {Map<string, McpSession[]>} The sessions by owner
  */
 const byOwner = table => {
-  /** @type {Map<string, McpSession[]>} */
-  const owners = new Map();
   const oldestFirst = [...table.sessions.values()].toSorted(
     (a, b) => a.lastSeen - b.lastSeen
   );
 
-  for (const session of oldestFirst) {
-    owners.set(session.owner, [...(owners.get(session.owner) ?? []), session]);
-  }
-
-  return owners;
+  return Map.groupBy(oldestFirst, session => session.owner);
 };
 
 /**

@@ -248,7 +248,8 @@ const levelAccount = async (runtime, { accountId, adapter, ended }) => {
   }
 
   const home = accountHome(runtime.paths.home, accountId);
-  await loginLocks.run(home, async () => {
+  /** Keep all copies under the account lock until renewals are recorded. */
+  const levelBorrowers = async () => {
     const items = borrowers(runtime)
       .concat(ended ?? [])
       .filter(({ state }) => state.lentLogin?.accountId === accountId);
@@ -292,7 +293,8 @@ const levelAccount = async (runtime, { accountId, adapter, ended }) => {
         }
       }
     }
-  });
+  };
+  await loginLocks.run(home, levelBorrowers);
 };
 
 /**

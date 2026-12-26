@@ -13,10 +13,12 @@ import { digest } from '../policy.mjs';
 import { processProject } from '../processor.mjs';
 import { group } from '../summary.mjs';
 import { repository } from './merge-repo.mjs';
+import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
 
-/** @import {FinalizeResult} from '#executor/types.d.ts' */
-/** @import {Job,JobFailure} from '#services/types.d.ts' */
-/** @typedef {JobFailure|undefined} MaybeEnd */
+/** @import { TestServices } from '#test/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { QueueHooks } from './types.d.ts' */
+/** @import { Job } from '#services/types.d.ts' */
 
 const actor = { by: 'test' };
 
@@ -25,74 +27,19 @@ const actor = { by: 'test' };
  * fixture is not.
  * @param {string[]} args - Git arguments
  * @param {{cwd:string,env:Record<string,string>}} options - Where, with what */
-async function outside(args, options) {
+const outside = async (args, options) => {
   const result = await runCommand('git', args, options);
   if (result.code !== 0) {
     throw new Error(`git ${args[0]} failed: ${commandFailure(result)}`);
   }
   return result.stdout;
-}
+};
 
-/** Real repositories, queue and executor integration. Only model replies and
- * check results are scripted.
- * @param {import('#test/types.d.ts').TestServices} t - Scratch home
- * @param {object} policy - Queue settings */
-export async function lab(t, policy) {
-  const { source, run } = await repository(t.paths.home);
-  const { projects, queue, jobs } = t.services;
-  /** Scripted parts. Checks see the tested commit, a repair edits the failing
-   * checkout, a node can sign, and a push can fail. No result means that the worker crashed. `end` fails a job
-   * before it does anything.
-   * `nodes` take the queued workers in turn, and `signing` can depend on the worker.
-   * `build` makes a candidate in the place of this fixture's own checkout, and `sandboxed` says that its Git runs in a sandbox.
-   * `required` answers for the host's required checks, which pass unless a test
-   * says otherwise.
-   * @type {{authorize?:()=>Promise<void>,required?:(sha:string,named?:boolean)=>Promise<boolean>,sandboxed?:boolean,build?:(job:Job & {leaseToken:string},signing?:string[][])=>Promise<{result:FinalizeResult,from:string}>,check:(ref:string,job:Job)=>Promise<string|undefined>,crash?:string,end?:(job:Job)=>MaybeEnd|Promise<MaybeEnd>,nodes?:string[],repair?:(job:Job)=>Promise<void>,signing?:string[][]|((job:Job & {leaseToken:string})=>string[][]|undefined),problem?:string,publish?:(job:Job)=>string|undefined,verdict:(job:Job)=>Promise<string|undefined>}} */
-  const hooks = {
-    check: async () => 'ok',
-    verdict: async () => 'APPROVED',
-  };
-  const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
-    /** @type {unknown} */ ({
-      ...t,
-      isLeader: () => true,
-      async verifyLeader() {
-        await hooks.authorize?.();
-        return true;
-      },
-      log: { ...console, warn() {} },
-      requiredChecks:
-        async () =>
-        async (
-          /** @type {string} */ sha,
-          /** @type {boolean|undefined} */ named
-        ) =>
-          hooks.required?.(sha, named) ?? true,
-    })
-  );
-  const p = await projects.create({
-    name: 'demo',
-    sourceKind: 'git',
-    source,
-    defaultBranch: 'main',
-    pushBranches: true,
-    providerOverrides: {
-      review: { enabled: false },
-      land: {
-        enabled: true,
-        requireSignature: false,
-        approvalMode: 'standing',
-        preparationConcurrency: 1,
-        ...policy,
-      },
-    },
-  });
-  await addOwner(t, 'operator');
-  const standing = /** @type {{approvalMode?:string}} */ (policy);
-  if (standing.approvalMode !== 'per-entry') {
-    const grant = /** @type {const} */ ({ action: 'grant', id: p.id });
-    await control(ctx, grant, 'person:operator', true);
-  }
+/** Clone the developer checkout with independent author and committer settings.
+ * @param {TestServices} t - Scratch home
+ * @param {Awaited<ReturnType<typeof repository>>} repo - Remote
+ * @param {QueueHooks} hooks - Sandbox selection */
+const createCheckout = async (t, { source, run }, hooks) => {
   const root = join(t.paths.home, 'checkout');
   const env = {
     PATH: process.env.PATH ?? '',
@@ -110,76 +57,32 @@ export async function lab(t, policy) {
       cwd: root,
       env,
     });
+
     return out.trim();
   };
   /** @param {string} name - Subject
    * @param {Record<string,string>} files - New content
    * @returns {Promise<string>} Commit on the current branch */
-  async function commit(name, files) {
+  const commit = async (name, files) => {
     for (const [path, text] of Object.entries(files)) {
       await writeFile(join(root, path), text);
     }
     await work('add', '-A');
     await work('commit', '-q', '--allow-empty', '-m', name);
     return work('rev-parse', 'HEAD');
-  }
-  /** @param {string} resultSummary - Reply
-   * @param {{mergeBranch?:string,[key:string]:unknown}} metadata - Git evidence */
-  async function finish(resultSummary, metadata) {
-    const job = await queue.lease({ nodeId: 'node' });
-    assert.ok(job);
-    await queue.markRunning(job.id, job.leaseToken, {
-      branch: metadata.mergeBranch,
-    });
-    await queue.complete(job.id, job.leaseToken, {
-      resultSummary,
-      metadata: { mergeSource: digest(source), ...metadata },
-    });
-  }
-  /** Publish the checkout as finished work.
-   * @param {string} baseCommit - Where its reviewer starts
-   * @param {string} [parentId] - Continued work */
-  async function submit(baseCommit, parentId) {
-    const head = await work('rev-parse', 'HEAD');
-    const job = await queue.enqueue(
-      { project: p.id, title: 'work', prompt: 'edit', parentId },
-      actor
-    );
-    const branch = `vespiary/${job.id}`;
-    await work('push', '-q', 'origin', `HEAD:refs/heads/${branch}`);
-    await finish('Done', {
-      commit: head,
-      baseCommit,
-      pushed: true,
-      mergeBranch: branch,
-    });
-    return { id: job.id, head };
-  }
-  /** @param {{id:string,head:string}} item - Submitted work
-   * @param {string} [verdict] - Review outcome */
-  async function review({ id, head }, verdict = 'APPROVED') {
-    await queue.enqueue(
-      {
-        project: p.id,
-        title: 'review',
-        prompt: 'review',
-        kind: 'review',
-        parentId: id,
-        mode: 'ro',
-      },
-      actor
-    );
-    await finish(verdict, { baseCommit: head });
-    if (verdict === 'APPROVED') {
-      await control(ctx, { action: 'add', id }, 'owner', true);
-    }
-  }
-  /** @param {string} name - Target branch commit to publish */
-  const publish = name => work('push', '-qf', 'origin', `${name}:main`);
+  };
+
+  return { work, commit, root, env };
+};
+
+/** Build and publish candidates with the selected signing settings.
+ * @param {Awaited<ReturnType<typeof createCheckout>>} checkout - Worker checkout
+ * @param {QueueHooks} hooks - Scripted repairs and publication */
+const createIntegrator = ({ work, root, env }, hooks) => {
   /** The candidate as this fixture's own checkout builds it.
    * @param {Job & {leaseToken:string}} job - Integration
    * @param {string[][]} [signing] - Settings that sign its commits */
-  async function build(job, signing) {
+  const build = async (job, signing) => {
     const baseCommit = String(job.baseRef);
     const branch = `vespiary/${job.id}`;
     await work('fetch', '-q', 'origin');
@@ -196,10 +99,11 @@ export async function lab(t, policy) {
         signing,
       })
     );
+
     return { result, from: root };
-  }
+  };
   /** @param {Job & {leaseToken:string}} job - Integration */
-  async function integrate(job) {
+  const integrate = async job => {
     const { signing } = hooks;
     const baseCommit = String(job.baseRef);
     const branch = `vespiary/${job.id}`;
@@ -228,7 +132,22 @@ export async function lab(t, policy) {
       gitError: error,
       pushed: result.committed && !error,
     };
-  }
+  };
+
+  return integrate;
+};
+
+/** Lease and complete checks, integrations and reviews, optionally holding workers.
+ * @param {TestServices} t - Fixture
+ * @param {string} source - Repository URL
+ * @param {QueueHooks} hooks - Worker responses
+ * @param {ReturnType<typeof createIntegrator>} integrate - Candidate builder */
+const createWorkers = (
+  { services: { queue, jobs } },
+  source,
+  hooks,
+  integrate
+) => {
   /** @param {Job & {leaseToken:string}} job - Leased worker
    * @param {(job:Job)=>Promise<string|undefined>} [reply] - Model answers */
   async function perform(job, reply) {
@@ -280,7 +199,7 @@ export async function lab(t, policy) {
   /** Finish every queued worker like an executor would.
    * @param {(job:Job)=>Promise<string|undefined>} [reply] - Model answers
    * @param {(job:Job)=>boolean} [hold] - Workers that keep running */
-  async function serve(reply, hold) {
+  const serve = async (reply, hold) => {
     for (const nodeId of hooks.nodes ?? ['node']) {
       let job = await queue.lease({ nodeId });
       while (job) {
@@ -292,9 +211,9 @@ export async function lab(t, policy) {
         job = await queue.lease({ nodeId });
       }
     }
-  }
+  };
   /** Finish the workers that kept running. */
-  async function release() {
+  const release = async () => {
     const running = held;
     held = [];
     for (const job of running) {
@@ -304,11 +223,108 @@ export async function lab(t, policy) {
         await perform(job);
       }
     }
+  };
+
+  return { serve, release };
+};
+
+/** Real repositories, queue and executor integration. Only model replies and
+ * check results are scripted.
+ * @param {TestServices} t - Scratch home
+ * @param {object} policy - Queue settings */
+export async function lab(t, policy) {
+  const repo = await repository(t.paths.home);
+  const { source, run } = repo;
+  const { queue, jobs } = t.services;
+  /** @type {QueueHooks} */
+  const hooks = {
+    check: async () => 'ok',
+    verdict: async () => 'APPROVED',
+  };
+  const ctx = /** @type {ModuleContext} */ (
+    /** @type {unknown} */ ({
+      ...t,
+      isLeader: () => true,
+      async verifyLeader() {
+        await hooks.authorize?.();
+        return true;
+      },
+      log: { ...console, warn() {} },
+      requiredChecks:
+        async () =>
+        async (
+          /** @type {string} */ sha,
+          /** @type {boolean|undefined} */ named
+        ) =>
+          hooks.required?.(sha, named) ?? true,
+    })
+  );
+  const p = await createQueueProject(t.services, source, {
+    review: { enabled: false },
+    land: {
+      enabled: true,
+      requireSignature: false,
+      approvalMode: 'standing',
+      preparationConcurrency: 1,
+      ...policy,
+    },
+  });
+  await addOwner(t, 'operator');
+  const standing = /** @type {{approvalMode?:string}} */ (policy);
+  if (standing.approvalMode !== 'per-entry') {
+    const grant = /** @type {const} */ ({ action: 'grant', id: p.id });
+    await control(ctx, grant, 'person:operator', true);
   }
+
+  const checkout = await createCheckout(t, repo, hooks);
+  const { root, work, commit } = checkout;
+  const integrate = createIntegrator(checkout, hooks);
+  const { serve, release } = createWorkers(t, source, hooks, integrate);
+  const finish = completeQueuedJob(queue, source, { markRunning: true });
+  /** Publish the checkout as finished work.
+   * @param {string} baseCommit - Where its reviewer starts
+   * @param {string} [parentId] - Continued work */
+  const submit = async (baseCommit, parentId) => {
+    const head = await work('rev-parse', 'HEAD');
+    const job = await queue.enqueue(
+      { project: p.id, title: 'work', prompt: 'edit', parentId },
+      actor
+    );
+    const branch = `vespiary/${job.id}`;
+    await work('push', '-q', 'origin', `HEAD:refs/heads/${branch}`);
+    await finish('Done', {
+      commit: head,
+      baseCommit,
+      pushed: true,
+      mergeBranch: branch,
+    });
+    return { id: job.id, head };
+  };
+  /** @param {{id:string,head:string}} item - Submitted work
+   * @param {string} [verdict] - Review outcome */
+  async function review({ id, head }, verdict = 'APPROVED') {
+    await queue.enqueue(
+      {
+        project: p.id,
+        title: 'review',
+        prompt: 'review',
+        kind: 'review',
+        parentId: id,
+        mode: 'ro',
+      },
+      actor
+    );
+    await finish(verdict, { baseCommit: head });
+    if (verdict === 'APPROVED') {
+      await control(ctx, { action: 'add', id }, 'owner', true);
+    }
+  }
+  /** @param {string} name - Target branch commit to publish */
+  const publish = name => work('push', '-qf', 'origin', `${name}:main`);
   /** Drive one entry until it settles.
    * @param {string} id - Queue entry
    * @param {{answers?:string[][],verdict?:string,authorize?:()=>Promise<void>}} [replies] - Repair workers, lightweight review, and a change during the last check before the push */
-  async function drain(id, replies = {}) {
+  const drain = async (id, replies = {}) => {
     const { answers = [], verdict = 'BLOCKER' } = replies;
     hooks.authorize = replies.authorize;
     let reviews = 0;
@@ -332,12 +348,14 @@ export async function lab(t, policy) {
     }
     const lane = await readLane(ctx, p);
     const entry = lane.entries.find(item => item.id === id);
+
     return assert.fail(
       `The entry never settled: ${entry?.reason ?? entry?.state ?? 'missing'}`
     );
-  }
+  };
   /** Everything the target's history ever contained. */
   const history = () => run('log', '-p', '-m', '--format=commit %s', 'main');
+
   return {
     t,
     p,
@@ -395,6 +413,7 @@ export async function submitAll(repo, names, files = {}) {
 /** @param {Lab} repo - Fixture */
 export async function entriesOf({ ctx, p }) {
   const lane = await readLane(ctx, p);
+
   return new Map(lane.entries.map(e => [e.id, e]));
 }
 
@@ -403,6 +422,7 @@ export async function entriesOf({ ctx, p }) {
  * @returns {Promise<any>} The entry as the API and the CLI get it */
 export async function shown({ ctx }, id) {
   const [lane] = await lanes(ctx);
+
   return lane.entries.find(e => e.id === id);
 }
 
@@ -410,6 +430,7 @@ export async function shown({ ctx }, id) {
  * @returns {Promise<string[]>} Titles of every job, without ids */
 export async function started({ t }) {
   const jobs = await t.services.jobs.list({ limit: 200 });
+
   return jobs.map(job => job.title.replace(/ (?:of )?\S+$/, ''));
 }
 
@@ -439,6 +460,7 @@ export async function settle(repo, until) {
 /** @param {Lab} repo - Fixture */
 export async function subjects({ run }) {
   const log = await run('log', '--reverse', '--format=%s', 'main');
+
   return log.split('\n');
 }
 
@@ -446,5 +468,6 @@ export async function subjects({ run }) {
  * @param {string} ref - Tested commit */
 export async function filesAt({ run }, ref) {
   const out = await run('ls-tree', '--name-only', ref);
+
   return out.split('\n');
 }

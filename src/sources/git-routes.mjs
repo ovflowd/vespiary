@@ -15,7 +15,7 @@ import {
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { GitImportDeps } from './git-import.mjs' */
+/** @import { GitImportDeps } from './types.d.ts' */
 
 /** @typedef {ModuleContext & { gitImport: () => GitImportDeps }} GitRouteContext */
 

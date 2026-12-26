@@ -9,8 +9,9 @@ import { registerSourceRoutes } from './routes.mjs';
 import { createSourceTools } from './tools.mjs';
 import { settleWrites } from './write-back.mjs';
 
+/** @import { FastifyInstance } from 'fastify' */
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
-/** @import { FetchLike, SourceTools, SourcesDeps } from './types.d.ts' */
+/** @import { SourcesModuleOptions, SourceTools, SourcesDeps, GitImportDeps } from './types.d.ts' */
 
 /**
  * The sources manager's dependencies, from the module context. The
@@ -72,13 +73,43 @@ const oneAtATime = task => {
   };
 };
 
+/** Bind the file and Git routes with fresh dependencies for each request.
+ * @param {FastifyInstance} app - API scope
+ * @param {ModuleContext} ctx - Daemon
+ * @param {SourceTools} tools - Remote commands
+ * @param {SourcesModuleOptions} options - Host access overrides */
+const mountRoutes = (app, ctx, tools, options) => {
+  registerSourceRoutes(app, {
+    ...ctx,
+    /**
+     * The sources dependencies, built per request.
+     *
+     * @returns {SourcesDeps} The dependencies
+     */
+    sources: () => sourcesDeps(ctx, tools),
+  });
+  registerGitImportRoutes(app, {
+    ...ctx,
+    /**
+     * The Git import dependencies, built per request.
+     *
+     * @returns {GitImportDeps} The dependencies
+     */
+    gitImport: () => ({
+      services: ctx.services,
+      host: hostDeps(ctx, { fetch: options.fetch }),
+      home: ctx.paths.home,
+    }),
+  });
+};
+
 /**
  * Project sources, on every node with the store: file remotes and their
  * routes, and the writes back to them. Each node applies the approved writes
  * of the jobs it ran, since it holds their snapshot repository; it looks on
  * every approval event and once a minute.
  *
- * @param {{ tools?: SourceTools, fetch?: FetchLike, intervalMs?: number }}
+ * @param {SourcesModuleOptions}
  * [options] - Fakes (tools, and fetch for Git hosts) and the sweep interval,
  * for tests
  * @returns {Module} The module
@@ -151,34 +182,12 @@ export const createSourcesModule = (options = {}) => {
     /**
      * Mounts the file remote, snapshot and write-back routes.
      *
-     * @param {import('fastify').FastifyInstance} app - The /api/v1 scope
+     * @param {FastifyInstance} app - The /api/v1 scope
      * @param {ModuleContext} ctx - The module context
      * @returns {Promise<void>}
      */
     async routes(app, ctx) {
-      registerSourceRoutes(app, {
-        ...ctx,
-        /**
-         * The sources dependencies, built per request.
-         *
-         * @returns {SourcesDeps} The dependencies
-         */
-        sources: () => sourcesDeps(ctx, tools),
-      });
-      registerGitImportRoutes(app, {
-        ...ctx,
-        /**
-         * The Git import dependencies, built per request.
-         *
-         * @returns {import('./git-import.mjs').GitImportDeps} The
-         * dependencies
-         */
-        gitImport: () => ({
-          services: ctx.services,
-          host: hostDeps(ctx, { fetch: options.fetch }),
-          home: ctx.paths.home,
-        }),
-      });
+      mountRoutes(app, ctx, tools, options);
     },
   };
 };

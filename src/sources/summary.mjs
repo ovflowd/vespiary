@@ -1,6 +1,6 @@
-import { SUMMARY_FILES } from './constants.mjs';
+import { SUMMARY_FILES, SUMMARY_RESERVE_CHARS } from './constants.mjs';
 
-/** @import { ChangeSet, FileChange } from './types.d.ts' */
+/** @import { ChangeSet, FileChange, ChangeSummary } from './types.d.ts' */
 
 /**
  * A code span holding `text` as it is: Markdown inside it stays literal, and
@@ -44,20 +44,21 @@ const changeLine = change =>
  *
  * @param {ChangeSet} set - The change set
  * @param {number} maxChars - Room for the list
- * @returns {{ text: string, set: ChangeSet }} The list, and the change set
+ * @returns {ChangeSummary} The list, and the change set
  * the approval covers
  */
 export const describeChanges = (set, maxChars) => {
   const puts = set.changes.filter(change => change.action !== 'delete');
   const deletes = set.changes.filter(change => change.action === 'delete');
-  // Room kept for the count lines after the deletes.
-  const budget = maxChars - 160;
-  const lines = [
-    `${puts.length} to add or change, ${deletes.length} to delete`,
-  ];
-  let used = lines[0]?.length ?? 0;
+  const budget = maxChars - SUMMARY_RESERVE_CHARS;
+  /** @param {number} count - Number of deletions covered by this approval */
+  const counts = count => `${puts.length} to add or change, ${count} to delete`;
+  const heading = counts(deletes.length);
+  const lines = [heading];
+  let used = heading.length;
+
   /**
-   * Adds a line when it fits in `limit`.
+   * Count the newline that precedes each line after the heading.
    *
    * @param {string} line - The line
    * @param {number} limit - The room
@@ -77,7 +78,7 @@ export const describeChanges = (set, maxChars) => {
   const heldBack = deletes.filter(change => !listed.includes(change));
 
   if (heldBack.length > 0) {
-    lines[0] = `${puts.length} to add or change, ${listed.length} to delete`;
+    lines[0] = counts(listed.length);
     add(
       `(${heldBack.length} more deletes held back: too many to list)`,
       maxChars

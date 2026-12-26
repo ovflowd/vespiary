@@ -137,3 +137,11 @@ export interface LoginOwner {
   /** The token or web session, so another session of the same person can't */
   key: string;
 }
+
+/** Options for starting an account sign-in. */
+export interface LoginStartOptions {
+  /** The requested login method, when specified. */
+  method?: string;
+  /** The caller who will own the session. */
+  owner: LoginOwner;
+}

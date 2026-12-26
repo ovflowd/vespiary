@@ -1,12 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-// The router reads the location when it loads.
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/queue' },
-  addEventListener() {},
-});
-const { lanePrefix, laneView, tabChange } = await import('../merge-view.mjs');
+import { lanePrefix, laneView, tabChange } from '../merge-view.mjs';
 
 const lane = {
   project: 'web',

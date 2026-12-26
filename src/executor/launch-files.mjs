@@ -284,7 +284,7 @@ export const agentEnv = async (runtime, input) => {
     ? { VESPIARY_URL: input.endpoint.url, VESPIARY_TOKEN: input.endpoint.token }
     : {};
 
-  const env = {
+  const jobEnv = {
     ...base,
     TMPDIR: scratch,
     VESPIARY_COMMIT_MESSAGE: join(scratch, 'commit-message'),
@@ -294,6 +294,9 @@ export const agentEnv = async (runtime, input) => {
     VESPIARY_JOB_ID: input.jobId,
     VESPIARY_PROJECT: input.project.name,
     ...access,
+  };
+  const env = {
+    ...jobEnv,
     ...input.invocation.env,
     HOME: scratch,
     ...gitConfigEnv(gitConfig, providerConfigCount(input.invocation.env)),
@@ -314,7 +317,7 @@ export const agentEnv = async (runtime, input) => {
  * @param {LaunchSpecInput} input - Launch options
  * @param {LaunchSpec} spec - Wrapper configuration
  */
-async function configureHooks(runtime, item, input, spec) {
+const configureHooks = async (runtime, item, input, spec) => {
   const { job, guard } = item.state;
   if (item.state.push && job.mode === 'rw' && input.workspace.isGit) {
     const defaults = await runtime.ctx.services.settings.get('gitPolicy');
@@ -350,4 +353,4 @@ async function configureHooks(runtime, item, input, spec) {
       spec.prePush = hooks;
     }
   }
-}
+};

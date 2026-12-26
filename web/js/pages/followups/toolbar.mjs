@@ -4,6 +4,7 @@ import { FilterChips } from '../../components/filter-chips.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { selectionCheckbox } from '../../lib/selection-checkbox.mjs';
 import { FindingActions } from './actions.mjs';
 import { classLabel, statuses, statusLabel } from './filters.mjs';
 
@@ -19,12 +20,12 @@ export const SelectionToolbar = ({
 }) => html`
   <div class="row control-row" role="group" aria-label="Bulk actions">
     <label class="check"
-      ><input
-        type="checkbox"
-        checked=${scope.checked}
-        indeterminate=${scope.partial}
-        onChange=${scope.toggle}
-      />Select page</label
+      >${selectionCheckbox({
+        checked: scope.checked,
+        indeterminate: scope.partial,
+        onChange: scope.toggle,
+      })}Select
+      page</label
     >
     <span role="status"
       >${selected.length > 0 && `${selected.length} selected`}</span

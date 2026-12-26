@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { json } from 'node:stream/consumers';
 
+/** @import {AddressInfo} from 'node:net' */
 /** @import { IncomingMessage, ServerResponse } from 'node:http' */
 /** @import { TestContext } from 'node:test' */
 
@@ -90,8 +91,6 @@ export const serveGit = async (t, root, lfs = new Map()) => {
   server.listen(0, '127.0.0.1');
   t.after(() => server.close());
   await once(server, 'listening');
-  const { port } = /** @type {import('node:net').AddressInfo} */ (
-    server.address()
-  );
+  const { port } = /** @type {AddressInfo} */ (server.address());
   return `http://127.0.0.1:${port}/demo.git`;
 };

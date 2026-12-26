@@ -7,8 +7,8 @@ import { contributors, nameContributors, ownPart } from '../contributors.mjs';
 import { landingUnits, leaderOf } from './batch.mjs';
 import { group } from './summary.mjs';
 
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Entry,Lane} from './merge.mjs' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Entry, Lane } from './types.d.ts' */
 /** @typedef {{denied?:string,own?:boolean,alone?:boolean,lost?:boolean}} Right */
 /** @typedef {Pick<Lane,'project'|'name'|'entries'>} Owned */
 /** @typedef {Pick<Entry,'id'|'author'|'requester'|'people'>} Tested */
@@ -25,6 +25,7 @@ const grantLost =
 
 /** What allowed a landing stopped counting before the push. */
 export class ApprovalEnded extends VespiaryError {
+  /** Stop the pending push when its approval is no longer valid. */
   constructor() {
     super('E_CONFLICT', 'The landing is no longer approved');
   }
@@ -41,6 +42,7 @@ export const holdsRight = async ({ services }, { project, name }, actor) => {
     'decision.authorize',
     projectResource({ id: project, name })
   );
+
   return allowed.some(({ id }) => actor === `person:${id}`);
 };
 
@@ -81,6 +83,7 @@ const otherApprover = async ({ services, clock }, { project, name }, me) => {
     .toSorted((a, b) => b.until - a.until)[0];
   if (last) {
     const hours = Math.ceil((last.until - now) / HOUR_MS);
+
     return {
       hint: `${last.name} could until recently, so you can approve it yourself in ${hours} ${hours === 1 ? 'hour' : 'hours'}.`,
     };
@@ -117,6 +120,7 @@ export const landingRight = async (ctx, lane, entry, actor) => {
     return { alone: true };
   }
   const denied = `${part}, so another person has to approve it.`;
+
   return {
     own: true,
     denied: other.hint ? `${denied} ${other.hint}` : denied,

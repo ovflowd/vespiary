@@ -1,5 +1,6 @@
 import { invalid } from '#core/errors.mjs';
 
+import { enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 
 /** @import {Command} from 'commander' */
@@ -28,7 +29,7 @@ export function registerFollowupCommands(io, program) {
     .option('--after <id>', 'list the page after this ID');
   bind(io, clientOptions(command), async (ctx, action, id) => {
     const client = await ctx.client();
-    const path = `/followups/${encodeURIComponent(id ?? '')}`;
+    const path = `/followups/${enc(id ?? '')}`;
     const query = new URLSearchParams({
       dismissed: ctx.opts.dismissed ? '1' : '0',
     });

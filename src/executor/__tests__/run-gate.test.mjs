@@ -28,6 +28,7 @@ const GITHUB = `ghp_${'aB3dE6gH'.repeat(4)}`;
 const DONE = { code: 0, signal: null, spawnError: null };
 const PASSED = '✔ works (0.1ms)\n'.repeat(3000);
 
+/** @import {TestServices} from '#test/types.d.ts' */
 /**
  * Runs one check after an agent that always succeeds.
  *
@@ -314,7 +315,7 @@ describe('secrets in the output of a check', () => {
 });
 
 /**
- * @param {import('#test/types.d.ts').TestServices} t - Fresh store
+ * @param {TestServices} t - Fresh store
  * @param {string} error - Gate evidence
  * @param {string} summary - Compact failure
  */

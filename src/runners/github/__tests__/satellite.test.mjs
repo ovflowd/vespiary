@@ -1,14 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import {
   mkdir,
   mkdtemp,
   readFile,
   rename,
   rm,
-  stat,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,20 +16,22 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { OP_PARAMS, OP_RESULTS } from '#cluster/tunnel/protocol.mjs';
 import { SECOND_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
+import { assertAccessible } from '#runners/__tests__/paths.mjs';
+import { createRunnerFiles } from '#runners/files.mjs';
+import { runnerLayout } from '#runners/manifest.mjs';
+import { setNodeRunnerDeps } from '#runners/node-deps.mjs';
+import { createReconciler } from '#runners/reconciler.mjs';
 import { createCiDriver } from '#test/ci-driver.mjs';
 import { TEST_NODE_ID } from '#test/constants.mjs';
 import { startFakeGithub } from '#test/fake-github.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { createRunnerFiles } from '../../files.mjs';
-import { runnerLayout } from '../../manifest.mjs';
-import { setNodeRunnerDeps } from '../../node-deps.mjs';
-import { createReconciler } from '../../reconciler.mjs';
 import { createGithubHost } from '../host.mjs';
 import { githubInstallOptions, githubManifest } from '../install.mjs';
 import { nodeCiOps } from '../node-ops.mjs';
 import { cachePaths } from '../release.mjs';
+import { captureEnvironment } from './environment.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
 
@@ -144,7 +144,8 @@ describe('GitHub Actions pools on a satellite', () => {
     },
   };
 
-  beforeEach(async () => {
+  /** Reset the two nodes and the simulated tunnel for a new pool. */
+  const resetCluster = async () => {
     t = await createTestServices();
     s = await createTestServices({ nodeId: SATELLITE });
     dir = await mkdtemp(join(tmpdir(), 'vespiary-gha-sat-'));
@@ -182,7 +183,9 @@ describe('GitHub Actions pools on a satellite', () => {
       version: '0.0.0',
       capabilities: ['runners'],
     });
-
+  };
+  /** Advertise a private repository and a pinned Linux release. */
+  const prepareGithub = async () => {
     manifest = githubManifest(
       githubInstallOptions(
         {
@@ -206,45 +209,37 @@ describe('GitHub Actions pools on a satellite', () => {
         sha256_checksum: 'a'.repeat(64),
       },
     ];
-    /**
-     * Fetches the runner as a satellite would: into the cache.
-     *
-     * @param {string} root - The runners root
-     * @param {any} download - The archive
-     * @returns {Promise<string>} The version
-     */
-    const fakeInstall = async (root, download) => {
-      installs.push(download.url);
+  };
+  /**
+   * Fetches the runner as a satellite would: into the cache.
+   *
+   * @param {string} root - The runners root
+   * @param {any} download - The archive
+   * @returns {Promise<string>} The version
+   */
+  const fakeInstall = async (root, download) => {
+    installs.push(download.url);
 
-      if (fetchHold) {
-        await fetchHold;
-      }
+    if (fetchHold) {
+      await fetchHold;
+    }
 
-      if (fetchFails) {
-        throw new Error(fetchFails);
-      }
+    if (fetchFails) {
+      throw new Error(fetchFails);
+    }
 
-      await mkdir(dirname(cachePaths(root).current), { recursive: true });
-      await writeFile(cachePaths(root).current, `${download.version}\n`);
+    await mkdir(dirname(cachePaths(root).current), { recursive: true });
+    await writeFile(cachePaths(root).current, `${download.version}\n`);
 
-      return download.version;
-    };
+    return download.version;
+  };
+  /** Only the satellite owns a local installation. */
+  const attachSatellite = () => {
     driver = createCiDriver({ manifest, dir: control, now: t.clock.now });
 
-    const start = driver.start.bind(driver);
-
-    driver.start = async unit => {
-      const n = Number(/@(\d+)/.exec(unit)?.[1]);
-      const file = runnerLayout(manifest).ciEnv(n);
-      const info = await stat(file);
-
-      assert.equal((info.mode & 0o777).toString(8), '600');
-
-      const text = await readFile(file, 'utf8');
-
-      envFiles.push(text);
-      await start(unit);
-    };
+    captureEnvironment(driver, manifest, envFiles, mode =>
+      assert.equal(mode, '600')
+    );
 
     satCtx = {
       services: s.services,
@@ -288,7 +283,9 @@ describe('GitHub Actions pools on a satellite', () => {
     };
     setNodeRunnerDeps(satCtx, satDeps);
     ops = nodeCiOps(satCtx);
-
+  };
+  /** Route the primary's operations through the test tunnel. */
+  const attachPrimary = () => {
     const ctx = {
       services: t.services,
       nodeId: TEST_NODE_ID,
@@ -316,6 +313,12 @@ describe('GitHub Actions pools on a satellite', () => {
       host: /** @type {any} */ ({}),
       tunnel: () => tunnel,
     });
+  };
+  beforeEach(async () => {
+    await resetCluster();
+    await prepareGithub();
+    attachSatellite();
+    attachPrimary();
   });
 
   afterEach(async () => {
@@ -877,15 +880,14 @@ describe('GitHub Actions pools on a satellite', () => {
     assert.deepEqual(fetched, [
       `https://github.com/actions/runner/releases/download/v${VERSION}/${release.filename}`,
     ]);
-    assert.ok(
-      existsSync(
-        join(
-          cachePaths(runnerLayout(manifest).root).dir,
-          VERSION,
-          'bin',
-          'Runner.Listener'
-        )
-      )
+    await assertAccessible(
+      join(
+        cachePaths(runnerLayout(manifest).root).dir,
+        VERSION,
+        'bin',
+        'Runner.Listener'
+      ),
+      true
     );
 
     const tampered = {

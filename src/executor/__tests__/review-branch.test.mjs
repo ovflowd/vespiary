@@ -13,13 +13,15 @@ import { repositoryIdentity } from '../publish.mjs';
 import { createWorkspaceContext } from '../workspace-context.mjs';
 import { createWorkspaceManager } from '../workspace.mjs';
 
+/** @import {TestServices} from '#test/types.d.ts' */
+/** @import {TestContext} from 'node:test' */
 /** @import {Job,Project} from '#services/types.d.ts' */
 
 const branch = 'vespiary/j_0000000000000000000000';
 
 /** Reviewed work on its remote branch, and the checkout of its fix.
- * @param {import('node:test').TestContext} t - Cleanup scope
- * @param {import('#test/types.d.ts').TestServices} services - Test store */
+ * @param {TestContext} t - Cleanup scope
+ * @param {TestServices} services - Test store */
 async function setup(t, services) {
   const source = await createSourceRepo();
   t.after(() => rm(source, { recursive: true, force: true }));

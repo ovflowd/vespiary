@@ -7,9 +7,23 @@ import { forbidden, invalid } from '#core/errors.mjs';
 import { controls, control, lanes } from '#git/queue/merge.mjs';
 
 import { confirmThen, confirmInput } from './confirm.mjs';
+import { jobId } from './input-schemas.mjs';
 import { audit, defineTool, result } from './shared.mjs';
 
-const jobId = z.string().min(1).max(100);
+/** @import { ToolCall } from '../types.d.ts' */
+
+/**
+ * Loads the agent's job so queue operations can be restricted to its project.
+ * @param {ToolCall} call - Agent caller
+ */
+const agentJob = async call => {
+  const own = jobFor(call.auth, undefined);
+  if (!own) {
+    throw invalid('Job token required');
+  }
+
+  return call.services.jobs.get(own);
+};
 
 export const mergeTools = [
   defineTool({
@@ -25,12 +39,8 @@ export const mergeTools = [
     async run(args, call) {
       let queues = await lanes(call.ctx);
       if (call.auth.role === 'agent') {
-        const own = jobFor(call.auth, undefined);
-        if (!own) {
-          throw invalid('Job token required');
-        }
-        const job = await call.services.jobs.get(own);
-        queues = queues.filter(q => q.project === job.projectId);
+        const job = await agentJob(call);
+        queues = queues.filter(queue => queue.project === job.projectId);
       }
       return result(JSON.stringify(queues), { queues });
     },
@@ -183,11 +193,7 @@ export const mergeTools = [
      */
     async run(args, call) {
       if (call.auth.role === 'agent') {
-        const own = jobFor(call.auth, undefined);
-        if (!own) {
-          throw invalid('Job token required');
-        }
-        const job = await call.services.jobs.get(own);
+        const job = await agentJob(call);
         const target = await call.services.jobs.get(args.id);
         if (job.projectId !== target.projectId) {
           throw invalid('Wrong project');

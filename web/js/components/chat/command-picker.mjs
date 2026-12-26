@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { matchCommands } from '../../lib/chat.mjs';
 import { plural } from '../../lib/format.mjs';
 import { classes, html } from '../../lib/html.mjs';
+import { wrapIndex } from '../selection-index.mjs';
 
 /** @import {ChatCommand, Markup} from '../../types.d.ts' */
 
@@ -43,7 +44,7 @@ export const useCommandPicker = (text, commands, setText) => {
 
     if (key === 'ArrowDown' || key === 'ArrowUp') {
       const step = key === 'ArrowDown' ? 1 : -1;
-      setActive((active + step + matches.length) % matches.length);
+      setActive(wrapIndex(active, step, matches.length));
     } else if (key === 'Tab' || key === 'Enter') {
       pick(matches[active] ?? /** @type {ChatCommand} */ (matches[0]));
     } else if (key === 'Escape') {

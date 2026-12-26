@@ -9,73 +9,18 @@ import { modelId } from '#config/fields.mjs';
 import { accountHome } from './accounts.mjs';
 import { claudeModelResolutions } from './claude/models.mjs';
 import { KEY_CHECKS, KEY_CHECK_TIMEOUT_MS } from './constants.mjs';
+import modelLists from './model-lists.json' with { type: 'json' };
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Account} from '#services/types.d.ts' */
 
-const claude = [
-  'claude-opus-5-6',
-  'claude-opus-5-5',
-  'claude-opus-5',
-  'claude-opus-4-8',
-  'claude-opus-4-7',
-  'claude-opus-4-6',
-  'claude-opus-4-5',
-  'claude-sonnet-5-6',
-  'claude-sonnet-5-5',
-  'claude-sonnet-5',
-  'claude-sonnet-4-6',
-  'claude-sonnet-4-5',
-  'claude-haiku-5-5',
-  'claude-haiku-4-5',
-  'claude-haiku-4-5-20251001',
-  'claude-fable-5-2',
-  'claude-fable-5-1',
-  'claude-fable-5',
-];
-const aliases = [
-  'opus',
-  'sonnet',
-  'haiku',
-  'fable',
-  'best',
-  'opusplan',
-  'opus[1m]',
-  'sonnet[1m]',
-];
-const openai = [
-  'gpt-6.3-astra',
-  'gpt-6.2-sol',
-  'gpt-6.2-astra',
-  'gpt-6.1-sol',
-  'gpt-6.1-terra',
-  'gpt-6-astra',
-  'gpt-6-luna',
-  'gpt-6-sol',
-  'gpt-5.6-sol',
-  'gpt-5.5',
-  'gpt-5.4',
-  'gpt-5.4-mini',
-  'gpt-5.3-codex',
-  'gpt-5.2-codex',
-  'gpt-5.2',
-  'gpt-5.1-codex-max',
-  'gpt-5.1-codex-mini',
-  'gpt-5-codex',
-  'gpt-5',
-];
+const { aliases, claude, openai } = modelLists;
+
 /** @type {Record<string,string[]>} */
 const builtins = {
   claude: [...aliases, ...claude],
   codex: openai,
-  grok: [
-    'grok-4.3',
-    'grok-4.20-reasoning',
-    'grok-4-1-fast-reasoning',
-    'grok-4-1-fast-non-reasoning',
-    'grok-code-fast-1',
-    'grok-4',
-  ],
+  grok: modelLists.grok,
   copilot: [
     'auto',
     ...openai,
@@ -85,12 +30,7 @@ const builtins = {
     'gemini-2.5-pro',
     'gpt-4.1',
   ],
-  perplexity: [
-    'sonar',
-    'sonar-pro',
-    'sonar-reasoning-pro',
-    'sonar-deep-research',
-  ],
+  perplexity: modelLists.perplexity,
   opencode: [
     ...openai.map(id => `openai/${id}`),
     ...claude.map(id => `anthropic/${id}`),
@@ -395,9 +335,10 @@ export const discoverModels = async (
   if (!refresh && old?.key === key && Date.now() - old.at < TTL) {
     return old.result;
   }
+  const claudeAccounts = enabled.length ? enabled : [undefined];
   const result =
     provider === 'claude'
-      ? collectClaude(ctx, enabled.length ? enabled : [undefined])
+      ? collectClaude(ctx, claudeAccounts)
       : collect(ctx, enabled);
   entries.set(scope, { key, at: Date.now(), result });
   return result;

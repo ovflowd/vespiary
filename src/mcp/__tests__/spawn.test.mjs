@@ -56,7 +56,11 @@ it('holds worker spawns for approval and rejects permission expansion', async t 
   assert.equal(child.createdBy, `job:${parent.id}`);
 });
 
-it('shares orchestrator splits and follow-ups with REST and preserves stack history', async t => {
+/**
+ * Open an orchestrator client with a source job and register per-test cleanup.
+ * @param {import('node:test').TestContext} t - The current test
+ */
+const orchestratorSpawn = async t => {
   const d = await startTestDaemon({ modules: [createMcpModule()] });
   t.after(() => d.stop());
   const project = await createProject(d.services);
@@ -70,6 +74,12 @@ it('shares orchestrator splits and follow-ups with REST and preserves stack hist
   });
   const client = await connect(d.url, token.token);
   t.after(() => client.close());
+
+  return { d, root, client };
+};
+
+it('shares orchestrator splits and follow-ups with REST and preserves stack history', async t => {
+  const { d, root, client } = await orchestratorSpawn(t);
   const part = { title: 'Test', prompt: 'Exercise the API', mode: 'ro' };
   const split = await ok(client, 'job_split', {
     job: root.id,
@@ -97,19 +107,7 @@ it('shares orchestrator splits and follow-ups with REST and preserves stack hist
 });
 
 it('queues none of a split when a part exceeds the spawn budget', async t => {
-  const d = await startTestDaemon({ modules: [createMcpModule()] });
-  t.after(() => d.stop());
-  const project = await createProject(d.services);
-  const root = await d.services.queue.enqueue(
-    { project: project.id, title: 'Build', prompt: 'Develop' },
-    { by: 'owner' }
-  );
-  const token = await d.services.tokens.create({
-    label: 'coordinator',
-    role: 'orchestrator',
-  });
-  const client = await connect(d.url, token.token);
-  t.after(() => client.close());
+  const { root, client } = await orchestratorSpawn(t);
   const parts = Array.from({ length: 6 }, (_, index) => ({
     title: `Part ${index}`,
     prompt: 'Exercise the API',

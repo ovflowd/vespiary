@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { it } from 'node:test';
 
 import { control, readLane } from '#git/queue/merge.mjs';
 import { digest } from '#git/queue/policy.mjs';
 import { tick } from '#git/queue/processor.mjs';
+import { readText } from '#test/repo.mjs';
 import {
   approved,
   by,
@@ -52,14 +52,8 @@ it('keeps reviewer wording neutral and appends the versioned contract to project
   });
   await t.services.reviews.tick();
   const [review] = await t.services.queue.list();
-  const source = await readFile(
-    new URL('../../review/review-prompt.mjs', import.meta.url),
-    'utf8'
-  );
-  const docs = await readFile(
-    new URL('../../../docs/review-prompt.md', import.meta.url),
-    'utf8'
-  );
+  const source = await readText('src/review/review-prompt.mjs');
+  const docs = await readText('docs/review-prompt.md');
   for (const text of [source, docs, review.prompt]) {
     assert.doesNotMatch(text, /attack|exploit|bypass/i);
   }

@@ -14,7 +14,7 @@ import {
 } from './constants.mjs';
 import { rewriteConfig } from './remote.mjs';
 
-/** @import { Transport } from './types.d.ts' */
+/** @import { Transport, TransportConnection } from './types.d.ts' */
 
 /**
  * @typedef {object} PreparedTransport
@@ -94,6 +94,7 @@ export const prepareTransport = async (home, transport) => {
 
     checkTransportExpiry(transport, Date.now());
     const path = transport.installationPath?.replace(/\/+$/, '') ?? '';
+
     return {
       env: {
         [ASKPASS_USER_ENV]: transport.username,
@@ -154,4 +155,28 @@ export const prepareTransport = async (home, transport) => {
      */
     dispose: () => rm(keyDir, { recursive: true, force: true }),
   };
+};
+
+/**
+ * Recheck ownership after preparation and keep the credential files alive
+ * until the remote operation settles.
+ * @template T
+ * @param {string} home - Daemon home
+ * @param {TransportConnection} connection - Resolved credential and ownership check
+ * @param {(prepared: PreparedTransport) => Promise<T>} operation - Remote probe
+ * @returns {Promise<T>} Probe result
+ */
+export const withPreparedTransport = async (
+  home,
+  { transport, checkCurrent },
+  operation
+) => {
+  const prepared = await prepareTransport(home, transport);
+
+  try {
+    await checkCurrent?.();
+    return await operation(prepared);
+  } finally {
+    await prepared.dispose();
+  }
 };

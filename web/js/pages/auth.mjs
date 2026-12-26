@@ -12,13 +12,13 @@ import { useSubmit } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { href, navigate } from '../lib/router.mjs';
 import {
-  authState,
   describePasskeyError,
   deviceLabel,
   passkeySupportProblem,
   registerPasskey,
-  signIn,
 } from '../lib/session.mjs';
+import { AuthCard } from './auth-card.mjs';
+import { usePasskeyLogin } from './use-passkey-login.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -33,32 +33,6 @@ import {
  * @returns {Markup} The icon
  */
 export const keyIcon = () => html`<${Icon} name="key" />`;
-
-/**
- * The card every signed-out page is laid out in; also sets the document title.
- *
- * @param {{ title: string, children: Markup }} props - Heading and content
- * @returns {Markup} The page
- */
-export const AuthCard = ({ title, children }) => {
-  const instance = authState.value?.instance.name;
-  useEffect(() => {
-    document.title = `${title} · Vespiary`;
-  }, [title]);
-
-  return html`<main class="auth-page" id="main">
-    <section class="card auth-card" aria-labelledby="auth-title">
-      <span class="brand"
-        ><img
-          src="/ui/favicon.svg"
-          alt=""
-        />Vespiary${instance && instance !== 'vespiary' ? html` <small>${instance}</small>` : null}</span
-      >
-      <h1 id="auth-title">${title}</h1>
-      ${children}
-    </section>
-  </main>`;
-};
 
 /**
  * Why this browser cannot use passkeys, if it cannot.
@@ -85,23 +59,7 @@ export const SupportNotice = () => {
  * @returns {Markup} The page
  */
 export const LoginPage = () => {
-  const [error, setError] = useState(/** @type {string | null} */ (null));
-  const [busy, setBusy] = useState(false);
-  const unsupported = passkeySupportProblem() !== null;
-
-  /** Asks the browser for a passkey and signs in with it. */
-  const start = async () => {
-    setBusy(true);
-    setError(null);
-
-    try {
-      await signIn();
-    } catch (caught) {
-      setError(describePasskeyError(caught));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { busy, error, start, unsupported } = usePasskeyLogin();
 
   return html`<${AuthCard} title="Sign in">
     <p class="muted">

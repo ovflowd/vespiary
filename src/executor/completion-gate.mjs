@@ -6,6 +6,8 @@ import { grokChecks } from '#providers/grok/permissions.mjs';
 import { SETUP_ENV } from './constants.mjs';
 import { isIntegration } from './integration-job.mjs';
 
+/** @import {Settings} from '#config/types.d.ts' */
+/** @import {ExecJob, ResolvedJob} from './types.d.ts' */
 /** Prepare configured checks and a continuation of the original provider invocation.
  * @param {string[][]} commands - Project checks
  * @param {string[]} continuation - Provider continuation template
@@ -37,10 +39,10 @@ export function resumeArgs(args, session) {
 /**
  * Integration jobs have separate baseline-aware checks. Grok also needs
  * permission to run checks during read-only jobs and reviews.
- * @param {import('./types.d.ts').ExecJob} job - Job being prepared, with the
+ * @param {ExecJob} job - Job being prepared, with the
  * shorter list of checks if it may run that
- * @param {import('./types.d.ts').ResolvedJob} resolved - Checkout and backend
- * @param {import('#config/types.d.ts').Settings} all - Instance defaults
+ * @param {ResolvedJob} resolved - Checkout and backend
+ * @param {Settings} all - Instance defaults
  */
 export async function invocationChecks(
   job,
@@ -49,14 +51,19 @@ export async function invocationChecks(
 ) {
   const gate = job.mode === 'rw' && job.kind === 'agent' && !isIntegration(job);
   const grok = job.provider === 'grok' && detected.via === 'cli';
-  const checks =
-    gate || grok
-      ? landPolicy.parse({
-          ...all.mergeQueue,
-          .../** @type {object} */ (project.providerOverrides.land),
-          .../** @type {object} */ (project.providerOverrides.mergeQueue),
-        }).checks
-      : [];
+  /** @type {ReturnType<typeof landPolicy.parse>['checks']} */
+  let checks = [];
+  if (gate || grok) {
+    const defaults = {
+      ...all.mergeQueue,
+      .../** @type {object} */ (project.providerOverrides.land),
+    };
+    const policy = {
+      ...defaults,
+      .../** @type {object} */ (project.providerOverrides.mergeQueue),
+    };
+    checks = landPolicy.parse(policy).checks;
+  }
   const commands = gate ? (job.jobChecks ?? checks) : [];
   let checkCommands;
   if (grok) {

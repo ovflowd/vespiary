@@ -1,3 +1,4 @@
+/** @import {ExecJob} from '../types.d.ts' */
 import assert from 'node:assert/strict';
 import {
   mkdir,
@@ -82,7 +83,7 @@ it('starts again where a folder or link is in the place of any file', async () =
     'launch.json',
     'wrapper.log',
   ];
-  const job = /** @type {import('../types.d.ts').ExecJob} */ ({ id: 'j_one' });
+  const job = /** @type {ExecJob} */ ({ id: 'j_one' });
   for (const name of names) {
     await mkdir(join(files.dir, name, 'deep'), { recursive: true });
   }

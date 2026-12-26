@@ -1,25 +1,22 @@
 import { useState } from 'preact/hooks';
 
-import { api } from '../../lib/api.mjs';
 import { channelActions } from '../../lib/channel-actions.mjs';
-import { KEPT_CREDENTIAL } from '../../lib/constants.mjs';
 import { platformLabel } from '../../lib/format.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { toast, toastError } from '../../lib/toast.mjs';
 import { ActionMenu } from '../action-menu.mjs';
 import { ActionButton } from '../buttons.mjs';
-import { confirmAction, DialogActions, Modal } from '../dialog.mjs';
+import { Modal } from '../dialog.mjs';
 import { Icon } from '../icons.mjs';
 import { ItemCard } from '../item-card.mjs';
 import { Entry, KeyValues } from '../key-values.mjs';
-import { MarkdownField } from '../markdown-field.mjs';
-import { InlineCode } from '../markdown.mjs';
 import { Tooltip } from '../tooltip.mjs';
 import { StateBadge, Time } from '../ui.mjs';
 import { ChannelForm } from './channel-form.mjs';
+import { groupName, runChannelAction } from './channel-requests.mjs';
 import { GroupPicker } from './group-picker.mjs';
 import { PairingPanel } from './pairing-panel.mjs';
+import { TestMessageDialog } from './test-message-dialog.mjs';
 
 /**
  * @import {
@@ -47,73 +44,6 @@ const opensDialog = action =>
   action === 'edit';
 
 /**
- * Removes a channel after a confirmation.
- *
- * @param {any} channel - The channel
- * @returns {Promise<boolean>} False when the user backed out
- */
-const removeChannel = async channel => {
-  const ok = await confirmAction({
-    title: `Remove ${channel.label || channel.id}?`,
-    body:
-      channel.platform === 'whatsapp'
-        ? 'Vespiary disconnects from this channel and forgets its tokens and session.'
-        : html`<${InlineCode}
-            text=${`Vespiary disconnects from this channel and deletes its credential, ${KEPT_CREDENTIAL}`}
-          />`,
-    confirmLabel: 'Remove channel',
-    danger: true,
-  });
-  if (ok) {
-    await api.del(`/messaging/channels/${encodeURIComponent(channel.id)}`);
-    toast('Channel removed.', 'ok');
-  }
-
-  return ok;
-};
-
-/**
- * Does what a button or a menu entry says, unless it opens a dialog.
- *
- * @param {any} channel - The channel
- * @param {'connect' | 'disconnect' | 'unlink' | 'enable' | 'disable' | 'remove'} action
- * - What to do
- * @returns {Promise<boolean>} False when the user backed out
- */
-const runChannelAction = async (channel, action) => {
-  const id = encodeURIComponent(channel.id);
-  switch (action) {
-    case 'connect':
-      await api.post(`/messaging/channels/${id}/connect`, {});
-      return true;
-    case 'disconnect':
-      await api.post(`/messaging/channels/${id}/disconnect`, {});
-      return true;
-    case 'enable':
-    case 'disable':
-      await api.patch(`/messaging/channels/${id}`, {
-        enabled: action === 'enable',
-      });
-      return true;
-    case 'remove':
-      return removeChannel(channel);
-    default:
-  }
-
-  const ok = await confirmAction({
-    title: 'Unlink this WhatsApp number?',
-    body: 'Vespiary logs out of WhatsApp and forgets the session. You need to pair again to use it.',
-    confirmLabel: 'Unlink',
-    danger: true,
-  });
-  if (ok) {
-    await api.post(`/messaging/channels/${id}/logout`, {});
-  }
-
-  return ok;
-};
-
-/**
  * What a channel does, as a list.
  *
  * @param {any} channel - The channel
@@ -127,38 +57,6 @@ const duties = channel =>
   ]
     .filter(Boolean)
     .join(', ') || 'nothing';
-
-/** The names the platforms gave, kept while the dashboard is open. */
-const groupNames = /** @type {Map<string, Promise<string | undefined>>} */ (
-  new Map()
-);
-
-/**
- * The name of a connected channel's group, asked from the platform once.
- *
- * @param {any} channel - The channel
- * @returns {Promise<string | undefined>} The name, undefined when unknown
- */
-const groupName = channel => {
-  const key = `${channel.id} ${channel.group}`;
-  /** @returns {Promise<string | undefined>} The name, unless it fails */
-  const ask = async () => {
-    try {
-      const { groups } = await api.get(
-        `/messaging/channels/${encodeURIComponent(channel.id)}/groups`
-      );
-      return groups.find(
-        (/** @type {any} */ group) => group.id === channel.group
-      )?.name;
-    } catch {
-      groupNames.delete(key);
-      return undefined;
-    }
-  };
-  const name = groupNames.get(key) ?? ask();
-  groupNames.set(key, name);
-  return name;
-};
 
 /**
  * The group a channel posts in, by its name with the platform's id in the
@@ -288,58 +186,6 @@ const ChannelControls = ({ channel, actions, onOpen, onChanged }) => {
       >
     <//>
   </div>`;
-};
-
-/**
- * Sends a test message to the channel's group.
- *
- * @param {{ channel: any, open: boolean, onClose: () => void }} props - The
- * channel, whether the dialog is open, and its close handler
- * @returns {Markup} The dialog
- */
-const TestMessageDialog = ({ channel, open, onClose }) => {
-  const [busy, setBusy] = useState(false);
-  const [text, setText] = useState('Hello from Vespiary');
-  /** Sends the message and reports the outcome as a toast. */
-  const send = async () => {
-    setBusy(true);
-    try {
-      const result = await api.post(
-        `/messaging/channels/${encodeURIComponent(channel.id)}/test`,
-        { text: text.trim() || undefined }
-      );
-      const failed = result?.ok === false;
-      toast(
-        result?.detail ?? (failed ? 'The test failed.' : 'Test message sent.'),
-        failed ? 'danger' : 'ok'
-      );
-      if (!failed) {
-        onClose();
-      }
-    } catch (caught) {
-      toastError(caught);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return html`<${Modal}
-    open=${open}
-    title="Send a test message"
-    onClose=${onClose}
-    busy=${busy}
-    onSubmit=${send}
-  >
-    <${MarkdownField}
-      plain
-      label="Message"
-      value=${text}
-      onInput=${setText}
-      rows=${3}
-    />
-    <p class="muted small">Sent to the channel's group.</p>
-    <${DialogActions} onCancel=${onClose} label="Send" />
-  <//>`;
 };
 
 /**

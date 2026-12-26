@@ -13,9 +13,9 @@ export const CEREMONY_TIMEOUT_MS = 120_000;
 /** The AAGUID authenticators report when they do not identify themselves. */
 export const EMPTY_AAGUID = '00000000-0000-0000-0000-000000000000';
 
-export const label = z.string().trim().min(1).max(100);
+const label = z.string().trim().min(1).max(100);
 
-export const code = z.string().trim().min(1).max(200);
+const code = z.string().trim().min(1).max(200);
 
 export const codeBody = z.strictObject({ code });
 

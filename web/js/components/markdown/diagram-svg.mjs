@@ -90,6 +90,29 @@ const copyElement = (input, output) => {
 };
 
 /**
+ * Copies a safe child and returns the element to visit when it has descendants.
+ * @param {Node} child - A child of the source element
+ * @param {Element} parent - Its parent in the inert document
+ * @param {XMLDocument} output - Output document
+ * @returns {[Element, Element] | undefined} Pair to visit next
+ */
+const copyChild = (child, parent, output) => {
+  if (child.nodeType === Node.TEXT_NODE) {
+    parent.append(child.textContent ?? '');
+    return undefined;
+  }
+  if (!(child instanceof Element)) {
+    return undefined;
+  }
+  const element = copyElement(child, output);
+  if (!element) {
+    return undefined;
+  }
+  parent.append(element);
+  return [child, element];
+};
+
+/**
  * Walks the inert SVG tree iteratively to keep stack use bounded.
  * @param {Element} input - Input SVG root
  * @param {Element} root - Output SVG root
@@ -104,14 +127,9 @@ const copyChildren = (input, root, output) => {
       continue;
     }
     for (const child of from.childNodes) {
-      if (child instanceof Element) {
-        const element = copyElement(child, output);
-        if (element) {
-          to.append(element);
-          stack.push([child, element]);
-        }
-      } else if (child.nodeType === Node.TEXT_NODE) {
-        to.append(child.textContent ?? '');
+      const pair = copyChild(child, to, output);
+      if (pair) {
+        stack.push(pair);
       }
     }
   }

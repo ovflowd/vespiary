@@ -1,6 +1,7 @@
 import { hasErrorCode, notFound } from '#core/errors.mjs';
 import { assertReadable } from '#services/settings-guard.mjs';
 
+import { configView } from '../channel-runtime.mjs';
 import {
   CHANNEL_KV_PREFIX,
   CHANNEL_UPDATE_RETRIES,
@@ -17,27 +18,6 @@ import { channelsWithWeb } from '../web-chat.mjs';
  *   ReportedChannelView,
  * } from '../types.d.ts'
  */
-
-/**
- * The configured part of a channel's view, always from the settings just read:
- * the hub reloads them on its own schedule, so its copy can lag a moment behind
- * an update.
- *
- * @param {ChannelConfig} config - Channel settings
- * @returns
- * {Pick<ChannelView, 'id' | 'platform' | 'label' | 'enabled' | 'group' | 'progress' | 'commands' | 'dm'>}
- * The configured fields
- */
-const configView = config => ({
-  id: config.id,
-  platform: config.platform,
-  label: config.label,
-  enabled: config.enabled,
-  group: config.group,
-  progress: config.progress,
-  commands: config.commands,
-  dm: config.dm,
-});
 
 /**
  * Reads one configured channel.

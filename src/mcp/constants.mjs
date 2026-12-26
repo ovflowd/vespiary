@@ -104,3 +104,10 @@ export const DRAIN_TIMEOUT_MS = 30_000;
 
 /** The longest client name or version kept for the audit log. */
 export const MAX_CLIENT_NAME = 100;
+
+/** Metadata for repeatable writes that act only on instance state. */
+export const IDEMPOTENT_WRITE = Object.freeze({
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+});

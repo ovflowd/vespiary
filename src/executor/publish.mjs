@@ -22,7 +22,7 @@ import {
 } from './push.mjs';
 
 /** @import { PushProject, Transport } from '#git/types.d.ts' */
-/** @import { GitConfigPair, GitOptions, WorkspaceContext } from './types.d.ts' */
+/** @import { GitConfigPair, GitOptions, PublicationInput,PublicationTarget,SavedCommit } from './types.d.ts' */
 
 export const DIVERGED = 'push refused: non-fast-forward';
 
@@ -117,7 +117,7 @@ const objectPath = options =>
  * Publish only owned job refs. The private hook checks the actual receive-pack
  * advertisement too, closing the race between ls-remote and a fast-forward.
  *
- * @param {{createOnly?:boolean,start?:unknown,observe?:import('#git/branches/ownership.mjs').Observer,branchRules?:string[],context?:Pick<WorkspaceContext,'run'>,project:PushProject, account?:Transport|null, identity:unknown, id:string, recordedBranch?:string|null, branch:string|null, commit:string, options:GitOptions, env:GitOptions['env']}} input - Saved object and authenticated transport
+ * @param {PublicationInput} input - Saved object and authenticated transport
  * @returns {Promise<boolean>} Whether this push created the ref
  */
 export const publish = async input => {
@@ -225,7 +225,8 @@ export async function publishRound(input, jobId, { retry, moved } = {}) {
     return { branch };
   } catch (error) {
     const first = input.id === jobId && !/-r[1-9]\d*$/.test(branch);
-    const { message, details } = /** @type {any} */ (error);
+    const { message, details } =
+      /** @type {Error & {details?:{tip?:string}}} */ (error);
     const leaves = message === SHARED_TIP || (moved && message === DIVERGED);
     if (!leaves || first || branch === fresh) {
       throw error;
@@ -347,7 +348,7 @@ if read -r extra; then exit 1; fi
  * Verify the live default and ancestor immediately before a normal push.
  *
  * @param {GitOptions & {cwd:string}} transport - Private bare repository
- * @param {{createOnly?:boolean,start?:unknown,observe?:import('#git/branches/ownership.mjs').Observer,destination:Omit<Parameters<typeof checkProtection>[0],'exists'>,url:string,commit:string,ref:string,branchRules:string[],context:Pick<WorkspaceContext,'run'>}} target - Verified destination
+ * @param {PublicationTarget} target - Verified destination
  * @returns {Promise<boolean>} Whether this push created the ref
  */
 const updateRemote = async (transport, target) => {
@@ -403,9 +404,9 @@ const updateRemote = async (transport, target) => {
 /** @param {GitOptions} transport - Private repository
  * @param {string[]} args - Hardened Git options
  * @param {string} old - Advertised object
- * @param {{commit:string,createOnly?:boolean,start?:unknown}} target - Saved object and recovery policy
+ * @param {SavedCommit} target - Saved object and recovery policy
  */
-async function checkAncestor(transport, args, old, target) {
+const checkAncestor = async (transport, args, old, target) => {
   const { commit, createOnly, start } = target;
   if (old.length !== commit.length || !/^[a-f0-9]+$/.test(old)) {
     throw conflict('push refused: invalid remote object');
@@ -428,4 +429,4 @@ async function checkAncestor(transport, args, old, target) {
   if (ancestor === null) {
     throw conflict(DIVERGED);
   }
-}
+};

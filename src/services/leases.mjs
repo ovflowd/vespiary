@@ -1,10 +1,8 @@
-import { bindOperations } from './utils.mjs';
+import { SERIALIZABLE } from './constants.mjs';
+import { bindOperations, escapeLike } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Lease, LeasesService, ServiceDeps } from './types.d.ts' */
-
-/** Every lease write is a compare-and-set, run SERIALIZABLE on postgres. */
-const SERIALIZABLE = { serializable: true };
 
 /**
  * Maps a `leases` row.
@@ -167,7 +165,7 @@ const release = async ({ store }, name, holder, epoch) => {
  * @returns {Promise<Lease[]>} The leases
  */
 const listLeases = async ({ store }, prefix) => {
-  const pattern = `${prefix.replaceAll(/[\\%_]/g, '\\$&')}%`;
+  const pattern = `${escapeLike(prefix)}%`;
   const rows = await store.all(
     "SELECT * FROM leases WHERE name LIKE ? ESCAPE '\\' ORDER BY name",
     [pattern]

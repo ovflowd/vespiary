@@ -10,7 +10,7 @@ import {
 } from './shared-version.mjs';
 
 /** @import {Run} from './conflict-hunks.mjs' */
-/** @import {Changes} from './landing-diff.mjs' */
+/** @import {Changes} from './types.d.ts' */
 /** @import {Merged,Range} from './shared-version.mjs' */
 /** @typedef {Range & {result:string}} Landing - Also the commit or tree that lands */
 
@@ -28,22 +28,22 @@ export function named(paths) {
 /** Git before 2.50 crashes on some renamed directories. Any other failure says
  * nothing about the merge.
  * @param {unknown} error - Why a merge has no result */
-function ignoreCrash(error) {
+const ignoreCrash = error => {
   if (!/SIGABRT|Assertion .* failed/.test(String(error))) {
     throw error;
   }
-}
+};
 
 /** Files that differ from the reviewed change if Git follows them to new names.
  * @param {Run} run - Protected Git
  * @param {Landing} landing - What lands and the change it must equal
  * @param {Record<'reviewed'|'target'|'landing',Changes>} changed - Files that differ between the versions
  * @returns {Promise<Set<string>|undefined>} Files that conflict or land otherwise, unknown if Git crashes */
-async function unlikeRenamed(
+const unlikeRenamed = async (
   run,
   landing,
   { reviewed, target, landing: lands }
-) {
+) => {
   const { base, head, fork, result } = landing;
   // A user can turn renames off, and Git 2.50 or newer obeys that here.
   const flags = ['-X', 'find-renames', `--merge-base=${fork}`];
@@ -66,7 +66,7 @@ async function unlikeRenamed(
         : name;
     })
   );
-}
+};
 
 /** Files that differ from the reviewed change applied to the target. Git
  * applies it from the version the review started from, so a clean result holds
@@ -124,13 +124,13 @@ export async function differences(run, landing) {
 }
 
 /** @param {Set<string>} paths - Files the review did not show like this */
-function refuse(paths) {
+const refuse = paths => {
   if (paths.size) {
     throw conflict(
       `What would land differs from the reviewed change in ${named(paths)}. ${newReview}`
     );
   }
-}
+};
 
 /** The rule for every landing, checked where a candidate is built and again
  * right before the push: only what a review has seen may land.
@@ -146,7 +146,7 @@ export async function assertReviewed(run, { repaired = [], ...landing }) {
  * @param {Run} run - Protected Git
  * @param {Range} range - Target and reviewed range
  * @returns {Promise<Merged>} Every reviewed file is in conflict if Git crashes */
-async function mergeOwn(run, range) {
+const mergeOwn = async (run, range) => {
   const { base, head, fork } = range;
   try {
     const shared = await sharedVersion(run, range);
@@ -156,7 +156,7 @@ async function mergeOwn(run, range) {
     const conflicts = await changedPaths(run, fork, head);
     return { tree: base, conflicts };
   }
-}
+};
 
 /** @param {Run} run - Protected Git
  * @param {Range} range - Target and reviewed range

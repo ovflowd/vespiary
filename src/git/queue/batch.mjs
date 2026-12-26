@@ -2,7 +2,7 @@ import { conflict } from '#core/errors.mjs';
 
 import { resetEntry } from './edit-entry.mjs';
 
-/** @import {Entry,Lane} from './merge.mjs' */
+/** @import { Entry, Lane } from './types.d.ts' */
 /** Every member keeps its own candidate, built on the one before it, so the
  * last candidate contains the whole batch and each prefix can land alone.
  * @typedef {object} Batch
@@ -31,7 +31,7 @@ const unsettled = new Set([...active, 'waiting']);
 /** @param {Lane} lane - Current queue
  * @param {Entry} e - Waiting work
  * @returns {boolean} Whether everything it depends on landed */
-export const unblocked = (lane, e) =>
+const unblocked = (lane, e) =>
   e.depends.every(id =>
     lane.entries.some(d => d.id === id && complete.has(d.state))
   );
@@ -104,6 +104,7 @@ export function landingRange(lane, e) {
     last === leader.id
       ? leader
       : lane.entries.find(row => row.id === last && row.leader === leader.id);
+
   return { base: leader.base, head: tip?.candidate };
 }
 
@@ -112,6 +113,7 @@ export function landingRange(lane, e) {
  * @returns {string[]} What a decision about this entry depends on beyond itself */
 export function batchBinding(lane, e) {
   const { batch } = leaderOf(lane, e);
+
   return batch
     ? [batch.passed?.base ?? '', batch.passed?.head ?? '', ...batch.ids]
     : [];
@@ -120,18 +122,18 @@ export function batchBinding(lane, e) {
 /** @param {Lane} lane - Current queue
  * @param {Entry} e - Member
  * @param {Partial<Entry>} [note] - Reason and restrictions for the next attempt */
-function release(lane, e, note) {
+const release = (lane, e, note) => {
   const at = lane.entries.indexOf(e);
   if (at >= 0) {
     lane.entries[at] = { ...resetEntry(e), ...note };
   }
-}
+};
 
 /** Returned work must not delay the entries that were innocent.
  * @param {Lane} lane - Current queue
  * @param {Entry} e - Member at fault
  * @param {string} reason - Failure it caused */
-function returnMember(lane, e, reason) {
+const returnMember = (lane, e, reason) => {
   const next = {
     ...resetEntry(e),
     solo: true,
@@ -140,7 +142,7 @@ function returnMember(lane, e, reason) {
   next.history = [...(e.history ?? []), next.reason].slice(-20);
   lane.entries.splice(lane.entries.indexOf(e), 1);
   lane.entries.push(next);
-}
+};
 
 /** Keep the first members. The rest start over, except for a member at fault,
  * which has to prove itself alone.
@@ -215,7 +217,7 @@ export function releaseAll(lane, e) {
 /** @param {Entry|undefined} item - Listed member
  * @param {Entry} e - Leader
  * @param {Entry|undefined} previous - Member below it */
-function linked(item, e, previous) {
+const linked = (item, e, previous) => {
   if (!item || !active.has(item.state)) {
     return false;
   }
@@ -225,7 +227,7 @@ function linked(item, e, previous) {
         Boolean(previous.candidate) &&
         item.base === previous.candidate
     : item === e;
-}
+};
 
 const ended = new Set([
   'failed',

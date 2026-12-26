@@ -8,6 +8,7 @@ import { TunnelContext } from '../../lib/tunnel.mjs';
 import { Shell } from '../layout.mjs';
 import { MergeCount } from '../merge-badge.mjs';
 import { Navigation, navGroups } from '../navigation.mjs';
+import layout from './story-layout.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -61,9 +62,7 @@ export default {
   component: Navigation,
   subcomponents: { MergeCount },
   render: () =>
-    html`<div
-      style="width: 15rem; padding: 1rem 0.75rem; background: var(--surface); border: 1px solid var(--border)"
-    >
+    html`<div class=${layout.sidebarPreview}>
       <${Navigation} />
     </div>`,
 };
@@ -325,7 +324,7 @@ export const MergeCounts = {
   beforeEach: () => open('/queue', BUSY),
   render: () =>
     html`<${MergeContext.Provider} value=${MERGES}>
-      <div style="width: 15rem"><${Navigation} /></div>
+      <div class=${layout.sidebarFrame}><${Navigation} /></div>
     <//>`,
   play: async ({ canvasElement }) => {
     const link = currentLink(canvasElement);
@@ -419,7 +418,7 @@ export const NoSatellites = {
     html`<${TunnelContext.Provider}
       value=${/** @type {any} */ ({ data: { transport: 'hub', connected: 0, satellites: [] } })}
     >
-      <div style="width: 15rem"><${Navigation} /></div>
+      <div class=${layout.sidebarFrame}><${Navigation} /></div>
     <//>`,
   play: async ({ canvasElement }) => {
     const link = currentLink(canvasElement);
@@ -439,7 +438,7 @@ export const ConnectedSatellites = {
         })
       }
     >
-      <div style="width: 15rem"><${Navigation} /></div>
+      <div class=${layout.sidebarFrame}><${Navigation} /></div>
     <//>`,
   play: async ({ canvas }) => {
     const link = canvas.getByRole('link', {

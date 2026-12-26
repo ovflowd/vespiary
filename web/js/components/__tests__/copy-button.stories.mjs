@@ -3,7 +3,9 @@ import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 import { COPIED_MS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { CopyButton, CopyCommand, CopyValue, SecretOnce } from '../buttons.mjs';
+import { CopyIconButton } from '../buttons/copy-icon-button.mjs';
 import { LongValue } from '../long-value.mjs';
+import layout from './story-layout.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -11,7 +13,13 @@ import { LongValue } from '../long-value.mjs';
 export default {
   title: 'Actions/CopyButton',
   component: CopyButton,
-  subcomponents: { CopyCommand, CopyValue, SecretOnce, LongValue },
+  subcomponents: {
+    CopyIconButton,
+    CopyCommand,
+    CopyValue,
+    SecretOnce,
+    LongValue,
+  },
   args: { text: 'vespiary status' },
 };
 
@@ -58,7 +66,7 @@ export const Compact = {
  */
 export const LongPath = {
   render: () =>
-    html`<div style="max-width: 18rem">
+    html`<div class=${layout.narrowFrame}>
       <${LongValue}
         value="/var/lib/vespiary/worktrees/acme-web/j_01ma29xsncq7zacrbqwq90"
         label="worktree path"

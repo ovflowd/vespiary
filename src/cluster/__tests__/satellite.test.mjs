@@ -23,6 +23,7 @@ import { createClusterModule } from '../index.mjs';
 import { prepareJoin } from '../join.mjs';
 import { getQueue, getRemoteQueue } from '../queue.mjs';
 import { createRemoteQueueClient } from '../remote-queue.mjs';
+import { createNodeToken } from './node-token.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { JoinInfo } from '../types.d.ts' */
@@ -51,12 +52,9 @@ describe('satellite cluster API', () => {
     await primary.stop();
   });
 
-  /** @param {string} label */
+  /** @param {string} label - Token label */
   const nodeToken = async label => {
-    const created = await primary.services.tokens.create({
-      label,
-      role: 'node',
-    });
+    const created = await createNodeToken(primary, label);
     return created.token;
   };
 

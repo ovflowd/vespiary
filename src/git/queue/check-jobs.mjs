@@ -1,17 +1,18 @@
+import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { compare } from './evidence.mjs';
 import { digest } from './policy.mjs';
 
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Project} from '#services/types.d.ts' */
-/** @import {Entry} from './merge.mjs' */
-/** @import {Policy} from './retry.mjs' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Project } from '#services/types.d.ts' */
+/** @import { Entry } from './types.d.ts' */
+/** @import { Policy } from './retry.mjs' */
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {Entry} e - Work the checks belong to
  * @param {{ref:string|undefined,checks:string[][]}} tested - Commit and project checks
  * @returns {Promise<string>} New check job */
-async function enqueueCheck(ctx, p, e, { ref, checks }) {
+const enqueueCheck = async (ctx, p, e, { ref, checks }) => {
   const run = await ctx.services.queue.enqueue(
     {
       project: p.id,
@@ -23,10 +24,11 @@ async function enqueueCheck(ctx, p, e, { ref, checks }) {
       prompt: 'Run project merge checks',
       metadata: { checks },
     },
-    { by: 'merge-queue' }
+    MERGE_QUEUE_ACTOR
   );
+
   return run.id;
-}
+};
 
 /** Always a new run. An old report would blame the change for a service that
  * broke since then.
@@ -34,10 +36,10 @@ async function enqueueCheck(ctx, p, e, { ref, checks }) {
  * @param {Project} p - Git project
  * @param {Entry} e - Entry on that target
  * @param {Policy} policy - Checks */
-async function checkTarget(ctx, p, e, { checks }) {
+const checkTarget = async (ctx, p, e, { checks }) => {
   const id = await enqueueCheck(ctx, p, e, { ref: e.base, checks });
   e.checks = [id, ...(e.checks ?? [])];
-}
+};
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project

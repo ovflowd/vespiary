@@ -219,7 +219,7 @@ const decide = action =>
     const pending = await visibleApproval(ctx.services, auth, ref);
     const { confirm, reviewChoice } = validate(
       decisionBody,
-      request.body ?? {},
+      request.body,
       'body'
     );
     const now = ctx.clock.now();

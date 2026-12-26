@@ -2,12 +2,12 @@ import { NODE_CAPABILITIES } from '#config/constants.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
 import { jobCapacityText } from '#executor/capacity.mjs';
 
-import { capabilityList, enc, examples, intArg } from '../arguments.mjs';
-import { SAMPLE_COLUMNS } from '../columns.mjs';
+import { capabilityList, enc, examples } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { parseDurationSec } from '../values.mjs';
 import { registerNodeFileCommands } from './node-files.mjs';
 import { registerNodeTunnel } from './node-tunnel.mjs';
+import { registerSamples } from './samples.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Client, Column, CommandContext, Io } from '../types.d.ts' */
@@ -119,26 +119,12 @@ const registerListing = (io, nodes) => {
     ctx.out.result(status, data => ctx.out.table(data.nodes, NODE_COLUMNS));
   });
 
-  const samples = nodes
-    .command('samples')
-    .argument('<id>', NODE_ID)
-    .option(
-      '--limit <n>',
-      'most recent samples',
-      intArg({ min: 1, max: 10_000 })
-    )
-    .description("a node's CPU, memory and data disk over time");
-
-  bind(io, clientOptions(samples), async (ctx, id) => {
-    const client = await ctx.client();
-    const body = await client.get(`/nodes/${enc(id)}/samples`, {
-      limit: ctx.opts.limit,
-    });
-
-    ctx.out.result(body, data =>
-      ctx.out.table(data.samples, SAMPLE_COLUMNS, { empty: 'no samples yet' })
-    );
-  });
+  registerSamples(
+    io,
+    nodes.command('samples').argument('<id>', NODE_ID),
+    '/nodes',
+    "a node's CPU, memory and data disk over time"
+  );
 
   const live = nodes
     .command('live')

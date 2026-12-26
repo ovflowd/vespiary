@@ -8,6 +8,7 @@ import {
 import { authOf, audit, validate } from '#api/helpers.mjs';
 import { nodeByRef } from '#cluster/node-ref.mjs';
 import { getTunnelHub } from '#cluster/tunnel/hub.mjs';
+import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict, unavailable } from '#core/errors.mjs';
 import { requireTerms, recordTerms } from '#integrations/terms.mjs';
 import { namespace } from '#services/catalog/index.mjs';
@@ -38,7 +39,7 @@ export const modelsQuery = z.strictObject({ node: nodeRef });
 export const modelActionBody = modelRequest.extend({ node: nodeRef });
 
 /** How long the primary waits for a node to start a pull or remove a model. */
-const ACTION_TIMEOUT_MS = 60_000;
+const ACTION_TIMEOUT_MS = MINUTE_MS;
 
 /**
  * What a node reported of its memory and GPUs in its host stats.
@@ -239,7 +240,7 @@ const nodeModels = async (ctx, node, used) => {
  * @param {ModuleContext} ctx - Daemon
  * @param {FastifyRequest} request - Authenticated caller
  * @returns {(pull:import('./types.d.ts').ModelPull)=>Promise<void>} Completion recorder */
-function completion(ctx, request) {
+const completion = (ctx, request) => {
   const { actor, via } = authOf(request);
   return async pull => {
     const { model, runtime, state, startedAt } = pull;
@@ -255,7 +256,7 @@ function completion(ctx, request) {
       ctx.log.warn({ error }, 'Failed to audit model download');
     }
   };
-}
+};
 
 /**
  * Runs a pull or a removal on a node and audits it, a failed one included:

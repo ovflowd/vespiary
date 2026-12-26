@@ -12,7 +12,7 @@ import { actorOf } from '../helpers.mjs';
  * @param {Pick<Auth, 'role'>} auth - The caller
  * @param {{links?: unknown}} body - The enqueue body
  */
-export const assertNoOrchestratorLinks = (auth, body) => {
+const assertNoOrchestratorLinks = (auth, body) => {
   const { links } = body;
   if (
     auth.role === 'orchestrator' &&

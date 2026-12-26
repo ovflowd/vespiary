@@ -22,6 +22,16 @@ import { createTestServices, TEST_KEY } from '#test/services.mjs';
 
 import { createServices } from '../index.mjs';
 /** @import {TestServices} from '#test/types.d.ts' */
+/** Reopens services against the same store to exercise persisted review state.
+ * @param {Awaited<ReturnType<typeof createTestServices>>} t - Test services
+ */
+const restartServices = t =>
+  createServices({
+    ...t,
+    secrets: createSecrets(TEST_KEY),
+    log: createLogger({ level: 'silent' }),
+  });
+
 it('continues the exact branch through a restart, fixes only blockers and approves the new SHA', async () => {
   await using t = await createTestServices();
   const work = await setup(t, {
@@ -39,11 +49,7 @@ it('continues the exact branch through a restart, fixes only blockers and approv
   assert.match(review.prompt, /Code review of our own project/);
   const completed = await finish(t, changes);
   assert.deepEqual(completed.metadata.blockers, [defect]);
-  const restarted = createServices({
-    ...t,
-    secrets: createSecrets(TEST_KEY),
-    log: createLogger({ level: 'silent' }),
-  });
+  const restarted = restartServices(t);
   await restarted.reviews.tick();
   await reviews.tick();
   const pending = await queue.list();
@@ -413,11 +419,7 @@ for (const scenario of [
       : `VERDICT: APPROVED ${commit}`;
     const completed = await finish(t, report, { baseCommit: commit });
     assert.equal(completed.id, replacement.id);
-    const restarted = createServices({
-      ...t,
-      secrets: createSecrets(TEST_KEY),
-      log: createLogger({ level: 'silent' }),
-    });
+    const restarted = restartServices(t);
     await restarted.reviews.tick();
     await restarted.reviews.tick();
     const root = await jobs.get(work.id);

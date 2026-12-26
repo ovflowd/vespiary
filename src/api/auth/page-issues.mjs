@@ -1,4 +1,10 @@
 import { seesProject } from '#services/read-scope.mjs';
+
+import {
+  ISSUE_PAGE_CONCURRENCY,
+  ISSUE_PAGE_TIMEOUT_MS,
+} from '../constants.mjs';
+
 /** @import { Job, Services } from '#services/types.d.ts' */
 /** @import {IssueSummary} from '#services/issues/types.d.ts' */
 
@@ -22,7 +28,7 @@ export const issueKey = item =>
  * @param {Job[]} jobs - Current page
  * @param {readonly string[]|null} scope - Readable projects
  */
-export async function pageIssues(services, jobs, scope) {
+export const pageIssues = async (services, jobs, scope) => {
   /** @type {Map<string,IssueSummary>} */
   const pending = new Map();
   /** @type {Map<string,IssueSummary>} */
@@ -43,7 +49,7 @@ export async function pageIssues(services, jobs, scope) {
   const timer = setTimeout(() => {
     expired = true;
     deadline.resolve(undefined);
-  }, 2000);
+  }, ISSUE_PAGE_TIMEOUT_MS);
   /** Take one lookup at a time from the shared queue. */
   const worker = async () => {
     for (;;) {
@@ -64,11 +70,16 @@ export async function pageIssues(services, jobs, scope) {
   };
   try {
     await Promise.race([
-      Promise.all(Array.from({ length: Math.min(4, pending.size) }, worker)),
+      Promise.all(
+        Array.from(
+          { length: Math.min(ISSUE_PAGE_CONCURRENCY, pending.size) },
+          worker
+        )
+      ),
       deadline.promise,
     ]);
   } finally {
     clearTimeout(timer);
   }
   return fresh;
-}
+};

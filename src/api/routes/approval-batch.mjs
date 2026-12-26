@@ -157,7 +157,12 @@ export const bulkDecide = async (ctx, request) => {
   }
   /** @type {{type:string|undefined}|undefined} */
   let effect;
-  return runBatch(input.ids, async (id, batch) => {
+  /**
+   * Apply the requested operation while retaining the batch's shared choice and passkey state.
+   * @param {string} id - Selected approval
+   * @param {string} batch - Batch identifier
+   */
+  const decideOne = async (id, batch) => {
     const pending = await visibleApproval(ctx.services, auth, id);
     if (input.action === 'choose') {
       const type = checkOption(pending, input.option);
@@ -198,7 +203,9 @@ export const bulkDecide = async (ctx, request) => {
       data: { kind: pending.kind, batch, reviewChoice },
     });
     return pending.ref;
-  });
+  };
+
+  return runBatch(input.ids, decideOne);
 };
 
 /** @param {Approval} pending - Visible request

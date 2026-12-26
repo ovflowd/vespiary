@@ -13,6 +13,7 @@ import { assertIssueWrites } from '#services/issues/writes.mjs';
 import { readableProjects, seesProject } from '#services/read-scope.mjs';
 
 import { confirmIfPerson, confirmInput, confirmThen } from './confirm.mjs';
+import { jobId, requestId } from './input-schemas.mjs';
 import { issueScope, issueSender } from './issue-scope.mjs';
 import { defineTool, result } from './shared.mjs';
 
@@ -20,7 +21,7 @@ import { defineTool, result } from './shared.mjs';
 
 const projectInput = {
   project: z.string().min(1).max(100),
-  request_id: z.string().min(1).max(100).optional(),
+  request_id: requestId.optional(),
 };
 const numberInput = {
   ...projectInput,
@@ -94,7 +95,7 @@ export const issueTools = [
     access: 'orchestrator',
     annotations: { destructiveHint: false, openWorldHint: true },
     input: z.strictObject({
-      job_id: z.string().min(1).max(100),
+      job_id: jobId,
       ref: refInput,
       request_id: projectInput.request_id,
     }),

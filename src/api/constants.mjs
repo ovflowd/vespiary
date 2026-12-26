@@ -169,3 +169,13 @@ export const MAX_ID_LENGTH = 200;
 
 /** The most samples one time series request returns. */
 export const MAX_SAMPLES = 10_000;
+
+/** In-memory static assets skip the API's per-client rate limiter. */
+export const STATIC_ROUTE = { config: { rateLimit: false } };
+
+/** Detects a Basic authorization header without parsing its credentials. */
+export const BASIC_AUTH_PREFIX = /^Basic\s/i;
+
+/** Bound the time and concurrent lookups used to refresh issues on a job page. */
+export const ISSUE_PAGE_TIMEOUT_MS = 2000;
+export const ISSUE_PAGE_CONCURRENCY = 4;

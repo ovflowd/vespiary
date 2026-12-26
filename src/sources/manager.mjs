@@ -13,6 +13,7 @@ import { testRemote, transportOf } from './transports.mjs';
  * @import {
  *   FileRemote,
  *   HostKey,
+ *   ProjectRemote,
  *   RemoteCredentials,
  *   RemoteEntry,
  *   SnapshotState,
@@ -56,7 +57,7 @@ export const alertOnHostKey = async (deps, remote, error) => {
  *
  * @param {SourcesDeps} deps - The services
  * @param {Project} project - A file project
- * @returns {Promise<{ remote: FileRemote, credentials: import('./types.d.ts').RemoteCredentials }>}
+ * @returns {Promise<ProjectRemote>}
  * The remote and its credentials
  */
 export const projectRemote = async (deps, project) => {
@@ -100,6 +101,23 @@ export const writeTarget = remote => ({
   root: remote.root,
 });
 
+/** Assemble the shared checkout and transport inputs after target resolution.
+ * @param {SourcesDeps} deps - Daemon services
+ * @param {Project} project - File project
+ * @param {ProjectRemote} target - Project folder and credentials
+ */
+export const sourceOperation = (deps, project, { remote, credentials }) => ({
+  home: deps.paths.home,
+  project: project.id,
+  repoDir: deps.paths.repo(project.name),
+  remote,
+  credentials,
+  tools: deps.tools,
+  git: deps.git,
+  sync: project.sync,
+  clock: deps.clock,
+});
+
 /**
  * Pulls a file project's snapshot, unless the last one is recent enough.
  *
@@ -109,26 +127,18 @@ export const writeTarget = remote => ({
  * @returns {Promise<SnapshotState>} The snapshot at the branch head
  */
 export const refreshSnapshot = async (deps, project, options = {}) => {
-  const { remote, credentials } = await projectRemote(deps, project);
+  const target = await projectRemote(deps, project);
 
   try {
     const state = await pullSnapshot({
-      home: deps.paths.home,
-      project: project.id,
-      repoDir: deps.paths.repo(project.name),
-      remote,
-      credentials,
-      tools: deps.tools,
-      git: deps.git,
-      sync: project.sync,
+      ...sourceOperation(deps, project, target),
       force: options.force,
-      clock: deps.clock,
       log: deps.log,
     });
 
     return state;
   } catch (error) {
-    await alertOnHostKey(deps, remote, error);
+    await alertOnHostKey(deps, target.remote, error);
     throw error;
   }
 };

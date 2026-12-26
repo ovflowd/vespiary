@@ -1,6 +1,7 @@
 import { ACCOUNT_WAIT_ALERT_MS, REDRAW_MS } from './constants.mjs';
 import { unconfirmedLogin } from './login-screen.mjs';
-import { classifyPane, promptInput } from './pane.mjs';
+import { promptInput } from './pane.mjs';
+import { captureSessionView } from './session-view.mjs';
 import { providerReady } from './setup.mjs';
 import { endPause, limitMenu } from './usage-pause.mjs';
 
@@ -34,10 +35,8 @@ const replayable = ({ outstanding }, input) =>
  * @returns {Promise<string|undefined>} Why the session must stay for now
  */
 const promptBlocker = async (driver, session) => {
-  const { runtime } = driver;
-  const hints = runtime.getProvider(session.provider).paneHints;
-  const text = await driver.captureInput(hints);
-  const view = classifyPane(text, hints, runtime.clock.now());
+  const { hints, text, view } = await captureSessionView(driver, session);
+
   // A CLI signed out beside its live prompt can still hold a draft.
   if (view.screen && !view.ready) {
     const login =
@@ -57,7 +56,7 @@ const promptBlocker = async (driver, session) => {
   }
   const input = promptInput(text, hints);
   if (input) {
-    return replayable(runtime.guard, input) ? undefined : DRAFT;
+    return replayable(driver.runtime.guard, input) ? undefined : DRAFT;
   }
   return view.ready && input === '' ? undefined : UNREADABLE;
 };

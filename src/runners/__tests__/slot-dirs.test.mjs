@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import {
   chmod,
   mkdir,
@@ -15,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { assertAccessible } from '#runners/__tests__/paths.mjs';
 import { createSlotHost } from '#test/slot-host.mjs';
 
 import { installManifest, installOptions } from '../claude/install.mjs';
@@ -223,7 +223,7 @@ ln -sfn ${precious} .profile
           await rm(join(root, slot.home), { recursive: true });
 
           for (const path of [precious, layer, beside]) {
-            assert.equal(existsSync(path), true, path);
+            await assertAccessible(path, true, path);
             const text = await readFile(path, 'utf8');
             assert.equal(text, 'x', path);
           }
@@ -264,7 +264,7 @@ describe('a Claude slot that keeps its images', () => {
     const shared = await readdir(join(home, '.local', 'share'));
     assert.deepEqual(shared, ['docker']);
     const layer = join(home, '.local', 'share', 'docker', 'layer');
-    assert.equal(existsSync(layer), true);
+    await assertAccessible(layer, true);
   });
 
   it('loses them with what its user could not delete', async () => {

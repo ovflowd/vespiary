@@ -20,18 +20,23 @@ import { promisify } from 'node:util';
 import { skipUnless } from '#test/host.mjs';
 import { ROOT } from '#test/repo.mjs';
 
+import { commandAvailable } from './command-available.mjs';
+
 const execFileAsync = promisify(execFile);
-const hasTerminal = await execFileAsync(
-  'script',
-  ['-qec', 'test -t 0 </dev/tty', '/dev/null'],
-  { env: { SHELL: '/bin/sh', PATH: '/usr/bin:/bin' }, timeout: 5000 }
-).then(
-  () => true,
-  () => false
+const hasTerminal = await commandAvailable(() =>
+  execFileAsync('script', ['-qec', 'test -t 0 </dev/tty', '/dev/null'], {
+    env: { SHELL: '/bin/sh', PATH: '/usr/bin:/bin' },
+    timeout: 5000,
+  })
 );
 const SCRIPT = join(ROOT, 'scripts', 'install.sh');
 const RELEASES = 'https://github.com/ovflowd/vespiary/releases';
 
+/**
+ * @typedef {object} SandboxOptions
+ * @property {string} [nodeVersion] - Version reported by the fake Node executable
+ * @property {boolean} [readOnlyPrefix] - Whether the global prefix is read-only
+ */
 /** @typedef {{ code: number, stdout: string, stderr: string }} RunResult */
 /**
  * @typedef {object} Sandbox
@@ -69,7 +74,7 @@ after(async () => {
  * its own arguments. The fake curl records the URL and serves release assets
  * from the sandbox, failing as `curl -f` does on anything it does not have.
  *
- * @param {{ nodeVersion?: string, readOnlyPrefix?: boolean }} [options] - The version the fake node reports, and
+ * @param {SandboxOptions} [options] - The version the fake node reports, and
  *   whether the global prefix is read-only
  * @returns {Promise<Sandbox>} The sandbox with helpers to run the script and
  * read the recorded calls
@@ -233,7 +238,7 @@ const release = async (box, tag, version) => {
 /**
  * Creates a sandbox whose latest release, and v0.1.0, is 0.1.0.
  *
- * @param {{ nodeVersion?: string, readOnlyPrefix?: boolean }} [options] - As for `sandbox`
+ * @param {SandboxOptions} [options] - As for `sandbox`
  * @returns {Promise<Sandbox>} The sandbox
  */
 const released = async options => {

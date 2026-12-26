@@ -1,45 +1,19 @@
-import { MAX_LIST_ENTRIES } from './constants.mjs';
+import {
+  MAX_LIST_ENTRIES,
+  LONG_LINE,
+  PERMISSION_BITS,
+  SMB_LINE,
+  READLINK_FAILED,
+  READLINK_TARGET,
+  SMB_ERROR,
+  SMB_ATTRIBUTES,
+  SMB_ABSENT,
+  SMB_DIRECTORY,
+  SMB_REPARSE_POINT,
+} from './constants.mjs';
 import { pathProblem } from './names.mjs';
 
 /** @import { RemoteEntry, RemoteStat } from './types.d.ts' */
-
-// type and perms, links (`?` from sftp), owner, group, size, three date
-// fields, then the name, which may hold spaces; sftp prints it as the full
-// path.
-const LONG_LINE =
-  /^([dlbcps-])([rwxsStT-]{9})[.+@]?\s+\S+\s+\S+\s+\S+\s+(\d+)\s+\S+\s+\S+\s+\S+\s(.+)$/u;
-
-// The bit each of the nine permission letters stands for.
-const PERMISSION_BITS = [
-  0o400, 0o200, 0o100, 0o040, 0o020, 0o010, 0o004, 0o002, 0o001,
-];
-
-// "  name   D   0  Thu Dec 17 12:00:00 2026": name, attributes, size, date.
-const SMB_LINE =
-  /^ {2}(.+?)\s+([A-Z]*)\s+(\d+)\s+\w{3} \w{3}\s+\d{1,2} \d{2}:\d{2}:\d{2} \d{4}$/u;
-
-// `NT_STATUS_NOT_A_REPARSE_POINT readlink on file \site\a.txt`: why
-// smbclient's `readlink` found no link.
-const READLINK_FAILED = /^(NT_STATUS_\w+) readlink on /u;
-
-// `\site\current -> releases/r1`: `readlink` found a link.
-const READLINK_TARGET = /^\\.* -> /u;
-
-// Any other error smbclient printed, such as `allinfo`'s.
-const SMB_ERROR = /^(NT_STATUS_\w+) /u;
-
-// `attributes: DA (30)`: `allinfo`'s DOS attributes, the last in hex.
-const SMB_ATTRIBUTES = /^attributes: .*\(([0-9a-f]+)\)$/iu;
-
-// The statuses that say a path, or a folder above it, does not exist.
-const SMB_ABSENT = new Set([
-  'NT_STATUS_OBJECT_NAME_NOT_FOUND',
-  'NT_STATUS_OBJECT_PATH_NOT_FOUND',
-  'NT_STATUS_NO_SUCH_FILE',
-]);
-
-const SMB_DIRECTORY = 0x10;
-const SMB_REPARSE_POINT = 0x400;
 
 /**
  * The type of an entry from the first letter of its mode.

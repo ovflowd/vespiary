@@ -8,11 +8,7 @@ import {
 import { listView, viewJobs } from '#services/list-view.mjs';
 
 import { requireAction, requireAdmin, requireRead } from '../auth/guard.mjs';
-import {
-  readScope,
-  visibleProject,
-  withVisibleParents,
-} from '../auth/scope.mjs';
+import { listProjectScope, withVisibleParents } from '../auth/scope.mjs';
 import { authOf, jobSearchQuery, mountRoutes, validate } from '../helpers.mjs';
 import { againJob } from './queue-again.mjs';
 import { cancelJob, clearQueue, control, setModel } from './queue-controls.mjs';
@@ -49,10 +45,7 @@ export const listQuery = z.object({
 const listQueue = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
   const auth = authOf(request);
-  const projectIds = await readScope(ctx.services, auth);
-  if (query.project && projectIds) {
-    await visibleProject(ctx.services, auth, query.project);
-  }
+  const projectIds = await listProjectScope(ctx.services, auth, query.project);
 
   const filters = { ...query, projectIds };
   const { jobs: queued, ...counts } = await ctx.services.queue.page(filters);

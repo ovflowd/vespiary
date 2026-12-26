@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import {
   mkdir,
@@ -37,15 +37,11 @@ import {
 } from '../constants.mjs';
 import { readPid, readStatus } from '../job-files.mjs';
 import { describeExit } from '../wrapper-usage.mjs';
+import { spawnLauncher, LAUNCHER_ENTRY } from './fixtures/agent-launcher.mjs';
 
 /** @import { TestContext } from 'node:test' */
 /** @import { ExecutorOptions, PidInfo, TrackedJob } from '../types.d.ts' */
 /** @typedef {ReturnType<Awaited<ReturnType<typeof createExecutorHarness>>['executor']>} Executor */
-
-const LAUNCHER_ENTRY = join(
-  import.meta.dirname,
-  'fixtures/agent-launcher-entry.mjs'
-);
 
 /** Every job here starts half a dozen processes, one after the other. */
 const PATIENCE_MS = 30_000;
@@ -157,10 +153,12 @@ const setUp = async (t, { isolated = false, slots = 2 } = {}) => {
   });
   const socket = socketPath(h.paths.home, 'launch.sock');
   const server = createServer(connection => {
-    const child = spawn(process.execPath, [LAUNCHER_ENTRY, h.paths.home], {
-      stdio: [connection, 'ignore', 'ignore'],
-      detached: true,
-    });
+    const child = spawnLauncher(
+      connection,
+      [LAUNCHER_ENTRY, h.paths.home],
+      'ignore',
+      { detached: true }
+    );
     child.once('spawn', () => connection.destroy());
     child.unref();
   });

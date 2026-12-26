@@ -6,6 +6,7 @@ import { it } from 'node:test';
 import { failBody } from '#cluster/schemas.mjs';
 import { pathExists } from '#core/fs.mjs';
 import {
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   git,
@@ -20,6 +21,7 @@ import { createWorkspaceManager } from '../workspace.mjs';
 const ended = ['succeeded', 'failed', 'parked'];
 const withoutReview = { review: { enabled: false } };
 
+/** @import {TestContext} from 'node:test' */
 /** @param {string} dir - Checkout
  * @param {Record<string,string>} files - Content by path */
 const write = async (dir, files) => {
@@ -30,7 +32,7 @@ const write = async (dir, files) => {
 
 /**
  * A job that pushes its branch and whose target moves while its agent runs.
- * @param {import('node:test').TestContext} t - Cleanup scope
+ * @param {TestContext} t - Cleanup scope
  * @param {{base?:Record<string,string>,work:Record<string,string>,move:Record<string,string>,overrides?:Record<string,{[key:string]:unknown}>,baseRequeues?:number}} change - Files before the job, of the job and of the target
  */
 async function movedRun(t, { base, work, move, overrides, baseRequeues }) {
@@ -38,10 +40,7 @@ async function movedRun(t, { base, work, move, overrides, baseRequeues }) {
   const source = await createSourceRepo();
   h.track(source);
   const executor = h.executor();
-  t.after(async () => {
-    await executor.stop();
-    await h.cleanup();
-  });
+  cleanupExecutors(t, h, executor);
   /** @param {Record<string,string>} files - Content by path */
   const commit = async files => {
     await write(source, files);
@@ -402,10 +401,7 @@ for (const conflict of [false, true]) {
     const source = await createSourceRepo();
     h.track(source);
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     const { queue, reviews, projects } = h.services;
     const checks = join(h.paths.home, 'checks');
     const project = await projects.create({
@@ -458,11 +454,12 @@ for (const conflict of [false, true]) {
     await writeFile(pause, '');
     await h.agentEnv({ FAKE_AGENT_PAUSE_FILE: pause, FAKE_AGENT_PIDFILE: pid });
     await executor.start();
-    await waitForState(h.services, fix.id, [
+    const startedFix = await waitForState(h.services, fix.id, [
       'running',
       'failed',
       'parked',
-    ]).then(job => assert.equal(job.state, 'running', job.error ?? ''));
+    ]);
+    assert.equal(startedFix.state, 'running', startedFix.error ?? '');
     await waitUntil(() => pathExists(pid));
     const root = h.paths.worktree('demo', fix.id);
     await writeFile(join(root, 'README.md'), 'job\n');

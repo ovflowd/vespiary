@@ -17,6 +17,7 @@ import { chmodNoFollow } from './files.mjs';
 import { finalizeWorkspace } from './finalize.mjs';
 import { isIntegration } from './integration-job.mjs';
 import { loadMerge } from './merge-work.mjs';
+import { plainWorkspace } from './repair-workspace.mjs';
 import {
   assertLockedDown,
   assertStillLockedDown,
@@ -48,25 +49,6 @@ import {
  *   WorkspaceManagerDeps,
  * } from './types.d.ts'
  */
-
-/**
- * The workspace of a read-only job in a folder outside git: the folder itself.
- *
- * @param {string} folder - The project's folder
- * @returns {Workspace} The workspace
- */
-const plainFolder = folder => ({
-  cwd: folder,
-  root: folder,
-  isGit: false,
-  remote: false,
-  repoDir: folder,
-  commonDir: null,
-  gitDir: null,
-  branch: null,
-  baseCommit: null,
-  created: false,
-});
 
 /**
  * A git project's workspace: a worktree of the project's shared clone.
@@ -211,7 +193,7 @@ const folderWorkspace = async (context, job, project) => {
       );
     }
 
-    return plainFolder(project.source);
+    return plainWorkspace(project.source, project.source);
   }
 
   const { toplevel, subdir } = location;

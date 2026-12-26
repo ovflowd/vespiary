@@ -14,6 +14,7 @@ import { signingConfig } from './commit-signing.mjs';
 import { chmodNoFollow } from './files.mjs';
 import { isSignedCandidate } from './integration-job.mjs';
 
+/** @import {GrantDeps} from '#git/grant.mjs' */
 /** @import { GitModuleOptions } from '#git/host-deps.mjs' */
 /** @import { GitGrant, GrantPurpose } from '#git/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -67,7 +68,7 @@ export const createGitGrants = (ctx, hostOptions = {}) => {
   /**
    * What the grant functions need on this node.
    *
-   * @returns {import('#git/grant.mjs').GrantDeps} The dependencies
+   * @returns {GrantDeps} The dependencies
    */
   const deps = () => ({
     services: ctx.services,

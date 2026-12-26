@@ -32,7 +32,8 @@ export const installOptions = options => {
     kinds: options.kinds ?? ['claude'],
   };
 
-  checkInstallOptions(resolved);
+  checkAccounts(resolved);
+  checkLimits(resolved);
 
   return resolved;
 };
@@ -43,7 +44,7 @@ export const installOptions = options => {
  * @param {InstallOptions} resolved - The options
  * @returns {void}
  */
-const checkInstallOptions = resolved => {
+export const checkAccounts = resolved => {
   if (resolved.instances < 1 || resolved.instances > MAX_SLOTS) {
     throw invalid(`--instances must be 1 to ${MAX_SLOTS}`);
   }
@@ -58,7 +59,12 @@ const checkInstallOptions = resolved => {
   if (!/^[a-z_][\w-]{0,31}$/.test(resolved.vespiaryUser)) {
     throw invalid(`${resolved.vespiaryUser} is not a user name`);
   }
+};
 
+/** Validate the systemd limits after any provider-specific path checks.
+ * @param {InstallOptions} resolved - Requested resource limits
+ */
+export const checkLimits = resolved => {
   if (!/^\d+[KMGT]?$/.test(resolved.memoryMax)) {
     throw invalid('--memory takes a size such as 4G');
   }

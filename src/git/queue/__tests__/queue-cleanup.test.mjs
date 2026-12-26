@@ -7,13 +7,15 @@ import { createTestServices } from '#test/services.mjs';
 
 import { finishedWork, forgetFinished } from '../finished-work.mjs';
 import { control, lanes, readLane, saveLane } from '../merge.mjs';
-import { digest } from '../policy.mjs';
 import { processProject } from '../processor.mjs';
 import { tidy } from '../retention.mjs';
 import { repository } from './merge-repo.mjs';
+import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
 
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Entry} from '../merge.mjs' */
+/** @import { TestServices } from '#test/types.d.ts' */
+/** @import { QueueJobLinks } from './types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Entry } from '../types.d.ts' */
 /** @typedef {Record<string,string|null>} Files */
 
 const HOUR = 3600000;
@@ -24,11 +26,12 @@ const edited = edits =>
   lines(
     ...ten.flatMap((line, i) => {
       const next = i in edits ? edits[i] : line;
+
       return next === null ? [] : [next];
     })
   );
 
-/** @param {import('#test/types.d.ts').TestServices} t - Scratch home and clock
+/** @param {TestServices} t - Scratch home and clock
  * @param {object} [policy] - Queue settings */
 async function lab(t, policy = {}) {
   const { source, run, base: root } = await repository(t.paths.home);
@@ -41,16 +44,9 @@ async function lab(t, policy = {}) {
     })
   );
   const { projects, queue } = t.services;
-  const p = await projects.create({
-    name: 'demo',
-    sourceKind: 'git',
-    source,
-    defaultBranch: 'main',
-    pushBranches: true,
-    providerOverrides: {
-      review: { enabled: false },
-      mergeQueue: { enabled: true, requireSignature: false, ...policy },
-    },
+  const p = await createQueueProject(t.services, source, {
+    review: { enabled: false },
+    mergeQueue: { enabled: true, requireSignature: false, ...policy },
   });
   /** @param {string} parent - Commit to build on
    * @param {Files} files - New contents, or null to delete
@@ -69,6 +65,7 @@ async function lab(t, policy = {}) {
       await run('update-index', '--add', '--cacheinfo', '100644', blob, name);
     }
     const tree = await run('write-tree');
+
     return run('commit-tree', tree, '-p', parent, '-m', message);
   }
   const base = await commit(
@@ -85,19 +82,10 @@ async function lab(t, policy = {}) {
   const move = tip => run('branch', '-f', 'main', tip);
   await move(base);
   const actor = { by: 'test' };
-  /** @param {string} resultSummary - Agent response
-   * @param {object} metadata - Git evidence */
-  async function finish(resultSummary, metadata) {
-    const job = await queue.lease({ nodeId: 'node' });
-    assert.ok(job);
-    await queue.complete(job.id, job.leaseToken, {
-      resultSummary,
-      metadata: { mergeSource: digest(source), ...metadata },
-    });
-  }
+  const finish = completeQueuedJob(queue, source);
   /** @param {string} branch - Published branch
    * @param {Files|string} change - Files to change on the first commit, or a reviewed commit
-   * @param {{parentId?:string,depends?:string[]}} [links] - Earlier work */
+   * @param {QueueJobLinks} [links] - Earlier work */
   async function add(branch, change, { parentId, depends } = {}) {
     let head = change;
     if (typeof head !== 'string') {
@@ -121,12 +109,12 @@ async function lab(t, policy = {}) {
     return work.id;
   }
   /** @param {(entries:Entry[])=>void} change - Direct edit of the record */
-  async function patch(change) {
+  const patch = async change => {
     const old = await readLane(ctx, p);
     const lane = structuredClone(old);
     change(lane.entries);
     await saveLane(ctx, old, lane);
-  }
+  };
   /** @param {string} id - Work that failed */
   const fail = id =>
     patch(entries => {
@@ -136,18 +124,20 @@ async function lab(t, policy = {}) {
       e.reason = 'New failures in checks 1';
     });
   /** One pass of the leader. */
-  async function step() {
+  const step = async () => {
     const current = await projects.get(p.id);
     await processProject(ctx, current);
     const lane = await readLane(ctx, p);
+
     return new Map(lane.entries.map(e => [e.id, e]));
-  }
+  };
   /** Notifications a person would see. */
   const notices = () =>
     t
       .eventsOf('alert')
       .map(e => e.data)
       .filter(d => !d.resolved && d.kind !== 'merge.failure');
+
   return { ctx, p, run, base, commit, move, add, fail, patch, step, notices };
 }
 

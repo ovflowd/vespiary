@@ -1,76 +1,21 @@
 import { z } from 'zod';
 
-import { unavailable } from '#core/errors.mjs';
-
 import {
   MAX_LISTED_MODELS,
   MLX_DEFAULT_URL,
   MLX_PLATFORMS,
   OLLAMA_DEFAULT_URL,
-  RUNTIME_PROBE_TIMEOUT_MS,
 } from './constants.mjs';
+import { ollamaDetail, ollamaTags, readOllamaTags } from './ollama-tags.mjs';
+import { getJson } from './runtime-http.mjs';
 
 /** @import { LocalModel, LocalRuntime } from '../types.d.ts' */
-
-const ollamaTags = z.object({
-  models: z
-    .array(
-      z.object({
-        name: z.string().min(1),
-        size: z.number().nonnegative().optional(),
-        details: z
-          .object({
-            parameter_size: z.string().optional(),
-            quantization_level: z.string().optional(),
-          })
-          .optional(),
-      })
-    )
-    .default([]),
-});
 
 const ollamaVersion = z.object({ version: z.string().min(1) });
 
 const openaiModels = z.object({
   data: z.array(z.object({ id: z.string().min(1) })).default([]),
 });
-
-/**
- * GETs a JSON document from a local runtime and validates it, since the
- * answer comes from whatever listens on that port.
- *
- * @template T
- * @param {typeof fetch} fetcher - The fetch implementation
- * @param {string} url - The full URL
- * @param {z.ZodType<T>} schema - What the body must look like
- * @returns {Promise<T>} The parsed body
- * @throws {Error} When the server does not answer, fails or sends junk
- */
-const getJson = async (fetcher, url, schema) => {
-  const response = await fetcher(url, {
-    redirect: 'error',
-    signal: AbortSignal.timeout(RUNTIME_PROBE_TIMEOUT_MS),
-  });
-  if (!response.ok) {
-    throw unavailable(`${url}: HTTP ${response.status}`);
-  }
-
-  const body = await response.json();
-
-  return schema.parse(body);
-};
-
-/**
- * Ollama's size and quantization of a model, such as `30.5B Q4_K_M`.
- *
- * @param {{ parameter_size?: string, quantization_level?: string } | undefined}
- * details - The `details` of a `/api/tags` entry
- * @returns {string | undefined} The detail, or undefined when it has none
- */
-const ollamaDetail = details =>
-  [details?.parameter_size, details?.quantization_level]
-    .filter(Boolean)
-    .join(' ') || undefined;
 
 /**
  * Lists the models Ollama has pulled (`GET /api/tags`).
@@ -80,15 +25,17 @@ const ollamaDetail = details =>
  * @returns {Promise<LocalModel[]>} The models, by name
  */
 const listOllamaModels = async (url, fetcher) => {
-  const body = await getJson(fetcher, `${url}/api/tags`, ollamaTags);
+  const models = await readOllamaTags(url, fetcher, ollamaTags);
 
-  return body.models.slice(0, MAX_LISTED_MODELS).map(model => ({
-    name: model.name,
-    ...(model.size === undefined ? {} : { size: model.size }),
-    ...(ollamaDetail(model.details)
-      ? { detail: ollamaDetail(model.details) }
-      : {}),
-  }));
+  return models.map(model => {
+    const detail = ollamaDetail(model.details);
+
+    return {
+      name: model.name,
+      ...(model.size === undefined ? {} : { size: model.size }),
+      ...(detail ? { detail } : {}),
+    };
+  });
 };
 
 /**

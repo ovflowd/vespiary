@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
-globalThis.window = /** @type {any} */ ({
-  location: { hash: '#/integrations/git' },
-  addEventListener() {},
-});
-const { targetsFor } = await import('../checks-panel.mjs');
-const { api } = await import('../../../lib/api.mjs');
+import { api } from '../../../lib/api.mjs';
+import { targetsFor } from '../checks-panel.mjs';
 
 it('links doctor names to record ids and retries only the selected record', async t => {
   const post = t.mock.method(api, 'post', async () => ({}));

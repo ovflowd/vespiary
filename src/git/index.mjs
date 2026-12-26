@@ -15,6 +15,7 @@ import { inspectLanded } from './landed-work.mjs';
 import { tick } from './queue/processor.mjs';
 import { registerGitRoutes } from './routes.mjs';
 
+/** @import { FastifyInstance } from 'fastify' */
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
 /** @import { DeviceFlows } from './device.mjs' */
 /** @import { GitModuleOptions } from './host-deps.mjs' */
@@ -112,6 +113,44 @@ const pollLoops = ctx =>
     err => ctx.log.warn({ err }, 'Could not check the waiting review loops')
   );
 
+/** Start observation and periodic refresh in the same order as startup.
+ * @param {ModuleContext} ctx - Daemon
+ * @param {{services:ModuleContext['services'],host:ReturnType<typeof hostDeps>}} deps - Account services
+ * @param {AbortSignal} signal - Queue shutdown */
+const startTimers = (ctx, deps, signal) => {
+  const observer = startObserver({ ...ctx, host: deps.host });
+  /** Report store failures without including credential details. */
+  const warn = () =>
+    ctx.log.warn('could not list git accounts for CLI refresh');
+  const refresh = every(
+    CLI_REFRESH_MS,
+    async () => {
+      await refreshCliAccounts(deps);
+      await refreshPulls({ ...ctx, host: deps.host });
+      await sweepBranches({ ...ctx, host: deps.host });
+    },
+    warn
+  );
+  /** Resume after an outage without delaying daemon startup. */
+  const resume = async () => {
+    try {
+      await refreshCliAccounts(deps);
+    } catch {
+      warn();
+    }
+  };
+  void resume();
+  return [
+    observer,
+    refresh,
+    pollReviews(ctx),
+    pollFollowups(ctx),
+    pollLoops(ctx),
+    pollQueue(ctx, signal),
+    pollIssues(ctx),
+  ];
+};
+
 /**
  * The `git` module: accounts, profiles and mappings for the dashboard and
  * CLI, device sign-ins, job signing, and the grants satellites ask for.
@@ -142,37 +181,7 @@ export const createGitModule = (options = {}) => {
         await sweepCliLogins(ctx.services, ctx.paths.home);
         const deps = { services: ctx.services, host: hostDeps(ctx, options) };
         stopping = new AbortController();
-        const observer = startObserver({ ...ctx, host: deps.host });
-        /** Report store failures without including credential details. */
-        const warn = () =>
-          ctx.log.warn('could not list git accounts for CLI refresh');
-        const refresh = every(
-          CLI_REFRESH_MS,
-          async () => {
-            await refreshCliAccounts(deps);
-            await refreshPulls({ ...ctx, host: deps.host });
-            await sweepBranches({ ...ctx, host: deps.host });
-          },
-          warn
-        );
-        /** Resume after an outage without delaying daemon startup. */
-        const resume = async () => {
-          try {
-            await refreshCliAccounts(deps);
-          } catch {
-            warn();
-          }
-        };
-        void resume();
-        timers = [
-          observer,
-          refresh,
-          pollReviews(ctx),
-          pollFollowups(ctx),
-          pollLoops(ctx),
-          pollQueue(ctx, stopping.signal),
-          pollIssues(ctx),
-        ];
+        timers = startTimers(ctx, deps, stopping.signal);
       }
     },
 
@@ -190,7 +199,7 @@ export const createGitModule = (options = {}) => {
     /**
      * Mounts the git routes.
      *
-     * @param {import('fastify').FastifyInstance} app - The /api/v1 scope
+     * @param {FastifyInstance} app - The /api/v1 scope
      * @param {ModuleContext} ctx - The module context
      * @returns {Promise<void>}
      */

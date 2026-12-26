@@ -3,6 +3,7 @@ import { beforeEach, describe, it } from 'node:test';
 
 import { PROVIDER_MOVED } from '../constants.mjs';
 import { queueMessage } from '../wake-events.mjs';
+import { failNextTurns } from './delivery-helpers.mjs';
 import {
   CODEX_READY,
   HOUR,
@@ -73,19 +74,7 @@ const restartDaemon = async () => {
  * @param {string[]} errors - What it answers
  */
 const failTurns = (...errors) => {
-  const build = fakes.claude.buildHeadlessTurn;
-  assert.ok(build);
-  fakes.claude.buildHeadlessTurn = options => {
-    const invocation = build(options);
-    const error = errors.shift();
-    if (error) {
-      invocation.args = [
-        '-e',
-        `process.stderr.write(${JSON.stringify(error)}); process.exit(1);`,
-      ];
-    }
-    return invocation;
-  };
+  failNextTurns(fakes.claude, errors);
 };
 
 /**

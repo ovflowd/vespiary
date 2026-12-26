@@ -16,6 +16,7 @@ import { readJson, writeJsonAtomic } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
 import {
   claudeStream,
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   waitForState,
@@ -24,6 +25,7 @@ import {
 import { gateSpec } from '../completion-gate.mjs';
 import { LAUNCH_FILE } from '../constants.mjs';
 import { runExecWrapper } from '../wrapper.mjs';
+import { restoreBuiltinsAfter } from './fixtures/builtin-mocks.mjs';
 
 for (const outcome of [
   'pass',
@@ -126,10 +128,7 @@ it('settles quota text from a failing check without provider failover', async t 
   const source = await createSourceRepo();
   h.track(source);
   const executor = h.executor();
-  t.after(async () => {
-    await executor.stop();
-    await h.cleanup();
-  });
+  cleanupExecutors(t, h, executor);
   await h.services.projects.create({
     name: 'demo',
     sourceKind: 'git',
@@ -175,10 +174,7 @@ for (const [list, enabled] of /** @type {const} */ ([
     const source = await createSourceRepo();
     h.track(source);
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     const ran = join(h.paths.home, 'ran');
     /** @param {string} name - Setting that the command stands for */
     const command = name => ['/bin/sh', '-c', `echo ${name} >> "$0"`, ran];
@@ -326,10 +322,7 @@ for (const stage of ['completion', 'merge']) {
       };
       t.mock.method(fs, 'access', restricted);
       syncBuiltinESMExports();
-      t.after(() => {
-        t.mock.restoreAll();
-        syncBuiltinESMExports();
-      });
+      restoreBuiltinsAfter(t);
       const code = await runExecWrapper({ home, jobId, env });
       const status = await readJson(files.status, null);
       if (scenario === 'writable ancestor') {

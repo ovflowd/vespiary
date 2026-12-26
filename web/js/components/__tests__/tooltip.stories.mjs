@@ -4,6 +4,7 @@ import { expect, userEvent, waitFor } from 'storybook/test';
 import { html } from '../../lib/html.mjs';
 import { Modal } from '../dialog.mjs';
 import { Toggletip, Tooltip } from '../tooltip.mjs';
+import layout from './story-layout.module.css';
 import styles from './tooltip-edges.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -65,7 +66,7 @@ const Growing = props => {
   const grow = () =>
     setTimeout(() => setContent(`${props.content} `.repeat(4)), 100);
 
-  return html`<div style="padding-top: 12rem">
+  return html`<div class=${layout.tooltipOffset}>
     <${Tooltip} content=${content}>
       <button type="button" class="small" onFocus=${grow}>Check</button>
     <//>
@@ -222,7 +223,7 @@ export const TextChangesWhileOpen = {
 /** @type {StoryObj<typeof Tooltip>} */
 export const ScrollingCloses = {
   render: args =>
-    html`<div style="padding-bottom: 300vh"><${Tooltip} ...${args} /></div>`,
+    html`<div class=${layout.tooltipScroll}><${Tooltip} ...${args} /></div>`,
   play: async ({ canvasElement }) => {
     const { tip } = parts(canvasElement);
     await userEvent.tab();

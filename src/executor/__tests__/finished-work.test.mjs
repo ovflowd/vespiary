@@ -24,6 +24,7 @@ import { createRuntime } from '../runtime.mjs';
 import { unanswered, uncommittedNotice } from '../unpushed.mjs';
 import { exitedJob, queueEdit } from './fixtures/exited-job.mjs';
 
+/** @import {TestContext} from 'node:test' */
 /** @import { FinalizeInput, FinalizeResult } from '../types.d.ts' */
 
 const commit = 'a'.repeat(40);
@@ -308,7 +309,7 @@ const checkRepair = async source => {
 /**
  * Real Git, a real signer and an agent that waits, so the test can break
  * something while it runs.
- * @param {import('node:test').TestContext} t - Cleanup scope
+ * @param {TestContext} t - Cleanup scope
  * @param {typeof checkRepair} [prepare] - Sets up a job of the merge queue
  */
 const signedRun = async (t, prepare) => {

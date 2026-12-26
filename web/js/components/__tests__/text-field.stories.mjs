@@ -1,10 +1,11 @@
 import { useState } from 'preact/hooks';
+import { expect } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { Field, TextField } from '../fields.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
-/** @import { TextFieldProps } from '../fields.mjs' */
+/** @import { FieldWiring, TextFieldProps } from '../fields/types.d.ts' */
 
 /**
  * A text field that keeps what is typed.
@@ -40,7 +41,20 @@ export const WithHint = {
 };
 
 /** @type {StoryObj<typeof TextField>} */
-export const Required = { args: { label: 'Project name', required: true } };
+export const Required = {
+  args: {
+    label: 'Project name',
+    name: 'project',
+    required: true,
+    maxLength: 80,
+  },
+  play: async ({ canvas }) => {
+    const field = canvas.getByRole('textbox', { name: 'Project name' });
+    await expect(field).toBeRequired();
+    await expect(field).toHaveAttribute('name', 'project');
+    await expect(field).toHaveAttribute('maxlength', '80');
+  },
+};
 
 /** @type {StoryObj<typeof TextField>} */
 export const WithError = {
@@ -70,7 +84,7 @@ export const Monospace = {
 export const CustomControl = {
   render: () =>
     html`<${Field} label="Priority" hint="Larger numbers run first.">
-      ${(/** @type {Record<string, any>} */ wiring) =>
+      ${(/** @type {FieldWiring} */ wiring) =>
         html`<input ...${wiring} type="range" min="0" max="10" value="5" />`}
     <//>`,
 };

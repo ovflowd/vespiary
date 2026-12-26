@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { isAccessible, readTextFile } from '#core/fs.mjs';
 
+import { GITHUB_WEB } from '../constants.mjs';
 import { CREDENTIAL_MARK } from '../credential-shell.mjs';
 import { markedCheck } from '../doctor-status.mjs';
 import { runnerLayout } from '../manifest.mjs';
@@ -22,6 +23,7 @@ import { cachedVersion } from './release.mjs';
  *   GithubDeps,
  *   GithubHostDeps,
  *   GithubOptions,
+ *   GithubPoolStatus,
  * } from './types.d.ts'
  */
 
@@ -201,7 +203,7 @@ export const githubInstallChecks = async (manifest, options) => {
  * @returns {Promise<DoctorCheck[]>} The checks
  */
 const reachChecks = async (name, github) => {
-  const web = github.webUrl ?? 'https://github.com';
+  const web = github.webUrl ?? GITHUB_WEB;
   /** @type {DoctorCheck[]} */
   const checks = [];
 
@@ -252,7 +254,7 @@ const diskCheck = async (name, { root, floorGb, host }) => {
  */
 const versionCheck = async (name, { root, pool }) => {
   const version = await cachedVersion(root);
-  const status = /** @type {Record<string, any>} */ (pool.status);
+  const status = /** @type {GithubPoolStatus} */ (pool.status);
   const deprecatesAt = Number(status.runner?.deprecatesAt ?? Number.NaN);
 
   if (version === null) {

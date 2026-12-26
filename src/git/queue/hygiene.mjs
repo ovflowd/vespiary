@@ -1,14 +1,17 @@
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 
 import { needsReconciliation, waitingEntry } from './edit-entry.mjs';
+import { missingOrConflict } from './errors.mjs';
 import { replaced } from './range-approval.mjs';
 import { assertOrigins } from './repair-origin.mjs';
 import { includesCommit } from './reviewed-range.mjs';
 import { reviewed, sourceBranch } from './state.mjs';
 import { group } from './summary.mjs';
-/** @import {Entry,Lane} from './merge.mjs' */
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Job,Project} from '#services/types.d.ts' */
+
+/** @import { GitOptions } from '#executor/types.d.ts' */
+/** @import { QueuePosition, Entry, Lane } from './types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Job, Project } from '#services/types.d.ts' */
 
 /** @param {Entry} e - Stored work */
 export const live = e =>
@@ -17,7 +20,7 @@ export const live = e =>
 /** @param {ModuleContext} ctx - Leader
  * @param {Job} work - Published job
  * @returns {Promise<string[]>} The work and everything it continues. The last id names the series */
-async function lineage(ctx, work) {
+const lineage = async (ctx, work) => {
   /** @type {Set<string>} */
   const seen = new Set();
   let job = work;
@@ -35,18 +38,19 @@ async function lineage(ctx, work) {
     job = parent;
   }
   return [...seen, job.autopilot?.root ?? job.id];
-}
+};
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Job} work - Published job */
 async function root(ctx, work) {
   const line = await lineage(ctx, work);
+
   return line.at(-1);
 }
 
 /** Another round of the original replaces its check repair without holding it.
  * @param {ModuleContext} ctx - Leader
- * @param {import('#executor/types.d.ts').GitOptions} options - Private repo with the reviewed head
+ * @param {GitOptions} options - Private repo with the reviewed head
  * @param {Lane} lane - Leased queue
  * @param {{entry:Entry,source:Job}} work - Entry and its job
  * @returns {Promise<string[]>} Replaced check repairs that this work continues or contains */
@@ -78,7 +82,7 @@ export function retire(e, reason) {
 /** @param {Lane} lane - Project queue
  * @param {Entry} old - Prior round
  * @param {Entry} next - Replacement */
-function replace(lane, old, next) {
+const replace = (lane, old, next) => {
   if (!live(old) && old.state !== 'retired') {
     throw conflict('Entry needs reconciliation');
   }
@@ -91,13 +95,13 @@ function replace(lane, old, next) {
   for (const item of lane.entries.filter(live)) {
     item.depends = item.depends.map(id => (id === old.id ? next.id : id));
   }
-}
+};
 
 /** Work that is still approved must not disappear with its repair. It returns
  * to the queue with the attempts it already used.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
- * @param {{lane:Lane,entry:Entry}} work - Leased queue and the entry that may no longer land
+ * @param {QueuePosition} work - Leased queue and the entry that may no longer land
  * @param {string} reason - Audit detail */
 export async function withdraw(ctx, p, { lane, entry: e }, reason) {
   retire(e, reason);
@@ -190,10 +194,7 @@ export async function prune(ctx, p, lane) {
       await assertOrigins(ctx, p, lane, e);
       newest.set(e.series, e);
     } catch (error) {
-      if (
-        !isVespiaryError(error) ||
-        !['E_NOT_FOUND', 'E_CONFLICT'].includes(error.code)
-      ) {
+      if (!missingOrConflict(error)) {
         throw error;
       }
       await withdraw(ctx, p, { lane, entry: e }, error.message);

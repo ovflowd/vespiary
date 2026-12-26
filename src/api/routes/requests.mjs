@@ -232,7 +232,7 @@ const reopenRequest = async (ctx, request) => {
  * @param {FastifyRequest} request - Caller
  */
 const closeObsolete = async (ctx, request) => {
-  validate(cleanupBody, request.body ?? {}, 'body');
+  validate(cleanupBody, request.body, 'body');
   const closed = await ctx.services.requests.closeObsolete();
   await audit(ctx.services, request, {
     action: 'request.close_obsolete',

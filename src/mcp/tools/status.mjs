@@ -9,6 +9,7 @@ import { boardTextSchema } from '#services/board.mjs';
 import { USAGE_GROUPS } from '#services/constants.mjs';
 import { notificationQuery, notifications } from '#services/notifications.mjs';
 
+import { IDEMPOTENT_WRITE } from '../constants.mjs';
 import { defineTool, isoTime, projectNames, result } from './shared.mjs';
 import { liveSnapshot, renderSnapshot, usageLine } from './snapshot.mjs';
 
@@ -120,11 +121,7 @@ export const statusTools = [
       'its own section of the shared board.',
     access: 'orchestrator',
     input: z.strictObject({ text: boardTextSchema.min(1) }),
-    annotations: {
-      destructiveHint: false,
-      idempotentHint: true,
-      openWorldHint: false,
-    },
+    annotations: IDEMPOTENT_WRITE,
     /**
      * Runs `set_status`.
      *

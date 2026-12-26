@@ -15,81 +15,7 @@
 @import './markdown.css';
 @import './tools.css';
 
-/* Vespiary dashboard. No framework: custom properties for light/dark, a handful of layout primitives. */
-
-:root {
-  color-scheme: light dark;
-  --font:
-    system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
-    sans-serif;
-  --mono:
-    ui-monospace, 'SFMono-Regular', 'JetBrains Mono', Menlo, Consolas, monospace;
-  --radius: 10px;
-  --radius-sm: 6px;
-  --gap: 1rem;
-  --gap-sm: 0.75rem;
-  --gap-lg: 1.25rem;
-  --sidebar: 15rem;
-  --control-sm: 2rem;
-  --control-md: 2.4rem;
-  --control-lg: 2.8rem;
-  --control-height: var(--control-md);
-
-  /* Each colour is light-dark(light, dark): the root's color-scheme picks
-     one, from the system or from data-theme (lib/theme.mjs). */
-  --bg: light-dark(#f6f5f1, #12110e);
-  --sheet-surface: light-dark(#ebe8e1, #151410);
-  --surface: light-dark(#ffffff, #1c1b17);
-  --surface-2: light-dark(#efede7, #26241f);
-  --border: light-dark(#d6d2c8, #3b3830);
-  --control-border: light-dark(#8f8a7e, #4a463c);
-  --text: light-dark(#1c1a15, #f1eee6);
-  --icon-button-border: light-dark(#817a6e, #8e8676);
-  --muted: light-dark(#595448, #b7b0a1);
-  --accent: light-dark(#7d5200, #f2b544);
-  --accent-hover: light-dark(#643f00, #ffc65c);
-  --accent-contrast: light-dark(#ffffff, #1c1a15);
-  --accent-soft: light-dark(#fbefd6, #3a2d12);
-  /* The main button is honey yellow in both themes, too light for text and lines on a light page. */
-  --main-button: #f2b544;
-  --main-button-hover: light-dark(#e6a42b, #ffc65c);
-  --main-button-border: light-dark(#a8740c, #f2b544);
-  --main-button-text: #1c1a15;
-  --focus: light-dark(#1b5fb8, #7fb2ff);
-  --ok: light-dark(#17692c, #6fd38a);
-  --ok-soft: light-dark(#dff3e3, #173822);
-  --warn: light-dark(#b54a00, #f2b544);
-  --warn-soft: light-dark(#ffead6, #3a2d12);
-  --danger: light-dark(#b0231b, #ff8a80);
-  --danger-contrast: light-dark(#ffffff, #1c1a15);
-  --danger-soft: light-dark(#fbe3e1, #401a17);
-  --info: light-dark(#1b5fb8, #7fb2ff);
-  --info-soft: light-dark(#e1ecfa, #172a45);
-  --neutral-soft: light-dark(#e9e6df, #2c2a24);
-  --shadow:
-    0 1px 2px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.4)),
-    0 4px 16px light-dark(rgb(0 0 0 / 0.05), transparent);
-  --dialog-shadow: 0 10px 40px rgb(0 0 0 / 0.3);
-  --backdrop: rgb(0 0 0 / 0.45);
-  --chart-1: light-dark(#b26f00, #f2b544);
-  --chart-2: light-dark(#1b5fb8, #7fb2ff);
-  --chart-3: light-dark(#17692c, #6fd38a);
-  --chart-4: light-dark(#9b2f8f, #e38ad8);
-  --chart-5: light-dark(#b0231b, #ff8a80);
-  /* The log view is a terminal and a QR code needs a light ground, in either
-     theme. */
-  --log-bg: #0f0e0b;
-  --log-text: #e9e4d8;
-  --qr-bg: #ffffff;
-}
-
-:root[data-theme='dark'] {
-  color-scheme: dark;
-}
-
-:root[data-theme='light'] {
-  color-scheme: light;
-}
+@import './theme.css';
 
 *,
 *::before,
@@ -3397,67 +3323,6 @@ button.identity-name {
   width: 100%;
   min-height: 10rem;
 }
-.job-load-card {
-  padding: 1rem;
-}
-.job-load {
-  grid-template-columns: minmax(0, 1fr);
-}
-.job-load .chart {
-  min-height: 0;
-  height: 7rem;
-}
-.chart.spark {
-  min-height: 3rem;
-}
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  font-size: 0.82rem;
-  color: var(--muted);
-  margin-top: 0.4rem;
-}
-.legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-.swatch {
-  width: 0.75rem;
-  height: 0.75rem;
-  border-radius: 3px;
-  display: inline-block;
-}
-.swatch.s1 {
-  background: var(--chart-1);
-}
-.swatch.s2 {
-  background: var(--chart-2);
-}
-.swatch.s3 {
-  background: var(--chart-3);
-}
-.swatch.s4 {
-  background: var(--chart-4);
-}
-.swatch.s5 {
-  background: var(--chart-5);
-}
-
-.bar-list {
-  grid-template-columns: minmax(0, 1fr);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 0.6rem;
-}
-.bar-list li {
-  display: grid;
-  gap: 0.2rem;
-}
-
 /* Checks (components/checks-list.mjs): a summary line, then one row per
    check with its status icon in a tinted circle. A tone class sets custom
    properties, as on the timeline, so one class colours the icon and the
@@ -7814,6 +7679,7 @@ button.preference-switch[aria-checked='true'] {
 }
 
 .bar-list {
+  grid-template-columns: minmax(0, 1fr);
   list-style: none;
   margin: 0;
   padding: 0;
@@ -7823,22 +7689,6 @@ button.preference-switch[aria-checked='true'] {
 .bar-list li {
   display: grid;
   gap: 0.2rem;
-}
-
-.capacity-bar {
-  table-layout: fixed;
-  width: 100%;
-  height: 0.65rem;
-  border-collapse: separate;
-  border-spacing: 0;
-  border-radius: 0.3rem;
-  overflow: hidden;
-  background: var(--surface-2);
-}
-
-.capacity-bar td {
-  padding: 0;
-  border: 0;
 }
 
 .terms-dialog {

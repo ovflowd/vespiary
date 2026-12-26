@@ -53,7 +53,7 @@ const phonesIn = ids => {
  *
  * @implements {Platform}
  */
-export class WhatsAppPlatform extends PlatformBase {
+class WhatsAppPlatform extends PlatformBase {
   platform = /** @type {const} */ ('whatsapp');
   capabilities = { reactions: true, pairing: true, members: true };
   /** @type {ChannelConfig} */

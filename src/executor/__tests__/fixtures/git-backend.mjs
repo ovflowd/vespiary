@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
 
+/** @import {RequestListener} from 'node:http' */
 /**
  * @param {string} root - Repository directory
- * @returns {import('node:http').RequestListener} Authenticated smart HTTP endpoint
+ * @returns {RequestListener} Authenticated smart HTTP endpoint
  */
 export const backend = root => (req, res) => {
   if (

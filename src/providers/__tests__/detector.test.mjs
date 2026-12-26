@@ -13,6 +13,7 @@ import { describe, it } from 'node:test';
 
 import { accountHome } from '../accounts.mjs';
 import { createDetector } from '../detector.mjs';
+import { writeFakeClaude } from './fake-claude.mjs';
 
 /** @import { Account } from '#services/types.d.ts' */
 
@@ -61,17 +62,7 @@ describe('detector', () => {
     await using temp = await mkdtempDisposable(join(tmpdir(), 'vsp-detect-'));
     const home = temp.path;
     const command = join(home, 'claude');
-    await writeFile(
-      command,
-      [
-        '#!/bin/sh',
-        'if [ "$1" = "--version" ]; then echo "2.1.99 (Claude Code)"; exit 0; fi',
-        'if [ "$1 $2" = "auth status" ]; then test -f "$CLAUDE_CONFIG_DIR/.credentials.json"; exit $?; fi',
-        'exit 2',
-        '',
-      ].join('\n'),
-      { mode: 0o755 }
-    );
+    await writeFakeClaude(command);
     const detector = createDetector({
       ttlMs: 60_000,
       env: { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: join(home, 'none') },

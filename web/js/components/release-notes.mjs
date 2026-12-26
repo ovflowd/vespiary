@@ -3,6 +3,7 @@ import { useMemo, useState } from 'preact/hooks';
 import { calendarDate } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { releaseOrder, sectionsFor } from '../lib/release-notes.mjs';
+import { countWords } from './count-label.mjs';
 import { CheckField, SearchField } from './fields.mjs';
 import { Markdown } from './markdown.mjs';
 import { imageTarget } from './markdown/urls.mjs';
@@ -158,6 +159,6 @@ export const ReleaseNotes = ({
           ${sections.length ? sections.map(section => html`<${Changes} section=${section} repo=${repo} />`) : html`<p class="muted">No release notes supplied.</p>`}
         </div>`
     )}
-    ${hidden ? html`<button type="button" class="small" onClick=${() => setExpanded(true)}>Show ${hidden} earlier ${hidden === 1 ? 'version' : 'versions'}</button>` : null}
+    ${hidden ? html`<button type="button" class="small" onClick=${() => setExpanded(true)}>Show ${hidden} earlier ${countWords(hidden, 'version')}</button>` : null}
   </div>`;
 };

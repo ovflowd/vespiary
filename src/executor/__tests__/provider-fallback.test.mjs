@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 
 import {
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   FAKE_AGENT,
@@ -17,10 +18,7 @@ const OUT_OF_CREDITS =
 it('moves a job from Claude Code to Grok, and on when Grok is out of credits', async t => {
   const h = await createExecutorHarness();
   const executor = h.executor();
-  t.after(async () => {
-    await executor.stop();
-    await h.cleanup();
-  });
+  cleanupExecutors(t, h, executor);
   const command = join(h.paths.home, 'fake-grok.mjs');
   await writeFile(
     command,

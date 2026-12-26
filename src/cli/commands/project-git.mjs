@@ -1,6 +1,7 @@
 import { enc, intArg } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { profileOption } from './git-profiles.mjs';
+import { projectNameFrom } from './project-name.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, CommandContext, Io } from '../types.d.ts' */
@@ -41,27 +42,6 @@ const ACCOUNT_COLUMNS = [
 ];
 
 /**
- * The last segment of a repository, as a project name.
- *
- * @param {string} repo - `owner/repo` or a URL
- * @returns {string} A lower-case name
- */
-const nameFrom = repo => {
-  const last =
-    repo
-      .replace(/\.git$/u, '')
-      .split(/[/:]/u)
-      .filter(Boolean)
-      .at(-1) ?? '';
-
-  return last
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9._-]+/gu, '-')
-    .replace(/^[^a-z0-9]+/u, '')
-    .slice(0, 63);
-};
-
-/**
  * Creates a project from a Git account's repository, mapped to the account.
  *
  * @param {CommandContext} ctx - The command context
@@ -77,7 +57,7 @@ export const importGitRepo = async (ctx, source, repo) => {
   const project = await client.post('/projects/import', {
     account,
     repo,
-    name: opts.name ?? nameFrom(repo),
+    name: opts.name ?? projectNameFrom(repo, /[/:]/u),
     ...(opts.branch ? { branch: opts.branch } : {}),
     ...(opts.setup ? { setupCommand: opts.setup } : {}),
     ...(opts.label ? { labels: opts.label } : {}),

@@ -28,6 +28,7 @@ import { runDetached } from './utils.mjs';
 import { createTranscriber } from './voice.mjs';
 import { channelsWithWeb, pruneWebChat, webIdTaken } from './web-chat.mjs';
 
+/** @import { PairingOptions } from './options.d.ts' */
 /** @import { Logger } from 'pino' */
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -519,7 +520,7 @@ export class Hub {
    * Opens a pairing window on a channel that pairs (WhatsApp).
    *
    * @param {string} id - Channel id
-   * @param {{ phone?: string | null }} [options] - Phone number for a pairing
+   * @param {PairingOptions} [options] - Phone number for a pairing
    * code instead of a QR
    * @returns {Promise<PairingInfo>} The QR or code to show
    */

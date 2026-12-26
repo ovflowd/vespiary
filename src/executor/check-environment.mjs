@@ -19,7 +19,7 @@ import { removeTree } from './remove-tree.mjs';
  * @param {string[]} paths - Every directory from the trust boundary down
  * @param {number|undefined} owner - Trusted owner
  */
-async function verifyParent(paths, owner) {
+const verifyParent = async (paths, owner) => {
   for (const path of paths) {
     const info = await lstat(path);
     if (
@@ -30,7 +30,7 @@ async function verifyParent(paths, owner) {
       throw new Error(`Untrusted parent of check directory: ${path}`);
     }
   }
-}
+};
 
 /**
  * Prefer the short system path. In a restricted wrapper the executor already

@@ -77,7 +77,7 @@ export const againBody = z.strictObject({
  */
 export const againJob = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
-  const body = validate(againBody, request.body ?? {}, 'body');
+  const body = validate(againBody, request.body, 'body');
   checkAccount(request, body);
   await assertMayChangeJob(ctx, request, id);
   const auth = authOf(request);

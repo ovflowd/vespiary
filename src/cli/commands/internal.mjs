@@ -85,6 +85,20 @@ const registerGate = (io, program) => {
 };
 
 /**
+ * Leaves argument parsing to the signing program receiving the original flags.
+ *
+ * @param {Command} command - The hidden signing command
+ */
+const signingArguments = command => {
+  command
+    .helpOption(false)
+    .allowUnknownOption()
+    .allowExcessArguments()
+    .passThroughOptions()
+    .argument('[args...]');
+};
+
+/**
  * Registers the git signing shim, which passes every argument through.
  *
  * @param {Io} io - The process streams and environment
@@ -96,12 +110,9 @@ const registerSign = (io, program) => {
     .command('sign', { hidden: true })
     .description(
       'gpg.ssh.program shim: forwards a signing request to the signer'
-    )
-    .helpOption(false)
-    .allowUnknownOption()
-    .allowExcessArguments()
-    .passThroughOptions()
-    .argument('[args...]');
+    );
+
+  signingArguments(sign);
 
   sign.action(async args => {
     const { runSign } = await import('#security/signer.mjs');
@@ -128,12 +139,9 @@ const registerGitSign = (io, program) => {
     .command('git-sign', { hidden: true })
     .description(
       "git's signing program for jobs: asks the daemon to sign with the job's token"
-    )
-    .helpOption(false)
-    .allowUnknownOption()
-    .allowExcessArguments()
-    .passThroughOptions()
-    .argument('[args...]');
+    );
+
+  signingArguments(command);
 
   command.action(async args => {
     const { runGitSign } = await import('#git/sign-client.mjs');

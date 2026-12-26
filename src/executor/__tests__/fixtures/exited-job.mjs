@@ -1,11 +1,11 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 
-import { newTrackedJob } from '../../job-files.mjs';
-import { freshState } from '../../state.mjs';
+import { newTrackedJob } from '#executor/job-files.mjs';
+import { freshState } from '#executor/state.mjs';
 
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { ExecutorHarness } from '#test/types.d.ts' */
-/** @import { ExecJob } from '../../types.d.ts' */
+/** @import { ExecJob } from '#executor/types.d.ts' */
 
 /**
  * Queues a Git job for a test of the executor's finish step.

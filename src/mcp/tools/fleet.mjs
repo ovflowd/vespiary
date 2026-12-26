@@ -104,11 +104,16 @@ export const fleetTools = [
         });
       }
 
-      const lines = orchestrators.map(
-        item =>
-          `- ${item.id}${item.enabled ? '' : ' (disabled)'}: ${item.state}${item.since ? ` since ${ago(item.since, now)}` : ''}, ` +
-          `${item.provider}${item.model ? `/${item.model}` : ''}${item.insteadOf ? ` in place of ${item.insteadOf}` : ''} ${item.effort ? `${item.effort} ` : ''}${item.mode}${item.nodeId ? ` on ${item.nodeId}` : ''}, holds ${item.holds}`
-      );
+      const lines = orchestrators.map(item => {
+        const name = item.enabled ? item.id : `${item.id} (disabled)`;
+        const since = item.since ? ` since ${ago(item.since, now)}` : '';
+        const model = item.model ? `/${item.model}` : '';
+        const fallback = item.insteadOf ? ` in place of ${item.insteadOf}` : '';
+        const effort = item.effort ? `${item.effort} ` : '';
+        const node = item.nodeId ? ` on ${item.nodeId}` : '';
+
+        return `- ${name}: ${item.state}${since}, ${item.provider}${model}${fallback} ${effort}${item.mode}${node}, holds ${item.holds}`;
+      });
 
       return result(lines.join('\n'), {
         routing: section.routing,

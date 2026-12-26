@@ -9,7 +9,7 @@ import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 import { rootProblem } from '#sources/names.mjs';
 
 import { raiseOnce } from './alert-lifecycle.mjs';
-import { SOURCE_WRITE_KIND } from './constants.mjs';
+import { SERIALIZABLE, SOURCE_WRITE_KIND } from './constants.mjs';
 import {
   serializeOverrides,
   overrideSchema,
@@ -36,8 +36,6 @@ export const PROJECT_NAME = /^[a-z0-9][a-z0-9._-]{0,62}$/;
 
 // Project overrides and routing settings validate each other across tables.
 // Both writers must retry against a fresh snapshot on a serialization failure.
-const SERIALIZABLE = { serializable: true };
-
 const projectName = z
   .string()
   .regex(PROJECT_NAME, 'lower-case letters, digits, ., - and _ (max 63)');

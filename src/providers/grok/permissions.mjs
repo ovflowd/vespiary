@@ -31,7 +31,7 @@ const manifest = z.object({ scripts: z.record(z.string(), z.string()) });
  * @param {string[][]} checks - Effective project checks
  * @returns {Promise<string[]>} Literal check commands
  */
-export async function grokChecks(cwd, checks) {
+export const grokChecks = async (cwd, checks) => {
   const commands = new Set(
     checks
       .filter(
@@ -59,7 +59,7 @@ export async function grokChecks(cwd, checks) {
     }
   }
   return [...commands];
-}
+};
 
 /**
  * Grok treats plain patterns as prefixes. A single-character glob forces
@@ -79,7 +79,7 @@ const gitRules = gitReads.flatMap(name => [
  * @param {RunKind} kind - Job or orchestrator
  * @returns {string[]} Grok Build permissions
  */
-export function permissionFlags(opts, kind) {
+export const permissionFlags = (opts, kind) => {
   const readOnly = opts.mode === 'ro' || opts.review || opts.reviewExport;
   /** @type {string[]} */
   const flags = [
@@ -110,8 +110,6 @@ export function permissionFlags(opts, kind) {
     ...(opts.checkCommands ?? []).map(exactCommand),
     ...(opts.settings.allowRules ?? []),
   ]);
-  for (const rule of rules) {
-    flags.push('--allow', rule);
-  }
-  return flags;
-}
+
+  return flags.concat([...rules].flatMap(rule => ['--allow', rule]));
+};

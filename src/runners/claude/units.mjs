@@ -2,6 +2,7 @@ import { METADATA_DENY } from '#core/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 
 import {
+  GITHUB_WEB,
   ORCHESTRATOR_UNIT,
   RUNNERS_SLICE,
   SLOT_UNIT,
@@ -13,8 +14,7 @@ import { orchestratorSecretFile, RUNNER_CREDENTIALS_DIR } from './scripts.mjs';
 
 /** @import { InstallOptions, RunnerManifest } from '../types.d.ts' */
 
-export const DOCS =
-  'https://github.com/ovflowd/vespiary/blob/main/docs/runners.md';
+export const DOCS = `${GITHUB_WEB}/ovflowd/vespiary/blob/main/docs/runners.md`;
 
 /** The group every slot user is in, for the global rootless Docker unit. */
 export const SLOTS_GROUP = 'vespiary-runners';

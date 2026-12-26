@@ -11,9 +11,9 @@ import {
 } from './account-selection.mjs';
 import * as terms from './account-terms.mjs';
 import { rankByHeadroom } from './usage-windows.mjs';
-import { toFlag } from './utils.mjs';
+import { toFlag, whereClause } from './utils.mjs';
 
-/** @import { Row, SqlValue } from '#store/types.d.ts' */
+/** @import { Row } from '#store/types.d.ts' */
 /** @import { Account, AccountsDeps, PickOptions, ServiceDeps } from './types.d.ts' */
 
 /**
@@ -41,23 +41,13 @@ export const getRow = async ({ store }, id) => {
  * @returns {Promise<Account[]>} The accounts
  */
 export const list = async (deps, query = {}) => {
-  /** @type {string[]} */
-  const where = [];
-  /** @type {SqlValue[]} */
-  const params = [];
-
-  if (query.provider) {
-    where.push('provider = ?');
-    params.push(query.provider);
-  }
-
-  if (query.enabled !== undefined) {
-    where.push('enabled = ?');
-    params.push(toFlag(query.enabled));
-  }
+  const { where, params } = whereClause([
+    query.provider && ['provider = ?', query.provider],
+    query.enabled !== undefined && ['enabled = ?', toFlag(query.enabled)],
+  ]);
 
   const rows = await deps.store.all(
-    `SELECT * FROM accounts ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY provider, created_at`,
+    `SELECT * FROM accounts ${where} ORDER BY provider, created_at`,
     params
   );
   /** @type {Account[]} */

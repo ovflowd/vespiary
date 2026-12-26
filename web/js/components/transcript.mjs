@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { classes, html } from '../lib/html.mjs';
 import { redactText } from '../lib/redact.mjs';
+import { countWords } from './count-label.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { Markdown } from './markdown.mjs';
 import { inlineReferences } from './reference-inline.mjs';
@@ -75,7 +76,7 @@ ${content}</pre>
         aria-expanded=${all}
         onClick=${() => setAll(!all)}
       >
-        ${all ? 'Show less' : `Show all (${lines} ${lines === 1 ? 'line' : 'lines'})`}
+        ${all ? 'Show less' : `Show all (${lines} ${countWords(lines, 'line')})`}
       </button>`
     }
   </div>`;

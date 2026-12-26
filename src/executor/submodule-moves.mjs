@@ -11,7 +11,7 @@ export const MERGES = new Set(['merge-tree', 'cherry-pick']);
  * @param {string} command - A merge
  * @param {string[]} args - All arguments of git
  * @returns {Promise<{bases:string[],sides:string[]}>} Commits or trees */
-async function versions(run, command, args) {
+const versions = async (run, command, args) => {
   const last = String(args.at(-1));
   if (command === 'cherry-pick') {
     return { bases: [`${last}^`], sides: ['HEAD', last] };
@@ -23,14 +23,14 @@ async function versions(run, command, args) {
   }
   const found = await run(['merge-base', '--all', ...sides]);
   return { bases: found.trim().split('\n'), sides };
-}
+};
 
 /** Which submodules differ between two versions.
  * @param {Run} run - Git in the checkout
  * @param {string} from - Commit or tree
  * @param {string} to - Commit or tree
  * @returns {Promise<Map<string,string>>} Paths, and the commits there now */
-async function moves(run, from, to) {
+const moves = async (run, from, to) => {
   // A `.gitmodules` file could hide them.
   const all = ['--no-renames', '--ignore-submodules=none', '--no-abbrev'];
   const out = await run(['diff-tree', '-r', '-z', '--raw', ...all, from, to]);
@@ -44,7 +44,7 @@ async function moves(run, from, to) {
     }
   }
   return found;
-}
+};
 
 /** Git before 2.45 cannot merge a submodule that both sides moved without
  * working in its repository, so such a merge is refused.

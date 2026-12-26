@@ -84,24 +84,29 @@ export const memoryTools = commands.map(([name, action, description, input]) =>
  */
 export const chatContexts = async (call, shown) => {
   const contexts = new Map();
-  if (call.auth.role === 'orchestrator') {
-    const trusted = await call.services.memories.assigned(call.auth.tokenId);
-    if (trusted) {
-      for (const request of shown) {
-        if (
-          request.status === 'open' &&
-          request.source === 'chat' &&
-          request.chatKind === 'dm' &&
-          request.personId
-        ) {
-          const context = await call.services.memories.chat(
-            request.personId,
-            request.text
-          );
-          contexts.set(request.id, context);
-        }
-      }
+  if (call.auth.role !== 'orchestrator') {
+    return contexts;
+  }
+
+  const trusted = await call.services.memories.assigned(call.auth.tokenId);
+  if (!trusted) {
+    return contexts;
+  }
+
+  for (const request of shown) {
+    if (
+      request.status === 'open' &&
+      request.source === 'chat' &&
+      request.chatKind === 'dm' &&
+      request.personId
+    ) {
+      const context = await call.services.memories.chat(
+        request.personId,
+        request.text
+      );
+      contexts.set(request.id, context);
     }
   }
+
   return contexts;
 };

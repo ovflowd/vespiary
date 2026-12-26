@@ -7,6 +7,7 @@ import { patchSection } from '../lib/settings.mjs';
 import { refreshStatus, status } from '../lib/status.mjs';
 import { ActionButton } from './buttons.mjs';
 import { CliCommands } from './cli-commands.mjs';
+import { countWords } from './count-label.mjs';
 import { Notice } from './notice.mjs';
 
 /** @import { Markup, Status, WaitingJob } from '../types.d.ts' */
@@ -102,7 +103,7 @@ export const HeldJobs = ({
   return html`<${Notice} tone="warn" role="status">
     <div class="row between">
       <strong
-        >${held.total} ${held.total === 1 ? 'job' : 'jobs'} held: ${why}</strong
+        >${held.total} ${countWords(held.total, 'job')} held: ${why}</strong
       >
       ${admin ? html`<${SignIn} held=${held} />` : null}
     </div>

@@ -20,6 +20,7 @@ import {
   notify,
   pausedAdapter,
   pausedSlack,
+  settlesBeforeTimeout,
 } from './delivery-helpers.mjs';
 import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
 
@@ -331,18 +332,17 @@ for (const [platform, path] of /** @type {const} */ ([
         });
       }
       const draining = hub.drainOutbox();
-      const signal = await Promise.race([
-        requested.promise,
-        draining.then(() => assert.fail(`Missing HTTP request for ${path}`)),
-      ]);
+      /** Fails if draining finishes without making the expected request. */
+      const missingRequest = async () => {
+        await draining;
+        assert.fail(`Missing HTTP request for ${path}`);
+      };
+      const signal = await Promise.race([requested.promise, missingRequest()]);
       await setImmediate();
       const stopped = hub.stop();
       try {
-        const result = await Promise.race([
-          stopped.then(() => 'stopped'),
-          setTimeout(1000, 'waiting', { ref: false }),
-        ]);
-        assert.equal(result, 'stopped');
+        const completed = await settlesBeforeTimeout(stopped);
+        assert.equal(completed, true);
         if (platform === 'telegram') {
           assert.equal(signal?.aborted, true);
         }
@@ -439,11 +439,8 @@ for (const [phase, path, status, lane] of /** @type {const} */ ([
     await setImmediate();
     const stopped = hub.stop();
     try {
-      const result = await Promise.race([
-        stopped.then(() => 'stopped'),
-        setTimeout(1000, 'waiting', { ref: false }),
-      ]);
-      assert.equal(result, 'stopped');
+      const completed = await settlesBeforeTimeout(stopped);
+      assert.equal(completed, true);
       if (status === null) {
         assert.equal(signal?.aborted, true);
       }

@@ -413,7 +413,7 @@ const grantCode = async ({ ctx, store }, { auth, client, pending, chosen }) => {
  */
 export const answerConsent = async ({ ctx, store }, request, reply) => {
   const form = readParams(consentForm, request.body);
-  const auth = request.auth;
+  const { auth } = request;
 
   if (auth?.via !== 'web') {
     return sendError(

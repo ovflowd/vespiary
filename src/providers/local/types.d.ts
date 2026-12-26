@@ -155,3 +155,11 @@ export interface ModelManagerDeps {
   /** Called when a runtime's models changed */
   onChange?: (runtime: LocalRuntimeId) => void;
 }
+
+/** The operating-system user running a local server. */
+export interface ServerOwner {
+  /** Numeric user ID. */
+  uid: number;
+  /** User name, when it can be resolved. */
+  name: string | null;
+}

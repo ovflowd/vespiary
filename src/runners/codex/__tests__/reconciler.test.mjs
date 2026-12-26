@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import {
   appendFile,
   mkdir,
   mkdtemp,
   readFile,
-  rm,
   stat,
   utimes,
   writeFile,
@@ -14,16 +13,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { isAccessible } from '#core/fs.mjs';
 import { createLogger } from '#core/logger.mjs';
+import { cleanupRunner } from '#runners/__tests__/cleanup.mjs';
+import { assertAccessible } from '#runners/__tests__/paths.mjs';
+import { createRunnerFiles } from '#runners/files.mjs';
+import { requireKindEnabled, runnerKind } from '#runners/kinds.mjs';
+import { createReconciler } from '#runners/reconciler.mjs';
+import { watchRunners } from '#runners/watch.mjs';
 import { createCodexDriver } from '#test/codex-driver.mjs';
 import { TEST_NODE_ID } from '#test/constants.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { createRunnerFiles } from '../../files.mjs';
-import { requireKindEnabled, runnerKind } from '../../kinds.mjs';
-import { createReconciler } from '../../reconciler.mjs';
-import { watchRunners } from '../../watch.mjs';
 import {
   codexTarget,
   loginView,
@@ -42,6 +44,7 @@ import {
 } from '../manifest.mjs';
 import { codexPoolState, instanceState } from '../reconciler.mjs';
 import { isAuthError } from '../status.mjs';
+import { hasControlSocket } from './control-socket.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
 
@@ -108,11 +111,7 @@ describe('codex runner reconciler', () => {
     };
   });
 
-  afterEach(async () => {
-    await driver.stopAll();
-    await t.cleanup();
-    await rm(dir, { recursive: true, force: true });
-  });
+  afterEach(() => cleanupRunner(driver, t, dir));
 
   /**
    * Turns the experimental kind on.
@@ -275,17 +274,9 @@ describe('codex runner reconciler', () => {
 
     await t.services.runners.setDesired(pool.id, { desired: 'running' });
     await r.tick();
-    await waitUntil(
-      () =>
-        existsSync(
-          join(
-            layout.codexHome(1),
-            'app-server-control',
-            'app-server-control.sock'
-          )
-        ),
-      { what: 'the control socket' }
-    );
+    await waitUntil(() => hasControlSocket(layout, 1), {
+      what: 'the control socket',
+    });
     await r.tick();
     seen = await statusOf(pool.id);
     assert.equal(seen.pool, 'running');
@@ -331,7 +322,7 @@ describe('codex runner reconciler', () => {
     async () => {
       await writeFile(layout.pairOut(1), 'code', { mode: 0o400 });
       await deps.files.clear(layout.pairOut(1));
-      assert.equal(existsSync(layout.pairOut(1)), false);
+      await assertAccessible(layout.pairOut(1), false);
     }
   );
 
@@ -432,17 +423,9 @@ describe('codex runner reconciler', () => {
 
     await t.services.runners.setDesired(pool.id, { desired: 'running' });
     await r.tick();
-    await waitUntil(
-      () =>
-        existsSync(
-          join(
-            layout.codexHome(1),
-            'app-server-control',
-            'app-server-control.sock'
-          )
-        ),
-      { what: 'the control socket' }
-    );
+    await waitUntil(() => hasControlSocket(layout, 1), {
+      what: 'the control socket',
+    });
 
     const target = await codexTarget(ctx, deps, { pool: 'codex' });
     const results = await Promise.allSettled([
@@ -493,9 +476,9 @@ describe('codex runner reconciler', () => {
     );
     await tickThroughReset(r, 1);
 
-    assert.equal(existsSync(join(layout.codexHome(1), 'auth.json')), false);
-    assert.equal(existsSync(join(layout.work(1), 'left-behind.txt')), false);
-    assert.equal(existsSync(layout.codexHome(1)), true, 'CODEX_HOME kept');
+    await assertAccessible(join(layout.codexHome(1), 'auth.json'), false);
+    await assertAccessible(join(layout.work(1), 'left-behind.txt'), false);
+    await assertAccessible(layout.codexHome(1), true, 'CODEX_HOME kept');
     const nextOwner = await readFile(join(layout.config(1), 'owner'), 'utf8');
 
     assert.equal(nextOwner.trim(), next.id);
@@ -537,9 +520,9 @@ describe('codex runner reconciler', () => {
 
     assert.ok(driver.calls.includes(`stop ${codexUnit(2)}`));
     assert.ok(!driver.calls.includes(`start ${codexResetUnit(1)}`));
-    assert.equal(existsSync(join(layout.codexHome(2), 'auth.json')), false);
-    assert.equal(existsSync(join(layout.codexHome(1), 'auth.json')), true);
-    assert.equal(existsSync(join(layout.config(2), 'owner')), false);
+    await assertAccessible(join(layout.codexHome(2), 'auth.json'), false);
+    await assertAccessible(join(layout.codexHome(1), 'auth.json'), true);
+    await assertAccessible(join(layout.config(2), 'owner'), false);
     assert.ok(driver.running.has(codexUnit(1)));
   });
 
@@ -553,7 +536,7 @@ describe('codex runner reconciler', () => {
     await t.services.runners.removePool(pool.id);
     await tickThroughReset(r, 1);
 
-    assert.equal(existsSync(join(layout.codexHome(1), 'auth.json')), false);
+    await assertAccessible(join(layout.codexHome(1), 'auth.json'), false);
   });
 
   it('stops a pairing before a reset, and retries a reset that failed', async () => {
@@ -617,7 +600,8 @@ describe('codex runner reconciler', () => {
       async () => {
         await flakyR.tick();
 
-        return !existsSync(join(layout.config(1), 'owner'));
+        const held = await isAccessible(join(layout.config(1), 'owner'));
+        return !held;
       },
       { what: 'the reset to succeed on a retry' }
     );

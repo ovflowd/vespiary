@@ -23,6 +23,12 @@ const groups = {
   closed: `status = 'closed' AND NOT (${answered})`,
 };
 
+/** Keeps the cursor comparison aligned with the queue's sort order.
+ * @param {Group} [group] - Queue being paged
+ */
+export const oldestFirst = group =>
+  group === 'human' || group === 'agent' || group === 'waiting';
+
 /** @param {RequestQuery} query - Visibility and status filters */
 export const requestFilter = query =>
   whereClause([
@@ -35,9 +41,7 @@ export const requestFilter = query =>
       query.exceptPersonId,
     ],
     query.before && [
-      query.group && ['human', 'agent', 'waiting'].includes(query.group)
-        ? 'id > ?'
-        : 'id < ?',
+      oldestFirst(query.group) ? 'id > ?' : 'id < ?',
       query.before,
     ],
     query.holder && [
@@ -46,12 +50,11 @@ export const requestFilter = query =>
     ],
   ]);
 
-/**
- * @param {ServiceDeps} deps - Store
- * @param {RequestQuery} query - All matches before paging
+/** Counts rows for a fully constructed request filter.
+ * @param {ServiceDeps['store']} store - Store
+ * @param {ReturnType<typeof whereClause>} filter - SQL and parameters
  */
-export const countMatching = async ({ store }, query) => {
-  const { where, params } = requestFilter({ ...query, before: undefined });
+export const countRequests = async (store, { where, params }) => {
   const row = await store.get(
     `SELECT COUNT(*) AS n FROM requests ${where}`,
     params
@@ -59,7 +62,14 @@ export const countMatching = async ({ store }, query) => {
   return Number(row?.n ?? 0);
 };
 
-/** Count all four queues for the visible conversation list.
+/** Counts all matches before paging.
+ * @param {ServiceDeps} deps - Store
+ * @param {RequestQuery} query - Visibility and status filters
+ */
+export const countMatching = ({ store }, query) =>
+  countRequests(store, requestFilter({ ...query, before: undefined }));
+
+/** Count visible conversations by queue. Waiting includes both human and agent queues.
  * @param {ServiceDeps} deps - Store
  * @param {string} [personId] - Restricted poster
  */

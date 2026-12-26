@@ -24,6 +24,7 @@ import {
  *   CiHost,
  *   GithubClient,
  *   GithubOptions,
+ *   GithubPoolStatus,
  *   GithubRunner,
  *   SlotJob,
  * } from './types.d.ts'
@@ -104,7 +105,7 @@ export class GithubPass {
     this.problems = new Set();
     /** @type {string | null} */
     this.lastError = null;
-    const previous = /** @type {Record<string, any>} */ (pool.status);
+    const previous = /** @type {GithubPoolStatus} */ (pool.status);
 
     this.blockedUntil = Number(previous.backoffUntil ?? 0);
 
@@ -176,7 +177,8 @@ export class GithubPass {
 
       const limited = hasErrorCode(error, 'E_RATE_LIMITED');
       const retry = Number(
-        /** @type {any} */ (error)?.details?.retryAfterMs ?? 0
+        /** @type {{details?:{retryAfterMs?:number}}} */ (error)?.details
+          ?.retryAfterMs ?? 0
       );
       const wait = Math.max(limited ? retry : 0, backoff(this.memo.failures));
 

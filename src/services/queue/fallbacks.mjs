@@ -10,6 +10,12 @@ import { fallbackTarget, selectNodeTarget } from './model.mjs';
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { QueueDeps,LeaseRequest } from '../types.d.ts' */
 
+/** Encodes a target exactly as stored in attemptedTargets.
+ * @param {string} provider - Target provider
+ * @param {string | null} model - Target model
+ */
+export const targetKey = (provider, model) => JSON.stringify([provider, model]);
+
 /**
  * Reuse the account picker’s eligibility checks without marking an account used.
  * @param {QueueDeps} deps - Queue services
@@ -91,7 +97,7 @@ export const accountReasons = async (service, reasons) => {
  * @param {number} now - Lease time
  */
 const exhausted = (metadata, provider, model, now) => {
-  const until = metadata.attemptedTargets?.[JSON.stringify([provider, model])];
+  const until = metadata.attemptedTargets?.[targetKey(provider, model)];
   return (
     until === null ||
     until > now ||
@@ -104,8 +110,7 @@ const exhausted = (metadata, provider, model, now) => {
  * @param {Row} metadata - Scheduling history
  */
 const rejected = (row, metadata) =>
-  metadata.attemptedTargets?.[JSON.stringify([row.provider, row.model])] ===
-  null;
+  metadata.attemptedTargets?.[targetKey(row.provider, row.model)] === null;
 
 /**
  * @param {import('#config/types.d.ts').Settings['providers']} providers - Provider settings
@@ -350,7 +355,7 @@ export const rejectModel = async (deps, row) => {
   const metadata = schedulingMetadata(row);
   metadata.attemptedTargets = {
     ...metadata.attemptedTargets,
-    [JSON.stringify([row.provider, row.model])]: null,
+    [targetKey(row.provider, row.model)]: null,
   };
   row.metadata = toJson(metadata);
   const { fallbacks } = await deps.settings.get('swarm');

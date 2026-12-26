@@ -5,7 +5,7 @@ import { requestPermission } from '#src/githosts/requests.mjs';
 
 import { observe } from './branches/ownership.mjs';
 import { checkLimit, checkResponse } from './ci/client.mjs';
-import { APP_TOOLS_PERMISSIONS } from './constants.mjs';
+import { GITHUB_API, GITHUB_WEB, APP_TOOLS_PERMISSIONS } from './constants.mjs';
 import { httpsToken, httpsUsername } from './credentials.mjs';
 import { refusal } from './github-rate-limit.mjs';
 import { resolveProject } from './grant.mjs';
@@ -13,11 +13,16 @@ import { apiBase, installationRepository } from './hosts.mjs';
 import { hostRequest, expectOk } from './http.mjs';
 import { effectivePolicy } from './policy.mjs';
 
-/** @typedef {import('#src/types.d.ts').ModuleContext & {host:import('./types.d.ts').HostDeps}} Context */
+/** @import { GitAccountRecord, HostDeps, RepoRef } from './types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Capability } from '#src/githosts/types.d.ts' */
+/** @import { Project } from '#services/types.d.ts' */
+
+/** @typedef {ModuleContext & {host:HostDeps}} Context */
 /**
  * Associate a permission error with the affected feature.
  * @param {string} suffix - Repository endpoint
- * @returns {import('#src/githosts/types.d.ts').Capability} Capability
+ * @returns {Capability} Capability
  */
 const capabilityOf = suffix => {
   if (/\/(?:check-runs|status|protection)(?:\b|\?)/.test(suffix)) {
@@ -31,8 +36,8 @@ const capabilityOf = suffix => {
 
 /**
  * Limit GitHub API calls to the project's configured installation.
- * @param {import('./types.d.ts').GitAccountRecord} account - Project connection
- * @param {import('./types.d.ts').RepoRef} repo - Repository
+ * @param {GitAccountRecord} account - Project connection
+ * @param {RepoRef} repo - Repository
  * @returns {{target:{apiUrl:string,baseUrl:string},path:string}} Repository API identity
  */
 const repositoryTarget = (account, repo) => {
@@ -40,9 +45,9 @@ const repositoryTarget = (account, repo) => {
     account.connection && account.hostType === 'github'
       ? targetOf({ kind: 'github', baseUrl: account.connection.baseUrl })
       : {
-          apiUrl: 'https://api.github.com',
+          apiUrl: GITHUB_API,
           host: 'github.com',
-          baseUrl: 'https://github.com',
+          baseUrl: GITHUB_WEB,
         };
   const path = installationRepository(target.baseUrl, repo);
   if (
@@ -61,7 +66,7 @@ const repositoryTarget = (account, repo) => {
 };
 
 /** @param {boolean|'ci'|'cleanup'} pulls - Requested capability */
-function permissionsFor(pulls) {
+const permissionsFor = pulls => {
   let permissions = /** @type {Readonly<Record<string,string>>|undefined} */ (
     pulls ? APP_TOOLS_PERMISSIONS : undefined
   );
@@ -83,12 +88,12 @@ function permissionsFor(pulls) {
   }
 
   return permissions;
-}
+};
 
 /** @param {Context} ctx - Primary
  * @param {string} id - Git account
  * @param {Awaited<ReturnType<typeof hostRequest>>} response - GitHub API */
-async function observeLimit(ctx, id, response) {
+const observeLimit = async (ctx, id, response) => {
   await checkResponse(
     ctx,
     id,
@@ -100,12 +105,12 @@ async function observeLimit(ctx, id, response) {
     null
   );
   await checkLimit(ctx, id);
-}
+};
 
 /**
  * Open only the configured GitHub repository.
  * @param {Context} ctx - Primary
- * @param {import('#services/types.d.ts').Project} project - Saved source
+ * @param {Project} project - Saved source
  * @param {boolean|'ci'|'cleanup'} pulls - Request PR or required CI permissions for an app
  */
 export const githubRepository = async (ctx, project, pulls = false) => {
@@ -166,6 +171,7 @@ export const githubRepository = async (ctx, project, pulls = false) => {
     return expectOk(response, 'GitHub request').body;
   };
   const auth = { account, token, expiresAt };
+
   return { get, repo: { ...repo, path }, ...auth, target, fetch };
 };
 
@@ -174,6 +180,7 @@ export const githubRepository = async (ctx, project, pulls = false) => {
  * @param {Pick<Awaited<ReturnType<typeof githubRepository>>, 'account'|'token'|'expiresAt'>} auth - Cleanup access */
 export function cleanupDestination(base, path, { account, token, expiresAt }) {
   const installation = new URL(base);
+
   return {
     gitUrl: `${base}/${path}.git`,
     credential: {

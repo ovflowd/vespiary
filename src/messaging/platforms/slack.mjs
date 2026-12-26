@@ -69,7 +69,7 @@ const THREADS_KEY = 'threads';
  *
  * @implements {Platform}
  */
-export class SlackPlatform extends PlatformBase {
+class SlackPlatform extends PlatformBase {
   platform = /** @type {const} */ ('slack');
   capabilities = { reactions: true, pairing: false, members: true };
   /** @type {ChannelConfig} */

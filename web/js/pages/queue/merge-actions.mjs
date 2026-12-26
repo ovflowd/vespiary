@@ -6,9 +6,10 @@ import { html } from '../../lib/html.mjs';
 import { beingFixed } from '../../lib/merge-reasons.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { mergeEntryName } from './merge-entry-name.mjs';
 
 /** @import { Selection } from './selection.mjs' */
-/** @import { RowProps, TableProps } from './merge-table.mjs' */
+/** @import { RowProps, TableProps } from './types.d.ts' */
 
 /** @param {{state:string}} entry - Landing outcome */
 export function needsReconciliation(entry) {
@@ -52,7 +53,7 @@ const commander =
   ) =>
     html`<${RowAction}
       labelled=${labelled}
-      label=${labelled ? label : `${label} ${e.title || e.id}`}
+      label=${labelled ? label : `${label} ${mergeEntryName(e)}`}
       title=${label}
       icon=${icon}
       danger=${action === 'remove'}
@@ -104,7 +105,7 @@ export function rowActions(props) {
     ${e.state === 'needs decision' && !e.landingDenied && button('approve', 'check', 'Approve Land', { candidate: e.candidate, expected: e.base })}
     ${removable(e) && button('remove', 'trash', 'Remove')}
     <${Toggletip}
-      label=${`Actions for ${e.title || e.id}`}
+      label=${`Actions for ${mergeEntryName(e)}`}
       icon=${html`<${Icon} name="more" />`}
       class="merge-menu"
       closeOnSelect

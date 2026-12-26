@@ -88,7 +88,7 @@ const socketCaller = (request, auth) => {
  * @returns {Auth} The caller
  */
 const mcpCaller = request => {
-  const auth = request.auth;
+  const { auth } = request;
 
   if (!auth) {
     throw unauthenticated('MCP needs a bearer token');

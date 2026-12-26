@@ -10,15 +10,14 @@ import {
   revokeInstallationToken,
 } from '#git/minting.mjs';
 import { parseRemote, safeRemote } from '#git/remote.mjs';
-import { prepareTransport } from '#git/transport.mjs';
+import { withPreparedTransport } from '#git/transport.mjs';
 
 import { findRepo, listingKind } from './account-repos.mjs';
 import { LS_REMOTE_TIMEOUT_MS } from './constants.mjs';
 import { listBranches, parseLsRemote } from './repos.mjs';
 
-/** @import { GitImportDeps } from './git-import.mjs' */
+/** @import { GitImportDeps, BranchList } from './types.d.ts' */
 /** @import { GitAccountRecord } from '#git/types.d.ts' */
-/** @import { BranchList } from './types.d.ts' */
 
 /**
  * The branches of a repository typed by URL, with git itself and the
@@ -48,37 +47,38 @@ const lsRemoteBranches = async (deps, account, url) => {
   }
 
   const { transport, checkCurrent } = await transportFor(deps, account, repo);
-  const prepared = await prepareTransport(deps.home, transport);
 
-  try {
-    await checkCurrent?.();
-    const result = await runCommand(
-      deps.host.git ?? 'git',
-      ['ls-remote', '--symref', '--', url, 'HEAD', 'refs/heads/*'],
-      {
-        env: {
-          ...minimalEnv(process.env),
-          GIT_TERMINAL_PROMPT: '0',
-          // The daemon can have been started in a repository jobs work in.
-          GIT_DIR: '/dev/null',
-          ...prepared.env,
-        },
-        timeoutMs: LS_REMOTE_TIMEOUT_MS,
-      }
-    );
-
-    if (result.code !== 0) {
-      const password = transport?.kind === 'https' ? transport.password : null;
-      const said = (result.error ?? result.stderr).trim();
-      throw invalid(
-        `git could not read ${scrubText(url)} with ${account.label}: ${shownGit(scrubText(said, Infinity, password), 'fetch')}`
+  return withPreparedTransport(
+    deps.home,
+    { transport, checkCurrent },
+    async prepared => {
+      const result = await runCommand(
+        deps.host.git ?? 'git',
+        ['ls-remote', '--symref', '--', url, 'HEAD', 'refs/heads/*'],
+        {
+          env: {
+            ...minimalEnv(process.env),
+            GIT_TERMINAL_PROMPT: '0',
+            // The daemon can have been started in a repository jobs work in.
+            GIT_DIR: '/dev/null',
+            ...prepared.env,
+          },
+          timeoutMs: LS_REMOTE_TIMEOUT_MS,
+        }
       );
-    }
 
-    return parseLsRemote(result.stdout);
-  } finally {
-    await prepared.dispose();
-  }
+      if (result.code !== 0) {
+        const password =
+          transport?.kind === 'https' ? transport.password : null;
+        const said = (result.error ?? result.stderr).trim();
+        throw invalid(
+          `git could not read ${scrubText(url)} with ${account.label}: ${shownGit(scrubText(said, Infinity, password), 'fetch')}`
+        );
+      }
+
+      return parseLsRemote(result.stdout);
+    }
+  );
 };
 
 /**

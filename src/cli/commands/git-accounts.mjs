@@ -142,6 +142,20 @@ const accountSecret = async ctx => {
 };
 
 /**
+ * Requests fresh terms for a Git connection using the command's host options.
+ *
+ * @param {CommandContext} ctx - The command context
+ */
+const askGitTerms = ctx => {
+  const { host, type: hostType } = ctx.opts;
+
+  return askTerms(
+    ctx,
+    connectionKind('/git/accounts', { host, hostType }) ?? 'git'
+  );
+};
+
+/**
  * Adds an account and says what to do next.
  *
  * @param {CommandContext} ctx - The command context
@@ -166,11 +180,7 @@ const addAccount = async (ctx, label) => {
 
   const secret = await accountSecret(ctx);
   const client = await ctx.client();
-  const receipt = await askTerms(
-    ctx,
-    connectionKind('/git/accounts', { host: opts.host, hostType: opts.type }) ??
-      'git'
-  );
+  const receipt = await askGitTerms(ctx);
   const account = await client.post('/git/accounts', {
     ...receipt,
     label,
@@ -367,11 +377,7 @@ const deviceLogin = async (ctx, label) => {
   }
 
   const client = await ctx.client();
-  const receipt = await askTerms(
-    ctx,
-    connectionKind('/git/accounts', { host: opts.host, hostType: opts.type }) ??
-      'git'
-  );
+  const receipt = await askGitTerms(ctx);
   const session = await client.post('/git/device', {
     ...receipt,
     label,

@@ -3,7 +3,7 @@ import { mkdir, readdir, rename, rmdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import { VespiaryError } from '#core/errors.mjs';
-import { lstatOrNull } from '#core/fs.mjs';
+import { isNotFound, lstatOrNull } from '#core/fs.mjs';
 
 import { resolveCommit } from './branches.mjs';
 import {
@@ -259,7 +259,7 @@ export const moveForeign = async repoDir => {
   try {
     await rename(redirect, join(repoDir, `commondir-${randomUUID()}`));
   } catch (error) {
-    if (/** @type {any} */ (error).code !== 'ENOENT') {
+    if (!isNotFound(error)) {
       throw error;
     }
   }

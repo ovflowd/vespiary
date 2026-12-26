@@ -15,6 +15,23 @@ import { resolveTarget } from './target.mjs';
 /** @import { Client, CommandContext, Handler, Io } from './types.d.ts' */
 
 /**
+ * Adds the options for selecting a local daemon.
+ *
+ * @param {Command} command - The command
+ */
+export const localTargetOptions = command => {
+  command
+    .option(
+      '--socket <path>',
+      'unix socket of the local daemon (env VESPIARY_SOCKET)'
+    )
+    .option(
+      '--home <dir>',
+      'data directory used to find the socket (env VESPIARY_HOME)'
+    );
+};
+
+/**
  * Adds the options every command that talks to a daemon accepts.
  *
  * @param {Command} command - The command
@@ -31,15 +48,8 @@ export const clientOptions = (command, options = {}) => {
     .option(
       '--token <token>',
       'API token for --url: -, @file or env:NAME (env VESPIARY_TOKEN)'
-    )
-    .option(
-      '--socket <path>',
-      'unix socket of the local daemon (env VESPIARY_SOCKET)'
-    )
-    .option(
-      '--home <dir>',
-      'data directory used to find the socket (env VESPIARY_HOME)'
     );
+  localTargetOptions(command);
 
   if (options.yes) {
     command.option('-y, --yes', 'do not ask for confirmation');

@@ -54,7 +54,8 @@ const RESULT_ANCHOR = 'result';
  */
 const fetchResult = async (jobId, signal) => {
   try {
-    return await readJobReport(jobId, signal);
+    const result = await readJobReport(jobId, signal);
+    return result;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       return null;

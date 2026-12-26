@@ -174,10 +174,14 @@ export const growthReserve = ({
   ceiling,
   growing,
   granted = 0,
-}) =>
-  current === null
-    ? ceiling
-    : Math.max(0, (growing ? estimate : 0) - current, granted - current);
+}) => {
+  if (current === null) {
+    return ceiling;
+  }
+
+  const expected = growing ? estimate : 0;
+  return Math.max(0, expected - current, granted - current);
+};
 
 /**
  * Memory running jobs may still grow into. File cache of a job is not free: the

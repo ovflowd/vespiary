@@ -24,6 +24,7 @@ import { createSocketServer } from './socket.mjs';
  *   FastifyListenOptions,
  * } from 'fastify'
  */
+/** @import { BootstrapConfig } from '#config/types.d.ts' */
 /** @import { RequestListener, Server } from 'node:http' */
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
 /** @import { ApiServer, RouteEntry, SseStream } from './types.d.ts' */
@@ -57,7 +58,7 @@ const registerRoutes = async (app, { ctx, modules, streams }) => {
  * Listens on TCP, translating a taken port into a clear conflict.
  *
  * @param {FastifyInstance} app - The ready Fastify instance
- * @param {{ host: string, port: number }} listen - Where to listen
+ * @param {Pick<BootstrapConfig['listen'], 'host' | 'port'>} listen - Where to listen
  * @returns {Promise<{ url: string, host: string, port: number }>} Where it
  * listens
  */
@@ -89,7 +90,7 @@ const listenTcp = async (app, { host, port }) => {
  * then serves where the socket is, and says so.
  *
  * @param {FastifyInstance} app - The ready Fastify instance
- * @param {{ host: string, port: number }} listen - Where the config says to
+ * @param {Pick<BootstrapConfig['listen'], 'host' | 'port'>} listen - Where the config says to
  * listen
  * @param {number} fd - The inherited descriptor
  * @returns {Promise<{ url: string, host: string, port: number }>} Where it

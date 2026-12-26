@@ -1,4 +1,4 @@
-import { DAY_MS } from '#core/constants.mjs';
+import { MINUTE_MS, DAY_MS } from '#core/constants.mjs';
 import { cutMark, cutText } from '#core/text.mjs';
 import { LEVELS } from '#janitor/constants.mjs';
 import { pressureLevel } from '#janitor/janitor.mjs';
@@ -268,7 +268,7 @@ export const briefDue = ({ now, timezone, dailyBrief, lastDate }) => {
     return { due: false, date: local.date, skip: false };
   }
 
-  const late = (local.minutes - target) * 60_000 > BRIEF_LATE_LIMIT_MS;
+  const late = (local.minutes - target) * MINUTE_MS > BRIEF_LATE_LIMIT_MS;
 
   return { due: !late, date: local.date, skip: late };
 };

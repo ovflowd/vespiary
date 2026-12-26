@@ -5,17 +5,17 @@ import { join } from 'node:path';
 
 import { createLogger } from '#core/logger.mjs';
 import { createPaths } from '#core/paths.mjs';
+import { dropJail } from '#executor/git-jail/index.mjs';
+import { gitEnv, runGit } from '#executor/git.mjs';
+import { repositoryIdentity } from '#executor/publish.mjs';
+import { pinnedEnv } from '#executor/workspace-context.mjs';
+import { createWorkspaceManager } from '#executor/workspace.mjs';
 import { createCommandRunner, runJanitor } from '#janitor/janitor.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 import { sandboxProblem, useTestJail } from '#test/git-jail.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import { dropJail } from '../../git-jail/index.mjs';
-import { gitEnv, runGit } from '../../git.mjs';
-import { repositoryIdentity } from '../../publish.mjs';
-import { pinnedEnv } from '../../workspace-context.mjs';
-import { createWorkspaceManager } from '../../workspace.mjs';
-
+/** @import {Workspace} from '#executor/types.d.ts' */
 /** @import { TestContext } from 'node:test' */
 /** @import { Job, Project } from '#services/types.d.ts' */
 
@@ -135,7 +135,7 @@ export const jailHome = async (t, options = {}) => {
  * Runs a shell script where a git command of the daemon runs for a checkout.
  *
  * @param {{ env: Record<string, string> }} deps - The daemon's environment
- * @param {import('../../types.d.ts').Workspace} workspace - The checkout
+ * @param {Workspace} workspace - The checkout
  * @param {string} script - What to run
  * @param {number} [timeoutMs] - How long it may take
  */

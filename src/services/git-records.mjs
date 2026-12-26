@@ -186,6 +186,21 @@ const readCheck = raw => {
   return scrubRecord(check);
 };
 
+/** Maps the check and connection fields shared by accounts and profiles.
+ * @param {Row} row - Stored Git account or profile
+ */
+const storedCheckState = row => ({
+  lastCheck: readCheck(row.last_check),
+  ...(row.connection
+    ? { connection: fromJson(row.connection, undefined) }
+    : {}),
+  ...(row.connection_revision
+    ? { connectionRevision: Number(row.connection_revision) }
+    : {}),
+  createdAt: Number(row.created_at),
+  updatedAt: Number(row.updated_at),
+});
+
 /**
  * Maps a `git_accounts` row, with its secret ref for in-process use.
  *
@@ -207,15 +222,7 @@ export const toAccount = row => ({
   secretRef: row.secret_ref ?? null,
   isDefault: fromFlag(row.is_default),
   expiresAt: num(row.expires_at),
-  lastCheck: readCheck(row.last_check),
-  ...(row.connection
-    ? { connection: fromJson(row.connection, undefined) }
-    : {}),
-  ...(row.connection_revision
-    ? { connectionRevision: Number(row.connection_revision) }
-    : {}),
-  createdAt: Number(row.created_at),
-  updatedAt: Number(row.updated_at),
+  ...storedCheckState(row),
 });
 
 /**
@@ -239,15 +246,7 @@ export const toProfile = row => ({
   githubUser: row.github_user ?? null,
   hosts: fromJson(row.hosts, []),
   isDefault: fromFlag(row.is_default),
-  lastCheck: readCheck(row.last_check),
-  ...(row.connection
-    ? { connection: fromJson(row.connection, undefined) }
-    : {}),
-  ...(row.connection_revision
-    ? { connectionRevision: Number(row.connection_revision) }
-    : {}),
-  createdAt: Number(row.created_at),
-  updatedAt: Number(row.updated_at),
+  ...storedCheckState(row),
 });
 
 /**

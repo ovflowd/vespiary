@@ -12,8 +12,12 @@ mock.module('../limits.mjs', {
     hostMemory: async () => ({ total, available: total }),
   },
 });
-const { createExecutorHarness, createSourceRepo, waitForState } =
-  await import('#test/executor.mjs');
+const {
+  cleanupExecutors,
+  createExecutorHarness,
+  createSourceRepo,
+  waitForState,
+} = await import('#test/executor.mjs');
 
 const error = { type: 'error', message: 'the model is overloaded' };
 const text = {
@@ -31,10 +35,7 @@ for (const [name, lines, state] of /** @type {const} */ ([
   it(`ends as ${state} after ${name} and exit code 0`, async t => {
     const h = await createExecutorHarness();
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     const file = join(h.paths.home, 'stream.jsonl');
     await writeFile(
       file,

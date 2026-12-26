@@ -10,6 +10,7 @@ import { waitUntil } from '#test/wait.mjs';
 import { createMessagingModule } from '../index.mjs';
 import { createPlatform as createMemoryPlatform } from '../platforms/memory.mjs';
 import { describeChannel } from '../routes/channel-store.mjs';
+import { slowPolling } from './fixtures/polling.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { MemoryPlatform } from '../platforms/memory.mjs' */
@@ -55,13 +56,7 @@ describe('messaging routes', () => {
         discord: factory,
         slack: factory,
       },
-      intervals: {
-        outboxMs: 3_600_000,
-        repliesMs: 3_600_000,
-        briefMs: 3_600_000,
-        batchMs: 3_600_000,
-        superviseMs: 3_600_000,
-      },
+      intervals: slowPolling,
     });
     d = await startTestDaemon({ modules: [module] });
     await waitUntil(() => module.hub() !== null);

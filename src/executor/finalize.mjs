@@ -21,6 +21,7 @@ import { retain, unanswered } from './unpushed.mjs';
 
 /**
  * @import {
+ *   Workspace,
  *   FinalizeInput,
  *   FinalizeResult,
  *   GitOptions,
@@ -143,7 +144,7 @@ const diffStat = async (context, options, base) => {
  * @param {FinalizeInput} input - Job and checkout
  * @param {GitOptions} options - Worktree options
  * @param {FinalizeResult} result - Completion evidence */
-async function recordFix(context, input, options, result) {
+const recordFix = async (context, input, options, result) => {
   const fix = input.workspace.integratedTree ?? input.job.metadata?.fixCommit;
   if (/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(String(fix))) {
     const files = await context.run(
@@ -159,7 +160,7 @@ async function recordFix(context, input, options, result) {
         )
       );
   }
-}
+};
 
 /**
  * Commits whatever the agent left uncommitted, as the configured user and
@@ -294,7 +295,7 @@ export const finalizeWorkspace = async (context, input) => {
  * @param {FinalizeInput} input - Work and grant
  * @param {string} commit - Saved object
  * @param {GitOptions} options - Worktree options */
-function publishWorkspaceCommit(context, input, commit, options) {
+const publishWorkspaceCommit = (context, input, commit, options) => {
   const { workspace } = input;
   if (!input.project || !input.branchRules) {
     throw conflict('missing project or branch rules for push');
@@ -321,13 +322,13 @@ function publishWorkspaceCommit(context, input, commit, options) {
     input.job.id,
     { retry: input.retryPush }
   );
-}
+};
 
 /** Replay a reviewed linear range or make a two-parent commit, using executor signing.
  * @param {WorkspaceContext} context - Worktree Git access
  * @param {FinalizeInput} input - Commit identity and job
  * @param {GitOptions} options - Worktree options */
-async function integrate(context, input, options) {
+const integrate = async (context, input, options) => {
   const { mergeMethod } = input.job.metadata ?? {};
   if (
     input.job.createdBy !== 'merge-queue' ||
@@ -362,12 +363,12 @@ async function integrate(context, input, options) {
     }
     throw error;
   }
-}
+};
 
 /** @param {WorkspaceContext} context - Git runners
  * @param {GitOptions} options - Checkout
  * @param {boolean} committed - Executor made a commit */
-async function subjectBody(context, options, committed) {
+const subjectBody = async (context, options, committed) => {
   if (committed) {
     const body = await context.run(
       ['log', '--no-show-signature', '-1', '--format=%B'],
@@ -375,27 +376,27 @@ async function subjectBody(context, options, committed) {
     );
     return body.split('\n\nVespiary-Job:')[0].trim();
   }
-}
+};
 
 /** @param {WorkspaceContext} context - Worktree Git access
  * @param {GitOptions} options - Worktree options
  * @param {string} base - Starting commit */
-async function countAhead(context, options, base) {
+const countAhead = async (context, options, base) => {
   const ahead = await context.run(
     ['rev-list', '--count', `${base}..HEAD`],
     options
   );
   return Number(ahead.trim()) || 0;
-}
+};
 
 /**
  * Record the commits created in this attempt.
  * @param {WorkspaceContext} context - Git runners
- * @param {import('./types.d.ts').Workspace} workspace - The job checkout
+ * @param {Workspace} workspace - The job checkout
  * @param {GitOptions} options - Checkout options
- * @param {import('./workspace-types.d.ts').FinalizeResult} result - Branch outcome
+ * @param {FinalizeResult} result - Branch outcome
  */
-async function recordCommits(context, workspace, options, result) {
+const recordCommits = async (context, workspace, options, result) => {
   result.subjectBody = await subjectBody(context, options, result.committed);
   if (workspace.baseCommit) {
     result.commits = await countAhead(context, options, workspace.baseCommit);
@@ -409,7 +410,7 @@ async function recordCommits(context, workspace, options, result) {
       result.issueText = messages;
     }
   }
-}
+};
 
 /**
  * Read a bounded excerpt for issue detection without affecting branch delivery.
@@ -417,7 +418,7 @@ async function recordCommits(context, workspace, options, result) {
  * @param {GitOptions} options - Checkout options
  * @param {string} base - Starting commit
  */
-async function readMessages(context, options, base) {
+const readMessages = async (context, options, base) => {
   try {
     const messages = await context.run(
       ['log', '--no-show-signature', '-100', '--format=%B', `${base}..HEAD`],
@@ -427,13 +428,13 @@ async function readMessages(context, options, base) {
   } catch {
     return '';
   }
-}
+};
 
 /** @param {WorkspaceContext} context - Git runner
  * @param {FinalizeInput} input - Job
  * @param {GitOptions} options - Checkout
  * @param {FinalizeResult} result - Evidence */
-async function saveIntegration(context, input, options, result) {
+const saveIntegration = async (context, input, options, result) => {
   const { workspace } = input;
   if (
     input.job.createdBy === 'merge-queue' &&
@@ -457,4 +458,4 @@ async function saveIntegration(context, input, options, result) {
     result.committed = result.commit !== baseCommit;
   }
   await recordCommits(context, { ...workspace, baseCommit }, options, result);
-}
+};

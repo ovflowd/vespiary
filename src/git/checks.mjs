@@ -25,7 +25,7 @@ import {
 } from './hosts.mjs';
 import { keyRegistered } from './key-check.mjs';
 import { appInfo, installationFor } from './minting.mjs';
-import { prepareTransport } from './transport.mjs';
+import { withPreparedTransport } from './transport.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
 /**
@@ -85,42 +85,43 @@ const lsRemote = async (deps, account, repo) => {
   const { transport, checkCurrent } = await transportFor(deps, account, repo);
   const secret =
     transport.kind === 'ssh' ? transport.privateKey : transport.password;
-  const prepared = await prepareTransport(deps.home, transport);
-  try {
-    await checkCurrent?.();
-    let url = `https://${repo.host}/${repo.path}.git`;
-    if (account.method === 'ssh') {
-      url = repo.host.includes(':')
-        ? `ssh://git@${repo.host}/${repo.path}.git`
-        : `git@${repo.host}:${repo.path}.git`;
-    }
-    const result = await runCommand(
-      deps.host.git ?? 'git',
-      ['ls-remote', '--heads', '--', url],
-      {
-        env: {
-          ...minimalEnv(process.env),
-          GIT_TERMINAL_PROMPT: '0',
-          // The daemon can have been started in a repository jobs work in.
-          GIT_DIR: '/dev/null',
-          ...prepared.env,
-        },
-        timeoutMs: PROBE_TIMEOUT_MS,
-      }
-    );
 
-    return result.code === 0
-      ? { ok: true, detail: 'git can read it (push access is not probed)' }
-      : {
-          ok: false,
-          detail: shownGit(
-            scrubText(commandFailure(result), Infinity, secret),
-            'fetch'
-          ),
-        };
-  } finally {
-    await prepared.dispose();
-  }
+  return withPreparedTransport(
+    deps.home,
+    { transport, checkCurrent },
+    async prepared => {
+      let url = `https://${repo.host}/${repo.path}.git`;
+      if (account.method === 'ssh') {
+        url = repo.host.includes(':')
+          ? `ssh://git@${repo.host}/${repo.path}.git`
+          : `git@${repo.host}:${repo.path}.git`;
+      }
+      const result = await runCommand(
+        deps.host.git ?? 'git',
+        ['ls-remote', '--heads', '--', url],
+        {
+          env: {
+            ...minimalEnv(process.env),
+            GIT_TERMINAL_PROMPT: '0',
+            // The daemon can have been started in a repository jobs work in.
+            GIT_DIR: '/dev/null',
+            ...prepared.env,
+          },
+          timeoutMs: PROBE_TIMEOUT_MS,
+        }
+      );
+
+      return result.code === 0
+        ? { ok: true, detail: 'git can read it (push access is not probed)' }
+        : {
+            ok: false,
+            detail: shownGit(
+              scrubText(commandFailure(result), Infinity, secret),
+              'fetch'
+            ),
+          };
+    }
+  );
 };
 
 /**

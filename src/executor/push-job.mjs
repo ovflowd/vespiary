@@ -21,7 +21,7 @@ import { PushSecurityError } from './push.mjs';
 import { pushAccess, savedNotice, unanswered } from './unpushed.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { Job } from '#services/types.d.ts' */
+/** @import {Project,  Job } from '#services/types.d.ts' */
 
 /**
  * Rejects jobs without a saved commit, including jobs from older nodes
@@ -58,7 +58,7 @@ const savedCommit = (job, nodeId) => {
  * Checks the local clone and branch before requesting a fresh credential.
  *
  * @param {ModuleContext} ctx - Daemon
- * @param {import('#services/types.d.ts').Project} project - Job's project
+ * @param {Project} project - Job's project
  * @param {string} commit - Saved object
  * @returns The verified target and git options
  */
@@ -127,7 +127,7 @@ const recordFailure = async (ctx, job, error, held) => {
  * Recovery can never override an identity, including an explicit unsafe null.
  *
  * @param {Job} job - Finished job
- * @param {import('#services/types.d.ts').Project} project - Current project
+ * @param {Project} project - Current project
  * @param {string} [destination] - Owner-confirmed URL
  */
 const checkDestination = (job, project, destination) => {
@@ -169,7 +169,8 @@ const pushOnce = async (ctx, id, destination) => {
   const commit = savedCommit(job, ctx.nodeId);
   const project = await services.projects.get(job.projectId);
   checkDestination(job, project, destination);
-  let published, options;
+  let published;
+  let options;
   const deps = { services, host: hostDeps(ctx), log };
   try {
     options = await pushTarget(ctx, project, commit);

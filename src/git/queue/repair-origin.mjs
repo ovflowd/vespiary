@@ -1,11 +1,12 @@
-import { conflict, isVespiaryError } from '#core/errors.mjs';
+import { conflict } from '#core/errors.mjs';
 
+import { missingOrConflict } from './errors.mjs';
 import { assertApprovals } from './range-approval.mjs';
 import { reviewed } from './state.mjs';
 
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Job,Project} from '#services/types.d.ts' */
-/** @import {Entry,Lane} from './merge.mjs' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Job, Project } from '#services/types.d.ts' */
+/** @import { Entry, Lane } from './types.d.ts' */
 
 /** A check repair holds the complete change of the entry it replaces. It keeps
  * the people and the age of that approval, so a grant or an expiry that would
@@ -15,6 +16,7 @@ import { reviewed } from './state.mjs';
  * @returns {Pick<Entry,'author'|'requester'|'people'|'reviewedAt'|'solo'|'gate'>} What the repair takes over */
 export function inherit(parent, reviewedAt) {
   const chain = [...(parent.gate?.chain ?? []), parent.id];
+
   return {
     author: parent.author,
     requester: parent.requester,
@@ -69,10 +71,7 @@ export async function assertOrigins(ctx, p, lane, e) {
       }
       await assertApprovals(ctx, p, lane, row);
     } catch (error) {
-      if (
-        !isVespiaryError(error) ||
-        !['E_NOT_FOUND', 'E_CONFLICT'].includes(error.code)
-      ) {
+      if (!missingOrConflict(error)) {
         throw error;
       }
       throw conflict(

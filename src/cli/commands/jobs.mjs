@@ -3,7 +3,7 @@ import { InvalidArgumentError } from 'commander';
 import { HISTORY_STATES, JOB_STATES } from '#services/constants.mjs';
 
 import { choice, enc, intArg, list } from '../arguments.mjs';
-import { SAMPLE_COLUMNS, USAGE_COLUMNS } from '../columns.mjs';
+import { USAGE_COLUMNS } from '../columns.mjs';
 import { DEFAULT_LIMIT, DEFAULT_LOG_TAIL } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { escapeLines } from '../format.mjs';
@@ -21,6 +21,7 @@ import { prettyLogs } from '../transcript.mjs';
 import { registerMerge } from './merge-queue.mjs';
 import { JOB_ID } from './queue-changes.mjs';
 import { registerJobDiscussion } from './references.mjs';
+import { registerSamples } from './samples.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { CommandContext, Io } from '../types.d.ts' */
@@ -354,26 +355,12 @@ const registerOutput = (io, jobs) => {
  * @returns {void}
  */
 const registerResources = (io, jobs) => {
-  const samples = jobs
-    .command('samples')
-    .argument('<id>', JOB_ID)
-    .option(
-      '--limit <n>',
-      'most recent samples',
-      intArg({ min: 1, max: 10_000 })
-    )
-    .description('CPU, memory and worktree size of a job over time');
-
-  bind(io, clientOptions(samples), async (ctx, id) => {
-    const client = await ctx.client();
-    const body = await client.get(`/jobs/${enc(id)}/samples`, {
-      limit: ctx.opts.limit,
-    });
-
-    ctx.out.result(body, data =>
-      ctx.out.table(data.samples, SAMPLE_COLUMNS, { empty: 'no samples yet' })
-    );
-  });
+  registerSamples(
+    io,
+    jobs.command('samples').argument('<id>', JOB_ID),
+    '/jobs',
+    'CPU, memory and worktree size of a job over time'
+  );
 
   const usage = jobs
     .command('usage')

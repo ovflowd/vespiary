@@ -6,6 +6,7 @@ import { reviewPrompt } from '#src/review/review-prompt.mjs';
 
 import { promptText } from '../prompt.mjs';
 
+/** @import {PromptInput} from '../prompt.mjs' */
 /** @import { LeasedJob, Project } from '#services/types.d.ts' */
 /** @import { Workspace } from '../types.d.ts' */
 
@@ -192,7 +193,7 @@ describe('promptText', () => {
   it('says where only Vespiary can open the repository', () => {
     const files = /** @type {Project} */ ({ name: 'site', sourceKind: 'sftp' });
     const closed = /Git commands fail in this folder/;
-    /** @param {Partial<import('../prompt.mjs').PromptInput>} input */
+    /** @param {Partial<PromptInput>} input */
     const text = input =>
       promptText(paths, {
         job: job({}),

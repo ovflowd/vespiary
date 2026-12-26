@@ -245,7 +245,6 @@ const AccessFields = ({ draft, set, plan, replacement, server }) => {
     <${SelectField}
       label="Sign-in method"
       value=${draft.auth}
-      disabled=${replacement}
       options=${methods}
       onChange=${set('auth')}
     />

@@ -2,7 +2,7 @@ import { invalid, notFound } from '#core/errors.mjs';
 
 import { MAX_MINE_LIMIT, MINE_LIMIT } from './constants.mjs';
 import { seesProject } from './read-scope.mjs';
-import { countMatching, requestFilter } from './request-query.mjs';
+import { countMatching, oldestFirst, requestFilter } from './request-query.mjs';
 import { routing } from './request-thread.mjs';
 import { num, sqlList, clampLimit, whereClause } from './utils.mjs';
 
@@ -124,7 +124,7 @@ export const get = async (deps, id, scope = null) => {
 export const list = async (deps, query = {}, scope = null) => {
   const { where, params } = requestFilter(query);
   const rows = await deps.store.all(
-    `SELECT * FROM requests ${where} ${query.group && ['human', 'agent', 'waiting'].includes(query.group) ? 'ORDER BY id ASC' : 'ORDER BY id DESC'} LIMIT ? OFFSET ?`,
+    `SELECT * FROM requests ${where} ${oldestFirst(query.group) ? 'ORDER BY id ASC' : 'ORDER BY id DESC'} LIMIT ? OFFSET ?`,
     [...params, clampLimit(query.limit), query.offset ?? 0]
   );
 

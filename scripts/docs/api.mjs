@@ -6,6 +6,10 @@ import { TAGS, V1 } from '#api/openapi/constants.mjs';
 import { buildOpenApiDocument } from '#api/openapi/document.mjs';
 import { OPERATIONS } from '#api/openapi/operations/index.mjs';
 
+import { escapeTablePipes as cell, markdownTable } from './table.mjs';
+
+export { markdownTable } from './table.mjs';
+
 /** @import { Operation } from '#api/openapi/types.d.ts' */
 
 /** Where the generated document is committed. */
@@ -90,41 +94,6 @@ const underV1 = op => op.path.startsWith(`${V1}/`);
  */
 const routeOf = (op, full) =>
   `${op.method} ${underV1(op) && !full ? op.path.slice(V1.length) : op.path}`;
-
-/**
- * Escapes a table cell.
- *
- * @param {string} text - The cell's text
- * @returns {string} The text, safe inside a table
- */
-const cell = text => text.replaceAll('|', String.raw`\|`);
-
-/**
- * A Markdown table with aligned columns, as the formatter writes them.
- *
- * @param {string[]} header - The column names
- * @param {string[][]} rows - The rows
- * @returns {string} The table
- */
-export const markdownTable = (header, rows) => {
-  const widths = header.map((name, column) =>
-    Math.max(3, name.length, ...rows.map(row => (row[column] ?? '').length))
-  );
-  /**
-   * One row with its cells padded.
-   *
-   * @param {string[]} cells - The cells
-   * @returns {string} The row
-   */
-  const line = cells =>
-    `| ${cells.map((text, column) => text.padEnd(widths[column] ?? 0)).join(' | ')} |`;
-
-  return [
-    line(header),
-    line(widths.map(width => '-'.repeat(width))),
-    ...rows.map(line),
-  ].join('\n');
-};
 
 /**
  * The route index of `docs/api.md`: one table per reference section.

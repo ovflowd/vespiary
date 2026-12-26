@@ -16,6 +16,7 @@ import {
   runtimeStepCommand,
 } from '../runtime-installers.mjs';
 import { which } from '../system.mjs';
+import { printRuntimeResults } from './install-runtime.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { RuntimeStep, RuntimeStepResult } from '../runtime-types.d.ts' */
@@ -76,13 +77,7 @@ const report = (ctx, data, failed) => {
       ctx.out.success(`${name} is already installed`);
     }
 
-    for (const result of shown.results) {
-      if (result.ok) {
-        ctx.out.success(runtimeStepCommand(result.step));
-      } else {
-        ctx.out.error(`${runtimeStepCommand(result.step)}: ${result.error}`);
-      }
-    }
+    printRuntimeResults(ctx.out, shown.results);
 
     for (const item of shown.installed) {
       if (item.ok) {

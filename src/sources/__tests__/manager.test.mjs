@@ -22,7 +22,8 @@ import {
 } from '../manager.mjs';
 import { proposeWrite, settleWrites } from '../write-back.mjs';
 
-/** @import { SourcesDeps } from '../types.d.ts' */
+/** @import { Project } from '#services/types.d.ts' */
+/** @import { SourcesDeps, SourceWrite } from '../types.d.ts' */
 
 const git = createSourceGit();
 const FINGERPRINT = fingerprintOf(String(FAKE_HOST_KEY.split(' ')[1]));
@@ -62,6 +63,15 @@ describe('sources manager', () => {
     await t.cleanup();
   });
 
+  /** Create the site project independently of snapshot setup. */
+  const createSiteProject = () =>
+    t.services.projects.create({
+      name: 'site',
+      sourceKind: 'sftp',
+      remote: 'web',
+      source: 'www',
+    });
+
   /**
    * Pins the fake server's key, as an admin who checked the fingerprint.
    *
@@ -75,13 +85,13 @@ describe('sources manager', () => {
    * A job: a commit changing index.html on its own branch of the snapshot,
    * and the write it proposes.
    *
-   * @param {import('#services/types.d.ts').Project} project - The project
+   * @param {Project} project - The project
    * @param {string} base - The snapshot commit it starts from
    * @param {{ id: string, text: string }} change - The branch suffix and
    * the new content
    * @param {{ deps: SourcesDeps, propose: typeof proposeWrite }} [node] - The
    * node the job ran on, and its write-back module
-   * @returns {Promise<import('../types.d.ts').SourceWrite>} The write
+   * @returns {Promise<SourceWrite>} The write
    */
   const proposeJob = async (
     project,
@@ -116,7 +126,7 @@ describe('sources manager', () => {
   /**
    * Approves a write's approval.
    *
-   * @param {import('../types.d.ts').SourceWrite} write - The write
+   * @param {SourceWrite} write - The write
    * @returns {Promise<void>}
    */
   const approve = async write => {
@@ -148,12 +158,7 @@ describe('sources manager', () => {
 
   it('writes a job back only after its approval, and never on a denial', async () => {
     await pin();
-    const project = await t.services.projects.create({
-      name: 'site',
-      sourceKind: 'sftp',
-      remote: 'web',
-      source: 'www',
-    });
+    const project = await createSiteProject();
     const snapshot = await refreshSnapshot(deps, project);
     const repoDir = t.paths.repo('site');
     const tracked = await readFile(join(repoDir, 'index.html'), 'utf8');
@@ -164,7 +169,7 @@ describe('sources manager', () => {
      *
      * @param {string} id - The job's branch suffix
      * @param {string} text - The new content
-     * @returns {Promise<import('../types.d.ts').SourceWrite>} The write
+     * @returns {Promise<SourceWrite>} The write
      */
     const job = (id, text) =>
       proposeJob(project, snapshot.commit, { id, text });
@@ -255,12 +260,7 @@ describe('sources manager', () => {
       },
       by: 'me',
     });
-    const project = await t.services.projects.create({
-      name: 'site',
-      sourceKind: 'sftp',
-      remote: 'web',
-      source: 'www',
-    });
+    const project = await createSiteProject();
     await assert.rejects(refreshSnapshot(deps, project), {
       code: 'E_CONFLICT',
     });
@@ -271,12 +271,7 @@ describe('sources manager', () => {
 
   it('applies two approved writes of one project one after the other', async () => {
     await pin();
-    const project = await t.services.projects.create({
-      name: 'site',
-      sourceKind: 'sftp',
-      remote: 'web',
-      source: 'www',
-    });
+    const project = await createSiteProject();
     const snapshot = await refreshSnapshot(deps, project);
     const first = await proposeJob(project, snapshot.commit, {
       id: 'a',
@@ -308,12 +303,7 @@ describe('sources manager', () => {
 
   it('applies writes of one project one at a time across nodes too', async () => {
     await pin();
-    const project = await t.services.projects.create({
-      name: 'site',
-      sourceKind: 'sftp',
-      remote: 'web',
-      source: 'www',
-    });
+    const project = await createSiteProject();
     const snapshot = await refreshSnapshot(deps, project);
     // Another member of the cluster: a process of its own, so a lock of its
     // own; only the store is shared.
@@ -358,12 +348,7 @@ describe('sources manager', () => {
 
   it('closes the pending writes of a removed project', async () => {
     await pin();
-    const project = await t.services.projects.create({
-      name: 'site',
-      sourceKind: 'sftp',
-      remote: 'web',
-      source: 'www',
-    });
+    const project = await createSiteProject();
     const snapshot = await refreshSnapshot(deps, project);
     const write = await proposeJob(project, snapshot.commit, {
       id: 'gone',
@@ -406,12 +391,7 @@ describe('sources manager', () => {
       }),
       /no default branch/
     );
-    await t.services.projects.create({
-      name: 'site',
-      sourceKind: 'sftp',
-      remote: 'web',
-      source: 'www',
-    });
+    await createSiteProject();
     await assert.rejects(
       t.services.projects.update('site', { defaultBranch: 'main' }),
       /no default branch/

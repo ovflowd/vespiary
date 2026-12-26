@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { conflict, hasErrorCode } from '#core/errors.mjs';
+import { conflict } from '#core/errors.mjs';
 import {
   enrollOnApproval,
   policyFor as reviewPolicyFor,
@@ -12,15 +12,17 @@ import {
   recordRetirement,
   resolveApproval,
 } from './alerts.mjs';
+import { MERGE_QUEUE_ACTOR, QUEUE_NAMESPACE } from './constants.mjs';
 import { sendDigest, stamp, stampLandings, tally } from './digest.mjs';
+import { missingOrConflict } from './errors.mjs';
 import { dismiss } from './gate-workers.mjs';
 import { digest, laneFor } from './policy.mjs';
 import { group } from './summary.mjs';
 import { settingsChanged, underTerms } from './terms.mjs';
-/** @import {Project, Job, Services} from '#services/types.d.ts' */
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Lane,Entry,Enrollment} from './merge.mjs' */
-const ns = 'merge.queue';
+
+/** @import { Project, Job, Services } from '#services/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Lane, Entry, Enrollment } from './types.d.ts' */
 
 /** A failed entry keeps its workers as evidence until someone retries it.
  * @param {Entry[]} entries - Queue
@@ -64,14 +66,11 @@ export async function withdrawRequests({ services: { approvals } }, refs) {
     try {
       const { state } = await approvals.get(ref);
       if (state === 'pending') {
-        await approvals.cancel(ref, { by: 'merge-queue' });
+        await approvals.cancel(ref, MERGE_QUEUE_ACTOR);
       }
     } catch (error) {
       // Someone answered it in the meantime, or its record is gone.
-      if (
-        !hasErrorCode(error, 'E_CONFLICT') &&
-        !hasErrorCode(error, 'E_NOT_FOUND')
-      ) {
+      if (!missingOrConflict(error)) {
         throw error;
       }
     }
@@ -87,7 +86,7 @@ export async function withdrawRequests({ services: { approvals } }, refs) {
  */
 export async function readLane(ctx, p, target, enrollment) {
   const { key, terms, base, policy } = await laneFor(ctx, p, target);
-  const stored = await ctx.services.kv.get(ns, key);
+  const stored = await ctx.services.kv.get(QUEUE_NAMESPACE, key);
   const lane = stored && underTerms(stored, terms);
   if (enrollment) {
     const overrides = /** @type {{queueReviewedWork?:boolean}|undefined} */ (
@@ -123,7 +122,7 @@ const asking = e =>
  * @param {ModuleContext} ctx - Daemon
  * @param {Lane} old - Stored queue
  * @param {Lane} next - Queue that replaces it */
-async function closeRequests({ services: { approvals } }, old, next) {
+const closeRequests = async ({ services: { approvals } }, old, next) => {
   const rows = new Map(next.entries.map(e => [e.id, e]));
   for (const before of old.entries) {
     const ref = asking(before);
@@ -136,28 +135,25 @@ async function closeRequests({ services: { approvals } }, old, next) {
       if (state !== 'pending') {
         continue;
       }
-      await approvals.cancel(ref, { by: 'merge-queue' });
+      await approvals.cancel(ref, MERGE_QUEUE_ACTOR);
       if (e?.decisionRef === ref) {
         delete e.decisionRef;
       }
     } catch (error) {
       // Someone answered or deleted it in the meantime.
-      if (
-        !hasErrorCode(error, 'E_NOT_FOUND') &&
-        !hasErrorCode(error, 'E_CONFLICT')
-      ) {
+      if (!missingOrConflict(error)) {
         throw error;
       }
     }
   }
-}
+};
 
 /** @param {ModuleContext} ctx - Daemon
  * @param {Lane} old - Snapshot
  * @param {Lane} next - Updated copy */
 export async function saveLane(ctx, old, next) {
   const { kv } = ctx.services;
-  const stored = await kv.get(ns, old.key);
+  const stored = await kv.get(QUEUE_NAMESPACE, old.key);
   const seen = stored && underTerms(stored, old.terms);
   if (
     (seen && JSON.stringify(old) !== JSON.stringify(seen)) ||
@@ -190,7 +186,12 @@ export async function saveLane(ctx, old, next) {
         await joined(ctx, entry);
       }
     }
-    const saved = await kv.compareAndSet(ns, old.key, stored, next);
+    const saved = await kv.compareAndSet(
+      QUEUE_NAMESPACE,
+      old.key,
+      stored,
+      next
+    );
     if (!saved) {
       throw conflict('Queue changed');
     }
@@ -209,7 +210,7 @@ export async function saveLane(ctx, old, next) {
  * @param {Lane} lane - Queue as read
  * @returns {Promise<Lane>} Stored queue */
 export async function saveTerms(ctx, lane) {
-  const stored = await ctx.services.kv.get(ns, lane.key);
+  const stored = await ctx.services.kv.get(QUEUE_NAMESPACE, lane.key);
   if (!stored || stored.terms === lane.terms) {
     return lane;
   }
@@ -334,6 +335,7 @@ function approves(review, m) {
   const legacy =
     pin === undefined &&
     /^APPROVED(?:\r?\n|$)/.test(review.resultSummary ?? '');
+
   return (
     (legacy || pin === m.commit) &&
     review.state === 'succeeded' &&

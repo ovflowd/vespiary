@@ -9,10 +9,11 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, it, mock } from 'node:test';
+import { describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
 import { download, patchBundle, vendor } from '../vendor-redoc.mjs';
+import { integrityOf, registry } from './vendor-registry.mjs';
 
 const run = promisify(execFile);
 
@@ -21,22 +22,6 @@ const LOGO =
   '(0,V.jsx)(`img`,{alt:`redocly logo`,onError:()=>n(!1),src:e?`https://cdn.redoc.ly/redoc/logo-mini-full.svg`:`https://cdn.redoc.ly/redoc/logo-mini.svg`})';
 
 const BUNDLE = `function AW({full:e=!1}){return t?${LOGO}:null}`;
-
-/**
- * Answers the registry's metadata and tarball requests.
- *
- * @param {Buffer} tarball - The tarball to serve
- * @param {string} integrity - The integrity the metadata claims
- * @returns The fetch mock
- */
-const registry = (tarball, integrity) =>
-  mock.method(globalThis, 'fetch', async (/** @type {string} */ url) =>
-    url.endsWith('.tgz')
-      ? new Response(new Uint8Array(tarball))
-      : Response.json({
-          dist: { integrity, tarball: 'https://registry.test/redoc.tgz' },
-        })
-  );
 
 /**
  * A tarball laid out as the npm package is.
@@ -57,18 +42,9 @@ const packTarball = async (dir, bundle) => {
   return readFile(join(dir, 'redoc.tgz'));
 };
 
-/**
- * The integrity the registry states for a tarball.
- *
- * @param {Buffer} tarball - The tarball
- * @returns {string} Its `sha512-` integrity
- */
-const integrityOf = tarball =>
-  `sha512-${createHash('sha512').update(tarball).digest('base64')}`;
-
 describe('vendoring Redoc', () => {
   it('refuses a tarball that does not match its integrity', async t => {
-    const fetch = registry(Buffer.from('tampered'), 'sha512-AAAA');
+    const fetch = registry(Buffer.from('tampered'), 'sha512-AAAA', 'redoc.tgz');
 
     t.after(() => fetch.mock.restore());
     await assert.rejects(download('3.4.1'), /does not match its integrity/);
@@ -78,7 +54,7 @@ describe('vendoring Redoc', () => {
     await using scratch = await mkdtempDisposable(join(tmpdir(), 'redoc-t-'));
     const tarball = await packTarball(scratch.path, BUNDLE);
     const integrity = integrityOf(tarball);
-    const fetch = registry(tarball, integrity);
+    const fetch = registry(tarball, integrity, 'redoc.tgz');
     const out = join(scratch.path, 'out');
 
     t.after(() => fetch.mock.restore());
@@ -104,7 +80,7 @@ describe('vendoring Redoc', () => {
   it('refuses a bundle a change no longer fits, and writes nothing', async t => {
     await using scratch = await mkdtempDisposable(join(tmpdir(), 'redoc-t-'));
     const tarball = await packTarball(scratch.path, 'js');
-    const fetch = registry(tarball, integrityOf(tarball));
+    const fetch = registry(tarball, integrityOf(tarball), 'redoc.tgz');
     const out = join(scratch.path, 'out');
 
     t.after(() => fetch.mock.restore());

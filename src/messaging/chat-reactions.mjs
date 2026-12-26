@@ -61,9 +61,9 @@ const readReaction = ({ hub }, { config }, raw) => {
  */
 const decideOrExplain = async (deps, who, approval, approve) => {
   if (approval.state !== 'pending' || approval.expiresAt <= deps.clock.now()) {
-    return approval.state === (approve ? 'approved' : 'denied')
-      ? ''
-      : notOpen(approval);
+    const expectedState = approve ? 'approved' : 'denied';
+
+    return approval.state === expectedState ? '' : notOpen(approval);
   }
 
   return tryDecide(deps, who, approval, approve);

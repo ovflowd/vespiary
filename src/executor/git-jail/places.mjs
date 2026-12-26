@@ -1,3 +1,4 @@
+/** @import {Stats} from 'node:fs' */
 /**
  * What a Git command of the daemon works on, told by where it runs and what the
  * daemon pinned for it, never by a file in a folder that jobs can write.
@@ -135,7 +136,7 @@ const TRIES = 5;
  * Whether only this user can have written a file, and it says what it should.
  *
  * @param {string} path - The `commondir`
- * @param {import('node:fs').Stats} info - What is there
+ * @param {Stats} info - What is there
  * @returns {Promise<boolean>} True for the daemon's own
  */
 const isOwnCommondir = async (path, info) => {

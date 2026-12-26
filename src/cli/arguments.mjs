@@ -86,13 +86,13 @@ export const capabilityList = (value, previous) => {
  *
  * @template {string} T
  * @param {readonly T[]} choices - The accepted values
- * @param {string} what - The name used in the error message
+ * @param {string} [what] - The name used in the error message
  * @returns {(value: string) => T} The parser
  */
 export const choice = (choices, what) => value => {
   if (!(/** @type {readonly string[]} */ (choices).includes(value))) {
     throw new InvalidArgumentError(
-      `${what} must be one of ${choices.join(', ')}`
+      `${what === undefined ? '' : `${what} `}must be one of ${choices.join(', ')}`
     );
   }
 

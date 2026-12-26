@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
 import { chmod, glob, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { it } from 'node:test';
+import { promisify } from 'node:util';
 
 import { minimalEnv } from '#core/process.mjs';
 import { gitEnv } from '#executor/git.mjs';
@@ -84,9 +84,14 @@ it(
     // replaced commits.
     const bin = join(paths.home, 'git-bin');
     const log = join(paths.home, 'unsafe-git');
-    const real = execFileSync('sh', ['-c', 'command -v git'], {
-      encoding: 'utf8',
-    }).trim();
+    const { stdout } = await promisify(execFile)(
+      'sh',
+      ['-c', 'command -v git'],
+      {
+        encoding: 'utf8',
+      }
+    );
+    const real = stdout.trim();
     await mkdir(bin);
     await writeFile(
       join(bin, 'git'),
@@ -162,7 +167,12 @@ it(
       review?.reviewFailure ?? ''
     );
     assert.equal(git(host, ['rev-parse', 'main']), target);
-    const unsafe = existsSync(log) ? readFileSync(log, 'utf8') : '';
+    const unsafe = await readFile(log, 'utf8').catch(error => {
+      if (error.code === 'ENOENT') {
+        return '';
+      }
+      throw error;
+    });
     assert.equal(unsafe, '');
   }
 );

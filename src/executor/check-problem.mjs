@@ -30,15 +30,15 @@ const IMPORTER = /(?:imported from ['"]?|Require stack:\r?\n- )(\/[^'"\r\n]+)/g;
 
 /** @param {string} dir - Folder
  * @returns {Promise<boolean>} Whether packages are installed in it */
-async function holdsPackages(dir) {
+const holdsPackages = async dir => {
   const modules = await pathExists(join(dir, 'node_modules'));
   return modules || pathExists(join(dir, '.pnp.cjs'));
-}
+};
 
 /** @param {string} from - Folder in the checkout
  * @param {string} root - Checkout
  * @returns {Promise<boolean>} Whether Node.js finds packages from there */
-async function reachesPackages(from, root) {
+const reachesPackages = async (from, root) => {
   for (let dir = from; ; dir = dirname(dir)) {
     const found = await holdsPackages(dir);
     if (found) {
@@ -48,7 +48,7 @@ async function reachesPackages(from, root) {
       return false;
     }
   }
-}
+};
 
 /** A check can work in another folder than it started in, for example with
  * `npm --prefix`. If the output does not name that folder, installed packages
@@ -56,7 +56,7 @@ async function reachesPackages(from, root) {
  * @param {string} output - What the check printed
  * @param {{cwd:string,root:string}} place - Where it ran
  * @returns {Promise<boolean>} Whether nobody installed the packages it needs */
-async function lacksPackages(output, place) {
+const lacksPackages = async (output, place) => {
   const root = await realpath(place.root);
   const cwd = await realpath(place.cwd);
   const folders = [...output.matchAll(IMPORTER)]
@@ -86,48 +86,59 @@ async function lacksPackages(output, place) {
     }
   }
   return true;
-}
+};
+
+/** Recognize the command failure hidden behind a runner's exit status.
+ * @param {string} line - A line near the end of the output
+ */
+const problemInLine = line => {
+  const code = RUNNER.exec(line)?.[1];
+  if (code) {
+    return { code: Number(code) };
+  }
+  const name = NO_COMMAND.exec(line)?.[1];
+  if (name) {
+    return { code: EXIT_CANNOT_START, name };
+  }
+};
 
 /** Make, `node --run` and `pnpm exec` hide the exit code of the command. Only
  * the last lines count, because a test may print the same text.
  * @param {string[]} streams - The end of each output
  * @returns {{code:number,name?:string}|undefined} The hidden exit code, and the command if the line names it */
-function hidden(streams) {
+const hidden = streams => {
   for (const stream of streams) {
     const lines = stream.trimEnd().split('\n').slice(-LAST_LINES);
     for (const line of lines) {
-      const code = RUNNER.exec(line)?.[1];
-      if (code) {
-        return { code: Number(code) };
-      }
-      const name = NO_COMMAND.exec(line)?.[1];
-      if (name) {
-        return { code: EXIT_CANNOT_START, name };
+      const problem = problemInLine(line);
+      if (problem) {
+        return problem;
       }
     }
+
     if (SHELL.test(lines.at(-1) ?? '')) {
       return { code: EXIT_CANNOT_START };
     }
   }
-}
+};
 
 /** @param {string} name - Command or file
  * @param {boolean} denied - Whether it exists
  * @returns {string} What is wrong and what to do */
-function advice(name, denied) {
+const advice = (name, denied) => {
   if (denied) {
     return `${name} is not executable in the check job. Change the mode of the file`;
   }
   return name.includes('/')
     ? `${name} does not exist in the check job. Add a step before it that creates the file`
     : `${name} is not installed in the check job. Add an install step before it`;
-}
+};
 
 /** @param {string[]} check - Program and arguments
  * @param {string[]} streams - The end of each output
  * @param {number} exitCode - Of a shell or of a runner
  * @returns {string|undefined} What is missing and what to do, if a command could not start */
-function missingCommand(check, streams, exitCode) {
+const missingCommand = (check, streams, exitCode) => {
   const direct = [EXIT_CANNOT_START, EXIT_NOT_EXECUTABLE].includes(exitCode);
   const found = direct ? { code: exitCode } : hidden(streams);
   if (!found) {
@@ -144,7 +155,7 @@ function missingCommand(check, streams, exitCode) {
     scrubText(printed?.[1] ?? check[0], 100),
     found.code === EXIT_NOT_EXECUTABLE || Boolean(printed?.[2])
   );
-}
+};
 
 /** A check whose command or packages are missing says nothing about the commit,
  * so its failure must not pass for one that the target has as well.

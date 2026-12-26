@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { defaultSettings } from '#config/settings.mjs';
 import { createMlxAdapter } from '#providers/local/index.mjs';
 import {
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   FAKE_AGENT,
@@ -159,10 +160,7 @@ for (const [when, gone] of /** @type {const} */ ([
     const source = await createSourceRepo();
     h.track(source);
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     const server = await createModelServer();
     await h.services.settings.update('providers', {
       ollama: { url: server.url, model: 'm', command: process.execPath },

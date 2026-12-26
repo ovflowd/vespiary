@@ -18,7 +18,7 @@ const tooLarge = 'it is too large for the lightweight one';
  * @param {string} from - Commit
  * @param {string} to - Commit
  * @param {Iterable<string>} files - By any name */
-async function patch(run, from, to, files) {
+const patch = async (run, from, to, files) => {
   const moved = await run([
     'diff-tree',
     '-r',
@@ -61,7 +61,7 @@ async function patch(run, from, to, files) {
     '--',
     ...paths,
   ]);
-}
+};
 
 /** @param {Run} run - Protected Git
  * @param {ReplayReport} report - Hunk evidence
@@ -126,7 +126,7 @@ export async function compare(run, report, { base, head, fork }) {
  * @param {ReplayReport} report - Reviewed commits behind the replayed ones
  * @param {string} base - Target the replay started from
  * @returns {Promise<{commits:{commit:string,approved:string,actual:string}[],files:Set<string>}>} Commits that differ from their original, and in which files */
-async function compareCommits(run, { applied = [] }, base) {
+const compareCommits = async (run, { applied = [] }, base) => {
   /** @type {Set<string>} */
   let files = new Set();
   /** @type {{commit:string,approved:string,actual:string}[]} */
@@ -150,4 +150,4 @@ async function compareCommits(run, { applied = [] }, base) {
     }
   }
   return { commits, files };
-}
+};

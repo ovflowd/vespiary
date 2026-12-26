@@ -634,11 +634,9 @@ describe('inspectNode', () => {
   });
 
   it('preserves Helm tag and digest pinning when upgrading', async t => {
-    const hasJq = await run('jq', ['--version']).then(
-      () => true,
-      () => false
-    );
-    if (!hasJq) {
+    try {
+      await run('jq', ['--version']);
+    } catch {
       t.skip('jq is required by the Helm update command');
       return;
     }

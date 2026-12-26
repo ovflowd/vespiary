@@ -14,7 +14,8 @@ import { isAdmin } from '../../lib/rights.mjs';
  */
 export const loadAccount = async (id, signal) => {
   try {
-    return await api.get(`/accounts/${id}`, { signal });
+    const result = await api.get(`/accounts/${id}`, { signal });
+    return result;
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       return { id: decodeURIComponent(id), removed: true };

@@ -1,3 +1,5 @@
+import { MINUTE_MS } from '#core/constants.mjs';
+
 import { capabilities } from '../utils.mjs';
 
 /**
@@ -66,7 +68,7 @@ export const MEMORY_OVERHEAD = 1.2;
 export const UNIFIED_GPU_SHARE = 2 / 3;
 
 /** How long a pull may take before it is given up. */
-export const PULL_TIMEOUT_MS = 6 * 60 * 60_000;
+export const PULL_TIMEOUT_MS = 6 * 60 * MINUTE_MS;
 
 /** How long a remove call to a runtime may take. */
 export const REMOVE_TIMEOUT_MS = 30_000;

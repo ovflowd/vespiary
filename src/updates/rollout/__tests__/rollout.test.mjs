@@ -138,6 +138,25 @@ it('bounds draining and cancels without installing', async () => {
   }
 });
 
+/**
+ * Drives drain and reports the new version against the leased attempt.
+ * @param {Awaited<ReturnType<typeof fixture>>} f - Rollout fixture
+ * @param {string} node - Satellite reporting success
+ */
+const reportHealthyAfterDrain = async (f, node) => {
+  for (let round = 0; round < 4; round += 1) {
+    await f.tick();
+  }
+  const task = await exchange(f.ctx, node, worker);
+  assert.ok(task);
+  await exchange(f.ctx, node, {
+    ...worker,
+    id: task.id,
+    state: 'healthy',
+    version: VERSION,
+  });
+};
+
 it('skips a satellite that is offline and updates it once it is back', async () => {
   await using f = await fixture();
   f.clock.advance(2 * 60000);
@@ -153,17 +172,7 @@ it('skips a satellite that is offline and updates it once it is back', async () 
   );
   assert.deepEqual(plan.nodes[1]?.steps, []);
 
-  for (let round = 0; round < 4; round += 1) {
-    await f.tick();
-  }
-  const task = await exchange(f.ctx, second, worker);
-  assert.ok(task);
-  await exchange(f.ctx, second, {
-    ...worker,
-    id: task.id,
-    state: 'healthy',
-    version: VERSION,
-  });
+  await reportHealthyAfterDrain(f, second);
   await f.services.nodes.register({
     id: second,
     name: second,
@@ -404,17 +413,7 @@ it('targets a single satellite and keeps an existing drain after success', async
     plan.nodes.map(row => row.id),
     [f.nodeId, second]
   );
-  for (let round = 0; round < 4; round += 1) {
-    await f.tick();
-  }
-  const task = await exchange(f.ctx, second, worker);
-  assert.ok(task);
-  await exchange(f.ctx, second, {
-    ...worker,
-    id: task.id,
-    state: 'healthy',
-    version: VERSION,
-  });
+  await reportHealthyAfterDrain(f, second);
   await f.tick();
   await f.tick();
   const node = await f.services.nodes.get(second);

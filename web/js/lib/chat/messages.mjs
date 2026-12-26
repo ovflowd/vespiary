@@ -147,7 +147,8 @@ export const readWhenReady = async read => {
 
   for (let left = START_TRIES; ; left -= 1) {
     try {
-      return await read();
+      const result = await read();
+      return result;
     } catch (error) {
       const starting =
         error instanceof ApiError && error.retryAfterSec > 0 && !isOff(error);

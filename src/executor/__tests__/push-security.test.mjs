@@ -12,8 +12,13 @@ mock.module('#git/transport.mjs', {
   },
 });
 
-const { createExecutorHarness, createSourceRepo, git, waitForState } =
-  await import('#test/executor.mjs');
+const {
+  cleanupExecutors,
+  createExecutorHarness,
+  createSourceRepo,
+  git,
+  waitForState,
+} = await import('#test/executor.mjs');
 
 for (const rejectCleanup of [false, true]) {
   it(`fails and alerts the owner when receive-pack follows a dangling alias to a configured base (cleanup fails: ${rejectCleanup})`, async t => {
@@ -23,10 +28,7 @@ for (const rejectCleanup of [false, true]) {
     const bare = join(source, 'origin.git');
     git(source, ['clone', '--bare', '--quiet', source, bare]);
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await h.services.projects.create({
       name: 'demo',
       sourceKind: 'git',

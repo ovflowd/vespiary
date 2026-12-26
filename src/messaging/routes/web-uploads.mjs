@@ -45,6 +45,22 @@ const uploadView = upload => ({
 });
 
 /**
+ * Checks the request before reading or deleting a person's upload.
+ *
+ * @param {MessagingRouteContext} ctx - Route context
+ * @param {FastifyRequest} request - The request
+ * @returns {Promise<{ id: string, person: Person }>} The upload id and caller
+ */
+const uploadRequest = async (ctx, request) => {
+  const { id } = validate(webUploadParams, request.params, 'params');
+  const person = await chatPerson(ctx, request);
+
+  webPlatform(ctx);
+
+  return { id, person };
+};
+
+/**
  * Sends one of the person's uploads. Only detected raster images are shown
  * inline, and even those may run nothing: the answer carries a sandbox
  * policy of its own.
@@ -55,10 +71,7 @@ const uploadView = upload => ({
  * @returns {Promise<FastifyReply>} The file
  */
 export const getUpload = async (ctx, request, reply) => {
-  const { id } = validate(webUploadParams, request.params, 'params');
-  const person = await chatPerson(ctx, request);
-
-  webPlatform(ctx);
+  const { id, person } = await uploadRequest(ctx, request);
 
   const upload = await ctx.services.webChat.upload(person.id, id);
   const missing = notFound(`upload ${id} not found`);
@@ -189,10 +202,7 @@ const putUpload = async (ctx, request, reply) => {
  * @returns {Promise<void>} Nothing (204)
  */
 export const deleteUpload = async (ctx, request, reply) => {
-  const { id } = validate(webUploadParams, request.params, 'params');
-  const person = await chatPerson(ctx, request);
-
-  webPlatform(ctx);
+  const { id, person } = await uploadRequest(ctx, request);
 
   const path = await ctx.services.webChat.removeUpload(person.id, id);
 

@@ -221,10 +221,7 @@ const exportRoute = {
     const auth = authOf(request);
     const scope = await scopeFor(context.services, auth);
     const { id } = validate(idParams, request.params);
-    const { issue, confirmedMissing } = validate(
-      exportInput,
-      request.body ?? {}
-    );
+    const { issue, confirmedMissing } = validate(exportInput, request.body);
     if (issue) {
       return exportIssue(context, scope, id, {
         actor: auth.actor,

@@ -6,18 +6,20 @@ import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
+import { testSession } from '#api/auth/__tests__/session-case.mjs';
+import { SESSION_COOKIE_INSECURE } from '#api/constants.mjs';
 import { createMcpModule } from '#mcp/index.mjs';
 import { openStore } from '#store/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { call, connect, ok } from '#test/mcp-client.mjs';
 import { createProject } from '#test/services.mjs';
 
-import { SESSION_COOKIE_INSECURE } from '../../../constants.mjs';
 import { OAUTH_SWEEP_MS } from '../constants.mjs';
 import { refreshGrant } from '../grants.mjs';
 import { createOAuthStore } from '../store.mjs';
 
 /** @import { OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js' */
+/** @import { OAuthTestConsent } from './types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 const REDIRECT = 'http://127.0.0.1:9/callback';
@@ -129,6 +131,13 @@ const memoryProvider = () => {
   };
 };
 
+/**
+ * Retrieve the request identifier the server put in the consent form.
+ * @param {string} html - Rendered consent page
+ * @returns {string | undefined} The server's request identifier
+ */
+const consentId = html => /name="request" value="([^"]+)"/.exec(html)?.[1];
+
 describe('OAuth for /mcp', () => {
   /** @type {TestDaemon} */
   let d;
@@ -138,22 +147,17 @@ describe('OAuth for /mcp', () => {
   let otherCookie;
 
   /**
-   * Answers the consent page as a signed-in person: loads it, then posts
-   * the decision with the Origin a browser would send from that page.
-   *
-   * @param {string | URL} url - The authorization URL
-   * @param {{ decision?: string, role?: string, as?: string }} [answer]
-   * - The decision, the role and the session cookie that posts it
-   * @returns {Promise<URL>} Where the browser is sent back to
+   * Submit consent with the session and origin that a browser would supply.
+   * @param {Response} page - The response that rendered the form
+   * @param {string} html - Rendered consent page
+   * @param {string} id - Server-issued request identifier
+   * @param {OAuthTestConsent} answer - Session, decision, and role overrides
+   * @returns {Promise<Response>} Unfollowed consent response
    */
-  const consent = async (url, answer = {}) => {
-    const page = await fetch(url, { headers: { cookie } });
-    const html = await page.text();
-    const id = /name="request" value="([^"]+)"/.exec(html)?.[1];
-    assert.ok(id, html);
-    const action = /<form method="post" action="([^"]+)"/.exec(html)?.[1];
-    assert.equal(action, '/oauth/authorize');
-    const answered = await d.httpFetch(action, {
+  const answerConsent = (page, html, id, answer) => {
+    const action = '/oauth/authorize';
+
+    return d.httpFetch(action, {
       method: 'POST',
       redirect: 'manual',
       ...form({
@@ -167,6 +171,25 @@ describe('OAuth for /mcp', () => {
         origin: browserOrigin(page, html, action),
       },
     });
+  };
+
+  /**
+   * Answers the consent page as a signed-in person: loads it, then posts
+   * the decision with the Origin a browser would send from that page.
+   *
+   * @param {string | URL} url - The authorization URL
+   * @param {OAuthTestConsent} [answer]
+   * - The decision, the role and the session cookie that posts it
+   * @returns {Promise<URL>} Where the browser is sent back to
+   */
+  const consent = async (url, answer = {}) => {
+    const page = await fetch(url, { headers: { cookie } });
+    const html = await page.text();
+    const id = consentId(html);
+    assert.ok(id, html);
+    const action = /<form method="post" action="([^"]+)"/.exec(html)?.[1];
+    assert.equal(action, '/oauth/authorize');
+    const answered = await answerConsent(page, html, id, answer);
     const detail = await answered.text();
     assert.equal(answered.status, 302, detail);
 
@@ -726,7 +749,7 @@ describe('OAuth for /mcp', () => {
       'null',
       'the client the answer goes to learns nothing of this page'
     );
-    const id = /name="request" value="([^"]+)"/.exec(html)?.[1] ?? '';
+    const id = consentId(html) ?? '';
     const hijacked = await d.httpFetch('/oauth/authorize', {
       method: 'POST',
       redirect: 'manual',
@@ -873,17 +896,12 @@ describe('OAuth for /mcp', () => {
       name: 'Approver',
       roles: ['approver'],
     });
-    await d.services.webSessions.addCredential({
-      id: 'cred-approver',
+    const { cookie: theirs } = await testSession(d.services, {
+      credentialId: 'cred-approver',
       userLabel: 'phone',
       personId: approver.id,
       publicKey: new Uint8Array([1]),
     });
-    const session = await d.services.webSessions.create({
-      credentialId: 'cred-approver',
-      ttlMs: 3_600_000,
-    });
-    const theirs = `${SESSION_COOKIE_INSECURE}=${session.sessionId}`;
     const clientId = await addClient('Approver Client');
     const page = await fetch(authorizeUrl(clientId, { scope: 'operator' }), {
       headers: { cookie: theirs },
@@ -893,16 +911,10 @@ describe('OAuth for /mcp', () => {
       match => match[1]
     );
     assert.deepEqual(offered, ['observer']);
-    const id = /name="request" value="([^"]+)"/.exec(html)?.[1] ?? '';
-    const answered = await d.httpFetch('/oauth/authorize', {
-      method: 'POST',
-      redirect: 'manual',
-      ...form({ request: id, decision: 'approve', role: 'admin' }),
-      headers: {
-        ...form({}).headers,
-        cookie: theirs,
-        origin: browserOrigin(page, html, '/oauth/authorize'),
-      },
+    const id = consentId(html) ?? '';
+    const answered = await answerConsent(page, html, id, {
+      as: theirs,
+      role: 'admin',
     });
     assert.equal(answered.status, 302);
     await answered.body?.cancel();
@@ -918,17 +930,12 @@ describe('OAuth for /mcp', () => {
       name: 'Second Owner',
       roles: ['owner'],
     });
-    await d.services.webSessions.addCredential({
-      id: 'cred-second',
+    const { cookie: theirs } = await testSession(d.services, {
+      credentialId: 'cred-second',
       userLabel: 'tablet',
       personId: second.id,
       publicKey: new Uint8Array([2]),
     });
-    const session = await d.services.webSessions.create({
-      credentialId: 'cred-second',
-      ttlMs: 3_600_000,
-    });
-    const theirs = `${SESSION_COOKIE_INSECURE}=${session.sessionId}`;
     const clientId = await addClient('Second Client');
     const pair = pkce();
     const page = await fetch(
@@ -936,17 +943,8 @@ describe('OAuth for /mcp', () => {
       { headers: { cookie: theirs } }
     );
     const html = await page.text();
-    const id = /name="request" value="([^"]+)"/.exec(html)?.[1] ?? '';
-    const answered = await d.httpFetch('/oauth/authorize', {
-      method: 'POST',
-      redirect: 'manual',
-      ...form({ request: id, decision: 'approve', role: 'operator' }),
-      headers: {
-        ...form({}).headers,
-        cookie: theirs,
-        origin: browserOrigin(page, html, '/oauth/authorize'),
-      },
-    });
+    const id = consentId(html) ?? '';
+    const answered = await answerConsent(page, html, id, { as: theirs });
     assert.equal(answered.status, 302);
     await answered.body?.cancel();
     const back = new URL(answered.headers.get('location') ?? '');
@@ -991,17 +989,12 @@ describe('OAuth for /mcp', () => {
       name: 'Member',
       roles: ['member'],
     });
-    await d.services.webSessions.addCredential({
-      id: 'cred-member',
+    const { cookie: theirs } = await testSession(d.services, {
+      credentialId: 'cred-member',
       userLabel: 'desk',
       personId: member.id,
       publicKey: new Uint8Array([3]),
     });
-    const session = await d.services.webSessions.create({
-      credentialId: 'cred-member',
-      ttlMs: 3_600_000,
-    });
-    const theirs = `${SESSION_COOKIE_INSECURE}=${session.sessionId}`;
     const clientId = await addClient('Member Client');
     const pair = pkce();
     const page = await fetch(
@@ -1009,16 +1002,10 @@ describe('OAuth for /mcp', () => {
       { headers: { cookie: theirs } }
     );
     const html = await page.text();
-    const id = /name="request" value="([^"]+)"/.exec(html)?.[1] ?? '';
-    const answered = await d.httpFetch('/oauth/authorize', {
-      method: 'POST',
-      redirect: 'manual',
-      ...form({ request: id, decision: 'approve', role: 'observer' }),
-      headers: {
-        ...form({}).headers,
-        cookie: theirs,
-        origin: browserOrigin(page, html, '/oauth/authorize'),
-      },
+    const id = consentId(html) ?? '';
+    const answered = await answerConsent(page, html, id, {
+      as: theirs,
+      role: 'observer',
     });
     assert.equal(answered.status, 302);
     await answered.body?.cancel();
@@ -1190,18 +1177,14 @@ describe('OAuth for /mcp', () => {
      * @returns {Promise<string>} The cookie
      */
     const sessionCookie = async (credentialId, personId) => {
-      await d.services.webSessions.addCredential({
-        id: credentialId,
+      const { cookie: value } = await testSession(d.services, {
+        credentialId,
         userLabel: credentialId,
         personId,
         publicKey: new Uint8Array([4]),
       });
-      const session = await d.services.webSessions.create({
-        credentialId,
-        ttlMs: 3_600_000,
-      });
 
-      return `${SESSION_COOKIE_INSECURE}=${session.sessionId}`;
+      return value;
     };
     const owner = await d.services.people.create({
       name: 'Brief Owner',
@@ -1215,17 +1198,8 @@ describe('OAuth for /mcp', () => {
       { headers: { cookie: theirs } }
     );
     const html = await page.text();
-    const id = /name="request" value="([^"]+)"/.exec(html)?.[1] ?? '';
-    const answered = await d.httpFetch('/oauth/authorize', {
-      method: 'POST',
-      redirect: 'manual',
-      ...form({ request: id, decision: 'approve', role: 'operator' }),
-      headers: {
-        ...form({}).headers,
-        cookie: theirs,
-        origin: browserOrigin(page, html, '/oauth/authorize'),
-      },
-    });
+    const id = consentId(html) ?? '';
+    const answered = await answerConsent(page, html, id, { as: theirs });
     assert.equal(answered.status, 302);
     await answered.body?.cancel();
     const back = new URL(answered.headers.get('location') ?? '');

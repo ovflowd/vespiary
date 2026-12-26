@@ -1,39 +1,35 @@
 import { DAY_MS } from '#core/constants.mjs';
-import { GitFailure } from '#executor/git-said.mjs';
-import { git, gitTry, MergeConflictError } from '#executor/git.mjs';
+import { gitTry } from '#executor/git.mjs';
 import { HISTORY_STATES } from '#services/constants.mjs';
 import { protectedRefMatcher } from '#services/job-branch.mjs';
 import { activeSeries } from '#services/review/state.mjs';
 
+import { QUEUE_NAMESPACE } from '../queue/constants.mjs';
 import { finishedWork, landingOf } from '../queue/finished-work.mjs';
 import { digest } from '../queue/policy.mjs';
 import { includesCommit } from '../queue/reviewed-range.mjs';
 import { group } from '../queue/summary.mjs';
 import { fetchTips, jobName, targetTip } from './archive.mjs';
+import { FETCH_HEADS } from './constants.mjs';
+import { onTarget } from './on-target.mjs';
 import { branchName, jobBranch, targetStep } from './work-target.mjs';
 
-/** @import {Project, Services} from '#services/types.d.ts' */
-/** @import {GitOptions} from '#executor/types.d.ts' */
-/** @import {Landing} from '../queue/finished-work.mjs' */
-/** @import {Lane} from '../queue/merge.mjs' */
-/** @typedef {{name:string,protected:boolean,commit:{sha:string}}} Branch */
-/** @typedef {import('#config/types.d.ts').Settings['gitPolicy']} Policy */
+export { onTarget };
+
+/** @import { Project, Services } from '#services/types.d.ts' */
+/** @import { GitOptions } from '#executor/types.d.ts' */
+/** @import { Landing } from '../queue/finished-work.mjs' */
+/** @import { Lane } from '../queue/types.d.ts' */
+/** @import { Branch, Job, Snapshot, Settings, Remote, Finished, Proof, Sightings } from './types.d.ts' */
 export const batchSize = 20;
 /** When cleanup first found the work of a branch on its target. */
 export const SIGHTINGS = 'git.landed';
 
-/** @typedef {Awaited<ReturnType<Services['jobs']['branchHistory']>>['jobs'][number]} Job */
-/** @typedef {Awaited<ReturnType<typeof dependencies>>} Snapshot */
-/** @typedef {{project:Project,policy:Policy,rules:string[],pulls:Set<string>,base:string,now:number,skip:string|null}} Settings */
-/** @typedef {{options:GitOptions,url:string}} Remote */
-/** @typedef {{branch:Branch,job:Job,target:string}} Finished - A branch nothing else needs, and the branch its work is for */
-/** @typedef {{reason:string,at?:number}} Proof - Why the target has the work, and when it got there if the queue landed it */
-/** @typedef {Record<string,{sha:string,target:string,at:number}>} Sightings - By branch */
-
 /** @param {Job} job - Unfinished work
  * @returns {unknown[]} Every job, branch and commit it may still need */
-function inputs(job) {
+const inputs = job => {
   const m = job.metadata;
+
   return [
     job.id,
     job.parentId,
@@ -53,7 +49,7 @@ function inputs(job) {
     m.rerunOf,
     m.retryOf,
   ];
-}
+};
 
 /** @param {Services} services - Primary
  * @param {Project} project - Include queues of its other targets and remotes
@@ -61,13 +57,10 @@ function inputs(job) {
  * @returns {Promise<Landing[]>} What the queue landed */
 async function queues(services, project, hold) {
   const landings = await finishedWork(services, project);
-  const keys = await services.kv.keys('merge.queue');
-  for (const key of keys) {
-    /** @type {Lane} */
-    const lane = await services.kv.get('merge.queue', key);
-    if (lane?.project !== project.id) {
-      continue;
-    }
+  const keys = await services.kv.keys(QUEUE_NAMESPACE);
+  /** Collect protected work and evidence for this project's queue.
+   * @param {Lane} lane - Stored queue */
+  const collectEntries = lane => {
     hold(lane.base, 'queue base');
     for (const e of lane.entries) {
       if (e.inFlight || group(e) !== 'Retired') {
@@ -92,6 +85,15 @@ async function queues(services, project, hold) {
         landings.push(landing);
       }
     }
+  };
+
+  for (const key of keys) {
+    /** @type {Lane} */
+    const lane = await services.kv.get(QUEUE_NAMESPACE, key);
+    if (lane?.project !== project.id) {
+      continue;
+    }
+    collectEntries(lane);
   }
   return landings;
 }
@@ -137,6 +139,7 @@ export async function dependencies(services, project, restoreKey) {
     hold([approval.jobId, approval.detail], 'pending approval');
   }
   const landings = await queues(services, project, hold);
+
   return { jobs, held, landings, seen };
 }
 
@@ -148,7 +151,7 @@ const namedJob = (name, jobs) => jobs.get(jobBranch.exec(name)?.[1] ?? '');
 /** @param {Branch} branch - Remote ref
  * @param {Job|undefined} job - Job matching the name
  * @param {Project} project - Pinned repository */
-function ownership(branch, job, project) {
+const ownership = (branch, job, project) => {
   if (!jobName.test(branch.name)) {
     return 'foreign name';
   }
@@ -162,7 +165,7 @@ function ownership(branch, job, project) {
     return 'no matching job';
   }
   return job.metadata.commit === branch.commit.sha ? null : 'tip changed';
-}
+};
 
 /** @param {Job} job - Any round of a review
  * @returns {string} The work that started it */
@@ -171,7 +174,7 @@ const rootOf = job => job.autopilot?.root ?? job.id;
 /** @param {Job} job - Owner
  * @param {Snapshot} state - Project dependencies
  * @returns {string|undefined} What still needs the branch */
-function blocker(job, { held, jobs }) {
+const blocker = (job, { held, jobs }) => {
   const root = rootOf(job);
   for (const id of [root, job.series]) {
     const status = jobs.get(id)?.autopilot?.status;
@@ -184,14 +187,14 @@ function blocker(job, { held, jobs }) {
       return held.get(key);
     }
   }
-}
+};
 
 /** @param {Branch} branch - Remote ref
  * @param {Job|undefined} job - Job matching the name
  * @param {Snapshot} state - Project dependencies
  * @param {Pick<Settings,'project'|'pulls'|'skip'> & {protectedRef:(ref:string)=>boolean}} settings - Current rules
  * @returns {string|undefined} Why it stays, whatever landed */
-function kept(branch, job, state, { project, pulls, skip, protectedRef }) {
+const kept = (branch, job, state, { project, pulls, skip, protectedRef }) => {
   const { name } = branch;
   if (branch.protected || protectedRef(`refs/heads/${name}`)) {
     return 'protected';
@@ -205,7 +208,7 @@ function kept(branch, job, state, { project, pulls, skip, protectedRef }) {
     skip ??
     (job && blocker(job, state))
   );
-}
+};
 
 /** Jobs can hold the same commit for different targets, so a landing says
  * nothing about the work of another review or on another branch.
@@ -221,18 +224,20 @@ const proofKey = (target, job, sha) =>
  * @param {Map<string,string|undefined>} tips - Targets
  * @param {Snapshot} state - Queue records
  * @returns {Promise<Map<string,Proof>>} What landed, by `proofKey` */
-async function recorded(options, tips, { landings, jobs }) {
+const recorded = async (options, tips, { landings, jobs }) => {
   /** @type {Map<string,Proof>} */
   const proofs = new Map();
-  for (const { base, entry, repaired } of landings) {
+  /** Record proofs only for a candidate still reachable from its target.
+   * @param {Landing} landing - Queue record */
+  const recordLanding = async ({ base, entry, repaired }) => {
     const { id, candidate, head, reviewedBase } = entry;
     const tip = tips.get(base);
     if (!tip || !candidate) {
-      continue;
+      return;
     }
     const there = await includesCommit(options, tip, candidate);
     if (!there) {
-      continue;
+      return;
     }
     const at = entry.leftAt ?? entry.finishedAt ?? entry.reviewedAt;
     for (const row of [entry, ...repaired]) {
@@ -252,60 +257,14 @@ async function recorded(options, tips, { landings, jobs }) {
         }
       }
     }
-  }
-  return proofs;
-}
+  };
 
-/** Work that a person landed in a commit of their own has no record. It counts
- * only if merging the branch would change nothing, whichever of its commits the
- * target may already know. A single start could hide what a later commit removes.
- * @param {GitOptions} options - Recovery repository
- * @param {string} tip - Target
- * @param {string} sha - Branch
- * @returns {Promise<string|null|undefined>} Why nothing would be lost, or null
- * when Git could not compare */
-export async function onTarget(options, tip, sha) {
-  const missing = await git(
-    ['rev-list', '--boundary', '--reverse', sha, `^${tip}`, '--'],
-    options
-  );
-  const commits = missing.split('\n').filter(Boolean);
-  if (!commits.length) {
-    return 'landed';
+  for (const landing of landings) {
+    await recordLanding(landing);
   }
-  const fork = commits.find(commit => commit.startsWith('-'))?.slice(1);
-  if (!fork) {
-    // The histories share no commit.
-    return;
-  }
-  const trees = await git(
-    ['rev-parse', ...[fork, sha, tip].map(commit => `${commit}^{tree}`)],
-    options
-  );
-  const [before, after, target] = trees.trim().split('\n');
-  if (before === after) {
-    return;
-  }
-  for (const start of commits.map(commit => commit.replace(/^-/, ''))) {
-    try {
-      const merged = await git(
-        ['merge-tree', '--write-tree', `--merge-base=${start}`, tip, sha],
-        options
-      );
-      if (merged.trim() !== target) {
-        return;
-      }
-    } catch (error) {
-      // A conflict is an answer. Any other failure of Git is none: null.
-      const answered = error instanceof MergeConflictError;
-      if (answered || error instanceof GitFailure) {
-        return answered ? undefined : null;
-      }
-      throw error;
-    }
-  }
-  return 'already on the target';
-}
+
+  return proofs;
+};
 
 /** Results by archive and target, then by branch commit. They depend on nothing
  * but the two commits, so a backlog that cannot be cleaned up costs little per
@@ -317,7 +276,7 @@ const checked = new Map();
  * @param {string} target - Branch
  * @param {string|undefined} tip - Its commit
  * @returns {Map<string,string|null|undefined>} What is known about that commit */
-function resultsOf({ cwd }, target, tip) {
+const resultsOf = ({ cwd }, target, tip) => {
   const key = JSON.stringify([cwd, target]);
   let known = checked.get(key);
   if (!known || known.tip !== tip) {
@@ -325,14 +284,14 @@ function resultsOf({ cwd }, target, tip) {
     checked.set(key, known);
   }
   return known.reasons;
-}
+};
 
 /** The branch a job's work is for.
  * @param {Job} job - Owner of a branch
  * @param {Snapshot['jobs']} jobs - Project history
  * @param {string} base - Default branch
  * @returns {string} Its target */
-function targetOf(job, jobs, base) {
+const targetOf = (job, jobs, base) => {
   const seen = new Set();
   /** @type {Job|undefined} */
   let next = job;
@@ -345,13 +304,13 @@ function targetOf(job, jobs, base) {
     next = jobs.get(from);
   }
   return base;
-}
+};
 
 /** @param {Remote} remote - Recovery repository
  * @param {Finished[]} finished - Branches nothing else needs
  * @param {Snapshot} state - Dependencies
  * @returns {Promise<(row:Finished)=>Promise<Proof|undefined>>} Whether the target has the work of a branch */
-async function prover({ options, url }, finished, state) {
+const prover = async ({ options, url }, finished, state) => {
   /** @type {Map<string,string|undefined>} */
   const tips = new Map();
   for (const target of [
@@ -374,10 +333,11 @@ async function prover({ options, url }, finished, state) {
     ({ branch, target }) => !known(target).has(branch.commit.sha)
   );
   const heads = [...new Set(unknown.map(({ branch }) => branch.commit.sha))];
-  for (let i = 0; i < heads.length; i += 100) {
-    await fetchTips(options, url, heads.slice(i, i + 100));
+  for (let i = 0; i < heads.length; i += FETCH_HEADS) {
+    await fetchTips(options, url, heads.slice(i, i + FETCH_HEADS));
   }
   const proofs = await recorded(options, tips, state);
+
   return async ({ branch, job, target }) => {
     const { sha } = branch.commit;
     const tip = tips.get(target);
@@ -391,9 +351,10 @@ async function prover({ options, url }, finished, state) {
       reasons.set(sha, found);
     }
     const reason = reasons.get(sha);
+
     return reason ? { reason } : undefined;
   };
-}
+};
 
 /** Work somebody landed outside the queue has no landing time, and its job can
  * be long over by then. The first look that finds it on the target counts.
@@ -401,12 +362,13 @@ async function prover({ options, url }, finished, state) {
  * @param {Sightings[string]|undefined} known - Earlier look
  * @param {number} now - Current time
  * @returns {Sightings[string]} When it was first seen there */
-function sighting({ branch, target }, known, now) {
+const sighting = ({ branch, target }, known, now) => {
   const { sha } = branch.commit;
+
   return known?.sha === sha && known.target === target
     ? known
     : { sha, target, at: now };
-}
+};
 
 /** Only work that is on its target loses its branch.
  * @param {Remote} remote - Recovery repository

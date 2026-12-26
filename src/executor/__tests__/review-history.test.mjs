@@ -21,6 +21,7 @@ import { git } from '#test/executor.mjs';
 import { TEST_COMMIT } from '#test/remote.mjs';
 
 import { removeHistory } from '../review-history.mjs';
+import { restoreBuiltinsAfter } from './fixtures/builtin-mocks.mjs';
 import { jailHome, jailJob } from './fixtures/jail-home.mjs';
 
 /** @import { TestContext } from 'node:test' */
@@ -324,10 +325,7 @@ it('stays closed to jobs while it is copied to another file system', async t => 
     }
   );
   syncBuiltinESMExports();
-  t.after(() => {
-    t.mock.restoreAll();
-    syncBuiltinESMExports();
-  });
+  restoreBuiltinsAfter(t);
 
   const { root } = await h.review('j_review', commit, h.base);
   assert.deepEqual(modes, [0o700]);

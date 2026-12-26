@@ -1,19 +1,22 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { isAccessible } from '#core/fs.mjs';
+import { installManifest, installOptions } from '#runners/claude/install.mjs';
+import { MAX_SLOTS } from '#runners/constants.mjs';
+import {
+  githubInstallOptions,
+  githubManifest,
+} from '#runners/github/install.mjs';
+import { kindOptions, runnerKind } from '#runners/kinds.mjs';
 import { FAKE_CODEX } from '#test/codex-driver.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { installManifest, installOptions } from '../../claude/install.mjs';
-import { MAX_SLOTS } from '../../constants.mjs';
-import { githubInstallOptions, githubManifest } from '../../github/install.mjs';
-import { kindOptions, runnerKind } from '../../kinds.mjs';
 import { START_MARKER } from '../constants.mjs';
 import {
   codexInstallManifest,
@@ -368,7 +371,7 @@ describe('codex kind and the fake codex', () => {
     });
     const socket = join(home, 'app-server-control', 'app-server-control.sock');
 
-    await waitUntil(() => existsSync(socket), { what: 'the control socket' });
+    await waitUntil(() => isAccessible(socket), { what: 'the control socket' });
 
     const paired = await runFake(['remote-control', 'pair', '--json'], home);
 

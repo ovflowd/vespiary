@@ -18,7 +18,7 @@ import { usePrefixedId } from './ui.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { MarkdownProps } from './markdown/types.d.ts' */
-/** @import { TextFieldProps } from './fields.mjs' */
+/** @import { TextFieldProps } from './fields/types.d.ts' */
 
 export { MarkdownHelpLink } from './markdown-editor-parts.mjs';
 

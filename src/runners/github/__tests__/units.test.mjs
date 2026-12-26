@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import {
   chmod,
   mkdir,
@@ -17,16 +16,17 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { METADATA_DENY } from '#core/constants.mjs';
-import { startFakeGithub } from '#test/fake-github.mjs';
-import { runRootScript, statAnswers } from '#test/root-script.mjs';
-import { swapFolders } from '#test/swapped-folders.mjs';
-
+import { assertAccessible } from '#runners/__tests__/paths.mjs';
 import {
   installManifest,
   installOptions,
   planRunnerInstall,
-} from '../../claude/install.mjs';
-import { manifestSchema } from '../../manifest.mjs';
+} from '#runners/claude/install.mjs';
+import { manifestSchema } from '#runners/manifest.mjs';
+import { startFakeGithub } from '#test/fake-github.mjs';
+import { runRootScript, statAnswers } from '#test/root-script.mjs';
+import { swapFolders } from '#test/swapped-folders.mjs';
+
 import { createGithubClient } from '../client.mjs';
 import { createGithubHost, RUNNERS_CGROUP, sliceCgroupPath } from '../host.mjs';
 import {
@@ -194,10 +194,10 @@ describe('GitHub runner units', () => {
       });
       const accepted = run();
       assert.equal(accepted.status, 0, accepted.stderr);
-      assert.equal(existsSync(given), false);
+      await assertAccessible(given, false);
       const copied = await readFile(join(out, '1.start'), 'utf8');
       assert.equal(copied, 'ACTIONS_RUNNER_INPUT_JITCONFIG=eyJhIjoxMH0=\n');
-      assert.equal(existsSync(join(out, '1.register')), false);
+      await assertAccessible(join(out, '1.register'), false);
 
       // A registration goes to its own file, which the unit deletes before
       // the listener, and the JIT file from an earlier start is gone.
@@ -208,7 +208,7 @@ describe('GitHub runner units', () => {
       );
       const registered = run();
       assert.equal(registered.status, 0, registered.stderr);
-      assert.equal(existsSync(join(out, '1.start')), false);
+      await assertAccessible(join(out, '1.start'), false);
       const registration = await readFile(join(out, '1.register'), 'utf8');
       assert.match(registration, /^ACTIONS_RUNNER_INPUT_TOKEN=AREG$/m);
       await rm(join(out, '1.register'));
@@ -217,7 +217,7 @@ describe('GitHub runner units', () => {
       const linked = run();
       assert.equal(linked.status, 1);
       assert.match(linked.stderr, /not a regular file/);
-      assert.equal(existsSync(join(out, '1.start')), false);
+      await assertAccessible(join(out, '1.start'), false);
       const untouched = await readFile(secret, 'utf8');
       assert.equal(untouched, 'root:secret\n');
 
@@ -226,14 +226,14 @@ describe('GitHub runner units', () => {
       const open = run();
       assert.equal(open.status, 1);
       assert.match(open.stderr, /mode 644/);
-      assert.equal(existsSync(join(out, '1.start')), false);
+      await assertAccessible(join(out, '1.start'), false);
 
       // A daemon that kept the file open and grows it after root's check.
       await writeFile(given, 'x=1\n', { mode: 0o600 });
       const grown = run({ growFile: { name: '/taken', bytes: 70_000 } });
       assert.equal(grown.status, 1);
       assert.match(grown.stderr, /too large/);
-      assert.equal(existsSync(join(out, '1.start')), false);
+      await assertAccessible(join(out, '1.start'), false);
       assert.deepEqual(statAnswers(root, '/copy'), ['65537'], 'copied no more');
 
       // The daemon swapped its directory for a link to someone else's.
@@ -247,7 +247,7 @@ describe('GitHub runner units', () => {
       const swapped = run();
       assert.equal(swapped.status, 1);
       assert.match(swapped.stderr, /no directory/);
-      assert.equal(existsSync(join(elsewhere, 'slot-1.env')), true);
+      await assertAccessible(join(elsewhere, 'slot-1.env'), true);
 
       // A directory of someone other than the daemon named at install, as
       // the directory's own owner no longer vouches for it.
@@ -257,7 +257,7 @@ describe('GitHub runner units', () => {
       const foreign = run({ writer: '999999' });
       assert.equal(foreign.status, 1);
       assert.match(foreign.stderr, /is not its writer's/);
-      assert.equal(existsSync(given), true);
+      await assertAccessible(given, true);
 
       // The daemon swaps its directory for a link right after root checked
       // it: root stays in the directory it entered.
@@ -265,7 +265,7 @@ describe('GitHub runner units', () => {
       assert.equal(raced.status, 0, raced.stderr);
       const kept = await readFile(join(out, '1.start'), 'utf8');
       assert.equal(kept, 'mine\n', "the checked directory's file");
-      assert.equal(existsSync(join(elsewhere, 'slot-1.env')), true);
+      await assertAccessible(join(elsewhere, 'slot-1.env'), true);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
@@ -322,7 +322,7 @@ describe('GitHub runner units', () => {
         'utf8'
       );
       assert.equal(listenerArgs, 'run\n');
-      assert.equal(existsSync(join(root, 'config.sh.env')), false);
+      await assertAccessible(join(root, 'config.sh.env'), false);
 
       // Root's slot-credential hands a registration as N.register only.
       await rm(startFile);
@@ -577,8 +577,8 @@ describe('GitHub job hooks', () => {
     const events = await takeEvents(root, 1);
     assert.equal(events.length, 1);
     assert.equal(events[0]?.repo, 'acme/api');
-    assert.equal(existsSync(join(dir, '1-started.json')), false);
-    assert.equal(existsSync(join(root, 'secret')), true);
+    await assertAccessible(join(dir, '1-started.json'), false);
+    await assertAccessible(join(root, 'secret'), true);
     const got1 = await takeEvents(root, 9);
     assert.deepEqual(got1, []);
   });
@@ -708,10 +708,9 @@ describe('GitHub runner release', () => {
     assert.equal(got2, '2.339.1');
     const got3 = await cachedVersion(cache);
     assert.equal(got3, '2.339.1');
-    assert.ok(
-      existsSync(
-        join(cache, 'ci', 'cache', '2.339.1', 'bin', 'Runner.Listener')
-      )
+    await assertAccessible(
+      join(cache, 'ci', 'cache', '2.339.1', 'bin', 'Runner.Listener'),
+      true
     );
     const got4 = await ensure(cache);
     assert.equal(got4, '2.339.1');
@@ -723,7 +722,7 @@ describe('GitHub runner release', () => {
     await assert.rejects(ensure(cache), /does not match GitHub's SHA-256/);
     const got5 = await cachedVersion(cache);
     assert.equal(got5, null);
-    assert.equal(existsSync(join(cache, 'ci', 'cache', '2.339.1')), false);
+    await assertAccessible(join(cache, 'ci', 'cache', '2.339.1'), false);
 
     offer(
       createHash('sha256').update(archive).digest('hex'),

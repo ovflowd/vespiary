@@ -85,3 +85,40 @@ export const markedCheck = (name, text, { mark, old, again }) => {
         stale: true,
       };
 };
+
+/**
+ * A check whose detail depends on the outcome.
+ *
+ * @param {string} name - What was checked
+ * @param {boolean} ok - Whether it passed
+ * @param {[string, string]} details - What to say when it passed, and when
+ * not
+ * @returns {DoctorCheck} The check
+ */
+export const check = (name, ok, [passed, failed]) => ({
+  name,
+  ok,
+  detail: ok ? passed : failed,
+});
+/** A damaged manifest is stale, while a missing one may be intentional.
+ * @template T
+ * @param {string} name - Installation label
+ * @param {()=>Promise<T|null>} read - Provider's reader
+ * @param {(manifest:T|null)=>[string,string]} details - Diagnostic wording
+ * @returns {Promise<{manifest:T|null,check:DoctorCheck}>} Manifest and result
+ */
+export const diagnoseManifest = async (name, read, details) => {
+  try {
+    const manifest = await read();
+    return {
+      manifest,
+      check: check(name, manifest !== null, details(manifest)),
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      manifest: null,
+      check: { ...check(name, false, ['', message]), stale: true },
+    };
+  }
+};

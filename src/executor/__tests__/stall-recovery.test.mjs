@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 
 import { unavailable } from '#core/errors.mjs';
 import {
+  cleanupExecutors,
   createExecutorHarness,
   isAlive,
   waitForState,
@@ -28,10 +29,7 @@ describe('a job whose agent hangs', () => {
       stallTimeoutMin: 1,
     });
     const executor = h.executor({ sampleJobActivity: quiet });
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await executor.start();
     await waitForState(h.services, job.id, ['running']);
     const first = await agentOf(h, job.id);
@@ -85,10 +83,7 @@ describe('a job whose agent hangs', () => {
         return { cpuUsec, ioBytes: 1 };
       },
     });
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await executor.start();
     await waitForState(h.services, job.id, ['running']);
     await agentOf(h, job.id);
@@ -116,10 +111,7 @@ describe('a job whose agent hangs', () => {
       stallTimeoutMin: 1,
     });
     const executor = h.executor({ sampleJobActivity: quiet });
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await executor.start();
     await waitForState(h.services, job.id, ['running']);
     const agent = await agentOf(h, job.id);

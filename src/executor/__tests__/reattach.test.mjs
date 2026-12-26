@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 import { pathExists, readJson, writeJsonAtomic } from '#core/fs.mjs';
 import { authorize } from '#mcp/tool-decision.mjs';
 import {
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   isAlive,
@@ -72,11 +73,7 @@ describe('executor restart', () => {
     const job = await startLongJob(h, { FAKE_AGENT_PAUSE_FILE: pause });
     const first = h.executor();
     const second = h.executor();
-    t.after(async () => {
-      await first.stop();
-      await second.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, first, second);
     await first.start();
     await waitForState(h.services, job.id, ['running']);
     const info = await pidInfo(h, job.id);
@@ -138,11 +135,7 @@ describe('executor restart', () => {
     const job = await startLongJob(h, { FAKE_AGENT_SLEEP_MS: '2000' }, 1);
     const first = h.executor({ monitorMs: 60_000 });
     const second = h.executor({ monitorMs: 300 });
-    t.after(async () => {
-      await first.stop();
-      await second.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, first, second);
     await first.start();
     await waitForState(h.services, job.id, ['running']);
     await pidInfo(h, job.id);
@@ -177,11 +170,7 @@ describe('executor restart', () => {
     const job = await startLongJob(h, { FAKE_AGENT_SLEEP_MS: '300' });
     const first = h.executor();
     const second = h.executor();
-    t.after(async () => {
-      await first.stop();
-      await second.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, first, second);
     await first.start();
     await waitForState(h.services, job.id, ['running']);
     await first.stop();
@@ -206,11 +195,7 @@ describe('executor restart', () => {
     // Only `check()` runs the monitor, so it is the one check in flight.
     const first = h.executor({ monitorMs: 60_000 });
     const second = h.executor();
-    t.after(async () => {
-      await first.stop();
-      await second.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, first, second);
     await first.start();
     await waitForState(h.services, job.id, ['running']);
     await waitUntil(() => pathExists(h.paths.job(job.id).status), {
@@ -269,11 +254,7 @@ describe('executor restart', () => {
       const job = await startLongJob(h, { FAKE_AGENT_SLEEP_MS: '30000' }, 1);
       const first = h.executor();
       const second = h.executor();
-      t.after(async () => {
-        await first.stop();
-        await second.stop();
-        await h.cleanup();
-      });
+      cleanupExecutors(t, h, first, second);
       await first.start();
       await waitForState(h.services, job.id, ['running']);
       const info = await pidInfo(h, job.id);
@@ -375,10 +356,7 @@ describe('executor restart', () => {
     const h = await createExecutorHarness();
     const job = await startLongJob(h, {}, 1);
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     const leased = await h.services.queue.lease({ nodeId: h.nodeId });
     assert.equal(leased?.id, job.id);
     await executor.start();

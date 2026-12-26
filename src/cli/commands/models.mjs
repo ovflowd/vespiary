@@ -263,6 +263,21 @@ export const registerModelCommands = (io, program) => {
 };
 
 /**
+ * Selects the runtime and node for an operation on a model.
+ *
+ * @param {Command} command - The model command
+ * @returns {Command} The command with runtime and node options
+ */
+const modelRuntimeOptions = command =>
+  command
+    .option(
+      '--runtime <id>',
+      'ollama (default) or mlx',
+      choice(RUNTIMES, '--runtime')
+    )
+    .option('--node <id>', NODE_OPTION);
+
+/**
  * Registers `models pull`, which follows the pull unless `--no-wait`.
  *
  * @param {Io} io - The process streams and environment
@@ -270,15 +285,11 @@ export const registerModelCommands = (io, program) => {
  * @returns {void}
  */
 const registerPull = (io, models) => {
-  const pull = models
-    .command('pull')
-    .argument('<model>', 'such as qwen3:8b, or a Hugging Face repo for MLX')
-    .option(
-      '--runtime <id>',
-      'ollama (default) or mlx',
-      choice(RUNTIMES, '--runtime')
-    )
-    .option('--node <id>', NODE_OPTION)
+  const pull = modelRuntimeOptions(
+    models
+      .command('pull')
+      .argument('<model>', 'such as qwen3:8b, or a Hugging Face repo for MLX')
+  )
     .option('--no-wait', 'start the pull and return')
     .description('download a model onto a node');
 
@@ -330,16 +341,9 @@ const registerPull = (io, models) => {
  * @returns {void}
  */
 const registerRemove = (io, models) => {
-  const rm = models
-    .command('rm')
-    .argument('<model>', 'the model to remove')
-    .option(
-      '--runtime <id>',
-      'ollama (default) or mlx',
-      choice(RUNTIMES, '--runtime')
-    )
-    .option('--node <id>', NODE_OPTION)
-    .description('delete a model from a node');
+  const rm = modelRuntimeOptions(
+    models.command('rm').argument('<model>', 'the model to remove')
+  ).description('delete a model from a node');
 
   bind(io, clientOptions(rm), async (ctx, model) => {
     const client = await ctx.client();

@@ -15,9 +15,8 @@ import {
 } from '../auth/guard.mjs';
 import {
   assertSeesJob,
-  readScope,
+  listProjectScope,
   visibleJob,
-  visibleProject,
   withVisibleParents,
 } from '../auth/scope.mjs';
 import {
@@ -100,11 +99,7 @@ export const tailQuery = z
 const listJobs = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');
   const auth = authOf(request);
-  const projectIds = await readScope(ctx.services, auth);
-
-  if (query.project && projectIds) {
-    await visibleProject(ctx.services, auth, query.project);
-  }
+  const projectIds = await listProjectScope(ctx.services, auth, query.project);
 
   const page = await ctx.services.jobs.page({
     state: query.state,

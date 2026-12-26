@@ -6,6 +6,7 @@ import { PendingView } from '../../pages/approvals/pending.mjs';
 import { SingleView } from '../../pages/approvals/single.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { Toasts } from '../toasts.mjs';
+import layout from './story-layout.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -114,9 +115,9 @@ export const Single = {
   render: () =>
     html`<h1 id="page-title" tabindex="-1">Approvals</h1>
       <h2>Pending</h2>
-      <div style="height: 100vh"></div>
+      <div class=${layout.viewportSpacer}></div>
       <${SingleView} reference="R18" />
-      <div style="height: 100vh"></div>
+      <div class=${layout.viewportSpacer}></div>
       <${ConfirmHost} />`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);

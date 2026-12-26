@@ -7,6 +7,7 @@ import {
   alertOnHostKey,
   projectRemote,
   refreshSnapshot,
+  sourceOperation,
   writeTarget,
 } from './manager.mjs';
 import { withWriteLease } from './write-lease.mjs';
@@ -76,7 +77,7 @@ const applyOne = async (deps, write, { signal, retried }) => {
     return refuseMissing(deps, write, { error, retried });
   }
 
-  const { remote, credentials } = target;
+  const { remote } = target;
   let outcome;
 
   if (!sameTarget(write, remote)) {
@@ -85,15 +86,7 @@ const applyOne = async (deps, write, { signal, retried }) => {
 
   try {
     const result = await applyWrite({
-      home: deps.paths.home,
-      project: project.id,
-      repoDir: deps.paths.repo(project.name),
-      remote,
-      credentials,
-      tools: deps.tools,
-      git: deps.git,
-      sync: project.sync,
-      clock: deps.clock,
+      ...sourceOperation(deps, project, target),
       write,
       signal,
     });

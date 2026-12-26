@@ -5,6 +5,7 @@ import {
   isVespiaryError,
 } from '#core/errors.mjs';
 
+import { SERIALIZABLE } from './constants.mjs';
 import {
   grant,
   assigned,
@@ -40,32 +41,29 @@ const importFiles = async (deps, p, q) => {
     throw forbidden('Only people can import files');
   }
   const { kind, project } = destination(p, q, undefined);
-  return deps.tx.run(
-    async () => {
-      const rows = await read(deps, p, {
-        action: 'list',
+  return deps.tx.run(async () => {
+    const rows = await read(deps, p, {
+      action: 'list',
+      scope: kind,
+      projectId: project,
+    });
+    const plans = preview(q, rows);
+    if (q.action === 'preview') {
+      return fileResult(plans, q.perFile);
+    }
+    const ids = [];
+    for (const section of plans.flatMap(plan => plan.sections)) {
+      const id = await write(deps, p, {
+        ...section,
+        action: 'import',
+        status: 'pending',
         scope: kind,
         projectId: project,
       });
-      const plans = preview(q, rows);
-      if (q.action === 'preview') {
-        return fileResult(plans, q.perFile);
-      }
-      const ids = [];
-      for (const section of plans.flatMap(plan => plan.sections)) {
-        const id = await write(deps, p, {
-          ...section,
-          action: 'import',
-          status: 'pending',
-          scope: kind,
-          projectId: project,
-        });
-        ids.push(id);
-      }
-      return fileResult(plans, q.perFile, ids);
-    },
-    { serializable: true }
-  );
+      ids.push(id);
+    }
+    return fileResult(plans, q.perFile, ids);
+  }, SERIALIZABLE);
 };
 
 /** Apply one change or a structured import, then index the new text.
@@ -74,25 +72,22 @@ const importFiles = async (deps, p, q) => {
  * @param {Input} q - Command
  */
 const change = async (deps, p, q) => {
-  const result = await deps.tx.run(
-    async () => {
-      const ids = [];
-      if (q.action === 'import') {
-        if (!q.items) {
-          throw invalid('Expected items');
-        }
-        for (const item of q.items) {
-          const id = await write(deps, p, { ...item, action: 'import' });
-          ids.push(id);
-        }
-      } else {
-        const id = await write(deps, p, q);
+  const result = await deps.tx.run(async () => {
+    const ids = [];
+    if (q.action === 'import') {
+      if (!q.items) {
+        throw invalid('Expected items');
+      }
+      for (const item of q.items) {
+        const id = await write(deps, p, { ...item, action: 'import' });
         ids.push(id);
       }
-      return { ids };
-    },
-    { serializable: true }
-  );
+    } else {
+      const id = await write(deps, p, q);
+      ids.push(id);
+    }
+    return { ids };
+  }, SERIALIZABLE);
   if (['create', 'update', 'approve', 'restore', 'merge'].includes(q.action)) {
     const items = await read(deps, p, { action: 'list', id: result.ids[0] });
     await similarities(deps, items);

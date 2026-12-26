@@ -1,6 +1,7 @@
 /**
  * @import {
  *   EventErrorHandler,
+ *   EventBusOptions,
  *   EventListener,
  *   VespiaryEvent,
  * } from './types.d.ts'
@@ -38,7 +39,7 @@ export class EventBus {
   /**
    * Creates an empty bus.
    *
-   * @param {{ onError?: EventErrorHandler }} [options] - Receives what a
+   * @param {EventBusOptions} [options] - Receives what a
    * listener throws
    */
   constructor(options = {}) {
@@ -160,7 +161,7 @@ export class EventBus {
 /**
  * Creates an in-process event bus.
  *
- * @param {{ onError?: EventErrorHandler }} [options] - Receives what a
+ * @param {EventBusOptions} [options] - Receives what a
  * listener throws
  * @returns {EventBus} The bus
  */

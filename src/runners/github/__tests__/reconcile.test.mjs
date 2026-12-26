@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import {
   chmod,
   mkdir,
@@ -7,7 +6,6 @@ import {
   readFile,
   rename,
   rm,
-  stat,
   writeFile,
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -16,17 +14,19 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { SECOND_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
+import { assertAccessible } from '#runners/__tests__/paths.mjs';
+import { createRunnerFiles } from '#runners/files.mjs';
+import { ciUnit, runnerLayout } from '#runners/manifest.mjs';
+import { createReconciler } from '#runners/reconciler.mjs';
+import { watchRunners } from '#runners/watch.mjs';
 import { createCiDriver } from '#test/ci-driver.mjs';
 import { TEST_NODE_ID } from '#test/constants.mjs';
 import { startFakeGithub } from '#test/fake-github.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { createRunnerFiles } from '../../files.mjs';
-import { ciUnit, runnerLayout } from '../../manifest.mjs';
-import { createReconciler } from '../../reconciler.mjs';
-import { watchRunners } from '../../watch.mjs';
 import { githubInstallOptions, githubManifest } from '../install.mjs';
+import { captureEnvironment } from './environment.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
 
@@ -59,7 +59,8 @@ describe('GitHub Actions runner pools', () => {
   let envFiles;
   let free = 500 * 1024 ** 3;
 
-  beforeEach(async () => {
+  /** Prepare the fake installation, API and unit driver for each pool. */
+  const preparePool = async () => {
     t = await createTestServices();
     dir = await mkdtemp(join(tmpdir(), 'vespiary-gha-'));
     control = join(dir, 'control');
@@ -92,16 +93,8 @@ describe('GitHub Actions runner pools', () => {
     envFiles = [];
     free = 500 * 1024 ** 3;
     logs = [];
-    const start = driver.start.bind(driver);
-    driver.start = async unit => {
-      const n = Number(/@(\d+)/.exec(unit)?.[1]);
-      const file = runnerLayout(manifest).ciEnv(n);
-      const info = await stat(file);
-      envModes.push((info.mode & 0o777).toString(8));
-      const hoisted1 = await readFile(file, 'utf8');
-      envFiles.push(hoisted1);
-      await start(unit);
-    };
+    captureEnvironment(driver, manifest, envFiles, mode => envModes.push(mode));
+
     ctx = {
       services: t.services,
       nodeId: TEST_NODE_ID,
@@ -128,7 +121,8 @@ describe('GitHub Actions runner pools', () => {
         ensureRunner: async () => '2.339.1',
       },
     };
-  });
+  };
+  beforeEach(preparePool);
 
   afterEach(async () => {
     await driver.stopAll();
@@ -249,28 +243,28 @@ describe('GitHub Actions runner pools', () => {
     }
     assert.deepEqual(envModes, ['600']);
     assert.match(envFiles[0] ?? '', /^ACTIONS_RUNNER_INPUT_JITCONFIG=/);
-    assert.equal(existsSync(runnerLayout(manifest).ciEnv(1)), false);
+    await assertAccessible(runnerLayout(manifest).ciEnv(1), false);
 
     const name = await online(pool.id);
     await tick();
-    const hoisted2 = await slot(pool.id);
-    assert.equal(hoisted2.state, 'idle');
-    const hoisted3 = await t.services.runners.getPool(pool.id);
-    assert.equal(hoisted3.status.state, 'running');
+    const idleSlot = await slot(pool.id);
+    assert.equal(idleSlot.state, 'idle');
+    const runningPool = await t.services.runners.getPool(pool.id);
+    assert.equal(runningPool.status.state, 'running');
 
-    const hoisted4 = await readFile(join(control, `${name}.argv.json`), 'utf8');
-    const argv = JSON.parse(hoisted4);
+    const argvText = await readFile(join(control, `${name}.argv.json`), 'utf8');
+    const argv = JSON.parse(argvText);
     assert.ok(argv.inputs.includes('ACTIONS_RUNNER_INPUT_JITCONFIG'));
     assert.equal(
       JSON.stringify(argv.argv).includes(fake.jitConfigs[0] ?? 'x'),
       false
     );
 
-    const hoisted5 = await t.services.runners.getPool(pool.id);
-    const hoisted6 = await t.services.runners.listSlots(pool.id);
+    const storedPool = await t.services.runners.getPool(pool.id);
+    const storedSlots = await t.services.runners.listSlots(pool.id);
     // Neither the credential nor the JIT config is in the API's data, the
     // events, the audit log or the logs.
-    const seen = JSON.stringify([hoisted5, hoisted6, t.recorded, logs]);
+    const seen = JSON.stringify([storedPool, storedSlots, t.recorded, logs]);
     assert.equal(seen.includes(TOKEN), false);
     assert.equal(seen.includes(fake.jitConfigs[0] ?? 'x'), false);
     assert.ok(fake.calls.every(call => call.auth === `Bearer ${TOKEN}`));
@@ -321,8 +315,8 @@ describe('GitHub Actions runner pools', () => {
     await waitUntil(() => registered(first)?.busy === true, { what: 'busy' });
     await waitUntil(async () => {
       await tick();
-      const hoisted7 = await slot(pool.id);
-      return hoisted7.state === 'busy';
+      const observedSlot = await slot(pool.id);
+      return observedSlot.state === 'busy';
     });
     const busy = await slot(pool.id);
     assert.equal(
@@ -345,8 +339,8 @@ describe('GitHub Actions runner pools', () => {
     assert.equal(jobs[0].result, 'completed');
     assert.equal(jobs[0].runner, first);
     assert.equal(fake.count(/POST .*generate-jitconfig/), 2);
-    const hoisted8 = await slot(pool.id);
-    const second = hoisted8.runnerName;
+    const replacement = await slot(pool.id);
+    const second = replacement.runnerName;
     assert.notEqual(second, first);
     assert.ok(driver.running.has(1));
   });
@@ -363,10 +357,10 @@ describe('GitHub Actions runner pools', () => {
     current = createReconciler(ctx, deps);
     await tick();
     await tick();
-    const hoisted9 = await slot(pool.id);
-    assert.equal(hoisted9.state, 'busy');
-    const hoisted10 = await slot(pool.id);
-    assert.equal(hoisted10.runnerName, name);
+    const busySlot = await slot(pool.id);
+    assert.equal(busySlot.state, 'busy');
+    const activeSlot = await slot(pool.id);
+    assert.equal(activeSlot.runnerName, name);
     assert.equal(fake.count(/POST .*generate-jitconfig/), 1);
     assert.equal(
       driver.calls.filter(call => call.startsWith('stop')).length,
@@ -395,17 +389,17 @@ describe('GitHub Actions runner pools', () => {
     await t.services.runners.setDesired(pool.id, { desired: 'drained' });
     await tick(current, 1 * SECOND_MS);
     assert.equal(fake.count(/DELETE .*\/actions\/runners\/\d+/), 1);
-    const hoisted11 = await slot(pool.id);
-    assert.equal(hoisted11.state, 'draining');
+    const drainingSlot = await slot(pool.id);
+    assert.equal(drainingSlot.state, 'draining');
     assert.equal(driver.calls.includes(`stop ${ciUnit(1)}`), false);
 
     await tick();
     assert.ok(driver.calls.includes(`stop ${ciUnit(1)}`));
     await driver.exited(1);
     await tick();
-    const hoisted12 = await t.services.runners.getPool(pool.id);
-    assert.equal(hoisted12.status.state, 'drained');
-    assert.equal(existsSync(join(control, `${name}.cancelled`)), false);
+    const drainedPool = await t.services.runners.getPool(pool.id);
+    assert.equal(drainedPool.status.state, 'drained');
+    await assertAccessible(join(control, `${name}.cancelled`), false);
     assert.equal(fake.count(/POST .*generate-jitconfig/), 1);
   });
 
@@ -424,15 +418,15 @@ describe('GitHub Actions runner pools', () => {
       driver.calls.some(call => call.startsWith('stop')),
       false
     );
-    const hoisted13 = await slot(pool.id);
-    assert.equal(hoisted13.state, 'busy');
+    const busySlot = await slot(pool.id);
+    assert.equal(busySlot.state, 'busy');
 
     await tell(name, { job: { repo: 'acme/api', runId: 9 }, finish: true });
     await driver.exited(1);
     await tick();
-    assert.equal(existsSync(join(control, `${name}.cancelled`)), false);
-    const hoisted14 = await slot(pool.id);
-    assert.equal(hoisted14.state, 'disabled');
+    await assertAccessible(join(control, `${name}.cancelled`), false);
+    const disabledSlot = await slot(pool.id);
+    assert.equal(disabledSlot.state, 'disabled');
     assert.equal(fake.count(/POST .*generate-jitconfig/), 1);
   });
 
@@ -450,19 +444,19 @@ describe('GitHub Actions runner pools', () => {
       body: { message: 'Job still running' },
     });
     await tick(current, 1 * SECOND_MS);
-    const hoisted15 = await slot(pool.id);
-    assert.equal(hoisted15.state, 'busy');
-    const hoisted16 = await slot(pool.id);
-    assert.equal(hoisted16.deregisteredAt ?? null, null);
+    const busySlot = await slot(pool.id);
+    assert.equal(busySlot.state, 'busy');
+    const registeredSlot = await slot(pool.id);
+    assert.equal(registeredSlot.deregisteredAt ?? null, null);
 
     // The delete goes through, then a job shows up before the grace ends.
     await tick();
-    const hoisted18 = await slot(pool.id);
-    assert.ok(hoisted18.deregisteredAt);
+    const deregisteredSlot = await slot(pool.id);
+    assert.ok(deregisteredSlot.deregisteredAt);
     workers.add(1);
     await tick();
-    const hoisted19 = await slot(pool.id);
-    assert.equal(hoisted19.state, 'busy');
+    const lateJobSlot = await slot(pool.id);
+    assert.equal(lateJobSlot.state, 'busy');
     assert.equal(
       driver.calls.some(call => call.startsWith('stop')),
       false
@@ -472,7 +466,7 @@ describe('GitHub Actions runner pools', () => {
     await tick();
     assert.ok(driver.calls.includes(`stop ${ciUnit(1)}`));
     await driver.exited(1);
-    assert.equal(existsSync(join(control, `${name}.cancelled`)), false);
+    await assertAccessible(join(control, `${name}.cancelled`), false);
   });
 
   it('takes a slot out of service when its cleanup fails, alerts once, and brings it back on restart', async () => {
@@ -488,10 +482,10 @@ describe('GitHub Actions runner pools', () => {
     await tick();
     await tick();
 
-    const hoisted20 = await slot(pool.id);
-    assert.equal(hoisted20.state, 'out-of-service');
-    const hoisted21 = await slot(pool.id);
-    assert.match(hoisted21.outOfService, /cleanup failed \(docker\)/);
+    const retiredSlot = await slot(pool.id);
+    assert.equal(retiredSlot.state, 'out-of-service');
+    const failedSlot = await slot(pool.id);
+    assert.match(failedSlot.outOfService, /cleanup failed \(docker\)/);
     assert.equal(fake.count(/POST .*generate-jitconfig/), 1);
     const stored = await t.services.runners.getPool(pool.id);
     assert.ok(/** @type {any} */ (stored.status).problems.includes('cleanup'));
@@ -526,8 +520,8 @@ describe('GitHub Actions runner pools', () => {
     });
 
     await tick();
-    const hoisted22 = await t.services.runners.getPool(pool.id);
-    const status = /** @type {any} */ (hoisted22.status);
+    const observedPool = await t.services.runners.getPool(pool.id);
+    const status = /** @type {any} */ (observedPool.status);
     assert.equal(status.backoffUntil, t.clock.now() + 120 * SECOND_MS);
     assert.equal(driver.running.size, 0);
 
@@ -558,8 +552,8 @@ describe('GitHub Actions runner pools', () => {
     for (let pass = 0; pass < 60; pass += 1) {
       const before = fake.calls.length;
       await tick(current, 10 * SECOND_MS);
-      const hoisted = await t.services.runners.getPool(pool.id);
-      const status = /** @type {any} */ (hoisted.status);
+      const polledPool = await t.services.runners.getPool(pool.id);
+      const status = /** @type {any} */ (polledPool.status);
 
       if (fake.calls.length > before) {
         calls += 1;
@@ -597,8 +591,8 @@ describe('GitHub Actions runner pools', () => {
     });
 
     await tick();
-    const hoisted23 = await t.services.runners.getPool(pool.id);
-    const stored = /** @type {any} */ (hoisted23.status);
+    const updatedPool = await t.services.runners.getPool(pool.id);
+    const stored = /** @type {any} */ (updatedPool.status);
     assert.match(
       stored.lastError,
       /missing permission "Administration: write" \(repository\)/
@@ -618,8 +612,8 @@ describe('GitHub Actions runner pools', () => {
     const pool = await addRunning();
 
     await tick();
-    const hoisted24 = await t.services.runners.getPool(pool.id);
-    let stored = /** @type {any} */ (hoisted24.status);
+    const initialPool = await t.services.runners.getPool(pool.id);
+    let stored = /** @type {any} */ (initialPool.status);
     assert.equal(stored.state, 'blocked');
     assert.match(stored.lastError, /acme\/api is public/);
     assert.equal(fake.count(/generate-jitconfig/), 0);
@@ -646,8 +640,8 @@ describe('GitHub Actions runner pools', () => {
     await tick();
     fake.repos['acme/api'] = { private: false, visibility: 'public' };
     await tick(current, 5 * 60 * SECOND_MS);
-    const hoisted26 = await t.services.runners.getPool(pool.id);
-    stored = /** @type {any} */ (hoisted26.status);
+    const recoveredPool = await t.services.runners.getPool(pool.id);
+    stored = /** @type {any} */ (recoveredPool.status);
     assert.ok(stored.problems.includes('visibility'));
     assert.equal(fake.count(/DELETE .*\/actions\/runners\/\d+/), 1);
     await tick();
@@ -659,8 +653,8 @@ describe('GitHub Actions runner pools', () => {
     const pool = await addRunning({ scope: 'org:acme', group: 'ci' });
 
     await tick();
-    const hoisted27 = await t.services.runners.getPool(pool.id);
-    const stored = /** @type {any} */ (hoisted27.status);
+    const observedPool = await t.services.runners.getPool(pool.id);
+    const stored = /** @type {any} */ (observedPool.status);
     assert.equal(stored.state, 'blocked');
     assert.match(
       stored.lastError,
@@ -693,8 +687,8 @@ describe('GitHub Actions runner pools', () => {
   it('removes only stale registrations it created', async () => {
     const pool = await addRunning({}, 1);
     await tick();
-    const hoisted28 = await slot(pool.id);
-    const name = hoisted28.runnerName;
+    const activeSlot = await slot(pool.id);
+    const name = activeSlot.runnerName;
     const prefix = name.replace(/1-[a-z0-9]{6}$/, '');
     fake.runners.set(5, {
       id: 5,
@@ -728,7 +722,7 @@ describe('GitHub Actions runner pools', () => {
     await tick();
     await tick(current, 2 * 60 * SECOND_MS);
     await driver.exited(1);
-    assert.ok(existsSync(join(control, `${name}.cancelled`)));
+    await assertAccessible(join(control, `${name}.cancelled`), true);
 
     await tick();
     const jobs = await t.services.kv.get('runners', `github-jobs:${pool.id}`);
@@ -754,7 +748,7 @@ describe('GitHub Actions runner pools', () => {
 
     await tick(current, 2 * 60 * SECOND_MS);
     await driver.exited(1);
-    assert.ok(existsSync(join(control, `${name}.cancelled`)));
+    await assertAccessible(join(control, `${name}.cancelled`), true);
   });
 
   it('keeps reading hook files past ones the job made unreadable', async () => {
@@ -912,8 +906,8 @@ describe('GitHub Actions runner pools', () => {
     });
     await tick();
     await tick();
-    const hoisted = await t.services.runners.getPool(pool.id);
-    assert.equal(/** @type {any} */ (hoisted.status).registrations, 0);
+    const polledPool = await t.services.runners.getPool(pool.id);
+    assert.equal(polledPool.status.registrations, 0);
     const moved = await t.services.runners.updatePool(pool.id, {
       options: { scope: 'repo:acme/web', group: 'CI' },
     });
@@ -939,8 +933,10 @@ describe('GitHub Actions runner pools', () => {
     free = 1024 ** 3;
     await tick();
     assert.equal(fake.count(/generate-jitconfig/), 0);
-    const hoisted29 = await t.services.runners.getPool(pool.id);
-    assert.ok(/** @type {any} */ (hoisted29.status).problems.includes('disk'));
+    const unhealthyPool = await t.services.runners.getPool(pool.id);
+    assert.ok(
+      /** @type {any} */ (unhealthyPool.status).problems.includes('disk')
+    );
 
     free = 500 * 1024 ** 3;
     await t.services.nodes.setCapabilities(
@@ -957,8 +953,8 @@ describe('GitHub Actions runner pools', () => {
     assert.equal(fake.count(/generate-jitconfig/), 1);
     await online(pool.id);
     await tick();
-    const hoisted30 = await t.services.runners.slotsInUse(TEST_NODE_ID);
-    assert.equal(hoisted30, 1);
+    const slotsInUse = await t.services.runners.slotsInUse(TEST_NODE_ID);
+    assert.equal(slotsInUse, 1);
   });
 
   for (const persistent of [true, false]) {
@@ -1007,8 +1003,8 @@ describe('GitHub Actions runner pools', () => {
     });
     await t.services.runners.setDesired(pool.id, { desired: 'running' });
     await tick();
-    const hoisted31 = await t.services.runners.getPool(pool.id);
-    let stored = /** @type {any} */ (hoisted31.status);
+    const initialPool = await t.services.runners.getPool(pool.id);
+    let stored = /** @type {any} */ (initialPool.status);
     assert.match(stored.lastError, /no GitHub credential/);
     assert.equal(fake.calls.length, 0);
 
@@ -1016,8 +1012,8 @@ describe('GitHub Actions runner pools', () => {
     deps.readManifest = async () => ({ ...claudeOnly, kinds: [] });
     current = createReconciler(ctx, deps);
     await tick();
-    const hoisted32 = await t.services.runners.getPool(pool.id);
-    stored = hoisted32.status;
+    const updatedPool = await t.services.runners.getPool(pool.id);
+    stored = updatedPool.status;
     assert.equal(stored.state, 'not-installed');
   });
 });

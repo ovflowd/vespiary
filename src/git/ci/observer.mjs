@@ -1,23 +1,27 @@
+import { HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
 import { every } from '#core/schedule.mjs';
 import { settingsFor, fingerprint, stale } from '#services/ci.mjs';
 
 import { canAskAgain } from '../http.mjs';
 import { accessHint, Limited, reasonOf } from './client.mjs';
+import {
+  CI_TICK_MS,
+  CI_DEADLINE_MS,
+  CI_DISCOVERY_MS,
+  CI_REGISTRATION_MS,
+  CI_FAILURE_THRESHOLD,
+  CI_INITIAL_POLLS_MS,
+} from './constants.mjs';
 import { github, Unread } from './github.mjs';
 
-/** @import {Project} from '#services/types.d.ts' */
-/** @import {CiHost,Context,Result,Watch,Snapshot} from './types.d.ts' */
-
-const deadline = 7200000;
-const discover = 300000;
-const registration = 600000;
-/** Failures in a row before nobody should wait for the next try. */
-const lasting = 3;
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Project } from '#services/types.d.ts' */
+/** @import { CiHost, Context, Result, Watch, Snapshot } from './types.d.ts' */
 
 /** @param {number} retries - Failures in a row
  * @returns {number} Pause before the next read */
 const backoff = retries =>
-  Math.min(discover * 2 ** (Math.min(retries, 5) - 1), 3600000);
+  Math.min(CI_DISCOVERY_MS * 2 ** (Math.min(retries, 5) - 1), HOUR_MS);
 
 const partHint =
   'Grant the project’s GitHub account read access to Actions and Checks, or choose the workflows to watch, then refresh CI.';
@@ -28,12 +32,17 @@ const detailOf = error =>
   error instanceof Unread ? error.message : reasonOf(error);
 
 /** @param {Context} ctx - Daemon
- * @param {Watch} w - Target
+ * @param {Watch} watch - Target
  * @param {string} reason - What failed
  * @param {string} [message] - Which work it stopped */
-const report = (ctx, w, reason, message = 'Could not read CI from GitHub') =>
+const report = (
+  ctx,
+  watch,
+  reason,
+  message = 'Could not read CI from GitHub'
+) =>
   ctx.log?.warn(
-    { projectId: w.project, commit: w.target || undefined, reason },
+    { projectId: watch.project, commit: watch.target || undefined, reason },
     message
   );
 
@@ -106,19 +115,21 @@ const registering = ({ branch, current, observedAt, started }) =>
   current?.state === 'none' &&
   observedAt !== undefined &&
   started !== undefined &&
-  observedAt - started < registration;
+  observedAt - started < CI_REGISTRATION_MS;
 
 /** @param {Snapshot} old - Matching history
  * @param {number} now - Clock */
 const overdue = ({ current, started }, now) =>
-  current !== undefined && started !== undefined && now - started >= deadline;
+  current !== undefined &&
+  started !== undefined &&
+  now - started >= CI_DEADLINE_MS;
 
 /** Keep what was read, count the tries and say what happens next.
  * @param {Snapshot} old - Matching history
  * @param {Result} result - Observed commit
  * @param {boolean} same - The same commit as before
  * @returns {Pick<Snapshot,'current'|'retries'>} What changes */
-function withGap(old, result, same) {
+const withGap = (old, result, same) => {
   const { gap } = result;
   if (!gap) {
     return { current: result, retries: undefined };
@@ -126,65 +137,67 @@ function withGap(old, result, same) {
   const retries = (same && old.current?.gap ? (old.retries ?? 0) : 0) + 1;
   const what = gap.denied ? partHint : nextStep(retries);
   const text = `${gap.text} ${what}`;
+
   return { current: { ...result, gap: { ...gap, text } }, retries };
-}
+};
 
 /** @param {CiHost} host - Read-only adapter
- * @param {Watch} w - Due target
- * @param {Project} p - Current project
+ * @param {Watch} watch - Due target
+ * @param {Project} project - Current project
  * @returns {Promise<{sha:string,branch?:string}>} Commit to read */
-async function tipOf(host, w, p) {
-  if (w.target) {
-    return { sha: w.target };
+const tipOf = async (host, watch, project) => {
+  if (watch.target) {
+    return { sha: watch.target };
   }
-  const tip = await host.head(p.defaultBranch);
+  const tip = await host.head(project.defaultBranch);
+
   return tip;
-}
+};
 
 /** @param {Context} ctx - Daemon
- * @param {Project} p - Current project
- * @param {Watch} w - Due target
+ * @param {Project} project - Current project
+ * @param {Watch} watch - Due target
  * @param {{old:Snapshot,workflows:string[]}} options - Matching history and selection */
-async function observe(ctx, p, w, { old, workflows }) {
+const observe = async (ctx, project, watch, { old, workflows }) => {
   const { ci } = ctx.services;
   const now = ctx.host.now();
   const expired = overdue(old, now);
-  if (w.target && expired) {
-    await ci.save(w, old, null);
+  if (watch.target && expired) {
+    await ci.save(watch, old, null);
     return;
   }
-  const host = await github(ctx, p);
-  const tip = await tipOf(host, w, p);
+  const host = await github(ctx, project);
+  const tip = await tipOf(host, watch, project);
   const same = tip.sha === old.current?.sha && old.branch === tip.branch;
-  if (w.due !== 0 && same && stopped(old, expired)) {
-    await ci.save(w, old, w.target ? null : now + discover);
+  if (watch.due !== 0 && same && stopped(old, expired)) {
+    await ci.save(watch, old, watch.target ? null : now + CI_DISCOVERY_MS);
     return;
   }
   const result = await host.result(tip.sha, workflows);
-  const { next, due } = advance(w, old, result, {
+  const { next, due } = advance(watch, old, result, {
     now: ctx.host.now(),
     same,
     tip,
   });
   if (next.current?.gap) {
-    report(ctx, w, next.current.gap.text);
-  } else if (!same || w.due === 0 || old.current?.gap) {
-    await backfill(ctx, w, { host, next, workflows });
+    report(ctx, watch, next.current.gap.text);
+  } else if (!same || watch.due === 0 || old.current?.gap) {
+    await backfill(ctx, watch, { host, next, workflows });
   }
-  await ci.save(w, next, due, next.current);
-}
+  await ci.save(watch, next, due, next.current);
+};
 
-/** @param {Watch} w - Due target
+/** @param {Watch} watch - Due target
  * @param {Snapshot} old - Matching history
  * @param {Result} result - Observed commit
  * @param {{now:number,same:boolean,tip:{sha:string,branch?:string}}} timing - Branch and clock */
-function advance(w, old, result, { now, same, tip }) {
+function advance(watch, old, result, { now, same, tip }) {
   const previous =
     old.branch === tip.branch
       ? old
       : { source: old.source, config: old.config };
   const next = {
-    ...(w.target
+    ...(watch.target
       ? { ...old, problem: undefined }
       : transition(previous, result, now)),
     ...withGap(old, result, same),
@@ -193,9 +206,9 @@ function advance(w, old, result, { now, same, tip }) {
   const started = same ? old.started : undefined;
   next.started = started ?? now;
   next.polls = started !== undefined ? (old.polls ?? 0) + 1 : 0;
-  const delay = [15000, 60000][next.polls] ?? discover;
-  const idle = w.target ? null : now + discover;
-  const end = next.started + deadline;
+  const delay = CI_INITIAL_POLLS_MS[next.polls] ?? CI_DISCOVERY_MS;
+  const idle = watch.target ? null : now + CI_DISCOVERY_MS;
+  const end = next.started + CI_DEADLINE_MS;
   if (now < end && (active(next) || registering(next))) {
     return { next, due: Math.min(end, now + delay) };
   }
@@ -209,7 +222,7 @@ function advance(w, old, result, { now, same, tip }) {
  * @param {number} retries - Failures in a row
  * @returns {string} What happens next, or what to do */
 const nextStep = retries =>
-  retries < lasting
+  retries < CI_FAILURE_THRESHOLD
     ? 'Retrying automatically.'
     : 'Check the project’s GitHub account, then refresh CI.';
 
@@ -217,7 +230,7 @@ const nextStep = retries =>
  * @param {unknown} error - Failed read
  * @param {number} retries - Failures in a row
  * @returns {string} Reason for the project page */
-function problemOf(error, retries) {
+const problemOf = (error, retries) => {
   if (error instanceof Limited) {
     return `${LIMITED} Retrying automatically.`;
   }
@@ -225,24 +238,27 @@ function problemOf(error, retries) {
     return accessHint;
   }
   const passing = canAskAgain(error instanceof Unread ? error.cause : error);
-  return `Could not read CI from GitHub. ${detailOf(error)} ${nextStep(passing ? retries : lasting)}`;
-}
+
+  return `Could not read CI from GitHub. ${detailOf(error)} ${nextStep(passing ? retries : CI_FAILURE_THRESHOLD)}`;
+};
 
 /** @param {Context} ctx - Daemon
- * @param {Watch} w - Due target */
-async function processWatch(ctx, w) {
+ * @param {Watch} watch - Due target */
+const processWatch = async (ctx, watch) => {
   const { ci, projects } = ctx.services;
-  const p = await projects.get(w.project);
-  const settings = settingsFor(p);
+  const project = await projects.get(watch.project);
+  const settings = settingsFor(project);
   if (!settings?.observe) {
-    await ci.save(w, {}, null);
+    await ci.save(watch, {}, null);
     return;
   }
-  const config = fingerprint(p);
+  const config = fingerprint(project);
   const matching =
-    w.snapshot.config === config ? w.snapshot : { source: p.source, config };
+    watch.snapshot.config === config
+      ? watch.snapshot
+      : { source: project.source, config };
   const old =
-    w.due === 0
+    watch.due === 0
       ? {
           ...matching,
           retries: undefined,
@@ -251,43 +267,45 @@ async function processWatch(ctx, w) {
         }
       : matching;
   try {
-    await observe(ctx, p, w, { old, workflows: settings.workflows });
+    await observe(ctx, project, watch, { old, workflows: settings.workflows });
   } catch (error) {
     const now = ctx.host.now();
     const limited = error instanceof Limited;
     const retries = failuresInRow(old, limited);
     const problem = problemOf(error, retries);
-    report(ctx, w, detailOf(error));
-    const failed = w.target ? { ...old, problem } : stale(matching, problem);
+    report(ctx, watch, detailOf(error));
+    const failed = watch.target
+      ? { ...old, problem }
+      : stale(matching, problem);
     if (problem === accessHint) {
-      await ci.save(w, failed, null);
+      await ci.save(watch, failed, null);
       return;
     }
     const next = now + backoff(retries);
     const due = limited ? Math.max(error.until, retries > 1 ? next : 0) : next;
-    await ci.save(w, { ...failed, retries }, due);
+    await ci.save(watch, { ...failed, retries }, due);
   }
-}
+};
 
 /** Enroll existing and newly imported GitHub repositories. A daemon that just
  * started asks again at once: an update can be what a failed read needed.
  * @param {Context} ctx - Daemon
  * @param {boolean} started - First pass of this daemon */
-async function seed({ services }, started) {
+const seed = async ({ services }, started) => {
   const projects = await services.projects.list();
   const mains = await services.ci.mains();
-  for (const p of projects) {
-    const saved = mains.get(p.id);
+  for (const project of projects) {
+    const saved = mains.get(project.id);
     if (
-      settingsFor(p)?.observe &&
-      (saved?.config !== fingerprint(p) ||
+      settingsFor(project)?.observe &&
+      (saved?.config !== fingerprint(project) ||
         (saved.problem && (started || saved.current)) ||
         (started && saved.current?.gap))
     ) {
-      await services.ci.schedule(p.id);
+      await services.ci.schedule(project.id);
     }
   }
-}
+};
 
 /** @param {Context} ctx - Daemon
  * @param {boolean} [scan] - Discover projects
@@ -297,21 +315,22 @@ export async function poll(ctx, scan = false, started = false) {
     await seed(ctx, started);
   }
   const work = await ctx.services.ci.due();
-  for (const w of work) {
+  for (const watch of work) {
     // One project that cannot be saved must not keep the others waiting.
     try {
-      await processWatch(ctx, w);
+      await processWatch(ctx, watch);
     } catch (error) {
-      report(ctx, w, reasonOf(error), 'Could not observe CI');
+      report(ctx, watch, reasonOf(error), 'Could not observe CI');
     }
   }
 }
 
-/** @param {Context & Pick<import('#src/types.d.ts').ModuleContext,'log'|'isLeader'>} ctx - Leader */
+/** @param {Context & Pick<ModuleContext,'log'|'isLeader'>} ctx - Leader */
 export function startObserver(ctx) {
   let next = 0;
+
   return every(
-    5000,
+    CI_TICK_MS,
     async () => {
       if (!ctx.isLeader()) {
         return;
@@ -319,7 +338,7 @@ export function startObserver(ctx) {
       const now = ctx.host.now();
       await poll(ctx, now >= next, next === 0);
       if (now >= next) {
-        next = now + 60000;
+        next = now + MINUTE_MS;
       }
     },
     err => ctx.log.warn({ err }, 'CI observation interrupted')
@@ -328,9 +347,9 @@ export function startObserver(ctx) {
 
 /** Backfill the project panel. A failure must not replace a fresh result.
  * @param {Context} ctx - Daemon
- * @param {Watch} w - Target
+ * @param {Watch} watch - Target
  * @param {{host:CiHost,next:Snapshot,workflows:string[]}} options - Read-only adapter, main observation and selection */
-async function backfill(ctx, w, { host, next, workflows }) {
+async function backfill(ctx, watch, { host, next, workflows }) {
   if (!next.branch) {
     return;
   }
@@ -338,7 +357,7 @@ async function backfill(ctx, w, { host, next, workflows }) {
   try {
     recent = await host.history(next.branch, workflows);
   } catch (error) {
-    report(ctx, w, detailOf(error), 'Could not read the CI history');
+    report(ctx, watch, detailOf(error), 'Could not read the CI history');
     return;
   }
   const current = next.history ?? [];

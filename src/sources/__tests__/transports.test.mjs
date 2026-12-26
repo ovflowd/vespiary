@@ -24,7 +24,10 @@ import {
 import { writeRunFiles } from '../credentials.mjs';
 import { quoteCommandArg } from '../names.mjs';
 import { runTool } from '../run.mjs';
+import { createSourceTools } from '../tools.mjs';
 import { transportOf } from '../transports.mjs';
+
+/** @import { SourceTools } from '../types.d.ts' */
 
 const run = promisify(execFile);
 
@@ -33,7 +36,7 @@ const run = promisify(execFile);
  * what they ran.
  *
  * @param {string} stdout - What each command prints
- * @returns {import('../types.d.ts').SourceTools & { calls: { command: string, args: string[] }[] }}
+ * @returns {SourceTools & { calls: { command: string, args: string[] }[] }}
  * The tools
  */
 const stubTools = stdout => {
@@ -54,16 +57,7 @@ const stubTools = stdout => {
   };
 
   return {
-    run: answer,
-    stream: answer,
-    bin: {
-      sftp: ['sftp'],
-      scp: ['scp'],
-      ssh: ['ssh'],
-      keyscan: ['ssh-keyscan'],
-      smbclient: ['smbclient'],
-    },
-    env: {},
+    ...createSourceTools({ run: answer, stream: answer, env: {} }),
     calls,
   };
 };

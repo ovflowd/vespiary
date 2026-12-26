@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { invalid } from '#core/errors.mjs';
 import { cutText } from '#core/text.mjs';
 
+import { SERIALIZABLE } from './constants.mjs';
 import { getValue, setValue } from './kv.mjs';
 import { bindOperations, parseInput } from './utils.mjs';
 
@@ -25,12 +26,6 @@ const FIRST_SECTION = 'main';
 
 /** Between two sections of the joined board. */
 const SEPARATOR = '\n\n';
-
-/**
- * Section writes read and rewrite one row; at READ COMMITTED two
- * orchestrators writing at once would each drop the other's section.
- */
-const SERIALIZABLE = { serializable: true };
 
 /**
  * The heading of one orchestrator's section.
@@ -169,7 +164,8 @@ const writeBoard = async ({ store, tx, clock }, body, actor) => {
 
 /**
  * Replaces the board's text, or with `section` one orchestrator's part of it.
- * A whole-board write (a human's) drops the sections.
+ * A whole-board write (a human's) drops the sections. Section writes use
+ * serializable isolation because they read and rewrite the same row.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {string} text - The new markdown

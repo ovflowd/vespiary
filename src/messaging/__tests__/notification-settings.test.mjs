@@ -5,6 +5,7 @@ import { deliverySchema } from '#services/notifications.mjs';
 
 import { deliveryFilter, deliveryStatus } from '../notification-delivery.mjs';
 import { createHarness } from './fixtures/harness.mjs';
+import { linkChat } from './fixtures/link-chat.mjs';
 
 it('routes a private channel test only to the signed-in person', async () => {
   const h = await createHarness({ messaging: { web: { enabled: true } } });
@@ -80,11 +81,7 @@ it('pins test messages to one bot and rechecks DM proof at send time', async () 
       ['tg', '456', '456'],
       ['dc', '789', '123'],
     ]) {
-      const { code } = await services.people.createLinkCode(person.id);
-      await h.receive(
-        { from, chatKind: 'dm', chatId, text: `/link ${code}` },
-        channel
-      );
+      await linkChat(h, person.id, channel, { from, chatId });
       h.sent(channel).length = 0;
     }
     await deliveryStatus(services, person.id, {

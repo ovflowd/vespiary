@@ -71,7 +71,7 @@ const asGrammySignal = signal =>
  *
  * @implements {Platform}
  */
-export class TelegramPlatform extends PlatformBase {
+class TelegramPlatform extends PlatformBase {
   platform = /** @type {const} */ ('telegram');
   capabilities = { reactions: true, pairing: false, members: true };
   /** @type {ChannelConfig} */

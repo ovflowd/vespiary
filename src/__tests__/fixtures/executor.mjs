@@ -6,6 +6,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  stat,
   rm,
   writeFile,
 } from 'node:fs/promises';
@@ -13,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
+import { pathExists } from '#core/fs.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
 import { shellQuote } from '#core/shell.mjs';
@@ -445,4 +447,42 @@ export const isAlive = pid => {
   } catch {
     return false;
   }
+};
+
+/** @import {TestContext} from 'node:test' */
+
+/**
+ * Stop each worker before removing the services and files it uses.
+ * @param {TestContext} t - Test owning the workers
+ * @param {ExecutorHarness} h - Shared harness
+ * @param {...ReturnType<ExecutorHarness['executor']>} executors - In stop order
+ */
+export const cleanupExecutors = (t, h, ...executors) => {
+  t.after(async () => {
+    for (const executor of executors) {
+      await executor.stop();
+    }
+
+    await h.cleanup();
+  });
+};
+
+/**
+ * A terminal queue state can precede removal of the executor's state file.
+ * @param {string} path - State file
+ * @param {Parameters<typeof waitUntil>[1]} options - Timeout and diagnostic
+ */
+export const waitForStateRemoval = (path, options) =>
+  waitUntil(async () => {
+    const left = await pathExists(path);
+    return !left;
+  }, options);
+
+/**
+ * @param {string} path - A file or folder
+ * @returns {Promise<string>} Its mode
+ */
+export const modeOf = async path => {
+  const info = await stat(path);
+  return (info.mode & 0o7777).toString(8);
 };

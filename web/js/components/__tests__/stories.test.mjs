@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { describe, it } from 'node:test';
@@ -110,9 +109,11 @@ describe('component stories', () => {
     );
   });
 
-  it('lists only feature modules that exist', () => {
+  it('lists only feature modules that exist', async () => {
+    const paths = await modules();
+    const present = new Set(paths);
     for (const path of FEATURE_MODULES) {
-      assert.ok(existsSync(join(COMPONENTS, path)), `${path} is gone`);
+      assert.ok(present.has(path), `${path} is gone`);
     }
   });
 

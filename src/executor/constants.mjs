@@ -332,3 +332,31 @@ export const JAIL_RETRY_MS = 5000;
 export const END_TRIES = 3;
 /** The longest report of live usage that is read: a short entry per model. */
 export const LIVE_USAGE_MAX_BYTES = 256 * 1024;
+
+/** Where a clone keeps the branches of its host. */
+export const TRACKING = 'refs/remotes/origin/';
+
+export const TRACKED = TRACKING.slice(0, -1);
+export const TRACKED_HEAD = `${TRACKING}HEAD`;
+export const TAGS = 'refs/tags/';
+
+/** The commit of the host's `HEAD`, in the daemon's own repository. */
+export const HOST_HEAD = 'refs/host/HEAD';
+
+/**
+ * What to fetch. As a pattern, `HEAD` may be missing: that of a bare repository
+ * can name a branch nobody has pushed.
+ */
+export const REFSPECS = [`+refs/heads/*:${TRACKING}*`, `+HEAD*:${HOST_HEAD}*`];
+
+/** A name Git takes for a ref, and that was UTF-8. */
+export const NO_REF =
+  /(?:^|\/)\.|\.\.|\.lock$|[\0- ~^:?*[\\\u007F\uFFFD]|@\{|\.$/;
+
+/** No path is longer, so git cannot keep a ref of such a name in a file. */
+export const MAX_REF_NAME = 4096;
+
+/** A larger file in conflict always needs somebody. */
+export const MAX_CONFLICT_BYTES = 2000000;
+/** Conflict sides may come from either Windows or Unix worktrees. */
+export const CONFLICT_NEWLINE = /\r?\n/;

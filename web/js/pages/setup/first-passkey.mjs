@@ -13,6 +13,7 @@ import { platformLabel } from '../../lib/format.mjs';
 import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { identityPlaceholder, isPhonePlatform } from '../../lib/identities.mjs';
+import { focusPageTitle } from '../../lib/page-focus.mjs';
 import { navigate } from '../../lib/router.mjs';
 import {
   authState,
@@ -326,7 +327,7 @@ const useHeadingFocus = key => {
       return;
     }
 
-    document.getElementById('page-title')?.focus();
+    focusPageTitle();
   }, [key]);
 };
 

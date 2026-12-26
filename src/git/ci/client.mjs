@@ -6,15 +6,15 @@ import { MINUTE_MS } from '#core/constants.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
 import { collapseWhitespace, cutStart, parseJsonOrNull } from '#core/text.mjs';
 
-import { HOST_TIMEOUT_MS } from '../constants.mjs';
+import { GITHUB_API, HOST_TIMEOUT_MS } from '../constants.mjs';
 import { httpsToken } from '../credentials.mjs';
 import { refusal } from '../github-rate-limit.mjs';
 import { resolveProject } from '../grant.mjs';
 import { apiBase } from '../hosts.mjs';
 import { HostHttpError } from '../http.mjs';
 
-/** @import {Context,Failure} from './types.d.ts' */
-/** @import {Project} from '#services/types.d.ts' */
+/** @import { Context, Failure } from './types.d.ts' */
+/** @import { Project } from '#services/types.d.ts' */
 const comparison = z.object({
   files: z.array(
     z.object({ filename: z.string(), patch: z.string().optional() })
@@ -70,6 +70,7 @@ function cooldown(response, now, limited) {
     retry && !Number.isFinite(Number(retry))
       ? Date.parse(retry)
       : now + Number(retry) * 1000;
+
   return Math.max(
     now + 1000,
     after || 0,
@@ -81,7 +82,7 @@ function cooldown(response, now, limited) {
 /** Refuse oversized diagnostics before parsing or scrubbing.
  * @param {Response} response - Host response
  * @param {number} limit - Byte limit */
-async function bounded(response, limit) {
+const bounded = async (response, limit) => {
   const chunks = [];
   let size = 0;
   if (response.body) {
@@ -94,12 +95,12 @@ async function bounded(response, limit) {
     }
   }
   return Buffer.concat(chunks).toString();
-}
+};
 
 /** Download only the signed artifact, without the API bearer.
  * @param {Context} ctx - Daemon
  * @param {Response} response - GitHub redirect */
-async function download(ctx, response) {
+const download = async (ctx, response) => {
   if (response.status !== 302) {
     return response;
   }
@@ -123,7 +124,7 @@ async function download(ctx, response) {
     throw new Error('Expired log');
   }
   return res;
-}
+};
 
 /** Scrub the entire diagnostic before selecting lines in the failed step.
  * @param {string} raw - Plain job log
@@ -137,8 +138,10 @@ export function excerpt(raw, failure, token) {
       return true;
     }
     const time = Date.parse(line.split(' ', 1)[0]);
+
     return time >= step.start && time < step.end + 1000;
   });
+
   return cutStart(lines.join('\n'), 4000);
 }
 
@@ -188,7 +191,7 @@ const cleanText = (value, token) =>
  * @param {Response} response - Refused request
  * @param {string} token - Daemon credential
  * @returns {Promise<{answer:Answer,error:Error}>} Classification and reason */
-async function refused(response, token) {
+const refused = async (response, token) => {
   const { status, headers } = response;
   const text = await bounded(response, 16 * 1024).catch(() => '');
   const body = parseJsonOrNull(text);
@@ -197,11 +200,12 @@ async function refused(response, token) {
     typeof body?.message === 'string' ? body.message : page,
     token
   );
+
   return {
     answer: { status, headers, ...(status === 403 && refusal(body)) },
     error: new Error([`HTTP ${status}`, said].filter(Boolean).join(': ')),
   };
-}
+};
 
 /** @param {Context} ctx - Daemon
  * @param {Project} project - Saved GitHub remote */
@@ -214,7 +218,7 @@ async function credential(ctx, project) {
     repo.host !== 'github.com' ||
     account.host !== 'github.com' ||
     account.hostType !== 'github' ||
-    apiBase(account) !== 'https://api.github.com' ||
+    apiBase(account) !== GITHUB_API ||
     !/^[-\w]+\/[\w.-]+$/.test(repo.path) ||
     /\/\.{1,2}$/.test(repo.path)
   ) {
@@ -230,6 +234,7 @@ async function credential(ctx, project) {
     }
     throw error;
   });
+
   return { ...auth, id: account.id, path: repo.path };
 }
 
@@ -242,18 +247,15 @@ export async function connect(ctx, project) {
   async function request(suffix, tag) {
     await checkLimit(ctx, id);
     await checkCurrent?.();
-    const res = await ctx.host.fetch(
-      `https://api.github.com/repos/${path}${suffix}`,
-      {
-        redirect: 'manual',
-        signal: AbortSignal.timeout(HOST_TIMEOUT_MS),
-        headers: {
-          authorization: `Bearer ${token}`,
-          accept: 'application/vnd.github+json',
-          ...(tag ? { 'if-none-match': tag } : {}),
-        },
-      }
-    );
+    const res = await ctx.host.fetch(`${GITHUB_API}/repos/${path}${suffix}`, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(HOST_TIMEOUT_MS),
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: 'application/vnd.github+json',
+        ...(tag ? { 'if-none-match': tag } : {}),
+      },
+    });
     const accepted =
       res.status === 200 ||
       res.status === 304 ||
@@ -305,6 +307,7 @@ function readers(ctx, { id, path, token, request }) {
       const res = await request(`/actions/jobs/${failure.id}/logs`);
       const body = await download(ctx, res);
       const raw = await bounded(body, 256 * 1024);
+
       return excerpt(raw, failure, token);
     },
     /** @param {string} from - Last green
@@ -316,6 +319,7 @@ function readers(ctx, { id, path, token, request }) {
       const patch = files
         .map(f => [f.filename, f.patch ?? '(no patch)'].join('\n'))
         .join('\n');
+
       return scrubText(stripVTControlCharacters(patch), 12000, token);
     },
   };

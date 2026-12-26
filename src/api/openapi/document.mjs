@@ -7,7 +7,12 @@ import { VERSION } from '#core/version.mjs';
 
 import { SESSION_COOKIE } from '../constants.mjs';
 import { INFO_DESCRIPTION } from './about.mjs';
-import { MEDIA_TYPES, TAG_GROUPS, TAGS } from './constants.mjs';
+import {
+  FASTIFY_PATH_PARAM,
+  MEDIA_TYPES,
+  TAG_GROUPS,
+  TAGS,
+} from './constants.mjs';
 import { OPERATIONS } from './operations/index.mjs';
 
 /** @import { OpenApiDocument, Operation, Produces } from './types.d.ts' */
@@ -34,7 +39,7 @@ export const jsonSchemaOf = schema => {
  * @param {string} path - The Fastify path
  * @returns {string} The OpenAPI path
  */
-export const openApiPath = path => path.replaceAll(/:(\w+)/g, '{$1}');
+export const openApiPath = path => path.replaceAll(FASTIFY_PATH_PARAM, '{$1}');
 
 /**
  * The names of a Fastify path's parameters.
@@ -43,7 +48,7 @@ export const openApiPath = path => path.replaceAll(/:(\w+)/g, '{$1}');
  * @returns {string[]} Its parameters, in order
  */
 export const pathParamsOf = path =>
-  [...path.matchAll(/:(\w+)/g)].map(match => match[1] ?? '');
+  [...path.matchAll(FASTIFY_PATH_PARAM)].map(match => match[1] ?? '');
 
 /**
  * The properties of an object schema as OpenAPI parameters.

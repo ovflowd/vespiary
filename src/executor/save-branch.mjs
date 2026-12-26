@@ -17,9 +17,7 @@ import {
 import { isIntegration } from './integration-job.mjs';
 import { bestEffort } from './runtime.mjs';
 import { pushAccess, savedNotice, uncommittedNotice } from './unpushed.mjs';
-/** @import {ExecutorRuntime, TrackedJob, Workspace, FinalizeResult} from './types.d.ts' */
-/** @typedef {import('#config/types.d.ts').Settings['executor']} ExecutorSettings */
-/** @typedef {{error:string,kind?:import('#services/types.d.ts').FailureKind,retryable?:boolean,baseMoved?:boolean}} Failure */
+/** @import {Failure, ExecutorSettings, ExecutorRuntime, TrackedJob, Workspace, FinalizeResult} from './types.d.ts' */
 /**
  * Raises an alert about a job on the events log.
  *

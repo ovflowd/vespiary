@@ -8,13 +8,14 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { CLAIM_PREFIX } from '../constants.mjs';
 import { createOrchestratorModule } from '../index.mjs';
+import { trackTmuxSessions } from './delivery-helpers.mjs';
 import {
   createFakeProvider,
-  createFakeTmux,
   createHarness,
   settle,
 } from './fixtures/fakes.mjs';
 
+/** @import { createFakeTmux } from "./fixtures/fakes.mjs" */
 /** @typedef {Awaited<ReturnType<typeof createHarness>>} Harness */
 /** @typedef {ReturnType<typeof createFakeTmux>} FakeTmux */
 
@@ -38,12 +39,7 @@ const createFleetHarness = async () => {
     instances: [{ id: 'second', provider: 'claude' }],
   });
   const module = createOrchestratorModule({
-    createTmux: session => {
-      const tmux = createFakeTmux();
-      tmux.session = session;
-      sessions.set(session, tmux);
-      return tmux;
-    },
+    createTmux: trackTmuxSessions(sessions),
     getProvider: () => provider,
     sleep: async () => {},
     tickMs: 0,

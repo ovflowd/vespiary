@@ -97,7 +97,7 @@ export function useProjectDraft(project, account, only) {
  * @param {(project:any)=>void} [onPatched] - Refresh project list */
 export async function saveProjectFields(form, project, only, onPatched) {
   try {
-    return await form.save(
+    const result = await form.save(
       async ({ patch, revision }) => {
         const current = await api.patch(
           `/projects/${encodeURIComponent(project.id)}`,
@@ -123,6 +123,8 @@ export async function saveProjectFields(form, project, only, onPatched) {
       },
       { only }
     );
+
+    return result;
   } catch (error) {
     const current = /** @type {any} */ (error)?.details?.current;
     if (current?.id) {

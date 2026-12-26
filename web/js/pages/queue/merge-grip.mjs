@@ -1,8 +1,9 @@
 import { Icon } from '../../components/icons.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { html } from '../../lib/html.mjs';
+import { mergeEntryName } from './merge-entry-name.mjs';
 
-/** @import { RowProps } from './merge-table.mjs' */
+/** @import { RowProps } from './types.d.ts' */
 
 /** Moves a waiting entry by dragging or with the arrow keys.
  * @param {RowProps} props - Entry and its place among the waiting ones */
@@ -12,7 +13,7 @@ export const Grip = ({ e, drag, index, count }) =>
     toggleOnClick=${false}
     ><button
       type="button"
-      aria-label=${`Move ${e.title || e.id}, ${index + 1} of ${count}`}
+      aria-label=${`Move ${mergeEntryName(e)}, ${index + 1} of ${count}`}
       class="merge-grip"
       draggable="true"
       onDragStart=${(/** @type {DragEvent} */ event) => {

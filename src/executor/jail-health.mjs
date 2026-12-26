@@ -11,8 +11,7 @@ import { isDiskFull, lowOnDisk } from './failure-kind.mjs';
 import { JailError, jailProblem } from './git-jail/index.mjs';
 import { sandboxHint } from './sandbox-hint.mjs';
 
-/** @import { Failure } from './save-branch.mjs' */
-/** @import { ExecutorRuntime, TrackedJob } from './types.d.ts' */
+/** @import {Failure, ExecutorRuntime, TrackedJob } from './types.d.ts' */
 
 /**
  * What the last try said on each node in this process, for its heartbeats: the

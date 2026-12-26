@@ -6,7 +6,7 @@ import { TMUX_SESSION, TMUX_SOCKET } from '#orchestrator/constants.mjs';
 
 import { intArg } from '../arguments.mjs';
 import { DEFAULT_PANE_LINES, MAX_PANE_LINES } from '../constants.mjs';
-import { bind, clientOptions } from '../context.mjs';
+import { bind, clientOptions, localTargetOptions } from '../context.mjs';
 import { escapeLines } from '../format.mjs';
 import { readValueArg } from '../input.mjs';
 import { isInteractive } from '../io.mjs';
@@ -149,6 +149,28 @@ export const attach = async (ctx, base = MAIN_BASE) => {
 };
 
 /**
+ * Sends an optional message to an orchestrator, reading stdin or a file
+ * before connecting to the daemon.
+ *
+ * @param {CommandContext} ctx - The command context
+ * @param {string | undefined} textArg - The optional input
+ * @param {() => string} base - Resolves the orchestrator route
+ * @param {string} confirmation - The success text
+ */
+export const nudgeSession = async (ctx, textArg, base, confirmation) => {
+  let text;
+
+  if (textArg !== undefined) {
+    text = await readValueArg(ctx.io, textArg);
+  }
+
+  const client = await ctx.client();
+  const result = await client.post(`${base()}/nudge`, text ? { text } : {});
+
+  ctx.out.result(result, () => ctx.out.success(confirmation));
+};
+
+/**
  * Registers `orchestrator nudge`, `pane` and `attach`.
  *
  * @param {Io} io - The process streams and environment
@@ -164,27 +186,15 @@ export const registerSession = (io, orchestrator) => {
     )
     .description('wake an idle orchestrator');
 
-  bind(io, clientOptions(nudge), async (ctx, textArg) => {
-    let text;
-
-    if (textArg !== undefined) {
-      text = await readValueArg(ctx.io, textArg);
-    }
-
-    const client = await ctx.client();
-    const result = await client.post(
-      '/orchestrator/nudge',
-      text ? { text } : {}
-    );
-
-    ctx.out.result(result, () => ctx.out.success('nudged'));
-  });
+  bind(io, clientOptions(nudge), (ctx, textArg) =>
+    nudgeSession(ctx, textArg, () => '/orchestrator', 'nudged')
+  );
 
   const pane = orchestrator
     .command('pane')
     .option(
       '-n, --lines <n>',
-      'lines of scrollback (default 80)',
+      `lines of scrollback (default ${DEFAULT_PANE_LINES})`,
       intArg({ min: 1, max: MAX_PANE_LINES })
     )
     .description("read-only snapshot of the orchestrator's terminal");
@@ -193,18 +203,11 @@ export const registerSession = (io, orchestrator) => {
 
   const attachCommand = orchestrator
     .command('attach')
-    .option('-r, --read-only', 'attach without being able to type')
-    .option(
-      '--socket <path>',
-      'unix socket of the local daemon (env VESPIARY_SOCKET)'
-    )
-    .option(
-      '--home <dir>',
-      'data directory used to find the socket (env VESPIARY_HOME)'
-    )
-    .description(
-      "attach to the orchestrator's tmux session on this machine (detach: Ctrl-b d)"
-    );
+    .option('-r, --read-only', 'attach without being able to type');
+  localTargetOptions(attachCommand);
+  attachCommand.description(
+    "attach to the orchestrator's tmux session on this machine (detach: Ctrl-b d)"
+  );
 
   bind(io, attachCommand, ctx => attach(ctx));
 };

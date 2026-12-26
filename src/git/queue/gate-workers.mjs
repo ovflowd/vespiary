@@ -1,10 +1,12 @@
-import { conflict, hasErrorCode, isVespiaryError } from '#core/errors.mjs';
+import { conflict, isVespiaryError } from '#core/errors.mjs';
 
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Entry} from './merge.mjs' */
-/** @import {Gate} from './gate-repair.mjs' */
+import { MERGE_QUEUE_ACTOR } from './constants.mjs';
+import { missingOrConflict } from './errors.mjs';
 
-export const actor = { by: 'merge-queue' };
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Entry } from './types.d.ts' */
+/** @import { Gate } from './gate-repair.mjs' */
+
 export const unfinished = new Set(['queued', 'leased', 'running']);
 
 /** A new run of the checks starts a new series of attempts.
@@ -22,12 +24,13 @@ export const attemptOf = ({ check, attempts, failure }, part = '') => ({
  * @returns {Promise<string>} Its id */
 export async function once(ctx, { step, failure }, job) {
   const { kv, queue } = ctx.services;
+
   return kv.transaction(async () => {
     const saved = await kv.get('merge.gate', step);
     if (typeof saved === 'string') {
       return saved;
     }
-    const { id } = await queue.enqueue(job, actor).catch(error => {
+    const { id } = await queue.enqueue(job, MERGE_QUEUE_ACTOR).catch(error => {
       if (!isVespiaryError(error)) {
         throw error;
       }
@@ -53,14 +56,11 @@ export async function dismiss(ctx, id, reason = 'Its attempt ended') {
   try {
     const job = await jobs.get(id);
     if (unfinished.has(job.state) || job.state === 'parked') {
-      await queue.cancel(id, { ...actor, reason });
+      await queue.cancel(id, { ...MERGE_QUEUE_ACTOR, reason });
     }
   } catch (error) {
     // It may have finished in the meantime, or its record is gone.
-    if (
-      !hasErrorCode(error, 'E_CONFLICT') &&
-      !hasErrorCode(error, 'E_NOT_FOUND')
-    ) {
+    if (!missingOrConflict(error)) {
       throw error;
     }
   }

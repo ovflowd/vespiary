@@ -30,10 +30,11 @@ import { saveTerms } from './state.mjs';
 import { failureText } from './summary.mjs';
 import { SettingsChanged, settingsChanged } from './terms.mjs';
 import { restack, prepareFollowers } from './train.mjs';
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Project} from '#services/types.d.ts' */
-/** @import {QueueWork} from './land.mjs' */
-/** @import {Lane,Entry} from './merge.mjs' */
+
+/** @import { RepairRequest, Lane, Entry, QueuePosition } from './types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Project } from '#services/types.d.ts' */
+/** @import { QueueWork } from './land.mjs' */
 
 /** Repeat every check of the evidence for one entry before its commit lands.
  * @param {ModuleContext} ctx - Leader
@@ -41,7 +42,7 @@ import { restack, prepareFollowers } from './train.mjs';
  * @param {Entry} e - Entry that is about to land
  * @param {string} mergeMethod - History policy
  * @returns {Promise<boolean>} False if its candidate changed */
-async function current(ctx, p, e, mergeMethod) {
+const current = async (ctx, p, e, mergeMethod) => {
   const { jobs } = ctx.services;
   if (e.direct) {
     // Entries from before the upgrade can hold a rejected commit.
@@ -59,7 +60,7 @@ async function current(ctx, p, e, mergeMethod) {
     landingMethod(e, mergeMethod)
   );
   return fresh.candidate === e.candidate && fresh.branch === e.branch;
-}
+};
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
@@ -107,7 +108,7 @@ async function land(ctx, p, work, policy) {
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {QueueWork} work - Current entry and resources held until persistence */
-async function advance(ctx, p, work) {
+const advance = async (ctx, p, work) => {
   const { lane, entry: e } = work;
   const { jobs } = ctx.services;
   const { policy, terms } = await laneFor(ctx, p, lane.base);
@@ -155,21 +156,22 @@ async function advance(ctx, p, work) {
   }
 
   return decide(ctx, p, work, { source, policy });
-}
+};
 /** @param {ModuleContext} ctx - Daemon
  * @param {Project} p - One project
  * @param {string} [base] - Branch */
 export async function processProject(ctx, p, base) {
   const policy = await policyFor(ctx, p);
   const target = base ?? policy.bases[0];
+
   return leased(ctx, leaseKey(p.source, target), id =>
     processLane(ctx, p, { base: target, id })
   );
 }
-/** @param {Pick<QueueWork,'lane'|'entry'>} work - Failed work
+/** @param {QueuePosition} work - Failed work
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Lane safety
  * @param {unknown} error - Cause */
-function park({ lane, entry }, policy, error) {
+const park = ({ lane, entry }, policy, error) => {
   const reason = failureText(error);
   const unknown = error instanceof UnknownSwap;
   if (
@@ -196,7 +198,7 @@ function park({ lane, entry }, policy, error) {
   }
   delete entry.approved;
   entry.reason = reason;
-}
+};
 
 /** One push carries a whole batch, so its outcome is unknown for every member.
  * @param {Lane} lane - Current queue
@@ -273,7 +275,7 @@ async function processLane(ctx, p, { base, id }) {
  * settings that pass drops what it had.
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
- * @param {Pick<QueueWork,'lane'|'entry'>} work - Interrupted work
+ * @param {QueuePosition} work - Interrupted work
  * @param {unknown} error - Cause
  * @returns {Promise<boolean>} False if it failed */
 async function startsOver(ctx, p, { lane, entry }, error) {
@@ -379,7 +381,7 @@ function assertReady(entry) {
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
  * @param {QueueWork} work - Active entry
- * @param {Pick<import('./repair.mjs').Request,'source'|'policy'>} inputs - Current requirements */
+ * @param {Pick<RepairRequest,'source'|'policy'>} inputs - Current requirements */
 async function decide(ctx, p, work, { source, policy }) {
   const { entry: e, lane } = work;
   const checking = e.state === 'checking';

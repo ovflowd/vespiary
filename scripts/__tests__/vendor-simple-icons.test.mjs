@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import {
   mkdir,
   mkdtempDisposable,
@@ -9,7 +8,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, it, mock } from 'node:test';
+import { describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -23,6 +22,7 @@ import {
   vendor,
   VENDOR_DIR,
 } from '../vendor-simple-icons.mjs';
+import { integrityOf, registry } from './vendor-registry.mjs';
 
 const run = promisify(execFile);
 
@@ -39,22 +39,6 @@ const OXFMT_CONFIG = join(ROOT, '.oxfmtrc.json');
  */
 const svgOf = (title, path) =>
   `<svg role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><title>${title}</title><path d="${path}"/></svg>`;
-
-/**
- * Answers the registry's metadata and tarball requests.
- *
- * @param {Buffer} tarball - The tarball to serve
- * @param {string} integrity - The integrity the metadata claims
- * @returns The fetch mock
- */
-const registry = (tarball, integrity) =>
-  mock.method(globalThis, 'fetch', async (/** @type {string} */ url) =>
-    url.endsWith('.tgz')
-      ? new Response(new Uint8Array(tarball))
-      : Response.json({
-          dist: { integrity, tarball: 'https://registry.test/si.tgz' },
-        })
-  );
 
 /**
  * A tarball laid out as the npm package is, with every vendored mark.
@@ -85,18 +69,9 @@ const packTarball = async (dir, entry) => {
   return readFile(join(dir, 'si.tgz'));
 };
 
-/**
- * The integrity the registry states for a tarball.
- *
- * @param {Buffer} tarball - The tarball
- * @returns {string} Its `sha512-` integrity
- */
-const integrityOf = tarball =>
-  `sha512-${createHash('sha512').update(tarball).digest('base64')}`;
-
 describe('vendoring Simple Icons', () => {
   it('refuses a tarball that does not match its integrity', async t => {
-    const fetch = registry(Buffer.from('tampered'), 'sha512-AAAA');
+    const fetch = registry(Buffer.from('tampered'), 'sha512-AAAA', 'si.tgz');
 
     t.after(() => fetch.mock.restore());
     await assert.rejects(download('16.41.0'), /does not match its integrity/);
@@ -113,7 +88,7 @@ describe('vendoring Simple Icons', () => {
         : {}),
     }));
     const integrity = integrityOf(tarball);
-    const fetch = registry(tarball, integrity);
+    const fetch = registry(tarball, integrity, 'si.tgz');
     const out = join(scratch.path, 'out');
 
     t.after(() => fetch.mock.restore());
@@ -150,7 +125,7 @@ describe('vendoring Simple Icons', () => {
       title: slug,
       ...(slug === 'gitea' ? { license: { type: 'CC-BY-SA-4.0' } } : {}),
     }));
-    const fetch = registry(tarball, integrityOf(tarball));
+    const fetch = registry(tarball, integrityOf(tarball), 'si.tgz');
     const out = join(scratch.path, 'out');
 
     t.after(() => fetch.mock.restore());

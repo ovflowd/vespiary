@@ -30,6 +30,7 @@ export interface PoolStatus {
   /** Untrusted text from the vendor process: shown to admins only. */
   lastError?: string | null;
   version?: string | null;
+  /** First unhealthy observation in clock milliseconds, cleared when the provider recovers. */
   downSince?: number | null;
   appliedRestart?: number;
   /** When the reconciler last started the orchestrator. */

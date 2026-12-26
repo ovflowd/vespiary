@@ -1,7 +1,8 @@
 import { constants } from 'node:fs';
-import { access, realpath, stat } from 'node:fs/promises';
+import { realpath, stat } from 'node:fs/promises';
 import { delimiter, isAbsolute, join } from 'node:path';
 
+import { isAccessible } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
 
 import { VERSION_TIMEOUT_MS } from './constants.mjs';
@@ -13,9 +14,12 @@ import { VERSION_TIMEOUT_MS } from './constants.mjs';
  * @returns {Promise<boolean>} True when it is executable
  */
 const isExecutable = async path => {
-  try {
-    await access(path, constants.X_OK);
+  const accessible = await isAccessible(path, constants.X_OK);
+  if (!accessible) {
+    return false;
+  }
 
+  try {
     const info = await stat(path);
 
     return info.isFile();

@@ -1,17 +1,16 @@
+/** @import * as oxfmt from 'oxfmt' */
 import { basename, dirname, join } from 'node:path';
 
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 
 import { pinFolder, readPinned, replacePinned } from './checkout-files.mjs';
 import { linesBefore, markedConflicts } from './conflict-markers.mjs';
+import { MAX_CONFLICT_BYTES, CONFLICT_NEWLINE } from './constants.mjs';
 import { MergeConflictError } from './git.mjs';
 
 /** @typedef {{path:string,main:string,incoming:string,base?:string,before:string,after:string,resolution?:string}} Hunk */
 /** @typedef {{files:string[],hunks:Hunk[],intent:string,equivalent?:boolean,diff?:string,comparison?:string,generate?:boolean,applied?:string[]}} ReplayReport */
 /** @typedef {(args:string[],input?:string)=>Promise<string>} Run - Git with these arguments and standard input */
-
-/** A larger file in conflict always needs somebody. */
-const MAX_CONFLICT_BYTES = 2000000;
 
 /** Reject ambiguous paths, links and lossy text decoding. Only the directories
  * above the checkout may be links. Other processes can change the checkout
@@ -35,10 +34,11 @@ export async function rewrite(root, path, edit) {
   }
 }
 
-/** @param {AsyncDisposableStack} stack - How long the file can be reached
+/** Keep the parent pinned while reading and replacing a conflict file.
+ * @param {AsyncDisposableStack} stack - How long the file can be reached
  * @param {string} root - Job checkout
  * @param {string} path - Index path */
-async function conflictFile(stack, root, path) {
+const conflictFile = async (stack, root, path) => {
   try {
     const folder = await pinFolder(stack, root, dirname(path));
     const file = join(folder, basename(path));
@@ -48,11 +48,12 @@ async function conflictFile(stack, root, path) {
     const { message } = /** @type {Error} */ (error);
     throw conflict(`Unsafe conflict file: ${message}`, undefined, error);
   }
-}
+};
 
-/** @param {string} text - One side of a conflict
+/** Keep continuation lines with their list item and reject mixed prose.
+ * @param {string} text - One side of a conflict
  * @returns {string[]|undefined} Its list entries with their wrapped and nested lines, unknown if it holds anything else */
-function listEntries(text) {
+const listEntries = text => {
   const parts = text.split(/^(?=[-*+]\s)/m).filter(part => part.trim());
   const complete = parts.every(part =>
     part
@@ -60,21 +61,23 @@ function listEntries(text) {
       .every((line, i) => (i ? /^(?:\s|$)/ : /^[-*+]\s/).test(line))
   );
   return complete ? parts.map(part => part.trimEnd()) : undefined;
-}
+};
 
-/** @param {string} line - Of the list of migrations
+/** Recognize both imports and entries of the migration registry.
+ * @param {string} line - Of the list of migrations
  * @returns {boolean} Whether it imports or names one */
-function isMigrationLine(line) {
+const isMigrationLine = line => {
   const file = /^import [^'"]* from ['"]([^'"]*)['"];?$/.exec(line)?.[1];
   return file ? /\d_/.test(file) : /^\s*\w+,$/.test(line);
-}
+};
 
-/** @param {Hunk} h - Conflict in which both sides only add something
+/** Combine independent additions only for recognized list formats.
+ * @param {Hunk} h - Conflict in which both sides only add something
  * @returns {string|undefined} The entries of the target as they are, then the new ones */
-function combined({ path, main, incoming, after }) {
+const combined = ({ path, main, incoming, after }) => {
   if (path === 'src/store/migrations/index.mjs') {
-    const left = main.trimEnd().split(/\r?\n/);
-    const right = incoming.trimEnd().split(/\r?\n/);
+    const left = main.trimEnd().split(CONFLICT_NEWLINE);
+    const right = incoming.trimEnd().split(CONFLICT_NEWLINE);
     const known = new Set(left);
     return [...left, ...right].every(isMigrationLine)
       ? `${[...left, ...right.filter(s => !known.has(s))].join('\n')}\n`
@@ -93,17 +96,17 @@ function combined({ path, main, incoming, after }) {
     const all = end ? [main.slice(0, end), ...added] : added;
     return all.join('\n') + (main.slice(end) || '\n');
   }
-}
+};
 
-/** @returns {Promise<typeof import('oxfmt')|null>} Only a development checkout has it */
-async function loadFormatter() {
+/** @returns {Promise<typeof oxfmt|null>} Only a development checkout has it */
+const loadFormatter = async () => {
   try {
     const formatter = await import('oxfmt');
     return formatter;
   } catch {
     return null;
   }
-}
+};
 
 /** Looked for once and not for each conflict.
  * @type {ReturnType<typeof loadFormatter>|undefined} */
@@ -111,14 +114,14 @@ let formatting;
 
 /** @param {Hunk} h - Two conflicting edits
  * @param {string} base - What both sides changed, empty for two additions */
-async function deterministic(h, base) {
+const deterministic = async (h, base) => {
   const { path, main, incoming } = h;
   const both = base ? undefined : combined(h);
   if (both) {
     return both;
   }
-  const left = main.trimEnd().split(/\r?\n/),
-    right = incoming.trimEnd().split(/\r?\n/);
+  const left = main.trimEnd().split(CONFLICT_NEWLINE);
+  const right = incoming.trimEnd().split(CONFLICT_NEWLINE);
   const lines = [...left, ...right];
   if (!/\.[cm]?[jt]sx?$/.test(path) || lines.some(s => s.includes('`'))) {
     return;
@@ -138,27 +141,28 @@ async function deterministic(h, base) {
       return main;
     }
   }
-}
+};
 
 /** Keep the conflict's line endings, so the next line is never swallowed.
  * @param {string|undefined} resolution - Replacement
  * @param {string} block - Conflict being replaced */
-function terminated(resolution, block) {
+const terminated = (resolution, block) => {
   if (!resolution) {
     return '';
   }
   const eol = block.includes('\r\n') ? '\r\n' : '\n';
   const text = resolution.replaceAll(/\r?\n/g, eol);
   return !block.endsWith('\n') || text.endsWith(eol) ? text : text + eol;
-}
+};
 
 /** @param {string} text - One side of a conflict */
-const lineSet = text => new Set(text.split(/\r?\n/).filter(s => s.trim()));
+const lineSet = text =>
+  new Set(text.split(CONFLICT_NEWLINE).filter(s => s.trim()));
 
 /** Whether the reviewed side alone loses what the target changed.
  * @param {Hunk} h - Two conflicting edits
  * @param {string} base - What both sides changed */
-function dropsMain({ main, incoming }, base) {
+const dropsMain = ({ main, incoming }, base) => {
   // Git already took lines both sides added, which can leave no target text.
   if (!main.trim() && !base.trim()) {
     return false;
@@ -173,7 +177,7 @@ function dropsMain({ main, incoming }, base) {
     return true;
   }
   return !added.isSubsetOf(reviewed) || !removed.isDisjointFrom(reviewed);
-}
+};
 
 /** @param {string} text - Side of a conflict */
 const trimmed = text =>
@@ -187,7 +191,7 @@ const trimmed = text =>
  * @param {string} resolution - Proposed replacement
  * @param {Hunk} h - Two conflicting edits
  * @param {string} base - What both sides changed */
-function restoresBase(resolution, { main, incoming }, base) {
+const restoresBase = (resolution, { main, incoming }, base) => {
   const target = new Set(trimmed(main));
   const before = Map.groupBy(trimmed(base), s => s);
   const reviewed = Map.groupBy(trimmed(incoming), s => s);
@@ -196,13 +200,13 @@ function restoresBase(resolution, { main, incoming }, base) {
     const approved = (reviewed.get(line)?.length ?? 0) > known;
     return known > 0 && !target.has(line) && !approved;
   });
-}
+};
 
 /** Refuse a proposal that discards either side.
  * @param {string} resolution - Proposed replacement
  * @param {Hunk} h - Two conflicting edits
  * @param {string} base - What both sides changed */
-function checkAnswer(resolution, h, base) {
+const checkAnswer = (resolution, h, base) => {
   const answer = resolution.trim();
   const reviewed = h.incoming.trim() || base.trim();
   if (
@@ -220,7 +224,7 @@ function checkAnswer(resolution, h, base) {
       'Repair restored lines that neither the target nor the reviewed change adds'
     );
   }
-}
+};
 
 /** Rebuild from the original marker boundaries, never from model-supplied paths.
  * @param {string} text - Git diff3 style
@@ -228,8 +232,8 @@ function checkAnswer(resolution, h, base) {
  * @param {Hunk[]} hunks - Evidence
  * @param {string[]} answers - Ordered replacements */
 export async function resolveHunks(text, path, hunks, answers) {
-  let cursor = 0,
-    out = '';
+  let cursor = 0;
+  let out = '';
   for (const [ours, middle, divider, theirs] of markedConflicts(text)) {
     const { start } = ours;
     const { end } = theirs;
@@ -283,7 +287,7 @@ export function mergedMode(stages) {
  * @param {Run} run - Git in the repository
  * @param {string} path - File in conflict
  * @param {{tree:string,entries:string[]}} merge - Git's result and the file's index entries */
-async function mergesAlone(run, path, { tree, entries }) {
+const mergesAlone = async (run, path, { tree, entries }) => {
   try {
     mergedMode(entries.join('\n'));
     const blob = `${tree}:${path}`;
@@ -302,7 +306,7 @@ async function mergesAlone(run, path, { tree, entries }) {
     }
     return false;
   }
-}
+};
 
 /** What somebody has to resolve before work can join the target. Entries that
  * both sides added to a list, such as a changelog, are not part of it.
@@ -351,7 +355,7 @@ export async function openConflicts(run, target, work) {
 /** @param {string[]} incoming - Added migrations in order
  * @param {string} existing - Migration files of the target
  * @returns {Map<string,string>} New names of the ones that collide */
-function renumbered(incoming, existing) {
+const renumbered = (incoming, existing) => {
   let next = Math.max(
     0,
     ...Array.from(existing.matchAll(/\/(\d+)_/g), m => Number(m[1]))
@@ -365,7 +369,7 @@ function renumbered(incoming, existing) {
     }
   }
   return ids;
-}
+};
 
 /** @param {Run} run - Literal pathspec Git
  * @param {string} root - Worktree

@@ -3,6 +3,7 @@ import { LandingChange } from '../../components/landing-change.mjs';
 import { api } from '../../lib/api.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { mergeEntryName } from './merge-entry-name.mjs';
 
 /** @param {string} id - Reviewed job
  * @param {object} extra - Target branch and candidate */
@@ -29,7 +30,7 @@ export function confirmRemoval(lane, items) {
   return confirmAction({
     title:
       items.length === 1
-        ? `Remove “${items[0].title || items[0].id}”?`
+        ? `Remove “${mergeEntryName(items[0])}”?`
         : `Remove ${items.length} selected entries?`,
     body: `This removes work from the merge queue for ${lane.name} → ${lane.base}. The jobs and branches are kept.`,
     confirmLabel: 'Remove',
@@ -43,7 +44,7 @@ export function confirmRemoval(lane, items) {
 export function confirmLanding(lane, item) {
   const others = item.batchWith?.length;
   return confirmAction({
-    title: `Land “${item.title || item.id}” on ${lane.base}?`,
+    title: `Land “${mergeEntryName(item)}” on ${lane.base}?`,
     body: html`<div class="stack">
       ${others > 0 && html`<p>It lands together with ${plural(others, 'other change')}.</p>`}
       <${LandingChange} change=${item.change} commits=${item.commits} />

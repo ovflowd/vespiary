@@ -30,6 +30,7 @@ import { pathExists, readJson } from '#core/fs.mjs';
 import { CLI_ENTRY } from '#core/shell.mjs';
 import { accountHome } from '#providers/accounts.mjs';
 import {
+  waitForStateRemoval,
   createExecutorHarness,
   createSourceRepo,
   fakeJobGroups,
@@ -47,16 +48,14 @@ import { groupPaths, groupRuns, jobGroups, killGroup } from '../job-group.mjs';
 import { observeJobs } from '../pool/observe.mjs';
 import { agentRequestSchema } from '../schemas.mjs';
 import { stateFile } from '../state.mjs';
+import { spawnLauncher, LAUNCHER_ENTRY } from './fixtures/agent-launcher.mjs';
+import { restoreBuiltinsAfter } from './fixtures/builtin-mocks.mjs';
 import { claudeLogin } from './fixtures/logins.mjs';
 
 /** @import { TestContext } from 'node:test' */
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { ExecutorOptions, PidInfo } from '../types.d.ts' */
 
-const LAUNCHER_ENTRY = join(
-  import.meta.dirname,
-  'fixtures/agent-launcher-entry.mjs'
-);
 const LEAVING_AGENT = join(import.meta.dirname, 'fixtures/leaving-agent.mjs');
 
 /** Longer than the monitor and the wait need to look again several times. */
@@ -112,16 +111,14 @@ const isolated = async (
   const socket = socketPath(h.paths.home, 'launch.sock');
   const journal = join(h.paths.home, 'journal');
   let launches = 0;
+  const groupArgs = groups ? [groups] : [];
   const launcher = cli
     ? [CLI_ENTRY, 'exec-wrapper', '--socket', '--home', h.paths.home]
-    : [LAUNCHER_ENTRY, h.paths.home, ...(groups ? [groups] : [])];
+    : [LAUNCHER_ENTRY, h.paths.home, ...groupArgs];
   const server = createServer(connection => {
     launches += 1;
     const log = openSync(journal, 'a');
-    const child = spawn(process.execPath, launcher, {
-      stdio: [connection, 'ignore', log],
-      detached: true,
-    });
+    const child = spawnLauncher(connection, launcher, log, { detached: true });
     closeSync(log);
     child.once('spawn', () => connection.destroy());
     child.unref();
@@ -320,6 +317,19 @@ const signIn = async h => {
   return { own, now };
 };
 
+/** @import {ExecutorHarness} from '#test/types.d.ts' */
+/** @import {AddressInfo, Socket, Server} from 'node:net' */
+/** Release the launcher resources in the order this suite requires.
+ * @param {TestContext} t - Owning test
+ * @param {ExecutorHarness} h - Harness
+ * @param {Server} launcher - Launcher
+ */
+const cleanupLaunch = (t, h, launcher) => {
+  t.after(async () => {
+    launcher.close();
+    await h.cleanup();
+  });
+};
 describe('the end of an isolated job', { skip: procSkip }, () => {
   useFixtureUmask();
 
@@ -349,11 +359,10 @@ describe('the end of an isolated job', { skip: procSkip }, () => {
 
     process.kill(pid, 'SIGKILL');
     await waitForState(h.services, job.id, ['succeeded', 'failed']);
-    await waitUntil(async () => {
-      const kept = await pathExists(stateFile(h.paths, job.id));
-
-      return !kept;
-    }, 'the job to be cleaned up');
+    await waitForStateRemoval(stateFile(h.paths, job.id), {
+      what: 'the job to be cleaned up',
+      timeoutMs: PATIENCE_MS,
+    });
   });
 
   it('saves the work of a job once a process it left in the background is gone', async t => {
@@ -728,9 +737,7 @@ describe('the end of an isolated job', { skip: procSkip }, () => {
     const daemon = createServer().listen(0, '127.0.0.1');
     await once(daemon, 'listening');
     t.after(() => daemon.close());
-    const { port } = /** @type {import('node:net').AddressInfo} */ (
-      daemon.address()
-    );
+    const { port } = /** @type {AddressInfo} */ (daemon.address());
     const kinds = () => h.eventsOf('alert').map(({ data }) => data.kind);
     /** @param {string} url - Where the daemon listens */
     const startsAt = async url => {
@@ -801,10 +808,7 @@ describe('the end of an isolated job', { skip: procSkip }, () => {
     const socket = socketPath(h.paths.home, 'launch.sock');
     launcher.listen(socket);
     await once(launcher, 'listening');
-    t.after(async () => {
-      launcher.close();
-      await h.cleanup();
-    });
+    cleanupLaunch(t, h, launcher);
     h.ctx.url = () => 'http://127.0.0.1:80';
     h.ctx.config = {
       ...h.ctx.config,
@@ -821,7 +825,7 @@ describe('the end of an isolated job', { skip: procSkip }, () => {
 
   it('starts without waiting for what the agent unit says about the port', async t => {
     const h = await createExecutorHarness();
-    /** @type {PromiseWithResolvers<import('node:net').Socket>} */
+    /** @type {PromiseWithResolvers<Socket>} */
     const { promise, resolve } = Promise.withResolvers();
     const uid = process.getuid?.() ?? 0;
     const launcher = createServer(connection => {
@@ -845,10 +849,7 @@ describe('the end of an isolated job', { skip: procSkip }, () => {
       listen: { ...h.ctx.config.listen, port: 7700 },
     };
     const executor = h.executor({ isolation: { socket, uid } });
-    t.after(async () => {
-      launcher.close();
-      await h.cleanup();
-    });
+    cleanupLaunch(t, h, launcher);
     await executor.start();
     const question = await promise;
     assert.equal(question.destroyed, false);
@@ -867,10 +868,7 @@ describe('the end of an isolated job', { skip: procSkip }, () => {
     const socket = socketPath(h.paths.home, 'launch.sock');
     launcher.listen(socket);
     await once(launcher, 'listening');
-    t.after(async () => {
-      launcher.close();
-      await h.cleanup();
-    });
+    cleanupLaunch(t, h, launcher);
     h.ctx.url = () => 'http://127.0.0.1:7700';
     const plain = h.executor();
     await plain.start();
@@ -995,10 +993,7 @@ describe('the end of an isolated job', { skip: procSkip }, () => {
       }
     );
     syncBuiltinESMExports();
-    t.after(() => {
-      t.mock.restoreAll();
-      syncBuiltinESMExports();
-    });
+    restoreBuiltinsAfter(t);
     await start();
     const done = await waitForState(h.services, job.id, [
       'succeeded',
@@ -1320,11 +1315,10 @@ describe(
           await first.stop();
           await start({ endGraceMs: 500, jobGroups: kernel });
         }
-        await waitUntil(async () => {
-          const kept = await pathExists(stateFile(h.paths, job.id));
-
-          return !kept;
-        }, 'the job to be cleaned up');
+        await waitForStateRemoval(stateFile(h.paths, job.id), {
+          what: 'the job to be cleaned up',
+          timeoutMs: PATIENCE_MS,
+        });
         assert.equal(isAlive(pid), false);
         const alerts = h.eventsOf('alert').map(event => event.data.text);
         assert.doesNotMatch(alerts.join(), /cannot be killed/);

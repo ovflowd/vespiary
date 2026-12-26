@@ -32,8 +32,13 @@ const lockMigrations = async (store, db) => {
  * @param {Migration} migration - The migration
  * @returns {Promise<boolean>} Whether this call applied it
  */
-const applyMigration = (store, migration) =>
-  store.tx(async db => {
+const applyMigration = (store, migration) => {
+  /**
+   * Checks and records the migration under the transaction lock.
+   * @param {Queryable} db - The open transaction
+   * @returns {Promise<boolean>} Whether this call applied the migration
+   */
+  const applyPending = async db => {
     await lockMigrations(store, db);
 
     const existing = await db.get(
@@ -73,7 +78,10 @@ const applyMigration = (store, migration) =>
     );
 
     return true;
-  });
+  };
+
+  return store.tx(applyPending);
+};
 
 /**
  * Runs an applied migration's backfill again, for rows that cluster members

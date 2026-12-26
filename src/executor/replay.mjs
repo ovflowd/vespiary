@@ -27,7 +27,7 @@ const sha = z.string().regex(/^[0-9a-f]{40}$/);
 /** @typedef {{run:Run,root:string,report:ReplayReport,generated:Set<string>,answers:string[]}} Session */
 
 /** @param {Session} session - Failed three-way application */
-async function conflicts({ run, root, report, generated, answers }) {
+const conflicts = async ({ run, root, report, generated, answers }) => {
   const list = await run(['diff', '--name-only', '--diff-filter=U', '-z']);
   if (!list) {
     throw conflict('Replay failed without text conflicts');
@@ -55,11 +55,11 @@ async function conflicts({ run, root, report, generated, answers }) {
   if (JSON.stringify(report).length > 60000 || report.hunks.length > 64) {
     throw conflict('Conflict exceeds repair budget');
   }
-}
+};
 
 /** @param {Session} session - Executor checkout
  * @param {{base:string,head:string,shared:string,method:string}} range - Last version both sides know and current destination */
-async function applyRange(session, { base, head, shared, method }) {
+const applyRange = async (session, { base, head, shared, method }) => {
   const { run, answers, report, root } = session;
   const linear = method === 'rebase';
   const commits = await replayCommits(run, linear, head, shared);
@@ -95,13 +95,13 @@ async function applyRange(session, { base, head, shared, method }) {
   if (answers.length) {
     throw conflict('Mismatched repair answers');
   }
-}
+};
 
 /** `git merge` refuses a head the target already contains, even if the target
  * reverted it. Amending keeps both parents and applies the signing config.
  * @param {Run} run - Protected Git
  * @param {{base:string,head:string,tree:string}} merge - Parents and content */
-async function commitMerge(run, { base, head, tree }) {
+const commitMerge = async (run, { base, head, tree }) => {
   const merge = await run([
     'commit-tree',
     tree.trim(),
@@ -114,11 +114,11 @@ async function commitMerge(run, { base, head, tree }) {
   ]);
   await run(['reset', '--hard', merge.trim()]);
   await run(['commit', '--amend', '--allow-empty', '-C', head]);
-}
+};
 
 /** @param {Session} session - Provisional checkout
  * @param {string} start - Provisional SHA */
-async function generatedOutputs({ run, generated, report }, start) {
+const generatedOutputs = async ({ run, generated, report }, start) => {
   await run(['reset', '--mixed', start]);
   const changed = await run(['diff', '--name-only', '-z']);
   const paths = changed.split('\0').filter(p => generated.has(p));
@@ -135,17 +135,17 @@ async function generatedOutputs({ run, generated, report }, start) {
   await run(['commit', '--amend', '--no-edit']);
   report.files = [...new Set([...report.files, ...paths])];
   delete report.generate;
-}
+};
 
 /** @param {WorkspaceContext} context - Git runner
  * @param {FinalizeInput} input - Signed job
  * @param {GitOptions} options - Checkout */
 export async function replay(context, input, options) {
   const { metadata: m } = input.job;
-  const start = sha.parse(input.workspace.baseCommit),
-    base = sha.parse(m.generateFrom ?? start),
-    head = sha.parse(m.mergeHead),
-    fork = sha.parse(m.reviewedBase);
+  const start = sha.parse(input.workspace.baseCommit);
+  const base = sha.parse(m.generateFrom ?? start);
+  const head = sha.parse(m.mergeHead);
+  const fork = sha.parse(m.reviewedBase);
   const policy = landPolicy.parse({
     mergeMethod: m.mergeMethod,
     regenerate: m.regenerate,
@@ -269,11 +269,11 @@ export async function squash(context, input, options, commitLeftovers) {
  * @param {FinalizeInput} input - Checkout to protect
  * @param {GitOptions} options - Checkout
  * @param {string[]} incoming - Trees and ranges */
-async function protect(context, input, options, incoming) {
+const protect = async (context, input, options, incoming) => {
   for (const tree of incoming) {
     await protectIgnored(context, options, tree, input.workspace.gitDir);
   }
-}
+};
 
 /** Fold a gate repair into the change it repairs. The target then gets one
  * commit with the approved message, author and job trailer, and the failing
@@ -307,7 +307,7 @@ export async function repairCommit(context, input, options) {
 /** @param {WorkspaceContext} context - Git runner
  * @param {FinalizeInput} input - Signer
  * @param {GitOptions} options - Checkout */
-function runner(context, input, options) {
+const runner = (context, input, options) => {
   const config = [
     ...committerSettings(input.gitUser),
     ...SAME_CANDIDATE,
@@ -332,13 +332,13 @@ function runner(context, input, options) {
       }
     );
   return run;
-}
+};
 
 /** @param {Run} run - Protected Git
  * @param {boolean} linear - Keep individual commits
  * @param {string} head - Approved head
  * @param {string} shared - Last version both sides know */
-async function replayCommits(run, linear, head, shared) {
+const replayCommits = async (run, linear, head, shared) => {
   const history = await run([
     'rev-list',
     '--reverse',
@@ -373,4 +373,4 @@ async function replayCommits(run, linear, head, shared) {
         .filter(Boolean)
         .map(row => row.split(' ')[0])
     : [aggregate.trim()];
-}
+};

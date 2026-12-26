@@ -23,7 +23,9 @@ import { finalizeWorkspace } from '../finalize.mjs';
 import { git as run, gitTry } from '../git.mjs';
 import { replay } from '../replay.mjs';
 
-/** @param {import('node:test').TestContext} t - Cleanup
+/** @import {TestContext} from 'node:test' */
+/** @import {Hunk} from '../conflict-hunks.mjs' */
+/** @param {TestContext} t - Cleanup
  * @param {string} path - Conflicting path */
 async function fixture(t, path = 'change.txt') {
   const root = await createSourceRepo();
@@ -142,7 +144,7 @@ const marked = (main, incoming, eol = '\n', base = []) =>
 
 it('finds each conflict and the lines around it', async () => {
   const one = '<<<<<<< a\nmain\n||||||| base\n=======\njob\n>>>>>>> b\n';
-  /** @type {import('../conflict-hunks.mjs').Hunk[]} */
+  /** @type {Hunk[]} */
   const hunks = [];
   const out = await resolveHunks(
     `\n1\n2\n${one}3\n4\n5\n6\n${one}`,
@@ -196,7 +198,7 @@ it('leaves anything but complete list entries to the repair model', async () => 
     marked('  wrapped', '- C'),
     marked('# A', '- C'),
   ]) {
-    /** @type {import('../conflict-hunks.mjs').Hunk[]} */
+    /** @type {Hunk[]} */
     const hunks = [];
     await resolveHunks(text, 'plan.md', hunks, []);
     assert.equal(hunks[0].resolution, undefined, text);
@@ -334,7 +336,7 @@ it('leaves edited or deleted list items to the repair model', async () => {
     ['- limit 2', '- limit 3', ['- limit 1']],
     ['- a2', '- a\n- b2', ['- a', '- b']],
   ])) {
-    /** @type {import('../conflict-hunks.mjs').Hunk[]} */
+    /** @type {Hunk[]} */
     const hunks = [];
     const text = marked(main, incoming, '\n', [...base]);
     await resolveHunks(text, 'a.md', hunks, []);
@@ -511,7 +513,7 @@ it('compares every replayed commit with its original', async t => {
 
 it('rejects an answer that restores lines only the base has', async () => {
   const text = marked('target', 'wanted\nunapproved', '\n', ['unapproved']);
-  /** @type {import('../conflict-hunks.mjs').Hunk[]} */
+  /** @type {Hunk[]} */
   const hunks = [];
   await resolveHunks(text, 'x.ini', hunks, []);
   assert.equal(hunks[0].base, 'unapproved\n');

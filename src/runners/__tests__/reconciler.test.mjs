@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
+import { cleanupRunner } from '#runners/__tests__/cleanup.mjs';
 import { TEST_NODE_ID } from '#test/constants.mjs';
 import { createFakeDriver } from '#test/runner-driver.mjs';
 import { createTestServices } from '#test/services.mjs';
@@ -16,6 +17,7 @@ import { orchestratorUnit, runnerLayout, slotUnit } from '../manifest.mjs';
 import { createReconciler, poolState } from '../reconciler.mjs';
 import { watchRunners } from '../watch.mjs';
 
+/** @import {RunnerPool} from '../types.d.ts' */
 /** @import { TestServices } from '#test/types.d.ts' */
 
 describe('runner reconciler', () => {
@@ -72,11 +74,7 @@ describe('runner reconciler', () => {
     };
   });
 
-  afterEach(async () => {
-    await driver.stopAll();
-    await t.cleanup();
-    await rm(dir, { recursive: true, force: true });
-  });
+  afterEach(() => cleanupRunner(driver, t, dir));
 
   /**
    * A reconciler over the fake driver and real files.
@@ -108,7 +106,7 @@ describe('runner reconciler', () => {
   /**
    * Adds the test pool.
    *
-   * @returns {Promise<import('../types.d.ts').RunnerPool>} The pool
+   * @returns {Promise<RunnerPool>} The pool
    */
   const addPool = () =>
     t.services.runners.addPool({

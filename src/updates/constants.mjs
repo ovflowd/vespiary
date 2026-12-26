@@ -206,3 +206,7 @@ export const ROOT_RUNS = Object.freeze([
   'env',
   'NODE_DISABLE_COMPILE_CACHE=1',
 ]);
+
+/** Documentation for managing updates. */
+export const UPDATES_DOCS =
+  'https://github.com/ovflowd/vespiary/blob/main/docs/updates.md';

@@ -11,20 +11,20 @@ import { join } from 'node:path';
 
 import { createLogger } from '#core/logger.mjs';
 import { createPaths } from '#core/paths.mjs';
+import { dropJail } from '#executor/git-jail/index.mjs';
+import { gitEnv } from '#executor/git.mjs';
+import { addWork } from '#executor/merge-work.mjs';
+import { createWorkspaceContext } from '#executor/workspace-context.mjs';
+import { createWorkspaceManager } from '#executor/workspace.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 import { sandboxProblem, useTestJail } from '#test/git-jail.mjs';
 
-import { dropJail } from '../../git-jail/index.mjs';
-import { gitEnv } from '../../git.mjs';
-import { addWork } from '../../merge-work.mjs';
-import { createWorkspaceContext } from '../../workspace-context.mjs';
-import { createWorkspaceManager } from '../../workspace.mjs';
-
+/** @import {TestContext} from 'node:test' */
 /** @import {Job,Project} from '#services/types.d.ts' */
-/** @import {Workspace} from '../../types.d.ts' */
+/** @import {Workspace} from '#executor/types.d.ts' */
 
 /** A checkout an agent that runs as another user has left.
- * @param {import('node:test').TestContext} t - Cleanup scope */
+ * @param {TestContext} t - Cleanup scope */
 export const setup = async t => {
   const dir = await createSourceRepo();
   const home = await mkdtemp(join(tmpdir(), 'vespiary-stage-'));
@@ -106,7 +106,7 @@ export const job = (id, fields) =>
 
 /** Jobs whose agents run as another user, so what they leave in a checkout must
  * not run in the daemon.
- * @param {import('node:test').TestContext} t - Cleanup scope
+ * @param {TestContext} t - Cleanup scope
  * @param {'git'|'path'} [sourceKind] */
 export const isolated = async (t, sourceKind = 'git') => {
   const source = await createSourceRepo();

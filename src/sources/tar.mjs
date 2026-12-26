@@ -3,19 +3,18 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
 
+import {
+  TAR_BLOCK,
+  TAR_COPY_CHUNK,
+  TAR_FILE_TYPES,
+  TAR_DIR_TYPE,
+  TAR_GNU_LONG_NAME,
+  TAR_PAX_TYPES,
+} from './constants.mjs';
 import { pathProblem } from './names.mjs';
 
 /** @import { FileHandle } from 'node:fs/promises' */
 /** @import { ExtractLimits, ExtractReport } from './types.d.ts' */
-
-const BLOCK = 512;
-const COPY_CHUNK = 1024 * 1024;
-
-/** Entry types: regular files, folders, and the headers that name the next. */
-const FILE_TYPES = new Set(['0', '\0', '7']);
-const DIR_TYPE = '5';
-const GNU_LONG_NAME = 'L';
-const PAX_TYPES = new Set(['x', 'g']);
 
 /**
  * A NUL-terminated string field of a header.
@@ -67,7 +66,7 @@ const checksumOk = header => {
   const stored = numeric(header, 148, 8);
   let sum = 0;
 
-  for (let i = 0; i < BLOCK; i++) {
+  for (let i = 0; i < TAR_BLOCK; i++) {
     sum += i >= 148 && i < 156 ? 0x20 : (header[i] ?? 0);
   }
 
@@ -159,7 +158,7 @@ const copyOut = async (handle, position, { size, path, mode }) => {
       const chunk = await readAt(
         handle,
         position + done,
-        Math.min(COPY_CHUNK, size - done)
+        Math.min(TAR_COPY_CHUNK, size - done)
       );
 
       if (chunk.length === 0) {
@@ -217,13 +216,13 @@ const admit = async (report, { root, path, type }) => {
     return false;
   }
 
-  if (type === DIR_TYPE) {
+  if (type === TAR_DIR_TYPE) {
     await mkdir(target(root, path), { recursive: true, mode: 0o700 });
 
     return false;
   }
 
-  if (!FILE_TYPES.has(type)) {
+  if (!TAR_FILE_TYPES.has(type)) {
     report.skipped.push({ path, reason: 'not a regular file' });
 
     return false;
@@ -309,9 +308,9 @@ export const extractTar = async (file, dest, limits, options = {}) => {
     let nextName = null;
 
     for (;;) {
-      const header = await readAt(handle, position, BLOCK);
+      const header = await readAt(handle, position, TAR_BLOCK);
 
-      if (header.length < BLOCK || header.every(byte => byte === 0)) {
+      if (header.length < TAR_BLOCK || header.every(byte => byte === 0)) {
         break;
       }
 
@@ -321,13 +320,13 @@ export const extractTar = async (file, dest, limits, options = {}) => {
 
       const type = String.fromCharCode(header[156] ?? 0);
       const size = numeric(header, 124, 12);
-      const dataAt = position + BLOCK;
-      position = dataAt + Math.ceil(size / BLOCK) * BLOCK;
+      const dataAt = position + TAR_BLOCK;
+      position = dataAt + Math.ceil(size / TAR_BLOCK) * TAR_BLOCK;
 
-      if (type === GNU_LONG_NAME || PAX_TYPES.has(type)) {
+      if (type === TAR_GNU_LONG_NAME || TAR_PAX_TYPES.has(type)) {
         const data = await readAt(handle, dataAt, Math.min(size, 65_536));
         nextName =
-          type === GNU_LONG_NAME
+          type === TAR_GNU_LONG_NAME
             ? data.toString('utf8').replace(/\0.*$/su, '')
             : (paxPath(data) ?? nextName);
         continue;

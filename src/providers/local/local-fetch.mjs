@@ -19,13 +19,13 @@ import { rootIsUncertain, serverOwner, userName } from './server-owner.mjs';
 /** @import { ClientRequestArgs } from 'node:http' */
 /** @import { Socket } from 'node:net' */
 /** @import { LocalRuntime } from '../types.d.ts' */
-/** @import { LocalServer } from './types.d.ts' */
+/** @import { LocalServer, ServerOwner } from './types.d.ts' */
 
 /**
  * Whether a user's server gets what Vespiary sends: root's, Ollama's own
  * service user's, the daemon's, and the one the settings name.
  *
- * @param {{ uid: number, name: string | null }} owner - Who runs the server
+ * @param {ServerOwner} owner - Who runs the server
  * @param {string | null | undefined} serverUser - `providers.<id>.serverUser`
  * @returns {boolean} True when it does
  */
@@ -52,7 +52,7 @@ export const serverUserProblem = (providers, agentUser) =>
  * What the owner is told about a server Vespiary does not use.
  *
  * @param {LocalServer} server - The runtime and its settings
- * @param {{ uid: number, name: string | null } | null} owner - Who runs the
+ * @param {ServerOwner | null} owner - Who runs the
  * server, null when the system does not tell
  * @returns {string} Why, and what to do
  */

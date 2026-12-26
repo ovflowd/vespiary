@@ -2,10 +2,10 @@ import { commitMessage } from '#executor/finalize.mjs';
 
 import { asBytes, storedIdent } from './commit-payload.mjs';
 
-/** @import { Job, Project, Services } from '#services/types.d.ts' */
-/** @import { Expected } from './queue/candidate-plan.mjs' */
+/** @import { Services } from '#services/types.d.ts' */
+/** @import { Expected } from './queue/types.d.ts' */
 /** @import { CommitPayload, Ident } from './commit-payload.mjs' */
-/** @import { GitProfileRecord } from './types.d.ts' */
+/** @import { CommitContext, GitProfileRecord } from './types.d.ts' */
 
 /**
  * @typedef {object} Planned
@@ -29,7 +29,7 @@ const isProfile = (ident, profile) =>
  * it: the approved title, the job and the trailers of the project.
  *
  * @param {Pick<Services, 'settings'>} services - The provider settings
- * @param {{ job: Job, project: Project }} work - The candidate job and its
+ * @param {CommitContext} work - The candidate job and its
  * project
  * @param {string} title - The approved title
  * @returns {Promise<string>} Its bytes
@@ -51,7 +51,7 @@ const composed = async ({ settings }, { job, project }, title) => {
  * The next commit of a plan, complete.
  *
  * @param {Pick<Services, 'settings'>} services - The provider settings
- * @param {{ job: Job, project: Project }} work - The candidate job and its
+ * @param {CommitContext} work - The candidate job and its
  * project
  * @param {Expected & { parents: string[], title?: string }} expected - What
  * the queue recorded

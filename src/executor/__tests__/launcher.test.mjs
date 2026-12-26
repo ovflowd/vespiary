@@ -38,7 +38,7 @@ describe('unitName', () => {
   });
 });
 
-/** @import { ExecutorRuntime } from '../types.d.ts' */
+/** @import {AgentEnvInput,  ExecutorRuntime } from '../types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
 
 describe('job git configuration', () => {
@@ -53,7 +53,7 @@ describe('job git configuration', () => {
         })
       );
       const root = join(dir.path, 'job tree');
-      const input = /** @satisfies {import('../types.d.ts').AgentEnvInput} */ ({
+      const input = /** @satisfies {AgentEnvInput} */ ({
         jobId: 'job-1',
         project: /** @type {Project} */ ({ name: 'demo' }),
         workspace: { root, isGit: true },

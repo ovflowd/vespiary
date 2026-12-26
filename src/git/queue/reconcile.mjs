@@ -9,16 +9,15 @@ import {
 } from './edit-entry.mjs';
 import { inspectCandidate } from './inspect-landing.mjs';
 
-/** @import {z} from 'zod' */
-/** @import {Project} from '#services/types.d.ts' */
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Lane,controls} from './merge.mjs' */
+/** @import { QueueControl, Lane } from './types.d.ts' */
+/** @import { Project } from '#services/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
 
 /** One push carried the whole batch, so any member settles all of them.
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} p - Target project
  * @param {Lane} old - Snapshot before verification
- * @param {{input:z.infer<typeof controls>,actor:string}} decision - Owner decision */
+ * @param {QueueControl} decision - Owner decision */
 export async function resolveOutcome(ctx, p, old, { input, actor }) {
   const lane = structuredClone(old);
   const named = lane.entries.find(e => e.id === input.id);

@@ -10,6 +10,23 @@ import { MIGRATIONS } from '../migrations/index.mjs';
 const THROUGH = MIGRATIONS.filter(({ id }) => id <= '080_perplexity_opt_in');
 const BEFORE = MIGRATIONS.filter(({ id }) => id < '080');
 
+/** @import { Store } from '../types.d.ts' */
+
+/**
+ * Upgrades seeded settings and reads the persisted provider section.
+ *
+ * @param {Store} store - The store prepared with pre-upgrade settings
+ */
+const upgradePerplexitySettings = async store => {
+  await migrate(store, { migrations: THROUGH });
+  const row = await store.get(
+    "SELECT value FROM settings WHERE key = 'providers'"
+  );
+  assert.ok(row);
+
+  return row;
+};
+
 for (const driver of DRIVERS) {
   describe(`Perplexity opt-in upgrade (${driver})`, () => {
     for (const version of [31, 72, BEFORE.length]) {
@@ -33,11 +50,7 @@ for (const driver of DRIVERS) {
         `INSERT INTO accounts (id, provider, label, auth_kind, created_at)
          VALUES ('acc_pplx', 'perplexity', 'research', 'api_key', 1)`
       );
-      await migrate(fixture.store, { migrations: THROUGH });
-      const row = await fixture.store.get(
-        "SELECT value FROM settings WHERE key = 'providers'"
-      );
-      assert.ok(row);
+      const row = await upgradePerplexitySettings(fixture.store);
       const { perplexity } = providersSchema.parse(
         typeof row.value === 'string' ? JSON.parse(row.value) : row.value
       );
@@ -62,11 +75,7 @@ for (const driver of DRIVERS) {
             JSON.stringify({ provider: used ? 'perplexity' : 'claude' }),
           ]
         );
-        await migrate(fixture.store, { migrations: THROUGH });
-        const row = await fixture.store.get(
-          "SELECT value FROM settings WHERE key = 'providers'"
-        );
-        assert.ok(row);
+        const row = await upgradePerplexitySettings(fixture.store);
         assert.deepEqual(
           typeof row.value === 'string' ? JSON.parse(row.value) : row.value,
           { ...others, perplexity: { ...perplexity, enabled: used } }
@@ -85,11 +94,7 @@ for (const driver of DRIVERS) {
           }),
         ]
       );
-      await migrate(fixture.store, { migrations: THROUGH });
-      const row = await fixture.store.get(
-        "SELECT value FROM settings WHERE key = 'providers'"
-      );
-      assert.ok(row);
+      const row = await upgradePerplexitySettings(fixture.store);
       const providers = providersSchema.parse(
         typeof row.value === 'string' ? JSON.parse(row.value) : row.value
       );
@@ -112,11 +117,7 @@ for (const driver of DRIVERS) {
          VALUES ('p_web', 'web', 'path', '/srv/web', ?, 1)`,
           [JSON.stringify(overrides)]
         );
-        await migrate(fixture.store, { migrations: THROUGH });
-        const row = await fixture.store.get(
-          "SELECT value FROM settings WHERE key = 'providers'"
-        );
-        assert.ok(row);
+        const row = await upgradePerplexitySettings(fixture.store);
         const providers =
           typeof row.value === 'string' ? JSON.parse(row.value) : row.value;
         assert.equal(providers.perplexity.enabled, true);

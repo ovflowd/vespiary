@@ -1,6 +1,6 @@
 import { cutText } from '#core/text.mjs';
 
-/** @import { SourceWrite, SourcesDeps } from './types.d.ts' */
+/** @import { SourceWrite, SourcesDeps, WriteOutcome, ApplyResult } from './types.d.ts' */
 
 const ALERT_PATHS = 5;
 
@@ -8,7 +8,7 @@ const ALERT_PATHS = 5;
  * Audits how a write ended, with ids and counts, never content.
  *
  * @param {SourcesDeps} deps - The services
- * @param {{ write: SourceWrite, project: string }} outcome - The write in its
+ * @param {WriteOutcome} outcome - The write in its
  * final state and its project's name
  * @returns {Promise<void>}
  */
@@ -34,7 +34,7 @@ const auditOutcome = async (deps, { write, project }) => {
  * hold part of it).
  *
  * @param {SourcesDeps} deps - The services
- * @param {{ write: SourceWrite, project: string }} outcome - The write in its
+ * @param {WriteOutcome} outcome - The write in its
  * final state and its project's name
  * @returns {Promise<void>}
  */
@@ -70,7 +70,7 @@ const alertOutcome = async (deps, { write, project }) => {
  * Records how a write ended: audited, and an alert unless it was applied.
  *
  * @param {SourcesDeps} deps - The services
- * @param {{ write: SourceWrite, project: string }} outcome - The write in its
+ * @param {WriteOutcome} outcome - The write in its
  * final state and its project's name
  * @returns {Promise<void>}
  */
@@ -135,7 +135,7 @@ export const refuseMissing = async (deps, write, { error, retried }) => {
 /**
  * The state change an applied or conflicting write makes.
  *
- * @param {import('./types.d.ts').ApplyResult} result - How applying went
+ * @param {ApplyResult} result - How applying went
  * @param {boolean} retried - Whether an earlier attempt was cut off
  * @returns {{ from: ['applying'], to: 'applied' | 'conflict', conflicts?: string[], error?: string }}
  * The transition

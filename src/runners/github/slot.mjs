@@ -1,6 +1,7 @@
 import { newShortCode } from '#core/ids.mjs';
 import { scrubError } from '#core/scrub.mjs';
 
+import { GITHUB_WEB } from '../constants.mjs';
 import {
   BASE_LABELS,
   DRAIN_GRACE_MS,
@@ -414,7 +415,7 @@ const registration = async (pass, runner) => {
     const path =
       scope.kind === 'org' ? scope.owner : `${scope.owner}/${scope.repo}`;
     const persistent = {
-      url: `https://github.com/${path}`,
+      url: `${GITHUB_WEB}/${path}`,
       token,
       name: runner.name,
       labels: runner.labels,

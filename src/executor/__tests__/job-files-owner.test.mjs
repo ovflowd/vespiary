@@ -1,3 +1,4 @@
+/** @import {ExecJob} from '../types.d.ts' */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import * as files from 'node:fs/promises';
@@ -30,7 +31,7 @@ it("keeps the logs of the last attempt where another user's file, link or pipe i
   const home = await files.mkdtemp(join(tmpdir(), 'job-files-owner-'));
   t.after(() => files.rm(home, { recursive: true, force: true }));
   const paths = createPaths(home);
-  const job = /** @type {import('../types.d.ts').ExecJob} */ ({ id: 'j_one' });
+  const job = /** @type {ExecJob} */ ({ id: 'j_one' });
   const at = paths.job(job.id);
   await files.mkdir(at.dir, { recursive: true });
   await files.writeFile(join(home, 'elsewhere'), 'kept');

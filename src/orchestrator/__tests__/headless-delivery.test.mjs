@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { afterEach, beforeEach, describe, it } from 'node:test';
+import { describe, it } from 'node:test';
 
 import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { createCodexAdapter } from '#providers/codex/index.mjs';
@@ -16,7 +16,9 @@ import {
   enters,
   finishTurn,
   request,
+  useDeliveryHarness,
 } from './delivery-fixture.mjs';
+import { advanceThenTick, holdEnter } from './delivery-helpers.mjs';
 import { createFakeProvider, createHarness } from './fixtures/fakes.mjs';
 import { paneFixture as fixture } from './fixtures/pane-fixture.mjs';
 
@@ -25,16 +27,9 @@ import { paneFixture as fixture } from './fixtures/pane-fixture.mjs';
 describe('durable headless delivery', () => {
   /** @type {Harness} */
   let h;
-  beforeEach(async () => {
-    h = await createHarness();
-    await h.services.settings.update('orchestrator', { mode: 'headless' });
-    await h.orchestrator.start();
-    await h.orchestrator.tick();
-    await finishTurn(h);
-  });
-  afterEach(async () => {
-    await h.close();
-  });
+  useDeliveryHarness(harness => {
+    h = harness;
+  }, true);
 
   for (const [name, output] of [
     [
@@ -297,10 +292,7 @@ describe('durable headless delivery', () => {
     await h.orchestrator.tick();
     h.tmux.sendKeys = send;
     decide(h, 'A888');
-    for (let tick = 0; tick < 36; tick++) {
-      h.clock.advance(10_000);
-      await h.orchestrator.tick();
-    }
+    await advanceThenTick(h, 36, 10_000);
     assert.equal(enters(h), 2);
     assert.deepEqual([...runtime.decidedApprovals.keys()], ['A777']);
     assert.equal(alerts(h, 'orchestrator.delivery_uncertain'), 1);
@@ -345,10 +337,7 @@ describe('durable headless delivery', () => {
       await h.orchestrator.tick();
       h.tmux.sendKeys = send;
       decide(h, 'A888');
-      for (let tick = 0; tick < 36; tick++) {
-        h.clock.advance(10_000);
-        await h.orchestrator.tick();
-      }
+      await advanceThenTick(h, 36, 10_000);
       assert.equal(enters(h), 2);
       assert.ok(!runtime.decidedApprovals.has('A888'));
       const typed = h.tmux.typed[0];
@@ -434,18 +423,11 @@ describe('durable headless delivery', () => {
       const queued = await queuedMessages(runtime);
       await h.services.settings.update('orchestrator', { mode: 'tmux' });
       await h.orchestrator.restart({ by: 'admin' });
-      const send = h.tmux.sendKeys;
-      h.tmux.sendKeys = async (...keys) => {
-        if (keys[0] === 'Enter') {
-          h.tmux.typed.push(keys);
-          return;
-        }
-        await send(...keys);
-      };
+      const restoreEnter = holdEnter(h.tmux);
       await h.orchestrator.tick();
       assert.equal(h.countOf('orchestrator.nudged'), 0);
       if (outcome !== 'stuck') {
-        h.tmux.sendKeys = send;
+        restoreEnter();
       }
       if (outcome === 'edited') {
         h.tmux.state.pane = `${h.tmux.state.pane.trimEnd()} my edit`;
@@ -453,10 +435,7 @@ describe('durable headless delivery', () => {
       const draft = h.tmux.state.pane;
       const attempts = h.tmux.typed.length;
       decide(h, 'A777');
-      for (let tick = 0; tick < 36; tick++) {
-        h.clock.advance(10_000);
-        await h.orchestrator.tick();
-      }
+      await advanceThenTick(h, 36, 10_000);
       const remaining = await queuedMessages(runtime);
       const restored = outcome === 'restored';
       assert.deepEqual(remaining, restored ? [] : queued);

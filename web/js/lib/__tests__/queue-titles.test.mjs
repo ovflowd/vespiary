@@ -10,6 +10,9 @@ const BASE = 'a'.repeat(40);
 const CHANGE = 'b'.repeat(40);
 const QUEUE = 'merge-queue';
 
+const { MERGE_QUEUE_ACTOR } =
+  await import('../../../../src/git/queue/constants.mjs');
+
 describe('queueJob', () => {
   it('names every job the merge queue titles after an id or a commit', async () => {
     const folder = join(import.meta.dirname, '../../../../src/git');
@@ -53,7 +56,8 @@ describe('queueJob', () => {
       control,
       /title: `Fix integration of \$\{job\.id\}`[^;]+\{ by: actor \}/s
     );
-    assert.match(workers, /export const actor = \{ by: 'merge-queue' \};/);
+    assert.match(workers, /queue\.enqueue\(job, MERGE_QUEUE_ACTOR\)/);
+    assert.equal(MERGE_QUEUE_ACTOR.by, QUEUE);
   });
 
   it('keeps the commit of a check and tells agents from commands', () => {

@@ -3,6 +3,7 @@ import { STALE_BASE } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { named } from './landing-rule.mjs';
 import { identity, loadMerge, mergeTree, objectId } from './merge-work.mjs';
+import { worktreeOptions } from './workspace-context.mjs';
 import { reviewPaths } from './worktree.mjs';
 
 /** @import {GitOptions, Workspace, WorkspaceContext} from './types.d.ts' */
@@ -14,7 +15,7 @@ import { reviewPaths } from './worktree.mjs';
  * @param {GitOptions} options - Detached review
  * @param {string} start - Recorded start of the review
  * @param {string} merged - Newest target commit in the branch */
-async function ownChanges(context, options, start, merged) {
+const ownChanges = async (context, options, start, merged) => {
   const taken = await context.probe(
     ['rev-list', '--count', `${start}..${merged}`],
     options
@@ -52,7 +53,7 @@ async function ownChanges(context, options, start, merged) {
     options
   );
   return commit.trim();
-}
+};
 
 /** Check mergeability without changing the commit named by the verdict.
  * @param {WorkspaceContext} context - Trusted Git runner
@@ -60,7 +61,7 @@ async function ownChanges(context, options, start, merged) {
  * @param {Job} job - Pinned review
  * @param {{target:string,auth?:Record<string,string>}} remote - Current target and transport environment */
 export async function prepareReview(context, workspace, job, { target, auth }) {
-  const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
+  const options = worktreeOptions(context, workspace);
   /** @param {string[]} args - Git command */
   const run = args => context.run(args, options);
   const ancestor = await run(['merge-base', target, 'HEAD']);
@@ -87,15 +88,18 @@ export async function prepareReview(context, workspace, job, { target, auth }) {
   if (objectId.test(reviewBase)) {
     // After a force push, the host may have dropped this commit. Nobody can
     // tell then what was new since, and all of the work is up for review.
-    start = await loadMerge(
-      context,
-      workspace,
-      [reviewBase, merged],
-      auth
-    ).then(
-      () => ownChanges(context, options, reviewBase, merged),
-      () => merged
-    );
+    let loaded = false;
+    try {
+      await loadMerge(context, workspace, [reviewBase, merged], auth);
+      loaded = true;
+    } catch {
+      // Keep the merge base only when the previous review cannot be loaded.
+    }
+
+    if (loaded) {
+      start = await ownChanges(context, options, reviewBase, merged);
+    }
+
     if (start !== reviewBase) {
       notes.push(
         `Use ${start} as the base of the diff, not ${reviewBase}. That leaves out what the branch took in from the target, which is not part of this work either. Conflict markers in the base show what the branch had to resolve.`

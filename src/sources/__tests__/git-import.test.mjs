@@ -15,6 +15,8 @@ import {
 } from '../git-import.mjs';
 import { reposQuery } from '../git-routes.mjs';
 
+/** @import { GitImportDeps } from '../types.d.ts' */
+
 const APP_KEY = appKey();
 
 const API = 'https://api.github.com';
@@ -32,7 +34,7 @@ describe('importing from Git accounts', () => {
    * The import dependencies over a fake host.
    *
    * @param {ReturnType<typeof createFakeHost>} host - The fake
-   * @returns {import('../git-import.mjs').GitImportDeps} The dependencies
+   * @returns {GitImportDeps} The dependencies
    */
   const depsWith = host => ({
     services: t.services,
@@ -133,6 +135,130 @@ describe('importing from Git accounts', () => {
     assert.ok(!projects);
   });
 
+  /** Verify listing, search and pagination against one cache generation and its replacement.
+   * @param {GitImportDeps} deps - Host and store
+   * @param {ReturnType<typeof createFakeHost>} host - Recorded requests
+   * @param {() => number} requests - Listing count */
+  const verifyListings = async (deps, host, requests) => {
+    const all = await accountRepos(deps, 'pat');
+    assert.equal(all.total, 2);
+    assert.equal(host.calls[0]?.headers.authorization, 'Bearer github_pat_x');
+    const found = await accountRepos(deps, 'pat', { search: 'web' });
+    assert.deepEqual(
+      found.repos.map(repo => repo.path),
+      ['octo/site']
+    );
+    const page = await accountRepos(deps, 'pat', { search: 'octo', limit: 1 });
+    assert.deepEqual(
+      [page.repos.map(repo => repo.path), page.matched, page.total],
+      [['octo/api'], 2, 2],
+      'a limit cuts the matches by path and still counts them'
+    );
+    const recent = await accountRepos(deps, 'pat', {
+      limit: 1,
+      sort: 'recent',
+    });
+    assert.deepEqual(
+      [recent.repos.map(repo => repo.path), recent.matched],
+      [['octo/site'], 2],
+      'sorted by recency before the limit cuts'
+    );
+    const next = await accountRepos(deps, 'pat', {
+      limit: 1,
+      sort: 'recent',
+      generation: recent.generation,
+      after: recent.repos[0]?.path,
+    });
+    assert.deepEqual(
+      next.repos.map(repo => repo.path),
+      ['octo/api']
+    );
+    assert.equal(requests(), 1, 'the listing is cached');
+    t.clock.advance(11 * 60_000);
+    const restarted = await accountRepos(deps, 'pat', {
+      sort: 'recent',
+      limit: 1,
+      after: recent.repos[0]?.path,
+      generation: recent.generation,
+    });
+    assert.equal(restarted.restarted, true);
+    assert.deepEqual(restarted.repos, recent.repos);
+    const missing = await accountRepos(deps, 'pat', {
+      sort: 'recent',
+      limit: 1,
+      after: 'gone',
+      generation: restarted.generation,
+    });
+    assert.equal(missing.restarted, true);
+    assert.deepEqual(missing.repos, recent.repos);
+    assert.equal(requests(), 2, 'a stale listing is fetched again');
+    await accountRepos(deps, 'pat', { refresh: true });
+    assert.equal(requests(), 3);
+  };
+
+  /** Verify branch selection, write access and account mapping.
+   * @param {GitImportDeps} deps - Host and store
+   * @param {string} accountId - Token account */
+  const verifyProjects = async (deps, accountId) => {
+    const branches = await repoBranches(deps, 'pat', 'octo/site');
+    assert.deepEqual(branches, {
+      branches: ['main', 'next'],
+      defaultBranch: 'main',
+    });
+
+    await assert.rejects(
+      importGitProject(deps, {
+        account: 'pat',
+        repo: 'octo/site',
+        name: 'site',
+        tools: true,
+      }),
+      /GitHub App, or a GitLab token .*: pat is a personal access token/
+    );
+    const before = await t.services.projects.list();
+    assert.deepEqual(before, [], 'a refused import creates no project');
+    await t.services.git.recordAccountCheck(accountId, {
+      check: {
+        status: 'ok',
+        at: t.clock.now(),
+        detail: 'verified',
+        missing: [],
+        repos: [
+          { repo: 'octo/site', ok: true, canWrite: true, detail: 'can push' },
+        ],
+      },
+    });
+    const project = await importGitProject(deps, {
+      account: 'pat',
+      repo: 'octo/site',
+      name: 'site',
+      branch: 'next',
+    });
+    assert.equal(project.source, 'https://github.com/octo/site.git');
+    assert.equal(project.defaultBranch, 'next');
+    assert.equal(project.pushBranches, true);
+    const local = await importGitProject(deps, {
+      account: 'pat',
+      repo: 'octo/site',
+      name: 'local',
+      pushBranches: false,
+    });
+    assert.equal(local.pushBranches, false);
+    const unknown = await importGitProject(deps, {
+      account: 'pat',
+      repo: 'octo/api',
+      name: 'api',
+    });
+    assert.equal(unknown.pushBranches, false);
+    const mapping = await t.services.git.getMapping(project.id);
+    assert.equal(mapping?.accountId, accountId);
+    assert.equal(mapping?.tools, false);
+    await assert.rejects(
+      importGitProject(deps, { account: 'pat', repo: 'octo/gone', name: 'x' }),
+      /does not reach octo\/gone/
+    );
+  };
+
   it('lists, caches, searches and imports a token account’s repositories', async () => {
     let listed = 0;
     const host = createFakeHost({
@@ -175,118 +301,8 @@ describe('importing from Git accounts', () => {
     assert.equal(sources[0].jobTools.cli, null, 'a token gives jobs nothing');
     assert.doesNotMatch(JSON.stringify(sources), /github_pat_x|secretRef/);
 
-    const all = await accountRepos(deps, 'pat');
-    assert.equal(all.total, 2);
-    assert.equal(host.calls[0]?.headers.authorization, 'Bearer github_pat_x');
-    const found = await accountRepos(deps, 'pat', { search: 'web' });
-    assert.deepEqual(
-      found.repos.map(repo => repo.path),
-      ['octo/site']
-    );
-    const page = await accountRepos(deps, 'pat', { search: 'octo', limit: 1 });
-    assert.deepEqual(
-      [page.repos.map(repo => repo.path), page.matched, page.total],
-      [['octo/api'], 2, 2],
-      'a limit cuts the matches by path and still counts them'
-    );
-    const recent = await accountRepos(deps, 'pat', {
-      limit: 1,
-      sort: 'recent',
-    });
-    assert.deepEqual(
-      [recent.repos.map(repo => repo.path), recent.matched],
-      [['octo/site'], 2],
-      'sorted by recency before the limit cuts'
-    );
-    const next = await accountRepos(deps, 'pat', {
-      limit: 1,
-      sort: 'recent',
-      generation: recent.generation,
-      after: recent.repos[0]?.path,
-    });
-    assert.deepEqual(
-      next.repos.map(repo => repo.path),
-      ['octo/api']
-    );
-    assert.equal(listed, 1, 'the listing is cached');
-    t.clock.advance(11 * 60_000);
-    const restarted = await accountRepos(deps, 'pat', {
-      sort: 'recent',
-      limit: 1,
-      after: recent.repos[0]?.path,
-      generation: recent.generation,
-    });
-    assert.equal(restarted.restarted, true);
-    assert.deepEqual(restarted.repos, recent.repos);
-    const missing = await accountRepos(deps, 'pat', {
-      sort: 'recent',
-      limit: 1,
-      after: 'gone',
-      generation: restarted.generation,
-    });
-    assert.equal(missing.restarted, true);
-    assert.deepEqual(missing.repos, recent.repos);
-    assert.equal(listed, 2, 'a stale listing is fetched again');
-    await accountRepos(deps, 'pat', { refresh: true });
-    assert.equal(listed, 3);
-
-    const branches = await repoBranches(deps, 'pat', 'octo/site');
-    assert.deepEqual(branches, {
-      branches: ['main', 'next'],
-      defaultBranch: 'main',
-    });
-
-    await assert.rejects(
-      importGitProject(deps, {
-        account: 'pat',
-        repo: 'octo/site',
-        name: 'site',
-        tools: true,
-      }),
-      /GitHub App, or a GitLab token .*: pat is a personal access token/
-    );
-    const before = await t.services.projects.list();
-    assert.deepEqual(before, [], 'a refused import creates no project');
-    await t.services.git.recordAccountCheck(sources[0].id, {
-      check: {
-        status: 'ok',
-        at: t.clock.now(),
-        detail: 'verified',
-        missing: [],
-        repos: [
-          { repo: 'octo/site', ok: true, canWrite: true, detail: 'can push' },
-        ],
-      },
-    });
-    const project = await importGitProject(deps, {
-      account: 'pat',
-      repo: 'octo/site',
-      name: 'site',
-      branch: 'next',
-    });
-    assert.equal(project.source, 'https://github.com/octo/site.git');
-    assert.equal(project.defaultBranch, 'next');
-    assert.equal(project.pushBranches, true);
-    const local = await importGitProject(deps, {
-      account: 'pat',
-      repo: 'octo/site',
-      name: 'local',
-      pushBranches: false,
-    });
-    assert.equal(local.pushBranches, false);
-    const unknown = await importGitProject(deps, {
-      account: 'pat',
-      repo: 'octo/api',
-      name: 'api',
-    });
-    assert.equal(unknown.pushBranches, false);
-    const mapping = await t.services.git.getMapping(project.id);
-    assert.equal(mapping?.accountId, sources[0]?.id);
-    assert.equal(mapping?.tools, false);
-    await assert.rejects(
-      importGitProject(deps, { account: 'pat', repo: 'octo/gone', name: 'x' }),
-      /does not reach octo\/gone/
-    );
+    await verifyListings(deps, host, () => listed);
+    await verifyProjects(deps, sources[0].id);
   });
 
   it('rejects a malformed GitHub App installation listing', async () => {

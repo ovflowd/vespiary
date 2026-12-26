@@ -7,7 +7,7 @@ import { effectivePermissions } from '#services/permissions.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { routeModules } from '#test/route-modules.mjs';
 
-import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
+import { testSession } from '../auth/__tests__/session-case.mjs';
 import { OPERATIONS } from '../openapi/operations/index.mjs';
 
 /** @import { Module } from '#src/types.d.ts' */
@@ -545,19 +545,14 @@ describe('route authorization', () => {
  */
 const sessionOf = async (name, person) => {
   const created = await d.services.people.create({ name, ...person });
-  await d.services.webSessions.addCredential({
-    id: `cred-${name}`,
-    userLabel: `${name}'s laptop`,
-    personId: created.id,
-    publicKey: new Uint8Array([1]),
-  });
-  const session = await d.services.webSessions.create({
+  const { cookie } = await testSession(d.services, {
     credentialId: `cred-${name}`,
-    ttlMs: 3_600_000,
+    personId: created.id,
+    userLabel: `${name}'s laptop`,
   });
 
   return {
-    cookie: `${SESSION_COOKIE_INSECURE}=${session.sessionId}`,
+    cookie,
     origin: ORIGIN,
   };
 };

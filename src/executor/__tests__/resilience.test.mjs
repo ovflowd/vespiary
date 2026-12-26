@@ -26,6 +26,8 @@ mock.module('../limits.mjs', {
 
 const {
   FAKE_AGENT,
+  cleanupExecutors,
+  waitForStateRemoval,
   createExecutorHarness,
   createSourceRepo,
   isAlive,
@@ -90,10 +92,7 @@ describe('executor resilience', () => {
       heartbeatMs: 60_000,
       leaseTtlMs: 3 * LEASE_TTL_MS,
     });
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await executor.start();
     await waitForState(h.services, job.id, ['running']);
     const first = await agentOf(h, job.id);
@@ -149,10 +148,7 @@ describe('executor resilience', () => {
       return complete(id, token, result);
     };
     const executor = h.executor({ heartbeatMs: 50 });
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await executor.start();
     const done = await waitForState(h.services, job.id, [
       'succeeded',
@@ -177,10 +173,7 @@ describe('executor resilience', () => {
       return leasedBy(nodeId);
     };
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await executor.start();
     const before = await executor.status();
     assert.equal(before.ready, false);
@@ -219,10 +212,7 @@ describe('executor resilience', () => {
         return complete(id, token, result);
       };
       const executor = h.executor({ retryMs: 20 });
-      t.after(async () => {
-        await executor.stop();
-        await h.cleanup();
-      });
+      cleanupExecutors(t, h, executor);
       await executor.start();
       const done = await waitForState(h.services, job.id, [
         'succeeded',
@@ -243,19 +233,12 @@ describe('executor resilience', () => {
       throw new VespiaryError('E_INVALID', 'resultText: too long');
     };
     const executor = h.executor({ retryMs: 20 });
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await executor.start();
     await waitUntil(() => calls > 0, { what: 'the result to be recorded' });
-    await waitUntil(
-      async () => {
-        const left = await pathExists(stateFile(h.paths, job.id));
-        return !left;
-      },
-      { what: "the job's state to go" }
-    );
+    await waitForStateRemoval(stateFile(h.paths, job.id), {
+      what: "the job's state to go",
+    });
     assert.equal(calls, 1, 'a rejected request is not sent again');
   });
 
@@ -263,10 +246,7 @@ describe('executor resilience', () => {
     const h = await createExecutorHarness();
     const job = await enqueueJob(h, { FAKE_AGENT_SLEEP_MS: '5000' });
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await executor.start();
     await waitForState(h.services, job.id, ['running']);
     const info = await agentOf(h, job.id);
@@ -278,13 +258,9 @@ describe('executor resilience', () => {
     await waitUntil(async () => !isAlive(info.agentPid), {
       what: 'the fenced agent to stop',
     });
-    await waitUntil(
-      async () => {
-        const left = await pathExists(stateFile(h.paths, job.id));
-        return !left;
-      },
-      { what: "the fenced job's state to go" }
-    );
+    await waitForStateRemoval(stateFile(h.paths, job.id), {
+      what: "the fenced job's state to go",
+    });
     const after = await h.services.jobs.get(job.id);
     assert.equal(
       after.state,
@@ -298,11 +274,7 @@ describe('executor resilience', () => {
     const job = await enqueueJob(h, { FAKE_AGENT_SLEEP_MS: '5000' });
     const first = h.executor();
     const second = h.executor();
-    t.after(async () => {
-      await first.stop();
-      await second.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, first, second);
     await first.start();
     await waitForState(h.services, job.id, ['running']);
     const orphan = await agentOf(h, job.id);
@@ -315,13 +287,9 @@ describe('executor resilience', () => {
     await waitUntil(async () => !isAlive(orphan.agentPid), {
       what: 'the orphaned agent to stop',
     });
-    await waitUntil(
-      async () => {
-        const left = await pathExists(stateFile(h.paths, job.id));
-        return !left;
-      },
-      { what: "the orphan's state to go" }
-    );
+    await waitForStateRemoval(stateFile(h.paths, job.id), {
+      what: "the orphan's state to go",
+    });
   });
 
   it('fails a job whose state cannot be saved instead of leaving it tracked', async t => {
@@ -359,10 +327,7 @@ describe('executor resilience', () => {
       }
     );
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await executor.start();
     const done = await waitForState(h.services, job.id, [
       'succeeded',
@@ -387,10 +352,7 @@ describe('executor resilience', () => {
       }
     );
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await executor.start();
     const done = await waitForState(h.services, job.id, [
       'succeeded',
@@ -561,10 +523,7 @@ describe('executor resilience', () => {
     it(`${signedOut ? 'signs the account out' : 'keeps the account'} when ${name}`, async t => {
       const h = await createExecutorHarness();
       const executor = h.executor();
-      t.after(async () => {
-        await executor.stop();
-        await h.cleanup();
-      });
+      cleanupExecutors(t, h, executor);
       const account = await reviewedAccount(h.services, {
         provider,
         label: 'primary',
@@ -618,10 +577,7 @@ describe('executor resilience', () => {
     it(`names the expired login in ${name} ahead of a complaint about the model`, async t => {
       const h = await createExecutorHarness();
       const executor = h.executor();
-      t.after(async () => {
-        await executor.stop();
-        await h.cleanup();
-      });
+      cleanupExecutors(t, h, executor);
       const account = await reviewedAccount(h.services, {
         provider: 'claude',
         label: 'primary',
@@ -670,10 +626,7 @@ describe('executor resilience', () => {
     it(`counts setup failures without blaming the account for ${diagnostic}`, async t => {
       const h = await createExecutorHarness();
       const executor = h.executor();
-      t.after(async () => {
-        await executor.stop();
-        await h.cleanup();
-      });
+      cleanupExecutors(t, h, executor);
       const account = await reviewedAccount(h.services, {
         provider: 'claude',
         label: 'primary',
@@ -704,10 +657,7 @@ describe('executor resilience', () => {
       { setupCommand: "echo 'lockfile is stale' >&2; exit 3", maxAttempts: 1 }
     );
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await executor.start();
     const done = await waitForState(h.services, job.id, ['failed', 'parked']);
     assert.match(
@@ -732,11 +682,7 @@ describe('executor resilience', () => {
       }
       return complete(id, token, result);
     };
-    t.after(async () => {
-      await first.stop();
-      await second.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, first, second);
     await first.start();
     await waitUntil(async () => attempted, {
       what: 'the first attempt to record the result',
@@ -805,10 +751,7 @@ describe('executor resilience', () => {
       { maxAttempts: 1 }
     );
     const executor = h.executor();
-    t.after(async () => {
-      await executor.stop();
-      await h.cleanup();
-    });
+    cleanupExecutors(t, h, executor);
     await executor.start();
     await waitForState(h.services, job.id, ['running']);
     const info = await agentOf(h, job.id);

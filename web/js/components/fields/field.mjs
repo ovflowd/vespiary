@@ -2,6 +2,7 @@ import { html } from '../../lib/html.mjs';
 import { usePrefixedId } from '../../lib/use-prefixed-id.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
+/** @import { FieldProps } from './types.d.ts' */
 
 /**
  * The value of an input or select element from one of its events.
@@ -16,10 +17,7 @@ export const valueOf = event =>
  * Field wrapper: label, control, hint and error, wired with ids for assistive
  * tech.
  *
- * @param
- * {{ label: Markup, hint?: Markup, error?: string | null, children: (props: Record<string, any>) => Markup, required?: boolean }}
- * props - Label, hint, error, and a render function that gets the control's
- * wiring
+ * @param {FieldProps} props - Label, hint, error, and control renderer
  * @returns {Markup} The field
  */
 export const Field = ({ label, hint, error, children, required }) => {

@@ -316,7 +316,7 @@ const agentSigning = async (runtime, item, grant, all) => {
  * @param {TrackedJob} item - Job to check
  * @param {ResolvedJob} resolved - Checkout and project
  * @param {Settings} all - Instance settings */
-async function prepareInvocation(runtime, item, resolved, all) {
+const prepareInvocation = async (runtime, item, resolved, all) => {
   const { workspace, project, account, detected } = resolved;
   const { job } = item.state;
   const adapter = getProvider(job.provider);
@@ -373,7 +373,7 @@ async function prepareInvocation(runtime, item, resolved, all) {
     invocation,
     completionGate,
   };
-}
+};
 
 /**
  * Everything an attempt needs before its wrapper starts: job directory,
@@ -443,11 +443,11 @@ export const prepare = async (runtime, item) => {
 /** @param {ExecutorRuntime} runtime - Worker
  * @param {TrackedJob} item - Active job
  * @param {{scratch:string,project:Project,workspace:Workspace,commits:boolean,gpu:GpuGrant|null|undefined}} input - Prompt context */
-async function writePrompt(
+const writePrompt = async (
   runtime,
   item,
   { scratch, project, workspace, commits, gpu }
-) {
+) => {
   const files = runtime.paths.job(item.id);
   const { memories } = runtime.ctx.services;
   let { context = '', suggestionScope } = item.state.job.agent ?? {};
@@ -483,4 +483,4 @@ async function writePrompt(
     prompt,
     runtime.isolated ? { mode: 0o640 } : {}
   );
-}
+};

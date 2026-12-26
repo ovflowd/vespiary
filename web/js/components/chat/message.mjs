@@ -7,6 +7,7 @@ import { classes, html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { useApprovalFacts } from '../../pages/approvals/facts.mjs';
 import { ApprovalCard } from '../approval-card.mjs';
+import { countWords } from '../count-label.mjs';
 import { Modal } from '../dialog.mjs';
 import { Disclosure } from '../disclosure.mjs';
 import { Icon } from '../icons.mjs';
@@ -162,7 +163,7 @@ const Body = ({ message }) => {
     const lines = message.text.split('\n').filter(Boolean).length;
 
     return html`<${Disclosure}
-      label=${lines === 1 ? '1 update' : `${lines} updates`}
+      label=${`${lines} ${countWords(lines, 'update')}`}
     >
       <${Markdown}
         variant="compact"

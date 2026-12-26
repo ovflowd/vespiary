@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { followupId, scopeFor } from '#api/routes/followups.mjs';
 import { enqueueWatched } from '#runners/hold.mjs';
 
+import { requestId } from './input-schemas.mjs';
 import { authorizeEnqueue } from './queue-authorization.mjs';
 import { audit, clip, defineTool, result } from './shared.mjs';
 
@@ -56,7 +57,7 @@ export const followupTools = [
     access: 'orchestrator',
     input: z.strictObject({
       project: z.string().min(1).max(200).describe('project name or id'),
-      request_id: z.string().min(1).max(100).optional(),
+      request_id: requestId.optional(),
     }),
     annotations: { destructiveHint: false, openWorldHint: false },
     /** @param args - Project

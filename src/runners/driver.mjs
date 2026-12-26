@@ -9,6 +9,23 @@ import { PROBE_TIMEOUT_MS, SYSTEMCTL_TIMEOUT_MS } from './constants.mjs';
 
 const SHOW_PROPERTIES = 'Id,ActiveState,SubState,MainPID,Result,ExecMainStatus';
 
+/** Split only at the first equals sign, which may also occur in a value.
+ * @param {string} block - Properties of one unit
+ */
+const unitFields = block => {
+  /** @type {Record<string, string>} */
+  const fields = {};
+
+  for (const line of block.split('\n')) {
+    const at = line.indexOf('=');
+
+    if (at > 0) {
+      fields[line.slice(0, at)] = line.slice(at + 1).trim();
+    }
+  }
+
+  return fields;
+};
 /**
  * Parses `systemctl show` output: blocks of `Key=value` lines, one block per
  * unit, separated by blank lines.
@@ -21,16 +38,7 @@ export const parseShow = text => {
   const states = new Map();
 
   for (const block of text.split(/\n\s*\n/)) {
-    /** @type {Record<string, string>} */
-    const fields = {};
-
-    for (const line of block.split('\n')) {
-      const at = line.indexOf('=');
-
-      if (at > 0) {
-        fields[line.slice(0, at)] = line.slice(at + 1).trim();
-      }
-    }
+    const fields = unitFields(block);
 
     if (fields.Id) {
       states.set(fields.Id, {

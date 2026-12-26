@@ -3,13 +3,12 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { jailHome, jailJob } from '#executor/__tests__/fixtures/jail-home.mjs';
+import { runGit } from '#executor/git.mjs';
+import { pinnedEnv } from '#executor/workspace-context.mjs';
 import { git } from '#test/executor.mjs';
 
-import { jailHome, jailJob } from '../../__tests__/fixtures/jail-home.mjs';
-import { runGit } from '../../git.mjs';
-import { pinnedEnv } from '../../workspace-context.mjs';
-
-/** @import { Workspace } from '../../types.d.ts' */
+/** @import { Workspace } from '#executor/types.d.ts' */
 
 /** @typedef {NonNullable<Awaited<ReturnType<typeof jailHome>>>} Home */
 

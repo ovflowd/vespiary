@@ -37,7 +37,7 @@ const FAILED_TEST =
  * @param {string} outcome - Exit status, signal or launch error
  * @param {string} tail - Bounded end of its output
  */
-function describeCheck(run, command, outcome, tail) {
+const describeCheck = (run, command, outcome, tail) => {
   /** @param {string} text - From the check */
   const clean = text =>
     scrubText(
@@ -89,13 +89,13 @@ function describeCheck(run, command, outcome, tail) {
     feedback: report(FEEDBACK_MAX),
     summary: scrubText(run.mask.mask(summary), 1200, run.env.VESPIARY_TOKEN),
   };
-}
+};
 
 /** Run commands with the same environment boundary as setup.
  * @param {WrapperRun} run - Launch
  * @param {Supervisor} supervisor - Child controls
  * @param {AgentIo} io - Streams and collector */
-async function checkGate(run, supervisor, io) {
+const checkGate = async (run, supervisor, io) => {
   const gate = run.spec.gate;
   if (!gate) {
     return null;
@@ -146,7 +146,7 @@ async function checkGate(run, supervisor, io) {
   } finally {
     clearTimeout(timer);
   }
-}
+};
 
 /** Retry failed checks through the original provider session.
  * @param {WrapperRun} run - Launch

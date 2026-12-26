@@ -19,6 +19,7 @@ import { pathExists } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
 import { reviewSandbox } from '#test/bubblewrap.mjs';
 import {
+  cleanupExecutors,
   createExecutorHarness,
   createSourceRepo,
   fakeReviewPath,
@@ -169,10 +170,7 @@ it('confines a parent review and npm ci to a private commit export', async t => 
   }
   const h = await createExecutorHarness();
   const executor = h.executor();
-  t.after(async () => {
-    await executor.stop();
-    await h.cleanup();
-  });
+  cleanupExecutors(t, h, executor);
   const source = await createSourceRepo();
   h.track(source);
   await writeReviewDependency(source);

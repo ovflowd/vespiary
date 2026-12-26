@@ -27,9 +27,11 @@ const interpreter = async file => {
 
   const words = line.slice(2).trim().split(/\s+/);
 
-  return basename(words[0]) === 'env'
-    ? words.slice(words[1] === '-S' ? 2 : 1)
-    : words;
+  if (basename(words[0]) !== 'env') {
+    return words;
+  }
+
+  return words.slice(words[1] === '-S' ? 2 : 1);
 };
 
 /**

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import {
   lstat,
   mkdtemp,
@@ -14,7 +14,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { describe, it } from 'node:test';
+import { promisify } from 'node:util';
 
+import { runCommand } from '#core/process.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { migrateExecutorIdentity } from '#git/index.mjs';
 import {
@@ -41,15 +43,17 @@ const PGP_SIGNATURE =
   '-----BEGIN PGP SIGNATURE-----\n\naUFCQw==\n-----END PGP SIGNATURE-----\n';
 const SSH_SIGNATURE = `${SIGNATURE_PREFIX}\nU1NIU0lH\n-----END SSH SIGNATURE-----\n`;
 
+const execute = promisify(execFile);
+
 /**
  * Whether a binary runs here.
  *
  * @param {string} command - The binary
- * @returns {boolean} True when `--version` works
+ * @returns {Promise<boolean>} True when `--version` works
  */
-const has = command => {
+const has = async command => {
   try {
-    execFileSync(command, ['--version'], { stdio: 'ignore' });
+    await execute(command, ['--version']);
 
     return true;
   } catch {
@@ -57,6 +61,7 @@ const has = command => {
   }
 };
 
+const hasGpg = await has('gpg');
 const tools = keyTools({ tmpDir: socketRoot });
 
 describe('git signing keys', () => {
@@ -75,7 +80,7 @@ describe('git signing keys', () => {
 
   it(
     'generates and imports an OpenPGP key and signs like gpg does for git',
-    { skip: !has('gpg') },
+    { skip: !hasGpg },
     async () => {
       const key = await generateGpgKey(tools, {
         name: 'Me',
@@ -200,6 +205,7 @@ describe('git signing keys', () => {
         { by }
       );
       const leased = await t.services.queue.lease({ nodeId: 'n1' });
+
       return signForJob(
         { services: t.services, clock: t.clock },
         {
@@ -497,12 +503,12 @@ describe('git transport', () => {
     // A repository config an agent could have written: a helper of its own
     // for the host, which the reset must drop.
     const repo = await mkdtemp(join(tmpdir(), 'vsp-transport-repo-'));
-    execFileSync('git', ['init', '-q', repo]);
+    await execute('git', ['init', '-q', repo]);
     const trap = join(repo, 'trap');
     await writeFile(trap, '#!/bin/sh\necho caught > "$0.ran"\n', {
       mode: 0o700,
     });
-    execFileSync('git', [
+    await execute('git', [
       '-C',
       repo,
       'config',
@@ -514,30 +520,36 @@ describe('git transport', () => {
      *
      * @param {string} url - The remote URL
      * @param {Record<string, string>} [env] - Credential helper settings
-     * @returns {string} git's answer, or '' when it has none
+     * @returns {Promise<string>} git's answer, or '' when it has none
      */
-    const fill = (url, env = https.env) => {
+    const fill = async (url, env = https.env) => {
       try {
-        return execFileSync('git', ['-C', repo, 'credential', 'fill'], {
-          input: `url=${url}\n\n`,
-          env: {
-            ...env,
-            PATH: process.env.PATH,
-            HOME: home,
-            GIT_TERMINAL_PROMPT: '0',
-            GIT_CONFIG_NOSYSTEM: '1',
-          },
-          stdio: ['pipe', 'pipe', 'ignore'],
-        }).toString();
+        const result = await runCommand(
+          'git',
+          ['-C', repo, 'credential', 'fill'],
+          {
+            input: `url=${url}\n\n`,
+            env: {
+              ...env,
+              PATH: process.env.PATH,
+              HOME: home,
+              GIT_TERMINAL_PROMPT: '0',
+              GIT_CONFIG_NOSYSTEM: '1',
+            },
+          }
+        );
+
+        return result.code === 0 ? result.stdout : '';
       } catch {
         return '';
       }
     };
-    const answer = fill('https://github.com/acme/web.git');
+    const answer = await fill('https://github.com/acme/web.git');
     assert.match(answer, /^username=x-access-token$/m);
     assert.match(answer, /^password=ghs_secret$/m);
+    const otherHost = await fill('https://evil.example.com/acme/web.git');
     assert.equal(
-      fill('https://evil.example.com/acme/web.git'),
+      otherHost,
       '',
       'no token for a host a rewritten URL points at'
     );
@@ -549,15 +561,18 @@ describe('git transport', () => {
       password: 'ghs_secret',
       expiresAt: null,
     });
-    assert.match(
-      fill('https://github.com/forge/acme/web.git', scoped.env),
-      /^password=ghs_secret$/m
+    const inside = await fill(
+      'https://github.com/forge/acme/web.git',
+      scoped.env
     );
-    assert.equal(
-      fill('https://github.com/forge-other/acme/web.git', scoped.env),
-      ''
+    assert.match(inside, /^password=ghs_secret$/m);
+    const sibling = await fill(
+      'https://github.com/forge-other/acme/web.git',
+      scoped.env
     );
-    assert.equal(fill('https://github.com/acme/web.git', scoped.env), '');
+    assert.equal(sibling, '');
+    const outside = await fill('https://github.com/acme/web.git', scoped.env);
+    assert.equal(outside, '');
     await assert.rejects(stat(`${trap}.ran`), { code: 'ENOENT' });
     await rm(repo, { recursive: true, force: true });
 

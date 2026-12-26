@@ -6,13 +6,22 @@ import { invalid } from '#core/errors.mjs';
 
 import { renderDockerdUserUnit, renderSlice } from '../claude/units.mjs';
 import {
+  SYSTEMD_DIR,
+  MANIFEST,
   DEFAULT_DAEMON_PORT,
   DEFAULT_RUNNERS_ROOT,
   MAX_SLOTS,
   RUNNERS_SLICE,
-  SUBID_COUNT,
 } from '../constants.mjs';
 import { runnerLayout } from '../manifest.mjs';
+import {
+  denyScheduling,
+  copySkeleton,
+  run,
+  dir,
+  file,
+  subordinateRange,
+} from '../plan-steps.mjs';
 import {
   CI_DOCKER_GROUP,
   CI_DOCKERD_USER_UNIT,
@@ -35,9 +44,6 @@ import {
 } from './units.mjs';
 
 /** @import { InstallStep, RunnerManifest } from '../types.d.ts' */
-
-const SYSTEMD_DIR = '/etc/systemd/system';
-const MANIFEST = '/etc/vespiary/runners.json';
 
 /**
  * @typedef {object} GithubInstallOptions
@@ -155,45 +161,6 @@ export const githubManifest = (options, existing) => ({
 });
 
 /**
- * A command step.
- *
- * @param {string} why - What it is for
- * @param {string[]} argv - The command
- * @returns {InstallStep} The step
- */
-const run = (why, argv) => ({ kind: 'run', argv, why });
-
-/**
- * A directory step.
- *
- * @param {string} path - The directory
- * @param {[string, string, number]} access - Owner, group and mode
- * @returns {InstallStep} The step
- */
-const dir = (path, [owner, group, mode]) => ({
-  kind: 'dir',
-  path,
-  owner,
-  group,
-  mode,
-});
-
-/**
- * A root-owned file step.
- *
- * @param {string} path - The file
- * @param {string} content - Its contents
- * @param {number} [mode] - Its mode
- * @returns {InstallStep} The step
- */
-const file = (path, content, mode = 0o644) => ({
-  kind: 'write',
-  path,
-  content,
-  mode,
-});
-
-/**
  * The slot users: one per slot, in no group of the daemon's, of the job
  * agents', of Docker's or of the Claude slots', each with its own
  * subordinate ids.
@@ -227,8 +194,7 @@ const userSteps = (manifest, options) => {
   }
 
   for (const slot of manifest.github?.slots ?? []) {
-    const first = CI_SUBID_START + (slot.n - 1) * SUBID_COUNT;
-    const range = `${first}-${first + SUBID_COUNT - 1}`;
+    const range = subordinateRange(CI_SUBID_START, slot.n);
     const groups = rootless ? `${CI_GROUP},${CI_DOCKER_GROUP}` : CI_GROUP;
 
     steps.push(
@@ -282,28 +248,29 @@ const dirSteps = (manifest, options) => {
   const daemon = options.vespiaryUser;
 
   return [
-    dir(layout.root, ['root', 'root', 0o755]),
-    dir(layout.ciDir, ['root', 'root', 0o755]),
-    dir(layout.ciBin, ['root', 'root', 0o755]),
-    dir(layout.ciSkeleton, ['root', 'root', 0o755]),
+    dir(layout.root, 'root', 'root', 0o755),
+    dir(layout.ciDir, 'root', 'root', 0o755),
+    dir(layout.ciBin, 'root', 'root', 0o755),
+    dir(layout.ciSkeleton, 'root', 'root', 0o755),
     // setgid: what the daemon extracts takes the slots' group.
-    dir(join(layout.ciDir, 'cache'), [daemon, CI_GROUP, 0o2750]),
-    dir(join(layout.ciDir, 'slots'), ['root', 'root', 0o755]),
-    dir(join(layout.ciDir, 'home'), ['root', 'root', 0o755]),
-    dir(join(layout.ciDir, 'state'), ['root', daemon, 0o750]),
+    dir(join(layout.ciDir, 'cache'), daemon, CI_GROUP, 0o2750),
+    dir(join(layout.ciDir, 'slots'), 'root', 'root', 0o755),
+    dir(join(layout.ciDir, 'home'), 'root', 'root', 0o755),
+    dir(join(layout.ciDir, 'state'), 'root', daemon, 0o750),
     // Where root holds a start file it took from the daemon.
-    dir(join(layout.ciDir, 'spool'), ['root', 'root', 0o700]),
-    dir(join(layout.ciDir, 'events'), ['root', 'root', 0o755]),
-    dir(layout.logsDir, ['root', daemon, 0o750]),
+    dir(join(layout.ciDir, 'spool'), 'root', 'root', 0o700),
+    dir(join(layout.ciDir, 'events'), 'root', 'root', 0o755),
+    dir(layout.logsDir, 'root', daemon, 0o750),
     ...(manifest.github?.slots ?? []).flatMap(slot => [
-      dir(layout.ciSlot(slot.n), [slot.user, slot.user, 0o700]),
-      dir(layout.ciHome(slot.n), [slot.user, slot.user, 0o700]),
+      dir(layout.ciSlot(slot.n), slot.user, slot.user, 0o700),
+      dir(layout.ciHome(slot.n), slot.user, slot.user, 0o700),
       // The hooks write as the slot user; the daemon reads and deletes.
-      dir(join(layout.ciDir, 'events', String(slot.n)), [
+      dir(
+        join(layout.ciDir, 'events', String(slot.n)),
         slot.user,
         daemon,
-        0o2770,
-      ]),
+        0o2770
+      ),
     ]),
   ];
 };
@@ -393,20 +360,12 @@ export const planGithubInstall = (given, existing) => {
     steps: [
       ...userSteps(manifest, options),
       ...dirSteps(manifest, options),
-      run('the skeleton every GitHub slot home is reset from', [
-        'cp',
-        '-rT',
-        '/etc/skel',
-        layout.ciSkeleton,
-      ]),
-      ...fileSteps(manifest, options),
-      ...['/etc/cron.deny', '/etc/at.deny'].flatMap(path =>
-        slots.map(slot => ({
-          kind: /** @type {const} */ ('line'),
-          path,
-          line: slot.user,
-        }))
+      copySkeleton(
+        'the skeleton every GitHub slot home is reset from',
+        layout.ciSkeleton
       ),
+      ...fileSteps(manifest, options),
+      ...denyScheduling(slots),
       run('systemd reads the new units', ['systemctl', 'daemon-reload']),
       ...(options.docker === 'rootless'
         ? [

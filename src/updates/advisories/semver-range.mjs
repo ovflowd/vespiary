@@ -241,6 +241,17 @@ const lowestOf = set => {
 };
 
 /**
+ * Orders the readable floors of the alternative comparator sets.
+ * @param {Comparator[][]} sets - Parsed alternatives
+ * @returns {Triple[]} The floors in ascending order
+ */
+const orderedFloors = sets =>
+  sets
+    .map(lowestOf)
+    .filter(low => low !== undefined)
+    .toSorted(compare);
+
+/**
  * The lowest version of a range in a version's major line, from its comparator
  * sets' lower bounds: where a `patched` range says the line is fixed.
  *
@@ -256,13 +267,9 @@ export const lowestInLine = (version, range) => {
     return null;
   }
 
-  const floors = sets
-    .map(lowestOf)
-    .filter(low => low !== undefined)
-    .filter(low => low[0] === parsed[0])
-    .toSorted(compare);
+  const matching = orderedFloors(sets).find(bound => bound[0] === parsed[0]);
 
-  return floors[0] ? floors[0].join('.') : null;
+  return matching ? matching.join('.') : null;
 };
 
 /**
@@ -283,10 +290,7 @@ export const fixInAnotherLine = (version, range) => {
     return null;
   }
 
-  const floors = sets
-    .map(lowestOf)
-    .filter(low => low !== undefined)
-    .toSorted(compare);
+  const floors = orderedFloors(sets);
   const newer = floors.find(low => compare(low, parsed) > 0);
   const fix = newer ?? floors.at(-1);
 

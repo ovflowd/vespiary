@@ -9,6 +9,7 @@ import { waitUntil } from '#test/wait.mjs';
 import { createOrchestratorModule } from '../index.mjs';
 import { addInstancePatch } from '../instances.mjs';
 import { patchOrchestrators } from '../routes.mjs';
+import { trackTmuxSessions } from './delivery-helpers.mjs';
 import {
   createFakeProvider,
   createFakeTmux,
@@ -285,12 +286,7 @@ describe('orchestrators routes', () => {
     daemon = await startTestDaemon({
       modules: [
         createOrchestratorModule({
-          createTmux: session => {
-            const tmux = createFakeTmux();
-            tmux.session = session;
-            sessions.set(session, tmux);
-            return tmux;
-          },
+          createTmux: trackTmuxSessions(sessions),
           getProvider: () => provider,
           sleep: async () => {},
           tickMs: 0,

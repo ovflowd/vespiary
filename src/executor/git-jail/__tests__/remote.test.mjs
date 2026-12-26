@@ -12,15 +12,15 @@ import {
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { serveGit } from '#executor/__tests__/fixtures/git-login-host.mjs';
+import { jailHome, SECRET } from '#executor/__tests__/fixtures/jail-home.mjs';
+import { runGit } from '#executor/git.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { git } from '#test/executor.mjs';
 
-import { serveGit } from '../../__tests__/fixtures/git-login-host.mjs';
-import { jailHome, SECRET } from '../../__tests__/fixtures/jail-home.mjs';
-import { runGit } from '../../git.mjs';
 import { sshTarget } from '../remote.mjs';
 
-/** @import { Workspace } from '../../types.d.ts' */
+/** @import { Workspace } from '#executor/types.d.ts' */
 
 /**
  * Pushes from a repository of its own that borrows the clone's objects, as the
@@ -128,10 +128,12 @@ exec sh -c "$2"
     const [key] = /\S+\/key-\w+\/key/.exec(calls) ?? [];
     const alternates = join(String(work.commonDir), 'objects/info/alternates');
     await symlink(String(key), alternates);
-    const failed = await h.prepare('j_link', {}, transport.env).then(
-      () => '',
-      error => String(error.message)
-    );
+    let failed = '';
+    try {
+      await h.prepare('j_link', {}, transport.env);
+    } catch (error) {
+      failed = String(/** @type {Error} */ (error).message);
+    }
     assert.doesNotMatch(failed, /made-up/);
     await rm(alternates);
     // No pipe of a connection stays behind.

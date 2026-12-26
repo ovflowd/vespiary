@@ -7,6 +7,8 @@ import type { LocalRuntimeStatus } from '#providers/types.d.ts';
 import type { NodeCapability, Services } from '#services/types.d.ts';
 
 import type { SERVICE_KINDS } from './constants.mjs';
+import type { SetupCode } from './init/types.d.ts';
+import type { reviewKinds } from './terms.mjs';
 
 /** Everything the CLI touches outside its own process, so tests can run commands in-process. */
 export interface Io {
@@ -352,10 +354,10 @@ export interface DaemonRuntime {
 
 export type ClusterMode = 'standalone' | 'member' | 'satellite';
 
-export interface Listen {
-  host: string;
-  port: number;
-}
+export type Listen = ListenAddress;
+
+/** Omit fallbacks to leave the current order alone. */
+export type FallbackOptions = { fallbacks?: string[] | 'auto' };
 
 export interface ProviderChoice {
   provider: string;
@@ -386,7 +388,7 @@ export interface ChannelInput {
 }
 
 export interface InitInput {
-  reviews?: Awaited<ReturnType<typeof import('./terms.mjs').reviewKinds>>;
+  reviews?: Awaited<ReturnType<typeof reviewKinds>>;
   home?: string;
   file?: InitFile | null;
   listen?: Listen;
@@ -438,7 +440,7 @@ export interface InitReport {
   /** Sections changed by flags. */
   settings: string[];
   channels: string[];
-  setupCode: import('./init/types.d.ts').SetupCode | null;
+  setupCode: SetupCode | null;
   wizard?: {
     step: string | null;
     completedAt: number | null;

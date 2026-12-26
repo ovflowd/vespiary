@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { BulkActionBar } from '../components/bulk-action-bar.mjs';
 import { downloadBlob } from './download.mjs';
 import { html } from './html.mjs';
+import { selectionCheckbox } from './selection-checkbox.mjs';
 import { toastError } from './toast.mjs';
 
 /** @import { BulkAction, Removal } from '../components/bulk-action-bar.mjs' */
@@ -156,19 +157,19 @@ export function useBulk(name, source, key, label) {
   }
   /** @param {T} row - Visible entry */
   const check = row =>
-    html`<input
-      type="checkbox"
-      aria-label=${`Select ${label(row)}`}
-      disabled=${busy}
-      checked=${ids.has(key(row))}
-      onChange=${() => {
+    selectionCheckbox({
+      label: `Select ${label(row)}`,
+      disabled: busy,
+      checked: ids.has(key(row)),
+      /** Toggle this row in the bulk selection. */
+      onChange: () => {
         const next = new Set(selected.map(key));
         if (!next.delete(key(row))) {
           next.add(key(row));
         }
         set(next);
-      }}
-    />`;
+      },
+    });
   /** @param {BulkAction[]} [actions] - Additional permitted commands
    * @param {Removal} [remove] - Optional deletion
    */

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { nodes, renderer } from '../../../__tests__/nodes.mjs';
 import { DoneArt, hexPoints, StepArt } from '../art.mjs';
+
+const expand = renderer(() => true);
 
 /**
  * Expands a tree of the html tag's output: calls every function component, so
@@ -10,21 +13,7 @@ import { DoneArt, hexPoints, StepArt } from '../art.mjs';
  * @param {any} node - A node
  * @returns {any[]} The elements, flattened in document order
  */
-const elements = node => {
-  if (node === null || node === undefined || typeof node !== 'object') {
-    return [];
-  }
-
-  if (Array.isArray(node)) {
-    return node.flatMap(elements);
-  }
-
-  if (typeof node.type === 'function') {
-    return elements(node.type(node.props));
-  }
-
-  return [node, ...elements(node.props?.children)];
-};
+const elements = node => nodes(expand(node));
 
 /**
  * The states of the last step's cells.

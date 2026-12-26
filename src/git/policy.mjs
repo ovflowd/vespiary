@@ -4,7 +4,8 @@ import { gitPolicySchema } from '#config/sections/git-policy.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { redactUrl } from '#core/url.mjs';
 
-/** @typedef {import('#config/types.d.ts').Settings['gitPolicy']} Policy */
+/** @import { Settings } from '#config/types.d.ts' */
+/** @typedef {Settings['gitPolicy']} Policy */
 
 /**
  * Resolve project fields over the owner's defaults.
@@ -15,12 +16,11 @@ import { redactUrl } from '#core/url.mjs';
 export const effectivePolicy = (defaults, overrides) => {
   gitPolicySchema.parse(overrides.gitPolicy);
   const local = overrides.gitPolicy ?? {};
-  return gitPolicySchema.parse({
-    ...defaults,
-    ...local,
-    landing: { ...defaults.landing, ...local.landing },
-    pullRequest: { ...defaults.pullRequest, ...local.pullRequest },
-  });
+  const merged = { ...defaults, ...local };
+  const landing = { ...defaults.landing, ...local.landing };
+  const pullRequest = { ...defaults.pullRequest, ...local.pullRequest };
+
+  return gitPolicySchema.parse({ ...merged, landing, pullRequest });
 };
 
 /**
@@ -45,6 +45,7 @@ export const deliveryFor = (policy, facts) => {
       (!r.path || facts.paths.some(p => p.startsWith(String(r.path))))
   );
   const human = rule?.human ?? false;
+
   return {
     action: human ? 'pull-request' : (rule?.action ?? policy.fallback),
     human,

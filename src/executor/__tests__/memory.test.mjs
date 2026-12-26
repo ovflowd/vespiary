@@ -9,8 +9,9 @@ import { anonymousMemory } from '../pool/cgroup.mjs';
 
 const gib = 2 ** 30;
 
+/** @import {TestContext} from 'node:test' */
 /**
- * @param {import('node:test').TestContext} t - Test context
+ * @param {TestContext} t - Test context
  * @param {string} [groups] - Process membership
  */
 const hierarchy = async (t, groups = '0::/parent/job') => {

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import {
   mkdir,
   mkdtempDisposable,
@@ -9,7 +8,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, it, mock } from 'node:test';
+import { describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
@@ -24,6 +23,7 @@ import {
   VENDOR_DIR,
   withoutSourceMap,
 } from '../vendor-libphonenumber.mjs';
+import { integrityOf, registry } from './vendor-registry.mjs';
 
 const run = promisify(execFile);
 
@@ -39,22 +39,6 @@ const FILES = [
 const FAKE_BUNDLE = `!function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):e((t=globalThis).libphonenumber={})}(this,function(t){"use strict";t.AsYouType=function(){},t.parsePhoneNumberFromString=function(n){return{number:n}}});
 //# sourceMappingURL=libphonenumber-min.js.map
 `;
-
-/**
- * Answers the registry's metadata and tarball requests.
- *
- * @param {Buffer} tarball - The tarball to serve
- * @param {string} integrity - The integrity the metadata claims
- * @returns The fetch mock
- */
-const registry = (tarball, integrity) =>
-  mock.method(globalThis, 'fetch', async (/** @type {string} */ url) =>
-    url.endsWith('.tgz')
-      ? new Response(new Uint8Array(tarball))
-      : Response.json({
-          dist: { integrity, tarball: 'https://registry.test/lpn.tgz' },
-        })
-  );
 
 /**
  * A tarball laid out as the npm package is.
@@ -80,18 +64,9 @@ const packTarball = async (
   return readFile(join(dir, 'lpn.tgz'));
 };
 
-/**
- * The integrity the registry states for a tarball.
- *
- * @param {Buffer} tarball - The tarball
- * @returns {string} Its `sha512-` integrity
- */
-const integrityOf = tarball =>
-  `sha512-${createHash('sha512').update(tarball).digest('base64')}`;
-
 describe('vendoring libphonenumber-js', () => {
   it('refuses a tarball that does not match its integrity', async t => {
-    const fetch = registry(Buffer.from('tampered'), 'sha512-AAAA');
+    const fetch = registry(Buffer.from('tampered'), 'sha512-AAAA', 'lpn.tgz');
 
     t.after(() => fetch.mock.restore());
     await assert.rejects(download('1.13.19'), /does not match its integrity/);
@@ -101,7 +76,7 @@ describe('vendoring libphonenumber-js', () => {
     await using scratch = await mkdtempDisposable(join(tmpdir(), 'lpn-t-'));
     const tarball = await packTarball(scratch.path);
     const integrity = integrityOf(tarball);
-    const fetch = registry(tarball, integrity);
+    const fetch = registry(tarball, integrity, 'lpn.tgz');
     const out = join(scratch.path, 'out');
 
     t.after(() => fetch.mock.restore());
@@ -136,7 +111,7 @@ describe('vendoring libphonenumber-js', () => {
   it('refuses a package under another license, and writes nothing', async t => {
     await using scratch = await mkdtempDisposable(join(tmpdir(), 'lpn-t-'));
     const tarball = await packTarball(scratch.path, { license: 'GPL-3.0' });
-    const fetch = registry(tarball, integrityOf(tarball));
+    const fetch = registry(tarball, integrityOf(tarball), 'lpn.tgz');
     const out = join(scratch.path, 'out');
 
     t.after(() => fetch.mock.restore());

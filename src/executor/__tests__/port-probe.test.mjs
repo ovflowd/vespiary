@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { connect, createServer, Server } from 'node:net';
 import { join } from 'node:path';
@@ -10,16 +9,14 @@ import { tempDirectory } from '#test/temp.mjs';
 
 import { keepsPort } from '../isolation.mjs';
 import { isPortRefused } from '../port-probe.mjs';
+import { spawnLauncher, LAUNCHER_ENTRY } from './fixtures/agent-launcher.mjs';
 
-const LAUNCHER_ENTRY = join(
-  import.meta.dirname,
-  'fixtures/agent-launcher-entry.mjs'
-);
 const host = '127.0.0.1';
 
+/** @import {ChildProcess} from 'node:child_process' */
+/** @import {AddressInfo, Socket} from 'node:net' */
 /** @param {Server} server - One that listens on TCP */
-const portOf = server =>
-  /** @type {import('node:net').AddressInfo} */ (server.address()).port;
+const portOf = server => /** @type {AddressInfo} */ (server.address()).port;
 
 describe("whether jobs are kept from the daemon's port", () => {
   /** @type {Awaited<ReturnType<typeof tempDirectory>>} */
@@ -49,7 +46,7 @@ describe("whether jobs are kept from the daemon's port", () => {
 
   /**
    * @param {string} name - The socket's name
-   * @param {(connection: import('node:net').Socket) => void} serve - Answers
+   * @param {(connection: Socket) => void} serve - Answers
    */
   const launcher = async (name, serve) => {
     const path = socketPath(temp.path, `${name}.sock`);
@@ -107,12 +104,14 @@ describe("whether jobs are kept from the daemon's port", () => {
     'asks an instance of the agent unit, which ends at once',
     { skip },
     async () => {
-      /** @type {import('node:child_process').ChildProcess[]} */
+      /** @type {ChildProcess[]} */
       const instances = [];
       using started = await launcher('unit', connection => {
-        const instance = spawn(process.execPath, [LAUNCHER_ENTRY, temp.path], {
-          stdio: [connection, 'ignore', 'inherit'],
-        });
+        const instance = spawnLauncher(
+          connection,
+          [LAUNCHER_ENTRY, temp.path],
+          'inherit'
+        );
         instances.push(instance);
         instance.once('spawn', () => connection.destroy());
       });

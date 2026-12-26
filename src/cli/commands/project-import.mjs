@@ -1,6 +1,7 @@
 import { choice, enc, examples, intArg, list } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { GIT_SOURCE, importGitRepo } from './project-git.mjs';
+import { projectNameFrom } from './project-name.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, CommandContext, Io } from '../types.d.ts' */
@@ -47,27 +48,6 @@ const WRITE_COLUMNS = [
 const SKIPPED_COLUMNS = [{ key: 'path', max: 80 }, { key: 'reason' }];
 
 /**
- * The last segment of a path or repository, as a project name.
- *
- * @param {string} from - A folder or `owner/repo`
- * @returns {string} A lower-case name
- */
-const nameFrom = from => {
-  const last =
-    from
-      .replace(/\.git$/u, '')
-      .split('/')
-      .filter(Boolean)
-      .at(-1) ?? '';
-
-  return last
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9._-]+/gu, '-')
-    .replace(/^[^a-z0-9]+/u, '')
-    .slice(0, 63);
-};
-
-/**
  * Creates a project from a folder on a file remote, or from a Git account's
  * repository with `git:<account>`.
  *
@@ -92,7 +72,8 @@ const importProject = async (ctx, source, path) => {
     : source;
   const remote = await client.get(`/sources/remotes/${enc(ref)}`);
   const folder = path.replaceAll(/^\/+|\/+$/gu, '') || '.';
-  const name = opts.name ?? nameFrom(folder === '.' ? remote.name : folder);
+  const name =
+    opts.name ?? projectNameFrom(folder === '.' ? remote.name : folder, '/');
   const sync = {
     ...(opts.maxAge === undefined ? {} : { maxAgeMin: opts.maxAge }),
     ...(opts.exclude ? { exclude: opts.exclude } : {}),

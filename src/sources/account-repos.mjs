@@ -10,9 +10,8 @@ import { appRepos } from './app-repos.mjs';
 import { REPO_CACHE_MS } from './constants.mjs';
 import { listRepos, searchRepos } from './repos.mjs';
 
-/** @import { GitImportDeps } from './git-import.mjs' */
+/** @import { GitImportDeps, HostRepo } from './types.d.ts' */
 /** @import { GitAccountRecord } from '#git/types.d.ts' */
-/** @import { HostRepo } from './types.d.ts' */
 
 // Ignore legacy listings cached before clone credentials were rejected.
 const REPOS_KEY = 'repos-v3';
@@ -111,6 +110,7 @@ const repoPosition = (matches, generation, query) => {
     query.after && (index < 0 || query.generation !== generation)
   );
   const start = restarted ? 0 : index + 1;
+
   return { start, restarted };
 };
 
@@ -169,6 +169,7 @@ export const accountRepos = async (deps, idOrLabel, query = {}) => {
     )
     .digest('base64url');
   const { start, restarted } = repoPosition(matches, generation, query);
+
   return {
     generation,
     restarted,

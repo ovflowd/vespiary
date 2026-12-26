@@ -4,6 +4,7 @@ import { html } from '../lib/html.mjs';
 import { modelEffort, modelGroups } from '../lib/model-choices.mjs';
 import { IconButton } from './buttons.mjs';
 import { Icon } from './icons.mjs';
+import { wrapIndex } from './selection-index.mjs';
 import { usePlacement } from './tooltip.mjs';
 import { TruncatedText } from './truncated-text.mjs';
 import { usePrefixedId } from './ui.mjs';
@@ -139,7 +140,7 @@ const useSearch = ({ list, value, choose, initial }) => {
       event.preventDefault();
       const step = event.key === 'ArrowDown' ? 1 : -1;
       const index = names.indexOf(active ?? '');
-      move(names[(index + step + names.length) % names.length]);
+      move(names[wrapIndex(index, step, names.length)]);
     }
   };
   return {

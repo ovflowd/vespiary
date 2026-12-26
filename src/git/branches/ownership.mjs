@@ -1,10 +1,12 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 
+import { GITHUB_API } from '../constants.mjs';
 import { hostRequest } from '../http.mjs';
 import { effectivePolicy } from '../policy.mjs';
 import { parseRemote } from '../remote.mjs';
 
-/** @import {Services,Project} from '#services/types.d.ts' */
+/** @import { GitGrant } from '../types.d.ts' */
+/** @import { Services, Project } from '#services/types.d.ts' */
 /** @typedef {Pick<Project,'id'|'source'>} Repository */
 /** @typedef {(suffix:string)=>Promise<any>} Reader */
 /** @typedef {(branch:string,sha:string|null,createdSince?:number)=>Promise<void>} Observer */
@@ -97,7 +99,7 @@ export const observe = async (
  * @param {Services} services - Primary
  * @param {string} projectId - Job project
  * @param {string} jobId - Publishing job
- * @param {import('../types.d.ts').GitGrant} grant - Daemon transport
+ * @param {GitGrant} grant - Daemon transport
  * @returns {Observer|undefined} Branch observer
  */
 export const watchPush = (
@@ -111,6 +113,7 @@ export const watchPush = (
   }
   const { source } = pushProject;
   const repo = parseRemote(source);
+
   return async (branch, sha, since) => {
     if (since === undefined || !sha) {
       const project = await services.projects.get(projectId);
@@ -137,15 +140,16 @@ export const watchPush = (
       repo?.host === 'github.com' &&
       transport?.kind === 'https' &&
       transport.host === repo.host &&
-      pushProject.protection?.api === 'https://api.github.com'
+      pushProject.protection?.api === GITHUB_API
     ) {
       /** @param {string} suffix - Repository endpoint */
       const get = async suffix => {
         const response = await hostRequest(
           fetch,
-          `https://api.github.com/repos/${repo.path}${suffix}`,
+          `${GITHUB_API}/repos/${repo.path}${suffix}`,
           { token: transport.password, verifyEndpoint: true }
         );
+
         return response.status === 200 ? response.body : null;
       };
       const id = await creationId(get, branch, sha, since);

@@ -19,21 +19,21 @@ import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { runCommand } from '#core/process.mjs';
-import { git } from '#test/executor.mjs';
-
 import {
   jailHome,
   jailJob,
   knowsOptional,
   runInside,
   SECRET,
-} from '../../__tests__/fixtures/jail-home.mjs';
-import { runGit } from '../../git.mjs';
-import { pinnedEnv } from '../../workspace-context.mjs';
+} from '#executor/__tests__/fixtures/jail-home.mjs';
+import { runGit } from '#executor/git.mjs';
+import { pinnedEnv } from '#executor/workspace-context.mjs';
+import { git } from '#test/executor.mjs';
+
 import { assertFixed, fixedFile } from '../fixed.mjs';
 import { copyChecked, expanded, fileSettings } from '../settings.mjs';
 
-/** @import { FinalizeInput, Workspace } from '../../types.d.ts' */
+/** @import { FinalizeInput, Workspace } from '#executor/types.d.ts' */
 
 /** @typedef {NonNullable<Awaited<ReturnType<typeof jailHome>>>} Home */
 
@@ -224,10 +224,15 @@ await takeWrites(process.argv[1], process.argv[2] + '-is-not-there');`;
     const config = join(h.home, '.gitconfig');
     await writeFile(config, `[core]\n\tattributesFile = ${key}\n`);
     // Settings read a moment ago count for some seconds.
-    const again = await h.prepare('j_again').then(
-      () => look(),
-      error => ({ stdout: String(error) })
-    );
+    let again;
+    try {
+      await h.prepare('j_again');
+    } catch (error) {
+      again = { stdout: String(error) };
+    }
+    if (!again) {
+      again = await look();
+    }
     assert.doesNotMatch(again.stdout, new RegExp(SECRET));
   });
 

@@ -8,6 +8,8 @@ import {
 } from '#runners/install-steps.mjs';
 import { runnerLayout } from '#runners/manifest.mjs';
 
+import { denyScheduling, copySkeleton } from '../plan-steps.mjs';
+
 export { installOptions, installManifest } from '#runners/install-options.mjs';
 export { runRunnerInstall } from '#runners/run-install.mjs';
 
@@ -40,12 +42,10 @@ export const planRunnerInstall = (given, existing = null) => {
     steps: [
       ...userSteps(manifest),
       ...dirSteps(manifest, options),
-      run('the skeleton every slot home is reset from', [
-        'cp',
-        '-rT',
-        '/etc/skel',
-        layout.skeleton,
-      ]),
+      copySkeleton(
+        'the skeleton every slot home is reset from',
+        layout.skeleton
+      ),
       run('the vendor binary the units run', [
         'ln',
         '-sfn',
@@ -53,13 +53,7 @@ export const planRunnerInstall = (given, existing = null) => {
         layout.binary,
       ]),
       ...fileSteps(manifest, options),
-      ...['/etc/cron.deny', '/etc/at.deny'].flatMap(path =>
-        manifest.slots.map(slot => ({
-          kind: /** @type {const} */ ('line'),
-          path,
-          line: slot.user,
-        }))
-      ),
+      ...denyScheduling(manifest.slots),
       run('systemd reads the new units', ['systemctl', 'daemon-reload']),
       run('rootless Docker for every slot user', [
         'systemctl',

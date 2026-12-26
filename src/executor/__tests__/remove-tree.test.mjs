@@ -24,6 +24,7 @@ import { cleanup } from '../cleanup.mjs';
 import { ACCOUNT_DIR } from '../constants.mjs';
 import { jobsRunAs } from '../git-jail/fixed.mjs';
 import { removeTree } from '../remove-tree.mjs';
+import { restoreBuiltinsAfter } from './fixtures/builtin-mocks.mjs';
 
 /** @import { TestContext } from 'node:test' */
 /** @import { ExecutorRuntime, TrackedJob } from '../types.d.ts' */
@@ -107,9 +108,16 @@ const beforeEachCall = (t, names, before) => {
   }
 
   syncBuiltinESMExports();
-  t.after(() => {
-    t.mock.restoreAll();
-    syncBuiltinESMExports();
+  restoreBuiltinsAfter(t);
+};
+/** Leave a single undeletable entry to exercise partial removal diagnostics.
+ * @param {TestContext} t - Test owning the mock
+ */
+const refuseRemoval = t => {
+  beforeEachCall(t, ['unlink'], async path => {
+    if (path.endsWith('/stays')) {
+      throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
+    }
   });
 };
 
@@ -301,11 +309,7 @@ describe('removeTree', () => {
         recursive: true,
       });
       await writeFile(join(tree, 'stays'), '');
-      beforeEachCall(t, ['unlink'], async path => {
-        if (path.endsWith('/stays')) {
-          throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
-        }
-      });
+      refuseRemoval(t);
 
       await assert.rejects(removeTree(tree), {
         code: 'E_CONFLICT',
@@ -354,11 +358,7 @@ describe('removeTree', () => {
         await mkdir(tree);
         await writeFile(join(tree, 'stays'), '');
         await chmod(home.path, mode);
-        beforeEachCall(t, ['unlink'], async path => {
-          if (path.endsWith('/stays')) {
-            throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
-          }
-        });
+        refuseRemoval(t);
         await assert.rejects(removeTree(tree), {
           message: `could not delete all of ${tree}: EPERM, the daemon's user may not${advice}`,
         });
@@ -377,11 +377,7 @@ describe('removeTree', () => {
       await mkdir(tree);
       await writeFile(join(tree, 'stays'), '');
       await chmod(home.path, 0o1770);
-      beforeEachCall(t, ['unlink'], async path => {
-        if (path.endsWith('/stays')) {
-          throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
-        }
-      });
+      refuseRemoval(t);
       const said =
         what === 'in quotes'
           ? `'${tree}': EPERM, the daemon's user may not${BY_HAND}`
@@ -554,11 +550,7 @@ it(
     const { tree } = await setUp(home.path);
     await mkdir(tree);
     await writeFile(join(tree, 'stays'), '');
-    beforeEachCall(t, ['unlink'], async path => {
-      if (path.endsWith('/stays')) {
-        throw Object.assign(new Error('not permitted'), { code: 'EPERM' });
-      }
-    });
+    refuseRemoval(t);
     await assert.rejects(removeTree(tree), {
       message:
         /While no job runs, the owner must remove that whole folder, never/,

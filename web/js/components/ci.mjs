@@ -6,6 +6,7 @@ import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { href, jobPath, navigate } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
 import { ActionButton, CopyButton } from './buttons.mjs';
+import { countWords } from './count-label.mjs';
 import { CheckField, ChipsField } from './fields.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { Badge, ErrorNotice, Time } from './ui.mjs';
@@ -89,7 +90,7 @@ export function KnownProblems({ project, onOpen }) {
   if (!count) {
     return null;
   }
-  const text = `${count} known ${count === 1 ? 'problem' : 'problems'}`;
+  const text = `${count} known ${countWords(count, 'problem')}`;
   return html`<button
     type="button"
     class="badge warn plain"

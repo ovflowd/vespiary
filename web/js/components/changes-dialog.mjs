@@ -13,6 +13,7 @@ import { SearchField } from './fields.mjs';
 import { SkeletonCard } from './skeleton.mjs';
 import { TreeView } from './tree-view.mjs';
 import { Empty, ErrorNotice } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
 /** @import { TreeFile, TreeNode } from '../lib/file-tree.mjs' */
@@ -96,8 +97,8 @@ export const ChangeCounts = ({ changes, skipped = [] }) => {
     />
     ${
       skipped.length > 0
-        ? html`<span class="badge plain warn"
-            >${plural(skipped.length, 'file')} not written</span
+        ? html`<${Badge} plain tone="warn">
+            ${plural(skipped.length, 'file')} not written<//
           >`
         : null
     }

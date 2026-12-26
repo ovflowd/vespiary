@@ -16,11 +16,15 @@ import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { createClusterModule } from '../../index.mjs';
-import { getTunnelHub } from '../../tunnel/hub.mjs';
 import { FILE_LIMITS, FILES_QUEUE_NS, QUEUE_MS } from '../constants.mjs';
 import { supportsAnchoredWalk } from '../directory.mjs';
 import { createNodeFiles } from '../primary.mjs';
 import { asleep, deliverQueued, enqueueDrop, listQueued } from '../queue.mjs';
+import {
+  enableNodeFiles,
+  waitForNodeTunnel,
+  writeOutgoing,
+} from './node-files-setup.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { FilesConfig } from '../types.d.ts' */
@@ -176,10 +180,7 @@ describe('what waits for the person on a node', () => {
   });
 
   it('tells the orchestrator its drop waits on the node', async () => {
-    const outgoing = join(d.daemon.ctx.paths.files, 'outgoing');
-
-    await mkdir(outgoing, { recursive: true });
-    await writeFile(join(outgoing, 'report.txt'), 'the report');
+    await writeOutgoing(d, 'report.txt', 'the report');
 
     const args = { node: nodeId, root: 'inbox', source: 'outgoing/report.txt' };
     const asked = await run(d, 'node_put', args);
@@ -605,24 +606,8 @@ describe('drops queued for a node that is asleep', () => {
       ],
     });
     const nodeId = satellite.daemon.ctx.nodeId;
-    const hub = getTunnelHub(primary.daemon.ctx);
-
-    await waitUntil(() => Boolean(hub?.connected(nodeId)), {
-      what: 'the tunnel',
-    });
-    await primary.services.nodes.setCapabilities(
-      nodeId,
-      { enable: ['files'], disable: [] },
-      { by: 'test' }
-    );
-    await waitUntil(
-      async () => {
-        const self = await satellite.services.nodes.get(nodeId);
-
-        return self.capabilities.includes('files');
-      },
-      { what: 'the satellite to mirror files' }
-    );
+    await waitForNodeTunnel(primary, nodeId);
+    await enableNodeFiles(primary, satellite, nodeId);
 
     const files = createNodeFiles(primary.daemon.ctx);
     if (!supportsAnchoredWalk()) {

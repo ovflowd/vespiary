@@ -5,23 +5,20 @@ import { conflict } from '#core/errors.mjs';
 import { named, newReview } from '#executor/landing-rule.mjs';
 
 import { enqueueUnplanned, generatedConflict } from './candidate-plan.mjs';
+import {
+  MERGE_QUEUE_ACTOR,
+  REPAIR_BASE_RULE,
+  REPAIR_REVIEW_RULE,
+} from './constants.mjs';
 import { trainKey } from './lease.mjs';
 import { fingerprint, targets } from './repair-policy.mjs';
 import { landingMethod } from './reviewed-range.mjs';
 
-/** @import {ModuleContext} from '#src/types.d.ts' */
-/** @import {Job} from '#services/types.d.ts' */
-/** @import {ReplayReport,Hunk} from '#executor/conflict-hunks.mjs' */
-/** @import {Entry} from './merge.mjs' */
-/** @import {Policy} from './repair-policy.mjs' */
-/** @typedef {{target:string,id:string,status:string,duration:number,tokens:number}} Attempt */
-/** @typedef {{policy:string,models:string[],stage:string,report:ReplayReport,attempts:Attempt[],pending?:Hunk[],prefix?:string[],active?:string,review?:string,approved?:string,verified?:{head:string,base:string,parent:string,reason:string}}} Repair */
-/** @typedef {{ctx:ModuleContext,source:Job,e:Entry,policy:Policy & {bases:string[]}}} Request */
-const actor = { by: 'merge-queue' };
-const baseRule =
-  'Each hunk includes the base both sides started from. Lines in incoming that base also has are not part of the approved change. If main lacks them, leave them out.';
-const reviewRule =
-  'The comparison holds patches of every file that had a conflict or differs from the approved change. Approved is what the first review saw, target is what the target branch changed since then and actual is what would land. Every other file lands exactly as approved. Approve only if actual does what was approved, undoes nothing of the target and adds nothing else. Later changes of the target always stay, so an approved line may be missing if the target replaced or removed it.';
+/** @import { RepairRequest, Repair, Entry } from './types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Job } from '#services/types.d.ts' */
+/** @import { Policy } from './repair-policy.mjs' */
+/** @import { ReplayReport } from '#executor/conflict-hunks.mjs' */
 
 /** @param {ModuleContext} ctx - Leader
  * @param {Entry} e - Active work
@@ -50,16 +47,16 @@ export async function assertPolicy(ctx, e, policy, landing = false) {
   }
 }
 
-/** @param {Request} request - Queue context
+/** @param {RepairRequest} request - Queue context
  * @param {Repair} r - Attempt budget
  * @param {string} target - Provider and optional model
  * @param {boolean} review - Inspect final patch */
-async function dispatch({ ctx, e, source }, r, target, review) {
+const dispatch = async ({ ctx, e, source }, r, target, review) => {
   const [provider, ...model] = target.split(':');
   const { intent, hunks, comparison } = r.report;
   const instruction = review
-    ? `Check the resulting patch against both sides and the approved intent. ${reviewRule} ${baseRule} If the comparison lists commits, check each one, because all of them land. Reply exactly APPROVED or BLOCKER.`
-    : `Return a JSON array with one replacement string per hunk in order, preserving what each side changed. ${baseRule} No markers. Limit output to 3000 tokens.`;
+    ? `Check the resulting patch against both sides and the approved intent. ${REPAIR_REVIEW_RULE} ${REPAIR_BASE_RULE} If the comparison lists commits, check each one, because all of them land. Reply exactly APPROVED or BLOCKER.`
+    : `Return a JSON array with one replacement string per hunk in order, preserving what each side changed. ${REPAIR_BASE_RULE} No markers. Limit output to 3000 tokens.`;
   const payload = review
     ? { intent, hunks, comparison }
     : { intent, hunks: r.pending };
@@ -79,7 +76,7 @@ async function dispatch({ ctx, e, source }, r, target, review) {
       )}`,
       metadata: { hunkOnly: true, repairPolicy: r.policy, target },
     },
-    actor
+    MERGE_QUEUE_ACTOR
   );
   r.active = job.id;
   if (review) {
@@ -95,9 +92,9 @@ async function dispatch({ ctx, e, source }, r, target, review) {
     });
     r.stage = `repairing with ${target}`;
   }
-}
+};
 
-/** @param {Request} request - Current entry
+/** @param {RepairRequest} request - Current entry
  * @param {string} reason - Last failure */
 export async function retryRepair(request, reason) {
   const { e, policy } = request;
@@ -140,7 +137,7 @@ const refusal = ({ report }, { valid, text }) =>
     ? `The lightweight review rejected the result in ${named(report.files)}. ${newReview}`
     : 'The lightweight review gave no verdict';
 
-/** @param {Request} request - Active repair
+/** @param {RepairRequest} request - Active repair
  * @param {Job} job - Worker result
  * @param {Job} integration - Current replay */
 export async function response(request, job, integration) {
@@ -150,7 +147,7 @@ export async function response(request, job, integration) {
     !r ||
     r.active !== job.id ||
     job.parentId !== e.id ||
-    job.createdBy !== actor.by ||
+    job.createdBy !== MERGE_QUEUE_ACTOR.by ||
     job.mode !== 'ro' ||
     job.metadata.repairPolicy !== r.policy ||
     !job.metadata.hunkOnly
@@ -181,7 +178,7 @@ export async function response(request, job, integration) {
 const replayFailure = ({ state, error, metadata }) =>
   metadata.gitError ?? (state === 'failed' ? error : undefined);
 
-/** @param {Request} request - Active integration
+/** @param {RepairRequest} request - Active integration
  * @param {Job} job - Executor result */
 export async function inspectReplay(request, job) {
   const { ctx, e, policy } = request;
@@ -265,15 +262,15 @@ export async function verifyRepair(ctx, e) {
   };
   r.stage = 'verified';
   await ctx.services.audit.record({
-    actor: actor.by,
-    via: actor.by,
+    actor: MERGE_QUEUE_ACTOR.by,
+    via: MERGE_QUEUE_ACTOR.by,
     action: 'merge.approval',
     target: e.id,
     data: { ...r.verified, review: r.review },
   });
 }
 
-/** @param {Request} request - Queue context
+/** @param {RepairRequest} request - Queue context
  * @param {Job} job - Worker
  * @param {Repair} r - Attempt state
  * @param {{valid:boolean,usage:{inputTokens:number,outputTokens:number},text:string}} result - Bounded response */
@@ -299,8 +296,8 @@ async function replacements(request, job, r, { valid, usage, text }) {
   }
   attempt.status = answers ? 'proposed' : 'invalid';
   await ctx.services.audit.record({
-    actor: actor.by,
-    via: actor.by,
+    actor: MERGE_QUEUE_ACTOR.by,
+    via: MERGE_QUEUE_ACTOR.by,
     action: 'merge.repair',
     target: e.id,
     data: { ...attempt, files: r.report.files },
@@ -312,7 +309,7 @@ async function replacements(request, job, r, { valid, usage, text }) {
   return [...(r.prefix ?? []), ...answers];
 }
 
-/** @param {Request} request - Queue context
+/** @param {RepairRequest} request - Queue context
  * @param {Job} job - Result */
 function validateReplay({ policy, source, e }, job) {
   const m = job.metadata;
@@ -323,7 +320,7 @@ function validateReplay({ policy, source, e }, job) {
   if (
     !m.replayChange ||
     !policy.conflicts ||
-    job.createdBy !== actor.by ||
+    job.createdBy !== MERGE_QUEUE_ACTOR.by ||
     job.parentId !== e.id ||
     job.state !== 'succeeded' ||
     m.mergeSource !== source.metadata.mergeSource ||
@@ -337,7 +334,7 @@ function validateReplay({ policy, source, e }, job) {
   }
 }
 
-/** @param {Request} request - Current entry
+/** @param {RepairRequest} request - Current entry
  * @param {Job} job - Provisional commit
  * @param {Repair} r - Attempt */
 async function generate({ ctx, policy, source, e }, job, r) {
@@ -389,7 +386,7 @@ async function generate({ ctx, policy, source, e }, job, r) {
 
 /** Even if a resolved conflict adds exactly the reviewed lines, nobody has seen
  * them next to those of the target.
- * @param {Request} request - Current entry
+ * @param {RepairRequest} request - Current entry
  * @param {Repair} r - Attempt
  * @param {Job} job - Replay */
 async function reviewPatch(request, r, job) {

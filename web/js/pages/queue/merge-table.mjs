@@ -8,7 +8,12 @@ import {
 } from '../../components/ui.mjs';
 import { html } from '../../lib/html.mjs';
 import { newestFirst, retirements } from '../../lib/merge-reasons.mjs';
+import { revealNextFrame } from '../../lib/page-focus.mjs';
 import { location } from '../../lib/router.mjs';
+import {
+  pageCheckState,
+  selectionCheckbox,
+} from '../../lib/selection-checkbox.mjs';
 import { toastError } from '../../lib/toast.mjs';
 import { bulkActions, removable, rowActions } from './merge-actions.mjs';
 import {
@@ -17,30 +22,32 @@ import {
   statusCell,
   workCell,
 } from './merge-cells.mjs';
+import { mergeEntryName } from './merge-entry-name.mjs';
 import { focusGrip } from './merge-grip.mjs';
 import { useLinkedPage, useRetirementAudit } from './merge-view.mjs';
 import { useSelection } from './selection.mjs';
 
 /** @import { Selection } from './selection.mjs' */
-/** @typedef {{lane:any,entries:any[],project:any,prefix:string,target:string|null,history?:boolean,loading?:boolean,records?:ReturnType<typeof retirements>,recorded?:boolean,run:(action:string,items:any[],extra?:object)=>Promise<void>}} TableProps */
-/** @typedef {TableProps & {e:any,index:number,count:number,byId:Map<string,any>,drag:{current:string},move:(id:string,index:number)=>Promise<void>,selection:Selection}} RowProps */
+/** @import { RowProps, TableProps } from './types.d.ts' */
 
 /** Picks or drops the editable entries of this page.
  * @param {{page:any[],selection:Selection}} props - Editable entries shown and the lane's selection */
 function SelectPage({ page, selection }) {
   const picked = page.filter(e => selection.ids.has(e.id)).length;
-  return html`<input
-    type="checkbox"
-    aria-label="Select all entries on this page"
-    disabled=${!page.length}
-    checked=${page.length > 0 && picked === page.length}
-    indeterminate=${picked > 0 && picked < page.length}
-    onChange=${(/** @type {any} */ event) =>
+  return selectionCheckbox({
+    label: 'Select all entries on this page',
+    disabled: !page.length,
+    ...pageCheckState(page.length, picked),
+    /**
+     * Pick or clear the eligible entries on this page.
+     * @param {Event & {currentTarget: HTMLInputElement}} event - Native change event
+     */
+    onChange: event =>
       selection.pickAll(
         page.map(e => e.id),
         event.currentTarget.checked
-      )}
-  />`;
+      ),
+  });
 }
 
 /** @param {TableProps} props - One tab of a lane, all pages */
@@ -128,7 +135,24 @@ function MergeRow(props) {
     ref=${focusEntry(e)}
     ...${moveHandlers(props)}
   >
-    ${!history && html`<td class="select-cell">${removable(e) && html`<input type="checkbox" aria-label=${`Select ${e.title || e.id}`} checked=${selection.ids.has(e.id)} onChange=${(/** @type {any} */ event) => selection.pick(e.id, event.currentTarget.checked)} />`}</td>`}
+    ${
+      !history &&
+      html`<td class="select-cell">
+        ${
+          removable(e) &&
+          selectionCheckbox({
+            label: `Select ${mergeEntryName(e)}`,
+            checked: selection.ids.has(e.id),
+            /**
+             * Update selection for this queue entry.
+             * @param {Event & {currentTarget: HTMLInputElement}} event - Native change event
+             */
+            onChange: event =>
+              selection.pick(e.id, event.currentTarget.checked),
+          })
+        }
+      </td>`
+    }
     ${workCell(props)}
     ${history ? retiredCell(props) : statusCell({ ...props, active })}
     ${commitCell(props)} ${rowActions(props)}
@@ -146,7 +170,7 @@ function focusEntry(e) {
       !node.dataset.focused
     ) {
       node.dataset.focused = 'true';
-      requestAnimationFrame(() => node.scrollIntoView({ block: 'center' }));
+      revealNextFrame(() => node, { block: 'center' });
     }
   };
 }

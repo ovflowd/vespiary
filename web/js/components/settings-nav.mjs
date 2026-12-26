@@ -4,6 +4,7 @@ import { html } from '../lib/html.mjs';
 import { humanize } from '../lib/settings-labels.mjs';
 import { matchSummary } from '../lib/settings-search.mjs';
 import { useDraftBadges } from '../lib/use-draft-form.mjs';
+import { countWords } from './count-label.mjs';
 import { Tabs } from './tabs.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -142,7 +143,7 @@ export const SettingsNav = ({ names, current, matches, onChange }) => {
     .map(({ group, name }) => {
       const count = matches?.sections.get(name)?.count ?? 0;
       const label = humanize(name);
-      const suffix = count === 1 ? ' match' : ' matches';
+      const suffix = ` ${countWords(count, 'match', 'matches')}`;
       const unsaved = dirty(name);
       const text = count ? `${label}, ${count}${suffix}` : label;
       return {

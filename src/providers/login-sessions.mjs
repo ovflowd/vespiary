@@ -24,6 +24,7 @@ import { getProvider } from './registry.mjs';
  *   LoginOutput,
  *   LoginOwner,
  *   LoginSessionView,
+ *   LoginStartOptions,
  *   LoginState,
  *   LoginTerminal,
  *   LoginTerminalFactory,
@@ -493,7 +494,7 @@ const assertRoom = ({ sessions }, account) => {
  * @param {Manager & { pollMs: number, timeoutMs: number }} manager - The
  * sign-ins and their timings
  * @param {Account} account - The account
- * @param {{ method?: string, owner: LoginOwner }} options - The method and who
+ * @param {LoginStartOptions} options - The method and who
  * starts it
  * @returns {Promise<LoginSessionView>} The new session
  */
@@ -615,7 +616,7 @@ export const createLoginSessions = deps => {
      * Starts signing an account in.
      *
      * @param {Account} account - The account
-     * @param {{ method?: string, owner: LoginOwner }} options - The method
+     * @param {LoginStartOptions} options - The method
      * and who starts it
      * @returns {Promise<LoginSessionView>} The new session
      */

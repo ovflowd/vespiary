@@ -6,6 +6,7 @@ import { queueViews } from '../../lib/merge-queue.mjs';
 import { integrationTabs } from '../../pages/integrations/navigation.mjs';
 import { SECTIONS } from '../../pages/integrations/sections.mjs';
 import { TabPanel, Tabs } from '../tabs.mjs';
+import layout from './story-layout.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
@@ -120,7 +121,7 @@ export const IntegrationsSections = {
 export const FadesOnlyWhenScrolling = {
   render: () =>
     html`<${Switching} value="output" />
-      <div style="max-width: 12rem">
+      <div class=${layout.tabsFrame}>
         <${Tabs}
           label="Integrations"
           tabs=${SECTIONS}

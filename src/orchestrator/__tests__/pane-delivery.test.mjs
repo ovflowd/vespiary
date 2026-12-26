@@ -25,9 +25,14 @@ import {
   enters,
   finishTurn,
   request,
-  usePaneHarness,
+  useDeliveryHarness,
 } from './delivery-fixture.mjs';
 /** @import { Harness } from './delivery-fixture.mjs' */
+import {
+  tickThenAdvance,
+  advanceThenTick,
+  holdEnter,
+} from './delivery-helpers.mjs';
 import { createHarness, READY_PANE } from './fixtures/fakes.mjs';
 import { paneFixture as fixture } from './fixtures/pane-fixture.mjs';
 
@@ -143,7 +148,7 @@ for (const acceptsRetry of [true, false]) {
 describe('pane delivery', () => {
   /** @type {Harness} */
   let h;
-  usePaneHarness(harness => {
+  useDeliveryHarness(harness => {
     h = harness;
   });
 
@@ -284,10 +289,7 @@ describe('pane delivery', () => {
         h.tmux.captures.push(...captures);
         h.tmux.sendLine = send;
       };
-      for (let tick = 0; tick < 36; tick++) {
-        await h.orchestrator.tick();
-        h.clock.advance(10_000);
-      }
+      await tickThenAdvance(h, 36, 10_000);
       assert.equal(enters(h), 1);
       assert.equal(h.tmux.typed.length, 2);
       assert.equal(h.countOf('orchestrator.nudged'), 1);
@@ -305,10 +307,7 @@ describe('pane delivery', () => {
       h.tmux.captures.push(...Array(5).fill(claude.replace('5h 7%', '5h 8%')));
       h.tmux.sendLine = send;
     };
-    for (let tick = 0; tick < 36; tick++) {
-      await h.orchestrator.tick();
-      h.clock.advance(10_000);
-    }
+    await tickThenAdvance(h, 36, 10_000);
     assert.equal(enters(h), 1);
     assert.equal(h.countOf('orchestrator.nudged'), 1);
     assert.ok(!h.orchestrator.runtime.decidedApprovals.has('A777'));
@@ -400,10 +399,7 @@ describe('pane delivery', () => {
       assert.ok(view.ready);
       assert.ok(!view.dialog);
       decide(h, 'A777');
-      for (let tick = 0; tick < 36; tick++) {
-        await h.orchestrator.tick();
-        h.clock.advance(10_000);
-      }
+      await tickThenAdvance(h, 36, 10_000);
       assert.equal(enters(h), 1);
       assert.equal(h.countOf('orchestrator.nudged'), 1);
       assert.ok(!h.orchestrator.runtime.decidedApprovals.has('A777'));
@@ -535,10 +531,7 @@ describe('pane delivery', () => {
           '› how do I stop you?\n\n• Press esc to interrupt me while I work.\n\n› \x1b[2mAsk Codex to do anything\x1b[0m\n\n  ? for shortcuts      98% context left';
       }
       await request(h);
-      for (let tick = 0; tick < 360; tick++) {
-        h.clock.advance(1000);
-        await h.orchestrator.tick();
-      }
+      await advanceThenTick(h, 360, 1000);
       assert.ok(enters(h) > 0);
       assert.ok(h.countOf('orchestrator.nudged') > 0);
     });
@@ -574,14 +567,7 @@ describe('pane delivery', () => {
     h.tmux.state.pane =
       "> hi\n  ⎿  You've hit your weekly limit · resets Jan 3, 12am (UTC)\n\n> ";
     await h.orchestrator.tick();
-    const send = h.tmux.sendKeys;
-    h.tmux.sendKeys = async (...keys) => {
-      if (keys[0] === 'Enter') {
-        h.tmux.typed.push(keys);
-        return;
-      }
-      await send(...keys);
-    };
+    holdEnter(h.tmux);
     h.clock.set(Date.UTC(2026, 0, 3));
     await h.orchestrator.tick();
     assert.match(h.tmux.state.pane, /usage limit should have reset/);
@@ -617,10 +603,7 @@ describe('pane delivery', () => {
       h.tmux.state.pane = fixture(name);
       assert.ok(emptyPrompt(h.tmux.state.pane));
       await request(h);
-      for (let tick = 0; tick < 360; tick++) {
-        h.clock.advance(1000);
-        await h.orchestrator.tick();
-      }
+      await advanceThenTick(h, 360, 1000);
       assert.ok(enters(h) > 0);
       assert.ok(h.countOf('orchestrator.nudged') > 0);
     });

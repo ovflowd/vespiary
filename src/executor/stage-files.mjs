@@ -10,13 +10,13 @@ import { pathForHand } from './git-jail/fixed.mjs';
  * @param {GitOptions} options - Checkout
  * @param {string[]} args - Command that lists files
  * @returns {Promise<string[]>} Its lines */
-async function list(context, options, args) {
+const list = async (context, options, args) => {
   const out = await context.run(
     ['-c', 'core.quotePath=true', ...args],
     options
   );
   return out.split('\n').filter(Boolean);
-}
+};
 
 /** What Git writes after a backslash for some bytes. */
 const ESCAPES = new Map([
@@ -32,7 +32,7 @@ const ESCAPES = new Map([
 /** Take off the quotes, as our own messages and lists have none.
  * @param {string} name - As Git quotes it
  * @returns {string} The name itself */
-function readable(name) {
+const readable = name => {
   if (!name.startsWith('"')) {
     return name;
   }
@@ -44,7 +44,7 @@ function readable(name) {
         : (ESCAPES.get(code) ?? code)
     );
   return Buffer.from(bytes, 'latin1').toString();
-}
+};
 
 /** Take off the slash, as the index has names of repositories without one.
  * @param {string} name - As Git quotes it
@@ -57,19 +57,19 @@ const withoutSlash = name => name.replace(/\/("?)$/, '$1');
  * @param {GitOptions} options - Checkout
  * @param {string[]} change - What to do with the entries
  * @param {string[]} entries - Quoted names, or index records */
-async function updateIndex(context, options, change, entries) {
+const updateIndex = async (context, options, change, entries) => {
   if (entries.length) {
     const input = [...entries, ''].join('\n');
     await context.run(['update-index', ...change], { ...options, input });
   }
-}
+};
 
 /** What differs from the index. In a conflict, only that it is one. Nobody reads
  * the ids, and long ones would fill the output a command may have.
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Checkout
  * @returns {Promise<Difference[]>} One for each path */
-async function differences(context, options) {
+const differences = async (context, options) => {
   const rows = await list(context, options, [
     'diff-files',
     '-0',
@@ -81,7 +81,7 @@ async function differences(context, options) {
     const [before, now, , , change] = fields.slice(1).split(' ');
     return { path, before, now, change };
   });
-}
+};
 
 /** Without core.fileMode, a file in conflict has the mode of our side, or of the
  * first one if we deleted it. Then its text does not count for line ends.
@@ -89,7 +89,7 @@ async function differences(context, options) {
  * @param {GitOptions} options - Checkout
  * @param {Set<string>} files - Files in conflict that are still files
  * @returns {Promise<string[]>} Index records of that side */
-async function oneSide(context, options, files) {
+const oneSide = async (context, options, files) => {
   if (!files.size) {
     return [];
   }
@@ -108,14 +108,14 @@ async function oneSide(context, options, files) {
     }
   }
   return [...records.values()];
-}
+};
 
 /** Put what is on disk into the index.
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Checkout
  * @param {Difference[]} rows - What differs
  * @param {string[]} [added] - New files and repositories */
-async function stage(context, options, rows, added = []) {
+const stage = async (context, options, rows, added = []) => {
   const kept = rows.filter(row => row.now !== '000000');
   // The index takes no repository in place of a file. Anything else stays until
   // it is replaced: if that fails, the next try must still know the file.
@@ -143,7 +143,7 @@ async function stage(context, options, rows, added = []) {
     ['--add', '--remove', '--replace', '--stdin'],
     [...kept.map(row => row.path), ...added]
   );
-}
+};
 
 /** Stage all conflicts as they are on disk now.
  * @param {WorkspaceContext} context - Git runner
@@ -161,7 +161,7 @@ export async function stageConflicts(context, options) {
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Checkout
  * @returns {Promise<Set<string|undefined>>} Their paths */
-async function ignoredSubmodules(context, options) {
+const ignoredSubmodules = async (context, options) => {
   const values = new Map();
   const keys = String.raw`^submodule\..*\.(path|ignore)$`;
   // By its name, the jail reads it as a file of the checkout.
@@ -177,14 +177,14 @@ async function ignoredSubmodules(context, options) {
   return new Set(
     ignored.map(key => values.get(key.replace(/ignore$/, 'path')))
   );
-}
+};
 
 /** What differs only because a submodule the project ignores is elsewhere.
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Checkout
  * @param {Difference[]} rows - What differs
  * @returns {Promise<Set<Difference>>} These of them */
-async function ignoredMoves(context, options, rows) {
+const ignoredMoves = async (context, options, rows) => {
   const moved = rows.filter(
     row => row.change === 'M' && row.before === '160000'
   );
@@ -193,7 +193,7 @@ async function ignoredMoves(context, options, rows) {
   }
   const submodules = await ignoredSubmodules(context, options);
   return new Set(moved.filter(row => submodules.has(readable(row.path))));
-}
+};
 
 /** Whether a checkout has changes nobody saved. Projects ignore a submodule
  * because it is often elsewhere, so that is none.

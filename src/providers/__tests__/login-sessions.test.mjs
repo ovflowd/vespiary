@@ -63,9 +63,8 @@ after(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-const tmuxMissing = await runCommand('tmux', ['-V']).then(
-  result => result.code !== 0
-);
+const tmuxVersion = await runCommand('tmux', ['-V']);
+const tmuxMissing = tmuxVersion.code !== 0;
 
 let counter = 0;
 

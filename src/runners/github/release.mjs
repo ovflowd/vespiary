@@ -6,6 +6,7 @@ import { conflict, invalid, unavailable } from '#core/errors.mjs';
 import { readTextFile, writeFileAtomic } from '#core/fs.mjs';
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 
+import { GITHUB_WEB } from '../constants.mjs';
 import {
   DOWNLOAD_HOSTS,
   DOWNLOAD_TIMEOUT_MS,
@@ -195,7 +196,7 @@ export const pinnedDownload = (release, arch) => {
 
   return {
     ...release,
-    url: `https://github.com/actions/runner/releases/download/v${release.version}/${filename}`,
+    url: `${GITHUB_WEB}/actions/runner/releases/download/v${release.version}/${filename}`,
   };
 };
 

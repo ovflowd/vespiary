@@ -390,8 +390,8 @@ for (const explicit of [false, true]) {
     await writeFile(join(source, '.gitignore'), 'private.txt\n');
     git(source, ['add', '.']);
     git(source, ['commit', '-m', 'ignore']);
-    const repo = project(source),
-      task = job('j_ignore', { title: 'ignore', metadata: {} });
+    const repo = project(source);
+    const task = job('j_ignore', { title: 'ignore', metadata: {} });
     const { root } = await manager.prepare(task, repo);
     await writeFile(join(root, 'private.txt'), 'secret');
     git(source, ['rm', '.gitignore']);
@@ -432,8 +432,8 @@ for (const interrupt of [
 ]) {
   it(`resumes unresolved merges across base advances after ${interrupt}`, async t => {
     const { source, manager, deps } = await setup(t);
-    const repo = project(source),
-      task = job('j_resume', { title: 'resume', metadata: {} });
+    const repo = project(source);
+    const task = job('j_resume', { title: 'resume', metadata: {} });
     const first = await manager.prepare(task, repo);
     const { root } = first;
     await writeFile(join(root, 'README.md'), 'job\n');
@@ -501,8 +501,8 @@ for (const attrs of ['', '-diff', 'conflict-marker-size=11']) {
     );
     git(source, ['add', '.']);
     git(source, ['commit', '-m', 'attrs']);
-    const repo = project(source),
-      task = job('j_markers', { title: 'heading', metadata: {} });
+    const repo = project(source);
+    const task = job('j_markers', { title: 'heading', metadata: {} });
     const { root } = await manager.prepare(task, repo);
     const heading = 'Heading\n=======\n';
     await writeFile(join(root, 'heading.md'), heading);

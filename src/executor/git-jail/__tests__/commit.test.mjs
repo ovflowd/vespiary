@@ -11,13 +11,13 @@ import {
 import { dirname, join, relative } from 'node:path';
 import { describe, it } from 'node:test';
 
+import { gitSigns, leftWork } from '#executor/__tests__/fixtures/left-work.mjs';
 import { git } from '#test/executor.mjs';
 
-import { gitSigns, leftWork } from '../../__tests__/fixtures/left-work.mjs';
 import { useJail } from '../index.mjs';
 
-/** @import { GitConfigPair } from '../../types.d.ts' */
-/** @import { Work } from '../../__tests__/fixtures/left-work.mjs' */
+/** @import { GitConfigPair } from '#executor/types.d.ts' */
+/** @import { Work } from '#executor/__tests__/fixtures/left-work.mjs' */
 
 /** Signs with a key that is not there. Git writes the message before that. */
 const NO_KEY = /** @type {GitConfigPair[]} */ ([

@@ -15,11 +15,12 @@ import { resolveValueRef } from './value-ref.mjs';
  * @import {
  *   ApplySeedOptions,
  *   SeedReport,
+ *   SeedOptions,
+ *   SeedAccountOptions,
+ *   SeedInput,
  *   SeedServices,
  * } from './types.d.ts'
  */
-
-/** @typedef {Record<string, unknown>} SeedInput */
 
 /**
  * Resolves the `env:`/`file:` references in a settings section's secret
@@ -51,7 +52,7 @@ const resolveSettingSecrets = async (section, value, env) => {
  * forced, the rest are created, or updated when they exist.
  *
  * @template T
- * @param {{ inputs: SeedInput[], force: boolean }} options - The seed
+ * @param {SeedOptions} options - The seed
  * records, and whether to overwrite existing ones
  * @param {(input: SeedInput) => Promise<{ name: string, existing: T | null
  * | undefined, input: SeedInput }>} lookup - Names a record, finds what
@@ -177,7 +178,7 @@ const seedSettings = async (services, { seed, force, env, by }) => {
  * Seeds projects by name; an update keeps the name and source kind.
  *
  * @param {SeedServices['projects']} projects - The projects service
- * @param {{ inputs: SeedInput[], force: boolean }} options - The seed
+ * @param {SeedOptions} options - The seed
  * projects, and whether to overwrite
  * @returns {Promise<string[]>} The project names seeded
  */
@@ -208,7 +209,7 @@ const seedProjects = (projects, options) =>
  * Seeds people by name; an update keeps the name.
  *
  * @param {SeedServices['people']} people - The people service
- * @param {{ inputs: SeedInput[], force: boolean }} options - The seed people,
+ * @param {SeedOptions} options - The seed people,
  * and whether to overwrite
  * @returns {Promise<string[]>} The names seeded
  */
@@ -240,8 +241,7 @@ const seedPeople = async (people, options) => {
  * update keeps the provider, auth kind and label.
  *
  * @param {SeedServices['accounts']} accounts - The accounts service
- * @param {{ inputs: SeedInput[], force: boolean, env: NodeJS.ProcessEnv }}
- * options - The seed accounts, whether to overwrite, and the environment
+ * @param {SeedAccountOptions} options - The seed accounts, whether to overwrite, and the environment
  * @returns {Promise<string[]>} The `provider/label` of each account seeded
  */
 const seedAccounts = async (accounts, { env, ...options }) => {

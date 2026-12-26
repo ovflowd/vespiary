@@ -18,6 +18,7 @@ import {
 } from './merge-work.mjs';
 import { prepareReview } from './review-base.mjs';
 import { hasChanges } from './stage-files.mjs';
+import { worktreeOptions } from './workspace-context.mjs';
 import { writeWorktreeFile } from './worktree-files.mjs';
 
 export { hasChanges } from './stage-files.mjs';
@@ -29,19 +30,19 @@ export { hasChanges } from './stage-files.mjs';
 
 /** Legacy reviews with no recoverable source have no known target.
  * @param {Job} job - Pinned review or writable work */
-function targetRef(job) {
+const targetRef = job => {
   if (job.kind !== 'review') {
     return job.baseRef;
   }
   const target = job.metadata?.reviewBaseRef;
   return typeof target === 'string' || target === null ? target : undefined;
-}
+};
 
 /** Return the current target of work that has to follow it.
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Prepared worktree
  * @param {Job} job - Job whose base is tracked */
-async function currentTarget(context, workspace, job) {
+const currentTarget = async (context, workspace, job) => {
   if (
     !workspace.repoDir ||
     !workspace.isGit ||
@@ -62,24 +63,24 @@ async function currentTarget(context, workspace, job) {
     remote: workspace.remote,
     start: start ?? null,
   });
-}
+};
 
 /** Return the current target when the worktree has yet to integrate it.
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Prepared worktree
  * @param {Job} job - Job whose base is tracked */
-async function missingFromHead(context, workspace, job) {
+const missingFromHead = async (context, workspace, job) => {
   const base = await currentTarget(context, workspace, job);
   if (!base) {
     return null;
   }
-  const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
+  const options = worktreeOptions(context, workspace);
   const head = await context.probe(
     ['merge-base', '--is-ancestor', base, 'HEAD'],
     options
   );
   return head === null ? base : null;
-}
+};
 
 /** Accept a pending merge only once the checked files are fully staged.
  * @param {WorkspaceContext} context - Trusted Git runner
@@ -88,10 +89,7 @@ async function missingFromHead(context, workspace, job) {
 export async function behindBase(context, workspace, job) {
   const base = await missingFromHead(context, workspace, job);
   if (base && job.mode === 'rw') {
-    const options = {
-      cwd: workspace.root,
-      env: context.worktreeEnv(workspace),
-    };
+    const options = worktreeOptions(context, workspace);
     const pending = await context.probe(
       ['rev-parse', '--verify', 'MERGE_HEAD'],
       options
@@ -113,14 +111,14 @@ export async function behindBase(context, workspace, job) {
  * @param {string} tested - Newest commit the work shares with its target
  * @param {string} work - Snapshot of the work
  * @returns {Promise<boolean>} Whether the target has all of it */
-async function alreadyThere(context, options, tested, work) {
+const alreadyThere = async (context, options, tested, work) => {
   const head = await context.run(['rev-parse', 'HEAD'], options);
   const same = await context.probe(
     ['diff', '--quiet', tested, work, '--'],
     options
   );
   return head.trim() === tested && same !== null;
-}
+};
 
 /** How finished work relates to a target it does not contain. The branch and
  * the files stay as they are.
@@ -130,7 +128,7 @@ async function alreadyThere(context, options, tested, work) {
  * @param {string} target - Newest target commit
  * @returns {Promise<{tested:string|null,conflicts:string[]}>} The target commit it was checked on, and the files somebody has to resolve */
 export async function compareTarget(context, workspace, job, target) {
-  const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
+  const options = worktreeOptions(context, workspace);
   const pending = await context.probe(
     ['rev-parse', '--verify', 'MERGE_HEAD'],
     options
@@ -189,7 +187,7 @@ export async function integrateBase(context, workspace, job, auth) {
     return workspace;
   }
   await loadMerge(context, workspace, [base, 'HEAD'], auth);
-  const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
+  const options = worktreeOptions(context, workspace);
   const pending = await context.probe(
     ['rev-parse', '--verify', 'MERGE_HEAD'],
     options
@@ -227,11 +225,11 @@ export async function integrateBase(context, workspace, job, auth) {
  * @param {GitOptions} options - Job worktree
  * @param {{jobId:string,pending:string|null,base:string,gitDir:string|null}} input - Merge parents and private Git directory
  */
-async function prepareMerge(
+const prepareMerge = async (
   context,
   options,
   { pending, base, gitDir, jobId }
-) {
+) => {
   if (!gitDir) {
     throw conflict('Missing worktree Git directory');
   }
@@ -271,7 +269,7 @@ async function prepareMerge(
     resume: false,
   });
   return { target: base, conflicts: merged.entries.length > 0 };
-}
+};
 
 /** Resume at the last atomic index transition. Never check out a tree again
  * over an on-disk resolution after its conflict stages have been restored.
@@ -279,7 +277,7 @@ async function prepareMerge(
  * @param {GitOptions} options - Job worktree
  * @param {string} gitDir - Private Git directory
  * @param {{merged:MergeState,resume:boolean}} plan - Durable checkout plan */
-async function installMerge(context, options, gitDir, { merged, resume }) {
+const installMerge = async (context, options, gitDir, { merged, resume }) => {
   const { base } = merged;
   let index;
   if (resume) {
@@ -332,12 +330,12 @@ async function installMerge(context, options, gitDir, { merged, resume }) {
     MERGE_FILE,
     JSON.stringify({ ...merged, checkedOut: true, complete: true })
   );
-}
+};
 
 /** @param {string} base - Current target
  * @param {boolean} conflicts - Whether resolution is needed
  * @param {boolean} finished - Whether the conflicts are all that is left to do */
-function instructions(base, conflicts, finished) {
+const instructions = (base, conflicts, finished) => {
   const next = conflicts
     ? `Resolve conflicts on disk and remove all conflict markers. After resolving ALL binary and structural conflicts (including deletions), confirm the on-disk result with touch "$TMPDIR/${confirmationFile(base)}".`
     : 'Preserve the merged changes.';
@@ -349,7 +347,7 @@ function instructions(base, conflicts, finished) {
         ]
       : ['', 'Rerun checks on this tree.'];
   return `The executor merged base ${base}.${before} ${next} ${checks} The executor stages and commits the result.`;
-}
+};
 
 /** Keep a private recovery point before changing any files. Including the
  * previous merge parent prevents replaying changes already resolved on disk.
@@ -393,7 +391,7 @@ export async function retainWork(context, options, gitDir, merge) {
  * @param {Workspace} workspace - Completed workspace
  * @param {string} jobId - Scratch owner */
 export async function stageResolution(context, workspace, jobId) {
-  const options = { cwd: workspace.root, env: context.worktreeEnv(workspace) };
+  const options = worktreeOptions(context, workspace);
   const pending = await context.probe(
     ['rev-parse', '--verify', 'MERGE_HEAD'],
     options
