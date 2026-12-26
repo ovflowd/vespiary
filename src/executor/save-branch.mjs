@@ -11,13 +11,13 @@ import { readPush } from '#web/lib/push-outcome.mjs';
 
 import { errorKind } from './failure-kind.mjs';
 import { recordFinal } from './final-commits.mjs';
+import { commitAccess } from './git-access/commit-token.mjs';
 import {
   candidateGrant,
-  commitAccess,
   commitSigner,
   grantSigningConfig,
   UNSIGNED,
-} from './git-access.mjs';
+} from './git-access/signing.mjs';
 import { isCheckRun, isIntegration } from './integration-job.mjs';
 import { bestEffort } from './runtime.mjs';
 import { pushAccess, savedNotice, uncommittedNotice } from './unpushed.mjs';

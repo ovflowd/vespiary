@@ -1,0 +1,239 @@
+/* Stats */
+
+.stats {
+  display: grid;
+  gap: var(--gap);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+/* The last tile fills any space left over in a partial row. */
+.overview-stats {
+  align-items: stretch;
+  grid-auto-rows: 1fr;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.overview-stats > :last-child {
+  grid-column: span 2;
+}
+@container page (min-width: 64rem) {
+  .overview-stats {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .overview-stats > :last-child {
+    grid-column: auto;
+  }
+}
+/* Two rows on a phone: the four job counts, then the other three. */
+@container page (max-width: 34rem) {
+  .overview-stats {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-auto-rows: auto;
+    gap: 0.5rem;
+  }
+  .overview-stats > .stat {
+    grid-column: span 4;
+    padding: 0.55rem 0.65rem;
+  }
+  .overview-stats > .stat:nth-child(-n + 4) {
+    grid-column: span 3;
+  }
+  .overview-stats .value {
+    font-size: 1.35rem;
+  }
+}
+.stat {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.8rem 1rem;
+  text-decoration: none;
+  color: inherit;
+  display: block;
+}
+a.stat:hover {
+  border-color: var(--accent);
+}
+.stat dt,
+.stat .label {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.stat .value ~ .small {
+  display: block;
+  font-size: 0.8rem;
+}
+.stat .cost-dot {
+  display: none;
+}
+.stat .meter-detail {
+  display: block;
+  text-align: start;
+  white-space: normal;
+}
+.stat .cost-note {
+  display: block;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+.stat dd,
+.stat .value {
+  display: block;
+  margin: 0.15rem 0 0;
+  font-size: 1.6rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.35rem 1rem;
+  margin: 0;
+}
+.kv dt {
+  color: var(--muted);
+}
+.kv dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.meter {
+  display: grid;
+  gap: 0.25rem;
+}
+.meter-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+.meter progress,
+.portion-bar progress {
+  width: 100%;
+  height: 0.55rem;
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.meter progress::-webkit-progress-bar,
+.portion-bar progress::-webkit-progress-bar {
+  background: var(--surface-2);
+}
+.meter progress::-webkit-progress-value,
+.portion-bar progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 999px;
+}
+.meter progress::-moz-progress-bar,
+.portion-bar progress::-moz-progress-bar {
+  background: var(--accent);
+  border-radius: 999px;
+}
+.meter.high progress::-webkit-progress-value {
+  background: var(--danger);
+}
+.meter.high progress::-moz-progress-bar {
+  background: var(--danger);
+}
+
+.portion-bar {
+  display: grid;
+  grid-template-columns: minmax(4rem, 1fr) 3.2rem;
+  align-items: center;
+  gap: 0.6rem;
+}
+.portion-bar span {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Badges */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.5;
+  background: var(--neutral-soft);
+  color: var(--text);
+  white-space: nowrap;
+  overflow-wrap: normal;
+  /* htm drops the line break between a badge and the text after it, so the
+     space comes from here. */
+  margin-inline-end: 0.4rem;
+}
+/* Flex rows space their badges with gap already, and in a right-aligned cell
+   the margin would push the badge off the column's edge. (:last-child cannot
+   do this: it ignores the text nodes that follow a badge.) */
+.row > .badge,
+.card > :is(header, .approval-header, .merge-toolbar) .badge,
+td.actions-cell > .badge,
+td.num > .badge {
+  margin-inline-end: 0;
+}
+.badge::before {
+  content: '';
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.85;
+}
+.badge.plain::before,
+.badge.iconic::before {
+  display: none;
+}
+.badge > svg.icon {
+  width: 0.95em;
+  height: 0.95em;
+  stroke-width: 2.4;
+}
+.badge.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.badge.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.badge.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.badge.info {
+  background: var(--info-soft);
+  color: var(--info);
+}
+/* A dotted line under a badge says there is more, on hover or a tap. */
+.badge.explained {
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+button.badge {
+  min-height: 0;
+  margin-block: 0;
+  border: 0;
+}
+button.badge.neutral:hover {
+  background: var(--neutral-soft);
+}
+/* These open a dialog. */
+.branch-state > button.badge {
+  cursor: pointer;
+}
+.live-badge::before {
+  display: none;
+}
+:is(.live-badge, .chat-working) > .live-indicator {
+  display: inline-flex;
+}

@@ -1,0 +1,335 @@
+/* Dialogs */
+
+dialog {
+  overflow-wrap: break-word;
+  white-space: normal;
+  font-size: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  padding: 0;
+  width: min(34rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  box-shadow: var(--dialog-shadow);
+}
+dialog:focus-visible {
+  outline: none;
+}
+dialog.wide {
+  width: min(52rem, calc(100vw - 2rem));
+}
+dialog:has(.device-dialog, .device-sign-in) {
+  width: min(26rem, calc(100vw - 2rem));
+  overflow-wrap: anywhere;
+}
+dialog::backdrop {
+  background: var(--backdrop);
+}
+/* The name of a hub on its buttons may not fit on one line of a phone. */
+.hub-source > button {
+  white-space: normal;
+}
+dialog > form,
+dialog > .dialog-body {
+  display: grid;
+  /* A long value to copy wraps, and does not push its button out. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding: 1.25rem;
+}
+dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+dialog header h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+dialog header h2:focus {
+  outline: none;
+}
+dialog header > .control-row {
+  flex: none;
+}
+/* Buttons with a sentence on them wrap it instead of widening the dialog. */
+dialog button:not(.icon, .badge, .control-row > *) {
+  max-width: 100%;
+  white-space: normal;
+}
+
+:is(.security-table, .stacked-table) {
+  container-type: inline-size;
+  min-width: 0;
+}
+.security-table table {
+  table-layout: fixed;
+}
+.security-table tbody :is(td, th) {
+  overflow-wrap: anywhere;
+}
+.security-table:is(.sessions-table, .tokens-table) tbody :is(td, th),
+.access-passkey {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.gate-table th:nth-child(1) {
+  width: 9rem;
+}
+.gate-table th:nth-child(3) {
+  width: 10rem;
+}
+.gate-table th:nth-child(4) {
+  width: 45%;
+}
+.security-table .reference {
+  display: block;
+}
+.security-name {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.security-name > :is(svg, .badge) {
+  flex: none;
+}
+.security-name > .badge {
+  margin-inline-end: 0;
+}
+@container (54rem <= width < 68rem) {
+  .sessions-table :is(th, td) {
+    padding-inline: 0.4rem;
+  }
+  .sessions-table .security-name > .badge {
+    width: 0.65rem;
+    height: 0.65rem;
+    padding: 0;
+    overflow: hidden;
+    background: var(--info);
+    text-indent: 1rem;
+    order: -1;
+  }
+  .sessions-table thead th:nth-child(4) {
+    width: 8rem;
+  }
+}
+.sessions-table thead th:first-child {
+  width: 26%;
+}
+.sessions-table thead th:nth-child(2) {
+  width: 21%;
+}
+.tokens-table thead th:first-child {
+  width: 35%;
+}
+:is(.sessions-table, .tokens-table) thead th:last-child {
+  width: 4rem;
+}
+.tokens-table .token-name {
+  max-width: 100%;
+}
+.access-passkey {
+  grid-column: span 2;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+.passkey-details {
+  min-width: 0;
+}
+/* Too narrow for columns, a row reads as its name with what can be done at
+   the right, then every value behind its label in one flowing line. */
+@container (width < 54rem) {
+  :is(.security-table, .stacked-table) thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    overflow: hidden;
+  }
+  :is(.security-table, .stacked-table) :is(table, tbody) {
+    display: block;
+  }
+  :is(.security-table, .stacked-table) tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.3rem 1rem;
+    padding: 0.75rem 0.85rem;
+    border-bottom: 1px solid var(--border);
+  }
+  :is(.security-table, .stacked-table) tbody tr:last-child {
+    border-bottom: 0;
+  }
+  :is(.security-table, .stacked-table) tbody tr > :is(th, td) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 0.4rem;
+    order: 4;
+    min-width: 0;
+    max-width: 100%;
+    width: auto;
+    padding: 0;
+    border: 0;
+    font-size: 0.85rem;
+    text-align: start;
+  }
+  :is(.security-table, .stacked-table) tbody tr > :first-child {
+    flex: 1 1 8rem;
+    order: 0;
+    font-size: 0.95rem;
+  }
+  :is(.security-table, .stacked-table) tbody tr > :has(> .badge:first-child) {
+    order: 1;
+  }
+  :is(.security-table, .stacked-table) tbody tr > td > .badge {
+    margin: 0;
+  }
+  :is(.security-table, .stacked-table) tbody tr > .actions-cell {
+    align-self: center;
+    order: 2;
+  }
+  /* Ends the first line, and adds no gap of its own. */
+  :is(.security-table, .stacked-table) tbody tr::after {
+    content: '';
+    order: 3;
+    flex-basis: 100%;
+    margin-top: -0.3rem;
+  }
+  /* In a card with room of its own the rows start where its title does. */
+  .stacked-table:not(.card) tbody tr {
+    padding-inline: 0;
+  }
+  :is(.security-table, .stacked-table) tbody tr > [data-empty] {
+    display: none;
+  }
+  :is(.security-table, .stacked-table) tbody [data-label]::before {
+    content: attr(data-label);
+    min-width: 0;
+    font-size: 0.8rem;
+    font-weight: 400;
+    color: var(--muted);
+  }
+  :is(.security-table, .stacked-table)
+    tbody
+    :is(:first-child, .actions-cell, :has(> .badge))[data-label]::before {
+    content: none;
+  }
+  .passkey-details {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 0.75rem;
+  }
+  /* What happened leads an entry of a log, not when. */
+  .gate-table tbody tr > [data-label='Call'] {
+    flex: 1 1 100%;
+    order: 0;
+  }
+  .gate-table tbody tr > [data-label='When'] {
+    flex: 0 1 auto;
+    order: 4;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  .security-table
+    tbody
+    :is(
+      [data-label='Action'],
+      [data-label='Call'],
+      [data-label='Passkey'],
+      [data-label='Data']
+    )[data-label]::before {
+    content: none;
+  }
+}
+
+.stacked-table tbody :is(th, td) {
+  overflow-wrap: anywhere;
+}
+.task-table .job-title {
+  width: 50%;
+}
+@container (width < 54rem) {
+  .task-table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .task-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .task-table .job-title {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+}
+.calls-table tbody th {
+  font-weight: 400;
+}
+.calls-table tbody code {
+  margin-inline-end: 0.4rem;
+}
+.uptime-bar {
+  display: flex;
+  gap: 2px;
+  width: 7rem;
+  height: 0.55rem;
+}
+.uptime-bar > [data-state] {
+  flex: 1;
+  background: var(--ok);
+  opacity: 0.68;
+  border-radius: 2px;
+}
+.uptime-bar > [data-state='Partial'] {
+  background: var(--warn);
+}
+.uptime-bar > [data-state='Disconnected'] {
+  background: var(--danger);
+}
+
+.data-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  white-space: nowrap;
+}
+.data-cell > .badge {
+  display: block;
+  min-width: 0;
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The mark of a self-approval is never cut off. */
+[data-self-approved] .data-cell > .badge:first-child,
+.data-cell > button {
+  flex: none;
+}
+/* Keys may be long (snake_case, sentences): cap their column and wrap them. */
+.kv.data-tree {
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+}
+.data-tree dt {
+  overflow-wrap: anywhere;
+}
+.data-tree .data-tree {
+  padding-inline-start: 0.75rem;
+  border-inline-start: 1px solid var(--border);
+}
+.data-list {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+.data-string {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

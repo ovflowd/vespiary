@@ -10,7 +10,7 @@ import {
 } from './constants.mjs';
 import { protectsWrappers } from './controls.mjs';
 import { NO_DEBUG_SIGNAL } from './debug-signal.mjs';
-import { createGitGrants } from './git-access.mjs';
+import { createGitGrants } from './git-access/grants.mjs';
 import { gitEnvironmentFrom } from './git.mjs';
 import { jobActivity } from './job-activity.mjs';
 import { jobGroups } from './job-group.mjs';

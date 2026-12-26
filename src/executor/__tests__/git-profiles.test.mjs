@@ -26,7 +26,7 @@ import {
 } from '#test/executor.mjs';
 import { socketPath } from '#test/socket.mjs';
 
-import { keyBlob, sshsigKey } from '../git-access.mjs';
+import { keyBlob, sshsigKey } from '../sshsig.mjs';
 
 /** @import {AddressInfo} from 'node:net' */
 /** @import { Job, Services } from '#services/types.d.ts' */

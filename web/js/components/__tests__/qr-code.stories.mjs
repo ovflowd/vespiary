@@ -1,7 +1,7 @@
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
-import { LoginProgress } from '../../pages/accounts/sign-in.mjs';
+import { LoginProgress } from '../../pages/accounts/sign-in/progress.mjs';
 import { DeviceSignInLayout } from '../device-sign-in-layout.mjs';
 import { Modal } from '../dialog.mjs';
 import { FormActions } from '../fields/form-actions.mjs';

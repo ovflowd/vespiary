@@ -1,0 +1,331 @@
+/* The drawings: cells, lines and packets, coloured by the theme. */
+.setup-art {
+  overflow: visible;
+}
+.art-face {
+  fill: var(--surface-2);
+}
+.art-side {
+  fill: var(--border);
+}
+.art-honey {
+  fill: var(--accent);
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  transform: scaleY(0);
+  transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.art-edge {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  transition: stroke 0.45s ease-out;
+}
+.art-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+[data-state='done'] > .art-honey {
+  transform: none;
+}
+[data-state='done'] > .art-side {
+  fill: color-mix(in srgb, var(--accent) 60%, var(--text));
+}
+[data-state='done'] > .art-edge {
+  stroke: color-mix(in srgb, var(--accent) 75%, var(--text));
+}
+[data-state='current'] > .art-edge,
+[data-state='owner'] > .art-edge {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+[data-state='owner'] > .art-face {
+  fill: var(--accent-soft);
+}
+[data-state='skipped'] > .art-edge {
+  stroke: var(--muted);
+  stroke-dasharray: 0.05 0.035;
+}
+[data-state='glow'] > .art-honey {
+  transform: none;
+  opacity: 0;
+}
+.art-glyph {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.art-glyph * {
+  vector-effect: non-scaling-stroke;
+}
+.art-dots {
+  stroke-width: 4;
+}
+[data-state='done'] .art-glyph {
+  stroke: var(--accent-contrast);
+}
+.art-dot {
+  fill: var(--accent-contrast);
+}
+.art-line {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+.art-branch {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.art-rail {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 2;
+  stroke-dasharray: 3 4;
+  stroke-linecap: round;
+}
+.art-tag,
+.art-commit,
+.art-bubble {
+  fill: var(--surface);
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+.art-commit {
+  stroke: var(--muted);
+  stroke-width: 2;
+}
+.art-bubble-own {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+}
+.art-typing {
+  fill: var(--muted);
+}
+.art-packet {
+  fill: var(--accent);
+  opacity: 0;
+}
+.art-ray {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  opacity: 0;
+}
+
+/* The place of a part in a staggered entrance or loop. */
+[data-i='1'] {
+  --i: 1;
+}
+[data-i='2'] {
+  --i: 2;
+}
+[data-i='3'] {
+  --i: 3;
+}
+[data-i='4'] {
+  --i: 4;
+}
+[data-i='5'] {
+  --i: 5;
+}
+[data-i='6'] {
+  --i: 6;
+}
+[data-i='7'] {
+  --i: 7;
+}
+[data-i='8'] {
+  --i: 8;
+}
+[data-i='9'] {
+  --i: 9;
+}
+/* Where each packet flies, from where it is drawn. */
+[data-rail='in'],
+[data-rail='to-chat'] {
+  --dx: 30px;
+}
+[data-rail='out'],
+[data-rail='to-hive'] {
+  --dx: -30px;
+}
+[data-rail='worker-a'] {
+  --dx: 38px;
+  --dy: -20px;
+}
+[data-rail='worker-b'] {
+  --dx: -38px;
+  --dy: 20px;
+}
+[data-rail^='tag-'] {
+  --dx: 72px;
+}
+[data-rail='tag-0'] {
+  --dy: 32px;
+}
+[data-rail='tag-2'] {
+  --dy: -32px;
+}
+
+/* Motion: each screen's content and drawing come in once, when the step
+   changes; a few parts then move for a few cycles and stop within about five
+   seconds, so nothing keeps moving beside the form. Without motion every
+   part rests in its final state. The outlines that draw themselves animate
+   their dash offset, not a transform: the drawings are small and it runs
+   once. */
+@media (prefers-reduced-motion: no-preference) {
+  .setup-head-text > *,
+  .setup-scene,
+  .setup-body {
+    animation: setup-in 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+  .setup-head-text > :nth-child(2) {
+    animation-delay: 40ms;
+  }
+  .setup-head-text > :nth-child(3) {
+    animation-delay: 80ms;
+  }
+  .setup-body {
+    animation-delay: 120ms;
+  }
+  .art-pop {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: art-pop 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    animation-delay: calc(var(--i, 0) * 70ms + 120ms);
+  }
+  .art-draw > .art-edge,
+  path.art-draw {
+    stroke-dasharray: 1;
+    animation: art-draw 0.6s ease-out backwards;
+    animation-delay: calc(var(--i, 0) * 90ms + 100ms);
+  }
+  .art-slide {
+    animation: art-slide 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) 0.45s backwards;
+  }
+  .art-ring {
+    animation: art-ring 2.4s ease-out 2;
+  }
+  [data-state='glow'] > .art-honey {
+    animation: art-glow 2.4s linear;
+    animation-delay: calc(var(--i, 0) * 0.25s + 0.3s);
+  }
+  .art-packet {
+    animation: art-flow 1.8s linear 2;
+    animation-delay: 0.5s;
+  }
+  [data-rail='out'],
+  [data-rail='to-hive'],
+  [data-rail='worker-b'],
+  [data-rail='tag-2'] {
+    animation-delay: 1.4s;
+  }
+  [data-rail='tag-1'] {
+    animation-delay: 0.95s;
+  }
+  .art-typing {
+    animation: art-typing 1.2s ease-in-out 3;
+    animation-delay: calc(var(--i, 0) * 0.15s + 0.5s);
+  }
+  .art-ray {
+    animation: art-ray 0.8s ease-out 0.5s;
+  }
+}
+[data-motion='reduce'] .setup *,
+[data-motion='reduce'] .setup *::before,
+[data-motion='reduce'] .setup *::after {
+  animation: none !important;
+  transition: none !important;
+}
+@keyframes setup-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+@keyframes art-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes art-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes art-slide {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+@keyframes art-ring {
+  from {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+  70%,
+  to {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+@keyframes art-glow {
+  0%,
+  to {
+    opacity: 0;
+  }
+  20%,
+  65% {
+    opacity: 0.85;
+  }
+}
+@keyframes art-flow {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  10%,
+  80% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--dx, 0), var(--dy, 0));
+  }
+}
+@keyframes art-typing {
+  0%,
+  60%,
+  to {
+    transform: translateY(0);
+  }
+  30% {
+    transform: translateY(-3px);
+  }
+}
+@keyframes art-ray {
+  from {
+    opacity: 1;
+    stroke-dashoffset: 1;
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    stroke-dashoffset: -1;
+  }
+}

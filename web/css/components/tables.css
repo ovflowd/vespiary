@@ -1,0 +1,316 @@
+/* Tables */
+
+.table-wrap {
+  position: relative;
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+caption {
+  text-align: left;
+  padding: 0.75rem 1rem;
+  font-weight: 600;
+}
+th,
+td {
+  text-align: left;
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+th {
+  font-size: 0.78rem;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  font-weight: 600;
+  background: var(--surface);
+}
+tbody th {
+  font-size: inherit;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--text);
+  background: transparent;
+}
+tbody tr:hover {
+  background: var(--surface-2);
+}
+
+td.num,
+th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* Long unbroken values (git URLs, paths, ids) would otherwise widen the table
+   past its card. */
+td code {
+  overflow-wrap: anywhere;
+}
+/* 1% width shrinks the column to its buttons, leaving the rest to the data. */
+td.actions-cell {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
+/* Flex layouts inside a cell live on an inner box: a td with display: flex is
+   no longer a table cell, so the row loses its height and alignment. */
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+}
+/* A control row sets its own gap. */
+:where(.row-actions) {
+  gap: 0.375rem;
+}
+/* In a table the row scrolls sideways instead: wrapped buttons would make
+   one row several times taller than the others. */
+td.actions-cell > .row-actions {
+  flex-wrap: nowrap;
+}
+.row-actions > button {
+  flex: none;
+}
+/* Reserve room for recovery and removal before sizing the icon strip. */
+.card-actions,
+.card-action-row {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  white-space: nowrap;
+}
+.card-action-space {
+  flex: 1;
+  min-width: 0;
+  container: card-actions / inline-size;
+}
+.card-action-row {
+  --action-slots: 1;
+}
+.card-actions > :is(button, a),
+.card-action-remove > button,
+.card-action-row > button {
+  flex: none;
+}
+.card-action-row > button[aria-busy='true'] > svg.icon {
+  display: none;
+}
+/* Each extra slot takes a 2rem control and a 0.375rem gap. */
+@container card-actions (min-width: 4.375rem) {
+  .card-action-row {
+    --action-slots: 2;
+  }
+}
+@container card-actions (min-width: 6.75rem) {
+  .card-action-row {
+    --action-slots: 3;
+  }
+}
+@container card-actions (min-width: 9.125rem) {
+  .card-action-row {
+    --action-slots: 4;
+  }
+}
+@container card-actions (min-width: 11.5rem) {
+  .card-action-row {
+    --action-slots: 5;
+  }
+}
+@container card-actions (min-width: 13.875rem) {
+  .card-action-row {
+    --action-slots: 6;
+  }
+}
+@container card-actions (min-width: 16.25rem) {
+  .card-action-row {
+    --action-slots: 7;
+  }
+}
+@container card-actions (min-width: 18.625rem) {
+  .card-action-row {
+    --action-slots: 8;
+  }
+}
+@container card-actions (min-width: 21rem) {
+  .card-action-row {
+    --action-slots: 9;
+  }
+}
+.bar-list li {
+  min-width: 0;
+}
+:is(td, th) > .single-value:not(.log-text) {
+  max-width: min(18rem, 40vw);
+}
+
+.job-title {
+  width: 100%;
+  min-width: 11rem;
+  max-width: 0;
+}
+.job-row {
+  height: calc(var(--control-sm) + 1.1rem + 1px);
+}
+.job-project {
+  white-space: nowrap;
+  max-width: clamp(7rem, 12vw, 14rem);
+}
+.job-project > .single-value {
+  max-width: 10rem;
+}
+.single-value {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+}
+.job-line {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+  min-width: 0;
+  white-space: nowrap;
+}
+.job-line > .single-value {
+  flex: 1 1 auto;
+}
+.queue-job-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+.queue-job-meta > span:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex: none;
+}
+.queue-job-meta > .sk-text {
+  align-content: center;
+  width: 7rem;
+  min-height: 1lh;
+}
+.queue-job-relation {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
+}
+button.queue-job-more {
+  min-height: 0;
+  padding: 0 0.25rem;
+  line-height: inherit;
+  font-size: inherit;
+}
+.job-more {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.4rem 0.9rem;
+  width: min(24rem, calc(100vw - 2.5rem));
+  margin: 0.15rem 0;
+}
+.job-more dt {
+  color: var(--muted);
+}
+.job-more dd {
+  min-width: 0;
+  margin: 0;
+}
+.job-more a {
+  display: block;
+}
+.queue-job-meta .toggletip {
+  position: fixed;
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  white-space: normal;
+}
+.job-agent {
+  min-width: clamp(11.5rem, 16vw, 15.5rem);
+}
+.agent-label,
+a.project-link {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  gap: 0.4rem;
+  min-width: 0;
+  max-width: min(100%, 18rem);
+  white-space: nowrap;
+  color: var(--text);
+  text-decoration: none;
+}
+.job-agent .agent-label {
+  max-width: clamp(10rem, 17vw, 15rem);
+}
+.agent-label .integration-icon.small {
+  --tile-size: 1.5rem;
+}
+.project-link .integration-icon.small {
+  background: transparent;
+  margin: 0;
+}
+.project-link .integration-icon.small,
+.project-link .integration-icon.small > svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.agent-model,
+.project-link > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button.agent-label {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  min-height: 0;
+}
+.job-title .job-line > a {
+  color: var(--text);
+  text-decoration: none;
+}
+.job-title .job-line > a:is(:hover, :focus-visible),
+button.agent-label:is(:hover, :focus-visible) .agent-model,
+a.project-link:is(:hover, :focus-visible) {
+  color: var(--accent-hover);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.agent-effort {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+}
+.agent-effort::before {
+  content: '';
+  border-radius: 50%;
+  width: 0.42rem;
+  height: 0.42rem;
+  background: var(--muted);
+}
+.agent-effort[data-effort='medium']::before {
+  background: var(--info);
+}
+.agent-effort[data-effort='high']::before {
+  background: var(--ok);
+}
+.agent-effort[data-effort='xhigh']::before {
+  background: var(--chart-4);
+}
+.agent-effort[data-effort='max']::before {
+  background: var(--chart-1);
+}
+/* The card or wrapper draws the bottom edge; a row header's own border would
+   show as a second line under the first column. */
+tbody tr:last-child > :is(td, th) {
+  border-bottom: 0;
+}

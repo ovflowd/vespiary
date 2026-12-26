@@ -13,14 +13,14 @@ import { ensureSigningKey } from '#security/signer-setup.mjs';
 import { serveSigner } from '#security/signer.mjs';
 import { socketPath } from '#test/socket.mjs';
 
+import { createGitGrants } from '../git-access/grants.mjs';
 import {
   agentSigning,
   commitSigner,
-  createGitGrants,
   grantSigningConfig,
-  sshsigKey,
   UNSIGNED,
-} from '../git-access.mjs';
+} from '../git-access/signing.mjs';
+import { sshsigKey } from '../sshsig.mjs';
 
 /**
  * A satellite's module context whose remote queue client the test drives.

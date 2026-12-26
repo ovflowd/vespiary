@@ -23,7 +23,7 @@ import { accountIcon, sourceIcon } from '../../lib/project-sources.mjs';
 import { useAccounts, useProjects } from '../../lib/resources.mjs';
 import { href } from '../../lib/router.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
-import { SignIn } from '../accounts/sign-in.mjs';
+import { SignIn } from '../accounts/sign-in/dialog.mjs';
 import { AccountForm as GitAccountForm } from '../git/account-form.mjs';
 import { DeviceSignIn } from '../git/device-sign-in.mjs';
 import { ProjectWithAccount } from '../projects/import-dialog.mjs';

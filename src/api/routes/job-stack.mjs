@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { audit } from '../audit.mjs';
 import { actorOf, authOf } from '../auth/caller.mjs';
 import { requireAdmin } from '../auth/guard.mjs';
-import { visibleJob } from '../auth/scope.mjs';
+import { visibleJob } from '../auth/scope/visibility.mjs';
 import { validate, idParams } from '../validation.mjs';
 /** @import {Job} from '#services/types.d.ts' */
 /** @import {FastifyRequest} from 'fastify' */

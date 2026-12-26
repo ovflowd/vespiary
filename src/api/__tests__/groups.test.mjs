@@ -12,7 +12,7 @@ import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
 import { authOfSession } from '../auth/rights.mjs';
-import { accessHolds } from '../auth/scope.mjs';
+import { accessHolds } from '../auth/scope/stream-access.mjs';
 import {
   EVENT_SCOPE_RECHECK_MS,
   SESSION_COOKIE_INSECURE,

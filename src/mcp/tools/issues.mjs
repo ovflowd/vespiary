@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { visibleProject } from '#api/auth/scope.mjs';
+import { visibleProject } from '#api/auth/scope/visibility.mjs';
 import { forbidden, notFound } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { ISSUE_REQUESTS_NAMESPACE } from '#services/constants.mjs';

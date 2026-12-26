@@ -22,7 +22,7 @@ import {
   ReplaceSecretDialog,
 } from './accounts/account-dialogs.mjs';
 import { AccountRow } from './accounts/account-row.mjs';
-import { SignIn } from './accounts/sign-in.mjs';
+import { SignIn } from './accounts/sign-in/dialog.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

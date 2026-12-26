@@ -16,7 +16,7 @@ import { decisionDetail } from '#services/decisions.mjs';
 import { audit } from '../audit.mjs';
 import { actorOf, authOf } from '../auth/caller.mjs';
 import { principalOf } from '../auth/rights.mjs';
-import { visibleApproval } from '../auth/scope.mjs';
+import { visibleApproval } from '../auth/scope/visibility.mjs';
 import { validate } from '../validation.mjs';
 import { optionAction } from './landing-action.mjs';
 import { assertLandingConfirmed } from './merge-queue.mjs';

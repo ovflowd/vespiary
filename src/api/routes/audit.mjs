@@ -5,7 +5,7 @@ import { idCursor } from '#services/input-schemas.mjs';
 
 import { authOf } from '../auth/caller.mjs';
 import { requireAdmin } from '../auth/guard.mjs';
-import { accessHolds } from '../auth/scope.mjs';
+import { accessHolds } from '../auth/scope/stream-access.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { openSse } from '../sse.mjs';
 import { validate } from '../validation.mjs';

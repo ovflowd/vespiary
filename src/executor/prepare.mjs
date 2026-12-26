@@ -22,7 +22,8 @@ import {
 import { PermanentJobError } from './errors.mjs';
 import { chmodNoFollow, claimFolder } from './files.mjs';
 import { recordStart } from './final-commits.mjs';
-import { agentGit, agentSigning } from './git-access.mjs';
+import { agentGit } from './git-access/identity.mjs';
+import { agentSigning } from './git-access/signing.mjs';
 import { gpuEnv, gpuGrant, wantsGpu } from './gpu.mjs';
 import { isIntegration, isSignedCandidate } from './integration-job.mjs';
 import { resetAttempt } from './job-files.mjs';

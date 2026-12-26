@@ -1,0 +1,177 @@
+/* Tabs */
+
+.status-error {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--danger);
+}
+.primary-tabs {
+  min-width: 0;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: var(--bg);
+  margin-bottom: 1rem;
+}
+@media (max-width: 900px) {
+  .primary-tabs {
+    top: 3.5rem;
+  }
+}
+.primary-tabs > select {
+  flex: 0 0 6rem;
+  min-width: 0;
+}
+.primary-tabs > .tabs {
+  flex: 1;
+  margin: 0;
+  mask-image: none;
+}
+.primary-tabs [role='tab'] {
+  flex: none;
+  white-space: nowrap;
+}
+.primary-tabs .tab-overflow {
+  width: max-content;
+  position: absolute;
+  right: 0;
+  visibility: hidden;
+}
+
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 1rem;
+  position: relative;
+  overflow-x: auto;
+  scroll-padding-inline: 2rem;
+}
+/* An end the tabs scroll past fades out, whatever is behind the row. The
+   second layer keeps the line under the tabs whole. */
+.tabs[data-more] {
+  --fade-start: 0rem;
+  --fade-end: 0rem;
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent,
+      #000 var(--fade-start),
+      #000 calc(100% - var(--fade-end)),
+      transparent
+    ),
+    linear-gradient(#000, #000);
+  mask-size:
+    100% 100%,
+    100% 1px;
+  mask-position:
+    0 0,
+    0 100%;
+  mask-repeat: no-repeat;
+}
+.tabs[data-more~='start'] {
+  --fade-start: 2rem;
+}
+.tabs[data-more~='end'] {
+  --fade-end: 2rem;
+}
+.tabs [role='tab'] {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 0.5rem 0.85rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+.tabs [role='tab'][aria-selected='true'] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+/* The list scrolls sideways, which clips the page's outline drawn outside a
+   tab down to two bars at its sides. The ring goes inside the tab instead,
+   above the selected tab's underline, in each theme's focus colour; the
+   transparent outline is what forced colours mode shows. */
+.tabs [role='tab']:focus-visible {
+  outline: 3px solid transparent;
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 3px var(--focus);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+}
+/* TabBar: tabs with an action at the end of their row (Add orchestrator).
+   The bar draws the line under both, and the tabs scroll on their own. */
+.tab-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 1rem;
+}
+.tab-bar > .tabs {
+  min-width: 0;
+  margin-bottom: 0;
+  border-bottom: 0;
+}
+.tab-bar > button {
+  flex: none;
+}
+/* On a phone the action keeps its icon and leaves the room to the tabs; its
+   name stays for screen readers. */
+@media (max-width: 600px) {
+  .tab-bar-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+/* TabLabel: a tab's name with its state as a badge. */
+.tab-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.tab-label > .badge {
+  margin-inline-end: 0;
+}
+/* The badge of a tab not selected keeps its colour but not its fill, so the
+   selected tab is what draws the eye. */
+.tabs [role='tab'][aria-selected='false'] .tab-label > .badge {
+  background: transparent;
+}
+/* The comma screen readers hear between name and state. Inline and clipped,
+   not .sr-only's absolute box, which Chromium names with a space on both
+   sides ("main , working"). */
+.tab-label-sep {
+  clip-path: inset(50%);
+  font-size: 1px;
+  white-space: nowrap;
+}
+.routing-note {
+  margin: -0.25rem 0 1rem;
+}
+
+/* Wizard */
+
+.auth-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+}
+.auth-card {
+  width: min(30rem, 100%);
+  display: grid;
+  gap: 1rem;
+  padding: 1.75rem;
+}
+.auth-card .brand {
+  padding: 0;
+  font-size: 1.25rem;
+}

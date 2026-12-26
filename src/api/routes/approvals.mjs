@@ -23,7 +23,7 @@ import {
   requireRead,
   requireRole,
 } from '../auth/guard.mjs';
-import { readScope, visibleApproval } from '../auth/scope.mjs';
+import { readScope, visibleApproval } from '../auth/scope/visibility.mjs';
 import { MAX_APPROVAL_WAIT_SEC } from '../constants.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { validate } from '../validation.mjs';

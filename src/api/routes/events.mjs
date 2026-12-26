@@ -9,7 +9,8 @@ import { audit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
 import { callerFilter, PRIVATE_PREFIX } from '../auth/event-filter.mjs';
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
-import { accessHolds, eventScope } from '../auth/scope.mjs';
+import { eventScope } from '../auth/scope/events.mjs';
+import { accessHolds } from '../auth/scope/stream-access.mjs';
 import {
   RECENT_SCAN_PAGES,
   REPLAY_PAGE,

@@ -12,7 +12,7 @@ import { routeModules } from '#test/route-modules.mjs';
 import { createProject } from '#test/services.mjs';
 
 import { authOfToken, revocationKeys } from '../auth/rights.mjs';
-import { accessHolds } from '../auth/scope.mjs';
+import { accessHolds } from '../auth/scope/stream-access.mjs';
 import { EVENT_SCOPE_RECHECK_MS } from '../constants.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */

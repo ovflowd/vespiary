@@ -1,0 +1,215 @@
+.market-hero {
+  padding: var(--gap);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.market-hero .control-row {
+  max-width: 100%;
+}
+.market-hero .control-row > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.model-install {
+  gap: 0.5rem;
+}
+.model-install > .control-row {
+  align-items: flex-end;
+}
+.market-summary {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.market-detail [role='tabpanel'] {
+  min-width: 0;
+}
+.market-detail pre {
+  position: relative;
+  overflow: auto;
+  max-width: 100%;
+}
+.verified-mark {
+  flex: none;
+  vertical-align: middle;
+  width: 1.5rem;
+  height: 1.5rem;
+  overflow: visible;
+  fill: #1476cc;
+  stroke: white;
+}
+/* The logo's yellow, which only its dark edge sets off from a white card. */
+.verified-mark:not([data-kind='verified']) {
+  fill: #f2b544;
+  stroke: #5a3b00;
+}
+.verified-mark:not([data-kind='verified']) > :first-child {
+  stroke: #7d5200;
+  stroke-width: 1.25;
+}
+.market-copy .verified-mark {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.market-hero .integration-icon {
+  width: 3.75rem;
+  height: 3.75rem;
+}
+.market-hero .integration-icon svg {
+  width: 2rem;
+  height: 2rem;
+}
+.market-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: var(--gap);
+}
+.market-list .market-entry {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  overflow-wrap: anywhere;
+}
+.market-list .market-meta {
+  grid-column: 2;
+  text-align: left;
+}
+.market-list .market-copy > .muted {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.market-entry {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.market-entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--gap);
+  padding: 0.65rem 1rem;
+  color: var(--text);
+  text-decoration: none;
+}
+.market-entry + .market-entry {
+  border-top: 1px solid var(--border);
+}
+.market-entry:hover,
+.market-entry:focus-visible {
+  background: var(--accent-soft);
+  text-decoration: none;
+}
+.market-copy {
+  display: grid;
+  gap: 0.18rem;
+}
+.market-copy > .muted {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.market-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.market-meta {
+  text-align: right;
+}
+.market-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 25%);
+  gap: var(--gap);
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+.market-detail > * {
+  min-width: 0;
+}
+.connection-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.connection-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0 0.5rem;
+  padding-block: 0.5rem;
+}
+.connection-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.connection-list > li > :last-child {
+  grid-column: 1 / -1;
+}
+.connection-actions {
+  display: flex;
+}
+@media (max-width: 60rem) {
+  .market-about {
+    grid-row: 1;
+  }
+  .market-detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 38rem) {
+  .market-entry {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.25rem 0.75rem;
+    padding: 0.65rem;
+  }
+  .market-meta {
+    grid-column: 2;
+    text-align: left;
+  }
+}
+
+.tunnel-stats {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.tunnel-stats .value {
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+@container page (min-width: 44rem) {
+  .tunnel-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.tunnel-note {
+  margin: 0.75rem 0 0;
+}
+/* The two ranges beside each other where they fit. */
+.tunnel-traffic {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem 2.5rem;
+}
+.tunnel-bar {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) 5rem;
+  align-items: center;
+  gap: 0.45rem;
+  margin-block: 0.4rem;
+}
+.tunnel-bar progress::-webkit-progress-value {
+  background: var(--chart-1);
+}
+.tunnel-bar progress::-moz-progress-bar {
+  background: var(--chart-1);
+}
+.tunnel-bar[data-direction='Out'] progress::-webkit-progress-value {
+  background: var(--chart-2);
+}
+.tunnel-bar[data-direction='Out'] progress::-moz-progress-bar {
+  background: var(--chart-2);
+}

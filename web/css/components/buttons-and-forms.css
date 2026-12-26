@@ -1,0 +1,408 @@
+/* Buttons and forms */
+
+button,
+.button {
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: var(--control-height);
+  padding: 0.35rem 0.9rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--control-border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+button:hover,
+.button:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+button:disabled,
+button[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+button.primary,
+.button.primary {
+  background: var(--main-button);
+  border-color: var(--main-button-border);
+  color: var(--main-button-text);
+}
+button.primary:hover,
+.button.primary:hover {
+  background: var(--main-button-hover);
+  border-color: var(--main-button-border);
+  color: var(--main-button-text);
+}
+/* Off, it is grey like nothing one could press, and its words stay readable. */
+button:is(.primary, .danger.solid):is(:disabled, [aria-disabled='true']):not(
+    [aria-busy]
+  ) {
+  opacity: 1;
+  border-color: var(--border);
+  background: var(--neutral-soft);
+  color: var(--muted);
+}
+button.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+button.danger:hover {
+  background: var(--danger-soft);
+}
+button.danger.solid {
+  background: var(--danger);
+  color: var(--danger-contrast);
+}
+/* While it works it keeps its colour, and the spinner has that of its words. */
+button:is(.primary, .danger.solid)[aria-busy='true'] {
+  opacity: 1;
+}
+button:is(.primary, .danger.solid)[aria-busy='true'] > .spinner {
+  border-color: color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+}
+button.ghost,
+.button.ghost {
+  border-color: transparent;
+  background: transparent;
+}
+button.ghost:hover,
+.button.ghost:hover {
+  background: var(--surface-2);
+}
+button.small,
+.button.small {
+  min-height: var(--control-sm);
+  padding: 0.15rem 0.55rem;
+  font-size: 0.85rem;
+}
+button.icon,
+.button.icon {
+  --icon-height: var(--control-height);
+  flex: none;
+  width: var(--icon-height);
+  min-width: var(--icon-height);
+  height: var(--icon-height);
+  min-height: var(--icon-height);
+  padding: 0;
+}
+:is(button, .button).icon.small {
+  --icon-height: var(--control-sm);
+}
+button.icon.copy-compact {
+  border: 0;
+  background: transparent;
+  vertical-align: middle;
+}
+button.icon.copy-compact:hover {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+button[aria-busy='true'] {
+  cursor: progress;
+}
+/* A busy button's spinner takes the place of its icon. */
+button[aria-busy='true'] > .spinner + svg.icon {
+  display: none;
+}
+
+.split-button {
+  display: inline-flex;
+  position: relative;
+  align-items: stretch;
+  border-radius: var(--radius-sm);
+}
+.split-button > button.split-button-action {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+  border-inline-end-width: 0;
+}
+.split-button > button.split-button-toggle {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.split-button > button.split-button-toggle:not(.ghost) {
+  border-inline-start-color: color-mix(in srgb, currentColor 45%, transparent);
+}
+.split-button:has(> button:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  z-index: 1;
+}
+.split-button > button:focus-visible {
+  outline: none;
+}
+/* A menu: plain rows with an icon and words, the same wherever one opens. */
+.menu:not([hidden]) {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 11rem;
+  max-width: min(24rem, calc(100vw - 1rem));
+  padding: 0.3rem;
+}
+.menu > :is(.stack, nav) {
+  gap: 0.1rem;
+}
+.menu :is(button, .button, a) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.6rem;
+  width: 100%;
+  height: auto;
+  min-height: var(--control-sm);
+  padding: 0.3rem 0.6rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: 0.875rem;
+  text-align: start;
+  text-decoration: none;
+  white-space: normal;
+}
+.menu :is(button, .button, a):hover {
+  background: var(--surface-2);
+}
+.menu button.danger {
+  color: var(--danger);
+}
+.menu button.danger:hover {
+  background: var(--danger-soft);
+}
+/* What destroys something stands apart, below a line. */
+.menu button.danger:not(:first-child) {
+  position: relative;
+  margin-top: 0.55rem;
+}
+.menu button.danger:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  inset: calc(-0.3rem - 1px) 0 auto;
+  border-top: 1px solid var(--border);
+}
+.menu svg.icon {
+  width: 1rem;
+  height: 1rem;
+}
+.menu .count {
+  display: none;
+}
+@media (pointer: coarse) {
+  .menu :is(button, .button, a) {
+    min-height: 2.5rem;
+  }
+}
+
+svg.icon {
+  width: 1.1em;
+  height: 1.1em;
+  flex: none;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.field {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.field > label,
+.field > .label,
+fieldset > legend {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.field .hint {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.field .error {
+  color: var(--danger);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+input,
+select,
+textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  padding: 0.45rem 0.6rem;
+  min-height: 2.25rem;
+  width: 100%;
+  min-width: 0;
+}
+select {
+  min-height: var(--control-height);
+  padding-block: 0;
+}
+textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
+input[type='radio'] {
+  width: 1.1rem;
+  height: 1.1rem;
+  min-height: 0;
+  accent-color: var(--accent);
+}
+/* Drawn by hand to match the theme. The empty box's edge is the muted text
+   colour thinned towards the surface, which keeps the 3:1 a control's
+   boundary needs in both themes, where --border would not. */
+input[type='checkbox'] {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid color-mix(in srgb, var(--muted) 75%, var(--surface));
+  border-radius: calc(var(--radius-sm) - 2px);
+  background: var(--surface);
+  vertical-align: middle;
+  cursor: pointer;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease;
+}
+input[type='checkbox']::before {
+  content: '';
+  width: 0.75rem;
+  height: 0.75rem;
+  background: var(--accent-contrast);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6L9 17l-5-5'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  transform: scale(0);
+  transition: transform 0.12s ease;
+}
+input[type='checkbox']:indeterminate::before {
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.5' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E");
+}
+input[type='checkbox']:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+input[type='checkbox']:checked,
+input[type='checkbox']:indeterminate {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+input[type='checkbox']:checked:hover:not(:disabled),
+input[type='checkbox']:indeterminate:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+input[type='checkbox']:checked::before,
+input[type='checkbox']:indeterminate::before {
+  transform: scale(1);
+}
+input[type='checkbox']:disabled {
+  border-color: var(--border);
+  background: var(--surface-2);
+  cursor: not-allowed;
+}
+input[type='checkbox']:disabled:checked,
+input[type='checkbox']:disabled:indeterminate {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--accent) 45%, var(--surface));
+}
+/* Forced colours paint the box and the masked mark the same Canvas, which
+   would hide the check and the dash. */
+@media (forced-colors: active) {
+  input[type='checkbox']::before {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  input[type='checkbox']:checked,
+  input[type='checkbox']:indeterminate {
+    border-color: Highlight;
+  }
+  input[type='checkbox']:disabled,
+  input[type='checkbox']:disabled:checked,
+  input[type='checkbox']:disabled:indeterminate {
+    border-color: GrayText;
+  }
+  input[type='checkbox']:disabled::before {
+    background: GrayText;
+  }
+}
+input[aria-invalid='true'],
+select[aria-invalid='true'],
+textarea[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-weight: 400;
+}
+.check input {
+  /* Centred on the label's first line, whatever its size. */
+  margin-top: calc((1lh - 1.1rem) / 2);
+}
+/* A checkbox is a toggle, not a field heading: its label reads as body text,
+   and its hint lines up with the label rather than with the box. */
+.field > label.check {
+  font-weight: 400;
+}
+.field > .check + .hint {
+  padding-left: 1.6rem;
+}
+.check:has(input:disabled) {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.form-lock {
+  display: contents;
+}
+
+fieldset {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.75rem 1rem 1rem;
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 0.85rem;
+}
+.form-lock {
+  display: contents;
+}
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.form-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  align-items: start;
+}
+/* Two or three to a row, and each row full. */
+.enqueue-form .form-grid {
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(16rem, 30%)), 1fr)
+  );
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}

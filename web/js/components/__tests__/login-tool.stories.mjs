@@ -1,7 +1,7 @@
 import { expect, userEvent, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
-import { SignIn } from '../../pages/accounts/sign-in.mjs';
+import { SignIn } from '../../pages/accounts/sign-in/dialog.mjs';
 import { LoginTool, GitLoginTool, MissingTool } from '../login-tool.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */

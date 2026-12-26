@@ -1,0 +1,134 @@
+/* Tooltips. They sit in the top layer where the browser has popovers, and
+   fixed above the page otherwise; tooltip.mjs sets the position. The colors
+   are the page's text and background swapped, so a tooltip stands apart
+   from the cards under it in both themes. They inherit nothing from the cell
+   they are written in. */
+.tooltip {
+  position: fixed;
+  inset: auto;
+  top: var(--tooltip-top, 0);
+  left: var(--tooltip-left, 0);
+  z-index: 300;
+  width: max-content;
+  max-width: min(22rem, var(--tooltip-width, calc(100vw - 16px)));
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  overflow: visible;
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: var(--shadow);
+  font-size: 0.8rem;
+  font-weight: 400;
+  font-style: normal;
+  line-height: 1.4;
+  letter-spacing: normal;
+  text-align: start;
+  text-transform: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.tooltip-body {
+  position: relative;
+  display: block;
+  padding: 0.35rem 0.6rem;
+  max-height: var(--tooltip-height);
+  overflow: auto;
+}
+.tooltip::before {
+  content: '';
+  position: absolute;
+  left: var(--tooltip-arrow);
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background: inherit;
+  top: 0;
+}
+.tooltip[data-side='above']::before {
+  top: 100%;
+}
+/* A toggletip: a panel a button opens, placed like a tooltip, but with the
+   look of a card since it holds buttons. */
+.toggletip {
+  position: fixed;
+  inset: auto;
+  top: var(--tooltip-top, 0);
+  left: var(--tooltip-left, 0);
+  z-index: 300;
+  width: max-content;
+  max-width: min(32rem, calc(100vw - 1rem));
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 0.85rem;
+  text-align: start;
+}
+.model-nodes {
+  position: relative;
+  display: grid;
+  gap: 0.35rem;
+  max-height: min(18rem, 40vh);
+  overflow-y: auto;
+  list-style: none;
+  padding: 0.25rem;
+  margin: 0;
+}
+.cli-commands p {
+  margin: 0 0 0.35rem;
+}
+.cli-commands ul {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cli-commands li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.cli-commands li:has(> p) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 0.5rem;
+}
+.cli-commands li > p {
+  grid-column: 1 / -1;
+  margin: 0.25rem 0 0;
+}
+.cli-commands code {
+  overflow-wrap: anywhere;
+}
+/* The page's code background would sit dark on dark in a tooltip. */
+.tooltip code {
+  padding: 0;
+  background: none;
+}
+@media (forced-colors: active) {
+  .tooltip {
+    border: 1px solid CanvasText;
+  }
+}
+.count {
+  display: inline-block;
+  min-width: 1.4rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-align: center;
+}
+.count.calm {
+  background: var(--neutral-soft);
+  color: var(--text);
+}

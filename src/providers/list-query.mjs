@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { authOf } from '#api/auth/caller.mjs';
-import { visibleProject } from '#api/auth/scope.mjs';
+import { visibleProject } from '#api/auth/scope/visibility.mjs';
 import { queryFlag } from '#api/query-schemas.mjs';
 import { validate } from '#api/validation.mjs';
 

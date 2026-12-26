@@ -1,5 +1,5 @@
 import { jobFor } from '#api/auth/guard.mjs';
-import { readScope } from '#api/auth/scope.mjs';
+import { readScope } from '#api/auth/scope/visibility.mjs';
 import { READ_ROLES } from '#api/constants.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
 

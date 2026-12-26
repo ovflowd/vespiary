@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { inboxOwner } from '#access/principal.mjs';
-import { readScope, requestPosterOf } from '#api/auth/scope.mjs';
+import { readScope, requestPosterOf } from '#api/auth/scope/visibility.mjs';
 import { invalid } from '#core/errors.mjs';
 import { ago, parseSince } from '#core/time.mjs';
 import { orchestratorOfScope } from '#orchestrator/instances.mjs';

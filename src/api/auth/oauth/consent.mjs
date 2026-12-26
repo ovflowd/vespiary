@@ -1,7 +1,7 @@
 import { isConfirmed } from '#access/sensitive.mjs';
 import { randomToken } from '#core/ids.mjs';
 
-import { isProjectLimited } from '../scope.mjs';
+import { isProjectLimited } from '../scope/visibility.mjs';
 import {
   CODE_TTL_MS,
   DEFAULT_OAUTH_ROLE,

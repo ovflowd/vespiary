@@ -256,7 +256,7 @@ for (const discovery of ['overflow', 'error', 'pull', 'retry']) {
 }
 
 it('shares scoped issue reads across a page and stops scheduling at the deadline', async () => {
-  const { withVisibleParents } = await import('#api/auth/scope.mjs');
+  const { withVisibleParents } = await import('#api/auth/scope/visibility.mjs');
   const stalled = Promise.withResolvers();
   const calls = /** @type {string[]} */ ([]);
   let block = false;

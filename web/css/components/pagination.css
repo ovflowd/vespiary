@@ -1,0 +1,126 @@
+/* Keep horizontal scrolling off the sticky footer's ancestors. */
+.table-wrap:has(> .page-scroll) {
+  overflow: clip;
+}
+.page-scroll {
+  position: relative;
+  overflow-x: auto;
+}
+.pagination {
+  container-type: inline-size;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  position: sticky;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  min-height: calc(3.5rem + 1px);
+}
+/* In a card the bar continues the list above it. The card draws the outline,
+   so the bar follows the inside of its corners. */
+.card > .pagination,
+.card.flush > .table-wrap:last-child {
+  border-radius: 0 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px);
+}
+.card > .pagination,
+.page-scroll + .pagination,
+.access > .pagination {
+  border-width: 1px 0 0;
+}
+/* The wrapper clips the bar at the end of the table. Until then the bar
+   sticks to the window, where round corners would show the rows behind it. */
+.page-scroll + .pagination,
+.access > .pagination {
+  border-radius: 0;
+}
+.card > :has(+ .pagination) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.page-scroll:has(+ .pagination) tbody > tr:last-child {
+  border-bottom: 0;
+}
+/* Tabbing to a row scrolls it clear of the bar. */
+:is(.page-scroll, .request-list):has(+ .pagination) :is(a, button, input) {
+  scroll-margin-bottom: 4.5rem;
+}
+.page-count {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  margin-right: auto;
+}
+.pagination .page-count {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.page-buttons,
+.pagination label {
+  display: flex;
+  align-items: center;
+  font-size: 0.875rem;
+}
+.pagination select {
+  width: auto;
+}
+.pagination label {
+  gap: 0.375rem;
+  margin: 0;
+}
+.page-buttons button {
+  min-width: var(--control-sm);
+}
+.page-buttons button:not(:first-of-type) {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  margin-left: -1px;
+}
+.page-buttons button:not(:last-of-type) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.page-buttons button:focus-visible {
+  z-index: 1;
+}
+.page-buttons > span:not(.tooltip) {
+  padding: 0 0.5rem;
+}
+.page-position {
+  display: none;
+}
+@container (max-width: 46rem) {
+  .pagination label span,
+  .page-buttons
+    > :is(
+      button:first-of-type,
+      button:last-of-type,
+      [data-page],
+      [aria-hidden]
+    ) {
+    display: none;
+  }
+  .page-buttons .page-position {
+    display: inline;
+  }
+  .pagination .page-buttons button {
+    border-radius: var(--radius-sm);
+    margin: 0;
+  }
+}
+@container (max-width: 20rem) {
+  .pagination:has(.page-buttons) .page-count {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+  }
+  .pagination .page-buttons {
+    margin-right: auto;
+  }
+}

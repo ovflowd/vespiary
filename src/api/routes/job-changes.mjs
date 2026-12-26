@@ -4,7 +4,7 @@ import { jobChanges, jobFileDiff } from '#executor/job-changes.mjs';
 
 import { authOf } from '../auth/caller.mjs';
 import { requireRead } from '../auth/guard.mjs';
-import { visibleJob } from '../auth/scope.mjs';
+import { visibleJob } from '../auth/scope/visibility.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { idParams, validate } from '../validation.mjs';
 

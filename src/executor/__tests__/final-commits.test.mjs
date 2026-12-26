@@ -22,7 +22,7 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { finalizeWorkspace } from '../finalize.mjs';
 import { finish } from '../finish.mjs';
-import { UNSIGNED } from '../git-access.mjs';
+import { UNSIGNED } from '../git-access/signing.mjs';
 import { newTrackedJob } from '../job-files.mjs';
 import { createRuntime } from '../runtime.mjs';
 import { loadState, stateFile } from '../state.mjs';

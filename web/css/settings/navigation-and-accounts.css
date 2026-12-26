@@ -1,0 +1,280 @@
+/* Settings: the search above the section menu, and the settings it matched. */
+.settings-menu {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  min-width: 0;
+}
+.settings-sidebar {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  align-self: start;
+}
+.vertical-tabs > select {
+  display: none;
+}
+.tabs[aria-orientation='vertical'] {
+  flex-direction: column;
+  border: 0;
+  margin: 0;
+  overflow: visible;
+  gap: 0.125rem;
+}
+.tab-group {
+  margin: 0.65rem 0.65rem 0.2rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.vertical-tabs .tabs [role='tab'] {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.375rem 0.5rem;
+  text-align: start;
+  overflow-wrap: anywhere;
+  border: 0;
+  border-inline-start: 3px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+}
+.vertical-tabs .count:first-of-type {
+  margin-inline-start: auto;
+}
+.vertical-tabs .tabs [role='tab']:hover,
+.vertical-tabs .tabs [aria-current='page'] {
+  background: var(--accent-soft);
+}
+.vertical-tabs .tabs [role='tab'][aria-current='page'] {
+  border-inline-start-color: var(--accent);
+}
+@media (min-width: 901px) {
+  .settings-menu {
+    grid-template-columns: 15rem minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+  .settings-sidebar {
+    position: sticky;
+    top: 1rem;
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+    padding: 0.25rem;
+  }
+}
+@media (max-width: 900px) {
+  .vertical-tabs > .tabs {
+    display: none;
+  }
+  .vertical-tabs > select {
+    display: block;
+    width: 100%;
+  }
+}
+.settings-search {
+  display: grid;
+  gap: 0.25rem;
+}
+.settings-search p {
+  margin: 0;
+}
+.settings-no-match {
+  margin: 0;
+  padding: 0 0.6rem;
+}
+.setting-match {
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--accent-soft);
+  padding: 0.4rem 0.6rem;
+  margin-inline: calc(-0.6rem - 3px) -0.6rem;
+}
+
+ol.guide {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+form.device-dialog > .row,
+form.device-dialog > .form-lock > .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.device-sign-in {
+  width: min(100%, 26rem);
+  margin-inline: auto;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.device-sign-in p {
+  margin-bottom: 0.35rem;
+}
+.device-sign-in .secret-once {
+  justify-content: center;
+  text-align: start;
+}
+.device-sign-in .secret-once a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.device-sign-in .secret-once button {
+  flex-shrink: 0;
+}
+.device-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+.sign-in-result {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+  text-align: start;
+}
+.sign-in-result p {
+  margin: 0;
+}
+.sign-in-result .small {
+  grid-column: 2;
+}
+.sign-in-result .status-mark {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+}
+.sign-in-result .icon {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+.device-sign-in .device-code code {
+  font-size: clamp(1.25rem, 6vw, 1.65rem);
+  letter-spacing: 0.08em;
+}
+
+.qr {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  margin-inline: auto;
+  background: var(--qr-bg);
+  border-radius: var(--radius);
+  padding: 1rem;
+  width: min(18rem, 100%);
+  aspect-ratio: 1;
+}
+.qr img {
+  width: 100%;
+  height: 100%;
+}
+.device-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+}
+.device-code code {
+  padding: 0.25rem 0.75rem;
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  overflow-wrap: anywhere;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+}
+/* A button in a chip follows its round end. */
+.chip:has(> button) {
+  padding-inline-end: 0.15rem;
+}
+.chip > button.small {
+  height: 1.6rem;
+  min-height: 1.6rem;
+  border-radius: 999px;
+}
+.chip > button.small.icon {
+  --icon-height: 1.6rem;
+}
+/* A git account's mark: the first letter of its login, in a circle. */
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+/* A chat identity: its platform's mark, then the number, name or id. */
+.identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+svg.platform-icon {
+  flex: none;
+  width: 1.05rem;
+  height: 1.05rem;
+}
+.chip svg.platform-icon {
+  width: 1rem;
+  height: 1rem;
+}
+.identity-id {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.identity-id-tag {
+  font-size: 0.85em;
+  font-weight: 600;
+}
+/* A named identity's name: a button only so the keyboard and a tap reach
+   the tooltip with the id; it reads as text. */
+button.identity-name {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+
+.chart {
+  width: 100%;
+  min-height: 10rem;
+}

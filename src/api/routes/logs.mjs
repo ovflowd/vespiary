@@ -14,7 +14,8 @@ import { canReadAlert } from '#services/notification-posts.mjs';
 
 import { authOf } from '../auth/caller.mjs';
 import { requireRead } from '../auth/guard.mjs';
-import { eventScope, visibleProject } from '../auth/scope.mjs';
+import { eventScope } from '../auth/scope/events.mjs';
+import { visibleProject } from '../auth/scope/visibility.mjs';
 import { RECENT_SCAN_PAGES } from '../constants.mjs';
 import { continuation } from '../continuation.mjs';
 import { mountRoutes } from '../mount-routes.mjs';

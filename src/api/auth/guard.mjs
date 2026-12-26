@@ -23,7 +23,7 @@ import {
   isPersonToken,
   refusal,
 } from './rights.mjs';
-import { isProjectLimited } from './scope.mjs';
+import { isProjectLimited } from './scope/visibility.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */

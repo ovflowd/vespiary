@@ -6,7 +6,7 @@ import { readableProjects, sharesProject } from '#services/read-scope.mjs';
 
 import { authOf } from '../auth/caller.mjs';
 import { requireRole } from '../auth/guard.mjs';
-import { readScope, visibleProject } from '../auth/scope.mjs';
+import { readScope, visibleProject } from '../auth/scope/visibility.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { validate } from '../validation.mjs';
 

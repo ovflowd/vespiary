@@ -1,0 +1,130 @@
+.finding-table {
+  container: findings / inline-size;
+}
+.finding-table :is(th, td) {
+  padding-inline: 0.5rem;
+}
+.finding-summary {
+  width: 100%;
+  min-width: 8rem;
+}
+.finding-source,
+.finding-location {
+  width: clamp(6.5rem, 12cqi, 12rem);
+  min-width: clamp(6.5rem, 12cqi, 12rem);
+}
+.finding-table :is(.finding-summary, .finding-source, .finding-location) {
+  max-width: 0;
+}
+.finding-table :is(.finding-summary, .finding-location) > .single-value {
+  max-width: 100%;
+}
+.finding-badge {
+  width: 1%;
+}
+.finding-table td > .badge,
+.finding-source .badge {
+  margin-inline-end: 0;
+}
+.finding-source .row-actions {
+  justify-content: flex-start;
+}
+.finding-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.finding-reason {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.clean-ups,
+.held-jobs,
+.known-checks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.known-checks li {
+  display: grid;
+}
+.held-jobs {
+  margin-top: 0.35rem;
+}
+.finding-detail {
+  max-width: min(76ch, 80vw);
+  white-space: normal;
+}
+.finding-age {
+  width: 1%;
+  white-space: nowrap;
+}
+@container findings (width < 60rem) {
+  :is(.finding-table, .finding-table > :where(.page-scroll)) > table,
+  :is(.finding-table, .finding-table > :where(.page-scroll)) > table > thead,
+  :is(.finding-table, .finding-table > :where(.page-scroll))
+    > table
+    > thead
+    > tr,
+  :is(.finding-table, .finding-table > :where(.page-scroll)) > table > tbody {
+    display: block;
+  }
+  .finding-table thead th {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+  }
+  :is(.finding-table, .finding-table > :where(.page-scroll))
+    > table
+    > tbody
+    > tr:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 0.75rem;
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+  }
+  :is(.finding-table, .finding-table > :where(.page-scroll))
+    > table
+    > tbody
+    > tr
+    > td {
+    border: 0;
+    padding: 0;
+    min-width: 0;
+    max-width: 100%;
+    width: auto;
+  }
+  .finding-table :is(.finding-summary, .finding-source, .finding-location) {
+    max-width: 100%;
+  }
+  .finding-table .finding-summary {
+    flex-basis: 100%;
+  }
+  .finding-table .finding-group {
+    flex: 1 1 10rem;
+  }
+  .finding-table :is(.finding-source, .finding-location) {
+    flex: 1 1 9rem;
+  }
+  .finding-source .row-actions {
+    flex-wrap: nowrap;
+  }
+  .finding-table td.actions-cell {
+    white-space: normal;
+    margin-left: auto;
+  }
+  .finding-table td.actions-cell > .row-actions {
+    flex-wrap: wrap;
+  }
+}

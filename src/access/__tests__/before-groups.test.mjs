@@ -15,7 +15,7 @@ import {
   recipientsFor,
 } from '#access/index.mjs';
 import { assertMayIn, hasAction, rightsOf } from '#api/auth/rights.mjs';
-import { isProjectLimited } from '#api/auth/scope.mjs';
+import { isProjectLimited } from '#api/auth/scope/visibility.mjs';
 import { guardReply } from '#messaging/direct-message.mjs';
 import { isTrusted, mayApprove } from '#messaging/model.mjs';
 import { inGroups } from '#services/memberships.mjs';

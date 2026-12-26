@@ -1,0 +1,596 @@
+/* Layout */
+
+.shell {
+  display: grid;
+  grid-template-columns: var(--sidebar) auto minmax(0, 1fr) auto;
+  min-height: 100vh;
+}
+
+.sidebar {
+  grid-column: 1;
+  grid-row: 1;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  background: var(--surface);
+  border-inline-end: 1px solid var(--border);
+  padding: 1rem 0.75rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+/* Only the pages scroll: the name above them and the person below them stay.
+   The padding leaves room for the focus ring inside the scrolled box. */
+.sidebar > #main-navigation {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-inline: -0.3rem;
+  padding: 0.3rem;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+/* An end the pages scroll past fades out, as in a row of tabs. */
+#main-navigation[data-more] {
+  --fade-start: 0rem;
+  --fade-end: 0rem;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 var(--fade-start),
+    #000 calc(100% - var(--fade-end)),
+    transparent
+  );
+}
+#main-navigation[data-more~='start'] {
+  --fade-start: 2rem;
+}
+#main-navigation[data-more~='end'] {
+  --fade-end: 2.5rem;
+}
+/* Compact until the full rows fit, so a lower window never shows more. */
+@media (max-height: 65rem) {
+  #main-navigation .nav a {
+    padding-block: 0.3rem;
+  }
+  #main-navigation .nav-group {
+    padding-top: 0.5rem;
+  }
+}
+@media (min-width: 901px) and (max-height: 60rem) {
+  #main-navigation .nav a {
+    padding-block: 0.15rem;
+  }
+  #main-navigation .nav {
+    gap: 0;
+  }
+  #main-navigation .nav-group {
+    padding-top: 0.35rem;
+  }
+}
+
+.sidebar-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.25rem;
+}
+.sidebar-heading .brand {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sidebar-heading .brand img {
+  flex: none;
+}
+.shell[data-sidebar='compact'] {
+  --sidebar: 4.5rem;
+}
+[data-sidebar='compact'] .sidebar-heading {
+  flex-direction: column;
+}
+[data-sidebar='compact'] #main-navigation .nav a {
+  justify-content: center;
+  position: relative;
+}
+[data-sidebar='compact'] #main-navigation .nav + .sr-only + .nav {
+  margin-top: 0.5rem;
+}
+/* Every count is the same small mark at the icon's corner. */
+[data-sidebar='compact'] #main-navigation .nav .count {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 1.05rem;
+  padding-inline: 0.2rem;
+  font-size: 0.625rem;
+  line-height: 1.05rem;
+}
+[data-sidebar='compact'] #main-navigation .nav .count > .icon {
+  display: none;
+}
+[data-sidebar='compact']
+  #main-navigation
+  .nav
+  :is(.merge-dot, .count + .merge-count, .nav-alarm) {
+  position: absolute;
+  top: auto;
+  right: 0;
+  bottom: 0;
+}
+.nav .nav-alarm {
+  display: inline-flex;
+  margin-left: auto;
+  color: var(--warn);
+}
+.nav .nav-alarm + .count {
+  margin-left: 0;
+}
+
+#main-navigation svg.icon {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+[data-sidebar='compact'] #main-navigation .nav-alarm > .icon {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 700;
+  font-size: 1.05rem;
+  color: var(--text);
+  text-decoration: none;
+  padding: 0 0.5rem;
+}
+.brand img {
+  width: 28px;
+  height: 28px;
+}
+.brand small {
+  display: block;
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.nav-group {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  padding: 0.75rem 0.5rem 0.25rem;
+}
+.nav a:not(.user-link) {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  text-decoration: none;
+}
+.nav a:hover {
+  background: var(--surface-2);
+}
+/* The current page reads like the selected tab: accent text and a bar at
+   its edge, no fill, so hover keeps its own grey. */
+.nav a[aria-current='page'] {
+  color: var(--accent);
+  font-weight: 600;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+/* An open request's sender and preview stay as light as the other rows'. */
+.nav a[aria-current='page'] .muted {
+  font-weight: 400;
+}
+@media (forced-colors: active) {
+  /* High contrast drops the inset bar. Focus keeps its own ring, so tabbing
+     onto the current entry still changes what shows. */
+  .nav a[aria-current='page']:not(:focus-visible),
+  .setup-rail [aria-current='step']:not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+.nav .count {
+  margin-left: auto;
+}
+.count.icon-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  background: var(--neutral-soft);
+  color: var(--text);
+}
+.nav .count + .merge-count {
+  margin-left: 0;
+}
+.icon-count > .icon {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+.merge-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.nav .merge-dot {
+  margin-left: auto;
+}
+.nav .count + .merge-dot {
+  margin-left: 0;
+}
+.count[data-tone='info'] {
+  background: var(--info-soft);
+  color: var(--info);
+}
+.count.icon-count[data-tone='warn'] {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.count.icon-count[data-tone='danger'] {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.merge-dot[data-tone='warn'] {
+  background: var(--warn);
+}
+.merge-dot[data-tone='danger'] {
+  background: var(--danger);
+}
+.topbar button[aria-controls='sidebar'] {
+  position: relative;
+}
+/* On the corner of the icon, as the counts beside it are. */
+.topbar .merge-dot {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+}
+
+.sidebar-footer {
+  container: footer / inline-size;
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.75rem 0.25rem 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+.footer-node {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0 0.25rem;
+  min-width: 0;
+}
+.footer-node-line {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.footer-node-line > .live-indicator {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.footer-node-line > strong {
+  min-width: 0;
+  color: var(--text);
+}
+.footer-version {
+  flex: none;
+  margin-left: auto;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  text-decoration: none;
+}
+.footer-version:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.footer-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding-left: 0.85rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.footer-tags > span + span::before {
+  content: '·';
+  margin-right: 0.25rem;
+}
+.footer-tags > .live-indicator {
+  font-weight: 600;
+}
+.footer-user {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.footer-actions {
+  display: flex;
+  justify-content: space-evenly;
+  align-items: center;
+  gap: 0.5rem;
+}
+@container footer (width < 10.5rem) {
+  .footer-actions {
+    flex-direction: column;
+  }
+}
+@container footer (width < 7rem) {
+  .footer-node {
+    display: none;
+  }
+  .footer-user {
+    flex-direction: column;
+  }
+  .footer-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .footer-user .footer-who {
+    justify-content: center;
+  }
+}
+.user-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.3em;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.user-link > .icon {
+  flex: none;
+  align-self: center;
+  width: 1em;
+  height: 1em;
+}
+.call-block {
+  position: relative;
+  max-height: 9rem;
+  overflow: auto;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.conflict-open {
+  max-width: 100%;
+  height: auto;
+  padding-inline: 0;
+  white-space: normal;
+  text-align: start;
+}
+.conflict-sides {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 0.75rem;
+}
+.conflict-sides + .conflict-sides {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+.conflict-sides h4 {
+  margin: 0 0 0.3rem;
+}
+.call-block > code {
+  padding: 0;
+  background: none;
+}
+.footer-who {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 0;
+  padding: 0.2rem 0.25rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  justify-content: flex-start;
+  text-align: left;
+}
+.footer-label {
+  display: grid;
+  min-width: 0;
+}
+.footer-who > a {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.footer-who:is(:hover, :focus-within) {
+  background: var(--surface-2);
+}
+.avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+@media (forced-colors: active) {
+  .avatar,
+  .footer-version {
+    border: 1px solid CanvasText;
+  }
+}
+
+.topbar {
+  display: none;
+}
+
+.main {
+  grid-column: 3;
+  grid-row: 1;
+  container: page / inline-size;
+  min-width: 0;
+  padding: 1.5rem clamp(1rem, 3vw, 2.5rem);
+  padding-block-end: calc(3 * var(--gap));
+  max-width: 1400px;
+}
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  margin-bottom: 1.25rem;
+}
+/* A long description wraps, so that the actions stay beside it. */
+@media (min-width: 601px) {
+  .page-header > div:first-child {
+    flex: 1 1 20rem;
+    min-width: 0;
+  }
+  .page-header > .row {
+    flex: none;
+    margin-inline-start: auto;
+  }
+}
+.page-header h1 {
+  margin: 0;
+}
+.page-header p {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+}
+.page-header h1:focus {
+  outline: none;
+}
+/* Nobody types commands on a phone. */
+@media (max-width: 600px) {
+  .cli-button,
+  .page-header > .row:not(:has(> :not(.cli-button, .cli-commands, .tooltip))) {
+    display: none;
+  }
+}
+.section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+.section-header > p {
+  flex: 1 1 20rem;
+  margin: 0;
+}
+.section-header > .row {
+  flex: none;
+  margin-left: auto;
+}
+
+@media (max-width: 900px) {
+  .shell {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: 3.5rem auto;
+    align-content: start;
+  }
+  .sidebar {
+    position: fixed;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: min(18rem, 85vw);
+    z-index: 50;
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition:
+      transform 0.2s ease,
+      visibility 0.2s;
+    box-shadow: var(--shadow);
+  }
+  .sidebar:dir(rtl) {
+    transform: translateX(100%);
+  }
+  /* Visible at once, so that focus can move into it. */
+  .shell[data-nav='open'] .sidebar {
+    visibility: visible;
+    transform: none;
+    transition: transform 0.2s ease;
+  }
+  .scrim {
+    position: fixed;
+    inset: 0;
+    background: rgb(0 0 0 / 0.4);
+    z-index: 40;
+  }
+  /* The bell ends the bar, with or without the chat before it. */
+  .topbar > strong {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .topbar {
+    grid-column: 2;
+    grid-row: 1;
+    height: 3.5rem;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 1rem;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+  }
+  .main {
+    grid-column: 2;
+    grid-row: 2;
+    --header-height: 3.5rem;
+    padding-top: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

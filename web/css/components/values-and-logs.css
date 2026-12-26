@@ -1,0 +1,147 @@
+/* An id with its copy button, as one chip. */
+.id-chip {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  height: var(--control-sm);
+  padding-inline-start: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.id-chip > code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0;
+  background: none;
+}
+.id-chip > button.copy-compact {
+  margin: -1px;
+  margin-inline-start: 0.3rem;
+}
+
+/* A long path or branch on one line: the start gives way to an ellipsis,
+   the end stays in view (components/long-value.mjs). */
+.long-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  max-width: 100%;
+  min-width: 0;
+  vertical-align: middle;
+}
+.long-value-text {
+  display: flex;
+  min-width: 0;
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.875em;
+  user-select: text;
+}
+/* The start keeps room for its ellipsis, so a cut value always shows one. */
+.long-value-start {
+  flex: 0 1 auto;
+  min-width: 3ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.long-value-end {
+  flex: none;
+  max-width: calc(100% - 3ch);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.long-value-end:only-child {
+  max-width: 100%;
+}
+/* A value with a note after it, such as a branch and its base. */
+.value-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.4rem;
+  min-width: 0;
+}
+
+/* A job file's tab with nothing in it. */
+.log-empty {
+  margin: 0;
+  padding: 1rem 0 0.25rem;
+}
+
+/* Logs */
+
+/* Three bars beside the level's name, filled more and redder the worse. */
+.severity {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+  text-transform: capitalize;
+}
+.severity-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 0.8rem;
+}
+.severity-bars > i {
+  width: 3px;
+  border-radius: 1px;
+  background: var(--border);
+}
+.severity-bars > i:nth-child(1) {
+  height: 40%;
+}
+.severity-bars > i:nth-child(2) {
+  height: 70%;
+}
+.severity-bars > i:nth-child(3) {
+  height: 100%;
+}
+.severity.neutral .severity-bars > i.on {
+  background: var(--muted);
+}
+.severity.info .severity-bars > i.on {
+  background: var(--info);
+}
+.severity.warn .severity-bars > i.on {
+  background: var(--warn);
+}
+.severity.danger .severity-bars > i.on {
+  background: var(--danger);
+}
+.severity.warn .severity-label {
+  color: var(--warn);
+}
+.severity.danger .severity-label {
+  color: var(--danger);
+}
+/* A row that arrived live is tinted, and the tint fades. */
+@keyframes log-fresh {
+  from {
+    background: var(--accent-soft);
+  }
+}
+/* Stays in view at the top while scrolled down, over the table. */
+.logs-new {
+  position: sticky;
+  top: 0.75rem;
+  z-index: 2;
+  display: flex;
+  width: fit-content;
+  margin-inline: auto;
+}
+@media (max-width: 900px) {
+  /* Below the sticky top bar. */
+  .logs-new {
+    top: 4rem;
+  }
+}

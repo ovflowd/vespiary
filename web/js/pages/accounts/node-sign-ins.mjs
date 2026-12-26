@@ -11,7 +11,7 @@ import { html } from '../../lib/html.mjs';
 import { canRun } from '../../lib/provider-hosts.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import { unreachable } from '../nodes/reach.mjs';
-import { SignIn } from './sign-in.mjs';
+import { SignIn } from './sign-in/dialog.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

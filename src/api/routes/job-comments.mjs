@@ -5,7 +5,7 @@ import { notifyMentions } from '#messaging/mentions.mjs';
 import { authOf } from '../auth/caller.mjs';
 import { requireAction, requireRead } from '../auth/guard.mjs';
 import { assertMayIn, isPersonToken } from '../auth/rights.mjs';
-import { visibleJob } from '../auth/scope.mjs';
+import { visibleJob } from '../auth/scope/visibility.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { idParams, validate } from '../validation.mjs';
 

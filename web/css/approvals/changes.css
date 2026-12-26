@@ -1,0 +1,431 @@
+/* A write back's files (components/change-list.mjs). */
+.change-list {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+.change-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+/* Why a file was left out goes under its name, not beside a squeezed one. */
+.change-list li:has(> .muted) {
+  flex-wrap: wrap;
+}
+.change-list li > .muted {
+  flex: 1 1 100%;
+  overflow-wrap: break-word;
+}
+.change-list li:has(> .muted) > code {
+  flex: 1;
+  min-width: 0;
+}
+.change-list .badge {
+  flex: none;
+  justify-content: center;
+  min-width: 5.5rem;
+  margin-inline-end: 0;
+}
+.change-list code {
+  background: none;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+/* In a table cell the paths may still wrap, but do not shrink the column to a
+   letter: the table scrolls sideways instead. Not in a dialog opened from
+   the cell. */
+td .change-list:not(dialog *) {
+  min-width: 16rem;
+}
+/* A long list scrolls in a box of its own, so the decision stays in reach. */
+.change-scroll {
+  max-height: 15rem;
+  overflow-y: auto;
+  position: relative;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+/* The commits of a job, each subject beside who wrote it and when. A long
+   list scrolls in a box of its own, so the files stay in reach. */
+.commit-list {
+  position: relative;
+  max-height: 18rem;
+  margin: 0;
+  /* Room for the focus ring of the copy buttons. */
+  padding: 0 0.3rem 0 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.commit-list > li {
+  flex-wrap: nowrap;
+  padding-block: 0.35rem;
+  overflow-wrap: anywhere;
+}
+.commit-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.commit-subject {
+  flex: 1 0 50%;
+}
+@container page (max-width: 40rem) {
+  .commit-list > li {
+    flex-wrap: wrap;
+  }
+  .commit-subject {
+    flex-basis: 100%;
+  }
+}
+
+/* A write back's changes (components/changes-dialog.mjs): its counts and a
+   button in a table cell or an approval, and the dialog with the file tree
+   beside the selected file's diff. */
+.write-changes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+.change-counts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+}
+.change-counts .badge {
+  margin-inline-end: 0;
+}
+dialog.wide.full {
+  width: min(90rem, calc(100vw - 2rem));
+}
+.changes {
+  display: grid;
+  grid-template-columns: minmax(15rem, 22rem) minmax(0, 1fr);
+  gap: 1rem;
+  height: min(46rem, calc(100vh - 9rem));
+  min-height: 0;
+}
+.changes-files {
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.changes-files[open] {
+  display: flex;
+  flex-direction: column;
+}
+.changes-files > summary {
+  padding: 0.5rem 0.75rem;
+}
+.changes-files > .disclosure-body {
+  margin-top: 0;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0.75rem;
+  flex: 1;
+  min-height: 0;
+  padding: 0.75rem;
+  overflow-y: auto;
+}
+/* Browsers wrap the body in this box, which has to shrink for it to scroll. */
+.changes-files::details-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.file-tree {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-width: 0;
+  padding: 0.2rem 0.4rem;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.tree-indent {
+  flex: none;
+  width: 0.55rem;
+}
+.tree-row:hover {
+  background: var(--neutral-soft);
+}
+.tree-row.selected {
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.tree-row > svg.icon {
+  flex: none;
+  width: 0.9rem;
+  height: 0.9rem;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+.tree-row[aria-expanded='false'] > svg.icon {
+  transform: rotate(-90deg);
+}
+.tree-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+}
+.status-mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: var(--neutral-soft);
+  color: var(--muted);
+}
+.status-mark.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.status-mark.info {
+  background: var(--info-soft);
+  color: var(--info);
+}
+.status-mark.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.status-mark.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.line-counts {
+  display: inline-flex;
+  flex: none;
+  gap: 0.3rem;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+.line-counts .added {
+  color: var(--ok);
+}
+.line-counts .removed {
+  color: var(--danger);
+}
+.changes-skipped {
+  display: grid;
+  gap: 0.4rem;
+}
+.diff-view {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  min-height: 0;
+}
+.diff-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.diff-path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.diff-head > button {
+  margin-inline-start: auto;
+}
+.diff-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.diff-body > p {
+  margin: 0;
+  padding: 0.75rem;
+}
+.patch {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.patch td {
+  padding: 0 0.5rem;
+  border: 0;
+  vertical-align: top;
+}
+.patch .number {
+  width: 1%;
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+  white-space: nowrap;
+}
+.patch .sign {
+  width: 1%;
+  padding-inline: 0.25rem;
+  user-select: none;
+}
+/* Numbers and signs stay in view while a long line scrolls sideways. */
+.patch tr > td.number,
+.patch tr > td.sign {
+  position: sticky;
+  z-index: 1;
+  background: var(--surface);
+  background-image: linear-gradient(var(--row-tint), var(--row-tint));
+}
+.patch td.number:nth-child(1) {
+  inset-inline-start: 0;
+}
+.patch td.number:nth-child(2) {
+  inset-inline-start: var(--number-width);
+}
+.patch td.sign {
+  inset-inline-start: calc(var(--number-width) * 2);
+}
+.patch {
+  --number-width: 4rem;
+  --row-tint: transparent;
+}
+.patch td.number {
+  min-width: var(--number-width);
+  max-width: var(--number-width);
+  box-sizing: border-box;
+}
+.patch tr.add {
+  --row-tint: var(--ok-soft);
+}
+.patch tr.delete {
+  --row-tint: var(--danger-soft);
+}
+.patch .text {
+  white-space: pre;
+}
+.patch tr.add {
+  background: var(--ok-soft);
+}
+.patch tr.delete {
+  background: var(--danger-soft);
+}
+.patch tr.hunk td,
+.patch tr.note td {
+  padding-block: 0.15rem;
+  background: var(--info-soft);
+  color: var(--text);
+  white-space: pre;
+}
+.patch tr.note td {
+  background: var(--neutral-soft);
+  color: var(--muted);
+}
+@media (min-width: 601px) {
+  /* Beside the diff the tree is always open, even if it was folded at
+     phone width: its summary would only hide it. */
+  .changes-files > summary {
+    display: none;
+  }
+  .changes-files:not([open]) {
+    display: flex;
+    flex-direction: column;
+  }
+  .changes-files::details-content {
+    content-visibility: visible;
+  }
+}
+@media (max-width: 600px) {
+  /* A phone stacks the tree above the diff; the tree folds away. */
+  .changes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(20rem, 1fr);
+    height: auto;
+  }
+  .changes-files > .disclosure-body {
+    max-height: 18rem;
+  }
+}
+/* A skill's files (components/skill-browser.mjs): the same tree above a
+   file's source, or beside it when the page leaves room for both. */
+.skill-browser {
+  container-type: inline-size;
+}
+.skill-files {
+  --files-height: min(40rem, calc(100vh - 12rem));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+.skill-files pre {
+  max-height: var(--files-height);
+}
+.skill-file > :last-child {
+  margin: 0;
+}
+/* Any `pre` wraps by default, which would leave Wrap lines without effect. */
+.skill-file pre:not(.md-wrap) {
+  white-space: pre;
+}
+.skill-files .changes-files > .disclosure-body {
+  max-height: 18rem;
+}
+.skill-files .tree-name {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+@container (min-width: 39rem) {
+  .skill-files {
+    grid-template-columns: 14rem minmax(0, 1fr);
+  }
+  .skill-files .changes-files > .disclosure-body {
+    max-height: var(--files-height);
+  }
+}
+/* On a page the sidebar and the docked chat take their width first, so a wide
+   window can leave no room for both. */
+@container page (max-width: 50rem) {
+  .changes:not(dialog *) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(20rem, 1fr);
+    height: auto;
+  }
+  .changes:not(dialog *) > .changes-files > .disclosure-body {
+    max-height: 18rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tree-row > svg.icon {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .tree-row.selected {
+    outline: 2px solid Highlight;
+  }
+}

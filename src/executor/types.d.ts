@@ -17,7 +17,7 @@ import type { SourceTools } from '#sources/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
 import type { protectsWrappers, launchLimits } from './controls.mjs';
-import type { GitGrants } from './git-access.mjs';
+import type { GitGrants } from './git-access/grants.mjs';
 import type { jobActivity } from './job-activity.mjs';
 import type { poolGroup } from './pool/cgroup.mjs';
 import type { sampleSlice, sampleCapacityHost } from './pool/index.mjs';

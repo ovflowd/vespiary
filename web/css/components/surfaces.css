@@ -1,0 +1,165 @@
+/* Surfaces */
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1rem 1.1rem;
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+.card > h2 {
+  font-size: 1rem;
+}
+.card > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+.filter-header > header {
+  flex-wrap: wrap;
+}
+.filter-header .control-row {
+  flex: 1 1 20rem;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  min-width: 0;
+  font-size: 0.85rem;
+}
+.filter-header .control-row > select {
+  width: auto;
+  max-width: 14rem;
+}
+.filter-header .control-row > a {
+  white-space: nowrap;
+}
+.card > header h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+.card > header > :is(h2, .control-row),
+.card > header > .control-row > a:has(> .badge) {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.card > :last-child,
+.card > :last-child > p:last-child,
+.empty > p:last-child,
+fieldset > p:last-child {
+  margin-bottom: 0;
+}
+.card.flush {
+  padding: 0;
+}
+.card.flush > header {
+  padding: 0.9rem 1.1rem 0;
+}
+/* A card with a row of controls in its header, such as an orchestrator's
+   State: when they do not fit beside the title they move under it together,
+   instead of leaving the title centred beside two lines of buttons. */
+.card.controls-card > header {
+  flex-wrap: wrap;
+}
+/* On a phone they always go under it, and fill each line they take. */
+@media (max-width: 600px) {
+  .card.controls-card > header > .row {
+    flex: 1 1 100%;
+  }
+  .card.controls-card > header > .row > * {
+    flex: 1 1 auto;
+  }
+}
+
+.grid {
+  display: grid;
+  align-items: start;
+  gap: var(--gap);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+}
+.grid.equal-cards {
+  align-items: stretch;
+}
+.grid.wide {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr));
+}
+/* A fixed set of panels side by side, not a list: they share the row's
+   width instead of leaving an empty column beside them. */
+.grid.pair {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+}
+.main,
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+:is(.main, .stack) > :is(.page-header, .tabs, .primary-tabs, .tab-bar) {
+  margin-block-end: 0;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+/* Fields beside their submit button: line the button up with the inputs, not
+   with the middle of label and input. A field hint or error below an input
+   would move the button down to its last line. */
+form.row:not(.control-row) {
+  align-items: flex-end;
+}
+.row.end {
+  justify-content: flex-end;
+}
+.row.between {
+  justify-content: space-between;
+}
+.spacer {
+  flex: 1;
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: 0.85rem;
+}
+.break-anywhere {
+  overflow-wrap: anywhere;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.token-name {
+  max-width: min(36ch, 55vw);
+}
+
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-card {
+  min-width: 0;
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  display: grid;
+  gap: 0.6rem;
+  overflow-wrap: anywhere;
+}
+.node-card-stats > .list-card {
+  margin-top: 0.25rem;
+}
+.list-card > .row {
+  justify-content: space-between;
+}
+.list-card h3 {
+  margin: 0;
+  font-size: 0.9rem;
+}

@@ -4,7 +4,7 @@ import { audit } from '#api/audit.mjs';
 import { actorOf, authOf } from '#api/auth/caller.mjs';
 import { requireAdmin, requireAction } from '#api/auth/guard.mjs';
 import { assertMayIn } from '#api/auth/rights.mjs';
-import { visibleProject } from '#api/auth/scope.mjs';
+import { visibleProject } from '#api/auth/scope/visibility.mjs';
 import { assertAsMcp } from '#api/routes/queue-links.mjs';
 import { idParams, validate } from '#api/validation.mjs';
 import { invalid, conflict, unavailable } from '#core/errors.mjs';

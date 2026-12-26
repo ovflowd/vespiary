@@ -11,7 +11,7 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { byName } from '../../lib/integration-kinds.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
-import { SignIn } from '../accounts/sign-in.mjs';
+import { SignIn } from '../accounts/sign-in/dialog.mjs';
 import { ConnectionForm } from '../git/connection-form.mjs';
 import { DeviceSignIn } from '../git/device-sign-in.mjs';
 import { IntegrationItem } from './card.mjs';

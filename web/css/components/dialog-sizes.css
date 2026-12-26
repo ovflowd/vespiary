@@ -1,0 +1,76 @@
+dialog[data-size='sm'] {
+  width: min(26rem, 92vw);
+}
+dialog[data-size='lg'] {
+  width: min(52rem, 92vw);
+}
+dialog[data-size='xl'] {
+  width: min(1100px, 92vw);
+  height: 88dvh;
+  max-height: 88dvh;
+}
+/* On a phone these dialogs fill the screen already. */
+@media (max-width: 600px) {
+  dialog header .dialog-size {
+    display: none;
+  }
+}
+dialog[data-size='fullscreen'] {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border-radius: 0;
+}
+dialog:is([data-size='xl'], [data-size='fullscreen']):has(
+    .md-editor[data-document]
+  ) {
+  & > :is(form, .dialog-body) {
+    min-height: 100%;
+    gap: 0.7rem;
+    padding: clamp(0.65rem, 2vw, 1.25rem);
+  }
+  &
+    :is(
+      form,
+      .dialog-body,
+      fieldset:not(.form-lock, .memory-fields),
+      .field
+    ):has(.md-editor[data-document]) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+  }
+  & .md-editor[data-document] {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 15rem;
+  }
+  & .md-editor[data-document] > [role='tabpanel']:not([hidden]) {
+    flex: 1;
+    min-height: 6rem;
+    max-height: none;
+    position: relative;
+  }
+  & .md-editor[data-document] textarea {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    max-height: none;
+    min-height: 0;
+    field-sizing: fixed;
+    overflow: auto;
+  }
+  & .md-editor[data-document] .md-preview {
+    contain: size;
+  }
+  & .actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--surface);
+    padding-block: 0.4rem;
+    z-index: 1;
+  }
+}

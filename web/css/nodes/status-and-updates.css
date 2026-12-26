@@ -1,0 +1,450 @@
+/* Offline: a hollow dot, so the state differs in shape, not only in colour. */
+.live-indicator.offline .live-dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .live-indicator.open .live-dot::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: currentColor;
+    animation: live-pulse 2.4s ease-out infinite;
+  }
+  .timeline-entry.fresh {
+    animation: timeline-in 0.5s ease-out;
+  }
+}
+@keyframes live-pulse {
+  from {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  70%,
+  to {
+    opacity: 0;
+    transform: scale(2.8);
+  }
+}
+@keyframes timeline-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.5rem);
+  }
+}
+
+.uplot,
+.u-wrap {
+  font-family: var(--font);
+}
+.u-legend {
+  display: none;
+}
+
+.chart-figure {
+  margin: 0;
+}
+/* A caption above a chart: what it shows on the left, its scale on the right. */
+.chart-caption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  font-size: 0.82rem;
+  margin-bottom: 0.3rem;
+}
+
+/* Nodes */
+
+/* Card content with even spacing, paragraphs included. */
+.card-flow {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.card-flow p {
+  margin: 0;
+}
+/* Name and badges share the first line, the subtitle gets the full width, so
+   a long address never pushes the badges onto a line of their own. */
+.node-card-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.2rem 0.5rem;
+}
+.node-card-head h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.node-badges {
+  justify-content: flex-end;
+  gap: 0.35rem;
+}
+.node-card-sub {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+/* Node cards are a little wider than the default grid's 18rem cells, so
+   their stats, chart and action row have room. */
+.grid.node-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
+}
+/* Each node card spans five rows of the grid (header, stats, CPU chart,
+   capabilities, actions) and shares them with the cards beside it, so the
+   same sections line up across a row whatever their content. The chart comes
+   with the first samples, so what follows it is placed by number. */
+.node-grid > .node-card {
+  align-self: stretch;
+  grid-row: span 5;
+  display: grid;
+  grid-template-rows: subgrid;
+  row-gap: 0.75rem;
+}
+.node-grid > .node-card > .chart-figure {
+  grid-row: 3;
+}
+.node-grid > .node-card > fieldset {
+  grid-row: 4;
+}
+.node-grid > .node-card > .card-actions {
+  grid-row: 5;
+}
+.node-card-stats {
+  gap: 0.75rem;
+}
+/* On a phone the card is what matters at a glance. Info has the rest. */
+@media (max-width: 600px) {
+  .node-card-stats > .kv > :nth-child(n + 3),
+  .node-grid > .node-card > .chart-figure {
+    display: none;
+  }
+  .node-grid > .node-card,
+  .node-grid > .node-card > * {
+    grid-row: auto;
+    grid-template-rows: none;
+  }
+}
+/* A link set in a line of text or controls, as an icon alone. */
+a.icon-link {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+}
+a.icon-link:hover {
+  color: var(--text);
+}
+/* A figure with more in its tooltip. */
+.meter-detail {
+  cursor: help;
+  text-align: start;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+button.meter-detail {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: normal;
+}
+/* In px, like SPARK_HEIGHT in pages/nodes.mjs, so the frame and the canvas
+   agree at any root font size. The inset shadow is the baseline, drawn under
+   the transparent canvas. */
+.node-card .chart.spark {
+  height: 56px;
+  min-height: 0;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  box-shadow: inset 0 -1px 0 var(--border);
+  overflow: hidden;
+}
+.janitor-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+.janitor-controls > .field {
+  flex: 1 1 18rem;
+}
+/* A block to copy as it is (a config snippet, a command): lines kept, long
+   ones wrapped, the copy button beside it. */
+.snippet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.snippet code {
+  background: transparent;
+  padding: 0;
+}
+.snippet-file {
+  grid-template-columns: minmax(0, 1fr);
+}
+.snippet-file figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.4rem;
+}
+.snippet-file pre {
+  position: relative;
+  overflow-x: auto;
+  white-space: pre;
+  font-size: 0.875rem;
+}
+.snippet-file pre code {
+  font-size: inherit;
+}
+.setup-steps {
+  display: grid;
+  gap: 1.25rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  min-width: 0;
+}
+.setup-steps li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.75rem;
+}
+.setup-steps strong {
+  line-height: 1.6rem;
+  font-size: 0.95rem;
+}
+.setup-steps p {
+  margin: 0.25rem 0 0.75rem;
+}
+.setup-steps .notice {
+  margin-top: 0.75rem;
+}
+.files-enabled {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--ok);
+}
+/* The count of updates in a node's Update button. */
+button .count {
+  margin-left: 0.3rem;
+}
+.node-card > .card-actions {
+  align-self: end;
+}
+.provider-install-status {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-sm);
+  white-space: nowrap;
+}
+.provider-install-status > .nowrap {
+  display: inline-flex;
+  align-items: center;
+}
+/* A count on an icon button sits on its top-right corner, like the chat
+   button's unread count, instead of beside the icon. */
+button.icon:has(> .count) {
+  position: relative;
+}
+button.icon > .count {
+  position: absolute;
+  top: -0.35rem;
+  right: -0.35rem;
+  min-width: 1.1rem;
+  margin: 0;
+  padding: 0 0.25rem;
+  font-size: 0.65rem;
+  line-height: 1.1rem;
+  pointer-events: none;
+}
+.cluster-update {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+.cluster-update > header,
+.cluster-update > header > * {
+  flex-wrap: wrap;
+}
+.cluster-update > p {
+  margin: 0 0 0.5rem;
+}
+.cluster-nodes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cluster-nodes > li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 2fr) 5rem;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  padding-block: 0.35rem;
+  border-top: 1px solid var(--border);
+}
+.cluster-nodes [role='alert'] {
+  grid-column: 1 / -1;
+}
+@container (width < 42rem) {
+  .cluster-nodes > li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .cluster-nodes .version {
+    max-width: 9rem;
+    text-align: right;
+  }
+}
+.notice.last-update-notice {
+  padding-block: 0.4rem;
+  overflow-wrap: anywhere;
+}
+.last-update-notice > strong {
+  display: inline;
+}
+.version {
+  font-variant-numeric: tabular-nums;
+}
+.update-guidance {
+  position: fixed;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-height: calc(100dvh - 1rem);
+  overflow: auto;
+}
+.update-guidance p {
+  margin: 0.35rem 0;
+}
+.update-guidance .snippet {
+  margin: 0.5rem 0 0;
+}
+.update-guidance .snippet pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+button.advisory-toggle {
+  margin-inline-start: 0.35rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+/* A component's advisories: a row of its own across the table, one line
+   each where it fits: id, severity, fix, summary. */
+.advisory-row > td {
+  padding-top: 0;
+  background: var(--surface-2);
+}
+.advisory-row p {
+  margin: 0.4rem 0;
+}
+.advisory-list {
+  display: grid;
+  grid-template-columns: max-content max-content max-content minmax(0, 1fr);
+  gap: 0.3rem 0.75rem;
+  align-items: baseline;
+  margin: 0 0 0.4rem;
+  padding: 0;
+  list-style: none;
+}
+/* WebKit drops the list item role of a display: contents item, so each
+   item is a subgrid instead. */
+.advisory-list > li {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  gap: 0.3rem 0.75rem;
+  align-items: baseline;
+}
+.advisory-summary {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 40rem) {
+  .advisory-list {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+  .advisory-summary {
+    grid-column: 1 / -1;
+  }
+}
+/* A node's header on the Updates page wraps its check line under its name
+   on a phone. */
+.updates-card > header {
+  flex-wrap: wrap;
+}
+
+/* A node with nothing to update, on one slim line. */
+.slim-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding-block: 0.5rem;
+}
+.slim-rows {
+  gap: 0.5rem;
+}
+td .error {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.account-error {
+  position: relative;
+  max-width: min(24rem, 70vw);
+  max-height: 12rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.usage-lines {
+  display: grid;
+  grid-template-columns: minmax(3rem, max-content) minmax(
+      4rem,
+      1fr
+    ) 5ch max-content;
+  gap: 0.25rem 0.5rem;
+}
+.meter.usage-line {
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  column-gap: inherit;
+  white-space: nowrap;
+}
+.usage-line progress {
+  min-width: 0;
+  cursor: help;
+}
+.usage-line .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 40rem) {
+  .usage-lines {
+    grid-template-columns: minmax(3rem, max-content) minmax(4rem, 1fr) 5ch;
+    row-gap: 0.5rem;
+  }
+  .usage-line .muted {
+    grid-column: 2 / -1;
+  }
+}
+.usage-windows {
+  display: grid;
+  gap: 0.4rem;
+  min-width: min(10rem, 40vw);
+}

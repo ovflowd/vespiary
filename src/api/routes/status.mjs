@@ -10,7 +10,7 @@ import { isDecision, isChecksProposal } from '#services/decision-input.mjs';
 import { authOf } from '../auth/caller.mjs';
 import { requireRead } from '../auth/guard.mjs';
 import { principalOf } from '../auth/rights.mjs';
-import { readScope, requestPosterOf } from '../auth/scope.mjs';
+import { readScope, requestPosterOf } from '../auth/scope/visibility.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { followupScope } from './followups.mjs';
 import { inbox } from './notifications.mjs';
