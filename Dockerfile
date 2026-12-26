@@ -1,6 +1,6 @@
 # Every stage uses the same Debian 13 slim Node 26 image, pinned by digest. Dependabot moves the tag and the digest.
 # There is no `# syntax=` line: BuildKit's built-in frontend builds this file, so no unpinned frontend image is pulled.
-FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS deps
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS deps
 WORKDIR /opt/vespiary
 COPY package.json package-lock.json ./
 # No dependency needs its install script: Baileys' only checks the Node version, protobufjs' only prints a notice.
@@ -13,7 +13,7 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
 # A baked-in Claude Code must not try to update itself in the read-only /opt/agents: the image is rebuilt to move it.
 # Vespiary hands agents a filtered environment, so the switch goes in Claude Code's managed settings, which every
 # session reads.
-FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS agents
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS agents
 ARG CLAUDE_CODE_VERSION=""
 ARG CODEX_VERSION=""
 ARG OPENCODE_VERSION=""
@@ -37,7 +37,7 @@ RUN set -eu; \
     npm cache clean --force; \
   fi
 
-FROM node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e
 RUN apt-get update \
   && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git openssh-client tini tmux \
   && rm -rf /var/lib/apt/lists/* \
