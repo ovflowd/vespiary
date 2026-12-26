@@ -7,7 +7,7 @@ import { can, matchesRoles } from './access.mjs';
 import { effectivePermissions, may } from './permissions.mjs';
 
 /** @import { Auth, Rights } from '#api/types.d.ts' */
-/** @import { Person, PersonAction, PersonPermissions, ProjectsService } from '#services/types.d.ts' */
+/** @import { Person, PersonAction, PersonPermissions, ProjectsService, NotificationVisibility } from '#services/types.d.ts' */
 
 /** @type {PersonAction[]} */
 const PERSON_ACTIONS = ['ask', 'request', 'approve', 'queue'];
@@ -158,7 +158,7 @@ export const isTrusted = person =>
 export const mayApprove = person => can(person, 'job.approve');
 
 /** @param {Person} person - Current recipient
- * @param {import('#services/types.d.ts').NotificationVisibility} visibility - Required grants
+ * @param {NotificationVisibility} visibility - Required grants
  * @param {boolean} deferred - Whether the reply answers a request
  */
 export const canReceiveReply = (person, visibility, deferred) => {

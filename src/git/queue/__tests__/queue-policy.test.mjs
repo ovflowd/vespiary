@@ -12,6 +12,9 @@ import { backfill } from '#store/migrations/018_serial_queue.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Project } from '#services/types.d.ts' */
+
 it('starts one landing worker even with a stored automatic grant', async test => {
   await using t = await createTestServices();
   await t.services.kv.set('merge.queue', 'legacy', {
@@ -21,7 +24,7 @@ it('starts one landing worker even with a stored automatic grant', async test =>
   });
   const timer = test.mock.method(globalThis, 'setInterval');
   const git = createGitModule();
-  const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
+  const ctx = /** @type {ModuleContext} */ (
     /** @type {unknown} */ ({
       ...t,
       config: { cluster: { mode: 'standalone' } },
@@ -53,7 +56,7 @@ it('finds the queue that 0.3 stored under its settings, and keeps one key for al
     approvalHours: 8,
     autoLandAfterRepair: false,
   };
-  const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
+  const ctx = /** @type {ModuleContext} */ (
     /** @type {unknown} */ ({
       services: {
         settings: {
@@ -82,7 +85,7 @@ it('finds the queue that 0.3 stored under its settings, and keeps one key for al
       '21aca6a47842991076df99b402542447cf78f107cba23d4bdc62e9ec1f0add52',
     ],
   ])) {
-    const project = /** @type {import('#services/types.d.ts').Project} */ ({
+    const project = /** @type {Project} */ ({
       id: 'p_demo',
       source: 'https://example.org/repo',
       sourceKind: 'git',

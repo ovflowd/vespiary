@@ -6,10 +6,11 @@ import {
   orchestratorInstanceSchema,
 } from '#config/sections/agents.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
-import { parseInput } from '#services/utils.mjs';
+import { parseInput } from '#core/validation.mjs';
 
 import { KV, TMUX_SESSION } from './constants.mjs';
 
+/** @import { Session } from './types.d.ts' */
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { ProviderRoute } from './failover-types.d.ts' */
 /** @import { Paths } from '#core/types.d.ts' */
@@ -239,7 +240,7 @@ export const launchTarget = settings => ({
 /**
  * Show pending changes alongside the active session.
  * @param {OrchestratorSection} settings - Saved target
- * @param {import('./types.d.ts').Session|null} session - Running target
+ * @param {Session|null} session - Running target
  * @param {ProviderRoute} route - Where it runs during an outage
  */
 export const statusTarget = (settings, session, route) => {

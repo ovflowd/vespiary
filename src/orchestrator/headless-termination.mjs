@@ -2,6 +2,7 @@ import { TURN_ALERT_MS } from './constants.mjs';
 import { endAlerts } from './start-backoff.mjs';
 
 /** @import { TurnResult } from './types.d.ts' */
+/** @import { OrchestratorRuntime } from './runtime.mjs' */
 
 /** The alert about a turn that runs long. */
 const LONG_TURN = 'orchestrator.blocked';
@@ -9,7 +10,7 @@ const LONG_TURN = 'orchestrator.blocked';
 /**
  * Ends the alert about a child that would not stop once it is gone.
  * @param {Promise<TurnResult | null>} turn - The turn it runs
- * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Session owner
+ * @param {OrchestratorRuntime} runtime - Session owner
  * @param {string} kind - The alert's kind
  */
 const endOnExit = async (turn, runtime, kind) => {
@@ -24,7 +25,7 @@ const endOnExit = async (turn, runtime, kind) => {
 /**
  * Why a stopped session may still run.
  *
- * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Session owner
+ * @param {OrchestratorRuntime} runtime - Session owner
  * @returns {string} The reason, with the current time
  */
 const notConfirmedDead = runtime =>
@@ -64,7 +65,7 @@ export class HeadlessTermination {
   /**
    * Bound the caller's wait without resolving the underlying turn.
    * @param {Promise<TurnResult | null> | null} turn - The running turn
-   * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Session owner
+   * @param {OrchestratorRuntime} runtime - Session owner
    * @returns {Promise<boolean>} Whether the turn ended before the deadline
    */
   async wait(turn, runtime) {
@@ -101,7 +102,7 @@ export class HeadlessTermination {
    * that ended by itself the command may run on purpose, so only a stopped turn
    * raises an alert.
    * @param {TurnResult} result - How the turn ended
-   * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Session owner
+   * @param {OrchestratorRuntime} runtime - Session owner
    */
   async ended({ leftover }, runtime) {
     // An earlier daemon may have raised it.
@@ -129,7 +130,7 @@ export class HeadlessTermination {
   /**
    * A guard pass while the turn runs. One that runs long raises one alert:
    * every wake and message waits for it, and it may be stuck.
-   * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Session owner
+   * @param {OrchestratorRuntime} runtime - Session owner
    */
   async observe(runtime) {
     runtime.lastObservation = { ...runtime.lastObservation, busy: true };

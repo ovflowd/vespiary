@@ -9,14 +9,14 @@ import {
   AGENTS,
   parseAgentList,
   planAgentInstall,
-} from '#providers/installers.mjs';
+} from '#providers/install-plan.mjs';
 
 import {
   MAX_ERROR_CHARS,
   SYSTEM_NODE_TARGET,
   SYSTEM_PACKAGES_TARGET,
 } from './constants.mjs';
-import { npmPrefixOf } from './inspect.mjs';
+import { npmPrefixOf } from './npm-install.mjs';
 import {
   cancelledBy,
   closeRequest,

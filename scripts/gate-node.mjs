@@ -3,13 +3,15 @@ import { relative } from 'node:path';
 
 import { recordProgress } from './gate-progress.mjs';
 
+/** @import { TestEvent } from 'node:test/reporters' */
+
 /** @param {string|boolean} skip - Reason supplied to the Node test runner */
 const reasonFor = skip =>
   typeof skip === 'string' ? skip : 'no reason supplied';
 
 /**
  * Node also reports failed ancestors. Only the original failures identify tests.
- * @param {AsyncIterable<import('node:test/reporters').TestEvent>} events - Runner events
+ * @param {AsyncIterable<TestEvent>} events - Runner events
  */
 export default async function* report(events) {
   const failures = [];

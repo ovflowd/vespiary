@@ -13,6 +13,8 @@ import {
 } from './failure-cause.mjs';
 import { digest } from './policy.mjs';
 import { failureText } from './summary.mjs';
+
+/** @import { QueueWork } from './land.mjs' */
 /** @import {Lane,Entry} from './merge.mjs' */
 /** @import {policyFor} from './policy.mjs' */
 /** @typedef {Awaited<ReturnType<typeof policyFor>>} Policy */
@@ -49,7 +51,7 @@ function schedule(lane, e, now, { cause, reason, count, limit, delay }) {
   }
 }
 
-/** @param {import("./land.mjs").QueueWork} work - Stale work
+/** @param {QueueWork} work - Stale work
  * @param {Policy} policy - Candidate retry settings
  * @param {number} now - Leader time
  * @param {boolean} [candidate] - Integration branch changed */

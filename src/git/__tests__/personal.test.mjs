@@ -18,6 +18,7 @@ import { waitUntil } from '#test/wait.mjs';
 
 /** @import { TestBrowser } from '#api/auth/__tests__/fixtures/browser.mjs' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
+/** @import { FastifyInstance } from 'fastify' */
 
 const FAKE_CLI = fileURLToPath(import.meta.resolve('#test/fake-git-cli.mjs'));
 const MINE = '/api/v1/auth/profile/git';
@@ -259,7 +260,7 @@ const bell = async id => {
 /** Lets a token say whose it is, as tokens of people will. */
 const tokensOfPeople = /** @type {any} */ ({
   name: 'tokens-of-people',
-  /** @param {import('fastify').FastifyInstance} app - The API */
+  /** @param {FastifyInstance} app - The API */
   routes: app => {
     app.addHook('preValidation', async request => {
       const person = request.headers['x-person'];

@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { cli } from '#cli/__tests__/fixtures/cli.mjs';
-import { pathExists } from '#core/fs.mjs';
-import { createJanitorModule } from '#janitor/index.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { createJanitorModule } from '#janitor/schedule.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { runSqlitePeer } from '#test/sqlite-peer.mjs';
 

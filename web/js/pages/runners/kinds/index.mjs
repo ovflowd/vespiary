@@ -1,4 +1,4 @@
-import { TextField } from '../../../components/fields.mjs';
+import { TextField } from '../../../components/fields/text-field.mjs';
 import { html } from '../../../lib/html.mjs';
 import { SlotTable } from '../slots.mjs';
 import { claudeView } from './claude.mjs';

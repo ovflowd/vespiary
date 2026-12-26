@@ -4,6 +4,8 @@ import { z } from 'zod';
 
 import { conflict, notFound } from '#core/errors.mjs';
 import { newShortCode, randomToken } from '#core/ids.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { fromFlag, fromJson, num } from '#store/columns.mjs';
 
 import {
   INVITE_CODE_BYTES,
@@ -11,7 +13,6 @@ import {
   SETUP_CODE_GROUP,
   SETUP_CODE_TTL_MS,
 } from './constants.mjs';
-import { fromFlag, fromJson, num, parseInput } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Invite, ServiceDeps, SetupState } from './types.d.ts' */

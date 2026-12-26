@@ -22,7 +22,8 @@ import {
 } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { lstatOrNull, pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { lstatOrNull } from '#core/fs.mjs';
 import { CLI_ENTRY } from '#core/shell.mjs';
 import { truncate } from '#core/text.mjs';
 

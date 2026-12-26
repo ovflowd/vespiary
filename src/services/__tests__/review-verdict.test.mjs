@@ -8,6 +8,8 @@ import { parseReview } from '../job-model.mjs';
 import { structuredVerdict } from '../review/reports.mjs';
 import { parseVerdict } from '../review/verdict.mjs';
 
+/** @import { Finding } from '#src/review/contract.mjs' */
+
 const head = 'a'.repeat(40);
 const next = 'b'.repeat(40);
 
@@ -380,7 +382,7 @@ it('approves complete converge reports with no findings and nothing else', () =>
     component: 'x',
     line: 2,
   };
-  /** @type {import('#src/review/contract.mjs').Finding} */
+  /** @type {Finding} */
   const item = {
     id: '',
     class: 'data-loss',

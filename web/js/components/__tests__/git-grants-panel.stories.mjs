@@ -2,7 +2,9 @@ import { expect, fn, within } from 'storybook/test';
 
 import { GitGrantsPanel } from '../git-grants-panel.mjs';
 
-/** @type {import('@storybook/preact-vite').Meta<typeof GitGrantsPanel>} */
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+
+/** @type {Meta<typeof GitGrantsPanel>} */
 export default {
   title: 'Integration/GitGrantsPanel',
   component: GitGrantsPanel,
@@ -42,7 +44,7 @@ export const Missing = {
 export const Expired = {
   args: { account: { ...account, expiresAt: now - 60 }, now },
 };
-/** @type {import('@storybook/preact-vite').StoryObj<typeof GitGrantsPanel>} */
+/** @type {StoryObj<typeof GitGrantsPanel>} */
 export const RenewsItself = {
   args: { account: { ...account, expiresAt: null }, now },
   play: async ({ canvasElement }) => {

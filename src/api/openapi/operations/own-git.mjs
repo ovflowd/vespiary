@@ -1,4 +1,4 @@
-import { idParams } from '#api/helpers.mjs';
+import { idParams } from '#api/validation.mjs';
 import { signInQrQuery } from '#core/qr.mjs';
 import {
   connectBody,

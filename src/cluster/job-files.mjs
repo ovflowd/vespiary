@@ -1,11 +1,11 @@
 import { isVespiaryError } from '#core/errors.mjs';
-import { readFrom } from '#core/fs.mjs';
+import { readFrom } from '#core/file-follow.mjs';
 import { JOB_LOG_FILE } from '#core/paths.mjs';
 
 import { getTunnelHub } from './tunnel/hub.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { JobFileKind, JobFileSource } from './types.d.ts' */
+/** @import { JobFileKind, JobFileSource, TunnelHub } from './types.d.ts' */
 
 /**
  * A satellite on a version before setup logs refuses the `setup` kind as bad
@@ -36,7 +36,7 @@ const setupFromOlderNode = async (kind, call, none) => {
 };
 
 /**
- * @param {import('./types.d.ts').TunnelHub} hub - Connected nodes
+ * @param {TunnelHub} hub - Connected nodes
  * @param {string} nodeId - Satellite holding the file
  * @param {string} jobId - Job to read
  * @param {JobFileKind} kind - File to read
@@ -78,7 +78,7 @@ const remoteSource = (hub, nodeId, jobId, kind) => {
      * @returns {Promise<{ text: string, size?: number,next?:number,olderUnavailable?:boolean }>} The lines
      */
     tail: async (lines, follow, before) => {
-      /** @returns The latest lines without a byte cursor */
+      /** @returns {Promise<{ text: string; size?: number; offset?: number; }>} The latest lines without a byte cursor */
       const legacy = () =>
         setupFromOlderNode(kind, read({ tail: lines }, { follow }), {
           text: '',

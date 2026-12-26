@@ -3,7 +3,8 @@ import { mkdir, readdir, rename, rmdir } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import { VespiaryError } from '#core/errors.mjs';
-import { isNotFound, lstatOrNull } from '#core/fs.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
+import { lstatOrNull } from '#core/fs.mjs';
 
 import { resolveCommit } from './branches.mjs';
 import {

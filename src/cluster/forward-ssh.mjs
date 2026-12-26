@@ -9,7 +9,7 @@ import { createSourceTools } from '#sources/tools.mjs';
 
 import { FORWARD_PORT } from './constants.mjs';
 
-/** @import { ChildProcess } from 'node:child_process' */
+/** @import { ChildProcess, ChildProcessWithoutNullStreams } from 'node:child_process' */
 /** @import { StartedProgram } from '#core/umask.mjs' */
 /** @import { Forward } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -154,7 +154,8 @@ const follow = (child, program) => {
  * @param {Forward} forward - The connection
  * @param {Pick<ConnectOptions, 'socket' | 'signal'>} options - The socket and
  * the end
- * @returns The process, whether it is in, and what ssh said by its end
+ * @returns {Promise<{ child: ChildProcessWithoutNullStreams, ready: boolean, closed: ReturnType<typeof follow>['closed'] }>}
+ * The process, whether it is in, and what ssh said by its end
  */
 const signIn = async (ctx, forward, { socket, signal }) => {
   const { id, name, tokenId, target } = forward;

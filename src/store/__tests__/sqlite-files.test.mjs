@@ -13,7 +13,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 
 import { hasErrorCode } from '#core/errors.mjs';
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import {
   findSqliteShell,
   runSqlitePeer,

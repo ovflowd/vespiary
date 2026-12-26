@@ -15,13 +15,15 @@ import { revokeInstallationToken } from '#git/minting.mjs';
 import { bindProvider } from './forge-items.mjs';
 import { hostKind, validRepo } from './references.mjs';
 
+/** @import { HostResponse } from '#git/http.mjs' */
+/** @import { FetchLike, GitAccountRecord } from '#git/types.d.ts' */
 /** @import {IssueProviderFactory, ForgeRequest, ForgeDeps} from './types.d.ts' */
 
 /**
  * Bound cache entries retained across requests. Conditional reads revalidate
  * against the host so a revoked scope cannot produce a stale cache hit.
  * @param {ForgeDeps} deps - Current account services
- * @param {import('#git/types.d.ts').FetchLike} [fetch] - Host transport for tests
+ * @param {FetchLike} [fetch] - Host transport for tests
  * @returns {IssueProviderFactory} The adapter factory
  */
 export const forgeProviders = (deps, fetch) => {
@@ -75,7 +77,7 @@ export const forgeProviders = (deps, fetch) => {
 
 /**
  * Bind credential acquisition and conditional requests to a configured source.
- * @param {{deps:ForgeDeps,host:ReturnType<typeof hostDeps>,account:import('#git/types.d.ts').GitAccountRecord,cache:Map<string,{etag:string,data:any}>,api:string,base:string,path:string}} ctx - Host connection
+ * @param {{deps:ForgeDeps,host:ReturnType<typeof hostDeps>,account:GitAccountRecord,cache:Map<string,{etag:string,data:any}>,api:string,base:string,path:string}} ctx - Host connection
  * @returns {ForgeRequest} The request function
  */
 const forgeRequest =
@@ -127,7 +129,7 @@ const forgeRequest =
 
 /**
  * Cache successfully revalidated bodies under connection and revision.
- * @param {{cache:Map<string,{etag:string,data:any}>,key:string,prior?:{etag:string,data:any},writable:boolean,response:import('#git/http.mjs').HostResponse,scrub:(body:unknown)=>Promise<unknown>}} options - Host response
+ * @param {{cache:Map<string,{etag:string,data:any}>,key:string,prior?:{etag:string,data:any},writable:boolean,response:HostResponse,scrub:(body:unknown)=>Promise<unknown>}} options - Host response
  */
 const rememberResponse = async ({
   cache,

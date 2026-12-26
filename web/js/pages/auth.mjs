@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { SubmitButton } from '../components/buttons.mjs';
+import { SubmitButton } from '../components/buttons/submit-button.mjs';
 import { Disclosure } from '../components/disclosure.mjs';
-import { TextField } from '../components/fields.mjs';
+import { TextField } from '../components/fields/text-field.mjs';
 import { Icon } from '../components/icons.mjs';
 import { Notice } from '../components/notice.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
-import { ErrorNotice, FormError, Spinner } from '../components/ui.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { FormError } from '../components/ui/form-error.mjs';
+import { Spinner } from '../components/ui/spinner.mjs';
 import { api } from '../lib/api.mjs';
-import { useSubmit } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { href, navigate } from '../lib/router.mjs';
 import {
@@ -17,6 +18,7 @@ import {
   passkeySupportProblem,
   registerPasskey,
 } from '../lib/session.mjs';
+import { useSubmit } from '../lib/use-submit.mjs';
 import { AuthCard } from './auth-card.mjs';
 import { usePasskeyLogin } from './use-passkey-login.mjs';
 

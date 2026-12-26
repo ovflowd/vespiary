@@ -4,7 +4,7 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { IconActionButton } from '../buttons.mjs';
+import { IconActionButton } from '../buttons/icon-action-button.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

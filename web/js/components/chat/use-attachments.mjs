@@ -1,14 +1,15 @@
 import { useState } from 'preact/hooks';
 
+import { snippetLines } from '../../lib/chat-paste.mjs';
 import {
-  chatGeneration,
   deleteChatUpload,
   failureText,
-  snippetLines,
   uploadChatFile,
-} from '../../lib/chat.mjs';
+} from '../../lib/chat/messages.mjs';
+import { chatGeneration } from '../../lib/chat/state.mjs';
 import { plural } from '../../lib/format.mjs';
 
+/** @import { ComposerProps } from './composer.mjs' */
 /** @import {Signal} from '@preact/signals' */
 /** @import {ChatFile} from '../../types.d.ts' */
 
@@ -46,7 +47,7 @@ export const useKept = (kept, initial) => {
  * The attached files: each uploads at once and becomes a chip, which can be
  * taken off. A failed upload is announced.
  *
- * @param {import('./composer.mjs').ComposerProps} props - What uploads and discards, and the kept
+ * @param {ComposerProps} props - What uploads and discards, and the kept
  * files
  * @param {(text: string) => void} announce - Tells the screen reader
  * @returns {{ files: ChatFile[], add: (picked: File[], snippet?: string) => void, remove: (file: ChatFile) => void, clearSent: (keys: Set<number>) => void }}

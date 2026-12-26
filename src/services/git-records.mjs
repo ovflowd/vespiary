@@ -2,8 +2,7 @@ import { z } from 'zod';
 
 import { scrubRecord } from '#core/scrub.mjs';
 import { ACCOUNT_METHODS, HOST_TYPES, SIGNING_KINDS } from '#git/constants.mjs';
-
-import { fromFlag, fromJson, num } from './utils.mjs';
+import { fromFlag, fromJson, num } from '#store/columns.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
 /**

@@ -1,18 +1,18 @@
-import { ApprovalKind } from '../../components/approval-card.mjs';
-import { confirmAction } from '../../components/dialog.mjs';
-import { ClampedMarkdown } from '../../components/markdown.mjs';
-import { api } from '../../lib/api.mjs';
+import { api } from '../lib/api.mjs';
 import {
   approvalEffect,
   summaryVoice,
   vespiaryWorded,
-} from '../../lib/approvals.mjs';
-import { html } from '../../lib/html.mjs';
-import { toast } from '../../lib/toast.mjs';
+} from '../lib/approvals.mjs';
+import { html } from '../lib/html.mjs';
+import { toast } from '../lib/toast.mjs';
+import { ApprovalKind } from './approval-card.mjs';
+import { confirmAction } from './dialog.mjs';
+import { ClampedMarkdown } from './markdown.mjs';
 
-/** @import { ApprovalFacts, Decision } from '../../components/approval-card.mjs' */
+/** @import { ApprovalFacts, Decision } from './approval-card.mjs' */
 
-/** @import { Markup } from '../../types.d.ts' */
+/** @import { Markup } from '../types.d.ts' */
 
 /** What the toast says after each decision. */
 const DECIDED = {

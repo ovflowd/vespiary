@@ -10,10 +10,13 @@ import { DRIVERS } from '#test/stores.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { generateSshKey, keyTools } from '../../keys.mjs';
+import { control } from '../control.mjs';
 import { leased, leaseKey } from '../lease.mjs';
-import { control, readLane } from '../merge.mjs';
+import { readLane } from '../state.mjs';
 import { summary } from '../summary.mjs';
 import { patches, setup } from './train-fixture.mjs';
+
+/** @import { TestServices } from '#test/types.d.ts' */
 
 it('keeps absent patches eligible for integration', async () => {
   for (const scenario of ['whitespace', 'revert', 'ancestor revert']) {
@@ -34,7 +37,7 @@ it('keeps absent patches eligible for integration', async () => {
 });
 
 /** An entry whose integration runs Git hooks.
- * @param {import('#test/types.d.ts').TestServices} t - Fixture */
+ * @param {TestServices} t - Fixture */
 async function hooked(t) {
   const { add, step, reviewed, different, run } = await patches(t);
   const { jobs, nodes, queue, settings } = t.services;

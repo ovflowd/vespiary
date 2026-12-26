@@ -2,7 +2,7 @@ import { dirname, join, sep } from 'node:path';
 
 import { minimalEnv } from '#core/process.mjs';
 import { shellJoin } from '#core/shell.mjs';
-import { AGENTS } from '#providers/installers.mjs';
+import { AGENTS } from '#providers/install-plan.mjs';
 import { IMAGE_AGENT_PREFIX, IMAGE_BUILD_ARGS } from '#updates/constants.mjs';
 import { cachedLatest, npmLatest } from '#updates/latest.mjs';
 import { allWritable, npmInstall, npmPrefixOf } from '#updates/npm-install.mjs';

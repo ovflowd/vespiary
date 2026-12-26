@@ -1,5 +1,7 @@
+import { audit } from '#api/audit.mjs';
 import { BASIC_AUTH_PREFIX } from '#api/constants.mjs';
-import { audit, idParams, mountRoutes, validate } from '#api/helpers.mjs';
+import { mountRoutes } from '#api/mount-routes.mjs';
+import { idParams, validate } from '#api/validation.mjs';
 import { notFound } from '#core/errors.mjs';
 
 import { requireAdmin } from '../guard.mjs';

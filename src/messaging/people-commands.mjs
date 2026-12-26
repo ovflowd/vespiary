@@ -4,7 +4,8 @@ import { cutText } from '#core/text.mjs';
 import { CHAT_KINDS, PERSON_ACTIONS } from '#services/constants.mjs';
 import { describeRights } from '#services/permissions.mjs';
 
-import { auditCommand, CommandError } from './command-utils.mjs';
+import { auditCommand } from './command-audit.mjs';
+import { CommandError } from './command-errors.mjs';
 import { platformLabel } from './model.mjs';
 
 /**

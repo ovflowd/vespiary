@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
 
 import { TOOLS } from '#mcp/server.mjs';
-import { ACCESS_ROLES } from '#mcp/tools/shared.mjs';
+import { ACCESS_ROLES } from '#mcp/tools/access.mjs';
 
 import {
   DOC,

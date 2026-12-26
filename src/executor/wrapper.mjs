@@ -3,16 +3,13 @@ import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { finished } from 'node:stream/promises';
 
+import { writeFileAtomic, writeJsonAtomic } from '#core/atomic-write.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
-import {
-  readJson,
-  readTextFile,
-  writeFileAtomic,
-  writeJsonAtomic,
-} from '#core/fs.mjs';
+import { readJson, readTextFile } from '#core/fs.mjs';
 import { KeyMask } from '#core/key-mask.mjs';
 import { MaskedLog } from '#core/masked-log.mjs';
 import { createPaths } from '#core/paths.mjs';
+import { processStartTime } from '#core/proc.mjs';
 import { runCommand } from '#core/process.mjs';
 import { environmentKeys } from '#providers/job-keys.mjs';
 import { getProvider, listProviders } from '#providers/registry.mjs';
@@ -31,7 +28,6 @@ import { configurationFailure } from './failure.mjs';
 import { runGitHooks } from './git-hooks.mjs';
 import { jobEnvironment } from './job-environment.mjs';
 import { clearScratch, shareAccount, signStatus } from './job-files.mjs';
-import { processStartTime } from './proc.mjs';
 import { wrapperFailure } from './resource-events.mjs';
 import { maskResultFile } from './result-file.mjs';
 import { tendLogin } from './review-account.mjs';

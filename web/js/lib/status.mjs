@@ -6,7 +6,7 @@ import {
   STATUS_EVENTS,
   STATUS_POLL_MS,
 } from './constants.mjs';
-import { followLive } from './hooks.mjs';
+import { followLive } from './use-resource.mjs';
 
 /** @import { Status } from '../types.d.ts' */
 

@@ -2,11 +2,12 @@ import { z } from 'zod';
 
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { digest } from '#git/queue/policy.mjs';
+import { fromJson } from '#store/columns.mjs';
+import { forUpdate, sqlList } from '#store/sql.mjs';
 
 import { reviewGrants } from '../decisions.mjs';
 import { toJob } from '../job-model.mjs';
 import { lockJob } from '../queue/rows.mjs';
-import { forUpdate, fromJson, sqlList } from '../utils.mjs';
 import { childRoot } from './children.mjs';
 import { attachReview, dismiss } from './completion.mjs';
 import { decide, verifyFix } from './decision.mjs';
@@ -37,6 +38,8 @@ import {
 import { finishTriage } from './triage.mjs';
 import { sha } from './verdict.mjs';
 
+/** @import { Row } from '#store/types.d.ts' */
+/** @import { Inspect } from './loop-upkeep.mjs' */
 /** @import {ServiceDeps,AccountsService,QueueService,ApprovalsService,ProjectsService,SettingsService,Job,Project} from '../types.d.ts' */
 /** @import {Round,Policy} from './prompts.mjs' */
 /** @typedef {ServiceDeps & {accounts:AccountsService,queue:QueueService,approvals:ApprovalsService,projects:ProjectsService,settings:SettingsService}} Deps */
@@ -119,7 +122,7 @@ async function stopSeries(ctx) {
 
 /** Attach a newer pinned review that finished while the series was waiting.
  * @param {Deps} deps - Services
- * @param {import('#store/types.d.ts').Row} row - Locked root
+ * @param {Row} row - Locked root
  * @param {Job} work - Current work
  * @param {Series} data - Locked series
  * @returns {Promise<boolean>} Whether a review was attached */
@@ -137,7 +140,7 @@ async function reattach(deps, row, work, data) {
 
 /** Lock the work a series currently follows.
  * @param {Deps} deps - Services
- * @param {import('#store/types.d.ts').Row} row - Locked root
+ * @param {Row} row - Locked root
  * @param {Series} data - Series state */
 const lockWork = (deps, row, data) =>
   data.workId === row.id ? row : lockJob(deps, data.workId);
@@ -328,7 +331,7 @@ export const createReviewService = deps => ({
   /** @param {string} node - Local executor node
    * @param {(id:string)=>Promise<Job>} push - Verified daemon publication */
   recoverPushes: (node, push) => recoverPushes(deps, node, push),
-  /** @param {import('./loop-upkeep.mjs').Inspect} inspect - Reads the target branches */
+  /** @param {Inspect} inspect - Reads the target branches */
   endFinished: inspect => endFinishedLoops(deps, inspect),
   /** @param {string} id - Series root */
   manualCutoff: id => manualCutoff(deps, id),

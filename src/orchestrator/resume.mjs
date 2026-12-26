@@ -13,6 +13,7 @@ import {
 } from './constants.mjs';
 import { validRef, wakeId } from './messages.mjs';
 
+/** @import { OrchestratorRuntime } from './runtime.mjs' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /**
  * @import {
@@ -236,7 +237,7 @@ export const buildResumePrompt = async ({
 };
 
 /**
- * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+ * @param {OrchestratorRuntime} runtime - Active session
  * @param {Pick<ResumeOptions,'reason'|'continued'|'pending'>} options - Why and what to resume
  */
 export const resumePromptFor = ({ services, clock, nodeId }, options) =>

@@ -14,6 +14,8 @@ import {
   LoadingStatus,
 } from '../skeleton.mjs';
 
+/** @import { StoryObj } from '@storybook/preact-vite' */
+
 export default {
   title: 'Components/Skeleton',
   component: SkeletonCard,
@@ -141,7 +143,7 @@ const Example = () => {
     <${PagingFooter} paging=${paging} />`;
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Example>} */
+/** @type {StoryObj<typeof Example>} */
 export const Paging = {
   render: () => html`<${Example} />`,
   play: async ({ canvasElement }) => {

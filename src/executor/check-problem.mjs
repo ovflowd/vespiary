@@ -3,7 +3,7 @@ import { dirname, join, relative } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
 import { EXIT_CANNOT_START, EXIT_NOT_EXECUTABLE } from '#core/constants.mjs';
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { scrubText } from '#core/scrub.mjs';
 
 /** @import {ChildExit} from './types.d.ts' */

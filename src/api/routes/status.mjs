@@ -7,10 +7,11 @@ import { identityOf, orchestratorSpecs } from '#orchestrator/instances.mjs';
 import { USAGE_LIMITED_KV } from '#services/constants.mjs';
 import { isDecision, isChecksProposal } from '#services/decision-input.mjs';
 
+import { authOf } from '../auth/caller.mjs';
 import { requireRead } from '../auth/guard.mjs';
 import { principalOf } from '../auth/rights.mjs';
 import { readScope, requestPosterOf } from '../auth/scope.mjs';
-import { authOf, mountRoutes } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
 import { followupScope } from './followups.mjs';
 import { inbox } from './notifications.mjs';
 

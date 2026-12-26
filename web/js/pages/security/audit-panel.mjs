@@ -3,11 +3,9 @@ import { useState } from 'preact/hooks';
 import { CliCommands } from '../../components/cli-commands.mjs';
 import { DataCell } from '../../components/data-details.mjs';
 import { CopyTime } from '../../components/exact-time.mjs';
-import {
-  SearchField,
-  SelectField,
-  TextField,
-} from '../../components/fields.mjs';
+import { SearchField } from '../../components/fields/search-field.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { FilteredEmpty } from '../../components/filtered-empty.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
@@ -16,26 +14,24 @@ import { LiveBadge } from '../../components/live-badge.mjs';
 import { useOlderPages } from '../../components/paging.mjs';
 import { ProjectLink } from '../../components/project-link.mjs';
 import { TruncatedText } from '../../components/truncated-text.mjs';
-import {
-  Card,
-  DataTable,
-  Empty,
-  ErrorNotice,
-  Time,
-} from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { DataTable } from '../../components/ui/data-table.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { actorJob } from '../../lib/actors.mjs';
 import { api } from '../../lib/api.mjs';
 import { kindLabel, vespiaryWorded } from '../../lib/approvals.mjs';
 import { AUDIT_ACTIONS, SELF_APPROVED } from '../../lib/audit-actions.mjs';
 import { DASH, dateTime, platformLabel, plural } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { kindInfo } from '../../lib/integration-kinds.mjs';
 import { morePages } from '../../lib/paging.mjs';
 import { href, jobPath, location, setQuery } from '../../lib/router.mjs';
 import { settingName } from '../../lib/setting-names.mjs';
 import { humanize } from '../../lib/settings-labels.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { LIVE_LIST_TOP_PX, scrollToNewest } from '../live-list-scroll.mjs';
 import { words } from '../logs/references.mjs';
 import { AUDIT_LIMIT, useAuditLive } from './audit-live.mjs';
@@ -51,6 +47,8 @@ import {
   useNames,
 } from './names.mjs';
 
+/** @import { Paging } from '../../components/paging.mjs' */
+/** @import { Names } from './names.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
@@ -67,7 +65,7 @@ const auditActorId = entry =>
  * What the details of an entry say before its data: who did it, through
  * which surface, when, and to what.
  *
- * @param {{ entry: any, names: import('./names.mjs').Names }} props - An entry of GET /audit
+ * @param {{ entry: any, names: Names }} props - An entry of GET /audit
  * @returns {Markup} The facts
  */
 const EntryFacts = ({ entry, names }) =>
@@ -197,7 +195,7 @@ const CODED = /(?:Id|Hash)$|^via$/;
  * What a badge of a row's data says.
  *
  * @param {any} entry - An entry of GET /audit
- * @param {import('./names.mjs').Names} names - Loaded names
+ * @param {Names} names - Loaded names
  * @returns {(key: string, value: string) => Markup | null | undefined} The
  * badge's text, null to leave it to the details, nothing for the field as it is
  */
@@ -233,7 +231,7 @@ const dataLabel = (entry, names) => (key, value) => {
 /**
  * One audit entry, its data summed up in one line.
  *
- * @param {{ entry: any, names: import('./names.mjs').Names }} props - An entry of GET /audit
+ * @param {{ entry: any, names: Names }} props - An entry of GET /audit
  * @returns {Markup} The table row
  */
 const AuditRow = ({ entry, names }) => {
@@ -395,10 +393,9 @@ export const AuditPanel = () => {
  */
 const AuditHistory = ({ query: key, restart }) => {
   /**
-   * Reads a page using the last visible id.
+   * Reads a page using the last visible id: the matching records and cursor.
    * @param {string} before - Cursor, empty initially
    * @param {AbortSignal} signal - Request lifetime
-   * @returns The matching records and cursor
    */
   const read = async (before, signal) => {
     const params = new URLSearchParams(key);
@@ -446,7 +443,7 @@ const AuditHistory = ({ query: key, restart }) => {
 /**
  * The audit records with their available display names.
  *
- * @param {{entries:any[],busy?:boolean, paging?:import('../../components/paging.mjs').Paging}} props - Records and labels
+ * @param {{entries:any[],busy?:boolean, paging?:Paging}} props - Records and labels
  * @returns {Markup} The table
  */
 export const AuditTable = ({ entries, busy, paging }) => {

@@ -1,5 +1,6 @@
+import { authOf } from '#api/auth/caller.mjs';
 import { requireAdmin } from '#api/auth/guard.mjs';
-import { authOf, idParams, validate } from '#api/helpers.mjs';
+import { idParams, validate } from '#api/validation.mjs';
 import { signInQr, signInQrQuery } from '#core/qr.mjs';
 
 import { loginCodeBody } from './login-schemas.mjs';

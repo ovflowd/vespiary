@@ -1,6 +1,6 @@
 import { unavailable } from '#core/errors.mjs';
 import { cutStart } from '#core/text.mjs';
-import { scrubText } from '#services/logs.mjs';
+import { scrubText } from '#services/logs/redaction.mjs';
 
 import { RUNTIME_PROBE_TIMEOUT_MS } from './constants.mjs';
 

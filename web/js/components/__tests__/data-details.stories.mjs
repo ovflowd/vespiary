@@ -2,7 +2,7 @@ import { expect, fn, userEvent, waitFor } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { DataCell, DataTree } from '../data-details.mjs';
-import { DataTable } from '../ui.mjs';
+import { DataTable } from '../ui/data-table.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

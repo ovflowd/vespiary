@@ -14,6 +14,7 @@ import { challenged } from '../terms.mjs';
 import { requestSetupCode } from './daemon.mjs';
 import { seedAccounts, seedAll } from './seed.mjs';
 
+/** @import { Services } from '#services/types.d.ts' */
 /** @import { BootstrapConfig } from '#config/types.d.ts' */
 /** @import { Paths } from '#core/types.d.ts' */
 /** @import { InitInput, InitReport, SeedOutcome } from '../types.d.ts' */
@@ -177,8 +178,8 @@ export const seedThroughStore = async context => {
   }
 };
 
-/** @param {import('#services/types.d.ts').Services} services - Local services
- * @param {import('../types.d.ts').InitInput} input - Reviewed installation
+/** @param {Services} services - Local services
+ * @param {InitInput} input - Reviewed installation
  */
 const saveReviews = async (services, input) => {
   const accounts = await services.accounts.list();

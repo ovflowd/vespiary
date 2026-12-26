@@ -1,4 +1,6 @@
-import { audit, validate, authOf, sessionPerson } from '#api/helpers.mjs';
+import { audit } from '#api/audit.mjs';
+import { authOf, sessionPerson } from '#api/auth/caller.mjs';
+import { validate } from '#api/validation.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { publicView } from '#services/git.mjs';
 
@@ -16,7 +18,7 @@ import { checkDeps, idParams } from './manage-inputs.mjs';
  *
  * @param {GitRouteContext} ctx - The route context
  * @param {unknown} body - A complete profile request
- * @returns The service input
+ * @returns {ReturnType<typeof profileInput>} The service input
  */
 const prepareProfile = async (ctx, body) => {
   const executor = await ctx.services.settings.get('executor');

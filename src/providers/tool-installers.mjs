@@ -14,7 +14,7 @@ import { INSTALL_TIMEOUT_MS } from '#cli/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { runCommand } from '#core/process.mjs';
 
-import { downloadHttps } from './installers.mjs';
+import { downloadHttps } from './installer-download.mjs';
 
 /** @import { CommandResult } from '#core/types.d.ts' */
 /** @import { RuntimeHost, RuntimeStep } from '#cli/runtime-types.d.ts' */

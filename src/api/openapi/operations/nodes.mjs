@@ -1,5 +1,6 @@
-import { idParams, samplesQuery } from '#api/helpers.mjs';
+import { samplesQuery } from '#api/query-schemas.mjs';
 import { joinTokenBody } from '#api/routes/node-join.mjs';
+import { idParams } from '#api/validation.mjs';
 import {
   contentQuery,
   lsQuery,
@@ -9,7 +10,7 @@ import {
 } from '#cluster/files/routes.mjs';
 import { holdParams, queuedParams } from '#cluster/files/waiting-routes.mjs';
 import { forwardBody } from '#cluster/schemas.mjs';
-import { reportQuery, runBody } from '#janitor/index.mjs';
+import { reportQuery, runBody } from '#janitor/routes.mjs';
 import { capabilityChangeSchema } from '#services/nodes.mjs';
 
 import { V1 } from '../constants.mjs';

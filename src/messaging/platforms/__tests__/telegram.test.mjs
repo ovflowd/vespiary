@@ -14,6 +14,7 @@ import { platformOptions, record, tick } from './fixtures/fakes.mjs';
 
 /** @import { RequestListener } from 'node:http' */
 /** @import { TestContext } from 'node:test' */
+/** @import { AddressInfo } from 'node:net' */
 
 const GROUP = '-1001234567890';
 const BOT = {
@@ -160,9 +161,7 @@ async function serve(t, listener) {
     server.closeAllConnections();
   });
   await once(server, 'listening');
-  const { port } = /** @type {import('node:net').AddressInfo} */ (
-    server.address()
-  );
+  const { port } = /** @type {AddressInfo} */ (server.address());
   return `http://127.0.0.1:${port}`;
 }
 

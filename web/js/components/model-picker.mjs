@@ -8,12 +8,12 @@ import {
   queueDefaults,
   swarmDefaults,
 } from '../lib/default-model.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { jobRole } from '../lib/provider-hosts.mjs';
 import { useProviderModels } from '../lib/provider-models.mjs';
 import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { loadSection, patchSection } from '../lib/settings.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { AccountChoice } from './account-status.mjs';
 import { useModelName } from './agent-label.mjs';
 import { FilterChips } from './filter-chips.mjs';
@@ -21,6 +21,8 @@ import { Icon } from './icons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
 import { ModelPicker } from './model-popover.mjs';
 import { Tooltip } from './tooltip.mjs';
+
+/** @import { DefaultsOf } from '../lib/default-model.mjs' */
 
 export { ModelPicker };
 export { PreferenceList, ProviderListSetting } from './provider-list.mjs';
@@ -39,7 +41,7 @@ const selection = entry => ({
 });
 
 /** A queued job keeps what it was queued with, so no setting fills its gaps.
- * @type {import('../lib/default-model.mjs').DefaultsOf} */
+ * @type {DefaultsOf} */
 const asQueued = () => ({});
 
 /**
@@ -259,7 +261,7 @@ export const JobModelButton = ({ job: source, reload }) => {
 };
 
 /** What the settings of a role take from other settings when left empty.
- * @type {Partial<Record<ProviderRole, import('../lib/default-model.mjs').DefaultsOf>>} */
+ * @type {Partial<Record<ProviderRole, DefaultsOf>>} */
 const ROLE_DEFAULTS = {
   orchestrator: orchestratorDefaults,
   swarm: swarmDefaults,

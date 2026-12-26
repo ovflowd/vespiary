@@ -14,6 +14,8 @@ import {
   ReviewedCommit,
 } from '../ci.mjs';
 
+/** @import { StoryObj } from '@storybook/preact-vite' */
+
 const settings = { observe: true, notify: true, workflows: ['Build', 'Tests'] };
 const current = {
   sha: 'f'.repeat(40),
@@ -58,7 +60,7 @@ export const States = {
       ${['queued', 'running', 'passing', 'failing', 'cancelled', 'none'].map(state => html`<${CiChip} ci=${{ state, url: state === 'none' ? undefined : current.url, failures: state === 'failing' ? current.failures : [] }} />`)}
     </div>`,
 };
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const Project = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -76,7 +78,7 @@ export const Settings = {
   render: () => html`<${CiSettings} value=${settings} onChange=${fn()} />`,
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const Unreadable = {
   render: () =>
     html`<${ProjectCi}
@@ -91,7 +93,7 @@ export const Unreadable = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const KnownProblems = {
   beforeEach: () => {
     const get = spyOn(api, 'get').mockResolvedValue({
@@ -123,7 +125,7 @@ const badge = ci =>
   />`;
 
 /** The badges of the projects table say why and how old the state is.
- * @type {import('@storybook/preact-vite').StoryObj} */
+ * @type {StoryObj} */
 export const BranchBadges = {
   render: () =>
     html`<div class="row branch-state">
@@ -153,7 +155,7 @@ export const BranchBadges = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const Reviewed = {
   render: () => html`<${ReviewedCommit} entry=${{ head: current.sha }} />`,
   play: async ({ canvas }) => {

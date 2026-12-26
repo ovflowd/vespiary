@@ -5,7 +5,7 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { serveGit } from '#executor/__tests__/fixtures/git-login-host.mjs';
 import { jailHome, jailJob } from '#executor/__tests__/fixtures/jail-home.mjs';
 import { gitConfigEnv } from '#executor/git.mjs';

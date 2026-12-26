@@ -2,8 +2,8 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
 import { applySeed } from '#config/seed.mjs';
 import { assertSection, SETTINGS_SECTIONS } from '#config/settings.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { invalid } from '#core/errors.mjs';
-import { writeFileAtomic } from '#core/fs.mjs';
 import { deleteAt, getAt, setAt } from '#core/value-path.mjs';
 import { settingsConnections, settingsTerms } from '#web/lib/terms.mjs';
 

@@ -2,13 +2,17 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { FilteredEmpty } from '../../components/filtered-empty.mjs';
 import { LogTable } from '../../components/log-table.mjs';
-import { Card, Empty, ErrorNotice } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { useActorText } from '../../lib/actor-names.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { useNodes } from '../../lib/provider-hosts.mjs';
 import { targetId, useNames } from '../security/names.mjs';
 import { toLogRow } from './activity-rows.mjs';
+
+/** @import { LogRow } from '../../components/log-table.mjs' */
 
 const groups = /** @type {Record<string,string>} */ ({
   models: 'models',
@@ -111,7 +115,7 @@ const useActivityNames = rows => {
 };
 
 /** @param {string[]} parts - Its recorded name and who did it, in words
- * @param {import('../../components/log-table.mjs').LogRow} row - Shown action
+ * @param {LogRow} row - Shown action
  * @param {string} q - Search */
 const mentions = (parts, { event, description, node }, q) =>
   [...parts, event, description, node]

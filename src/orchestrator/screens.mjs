@@ -19,7 +19,7 @@ import {
   PROMPT_ALERT_MS,
   SCREEN_RESTART_MIN_MS,
 } from './constants.mjs';
-import { describePrompt } from './pane.mjs';
+import { describePrompt } from './pane-options.mjs';
 
 /**
  * @import {

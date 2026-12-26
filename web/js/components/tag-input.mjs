@@ -1,11 +1,11 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
-import { IconButton } from './buttons.mjs';
-import { Field } from './fields.mjs';
+import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
+import { Field } from './fields/field.mjs';
 import { wrapIndex } from './selection-index.mjs';
 import { Tooltip } from './tooltip.mjs';
-import { usePrefixedId } from './ui.mjs';
 
 /** @typedef {{scope:string,projectId?:string,tagCounts?:{tag:string,count:number}[]}} TagGroup */
 /** @typedef {{values:string[],onChange:(tags:string[])=>void,suggestions?:string[],groups?:TagGroup[],scope?:string,project?:string,filter?:boolean,draftState?:[string,(text:string)=>void]}} TagProps */

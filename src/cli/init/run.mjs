@@ -8,11 +8,8 @@ import { readFileOrNull } from '#core/fs.mjs';
 import { ensureNodeId } from '#core/node-id.mjs';
 import { createPaths, ensureHomeDirs } from '#core/paths.mjs';
 import { loadMasterKey } from '#core/secrets.mjs';
-import {
-  planAgentInstall,
-  runAgentInstall,
-  userNpmPrefix,
-} from '#providers/installers.mjs';
+import { planAgentInstall, userNpmPrefix } from '#providers/install-plan.mjs';
+import { runAgentInstall } from '#providers/installers.mjs';
 
 import { createClient } from '../client.mjs';
 import { DAEMON_START_WAIT_MS } from '../constants.mjs';

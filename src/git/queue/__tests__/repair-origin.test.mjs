@@ -5,9 +5,10 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
+import { control } from '../control.mjs';
 import { discover } from '../enrollment.mjs';
-import { control, readLane } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
+import { readLane } from '../state.mjs';
 import { entriesOf, filesAt, lab, settle, submitAll } from './queue-lab.mjs';
 import { policy, repairs, script } from './repair-lab.mjs';
 

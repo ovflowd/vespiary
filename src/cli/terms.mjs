@@ -1,17 +1,15 @@
-import { existsSync } from 'node:fs';
-
 import { invalid } from '#core/errors.mjs';
+import { pathExistsSync } from '#core/file-entry.mjs';
 import { isRoot } from '#core/owners.mjs';
+import { savedReviews, upgradesOf } from '#services/installation-reviews.mjs';
 import { changedTermsMessage, installVersion } from '#services/terms.mjs';
 import { statement, termsFor } from '#web/lib/terms.mjs';
 
 import { initHome } from './init/config-file.mjs';
-import {
-  savedReviews,
-  remainingReviews,
-  installationTarget,
-  upgradesOf,
-} from './install-reviews.mjs';
+import { remainingReviews } from './install-reviews.mjs';
+import { installationTarget } from './install-target.mjs';
+
+/** @import { Client, CommandContext, InitInput } from './types.d.ts' */
 
 /** @param {ReturnType<typeof termsFor>} policy - Terms shown by the CLI */
 export const termsDetails = policy =>
@@ -24,7 +22,7 @@ export const termsDetails = policy =>
     .filter(Boolean)
     .join(' ');
 
-/** @param {import('./types.d.ts').CommandContext} ctx - Caller
+/** @param {CommandContext} ctx - Caller
  * @param {string} kind - Integration kind
  * @param {boolean} [interactive] - May ask a question
  */
@@ -52,8 +50,8 @@ const review = async (
   return { accepted, termsVersion: policy.version };
 };
 
-/** @param {import('./types.d.ts').CommandContext} ctx - Caller
- * @param {import('./types.d.ts').InitInput} input - Resolved flags and seed
+/** @param {CommandContext} ctx - Caller
+ * @param {InitInput} input - Resolved flags and seed
  * @param {boolean} interactive - May ask questions
  */
 export const reviewInit = async (ctx, input, interactive) => {
@@ -71,7 +69,7 @@ export const reviewInit = async (ctx, input, interactive) => {
   return reviewKinds(ctx, kinds, interactive);
 };
 
-/** @param {import('./types.d.ts').CommandContext} ctx - Caller
+/** @param {CommandContext} ctx - Caller
  * @param {Set<string>} kinds - Selected services
  * @param {boolean} [interactive] - May ask questions
  */
@@ -85,7 +83,7 @@ export const reviewKinds = async (ctx, kinds, interactive) => {
   return reviews;
 };
 
-/** @param {import('./types.d.ts').Client} client - Daemon
+/** @param {Client} client - Daemon
  * @param {string} kind - Reviewed service
  * @param {Awaited<ReturnType<typeof review>>} receipt - Version shown locally
  */
@@ -96,7 +94,7 @@ export const challenged = async (client, kind, receipt) => {
   return { ...receipt, challengeId };
 };
 
-/** @param {import('./types.d.ts').CommandContext} ctx - Caller
+/** @param {CommandContext} ctx - Caller
  * @param {string} kind - Selected integration
  */
 export const askTerms = async (ctx, kind) => {
@@ -106,17 +104,18 @@ export const askTerms = async (ctx, kind) => {
 };
 
 /** A first install can precede the daemon and its store.
- * @param {import('./types.d.ts').CommandContext} ctx - Caller
+ * @param {CommandContext} ctx - Caller
  */
 export const termsClient = async ctx => {
   const client = await ctx.client();
-  return client.target.kind === 'socket' && !existsSync(client.target.socket)
+  return client.target.kind === 'socket' &&
+    !pathExistsSync(client.target.socket)
     ? null
     : client;
 };
 
 /** What the store at the target knows, read directly by its owner.
- * @param {import('./types.d.ts').CommandContext} ctx - Installer
+ * @param {CommandContext} ctx - Installer
  * @param {string} kind - Local software
  * @param {string|undefined} home - Target data directory
  * @param {boolean} offline - Whether the daemon is stopped
@@ -134,14 +133,14 @@ const savedInstallation = async (ctx, kind, home, offline) => {
     : null;
 };
 
-/** @param {import('./types.d.ts').CommandContext} ctx - Installer
+/** @param {CommandContext} ctx - Installer
  * @param {string} kind - Local software
  */
 const installation = async (ctx, kind) => {
   const { client, home } = await installationTarget(ctx);
   const { target } = client;
   const local = target.kind === 'socket';
-  const offline = target.kind === 'socket' && !existsSync(target.socket);
+  const offline = target.kind === 'socket' && !pathExistsSync(target.socket);
   const root = isRoot();
   if (local && !root) {
     const saved = await savedInstallation(ctx, kind, home, offline);
@@ -164,7 +163,7 @@ const installation = async (ctx, kind) => {
   return { client, version, challenge, upgrade, offline };
 };
 
-/** @param {import('./types.d.ts').CommandContext} ctx - Installer
+/** @param {CommandContext} ctx - Installer
  * @param {string} kind - Local software
  */
 export const installTerms = async (ctx, kind) => {

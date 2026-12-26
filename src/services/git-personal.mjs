@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { parseInput } from '#core/validation.mjs';
 
 import { readAccount } from './git-account-check.mjs';
 import { getAccount, listAccounts, removeAccount } from './git-accounts.mjs';
@@ -25,7 +26,6 @@ import { changed, email } from './git-records.mjs';
 import { getValue, setValue } from './kv.mjs';
 import { lockPeople } from './people-checks.mjs';
 import { createSecretsService } from './secrets.mjs';
-import { parseInput } from './utils.mjs';
 
 /** @import { GitAccountRecord, GitProfileRecord } from '#git/types.d.ts' */
 /** @import { AccountDeps } from './git-accounts.mjs' */

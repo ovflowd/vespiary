@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { isProcessAlive, listProcesses } from '#executor/proc.mjs';
+import { isProcessAlive } from '#core/proc.mjs';
+import { listProcesses } from '#core/process-tree.mjs';
 import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { parseClaudeLine } from '#providers/claude/parser.mjs';
 import { parseCodexLine } from '#providers/codex/parser.mjs';
@@ -17,6 +18,8 @@ import { KILL_GRACE_MS, OUTPUT_GRACE_MS } from '../constants.mjs';
 import { HeadlessConsole } from '../headless-console.mjs';
 import { runHeadlessTurn } from '../headless.mjs';
 import { cliWithCommand } from './fixtures/leftover.mjs';
+
+/** @import { TestContext } from 'node:test' */
 
 /** @param {string} line */
 const parseLine = line => {
@@ -52,7 +55,7 @@ function turn(script, options = {}) {
  * Starts a turn whose CLI started a command. Only the timers that decide when
  * to escalate and when to give up are mocked.
  *
- * @param {import('node:test').TestContext} t
+ * @param {TestContext} t
  * @param {string} script - The CLI, which prints the command's pid as text
  */
 const turnWithCommand = async (t, script) => {

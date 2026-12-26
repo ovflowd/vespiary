@@ -17,6 +17,7 @@ import {
 } from './connection.mjs';
 import { discover } from './inspection.mjs';
 
+/** @import { Connection, HostTarget } from './types.d.ts' */
 /** @import { GitRouteContext } from '#git/routes.mjs' */
 /** @import { GitAccountRecord } from '#git/types.d.ts' */
 /** @import { z as Z } from 'zod' */
@@ -92,7 +93,7 @@ const browserAccount = async ({ services }, input) => {
 /**
  * Older Gitea OAuth apps can silently ignore granular scopes.
  * @param {GitRouteContext['host']} host - Guarded host transport
- * @param {import('./types.d.ts').HostTarget} target - Installation
+ * @param {HostTarget} target - Installation
  */
 const ensureScopedOAuth = async (host, target) => {
   const report = await discover(host.fetch, target);
@@ -217,8 +218,8 @@ const exchange = async (
 /**
  * Save the inspected credential only for the sign-in that owns it.
  * @param {GitRouteContext} ctx - Services
- * @param {{input:Pending['input'],account?:GitAccountRecord,target:import('./types.d.ts').HostTarget}} flow - Sign-in inputs
- * @param {{state:import('./types.d.ts').Connection,token:string,refreshToken?:string}} verified - Candidate credential
+ * @param {{input:Pending['input'],account?:GitAccountRecord,target:HostTarget}} flow - Sign-in inputs
+ * @param {{state:Connection,token:string,refreshToken?:string}} verified - Candidate credential
  * @returns {Promise<GitAccountRecord>} Updated account
  */
 const persistBrowserCredential = (

@@ -1,14 +1,11 @@
+import { fromJson } from '#store/columns.mjs';
+import { inProjects, sqlList, whereClause } from '#store/sql.mjs';
+
 import { QUEUE_LIST_LIMIT, QUEUE_STATES } from '../constants.mjs';
 import { toJob } from '../job-model.mjs';
 import { annotate, relationFilter } from '../job-relations.mjs';
+import { jobSearch } from '../job-search.mjs';
 import { seriesSummary } from '../review/metrics.mjs';
-import {
-  fromJson,
-  inProjects,
-  jobSearch,
-  sqlList,
-  whereClause,
-} from '../utils.mjs';
 import { queueCursor } from './cursor.mjs';
 import { reviewStopped } from './review-stop.mjs';
 import { queuedOrder } from './rows.mjs';
@@ -38,7 +35,7 @@ export const list = async (deps, query = {}) => {
  *
  * @param {QueueDeps} deps - The store and projects
  * @param {QueueFilters} [query] - Filters and last job seen in scheduling order
- * @returns A page and counts for actions covering the entire selection
+ * @returns {Promise<{ jobs: (Job & { position?: number; reviewStopped?: true; })[]; next: string | null; total: number; waiting: number; }>} A page and counts for actions covering the entire selection
  */
 export const page = async (deps, query = {}) => {
   const states =

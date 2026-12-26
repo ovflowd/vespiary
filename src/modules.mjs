@@ -5,7 +5,7 @@ import { createKeyedLocks, withTimeout } from '#core/schedule.mjs';
 import { createExecutorModule } from '#executor/index.mjs';
 import { createGitModule } from '#git/index.mjs';
 import { createIntegrationsModule } from '#integrations/index.mjs';
-import { createJanitorModule } from '#janitor/index.mjs';
+import { createJanitorModule } from '#janitor/schedule.mjs';
 import { createMcpModule } from '#mcp/index.mjs';
 import { createMessagingModule } from '#messaging/index.mjs';
 import { createMetricsModule } from '#metrics/index.mjs';

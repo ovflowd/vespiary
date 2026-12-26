@@ -1,10 +1,11 @@
-import { SubmitButton } from '../../components/buttons.mjs';
-import { FormActions, TextField } from '../../components/fields.mjs';
+import { SubmitButton } from '../../components/buttons/submit-button.mjs';
+import { FormActions } from '../../components/fields/form-actions.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { Icon } from '../../components/icons.mjs';
-import { FormError } from '../../components/ui.mjs';
+import { FormError } from '../../components/ui/form-error.mjs';
 import { api } from '../../lib/api.mjs';
-import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 /** @import { SetupCheck } from './first-passkey.mjs' */

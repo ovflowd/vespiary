@@ -10,6 +10,7 @@ import { parseCommit } from '../commit-payload.mjs';
 import { cluster, SATELLITE } from './lending-lab.mjs';
 import { daemon } from './node-lab.mjs';
 
+/** @import { TestContext } from 'node:test' */
 /** @import {TestServices} from '#test/types.d.ts' */
 
 const DRIVER = {
@@ -44,7 +45,7 @@ const PLANNER = {
 /** A primary and a satellite whose daemons run as users with Git settings of
  * their own.
  * @param {TestServices} t - Scratch home of the primary
- * @param {import('node:test').TestContext} test - Closes what it opens
+ * @param {TestContext} test - Closes what it opens
  * @param {{mergeMethod:string,conflicts?:boolean,isolated?:boolean,files:Record<string,Record<string,string>>}} setup - Queue settings, whether jobs have a user of their own, and the files in each daemon user's home */
 async function users(t, test, { files, isolated, ...policy }) {
   const made = await cluster(t, test, policy);
@@ -73,7 +74,7 @@ async function users(t, test, { files, isolated, ...policy }) {
 /** Such nodes, and a reviewed change of two commits that the target moved
  * under.
  * @param {TestServices} t - Scratch home of the primary
- * @param {import('node:test').TestContext} test - Closes what it opens
+ * @param {TestContext} test - Closes what it opens
  * @param {Parameters<typeof users>[2]} setup - Queue settings and the files in each daemon user's home */
 async function nodes(t, test, setup) {
   const made = await users(t, test, setup);

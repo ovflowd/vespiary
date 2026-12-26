@@ -4,7 +4,7 @@ import { expect, userEvent } from 'storybook/test';
 import { html } from '../../lib/html.mjs';
 import { FilterChips } from '../filter-chips.mjs';
 import { IntegrationIcon } from '../integration-icon.mjs';
-import { Spinner } from '../ui.mjs';
+import { Spinner } from '../ui/spinner.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 /** @import { FilterChip } from '../filter-chips.mjs' */

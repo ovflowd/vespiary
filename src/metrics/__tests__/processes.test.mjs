@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { createPaths } from '#core/paths.mjs';
-import { processStartTime } from '#executor/proc.mjs';
+import { processStartTime } from '#core/proc.mjs';
 import { stateDir, stateFile } from '#executor/state.mjs';
 import { requiresProc } from '#test/host.mjs';
 

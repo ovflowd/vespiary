@@ -3,7 +3,7 @@ import { html } from '../lib/html.mjs';
 import { AgentIcon } from './agent-label.mjs';
 import { Entry } from './key-values.mjs';
 import { Tooltip } from './tooltip.mjs';
-import { Badge } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
 
 /** @import {Markup, Tone} from '../types.d.ts' */
 /** @import {CapacityPool, CapacityJob} from './capacity-panel.mjs' */

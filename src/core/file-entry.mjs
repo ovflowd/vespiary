@@ -1,4 +1,4 @@
-import { constants } from 'node:fs';
+import { accessSync, constants } from 'node:fs';
 import { open, stat } from 'node:fs/promises';
 
 /** @import { OpenedEntry } from './types.d.ts' */
@@ -15,6 +15,22 @@ const GONE = new Set(['ENOENT', 'ENOTDIR', 'ELOOP']);
  */
 export const isNotFound = error =>
   /** @type {NodeJS.ErrnoException} */ (error)?.code === 'ENOENT';
+
+/**
+ * Best-effort probe for synchronous startup and command selection. An
+ * inaccessible path counts as absent, including a dangling symlink.
+ *
+ * @param {string} path - Candidate path
+ * @returns {boolean} Whether the path is accessible
+ */
+export const pathExistsSync = path => {
+  try {
+    accessSync(path);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /**
  * Whether a path exists (following symlinks).

@@ -4,9 +4,10 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { control, readLane, saveLane } from '../merge.mjs';
+import { control } from '../control.mjs';
 import { processProject } from '../processor.mjs';
 import { assertCandidate } from '../reviewed-range.mjs';
+import { readLane, saveLane } from '../state.mjs';
 import { lab } from './queue-lab.mjs';
 
 const methods = /** @type {const} */ (['squash', 'rebase', 'keep']);

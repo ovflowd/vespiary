@@ -1,12 +1,13 @@
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { z } from 'zod';
 
 import { smokeLease } from '#cluster/lease-routes.mjs';
 import { getRemoteQueue } from '#cluster/queue.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { conflict } from '#core/errors.mjs';
-import { readJson, writeFileAtomic } from '#core/fs.mjs';
+import { pathExistsSync } from '#core/file-entry.mjs';
+import { readJson } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
 import { cutText } from '#core/text.mjs';
 import { VERSION } from '#core/version.mjs';
@@ -37,14 +38,14 @@ export const channel = () => {
   if (
     process.env.CODER_AGENT_TOKEN ||
     process.env.CODER_WORKSPACE_NAME ||
-    existsSync('/etc/systemd/system/coder-agent.service')
+    pathExistsSync('/etc/systemd/system/coder-agent.service')
   ) {
     return 'coder';
   }
   if (process.env.VESPIARY_SUPERVISED && process.send) {
     return 'docker';
   }
-  return existsSync(SYSTEM_UPDATE_FILES.packageRelease)
+  return pathExistsSync(SYSTEM_UPDATE_FILES.packageRelease)
     ? 'systemd'
     : 'unavailable';
 };

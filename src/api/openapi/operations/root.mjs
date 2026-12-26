@@ -1,5 +1,5 @@
-import { idParams } from '#api/helpers.mjs';
 import { approvalNoticeParams } from '#api/routes/approvals.mjs';
+import { idParams } from '#api/validation.mjs';
 
 import { DOCUMENT_PATH, REDOC_PATH, REFERENCE_PATH } from '../constants.mjs';
 import { PUBLIC, READ } from '../roles.mjs';

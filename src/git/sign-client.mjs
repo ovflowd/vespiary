@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { buffer as readAll } from 'node:stream/consumers';
 
-import { writeFileAtomic } from '#core/fs.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { exitStatus } from '#core/process.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { CLI_ENTRY, shellJoin } from '#core/shell.mjs';

@@ -13,13 +13,9 @@ import {
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import {
-  isAccessible,
-  lstatOrNull,
-  pathExists,
-  readTextFile,
-  writeFileAtomic,
-} from '#core/fs.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { isAccessible, lstatOrNull, readTextFile } from '#core/fs.mjs';
 import { SNAPSHOT_INDEX_PREFIX } from '#sources/constants.mjs';
 
 import { isOwnList, moveForeign } from './checkouts.mjs';

@@ -1,15 +1,4 @@
 import { TELEGRAM_API_ROOT } from './constants.mjs';
-export { trimOldest } from '#core/collections.mjs';
-
-export { sameStatus } from './channel-status.mjs';
-export {
-  createCoalescedRunner,
-  createLane,
-  createSharedRunner,
-  runAfter,
-  runDetached,
-  settle,
-} from './task-runners.mjs';
 
 /**
  * The Bot API server of a Telegram channel. The adapter and the rule that

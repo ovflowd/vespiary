@@ -2,7 +2,7 @@
 // reference `before-groups.test.mjs` compares with. Do not change it.
 import { effectivePermissions, may } from './permissions.mjs';
 
-/** @import { PersonPermissions } from '#services/types.d.ts' */
+/** @import { PersonPermissions, PermissionScope } from '#services/types.d.ts' */
 /** @typedef {{roles:readonly string[], permissions?:PersonPermissions|null, id?:string}} Principal */
 /** @typedef {{scope:'system'|'project'|'node'|'integration'|'person', id?:string, name?:string}} Resource */
 /** @typedef {{permission:string, resource:Resource, recipientIds?:readonly string[], requiredRoles?:readonly string[]}} AccessEvent */
@@ -18,7 +18,7 @@ const writes = new Map([
 
 /**
  * @param {Resource} [resource] - Scope of the operation
- * @returns {import('#services/types.d.ts').PermissionScope['project']} Current project grant target
+ * @returns {PermissionScope['project']} Current project grant target
  */
 const projectOf = resource => {
   if (resource?.scope === 'project') {

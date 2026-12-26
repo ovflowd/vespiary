@@ -11,6 +11,7 @@ import { MAX_SIGN_BYTES } from '../constants.mjs';
 import { seal } from '../seal.mjs';
 
 /** @import { Seal } from '../seal.mjs' */
+/** @import { TestContext } from 'node:test' */
 
 const BOT = ['-c', 'user.name=Bot', '-c', 'user.email=bot@example.com'];
 const SIGNATURE =
@@ -19,7 +20,7 @@ const SIGNATURE =
 /**
  * A repository, and what writes its commits again as Bot.
  *
- * @param {import('node:test').TestContext} t - Cleanup scope
+ * @param {TestContext} t - Cleanup scope
  */
 const fixture = async t => {
   const repo = await createSourceRepo();

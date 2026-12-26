@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { openNoFollow } from '#core/fs.mjs';
+import { openNoFollow } from '#core/file-entry.mjs';
 
 import { TRACKING } from './tracking-refs.mjs';
 

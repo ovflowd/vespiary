@@ -1,24 +1,24 @@
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { RelatedRunAgain } from '../../components/job-actions.mjs';
 import { RowActions } from '../../components/row-actions.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { JobTitle, workTitle } from '../../components/truncated-text.mjs';
-import {
-  Badge,
-  Card,
-  Empty,
-  ErrorNotice,
-  PageHeader,
-} from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { PageHeader } from '../../components/ui/page-header.mjs';
 import { api } from '../../lib/api.mjs';
 import { plural, sentenceCase } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 
-/** @type {Record<string,import('../../types.d.ts').Tone>} */
+/** @import { Resource, Tone } from '../../types.d.ts' */
+
+/** @type {Record<string,Tone>} */
 const tones = {
   fixing: 'info',
   reviewing: 'info',
@@ -144,7 +144,7 @@ function Chains({ items, reload, all, paused }) {
 }
 
 /** Load the same scoped list on Overview and the review loops page.
- * @returns {import('../../types.d.ts').Resource<ReviewMetrics>} Current metrics */
+ * @returns {Resource<ReviewMetrics>} Current metrics */
 function useReviewLoops() {
   return useResource(signal => api.get('/review/metrics', { signal }), [], {
     events: ['job.review', 'job.updated', 'job.queued', 'settings.changed'],

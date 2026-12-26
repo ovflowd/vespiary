@@ -11,6 +11,8 @@ import { routeModules } from '#test/route-modules.mjs';
 import { testSession } from '../auth/__tests__/session-case.mjs';
 import { OPERATIONS } from '../openapi/operations/index.mjs';
 
+/** @import { LightMyRequestResponse } from 'fastify' */
+/** @import { Module } from '#src/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 /**
@@ -1087,7 +1089,7 @@ describe('the API tokens of someone who is no longer an owner', () => {
      *
      * @param {string} url - The route
      * @param {Record<string, unknown>} payload - The body
-     * @returns {Promise<import('fastify').LightMyRequestResponse>} The answer
+     * @returns {Promise<LightMyRequestResponse>} The answer
      */
     const post = (url, payload) =>
       d.daemon.server.app.inject({

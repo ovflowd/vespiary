@@ -1,17 +1,19 @@
-import { fromJson, sqlList } from './utils.mjs';
+import { fromJson } from '#store/columns.mjs';
+import { sqlList } from '#store/sql.mjs';
 
 /** @import {Lane} from '#git/queue/merge.mjs' */
 /** @import {ServiceDeps} from './types.d.ts' */
+/** @import { Row } from '#store/types.d.ts' */
 /** @typedef {{id:string,project:string,title:string,reason:string,at:number}} Refusal */
 
 /** Why the merge queue did not take an approval, by the id of its review. */
 export const REFUSED = 'merge.refused';
 
-/** @param {import('#store/types.d.ts').Row} job - Any round
+/** @param {Row} job - Any round
  * @returns {string} The branch of the first round, or the only job without one */
 const rootOf = ({ id, branch }) => branch?.replace(/-r\d+$/, '') ?? id;
 
-/** @param {import('#store/types.d.ts').Row} job - Any round
+/** @param {Row} job - Any round
  * @returns {string} What all rounds of one piece of work share */
 const workOf = job => `${job.project_id} ${rootOf(job)}`;
 
@@ -57,7 +59,7 @@ export async function refusals({ store }, lanes) {
 }
 
 /** @param {ServiceDeps['store']} store - Job store
- * @param {import('#store/types.d.ts').Row[]} jobs - Any rounds
+ * @param {Row[]} jobs - Any rounds
  * @returns {Promise<Map<string,string>>} The deciding review of each piece of work: the last finished one of its newest reviewed round */
 async function lastVerdicts(store, jobs) {
   const works = new Set(jobs.map(workOf));

@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { GROUPS } from '#access/groups.mjs';
+import { fromJson } from '#store/columns.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
 import { listensTo, may } from '../permissions.mjs';
-import { fromJson } from '../utils.mjs';
 
 /** @import { Membership, Person } from '../types.d.ts' */
 

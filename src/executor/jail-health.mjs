@@ -3,7 +3,7 @@
  * because the disk is full, nothing starts here and nothing that ended is
  * given up: both wait for it.
  */
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { inContainer } from '#updates/system.mjs';
 
 import { END_TRIES, JAIL_RETRY_MS } from './constants.mjs';

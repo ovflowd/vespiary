@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
+/** @import { Server } from 'node:http' */
 
 import { defaultSettings } from '#config/settings.mjs';
 import { runCommand } from '#core/process.mjs';
@@ -117,7 +118,7 @@ if (args.includes('--version')) {
  * the shell tool and reports the result in streaming-json.
  *
  * @param {string} command - Shell call requested by the stub
- * @returns {import('node:http').Server} Local model endpoint
+ * @returns {Server} Local model endpoint
  */
 const modelServer = command =>
   createServer(async (req, res) => {

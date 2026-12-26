@@ -1,12 +1,13 @@
 import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '#core/constants.mjs';
+import { fromJson } from '#store/columns.mjs';
+import { sqlList } from '#store/sql.mjs';
 
 import { isNotice, screenStates } from './alerts.mjs';
-import { fromJson, sqlList } from './utils.mjs';
 
 /** @import {VespiaryEvent} from '#core/types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
-/** @import {ServiceDeps} from './types.d.ts' */
+/** @import { ServiceDeps, Subject } from './types.d.ts' */
 
 /**
  * @typedef {{id:number,at:number,kind:string|null,ref:string|null,reason:string|null,data:Record<string,any>}} StoredAlert
@@ -455,7 +456,7 @@ export const hasFreshAlert = async ({ store, clock }, match) => {
 /**
  * Raises an alert unless the same one still asks for action.
  * @param {Pick<ServiceDeps,'store'|'clock'|'tx'>} deps - Store, clock and transactor
- * @param {import('./types.d.ts').Subject} subject - What it is about
+ * @param {Subject} subject - What it is about
  * @param {{level:string,kind:string,text:string}} data - The alert
  */
 export const raiseOnce = async (deps, subject, data) => {

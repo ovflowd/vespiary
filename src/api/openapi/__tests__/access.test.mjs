@@ -42,13 +42,13 @@ const record = (schema, what, parse) => {
   return parsed;
 };
 
-const utils = await import('#services/utils.mjs');
+const utils = await import('#core/validation.mjs');
 const forms = await import('#api/auth/oauth/forms.mjs');
 
 // Mocked before anything loads the routes or the services, so the routes'
 // `validate`, which delegates to it, and the services' own checks are this
 // one.
-mock.module('#services/utils.mjs', {
+mock.module('#core/validation.mjs', {
   namedExports: {
     ...utils,
     /** @type {typeof utils.parseInput} */
@@ -98,7 +98,7 @@ const REFUSED_BODY = [0];
  */
 const DETECTS = new Set(['listProviders', 'getProvider', 'listProviderModels']);
 
-/** @type {Awaited<ReturnType<typeof import('#test/in-process-api.mjs').buildApi>>} */
+/** @type {Awaited<ReturnType<typeof buildApi>>} */
 let api;
 
 /** @type {Map<Role, string>} */

@@ -4,6 +4,9 @@ import { open, realpath } from 'node:fs/promises';
 import { RELEASE } from './package-release.mjs';
 import { checkNodeVersion } from './system-helper-node.mjs';
 
+/** @import { Stats } from 'node:fs' */
+/** @import { FileHandle } from 'node:fs/promises' */
+
 /** The version of the request, result and config files. */
 export const HELPER_PROTOCOL = 2;
 
@@ -44,7 +47,7 @@ export class HelperError extends Error {}
  * Checks the request file's metadata: a regular file, not a link, owned by
  * the daemon's user, writable by no one else, and small.
  *
- * @param {import('node:fs').Stats} info - The open file's stat
+ * @param {Stats} info - The open file's stat
  * @param {number} uid - The daemon's user id
  * @returns {void}
  */
@@ -175,7 +178,7 @@ export const checkPackages = packages => {
  * since the path was checked, or a request gone, is refused like any other.
  *
  * @param {string} path - The request file
- * @returns {Promise<import('node:fs/promises').FileHandle>} The open file
+ * @returns {Promise<FileHandle>} The open file
  */
 const openRequest = async path => {
   try {

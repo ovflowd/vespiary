@@ -3,26 +3,34 @@ import { conflict } from '#core/errors.mjs';
 import { matchesTurn } from '../composer.mjs';
 import { MAX_TYPED_LINE, PASTE_WAITS, REDRAW_MS } from '../constants.mjs';
 import { unconfirmedLogin } from '../login-screen.mjs';
+import { paneSignature } from '../pane-capture.mjs';
 import {
   blocksTyping,
   classifyPane,
   emptyPrompt,
-  paneSignature,
   pasteChip,
   promptInput,
   typedLine,
-} from '../pane.mjs';
+} from '../pane-input.mjs';
 import { retireInput } from '../wake.mjs';
 import { confirmation, followTurn } from './receipt.mjs';
 
-/** @import { GuardState, PaneObservation, PaneView, Wake } from '../types.d.ts' */
+/**
+ * @import {
+ *   GuardState,
+ *   PaneObservation,
+ *   PaneView,
+ *   PendingWork,
+ *   Wake,
+ * } from '../types.d.ts'
+ */
 /** @import { TmuxDriver } from './driver.mjs' */
-/** @import { PaneHints } from '#providers/types.d.ts' */
+/** @import { PaneHints, ProviderAdapter } from '#providers/types.d.ts' */
 
 /**
  * @param {TmuxDriver} driver - Interactive session
  * @param {string} line - Manual nudge
- * @param {import('../types.d.ts').PendingWork['requests']} requests - Delivered queue
+ * @param {PendingWork['requests']} requests - Delivered queue
  * @param {() => Promise<void>} onReply - Record a successful nudge
  */
 export const typeNudge = async (driver, line, requests, onReply) => {
@@ -89,7 +97,7 @@ const observeReceipt = async (driver, snapshot) => {
  * Advance pending receipts before the guard decides whether the pane can
  * receive a wake.
  * @param {TmuxDriver} driver - Interactive session
- * @param {import('#providers/types.d.ts').ProviderAdapter} provider - Active provider
+ * @param {ProviderAdapter} provider - Active provider
  * @param {boolean} activity - Whether the provider spent tokens
  * @returns {Promise<{ now: number, view: PaneView, text: string, observation: PaneObservation }>} The captured pane and guard inputs
  */

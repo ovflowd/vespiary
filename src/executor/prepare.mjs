@@ -1,8 +1,8 @@
 import { mkdir } from 'node:fs/promises';
 
 import { settingsInForce, union } from '#cluster/primary-rules.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { unavailable } from '#core/errors.mjs';
-import { writeFileAtomic } from '#core/fs.mjs';
 import { checkWorker, hunkJob } from '#git/queue/repair-policy.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { getProvider } from '#providers/registry.mjs';

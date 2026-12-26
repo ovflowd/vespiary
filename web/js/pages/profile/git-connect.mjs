@@ -1,21 +1,25 @@
 import { useState } from 'preact/hooks';
 
-import { CopyValue, SubmitButton } from '../../components/buttons.mjs';
+import { CopyValue } from '../../components/buttons/copy-value.mjs';
+import { SubmitButton } from '../../components/buttons/submit-button.mjs';
 import { CancelButton, useDialogSubmit } from '../../components/dialog.mjs';
-import {
-  FormActions,
-  SelectField,
-  TextField,
-} from '../../components/fields.mjs';
+import { FormActions } from '../../components/fields/form-actions.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { GitLoginTool } from '../../components/login-tool.mjs';
 import { reviewTerms } from '../../components/terms.mjs';
-import { FormError, Time } from '../../components/ui.mjs';
+import { FormError } from '../../components/ui/form-error.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import {
+  accountIcon,
+  kindLabel,
+  KNOWN_HOSTS,
+} from '../../lib/project-sources.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { DeviceProgress } from '../git/device-sign-in.mjs';
-import { accountIcon, kindLabel, KNOWN_HOSTS } from '../projects/sources.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

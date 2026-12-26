@@ -2,7 +2,7 @@ import { sentenceCase } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { href } from '../lib/router.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
-import { Badge } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
 import { VerifiedMark } from './verified-mark.mjs';
 
 /** @import {Listing} from '../lib/marketplace.mjs' */

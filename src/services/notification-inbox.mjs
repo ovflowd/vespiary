@@ -27,6 +27,7 @@ import {
 
 /** @import {Services} from './types.d.ts' */
 /** @import {Item, Scope} from './notification-sources.mjs' */
+/** @import { Approval } from './types.d.ts' */
 
 /**
  * Walk source cursors with a hard work limit even if the source keeps growing.
@@ -171,7 +172,7 @@ const allows = (scope, kind, project) =>
   ).length > 0;
 
 /**
- * @param {import('./types.d.ts').Approval} approval - Pending approval
+ * @param {Approval} approval - Pending approval
  * @param {number} now - Snapshot time
  */
 const isOverdue = (approval, now) =>
@@ -180,7 +181,7 @@ const isOverdue = (approval, now) =>
   approval.createdAt <= now - STALE_DECISION_MS;
 
 /**
- * @param {import('./types.d.ts').Approval} approval - Pending approval
+ * @param {Approval} approval - Pending approval
  * @param {Scope['person']} person - Whose inbox, if a person's
  * @returns {boolean} Whether that person may not answer it
  */

@@ -7,29 +7,27 @@ import { Notice } from '../components/notice.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
 import { StatGrid } from '../components/stat-grid.mjs';
 import { TermsBanner, pendingReviews } from '../components/terms.mjs';
-import {
-  Badge,
-  Card,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  PageHeader,
-  Stat,
-  StateBadge,
-  Time,
-} from '../components/ui.mjs';
+import { Badge } from '../components/ui/badge.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { Empty } from '../components/ui/empty.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { Loaded } from '../components/ui/loaded.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
+import { Stat } from '../components/ui/stat.mjs';
+import { StateBadge } from '../components/ui/state-badge.mjs';
+import { Time } from '../components/ui/time.mjs';
 import { usageCost } from '../components/usage-cost.mjs';
 import { UsageWindows } from '../components/usage-windows.mjs';
 import { api } from '../lib/api.mjs';
 import { byDeadline } from '../lib/approvals.mjs';
 import { CLUSTER_EVENTS } from '../lib/constants.mjs';
 import { ago, compact, DASH, dateTime, totalTokens } from '../lib/format.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { loadCluster } from '../lib/node-stats.mjs';
 import { isAdmin, pageAllowed } from '../lib/rights.mjs';
 import { href } from '../lib/router.mjs';
 import { status } from '../lib/status.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { AlertFeed } from './alerts.mjs';
 import { MAIN, orchestratorPath } from './orchestrator/fleet.mjs';
 import { Activity } from './overview/activity.mjs';

@@ -2,12 +2,20 @@ import { MAX_LISTED } from './constants.mjs';
 import { recordAnswers } from './decisions.mjs';
 import { doctorAction, observeDoctor } from './doctor-policy.mjs';
 import { nudgeText, validDecision, workForTimeouts } from './messages.mjs';
-import { promptInput } from './pane.mjs';
+import { promptInput } from './pane-input.mjs';
 import { captureSessionView } from './session-view.mjs';
 import { endAlerts } from './start-backoff.mjs';
 
 /** @import { TmuxDriver } from './tmux/driver.mjs' */
-/** @import { PendingWork, Session, DoctorState, GuardResult } from './types.d.ts' */
+/**
+ * @import {
+ *   DoctorState,
+ *   GuardResult,
+ *   GuardState,
+ *   PendingWork,
+ *   Session,
+ * } from './types.d.ts'
+ */
 
 /**
  * Recheck the same styled input used for delivery before waking or restarting.
@@ -152,7 +160,7 @@ const intervene = async (driver, pending, state, action) => {
   }
 };
 
-/** @param {import('./types.d.ts').GuardState} guard - Provider and receipt state */
+/** @param {GuardState} guard - Provider and receipt state */
 const guardBlocker = guard => {
   if (guard.usageLimit) {
     return 'usage limit';

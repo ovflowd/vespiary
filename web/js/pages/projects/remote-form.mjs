@@ -1,9 +1,15 @@
 import { useDialogSubmit } from '../../components/dialog.mjs';
-import { SelectField, TextField } from '../../components/fields.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
 import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import {
+  REMOTE_KINDS,
+  remoteBody,
+  remoteChanges,
+} from '../../lib/project-sources.mjs';
 import { toast } from '../../lib/toast.mjs';
 import {
   createWithDraft,
@@ -14,7 +20,6 @@ import {
   SettingsForm,
   useSettingsForm,
 } from '../integrations/settings-form.mjs';
-import { REMOTE_KINDS, remoteBody, remoteChanges } from './sources.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

@@ -16,7 +16,7 @@ export const levelName = level =>
 
 /**
  * @param {ScaleProps} props - Discrete positions
- * @returns Keyboard and pointer handlers
+ * @returns {{ end: number; move: (event: KeyboardEvent) => void; drag: (event: Event) => string; }} Keyboard and pointer handlers
  */
 const controls = ({ levels, index, disabled, busy, commit }) => {
   const end = levels.length - 1;

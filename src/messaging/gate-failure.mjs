@@ -1,6 +1,8 @@
 import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 
-/** @param {import('#services/types.d.ts').Services} services - Dashboard settings
+/** @import { Services } from '#services/types.d.ts' */
+
+/** @param {Services} services - Dashboard settings
  * @param {{error?:string|null,metadata?:Record<string,unknown>,gateFailureSummary?:unknown}} source - Job or failure event
  * @param {string} jobId - The job with the complete output
  * @returns {Promise<string|null>} A literal summary with a way to open its output

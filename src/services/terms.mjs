@@ -1,10 +1,9 @@
 import { LOCAL_PROVIDER_IDS } from '#config/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
+import { fromJson } from '#store/columns.mjs';
 import { INSTALLABLE_AGENTS } from '#web/lib/constants.mjs';
 import { TERMS, settingsConnections } from '#web/lib/terms.mjs';
-
-import { fromJson } from './utils.mjs';
 
 /** @import { ServiceDeps, Services } from './types.d.ts' */
 
@@ -255,7 +254,7 @@ export const createTermsService = ({ clock, tx, store }, { kv, audit }) => ({
   },
 });
 
-/** @param {import('#services/types.d.ts').Services} services - Store
+/** @param {Services} services - Store
  * @param {{kind:string,ref:string}} item - Integration
  * @param {boolean} admin - Whether the caller can open People
  */

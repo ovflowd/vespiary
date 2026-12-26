@@ -6,7 +6,7 @@ import { it } from 'node:test';
 import { createTestServices } from '#test/services.mjs';
 
 import { generateSshKey, keyTools } from '../../keys.mjs';
-import { control } from '../merge.mjs';
+import { control } from '../control.mjs';
 import { lab, submitAll } from './queue-lab.mjs';
 
 it("refuses a candidate without the project's signature before its checks", async () => {
@@ -18,7 +18,7 @@ it("refuses a candidate without the project's signature before its checks", asyn
   });
   const { ctx, hooks, drain, run } = repo;
   /** @param {string} name - Whose key
-   * @returns Git settings that sign with it */
+   * @returns {Promise<{ publicKey: string; signing: string[][]; }>} Git settings that sign with it */
   const signer = async name => {
     const pair = await generateSshKey(keyTools(), name);
     const file = join(t.paths.home, name);

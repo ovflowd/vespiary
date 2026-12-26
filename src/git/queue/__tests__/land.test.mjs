@@ -9,6 +9,9 @@ import { createTestServices } from '#test/services.mjs';
 
 import { access } from '../land.mjs';
 
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Entry } from '../merge.mjs' */
+
 it('uses valid messages and adds trailers even on fallback', async () => {
   await using t = await createTestServices();
   const messagePath = join(t.paths.home, 'message');
@@ -168,7 +171,7 @@ it('blocks self-approval of a pending Land request from a previous build', async
 
 it('keeps reads of the merge queue out of the audit log', async () => {
   await using t = await createTestServices();
-  const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
+  const ctx = /** @type {ModuleContext} */ (
     /** @type {unknown} */ ({ ...t, log: console })
   );
   const { projects, git, audit } = t.services;
@@ -189,7 +192,7 @@ it('keeps reads of the merge queue out of the audit log', async () => {
     [undefined, 0],
     [true, 1],
   ])) {
-    const entry = /** @type {import('../merge.mjs').Entry} */ ({
+    const entry = /** @type {Entry} */ ({
       id: 'j_1',
       state: 'landing',
     });

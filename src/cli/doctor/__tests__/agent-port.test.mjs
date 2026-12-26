@@ -10,6 +10,7 @@ import { tempDirectory } from '#test/temp.mjs';
 
 import { agentPortCheck } from '../agent-port.mjs';
 
+/** @import { AddressInfo } from 'node:net' */
 /** @import { BootstrapConfig } from '#config/types.d.ts' */
 
 const skip = process.platform === 'win32' && 'no agent user on Windows';
@@ -30,8 +31,7 @@ describe("the daemon's port and jobs", () => {
     agentSocket = socketPath(temp.path, 'launch.sock');
     daemon.listen(0, '127.0.0.1');
     await once(daemon, 'listening');
-    port = /** @type {import('node:net').AddressInfo} */ (daemon.address())
-      .port;
+    port = /** @type {AddressInfo} */ (daemon.address()).port;
     if (!skip) {
       launcher.listen(agentSocket);
       await once(launcher, 'listening');

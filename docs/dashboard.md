@@ -8,7 +8,7 @@ say: hover over it or tap it. The keyboard reaches those that report a problem.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/overview-dark.png">
-  <img src="assets/screenshots/overview-light.png" alt="The Overview page: job, request, approval and token counts, the running orchestrator, running jobs, live activity and the nodes">
+  <img src="assets/screenshots/overview-light.png" alt="The Overview page: job, request, approval and token counts, the running orchestrator, running jobs, a review loop, node capacity and live activity">
 </picture>
 
 ## Notifications
@@ -593,16 +593,14 @@ the REST API with its parameters, body and the roles that may call it.
 
 ## Screenshots
 
-The pictures use fictional demo data and follow your light or dark theme. The Nodes
-screenshot predates the separate **Tunnel** sidebar entry. For the new page in both themes
-and at phone and desktop widths, see **Pages → Tunnel** in Storybook.
+The pictures use fictional demo data and follow your light or dark theme.
 
 <table>
   <tr>
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/overview-dark.png">
-        <img src="assets/screenshots/overview-light.png" alt="The Overview page: job, request, approval and token counts, the running orchestrator, running jobs, live activity and the nodes">
+        <img src="assets/screenshots/overview-light.png" alt="The Overview page: job, request, approval and token counts, the running orchestrator, running jobs, a review loop, node capacity and live activity">
       </picture>
       <p align="center">Overview</p>
     </td>
@@ -641,7 +639,7 @@ and at phone and desktop widths, see **Pages → Tunnel** in Storybook.
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/job-dark.png">
-        <img src="assets/screenshots/job-light.png" alt="A job page: its details, timeline, result, tokens and cost, and CPU and memory charts">
+        <img src="assets/screenshots/job-light.png" alt="A running job: its CPU and memory use and the agent's live transcript, with one command expanded">
       </picture>
       <p align="center">Job</p>
     </td>
@@ -657,7 +655,7 @@ and at phone and desktop widths, see **Pages → Tunnel** in Storybook.
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/approvals-dark.png">
-        <img src="assets/screenshots/approvals-light.png" alt="The Approvals page: a queue clear near its deadline and a write-back to a file remote listing its files">
+        <img src="assets/screenshots/approvals-light.png" alt="The Approvals page: a deployment and a migration waiting for a decision, each with Approve and Deny">
       </picture>
       <p align="center">Approvals</p>
     </td>
@@ -673,7 +671,7 @@ and at phone and desktop widths, see **Pages → Tunnel** in Storybook.
     <td width="50%">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/nodes-dark.png">
-        <img src="assets/screenshots/nodes-light.png" alt="The Nodes page: the leader and satellites with their health, capabilities and actions">
+        <img src="assets/screenshots/nodes-light.png" alt="The Nodes page: the leader, a GPU node and another satellite with their health, running jobs and capabilities">
       </picture>
       <p align="center">Nodes</p>
     </td>

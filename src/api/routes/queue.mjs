@@ -7,9 +7,12 @@ import {
 } from '#services/constants.mjs';
 import { listView, viewJobs } from '#services/list-view.mjs';
 
+import { authOf } from '../auth/caller.mjs';
 import { requireAction, requireAdmin, requireRead } from '../auth/guard.mjs';
 import { listProjectScope, withVisibleParents } from '../auth/scope.mjs';
-import { authOf, jobSearchQuery, mountRoutes, validate } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { jobSearchQuery } from '../query-schemas.mjs';
+import { validate } from '../validation.mjs';
 import { againJob } from './queue-again.mjs';
 import { cancelJob, clearQueue, control, setModel } from './queue-controls.mjs';
 import { enqueue, rerunJob } from './queue-enqueue.mjs';
@@ -20,9 +23,6 @@ import { moveJob, setPriority } from './queue-order.mjs';
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
 export { againBody } from './queue-again.mjs';
-export { cancelBody, clearBody } from './queue-controls.mjs';
-export { rerunBody } from './queue-enqueue.mjs';
-export { moveBody, priorityBody } from './queue-order.mjs';
 
 export const listQuery = z.object({
   state: z.enum(JOB_STATES).optional(),
@@ -40,7 +40,11 @@ export const listQuery = z.object({
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns The queued jobs and visible counts
+ * @returns {Promise<{
+ * jobs: ReturnType<typeof viewJobs>,
+ * held: Awaited<ReturnType<RouteContext['services']['queue']['holds']>>,
+ * total: number, waiting: number, next: string | null
+ * }>} Queue view and counts for the visible projects
  */
 const listQueue = async (ctx, request) => {
   const query = validate(listQuery, request.query, 'query');

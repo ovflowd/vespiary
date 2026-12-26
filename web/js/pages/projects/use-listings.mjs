@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
 import { SEARCH_DEBOUNCE_MS } from '../../lib/constants.mjs';
-import { useDebounced, useResource } from '../../lib/hooks.mjs';
+import { useDebounced } from '../../lib/use-poll.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { listingOf, listingQuery, NO_LISTING } from './import-sources.mjs';
 
 /** @import { Resource } from '../../types.d.ts' */

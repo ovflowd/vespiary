@@ -1,6 +1,7 @@
 import { MINUTE_MS } from '#core/constants.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
 import { lstatOrNull } from '#core/fs.mjs';
+import { isProcessAlive } from '#core/proc.mjs';
 
 import { keepLoginsCurrent } from './account-lending.mjs';
 import { NO_PID_GRACE_MS, SETUP_TIMEOUT_MS } from './constants.mjs';
@@ -9,7 +10,6 @@ import { lazyProcesses } from './job-activity.mjs';
 import { readPid, readStatus } from './job-files.mjs';
 import { syncUsage } from './job-usage.mjs';
 import { resumeMemoryJob } from './pool/pressure.mjs';
-import { isProcessAlive } from './proc.mjs';
 import { bestEffort, track } from './runtime.mjs';
 import { alert } from './save-branch.mjs';
 import { lookForStall, lookForStarts } from './stall.mjs';

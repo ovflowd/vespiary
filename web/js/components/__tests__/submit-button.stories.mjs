@@ -1,5 +1,5 @@
 import { html } from '../../lib/html.mjs';
-import { SubmitButton } from '../buttons.mjs';
+import { SubmitButton } from '../buttons/submit-button.mjs';
 import { Icon } from '../icons.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */

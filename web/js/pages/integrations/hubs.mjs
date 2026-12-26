@@ -2,7 +2,7 @@ import { useRef, useState } from 'preact/hooks';
 
 import { confirmAction } from '../../components/dialog.mjs';
 import { safeHref } from '../../components/markdown/urls.mjs';
-import { Card } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
 import { downloadBlob } from '../../lib/download.mjs';
 import { html } from '../../lib/html.mjs';
 import { useCatalogDraft } from './catalog-draft.mjs';

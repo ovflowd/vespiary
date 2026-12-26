@@ -1,5 +1,5 @@
 import { unavailable } from '#core/errors.mjs';
-import { scrubText } from '#services/logs.mjs';
+import { scrubText } from '#services/logs/redaction.mjs';
 
 import { REMOVE_TIMEOUT_MS } from './constants.mjs';
 

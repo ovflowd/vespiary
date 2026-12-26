@@ -1,39 +1,33 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton, SecretOnce } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
+import { SecretOnce } from '../../components/buttons/secret-once.mjs';
 import { CliCommands } from '../../components/cli-commands.mjs';
 import {
   confirmAction,
   DialogActions,
   Modal,
 } from '../../components/dialog.mjs';
-import {
-  CheckField,
-  Fieldset,
-  FormActions,
-  SelectField,
-  TextField,
-} from '../../components/fields.mjs';
+import { CheckField } from '../../components/fields/check-field.mjs';
+import { Fieldset } from '../../components/fields/fieldset.mjs';
+import { FormActions } from '../../components/fields/form-actions.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { Icon } from '../../components/icons.mjs';
-import { useRecords } from '../../components/pagination.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import { Snippet } from '../../components/snippet.mjs';
 import { TokenLabel } from '../../components/token-label.mjs';
-import {
-  ACTIONS_COLUMN,
-  Badge,
-  Card,
-  DataTable,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  Time,
-} from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { ACTIONS_COLUMN, DataTable } from '../../components/ui/data-table.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Loaded } from '../../components/ui/loaded.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { TOKEN_PERMISSIONS } from '../../lib/constants.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin, rights } from '../../lib/rights.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
@@ -42,6 +36,8 @@ import {
   draftFields,
   useDraftForm,
 } from '../../lib/use-draft-form.mjs';
+import { useRecords } from '../../lib/use-pagination.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { scopeId, useNames } from './names.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */

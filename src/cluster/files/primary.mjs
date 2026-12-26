@@ -195,7 +195,6 @@ export const fetchAccess = (policy, target) => {
  * callers: the MCP tools ask a human, admins on the API and CLI act at once.
  *
  * @param {ModuleContext} ctx - The module context
- * @returns The node files helper
  */
 export const createNodeFiles = ctx => ({
   /**

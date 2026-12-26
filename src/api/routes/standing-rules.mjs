@@ -4,7 +4,8 @@ import { listed } from '#access/sensitive.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { ruleInput } from '#services/standing-approvals.mjs';
 
-import { authOf, validate } from '../helpers.mjs';
+import { authOf } from '../auth/caller.mjs';
+import { validate } from '../validation.mjs';
 import { assertOwner } from './approval-batch.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */

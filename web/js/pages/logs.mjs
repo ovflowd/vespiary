@@ -6,15 +6,18 @@ import { Icon } from '../components/icons.mjs';
 import { LiveBadge } from '../components/live-badge.mjs';
 import { LogTable } from '../components/log-table.mjs';
 import { usePaging } from '../components/paging.mjs';
-import { Card, Empty, ErrorNotice, PageHeader } from '../components/ui.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { Empty } from '../components/ui/empty.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
 import { api } from '../lib/api.mjs';
 import { plural } from '../lib/format.mjs';
-import { followLive, useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { subscribe } from '../lib/live.mjs';
 import { PageBudget, readMore, REPLAY } from '../lib/paging.mjs';
 import { useProjects } from '../lib/resources.mjs';
 import { location, setQuery } from '../lib/router.mjs';
+import { followLive, useResource } from '../lib/use-resource.mjs';
 import { LIVE_LIST_TOP_PX, scrollToNewest } from './live-list-scroll.mjs';
 import { filtersOf, LogFiltersBar } from './logs/filters.mjs';
 import { useLogNames } from './logs/references.mjs';
@@ -187,8 +190,11 @@ const reveal = (waiting, setEntries, setWaiting, first) => () => {
  * again instead.
  *
  * @param {LogFilters} filters - The filters
- * @returns The entries, those waiting, the state of the reads and what
- * changes them
+ * @returns {{
+ * entries: LogEntry[], waiting: LogEntry[], loading: boolean,
+ * paging: ReturnType<typeof usePaging>, error: Error | null,
+ * showWaiting: () => void, retry: () => Promise<void>
+ * }} Live entries, buffered updates and paging controls
  */
 const useLog = filters => {
   const [entries, setEntries] = useState(/** @type {LogEntry[]} */ ([]));

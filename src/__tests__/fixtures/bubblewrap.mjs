@@ -8,6 +8,8 @@ import {
   restrictWrites,
 } from '#executor/sandbox-probe.mjs';
 
+/** @import { TestContext } from 'node:test' */
+
 // On a read-only procfs, bwrap's mapping helper can outlive its parent
 // holding the output pipes open until the command times out. For all other
 // errors let bubblewrap itself decide whether it can create a namespace.
@@ -37,7 +39,7 @@ export async function reviewSandboxProblem() {
 }
 
 /**
- * @param {import('node:test').TestContext} t - The test needing real isolation
+ * @param {TestContext} t - The test needing real isolation
  * @returns {Promise<boolean>} Whether this machine can sandbox reviews
  */
 export async function reviewSandbox(t) {
@@ -50,7 +52,7 @@ export async function reviewSandbox(t) {
 }
 
 /**
- * @param {import('node:test').TestContext} t - Test of a particular proc mount
+ * @param {TestContext} t - Test of a particular proc mount
  * @param {'mount'|'shared'} [mode] - How to provide /proc
  * @returns {Promise<boolean>} Whether bubblewrap can make that mount
  */

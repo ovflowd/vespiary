@@ -7,7 +7,7 @@ import { INSTALL_TIMEOUT_MS } from '#cli/constants.mjs';
 import { which } from '#cli/system.mjs';
 import { minimalEnv, npmEnv, runCommand } from '#core/process.mjs';
 import { ownCommand } from '#core/umask.mjs';
-import { AGENTS, planAgentInstall } from '#providers/installers.mjs';
+import { AGENTS, planAgentInstall } from '#providers/install-plan.mjs';
 
 /** @typedef {keyof typeof AGENTS|'gh'|'glab'} Tool */
 

@@ -5,8 +5,8 @@ import { LONGEST_TURN_MS } from '#store/constants.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { countTurns, slowReads } from '#test/turns.mjs';
 
+import { control } from '../control.mjs';
 import { prune } from '../hygiene.mjs';
-import { control } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
 import { entriesOf, lab, submitAll } from './queue-lab.mjs';
 

@@ -3,22 +3,20 @@ import { useState } from 'preact/hooks';
 import { Modal } from '../components/dialog.mjs';
 import { AccountForm } from '../components/forms/account-form.mjs';
 import { Icon } from '../components/icons.mjs';
-import { useRecords } from '../components/pagination.mjs';
 import { ProviderStatus } from '../components/providers.mjs';
 import { RowCards } from '../components/row-cards.mjs';
-import {
-  ACTIONS_COLUMN,
-  Card,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  SectionHeader,
-} from '../components/ui.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { ACTIONS_COLUMN } from '../components/ui/data-table.mjs';
+import { Empty } from '../components/ui/empty.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { Loaded } from '../components/ui/loaded.mjs';
+import { SectionHeader } from '../components/ui/section-header.mjs';
 import { useWindowsByAccount } from '../components/usage-windows.mjs';
 import { PROVIDERS } from '../lib/constants.mjs';
 import { html } from '../lib/html.mjs';
 import { canSignIn } from '../lib/login.mjs';
 import { useAccounts } from '../lib/resources.mjs';
+import { useRecords } from '../lib/use-pagination.mjs';
 import {
   ChangeWeight,
   ReplaceSecretDialog,

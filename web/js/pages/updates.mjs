@@ -1,17 +1,15 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton } from '../components/buttons.mjs';
+import { ActionButton } from '../components/buttons/action-button.mjs';
 import { CliCommands } from '../components/cli-commands.mjs';
 import { Icon } from '../components/icons.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
-import {
-  Card,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  PageHeader,
-  Time,
-} from '../components/ui.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { Empty } from '../components/ui/empty.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { Loaded } from '../components/ui/loaded.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
+import { Time } from '../components/ui/time.mjs';
 import { advisoryError } from '../lib/advisories.mjs';
 import { html } from '../lib/html.mjs';
 import { useUpdates } from '../lib/resources.mjs';

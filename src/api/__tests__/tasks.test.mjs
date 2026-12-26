@@ -9,6 +9,7 @@ import { SESSION_COOKIE_INSECURE } from '../constants.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { Project } from '#services/types.d.ts' */
+/** @import { TestContext } from 'node:test' */
 
 /** @type {TestDaemon} */
 let d;
@@ -111,7 +112,7 @@ beforeEach(async t => {
   await d.services.jobs.remove({ all: true }, { by: 'cli' });
   host = {};
   asked.length = 0;
-  /** @type {import('node:test').TestContext} */ (t).mock.method(
+  /** @type {TestContext} */ (t).mock.method(
     d.services.issues,
     'visibleLinks',
     async (

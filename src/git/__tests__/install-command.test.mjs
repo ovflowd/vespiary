@@ -21,7 +21,7 @@ it("names how the project's packages are installed", async () => {
   await mkdir(repo, { recursive: true });
   git(repo, ['init', '-q', '-b', 'work']);
   /** @param {string} file - Added to the target
-   * @returns What the project page offers now */
+   * @returns {Promise<string[] | null>} What the project page offers now */
   const add = async file => {
     await writeFile(join(repo, file), '{}');
     git(repo, ['add', file]);

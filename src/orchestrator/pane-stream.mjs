@@ -1,13 +1,14 @@
+import { authOf } from '#api/auth/caller.mjs';
 import {
   authOfSession,
   authOfToken,
   revocationKeys,
 } from '#api/auth/rights.mjs';
 import { accessHolds } from '#api/auth/scope.mjs';
-import { authOf } from '#api/helpers.mjs';
 import { closeWhenAccessEnds, openSse } from '#api/sse.mjs';
 import { VespiaryError } from '#core/errors.mjs';
 
+/** @import { FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { Auth, RouteContext, SseStream } from '#api/types.d.ts' */
 /** @import { ConsoleSize } from '#web/lib/console-size.mjs' */
 /** @typedef {(size?:ConsoleSize)=>Promise<boolean>} Resize */
@@ -217,8 +218,8 @@ const subscribe = (feeds, { id, feed, reader, resize }) => {
 };
 
 /**
- * @param {import('fastify').FastifyRequest} request - Authenticated reader
- * @param {import('fastify').FastifyReply} reply - Event response
+ * @param {FastifyRequest} request - Authenticated reader
+ * @param {FastifyReply} reply - Event response
  * @param {RouteContext} ctx - Server resources
  * @param {{size?:ConsoleSize,resize?:Resize,id:string,capture:()=>Promise<Frame>}} source - Canonical id and masked snapshot
  */

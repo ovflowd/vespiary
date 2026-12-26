@@ -3,14 +3,15 @@ import { readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { dropJail } from '#executor/git-jail/index.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 import { useTestJail } from '#test/git-jail.mjs';
 import { useFixtureUmask } from '#test/host.mjs';
 
-import { createJanitorModule, recordPass } from '../index.mjs';
+import { recordPass } from '../report.mjs';
+import { createJanitorModule } from '../schedule.mjs';
 
 /** @import { TestContext } from 'node:test' */
 /** @import { JanitorReport } from '../types.d.ts' */

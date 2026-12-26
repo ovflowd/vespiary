@@ -16,10 +16,21 @@ import {
   usageProbe,
 } from './wake.mjs';
 
+/** @import { TmuxDriver } from './tmux/driver.mjs' */
 /** @import { UsageLimit } from '#providers/types.d.ts' */
 /** @import { HeadlessDriver } from './headless-driver.mjs' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
-/** @import { Prepared, SavedSession, TurnResult } from './types.d.ts' */
+/**
+ * @import {
+ *   GuardAction,
+ *   GuardState,
+ *   PaneObservation,
+ *   PendingWork,
+ *   Prepared,
+ *   SavedSession,
+ *   TurnResult,
+ * } from './types.d.ts'
+ */
 
 const QUEUED_RETRY_MS = 60_000;
 
@@ -286,8 +297,8 @@ export const startFresh = async (driver, provider, reason) => {
 
 /**
  * @param {HeadlessDriver} driver - Active session
- * @param {Extract<import('./types.d.ts').GuardAction,{type:'nudge'|'heartbeat'}>} action - Wake to deliver
- * @param {import('./types.d.ts').GuardState} planned - Guard state after delivery
+ * @param {Extract<GuardAction,{type:'nudge'|'heartbeat'}>} action - Wake to deliver
+ * @param {GuardState} planned - Guard state after delivery
  */
 export const startWake = (driver, action, planned) => {
   const { runtime } = driver;
@@ -325,7 +336,7 @@ export const startWake = (driver, action, planned) => {
 /**
  * Rebuild a queued no-text wake against the revisions actually delivered.
  * @param {WakeMessage} message - Stored message
- * @param {import('./types.d.ts').PendingWork} pending - Current queue
+ * @param {PendingWork} pending - Current queue
  */
 const queuedLine = (message, pending) =>
   message.reason === 'manual' && message.by
@@ -401,8 +412,8 @@ export const deliverQueued = async driver => {
 
 /**
  * A manual restart can switch modes before the headless debounce expires.
- * @param {import('./tmux/driver.mjs').TmuxDriver} driver - Active session
- * @param {Extract<import('./types.d.ts').GuardAction,{type:'queued'}>} [retry] - Guard-approved recovery
+ * @param {TmuxDriver} driver - Active session
+ * @param {Extract<GuardAction,{type:'queued'}>} [retry] - Guard-approved recovery
  */
 export const deliverQueuedToPane = async (driver, retry) => {
   const { runtime } = driver;
@@ -449,7 +460,7 @@ export const deliverQueuedToPane = async (driver, retry) => {
 /**
  * Leave delivery receipts provisional until the turn succeeds.
  * @param {OrchestratorRuntime} runtime - Active session
- * @param {import('./types.d.ts').PaneObservation} observation - Last turn
+ * @param {PaneObservation} observation - Last turn
  */
 export const evaluateHeadless = async (runtime, observation) => {
   const settings = await runtime.orchestratorSettings();
@@ -476,7 +487,7 @@ export const evaluateHeadless = async (runtime, observation) => {
 /**
  * @param {OrchestratorRuntime} runtime - Active session
  * @param {string[]} refs - Decisions named in a completed turn
- * @param {import('./types.d.ts').PendingWork['requests']} requests - Delivered requests
+ * @param {PendingWork['requests']} requests - Delivered requests
  */
 export const acknowledgeDecisions = async (runtime, refs, requests) => {
   if (!refs.length && !requests.length) {
@@ -493,7 +504,7 @@ export const acknowledgeDecisions = async (runtime, refs, requests) => {
  * Settle a completed headless turn: file a decision it left as a question, then
  * record what it received.
  * @param {OrchestratorRuntime} runtime - Active session
- * @param {{refs: string[], requests: import('./types.d.ts').PendingWork['requests']}} receipt - Delivered decisions and requests
+ * @param {{refs: string[], requests: PendingWork['requests']}} receipt - Delivered decisions and requests
  * @param {string} text - The turn's assistant text
  */
 export const completeTurn = async (runtime, { refs, requests }, text) => {

@@ -10,6 +10,8 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { createMessagingModule } from '../index.mjs';
 
+/** @import { AddressInfo } from 'node:net' */
+
 const ALICE = { id: 4242, is_bot: false, first_name: 'Alice' };
 const CHAT = { id: ALICE.id, type: 'private', first_name: 'Alice' };
 const BOT = { id: 999, is_bot: true, first_name: 'V', username: 'v_bot' };
@@ -47,9 +49,7 @@ async function startBotApi() {
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const { port } = /** @type {import('node:net').AddressInfo} */ (
-    server.address()
-  );
+  const { port } = /** @type {AddressInfo} */ (server.address());
 
   return {
     sent,

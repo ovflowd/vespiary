@@ -7,7 +7,7 @@ import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
 import { channelAction } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
-import { fromJson, toJson } from '#services/utils.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 import { TERMS } from '#web/lib/terms.mjs';
 
 /** @import { Approval, Services } from '#services/types.d.ts' */

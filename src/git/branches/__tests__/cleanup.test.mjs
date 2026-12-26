@@ -22,6 +22,7 @@ import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
+/** @import { Entry } from '../../queue/merge.mjs' */
 /** @import {TestServices} from '#test/types.d.ts' */
 const source = 'https://github.com/acme/demo.git';
 const root = 'GET https://api.github.com/repos/acme/demo';
@@ -738,7 +739,7 @@ it('still knows what landed after the queue dropped its history', async () => {
 
   const receipt = JSON.stringify([f.project.id, f.project.source, work.name]);
   await t.services.kv.set('git-created', receipt, { commit: head });
-  /** @type {import('../../queue/merge.mjs').Entry} */
+  /** @type {Entry} */
   const entry = {
     id: work.id,
     head,

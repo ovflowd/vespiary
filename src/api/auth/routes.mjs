@@ -1,4 +1,4 @@
-import { mountRoutes } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
 import { ADMIN_ROUTES } from './admin.mjs';
 import { createAuthContext } from './context.mjs';
 import { LOGIN_ROUTES } from './login.mjs';

@@ -1,5 +1,5 @@
-import { idParams } from '#api/helpers.mjs';
 import { listQuery as accountsQuery } from '#api/routes/accounts.mjs';
+import { idParams } from '#api/validation.mjs';
 import { signInQrQuery } from '#core/qr.mjs';
 import { acceptance } from '#integrations/terms.mjs';
 import { conformBody } from '#providers/conformance/routes.mjs';

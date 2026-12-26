@@ -1,6 +1,8 @@
 import { policyFor } from '#git/queue/policy.mjs';
 import { readLane } from '#git/queue/state.mjs';
 import { group } from '#git/queue/summary.mjs';
+import { fromJson } from '#store/columns.mjs';
+import { inProjects, sqlList, whereClause } from '#store/sql.mjs';
 
 import { ACTIVE_STATES, TASK_STATES } from '../constants.mjs';
 import { createKvService } from '../kv.mjs';
@@ -10,9 +12,8 @@ import {
   manualReviewStatuses,
   resumable,
 } from '../review/state.mjs';
-import { fromJson, inProjects, sqlList, whereClause } from '../utils.mjs';
 
-/** @import { Row } from '#store/types.d.ts' */
+/** @import { Row, SqlValue } from '#store/types.d.ts' */
 /** @import { Entry, Lane } from '#git/queue/merge.mjs' */
 /** @import { Project, ServiceDeps } from '../types.d.ts' */
 /** @import { IssueDeps, IssueSummary, Landing, Task, TaskPage, TaskQuery, TaskState } from './types.d.ts' */
@@ -132,7 +133,7 @@ const builtOn = row => servedBy(row) ?? (row.continues ? row.parent_id : null);
  * rounds to get to those.
  *
  * @param {ServiceDeps} deps - The store
- * @param {import('#store/types.d.ts').SqlValue[]} ids - The jobs
+ * @param {SqlValue[]} ids - The jobs
  * @returns {Promise<Row[]>} Those that were not deleted
  */
 const jobsById = async ({ store }, ids) =>

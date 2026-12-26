@@ -1,7 +1,7 @@
 import { isBeyondRoles } from '#access/groups.mjs';
 import { bootstrapFileSchema } from '#config/bootstrap-schema.mjs';
+import { isPlainObject } from '#config/plain-object.mjs';
 import { secretPaths, SETTINGS_SECTIONS } from '#config/settings.mjs';
-import { isPlainObject } from '#config/utils.mjs';
 import { invalid } from '#core/errors.mjs';
 import { getAt, setAt } from '#core/value-path.mjs';
 import { isFileProject } from '#services/projects.mjs';

@@ -12,6 +12,8 @@ import { retireFailed, tidy } from './retention.mjs';
 import { includesCommit } from './reviewed-range.mjs';
 import { sourceBranch } from './state.mjs';
 import { failureText, group } from './summary.mjs';
+
+/** @import { GitOptions } from '#executor/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project, Job} from '#services/types.d.ts' */
 /** @import {Entry,Lane} from './merge.mjs' */
@@ -56,7 +58,7 @@ export const completeReport = 'INTEGRATED\nEQUIVALENCE: COMPLETE';
 
 /** Patch IDs ignore whitespace and survive reverts. Require a clean merge of
  * the exact reviewed change that leaves the target tree unchanged.
- * @param {import('#executor/types.d.ts').GitOptions} options - Private repo
+ * @param {GitOptions} options - Private repo
  * @param {{source:string,tip:string}} target - Protected branch
  * @param {Entry} entry - Reviewed revision
  */
@@ -146,7 +148,7 @@ async function boundaries(ctx, p, lane, entries) {
   return unproven;
 }
 
-/** @param {import('#executor/types.d.ts').GitOptions} options - Private repo
+/** @param {GitOptions} options - Private repo
  * @param {string} source - Pinned remote
  * @param {Entry} entry - Latest approved work
  * @param {string[]} bases - Contiguous boundaries */
@@ -176,7 +178,7 @@ const advertised = output =>
   );
 
 /** Overlapping paths could cancel a change from an earlier review.
- * @param {import('#executor/types.d.ts').GitOptions} options - Local history
+ * @param {GitOptions} options - Local history
  * @param {string} head - Newest commit
  * @param {string[]} ranges - Newest boundary first */
 async function combine(options, head, ranges) {
@@ -215,7 +217,7 @@ function batch(entries) {
 
 /** One unreadable change must not hold up the others.
  * @param {ModuleContext} ctx - Daemon
- * @param {import('#executor/types.d.ts').GitOptions} options - Private repo
+ * @param {GitOptions} options - Private repo
  * @param {{source:string,tip:string,base:string}} target - Protected branch
  * @param {Entry} entry - Reviewed work */
 async function compare(ctx, options, target, entry) {

@@ -8,8 +8,9 @@ import {
   AdvisoryToggle,
 } from '../advisories.mjs';
 import { RowCards } from '../row-cards.mjs';
-import { Card } from '../ui.mjs';
+import { Card } from '../ui/card.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const GHSA = {
@@ -57,7 +58,7 @@ const item = advisories => ({
  *
  * @param {{ item: any, open?: boolean }} props - The component, and whether
  * its advisories start shown
- * @returns {import('../../types.d.ts').Markup} The table
+ * @returns {Markup} The table
  */
 const Row = ({ item: component, open = false }) =>
   html`<${Card} title="build-1">

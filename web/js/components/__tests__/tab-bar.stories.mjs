@@ -4,7 +4,9 @@ import { expect, waitFor } from 'storybook/test';
 import { html } from '../../lib/html.mjs';
 import { TabBar, TabLabel } from '../tab-bar.mjs';
 import { TabPanel } from '../tabs.mjs';
-import { Badge, Card, StateBadge } from '../ui.mjs';
+import { Badge } from '../ui/badge.mjs';
+import { Card } from '../ui/card.mjs';
+import { StateBadge } from '../ui/state-badge.mjs';
 import layout from './story-layout.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */

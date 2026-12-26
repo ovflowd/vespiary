@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { providerOverrides } from '#config/effort.mjs';
+import { isPlainObject } from '#config/plain-object.mjs';
 import {
   storedProjectReview,
   spawnPolicy,
@@ -8,7 +9,7 @@ import {
 } from '#config/sections/agents.mjs';
 import { projectPolicy } from '#config/sections/git-policy.mjs';
 import { landPolicy, storedPolicy } from '#config/sections/merge-queue.mjs';
-import { isPlainObject } from '#config/utils.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 
 import { ciSettings } from './ci.mjs';
 import { issuePolicy } from './issues/references.mjs';
@@ -16,9 +17,10 @@ import { patterns } from './job-branch.mjs';
 import { parseReview, toJob } from './job-model.mjs';
 import { setValue } from './kv.mjs';
 import { reviewPolicy } from './review/policy.mjs';
-import { fromJson, toJson } from './utils.mjs';
+
+/** @import { enqueueSchema } from './queue/enqueue.mjs' */
 /** @import {Row} from '#store/types.d.ts' */
-/** @import {Job,ServiceDeps} from './types.d.ts' */
+/** @import { Job, JobResult, ServiceDeps } from './types.d.ts' */
 /** A fix branch may have a different job ID from the root of its series, and a
  * different name from the branch of the first round. A round that failed or was
  * cancelled left nothing to land, so the one before it still counts.
@@ -95,7 +97,7 @@ export async function latestReview({ store }, id) {
   return job;
 }
 /** @param {ServiceDeps['store']} store - Job store
- * @param {z.output<typeof import('./queue/manage.mjs').enqueueSchema>} data - Validated job */
+ * @param {z.output<typeof enqueueSchema>} data - Validated job */
 export async function pinReview(store, data) {
   if (data.kind === 'review' && data.parentId) {
     data.mode ??= 'ro';
@@ -112,8 +114,8 @@ export async function pinReview(store, data) {
   }
 }
 /** @param {ServiceDeps} deps - Queue store
- * @param {import('#store/types.d.ts').Row} row - Completed job
- * @param {import('./types.d.ts').JobResult} result - Executor outcome
+ * @param {Row} row - Completed job
+ * @param {JobResult} result - Executor outcome
  * @param {number} now - Finish time
  * @returns {Promise<boolean>} Whether the review approved its work */
 export async function enrollReview(deps, row, result, now) {

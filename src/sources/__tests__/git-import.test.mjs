@@ -7,13 +7,10 @@ import { appKey } from '#test/app-key.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import {
-  accountRepos,
-  gitSources,
-  importGitProject,
-  repoBranches,
-} from '../git-import.mjs';
+import { accountRepos, gitSources } from '../account-repos.mjs';
+import { importGitProject } from '../git-import.mjs';
 import { reposQuery } from '../git-routes.mjs';
+import { repoBranches } from '../repo-branches.mjs';
 
 /** @import { GitImportDeps } from '../types.d.ts' */
 

@@ -1,4 +1,4 @@
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { Entry } from '../../components/key-values.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
 import { dateTime, providerLabel } from '../../lib/format.mjs';

@@ -1,9 +1,9 @@
-import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, resolve } from 'node:path';
 
 import { configLocation } from '#config/bootstrap.mjs';
 import { forbidden } from '#core/errors.mjs';
+import { pathExistsSync } from '#core/file-entry.mjs';
 import { lstatOrNull } from '#core/fs.mjs';
 import { isRoot, othersOnTheWay } from '#core/owners.mjs';
 import { createPaths } from '#core/paths.mjs';
@@ -341,7 +341,7 @@ const assertOwnDaemon = async (name, opts, call) => {
   };
   const home = await assertOwnConfig(options, call);
 
-  if (!named && !options.home && !options.configFile && !existsSync(home)) {
+  if (!named && !options.home && !options.configFile && !pathExistsSync(home)) {
     await assertOwnService(call);
   }
 };

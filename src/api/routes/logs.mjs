@@ -8,14 +8,18 @@ import {
   LOG_LEVEL_NAMES,
   LOG_LEVELS,
 } from '#services/log-levels.mjs';
-import { cursorOf, LOG_PAGE, MAX_LOG_PAGE } from '#services/logs.mjs';
+import { cursorOf } from '#services/logs/cursor.mjs';
+import { LOG_PAGE, MAX_LOG_PAGE } from '#services/logs/index.mjs';
 import { canReadAlert } from '#services/notification-posts.mjs';
 
+import { authOf } from '../auth/caller.mjs';
 import { requireRead } from '../auth/guard.mjs';
 import { eventScope, visibleProject } from '../auth/scope.mjs';
 import { RECENT_SCAN_PAGES } from '../constants.mjs';
 import { continuation } from '../continuation.mjs';
-import { authOf, mountRoutes, queryList, validate } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { queryList } from '../query-schemas.mjs';
+import { validate } from '../validation.mjs';
 import { timeSchema } from './usage.mjs';
 
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
@@ -29,7 +33,6 @@ import { timeSchema } from './usage.mjs';
  * The query of `GET /logs`; its times are read against the clock's now.
  *
  * @param {Clock} clock - The clock
- * @returns The query schema
  */
 export const logsQuery = clock =>
   z.object({

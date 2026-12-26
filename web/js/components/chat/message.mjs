@@ -2,10 +2,10 @@ import { useState } from 'preact/hooks';
 
 import { api, ApiError } from '../../lib/api.mjs';
 import { bytes, clock, dateTime } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { classes, html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
-import { useApprovalFacts } from '../../pages/approvals/facts.mjs';
+import { useApprovalFacts } from '../../lib/use-approval-facts.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { ApprovalCard } from '../approval-card.mjs';
 import { countWords } from '../count-label.mjs';
 import { Modal } from '../dialog.mjs';

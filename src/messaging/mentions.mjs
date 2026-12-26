@@ -6,11 +6,13 @@ import {
 } from './constants.mjs';
 import { enqueueInternal } from './outbox.mjs';
 
+/** @import { Clock } from '#core/types.d.ts' */
+/** @import { Logger } from 'pino' */
 /** @import {Services} from '#services/types.d.ts' */
 
 /**
  * Resolve stable mentions to verified people and send a content-free notice.
- * @param {{services:Services,log?:import('pino').Logger,clock:import('#core/types.d.ts').Clock}} deps - Notification services
+ * @param {{services:Services,log?:Logger,clock:Clock}} deps - Notification services
  * @param {string} text - Stored message
  * @param {string|null|undefined} sender - Person who wrote it
  * @param {string} [projectId] - Scope to this project's readers

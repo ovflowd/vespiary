@@ -1,18 +1,20 @@
 import { computed, signal as observable } from '@preact/signals';
 
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { CopyTime } from '../../components/exact-time.mjs';
-import { CheckField } from '../../components/fields.mjs';
+import { CheckField } from '../../components/fields/check-field.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { MarkdownField } from '../../components/markdown-field.mjs';
 import { Markdown } from '../../components/markdown.mjs';
 import { PagingFooter, useWindowedList } from '../../components/paging.mjs';
 import { RequestState } from '../../components/request-state.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { Badge, Card, ErrorNotice, Time } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { afterRow } from '../../lib/list-focus.mjs';
 import { requestDraft } from '../../lib/request-drafts.mjs';
@@ -24,9 +26,11 @@ import {
 import { isAdmin, owesReply } from '../../lib/rights.mjs';
 import { authState } from '../../lib/session.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { SingleView } from '../approvals/single.mjs';
 import { Requester } from './request-list.mjs';
 
+/** @import { Signal } from '@preact/signals' */
 /** @import { Markup } from '../../types.d.ts' */
 
 /**
@@ -61,7 +65,7 @@ const Replies = ({ replies, openRouteLinksInNewTab }) => {
 };
 
 /** @typedef {{ text: string, close: boolean, busy: boolean, pendingClose?: boolean }} ReplyDraft */
-/** @type {Map<string, import('@preact/signals').Signal<ReplyDraft>>} */
+/** @type {Map<string, Signal<ReplyDraft>>} */
 const drafts = new Map();
 const draftOwner = computed(() => {
   const user = authState.value?.user;

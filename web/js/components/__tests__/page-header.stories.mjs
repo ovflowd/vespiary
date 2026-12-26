@@ -2,10 +2,12 @@ import { expect } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { CliCommands } from '../cli-commands.mjs';
-import { SelectField } from '../fields.mjs';
+import { SelectField } from '../fields/select-field.mjs';
 import { FilterChips } from '../filter-chips.mjs';
 import { FilterBar } from '../list-controls.mjs';
-import { Badge, PageHeader, SectionHeader } from '../ui.mjs';
+import { Badge } from '../ui/badge.mjs';
+import { PageHeader } from '../ui/page-header.mjs';
+import { SectionHeader } from '../ui/section-header.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

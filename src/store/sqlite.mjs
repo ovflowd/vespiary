@@ -13,12 +13,13 @@ import {
   STATEMENT_CACHE_SIZE,
 } from './constants.mjs';
 import { duplicateKey } from './errors.mjs';
+import { createFairMutex } from './mutex.mjs';
+import { routeQueries } from './query-router.mjs';
 import {
   checkSqliteCopy,
   inspectSqliteFiles,
   restrictSqliteFiles,
 } from './sqlite-files.mjs';
-import { createFairMutex, routeQueries } from './utils.mjs';
 
 /** @import { StatementSync } from 'node:sqlite' */
 /**

@@ -11,6 +11,7 @@ import { effectivePolicy } from '#git/policy.mjs';
 import { DEFAULT_BRANCH_PREFIX, COMMIT_SUBJECT_MAX } from './constants.mjs';
 import { reviewContext } from './review/context.mjs';
 
+/** @import { Settings } from '#config/types.d.ts' */
 /** @import { Job, RequestDeps } from './types.d.ts' */
 /** @typedef {{deps: RequestDeps,job: Job,question:string}} Context */
 
@@ -144,8 +145,7 @@ const normalized = text =>
  */
 const standing = async (deps, question) => {
   const { value, version } = await deps.settings.entry('requests');
-  const { standingAnswers } =
-    /** @type {import('#config/types.d.ts').Settings['requests']} */ (value);
+  const { standingAnswers } = /** @type {Settings['requests']} */ (value);
   const index = standingAnswers.findIndex(
     rule => normalized(rule.question) === normalized(question)
   );

@@ -24,9 +24,6 @@ import { GIT_ACTIONS } from './sensitive-actions.mjs';
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { GitRouteContext } from './routes.mjs' */
 
-export { idParams, mappingBody, projectParams } from './manage-inputs.mjs';
-export { projectRows } from './mapping-routes.mjs';
-
 /**
  * The account, device sign-in, profile and mapping routes.
  *

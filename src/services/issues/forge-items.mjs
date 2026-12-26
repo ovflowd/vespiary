@@ -4,7 +4,16 @@ import { cutText, truncate } from '#core/text.mjs';
 
 import { forgeUpdate } from './forge-update.mjs';
 
-/** @import {ForgeRequest, IssueItem, IssueProvider, IssueRepository, ItemKind} from './types.d.ts' */
+/**
+ * @import {
+ *   ForgeRequest,
+ *   IssueItem,
+ *   IssuePatch,
+ *   IssueProvider,
+ *   IssueRepository,
+ *   ItemKind,
+ * } from './types.d.ts'
+ */
 /** @typedef {{repo:IssueRepository, request:ForgeRequest, now:()=>number}} Adapter */
 
 const plural = { issue: 'issues', pull: 'pulls', commit: 'commits', repo: '' };
@@ -336,7 +345,7 @@ export const bindProvider = (repo, request, now) => {
     /**
      * Update only a visible issue.
      * @param {string} key - Issue number
-     * @param {import('./types.d.ts').IssuePatch} patch - Requested changes
+     * @param {IssuePatch} patch - Requested changes
      */
     async update(key, patch) {
       await assertIssue(adapter, key);

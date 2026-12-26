@@ -9,10 +9,12 @@ import {
   usageBody,
 } from '../schemas.mjs';
 
+/** @import { ZodType } from 'zod' */
+
 const lease = { jobId: 'j_test', leaseToken: 'original-lease' };
 const attempt = '79d500de-c3cf-4777-a50b-f37e99c98643';
 const tokens = { model: 'gpt-5.5', inputTokens: 5, outputTokens: 8 };
-/** @type {Record<string, [import("zod").ZodType, unknown]>} */
+/** @type {Record<string, [ZodType, unknown]>} */
 const cases = {
   offer: [leaseBody, { memory: { free: 500, ceiling: 1000, auto: true } }],
   start: [runningBody, { ...lease, attempt }],

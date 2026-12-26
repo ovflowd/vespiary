@@ -2,7 +2,8 @@ import { useEffect } from 'preact/hooks';
 
 import { NoAccess } from './components/no-access.mjs';
 import { SkeletonCard } from './components/skeleton.mjs';
-import { Empty, PageHeader } from './components/ui.mjs';
+import { Empty } from './components/ui/empty.mjs';
+import { PageHeader } from './components/ui/page-header.mjs';
 import { html } from './lib/html.mjs';
 import { pageRefusal, wizardOpen } from './lib/rights.mjs';
 import { href, location, match, navigate } from './lib/router.mjs';

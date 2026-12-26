@@ -12,8 +12,8 @@ import {
   parseFallbacks,
   parseProviderSpec,
 } from '../values.mjs';
-import { nudgeSession } from './orchestrator-session.mjs';
-import { attach, printOrchestratorStatus, showPane } from './orchestrator.mjs';
+import { nudgeSession, attach, showPane } from './orchestrator-session.mjs';
+import { printOrchestratorStatus } from './orchestrator.mjs';
 
 /** @import { Command } from 'commander' */
 /** @import { Column, CommandContext, Io } from '../types.d.ts' */

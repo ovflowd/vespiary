@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { parseInput } from '#services/utils.mjs';
+import { parseInput } from '#core/validation.mjs';
 
 import { MAX_ID_LENGTH } from './constants.mjs';
 

@@ -2,7 +2,8 @@ import { mkdir, realpath } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
-import { lstatOrNull, openNoFollow } from '#core/fs.mjs';
+import { openNoFollow } from '#core/file-entry.mjs';
+import { lstatOrNull } from '#core/fs.mjs';
 
 import { ACCOUNT_HOME_MODE } from './constants.mjs';
 

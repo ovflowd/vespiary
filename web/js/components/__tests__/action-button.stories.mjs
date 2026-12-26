@@ -3,8 +3,10 @@ import { expect, fn, userEvent, waitFor } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { useKeepFocus } from '../../lib/list-focus.mjs';
-import { ActionButton, IconActionButton, SubmitButton } from '../buttons.mjs';
+import { ActionButton } from '../buttons/action-button.mjs';
 import { DeniedButton } from '../buttons/denied-button.mjs';
+import { IconActionButton } from '../buttons/icon-action-button.mjs';
+import { SubmitButton } from '../buttons/submit-button.mjs';
 import { Icon } from '../icons.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */

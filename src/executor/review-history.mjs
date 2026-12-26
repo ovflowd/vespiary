@@ -16,7 +16,7 @@ import {
 } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
-import { writeFileAtomic } from '#core/fs.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { SOURCE_BRANCH } from '#sources/constants.mjs';
 import { readSnapshotState } from '#sources/snapshot.mjs';
 

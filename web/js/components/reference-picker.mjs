@@ -2,15 +2,16 @@ import { useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
 import { referenceLabel, useReferenceSearch } from '../lib/references.mjs';
-import { TextField } from './fields.mjs';
+import { TextField } from './fields/text-field.mjs';
 import { ReferenceMark } from './reference-chip.mjs';
 
+/** @import { searchReferences } from '../lib/references.mjs' */
 /** @import {Reference} from '../lib/references.d.ts' */
 /** @import {Markup} from '../types.d.ts' */
 
 /**
  * Multi-select issues from readable projects when queuing a job.
- * @param {{project?:string,selected:Reference[],onPick:(items:Reference[])=>void,load?:typeof import('../lib/references.mjs').searchReferences}} props - Current selection
+ * @param {{project?:string,selected:Reference[],onPick:(items:Reference[])=>void,load?:typeof searchReferences}} props - Current selection
  * @returns {Markup} Search field and results
  */
 export const IssuePicker = ({ project, selected, onPick, load }) => {

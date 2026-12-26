@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 import { quoteData } from '#core/text.mjs';
+import { toBuffer } from '#store/columns.mjs';
 import { memoryKey } from '#web/lib/memory-key.mjs';
 
 import { cache, embedding } from './memory-embeddings.mjs';
 import { cleanRecord } from './memory-validation.mjs';
-import { toBuffer } from './utils.mjs';
 /** @import {ServiceDeps} from './types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
 const scope = z.enum(['shared', 'project', 'person']);

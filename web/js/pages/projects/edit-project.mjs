@@ -1,28 +1,27 @@
 import { useState } from 'preact/hooks';
 
+import { ChipsField } from '../../components/chips-field.mjs';
 import { CiSettings } from '../../components/ci.mjs';
 import { DialogActions, useDialogSubmit } from '../../components/dialog.mjs';
 import { DraftStatus } from '../../components/draft-status.mjs';
-import {
-  CheckField,
-  ChipsField,
-  FormLock,
-  TextField,
-} from '../../components/fields.mjs';
+import { CheckField } from '../../components/fields/check-field.mjs';
+import { FormLock } from '../../components/fields/form-lock.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { FOLDER_TRUST } from '../../components/forms/project-form.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { ModelPreferences } from '../../components/model-picker.mjs';
-import { FormError, Time } from '../../components/ui.mjs';
+import { FormError } from '../../components/ui/form-error.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { clusterPush, CLUSTER_PUSH_NOTE } from '../../lib/branch-push.mjs';
 import { useDraftValue, useClearDraft } from '../../lib/draft-scope.mjs';
 import { html } from '../../lib/html.mjs';
+import { isFileProject, kindLabel } from '../../lib/project-sources.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { ProjectPolicies } from '../settings/merge-project.mjs';
 import { SnapshotSummary, SyncFields } from './file-settings.mjs';
 import { saveProject, useProjectDraft } from './project-draft.mjs';
 import { EditAccountField } from './project-git.mjs';
 import { ReviewSettings } from './review-settings.mjs';
-import { isFileProject, kindLabel } from './sources.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 /** @import { ProjectGit } from './project-git.mjs' */

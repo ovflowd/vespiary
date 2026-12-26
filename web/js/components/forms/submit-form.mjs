@@ -1,5 +1,5 @@
 import { html } from '../../lib/html.mjs';
-import { FormLock } from '../fields.mjs';
+import { FormLock } from '../fields/form-lock.mjs';
 
 /** @import { Markup, Submission } from '../../types.d.ts' */
 

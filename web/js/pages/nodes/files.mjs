@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
+import { decideApproval } from '../../components/decide-approval.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Markdown } from '../../components/markdown.mjs';
 import { Notice } from '../../components/notice.mjs';
@@ -8,21 +9,17 @@ import { ActionsCell } from '../../components/row-actions.mjs';
 import { SetupSteps } from '../../components/setup-steps.mjs';
 import { SkeletonRow } from '../../components/skeleton.mjs';
 import { Snippet } from '../../components/snippet.mjs';
-import {
-  ACTIONS_COLUMN,
-  DataTable,
-  ErrorNotice,
-  Time,
-} from '../../components/ui.mjs';
+import { ACTIONS_COLUMN, DataTable } from '../../components/ui/data-table.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { API_BASE } from '../../lib/constants.mjs';
 import { bytes } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
-import { decideApproval } from '../approvals/decide.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { PolicyControls } from './files-policy.mjs';
 import { dropMessage, HeldFiles, QueuedDrops } from './files-waiting.mjs';
 import { unreachable } from './reach.mjs';

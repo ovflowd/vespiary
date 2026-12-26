@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it, mock } from 'node:test';
 
-import { pollLoop } from '../hooks.mjs';
+import { pollLoop } from '../use-poll.mjs';
+
+/** @import { TestContext } from 'node:test' */
+/** @import { ResourceOptions } from '../../types.d.ts' */
 
 /**
  * Lets pending promise callbacks run.
@@ -17,7 +20,7 @@ const settle = async () => {
 /**
  * Lets time pass in small steps, so a timer set by another one runs too.
  *
- * @param {import('node:test').TestContext} t - The test
+ * @param {TestContext} t - The test
  * @param {number} ms - How long, a multiple of 50
  */
 const pass = (t, ms) => {
@@ -93,9 +96,9 @@ let mounts = 0;
  * Mounts one resource, by default listening to `job.queued`, on stand-ins for
  * Preact's hooks and the live stream.
  *
- * @param {import('node:test').TestContext} t - The test
+ * @param {TestContext} t - The test
  * @param {(signal: AbortSignal) => Promise<unknown>} loader - Loads the data
- * @param {import('../../types.d.ts').ResourceOptions} [options] - Its options
+ * @param {ResourceOptions} [options] - Its options
  * @returns {Promise<{ state: unknown[], replace: (value: unknown) => void, event: () => void, reopen: () => void, unmount: () => void }>}
  * Its state in the order of its `useState` calls, and what can happen to it;
  * `event` is one `job.queued`

@@ -3,13 +3,11 @@ import { FilterChips } from '../../components/filter-chips.mjs';
 import { RowAction } from '../../components/row-actions.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { JobTitle } from '../../components/truncated-text.mjs';
-import {
-  Empty,
-  Card,
-  ErrorNotice,
-  Loaded,
-  Time,
-} from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Loaded } from '../../components/ui/loaded.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { api } from '../../lib/api.mjs';
 import { batchOptions } from '../../lib/bulk.mjs';
 import { sentenceCase } from '../../lib/format.mjs';

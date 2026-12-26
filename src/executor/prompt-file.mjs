@@ -1,4 +1,4 @@
-import { writeFileAtomic } from '#core/fs.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 
 import { promptText } from './prompt.mjs';
 

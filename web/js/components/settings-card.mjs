@@ -1,7 +1,7 @@
 import { useRef } from 'preact/hooks';
 
 import { classes, html } from '../lib/html.mjs';
-import { IconButton } from './buttons.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { CliCommands } from './cli-commands.mjs';
 
 /** @import { Markup } from '../types.d.ts' */

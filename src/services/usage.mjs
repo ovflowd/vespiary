@@ -6,17 +6,15 @@ import { effort } from '#config/effort.mjs';
 import { DAY_MS, ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { whereClause } from '#store/sql.mjs';
 
 import { ACTIVE_STATES, USAGE_GROUPS } from './constants.mjs';
 import { defaultRuns, noteDefaultRun } from './default-models.mjs';
+import { jobInProjects } from './job-search.mjs';
 import { findLockedJob } from './queue/rows.mjs';
 import { acceptUsage } from './usage-lease.mjs';
-import {
-  bindOperations,
-  jobInProjects,
-  parseInput,
-  whereClause,
-} from './utils.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
 /**
@@ -376,7 +374,6 @@ const lastUsed = async ({ store }, providers) => {
  * Token and cost accounting per provider, account, model, job and node.
  *
  * @param {ServiceDeps} deps - The store, clock and this node's id
- * @returns The usage service
  */
 export const createUsageService = deps =>
   bindOperations(deps, {

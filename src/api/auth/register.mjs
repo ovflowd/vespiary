@@ -14,7 +14,7 @@ import {
 } from '#core/errors.mjs';
 import { removeCliLogins } from '#git/cli-login.mjs';
 
-import { validate } from '../helpers.mjs';
+import { validate } from '../validation.mjs';
 import { giverOf, recordPasskey, toPasskey } from './passkeys.mjs';
 import { resolveRelyingParty } from './relying-party.mjs';
 import {

@@ -1,14 +1,15 @@
 import { ActionMenu } from '../../components/action-menu.mjs';
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { GitGrantsPanel } from '../../components/git-grants-panel.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { ItemCard } from '../../components/item-card.mjs';
 import { GitLoginTool } from '../../components/login-tool.mjs';
-import { Badge, Time } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { html } from '../../lib/html.mjs';
+import { accountIcon } from '../../lib/project-sources.mjs';
 import { href } from '../../lib/router.mjs';
-import { accountIcon } from '../projects/sources.mjs';
 import { CheckBadge } from './shared.mjs';
 
 /** @import { Markup, Tone } from '../../types.d.ts' */

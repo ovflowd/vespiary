@@ -14,6 +14,7 @@ import {
   testLocalRuntime,
 } from './local-models.mjs';
 
+/** @import { TestDeps } from '../types.d.ts' */
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { Account } from '#services/models.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
@@ -198,7 +199,7 @@ export const agentIntegrations = {
   /**
    * Runs the provider's account check, or asks a runtime's server.
    *
-   * @param {import('../types.d.ts').TestDeps} deps - Services and fetch
+   * @param {TestDeps} deps - Services and fetch
    * @param {string} ref - The account id or runtime
    * @returns {ReturnType<IntegrationAdapter['test']>} The outcome
    */

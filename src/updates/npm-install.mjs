@@ -2,7 +2,7 @@ import { join, sep } from 'node:path';
 
 import { minimalEnv } from '#core/process.mjs';
 import { shellJoin } from '#core/shell.mjs';
-import { AGENTS, planAgentInstall } from '#providers/installers.mjs';
+import { AGENTS, planAgentInstall } from '#providers/install-plan.mjs';
 import { ROOT_RUNS } from '#updates/constants.mjs';
 
 /** @import { InstallKind, UpdatesDeps } from './types.d.ts' */

@@ -4,10 +4,11 @@
  * programs it starts for itself get a umask without that. Jobs may read and run
  * what they make, and not change it.
  */
-import { accessSync, constants, existsSync, statSync } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
 import { delimiter, resolve } from 'node:path';
 
 import { EXIT_CANNOT_START, EXIT_NOT_EXECUTABLE } from './constants.mjs';
+import { pathExistsSync } from './file-entry.mjs';
 
 /** @typedef {{ command: string, env: NodeJS.ProcessEnv, cwd?: string }} StartedProgram */
 /** @typedef {{ code?: string | number | null, syscall?: string }} ExecFailure */
@@ -90,7 +91,7 @@ const refusal = ({ command, env, cwd = '.' }) => {
     : (env.PATH ?? '/usr/bin:/bin').split(delimiter);
   const found = dirs
     .map(dir => resolve(cwd, dir, command))
-    .filter(path => existsSync(path));
+    .filter(path => pathExistsSync(path));
 
   return found.length > 0 && !found.some(isExecutable) ? 'EACCES' : 'ENOENT';
 };

@@ -1,8 +1,9 @@
 import { conflict, notFound } from '#core/errors.mjs';
+import { fromJson } from '#store/columns.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { ACTIVE_STATES, ACTIVE_STATES_SQL, RANK_STEP } from '../constants.mjs';
 import { toJob, toLeasedJob } from '../job-model.mjs';
-import { forUpdate, fromJson } from '../utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Job, LeasedJob, ServiceDeps, Subject, QueueDeps } from '../types.d.ts' */

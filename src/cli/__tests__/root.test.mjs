@@ -21,7 +21,7 @@ import { TERMS } from '#web/lib/terms.mjs';
 
 import { gpuTarget } from '../gpu/target.mjs';
 import { buildProgram } from '../index.mjs';
-import { serviceConfig } from '../install-reviews.mjs';
+import { serviceConfig } from '../install-target.mjs';
 import { renderUnit, unitPath } from '../systemd.mjs';
 import { installTerms } from '../terms.mjs';
 import { cli, fakeBin, listenAtHome, socketHome } from './fixtures/cli.mjs';

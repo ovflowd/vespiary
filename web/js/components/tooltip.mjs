@@ -19,7 +19,7 @@ import {
 export { usePlacement } from './overlay.mjs';
 export { placeTooltip } from './tooltip-placement.mjs';
 
-/** @import { RefObject } from 'preact' */
+/** @import { RefCallback, RefObject, VNode } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
 
 /** Elements the keyboard reaches because they do something. */
@@ -48,7 +48,7 @@ const chain = (own, handlers) =>
  * Whether a trigger is text to read. It takes no Tab stop: a list of them
  * would put dozens of stops without an action between two buttons.
  *
- * @param {import('preact').VNode<any>} element - The trigger
+ * @param {VNode<any>} element - The trigger
  * @returns {boolean} True for a plain element without an action of its own
  */
 const isText = ({ type, props }) =>
@@ -61,7 +61,7 @@ const isText = ({ type, props }) =>
 /**
  * What takes a trigger's Tab stop away, if it is only text.
  *
- * @param {import('preact').VNode<any>} element - The trigger
+ * @param {VNode<any>} element - The trigger
  * @param {boolean} [focusable] - Whether it keeps its stop all the same
  * @returns {Record<string, undefined>} The props to change
  */
@@ -156,7 +156,15 @@ export const Tooltip = ({
  * @param {ReturnType<typeof useOpen>} state - The preview's state
  * @param {RefObject<HTMLElement | null>} anchor - The trigger
  * @param {RefObject<HTMLElement | null>} tip - The panel
- * @returns The trigger and panel events
+ * @returns {{
+ * trigger: Omit<ReturnType<typeof triggerHandlers>, 'onBlur'> & {
+ * onBlur: (event: FocusEvent) => void
+ * },
+ * panel: {
+ * onPointerEnter: () => void, onPointerLeave: () => void,
+ * onFocusIn: () => void, onFocusOut: (event: FocusEvent) => void
+ * }
+ * }} Events on both sides of the focus boundary
  */
 const previewHandlers = (state, anchor, tip) => {
   /** @param {FocusEvent} event - Focus moving from the trigger or panel */
@@ -182,7 +190,6 @@ const previewHandlers = (state, anchor, tip) => {
  * @param {{ preview?: string, disabled?: boolean, menu?: boolean }} options - Preview text, disabled state and whether it holds a menu's entries
  * @param {RefObject<HTMLElement | null>} anchor - The trigger
  * @param {RefObject<HTMLElement | null>} tip - The panel
- * @returns The open state, its controls and a preview's events
  */
 const useToggletip = ({ preview, disabled, menu }, anchor, tip) => {
   const state = useOpen(anchor, tip, true);
@@ -317,7 +324,7 @@ const observeWidth = (node, report) => {
 /**
  * Remeasure when content changes even if the column stays the same width.
  * @param {string} value - Text being measured
- * @returns {[import('preact').RefCallback<HTMLElement>, boolean]} Label ref and overflow state
+ * @returns {[RefCallback<HTMLElement>, boolean]} Label ref and overflow state
  */
 export const useTruncated = value => {
   const [clipped, setClipped] = useState(false);

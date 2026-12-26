@@ -5,6 +5,8 @@ import { z } from 'zod';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { forbidden, notFound } from '#core/errors.mjs';
 import { newId, randomToken } from '#core/ids.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 
 import {
   PERSON_ACTIONS,
@@ -16,7 +18,6 @@ import {
 import { lockPeople } from './people-checks.mjs';
 import { personById } from './people-read.mjs';
 import { effectivePermissions } from './permissions.mjs';
-import { fromJson, parseInput, toJson } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /**

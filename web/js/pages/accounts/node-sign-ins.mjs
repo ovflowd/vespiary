@@ -4,11 +4,12 @@ import { Modal } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { InlineCode } from '../../components/markdown.mjs';
 import { RowActions } from '../../components/row-actions.mjs';
-import { Card, ErrorNotice } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { canRun } from '../../lib/provider-hosts.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { unreachable } from '../nodes/reach.mjs';
 import { SignIn } from './sign-in.mjs';
 

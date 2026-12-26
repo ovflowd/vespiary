@@ -11,7 +11,7 @@ import { dirname } from 'node:path';
 
 import { GCM_NONCE_BYTES, MASTER_KEY_BYTES } from './constants.mjs';
 import { invalid, VespiaryError } from './errors.mjs';
-import { isNotFound } from './fs.mjs';
+import { isNotFound } from './file-entry.mjs';
 
 /** @import { MasterKeySource, Sealed, Secrets } from './types.d.ts' */
 

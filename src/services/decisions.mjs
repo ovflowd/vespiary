@@ -1,9 +1,9 @@
 import { conflict, notFound } from '#core/errors.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { countPending, toApproval } from './approval-read.mjs';
 import { DECISION_KIND } from './constants.mjs';
 import { isChecksProposal, STALE_DECISION_MS } from './decision-input.mjs';
-import { forUpdate } from './utils.mjs';
 
 /** @import { ApprovalsDeps, Approval, ServiceDeps } from './types.d.ts' */
 /** @import { DecisionDetail } from './decision-types.d.ts' */

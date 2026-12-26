@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { lstat, open, readdir, rm, writeFile } from 'node:fs/promises';
 
 import { conflict, invalid } from '#core/errors.mjs';
-import { isNotFound } from '#core/fs.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
 import { runCommand } from '#core/process.mjs';
 
 import {

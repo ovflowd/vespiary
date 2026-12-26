@@ -1,5 +1,5 @@
+import { control } from './control.mjs';
 import { fixLimit, fixesOf } from './entry-work.mjs';
-import { control } from './merge.mjs';
 import { policyFor } from './policy.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */

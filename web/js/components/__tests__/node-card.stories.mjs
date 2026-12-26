@@ -11,7 +11,7 @@ import { Hosts } from '../../pages/overview.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { ListCard } from '../list-card.mjs';
 import { NodeCard, NodeReadings } from '../node-card.mjs';
-import { Badge } from '../ui.mjs';
+import { Badge } from '../ui/badge.mjs';
 import { expectCardPadding } from './card-padding.mjs';
 import styles from './node-card.module.css';
 

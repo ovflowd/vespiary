@@ -5,12 +5,15 @@ import { PLATFORMS } from '#config/constants.mjs';
 import { removeCliLogins } from '#git/cli-login.mjs';
 import { removeOwnAccount } from '#git/routes-personal.mjs';
 
+import { audit } from '../audit.mjs';
+import { authOf } from '../auth/caller.mjs';
 import { requireAdmin, requireWholeRead } from '../auth/guard.mjs';
 import { gitRemoved } from '../auth/passkeys.mjs';
 import { isPerson } from '../auth/rights.mjs';
 import { MAX_LINK_CODE_TTL_SEC } from '../constants.mjs';
-import { audit, authOf, idParams, mountRoutes, validate } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
 import { addAction, identityWords, personAction } from '../sensitive-words.mjs';
+import { idParams, validate } from '../validation.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */

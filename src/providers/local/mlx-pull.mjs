@@ -6,6 +6,7 @@ import { commandFailure } from '#core/process.mjs';
 import { PULL_TIMEOUT_MS } from './constants.mjs';
 import { LOCAL_RUNTIMES } from './runtimes.mjs';
 
+/** @import { runCommand } from '#core/process.mjs' */
 /** @import { ModelPull } from './types.d.ts' */
 
 /**
@@ -29,7 +30,7 @@ const mlxGenerate = settings => {
  *
  * @param {Record<string, any>} settings - `providers.mlx`
  * @param {ModelPull} pull - The pull
- * @param {{ run: typeof import('#core/process.mjs').runCommand, signal: AbortSignal }} io - How commands
+ * @param {{ run: typeof runCommand, signal: AbortSignal }} io - How commands
  * run and what stops it
  * @returns {Promise<void>}
  */

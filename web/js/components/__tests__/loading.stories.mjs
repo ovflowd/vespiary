@@ -34,8 +34,12 @@ import { MessagingStep } from '../../pages/setup/messaging-step.mjs';
 import { ProjectStep } from '../../pages/setup/simple-steps.mjs';
 import { ProviderAccounts } from '../forms/account-cards.mjs';
 import { LoginTool } from '../login-tool.mjs';
-import { Empty, Loaded, Spinner } from '../ui.mjs';
+import { Empty } from '../ui/empty.mjs';
+import { Loaded } from '../ui/loaded.mjs';
+import { Spinner } from '../ui/spinner.mjs';
 import { restoreSpies } from './restore-spies.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
 
 export default {
   title: 'Feedback/Loading',
@@ -50,7 +54,7 @@ export default {
 
 /**
  * Assert the actual resource boundary before its first response.
- * @param {() => import('../../types.d.ts').Markup} render - Surface under test
+ * @param {() => Markup} render - Surface under test
  * @param {string} selector - Expected shape
  */
 const pending = (render, selector) => ({

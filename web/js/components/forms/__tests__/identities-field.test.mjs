@@ -6,7 +6,7 @@ import { stubWindow } from '../../../__tests__/window.mjs';
 
 // The router reads the location when it loads.
 stubWindow('#/people');
-const { ChipsField } = await import('../../fields.mjs');
+const { ChipsField } = await import('../../chips-field.mjs');
 const { IdentitiesField, identityPlatforms } =
   await import('../identities-field.mjs');
 const { loadPhoneNumbers } = await import('../../../lib/identities.mjs');

@@ -1,4 +1,4 @@
-import { bindOperations } from '#services/utils.mjs';
+import { bindOperations } from '#core/operations.mjs';
 
 import {
   MAX_SESSIONS,

@@ -2,11 +2,13 @@ import { conflict } from '#core/errors.mjs';
 import { NO_HOOKS } from '#services/queue/node-holds.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
+/** @import { Job } from '#services/types.d.ts' */
+/** @import { Entry } from './merge.mjs' */
 
 /** A worker that no node can run because of Git hooks would stay queued for
  * good. A node that drains or is silent may still come back for it.
  * @param {ModuleContext} ctx - Leader
- * @param {import('#services/types.d.ts').Job} job - Queued worker
+ * @param {Job} job - Queued worker
  * @param {string} [failure] - What the worker was to repair */
 export async function assertHooksRun(ctx, job, failure) {
   const { nodes, queue } = ctx.services;
@@ -23,8 +25,8 @@ export async function assertHooksRun(ctx, job, failure) {
   }
 }
 
-/** @param {import('./merge.mjs').Entry} e - Active entry
- * @param {import('#services/types.d.ts').Job} job - Integration
+/** @param {Entry} e - Active entry
+ * @param {Job} job - Integration
  * @param {string} current - Base the worker had to check out */
 export function pinCheckout(e, job, current) {
   const { baseCommit } = job.metadata;

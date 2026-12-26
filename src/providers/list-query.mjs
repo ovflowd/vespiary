@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
+import { authOf } from '#api/auth/caller.mjs';
 import { visibleProject } from '#api/auth/scope.mjs';
-import { authOf, queryFlag, validate } from '#api/helpers.mjs';
+import { queryFlag } from '#api/query-schemas.mjs';
+import { validate } from '#api/validation.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { ModuleContext } from '#src/types.d.ts' */

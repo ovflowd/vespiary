@@ -9,6 +9,7 @@ import {
   testedStatus,
 } from '../shared.mjs';
 
+/** @import { RemoveOptions, TestDeps } from '../types.d.ts' */
 /** @import { ChannelConfig } from '#messaging/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
 /**
@@ -137,7 +138,7 @@ export const chatIntegrations = {
    * Sends a test message to the channel's group, as `messaging test` does.
    * Only the leader holds the connections.
    *
-   * @param {import('../types.d.ts').TestDeps} deps - The hub
+   * @param {TestDeps} deps - The hub
    * @param {string} ref - The channel id
    * @returns {ReturnType<IntegrationAdapter['test']>} The outcome
    */
@@ -167,7 +168,7 @@ export const chatIntegrations = {
    *
    * @param {Services} services - The settings and kv
    * @param {string} ref - The channel id
-   * @param {import('../types.d.ts').RemoveOptions} options - Who removes it
+   * @param {RemoveOptions} options - Who removes it
    * @returns {Promise<void>}
    */
   async remove(services, ref, options) {

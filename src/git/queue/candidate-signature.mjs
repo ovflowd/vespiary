@@ -5,6 +5,8 @@ import { forPerson } from './failure-cause.mjs';
 import { verifyRange } from './fast-forward.mjs';
 import { signer } from './land.mjs';
 import { nodeOf } from './unjudged.mjs';
+
+/** @import { access } from './land.mjs' */
 /** @import {Job,Project} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Entry} from './merge.mjs' */
@@ -14,7 +16,7 @@ import { nodeOf } from './unjudged.mjs';
  * @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
  * @param {{e:Entry,job:Job}} work - Entry with a new candidate and its integration
- * @param {Pick<Awaited<ReturnType<typeof import('./land.mjs').access>>,'grant'|'options'>} remote - Remote access */
+ * @param {Pick<Awaited<ReturnType<typeof access>>,'grant'|'options'>} remote - Remote access */
 export async function assertSigned(ctx, p, { e, job }, { grant, options }) {
   const publicKey = await signer(ctx, grant);
   const candidate = String(e.candidate);

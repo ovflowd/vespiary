@@ -3,11 +3,11 @@ import { useContext } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { ACTIVE_STATES } from '../lib/constants.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { InMenu } from '../lib/menu.mjs';
 import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { toast } from '../lib/toast.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { RepeatAccount } from './account-status.mjs';
 import { confirmAction } from './dialog.mjs';
 import { Icon } from './icons.mjs';
@@ -17,6 +17,9 @@ import { RowAction, RowActions } from './row-actions.mjs';
 import { SplitButton } from './split-button.mjs';
 import { Toggletip } from './tooltip.mjs';
 
+/** @import { Change, Entry } from './notifications.mjs' */
+/** @import { Project } from './project-link.mjs' */
+/** @import { RefObject } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
 
 const MOVES = /** @type {const} */ ([
@@ -404,7 +407,7 @@ export const JobActions = ({
   labelled,
 }) => {
   const denied = deniedReason('queue', { id: job.projectId, name: project });
-  /** @type {import('preact').RefObject<(() => void) | null>} */
+  /** @type {RefObject<(() => void) | null>} */
   const priority = createRef();
   const queued = job.state === 'queued';
   const waiting = WAITING.has(job.state);
@@ -424,7 +427,7 @@ export const JobActions = ({
     ${waiting ? html`<${PriorityDialog} key=${`priority-${job.id}`} job=${job} reload=${reload} showRef=${priority} />` : null}`;
 };
 
-/** @param {{title:string,row:import('./notifications.mjs').Entry,project?:import('./project-link.mjs').Project,change:import('./notifications.mjs').Change}} props - Job notice */
+/** @param {{title:string,row:Entry,project?:Project,change:Change}} props - Job notice */
 export const JobNoticeAction = ({ row, project, change, title }) => {
   if (row.kind !== 'job') {
     return null;

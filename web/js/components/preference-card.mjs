@@ -1,5 +1,6 @@
 import { html } from '../lib/html.mjs';
-import { Card, usePrefixedId } from './ui.mjs';
+import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
+import { Card } from './ui/card.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
 

@@ -3,10 +3,18 @@ import { effectivePermissions, may } from '#services/permissions.mjs';
 
 import { approvesByGroup, grantsOf, isGranted, isShown } from './groups.mjs';
 
+/**
+ * @import {
+ *   AccessEvent as ImportedAccessEvent,
+ *   Principal as ImportedPrincipal,
+ *   Resource as ImportedResource,
+ * } from './types.d.ts'
+ */
+
 /** @import { Person, PersonAction, PermissionScope } from '#services/types.d.ts' */
-/** @typedef {import('./types.d.ts').AccessEvent} AccessEvent */
-/** @typedef {import('./types.d.ts').Principal} Principal */
-/** @typedef {import('./types.d.ts').Resource} Resource */
+/** @typedef {ImportedAccessEvent} AccessEvent */
+/** @typedef {ImportedPrincipal} Principal */
+/** @typedef {ImportedResource} Resource */
 
 const reads = new Set(['activity', 'update']);
 const writes = new Map([

@@ -1,15 +1,16 @@
 import { useMemo, useState } from 'preact/hooks';
 
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { noLinesReason, parsePatch } from '../lib/patch.mjs';
-import { CopyButton } from './buttons.mjs';
+import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
+import { useResource } from '../lib/use-resource.mjs';
+import { CopyButton } from './buttons/copy-button.mjs';
 import { Markdown } from './markdown.mjs';
 import { PagingFooter, useWindowedList } from './paging.mjs';
 import { crossfade, LoadingStatus, SkeletonRow } from './skeleton.mjs';
 import { Tabs, TabPanel } from './tabs.mjs';
 import { StatusMark } from './tree-view.mjs';
-import { ErrorNotice, usePrefixedId } from './ui.mjs';
+import { ErrorNotice } from './ui/error-notice.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { TreeFile } from '../lib/file-tree.mjs' */

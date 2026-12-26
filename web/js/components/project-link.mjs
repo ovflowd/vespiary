@@ -1,7 +1,7 @@
 import { html } from '../lib/html.mjs';
+import { sourceIcon } from '../lib/project-sources.mjs';
 import { inProjects, rights } from '../lib/rights.mjs';
 import { href } from '../lib/router.mjs';
-import { sourceIcon } from '../pages/projects/sources.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
 import { TruncatedText } from './truncated-text.mjs';
 

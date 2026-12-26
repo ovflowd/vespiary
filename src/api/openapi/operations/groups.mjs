@@ -1,4 +1,4 @@
-import { idParams } from '#api/helpers.mjs';
+import { idParams } from '#api/validation.mjs';
 import { createGroupSchema, updateGroupSchema } from '#services/groups.mjs';
 
 import { V1 } from '../constants.mjs';

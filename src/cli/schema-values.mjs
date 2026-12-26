@@ -1,6 +1,6 @@
 import { parse as parseYaml } from 'yaml';
 
-import { isPlainObject } from '#config/utils.mjs';
+import { isPlainObject } from '#config/plain-object.mjs';
 import { invalid } from '#core/errors.mjs';
 
 import { parseBoolean } from './values.mjs';

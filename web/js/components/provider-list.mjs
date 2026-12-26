@@ -1,14 +1,15 @@
 import { useEffect } from 'preact/hooks';
 
-import { useResource, useSubmit } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { HINTS } from '../lib/settings-labels.mjs';
 import { loadSection, patchSection } from '../lib/settings.mjs';
 import { toast, toastError } from '../lib/toast.mjs';
 import { useDraftForm } from '../lib/use-draft-form.mjs';
+import { useResource } from '../lib/use-resource.mjs';
+import { useSubmit } from '../lib/use-submit.mjs';
+import { ChipsField } from './chips-field.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
 import { DraftStatus } from './draft-status.mjs';
-import { ChipsField } from './fields.mjs';
 import { ModelPicker } from './model-popover.mjs';
 
 /** @import {Markup} from '../types.d.ts' */

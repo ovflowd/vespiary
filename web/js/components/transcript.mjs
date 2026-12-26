@@ -7,7 +7,7 @@ import { Disclosure } from './disclosure.mjs';
 import { Markdown } from './markdown.mjs';
 import { inlineReferences } from './reference-inline.mjs';
 import { Snippet } from './snippet.mjs';
-import { Badge } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
 
 /** @import { Ref } from 'preact' */
 /** @import { Entry } from '../lib/transcript.mjs' */

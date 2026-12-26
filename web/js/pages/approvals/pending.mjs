@@ -1,10 +1,14 @@
 import { useState } from 'preact/hooks';
 
 import { ApprovalCard } from '../../components/approval-card.mjs';
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
+import { decideApproval } from '../../components/decide-approval.mjs';
 import { PagingFooter } from '../../components/paging.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { Card, Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Loaded } from '../../components/ui/loaded.mjs';
 import { kindLabel } from '../../lib/approvals.mjs';
 import { useBulk } from '../../lib/bulk.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
@@ -14,10 +18,9 @@ import { afterRow } from '../../lib/list-focus.mjs';
 import { focusPageTitle } from '../../lib/page-focus.mjs';
 import { morePages } from '../../lib/paging.mjs';
 import { deniedReason, isAdmin } from '../../lib/rights.mjs';
+import { useApprovalFacts } from '../../lib/use-approval-facts.mjs';
 import { useApprovalBatch } from './batch.mjs';
-import { decideApproval } from './decide.mjs';
 import { ChooseDecision } from './decision-actions.mjs';
-import { useApprovalFacts } from './facts.mjs';
 import { PAGE, usePending } from './use-pending.mjs';
 
 /** @import { Decision } from '../../components/approval-card.mjs' */

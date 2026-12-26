@@ -1,7 +1,7 @@
 import { CliCommands } from '../components/cli-commands.mjs';
 import { Icon } from '../components/icons.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
-import { PageHeader } from '../components/ui.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
 import { html } from '../lib/html.mjs';
 import { navigate } from '../lib/router.mjs';
 import { AccountsPanel } from './accounts.mjs';

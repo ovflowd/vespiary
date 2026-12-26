@@ -4,11 +4,14 @@ import { z } from 'zod';
 
 import { forbidden } from '#core/errors.mjs';
 import { pushJob, recoverPush } from '#executor/push-job.mjs';
-import { scrubText } from '#services/logs.mjs';
+import { scrubText } from '#services/logs/redaction.mjs';
 
+import { audit } from '../audit.mjs';
+import { authOf } from '../auth/caller.mjs';
 import { requireAdmin } from '../auth/guard.mjs';
-import { audit, authOf, idParams, validate } from '../helpers.mjs';
+import { idParams, validate } from '../validation.mjs';
 
+/** @import { Job } from '#services/types.d.ts' */
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */
 
@@ -27,7 +30,7 @@ export const PUSH_ROUTES = [
      *
      * @param {RouteContext} ctx - Daemon
      * @param {FastifyRequest} request - Job id, destination and actor
-     * @returns {Promise<import('#services/types.d.ts').Job>} Updated job
+     * @returns {Promise<Job>} Updated job
      */
     async handler(ctx, request) {
       if (authOf(request).via !== 'web') {
@@ -71,7 +74,7 @@ export const PUSH_ROUTES = [
      *
      * @param {RouteContext} ctx - Daemon
      * @param {FastifyRequest} request - Job id and actor
-     * @returns {Promise<import('#services/types.d.ts').Job>} Updated job
+     * @returns {Promise<Job>} Updated job
      */
     async handler(ctx, request) {
       const { id } = validate(idParams, request.params, 'params');

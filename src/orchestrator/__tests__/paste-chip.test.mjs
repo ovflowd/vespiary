@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { pasteChip } from '../pane.mjs';
+import { pasteChip } from '../pane-input.mjs';
 
 describe('a collapsed paste', () => {
   const text = 'one\ntwo\nthree\nfour\nfive\nsix';

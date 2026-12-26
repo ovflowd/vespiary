@@ -4,6 +4,8 @@ import { beforeEach, it } from 'node:test';
 import { api } from '../api.mjs';
 import { settleConfirmation, waitingConfirmation } from '../sudo.mjs';
 
+/** @import { TestContext } from 'node:test' */
+
 /** Whether the server holds a fresh confirmation. */
 let confirmed = false;
 /** @type {{ method: string, body: any }[]} */
@@ -22,7 +24,7 @@ const settled = () => new Promise(resolve => setTimeout(resolve, 5));
 beforeEach(t => {
   confirmed = false;
   sent = [];
-  /** @type {import('node:test').TestContext} */ (t).mock.method(
+  /** @type {TestContext} */ (t).mock.method(
     globalThis,
     'fetch',
     async (/** @type {string} */ url, /** @type {RequestInit} */ init) => {

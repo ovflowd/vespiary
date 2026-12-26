@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { textPieces } from '../../__tests__/nodes.mjs';
-import { Meter, ShareBar } from '../ui.mjs';
+import { Meter } from '../ui/meter.mjs';
+import { ShareBar } from '../ui/share-bar.mjs';
 
 describe('ShareBar', () => {
   it('names the bar for screen readers only and shows the percentage', () => {

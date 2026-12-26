@@ -11,6 +11,7 @@ import { waitUntil } from '#test/wait.mjs';
 
 import { streamPane } from '../pane-stream.mjs';
 
+/** @import { TestContext } from 'node:test' */
 /** @import {FastifyRequest, FastifyReply} from 'fastify' */
 /** @import {RouteContext} from '#api/types.d.ts' */
 
@@ -225,7 +226,7 @@ it('waits longer after masking took long, so it cannot keep the daemon busy', as
 /**
  * Opens the stream of an owner signed in with the passkey `cred`.
  *
- * @param {import('node:test').TestContext} t
+ * @param {TestContext} t
  */
 const openAsOwner = async t => {
   const fixture = await createTestServices();

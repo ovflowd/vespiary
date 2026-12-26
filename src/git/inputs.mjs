@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 import { invalid } from '#core/errors.mjs';
+import { parseInput } from '#core/validation.mjs';
 import { githubUser, hostName } from '#services/git.mjs';
-import { parseInput } from '#services/utils.mjs';
 import { choice } from '#src/githosts/connection.mjs';
 
 import {
@@ -166,7 +166,6 @@ export const accountInput = async (tools, body) => {
  * @param {unknown} body - The request body
  * @param {{ signerPublicKey: string | null, signerSocket: string }} signer
  * - This node's signer, the default for `signer` profiles
- * @returns The profile input
  */
 export const profileInput = async (tools, body, signer) => {
   const { generate, privateKey, ...data } = parseInput(

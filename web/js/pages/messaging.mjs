@@ -7,25 +7,23 @@ import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
 import { PeoplePanel, useChatPlatforms } from '../components/people.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
-import {
-  Card,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  SectionHeader,
-} from '../components/ui.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { Empty } from '../components/ui/empty.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { Loaded } from '../components/ui/loaded.mjs';
+import { SectionHeader } from '../components/ui/section-header.mjs';
 import { api } from '../lib/api.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { href, location, navigate } from '../lib/router.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { integrationPath } from './integrations/sections.mjs';
 
-/** @import { Markup } from '../types.d.ts' */
+/** @import { Markup, Resource } from '../types.d.ts' */
 
 /**
  * The chat channels with their status, kept fresh.
  *
- * @returns {import('../types.d.ts').Resource<any>} GET /messaging/channels
+ * @returns {Resource<any>} GET /messaging/channels
  */
 export const useChannels = () =>
   useResource(signal => api.get('/messaging/channels', { signal }), [], {

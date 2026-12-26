@@ -4,7 +4,7 @@ import { html } from '../../lib/html.mjs';
 import { CliCommands } from '../cli-commands.mjs';
 import { Modal } from '../dialog.mjs';
 import { Toggletip } from '../tooltip.mjs';
-import { Card } from '../ui.mjs';
+import { Card } from '../ui/card.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

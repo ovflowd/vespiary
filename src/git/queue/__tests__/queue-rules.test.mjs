@@ -3,7 +3,9 @@ import { it } from 'node:test';
 
 import { createTestServices } from '#test/services.mjs';
 
-import { control, lanes, readLane, saveLane } from '../merge.mjs';
+import { control } from '../control.mjs';
+import { lanes } from '../merge.mjs';
+import { readLane, saveLane } from '../state.mjs';
 import { lab } from './queue-lab.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */

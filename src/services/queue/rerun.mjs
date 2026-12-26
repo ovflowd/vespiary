@@ -8,16 +8,24 @@ import {
 import { ownBranch } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
 import { rerunSource } from './continuation.mjs';
-import { rerunLinks } from './enqueue.mjs';
+import { releaseHold } from './control.mjs';
+import { rerunLinks, enqueue } from './enqueue.mjs';
 import { rerunNode } from './job-node.mjs';
-import { enqueue, releaseHold } from './manage.mjs';
 import { chosenTarget } from './node-target.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 
 /** @import { z } from 'zod' */
 /** @import { Row } from '#store/types.d.ts' */
-/** @import { Actor, Job, QueueDeps, ReleaseOptions } from '../types.d.ts' */
-/** @import { enqueueSchema } from './manage.mjs' */
+/**
+ * @import {
+ *   Actor,
+ *   Job,
+ *   QueueDeps,
+ *   ReleaseOptions,
+ *   Services,
+ * } from '../types.d.ts'
+ */
+/** @import { enqueueSchema } from './enqueue.mjs' */
 /** @import { EnqueueInput } from './enqueue.mjs' */
 
 /**
@@ -173,7 +181,7 @@ const movingBase = source =>
 /**
  * Choose the transition here so every caller uses the same attempt budget.
  * A cancellation clears the token but retains the node of a leased job.
- * @param {import('../types.d.ts').Services} services - Daemon services
+ * @param {Services} services - Daemon services
  * @param {string} id - Source job
  * @param {ReleaseOptions & {actor:Actor,sameCommit?:boolean,keepAccount?:boolean}} options - Caller permissions and base choice
  * @param {(input:z.input<typeof enqueueSchema>)=>Promise<{job:Job,approvalRef:string|null}>} submit - Surface-specific approval checks

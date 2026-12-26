@@ -1,4 +1,6 @@
 import { STALE_AFTER_MS } from '#cluster/constants.mjs';
+import { fromJson } from '#store/columns.mjs';
+import { inProjects, whereClause } from '#store/sql.mjs';
 
 import { limitedNow } from '../account-limits.mjs';
 import {
@@ -6,16 +8,18 @@ import {
   NODE_LOSSES,
   OTHER_NODE_WAIT_MS,
 } from '../constants.mjs';
+import { jobSearch } from '../job-search.mjs';
 import { list, runsAgents, runsProviderJobs } from '../nodes.mjs';
 import { isFileProject } from '../projects.mjs';
 import { childRoot } from '../review/children.mjs';
-import { fromJson, inProjects, jobSearch, whereClause } from '../utils.mjs';
 import { routeJob } from './fallbacks.mjs';
 import { boundToNode } from './job-node.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { hookReader, nodeHold, offerReader } from './node-holds.mjs';
 import { possibleTarget } from './node-target.mjs';
 
+/** @import { QueueFilters } from './listing.mjs' */
+/** @import { NodePolicy as ImportedNodePolicy } from './node-holds.mjs' */
 /** @import { NodeInfo, QueueDeps } from '../types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
 
@@ -58,7 +62,7 @@ const liveNodes = (nodes, now) =>
     node => runsAgents(node) && now - node.lastSeenAt <= STALE_AFTER_MS
   );
 
-/** @typedef {import('./node-holds.mjs').NodePolicy} NodePolicy */
+/** @typedef {ImportedNodePolicy} NodePolicy */
 /** @typedef {{nodes:NodeInfo[],live:NodeInfo[]}} Fleet All heartbeats, and the executors among them that still report */
 /** @typedef {{reason:string,node?:NodeInfo}} Hold Why a job waits, and the one node it waits for */
 /** @typedef {{id:string,title:string,provider:string,node:{id:string,name:string},signedOut:boolean,bound:boolean,movable:boolean}} Waiting A job that waits for one node: whether its provider is signed out there, whether its work is saved only there, and whether another node could run it */
@@ -206,7 +210,7 @@ const waitingFor = async (deps, row, { nodes, live, node }, policy) => {
  * Count each queued job once across all pages of the visible selection.
  * @param {QueueDeps} deps - Scheduling services
  * @param {NodeInfo[]} nodes - Node heartbeats
- * @param {import('./listing.mjs').QueueFilters} [query] - Request filters
+ * @param {QueueFilters} [query] - Request filters
  */
 export async function holds(deps, nodes, query = {}) {
   const reasons = /** @type {Record<string,number>} */ ({});
@@ -249,7 +253,7 @@ export async function holds(deps, nodes, query = {}) {
 
 /**
  * @param {QueueDeps} deps - Store
- * @param {import('./listing.mjs').QueueFilters} query - Request filters
+ * @param {QueueFilters} query - Request filters
  * @returns {Promise<Row[]>} Queued jobs of the visible selection
  */
 const queuedRows = async (deps, query) => {

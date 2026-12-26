@@ -15,7 +15,9 @@ import { IntegrationIcon } from '../integration-icon.mjs';
 import { ItemCard } from '../item-card.mjs';
 import { LoginTool } from '../login-tool.mjs';
 import { SkeletonCard } from '../skeleton.mjs';
-import { Card, ErrorNotice, Loaded } from '../ui.mjs';
+import { Card } from '../ui/card.mjs';
+import { ErrorNotice } from '../ui/error-notice.mjs';
+import { Loaded } from '../ui/loaded.mjs';
 import { AccountForm } from './account-form.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */

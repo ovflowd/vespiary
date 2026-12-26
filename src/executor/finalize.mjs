@@ -4,7 +4,7 @@ import { conflict } from '#core/errors.mjs';
 import { readTextFile } from '#core/fs.mjs';
 import { COMMIT_SUBJECT_MAX } from '#services/constants.mjs';
 import { assertJobBranch } from '#services/job-branch.mjs';
-import { scrubText } from '#services/logs.mjs';
+import { scrubText } from '#services/logs/redaction.mjs';
 
 import { hasChanges, stageLeftovers } from './base-freshness.mjs';
 import { GIT_TIMEOUTS } from './constants.mjs';

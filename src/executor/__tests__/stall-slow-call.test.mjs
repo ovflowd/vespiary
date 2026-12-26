@@ -4,7 +4,8 @@ import { access } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { describe, it } from 'node:test';
 
-import { readJson, writeJsonAtomic } from '#core/fs.mjs';
+import { writeJsonAtomic } from '#core/atomic-write.mjs';
+import { readJson } from '#core/fs.mjs';
 import {
   cleanupExecutors,
   createExecutorHarness,

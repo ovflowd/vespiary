@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { isAbsolute } from 'node:path';
 
@@ -7,9 +6,14 @@ import {
   PLATFORMS,
   PROVIDER_IDS,
 } from '#config/constants.mjs';
+import { pathExistsSync } from '#core/file-entry.mjs';
 import { isRoot } from '#core/owners.mjs';
 import { resolveHome } from '#core/paths.mjs';
-import { AGENTS, AGENT_NAMES, parseAgentList } from '#providers/installers.mjs';
+import {
+  AGENTS,
+  AGENT_NAMES,
+  parseAgentList,
+} from '#providers/install-plan.mjs';
 
 import {
   DEFAULT_LISTEN,
@@ -487,7 +491,7 @@ const askHome = async ({ prompt, io }, input) => {
     });
   }
 
-  if (input.force || !existsSync(initConfigFile(input.home, io.env))) {
+  if (input.force || !pathExistsSync(initConfigFile(input.home, io.env))) {
     return true;
   }
 

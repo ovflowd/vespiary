@@ -12,6 +12,7 @@ import { createFakeRemote, FAKE_PRIVATE_KEY } from '#test/remote.mjs';
 import { addArgv } from '../commands/integrations-dispatch.mjs';
 import { cli } from './fixtures/cli.mjs';
 
+/** @import { CliResult } from './fixtures/cli.mjs' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 /** @type {TestDaemon} */
@@ -45,7 +46,7 @@ const host = createFakeHost({
  * @param {string[]} args - The arguments
  * @param {{ stdin?: string, code?: number }} [options] - Standard input, and
  * the exit code it must end with (0)
- * @returns {Promise<import('./fixtures/cli.mjs').CliResult>} The result
+ * @returns {Promise<CliResult>} The result
  */
 const run = async (args, options = {}) => {
   const result = await cli(args, {

@@ -9,6 +9,23 @@ import { providerReady } from './setup.mjs';
 import { endAlerts } from './start-backoff.mjs';
 import { endPause, PAUSED, retryAt } from './usage-pause.mjs';
 
+/** @import { Settings } from '#config/types.d.ts' */
+/** @import { UsageLimit } from '#providers/types.d.ts' */
+/** @import { Orchestrator } from './controller.mjs' */
+/** @import { HeadlessDriver } from './headless-driver.mjs' */
+/** @import { OrchestratorRuntime } from './runtime.mjs' */
+/**
+ * @import {
+ *   GuardAction,
+ *   GuardState,
+ *   PaneObservation,
+ *   Prepared,
+ *   Session,
+ *   TmuxProbe,
+ *   UsageLimitEpisode,
+ * } from './types.d.ts'
+ */
+
 const SIGNED_OUT = 'signed out';
 
 /** Check a persistent session before the guard sends another prompt, and end
@@ -30,9 +47,9 @@ export async function reconcileAccount(...args) {
 }
 
 /**
- * @param {import('./controller.mjs').Orchestrator} controller - Active instance
- * @param {import('#config/types.d.ts').Settings['orchestrator']} settings - Policy
- * @param {import('./types.d.ts').TmuxProbe | {state:'headless'}} current - What runs now
+ * @param {Orchestrator} controller - Active instance
+ * @param {Settings['orchestrator']} settings - Policy
+ * @param {TmuxProbe | {state:'headless'}} current - What runs now
  */
 async function reconcile(controller, settings, current) {
   const { runtime } = controller;
@@ -56,8 +73,8 @@ async function reconcile(controller, settings, current) {
 }
 
 /** The CLI's own login has no account to change, only one to leave it for.
- * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
- * @param {import('#config/types.d.ts').Settings['orchestrator']} active - What runs
+ * @param {OrchestratorRuntime} runtime - Active session
+ * @param {Settings['orchestrator']} active - What runs
  * @returns {Promise<boolean|null>} Whether the guard goes on, null to change
  */
 async function keepsLogin(runtime, active) {
@@ -67,9 +84,9 @@ async function keepsLogin(runtime, active) {
   return leaves && !waits ? null : providerReady(runtime, active);
 }
 
-/** @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
- * @param {import('./types.d.ts').Session} session - What it runs on
- * @param {import('#config/types.d.ts').Settings['orchestrator']} active - Its policy
+/** @param {OrchestratorRuntime} runtime - Active session
+ * @param {Session} session - What it runs on
+ * @param {Settings['orchestrator']} active - Its policy
  * @returns {Promise<boolean|null>} Whether the guard goes on, null to change
  */
 async function keepsSession(runtime, session, active) {
@@ -97,8 +114,8 @@ async function keepsSession(runtime, session, active) {
 
 /** Let another account or provider take over from a session that just hit its
  * limit, before anyone is told of a pause that would end at once.
- * @param {import('./controller.mjs').Orchestrator} controller - Active instance
- * @param {import('./types.d.ts').GuardAction[]} actions - What the guard asks for
+ * @param {Orchestrator} controller - Active instance
+ * @param {GuardAction[]} actions - What the guard asks for
  * @returns {Promise<boolean>} Whether they still apply: the session goes on
  */
 export async function pauseStands(controller, actions) {
@@ -119,7 +136,7 @@ export async function pauseStands(controller, actions) {
   return stands;
 }
 
-/** @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+/** @param {OrchestratorRuntime} runtime - Active session
  * @param {{provider:string,accountId?:string|null}} session - What it runs on
  * @param {{account:string|null,accountFailover?:boolean}} policy - Pin now
  * @returns {Promise<boolean>} Whether the pin still allows it and it is enabled
@@ -145,7 +162,7 @@ async function keepsAccount({ services }, { provider, accountId }, policy) {
 /** Someone signed in inside the session itself: its account needs no attention
  * any more. After a failover that account can have an error of its own, which
  * stays.
- * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
+ * @param {OrchestratorRuntime} runtime - Active session
  */
 async function clearRefusal({ services, session }) {
   if (!session?.accountId) {
@@ -159,9 +176,9 @@ async function clearRefusal({ services, session }) {
   }
 }
 
-/** @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
- * @param {import('./types.d.ts').GuardState} next - Updated guard
- * @param {import('./types.d.ts').PaneObservation} observation - What the pane
+/** @param {OrchestratorRuntime} runtime - Active session
+ * @param {GuardState} next - Updated guard
+ * @param {PaneObservation} observation - What the pane
  * shows, with the account its CLI waits to sign in
  */
 async function observeSignIn(runtime, next, { account, unconfirmed = false }) {
@@ -188,9 +205,9 @@ async function observeSignIn(runtime, next, { account, unconfirmed = false }) {
   }
 }
 
-/** @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Active session
- * @param {import('./types.d.ts').GuardState} next - Updated guard
- * @param {import('./types.d.ts').PaneObservation} observation - What the pane
+/** @param {OrchestratorRuntime} runtime - Active session
+ * @param {GuardState} next - Updated guard
+ * @param {PaneObservation} observation - What the pane
  * shows
  */
 export async function observeAccount(runtime, next, observation) {
@@ -218,10 +235,10 @@ export async function observeAccount(runtime, next, observation) {
 
 /** Keep a saved pause only for the login that was refused: another provider or
  * account has a limit of its own.
- * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Starting session
+ * @param {OrchestratorRuntime} runtime - Starting session
  * @param {string} provider - Its provider
  * @param {string|null} [accountId] - Its account, once chosen
- * @returns {Promise<import('./types.d.ts').UsageLimitEpisode|null>} The pause that goes on
+ * @returns {Promise<UsageLimitEpisode|null>} The pause that goes on
  */
 export async function carryPause(runtime, provider, accountId) {
   const login = runtime.guard.usageLimit?.login;
@@ -237,8 +254,8 @@ export async function carryPause(runtime, provider, accountId) {
 
 /** Carry a saved pause into a headless session, whose first turn picks the
  * account only later.
- * @param {import('./runtime.mjs').OrchestratorRuntime} runtime - Starting session
- * @param {import('#config/types.d.ts').Settings['orchestrator']} settings - Policy
+ * @param {OrchestratorRuntime} runtime - Starting session
+ * @param {Settings['orchestrator']} settings - Policy
  * @param {string|null} [prefer] - Account of the conversation it resumes
  */
 export async function startPause(runtime, settings, prefer) {
@@ -257,11 +274,11 @@ export async function startPause(runtime, settings, prefer) {
 /** Blame the account of a failed headless turn, unless the turn was refused a
  * login that was renewed meanwhile: the next turn tries the new one. The turn's
  * own CLI may have renewed it too, so a second refusal in a row counts.
- * @param {import('./headless-driver.mjs').HeadlessDriver} driver - Its driver
- * @param {import('./types.d.ts').Prepared} prepared - What the turn ran with
+ * @param {HeadlessDriver} driver - Its driver
+ * @param {Prepared} prepared - What the turn ran with
  * @param {{ error: string, signedOut: boolean }} failed - Why, and whether the
  * provider refused the login
- * @param {import('#providers/types.d.ts').UsageLimit | null} limited - The usage limit it hit
+ * @param {UsageLimit | null} limited - The usage limit it hit
  */
 export async function blameTurn(
   driver,

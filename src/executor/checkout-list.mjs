@@ -15,7 +15,8 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 
 import { pinChild } from '#cluster/files/directory.mjs';
 import { conflict } from '#core/errors.mjs';
-import { isNotFound, lstatOrNull, readTextFile } from '#core/fs.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
+import { lstatOrNull, readTextFile } from '#core/fs.mjs';
 
 import { OWN_GIT } from './constants.mjs';
 import { chmodNoFollow } from './files.mjs';

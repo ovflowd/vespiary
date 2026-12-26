@@ -1,7 +1,7 @@
 import { open, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { isNotFound } from '#core/fs.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
 
 import { MAX_READ_BYTES, SEEN_LIMIT } from './constants.mjs';
 

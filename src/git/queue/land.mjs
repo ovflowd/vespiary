@@ -24,13 +24,16 @@ import { candidateOf, landingMethod } from './reviewed-range.mjs';
 import { approver, holdGranted } from './standing-grant.mjs';
 import { readLane, reviewed } from './state.mjs';
 import { SettingsChanged, settingsChanged } from './terms.mjs';
+
+/** @import { GitOptions } from '#executor/types.d.ts' */
+/** @import { swap } from '../swap.mjs' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Project} from '#services/types.d.ts' */
 /** @import {Entry,Lane} from './merge.mjs' */
 
 /** @typedef {{lane:Lane,entry:Entry,cleanup:AsyncDisposableStack}} QueueWork */
 
-/** @typedef {{ctx:ModuleContext,project:Project,state:Lane,policy:Awaited<ReturnType<typeof policyFor>>,options:import('#executor/types.d.ts').GitOptions}} Authority */
+/** @typedef {{ctx:ModuleContext,project:Project,state:Lane,policy:Awaited<ReturnType<typeof policyFor>>,options:GitOptions}} Authority */
 
 /** Every member of a batch needs its own current review and approval.
  * @param {Authority} authority - Current settings and queue
@@ -70,7 +73,7 @@ async function authorizeEntry(authority, entry) {
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} project - Pinned remote
  * @param {Lane} lane - Target
- * @param {{entry:Entry,options:import('#executor/types.d.ts').GitOptions}} target - Leader transport
+ * @param {{entry:Entry,options:GitOptions}} target - Leader transport
  */
 async function authorize(ctx, project, lane, { entry, options }) {
   const fresh = await ctx.services.projects.get(project.id);
@@ -122,7 +125,7 @@ async function authorize(ctx, project, lane, { entry, options }) {
 /** The reviewed work branch: the job's own, else the name the executor chose.
  * @param {string} source - Project remote
  * @param {{id:string,branch:string|null,metadata:{commit?:unknown}}} job - Reviewed work
- * @param {import('#executor/types.d.ts').GitOptions} options - Private repo */
+ * @param {GitOptions} options - Private repo */
 export async function reviewedTip(source, job, options) {
   if (job.branch) {
     const tip = await readBase(source, job.branch, options);
@@ -302,7 +305,7 @@ async function cleanupBranch(
 }
 /** @param {string} source - Project remote
  * @param {string} base - Target branch
- * @param {import('#executor/types.d.ts').GitOptions} options - Private repo */
+ * @param {GitOptions} options - Private repo */
 export async function readBase(source, base, options) {
   const ref = `refs/heads/${base}`;
 
@@ -316,7 +319,7 @@ export async function readBase(source, base, options) {
 /** Only a verified move after an explicit refusal permits a retry.
  * @param {()=>Promise<string>} current - Read back the base
  * @param {{head:string,expected:string}} target - Verified pair
- * @param {Awaited<ReturnType<typeof import('../swap.mjs').swap>>} result - Update diagnostics */
+ * @param {Awaited<ReturnType<typeof swap>>} result - Update diagnostics */
 export async function reconcile(current, { head, expected }, result) {
   const observed = await current().catch(() => undefined);
   if (
@@ -336,7 +339,7 @@ function isIntegrationBranch(branch, id) {
   return branch === `vespiary/${id}` || branch === `vespiary-${id}`;
 }
 
-/** @param {import('#executor/types.d.ts').GitOptions} options - Private repository
+/** @param {GitOptions} options - Private repository
  * @param {string} source - Project remote
  * @param {string} base - Protected branch
  * @param {string} tip - Advertised commit */

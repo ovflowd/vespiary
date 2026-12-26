@@ -6,6 +6,7 @@ import {
 
 import { SessionEvents } from './session-events.mjs';
 
+/** @import { AccountFailure } from '#services/types.d.ts' */
 /** @import { ObservedWindow, ProviderAdapter, UsageLimit } from '#providers/types.d.ts' */
 /** @import { UsageToday } from './types.d.ts' */
 
@@ -28,7 +29,7 @@ export const SessionUsage = class SessionUsage extends SessionEvents {
    * @param {string} accountId - The account
    * @param {string} error - The error
    * @param {UsageLimit | null} limit - The usage limit it is, if any
-   * @param {import('#services/types.d.ts').AccountFailure} [failure] - What kind
+   * @param {AccountFailure} [failure] - What kind
    * of error it is, unless its text tells
    * @returns {Promise<void>}
    */

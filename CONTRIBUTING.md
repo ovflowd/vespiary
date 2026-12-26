@@ -126,7 +126,7 @@ See [Licenses and credits](docs/legal.md#credits-and-release-checks) for license
 ## Dashboard components
 
 The dashboard in `web/` runs in the browser as it is, with no build step. Pages build on the
-shared components in `web/js/components/` (`ui.mjs`, `notice.mjs`, `fields.mjs`, `buttons.mjs`,
+shared components in `web/js/components/` (`ui/`, `notice.mjs`, `fields/`, `buttons/`,
 `dialog.mjs`, `list-controls.mjs`, `log-box.mjs` and the rest) instead of writing their markup
 again, and a new pattern goes there as a component, in a module of its own. Give every control a
 visible label or a `label` prop, and every icon-only button a `label`. Read what several pages

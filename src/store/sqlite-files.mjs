@@ -13,7 +13,7 @@ import { readdir, readFile, readlink, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { isNotFound } from '#core/fs.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
 
 import {
   DELETED_LINK_SUFFIX,

@@ -15,7 +15,8 @@ import {
 import { Disclosure } from './disclosure.mjs';
 import { KeyValues } from './key-values.mjs';
 import { JobTitle } from './truncated-text.mjs';
-import { Badge, Card } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { Card } from './ui/card.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
 

@@ -19,6 +19,7 @@ import { waitUntil } from '#test/wait.mjs';
 import { cli, fakeBin, tempDir } from './fixtures/cli.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
+/** @import { Module } from '#src/types.d.ts' */
 
 /** @param {string} path */
 async function modeOf(path) {
@@ -827,7 +828,7 @@ describe('vespiary init --join', () => {
           },
         }
       );
-    /** @param {import('#src/types.d.ts').Module[]} modules */
+    /** @param {Module[]} modules */
     const start = modules =>
       startDaemon({
         env: { ...daemonEnv, ...pasted },

@@ -1,14 +1,14 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { pendingReviews, reviewExisting } from '../../components/terms.mjs';
-import { Card } from '../../components/ui.mjs';
-import { useResource } from '../../lib/hooks.mjs';
+import { Card } from '../../components/ui/card.mjs';
 import { html } from '../../lib/html.mjs';
 import { wizardOpen } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { readPreference, writePreference } from '../../lib/storage.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { loadSetupChecks } from '../setup/checks.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */

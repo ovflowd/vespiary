@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { VespiaryError } from '#core/errors.mjs';
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { generateGpgKey, generateSshKey, keyTools } from '#git/keys.mjs';
 import { signForJob } from '#git/signing.mjs';
 import { serveSigner } from '#security/signer.mjs';
@@ -28,7 +28,8 @@ import { createRuntime } from '../runtime.mjs';
 import { loadState, stateFile } from '../state.mjs';
 import { createWorkspaceContext } from '../workspace-context.mjs';
 
-/** @import { ExecutorRuntime, FinalizeInput } from '../types.d.ts' */
+/** @import { ExecutorRuntime, FinalizeInput, SealPlan } from '../types.d.ts' */
+/** @import { TestContext } from 'node:test' */
 
 const PROFILE = 'Release Bot <bot@example.com>';
 
@@ -51,7 +52,7 @@ const commit = name =>
 /**
  * A project whose profile signs, and jobs whose agent runs a script.
  *
- * @param {import('node:test').TestContext} t - Cleanup scope
+ * @param {TestContext} t - Cleanup scope
  * @param {{kind?:'ssh'|'gpg'|'signer',profile?:string|null,push?:boolean,path?:boolean,script?:string|((source:string)=>string)}} [options]
  * - How the profile signs and its name, whether branches are pushed, whether
  * the project is a folder and what the agent does
@@ -746,7 +747,7 @@ ${commit('one')}touch ${home}/.git/again; exit 1`,
 /**
  * A checkout with a merge of main that is still to be committed.
  *
- * @param {import('node:test').TestContext} t - Cleanup scope
+ * @param {TestContext} t - Cleanup scope
  * @param {boolean} [conflict] - Whether the agent had to resolve one
  */
 const merging = async (t, conflict = false) => {
@@ -778,7 +779,7 @@ const merging = async (t, conflict = false) => {
       env: { ...process.env, ...ISOLATED_GIT_ENV, HOME: root },
     })
   );
-  /** @param {Partial<import('../types.d.ts').SealPlan>} plan - What fails */
+  /** @param {Partial<SealPlan>} plan - What fails */
   const finalize = plan =>
     finalizeWorkspace(
       context,

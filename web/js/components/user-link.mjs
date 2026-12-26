@@ -17,6 +17,8 @@ import { Icon } from './icons.mjs';
 import { Toggletip, Tooltip, useTruncated } from './tooltip.mjs';
 import { workTitle } from './truncated-text.mjs';
 
+/** @import { Person } from '../lib/people.mjs' */
+/** @import { RefCallback } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
 
 /**
@@ -46,7 +48,7 @@ const personActorId = actor =>
 
 /**
  * @param {string|null|undefined} id - An explicit person reference
- * @returns {import('../lib/people.mjs').Person|undefined} Verified person
+ * @returns {Person|undefined} Verified person
  */
 const usePerson = id => {
   const self = authState.value?.user?.person;
@@ -153,7 +155,7 @@ const eventDetails = ({ via, ip, location }, label) => {
 
 /**
  * Render the same evidence for linked and historical actors.
- * @param {IdentityProps & {label:string, person?:import('../lib/people.mjs').Person, clipped?:boolean, labelRef?:import('preact').RefCallback<HTMLElement>}} props - Resolved actor and action context
+ * @param {IdentityProps & {label:string, person?:Person, clipped?:boolean, labelRef?:RefCallback<HTMLElement>}} props - Resolved actor and action context
  * @returns {Markup} Single-line trigger and description
  */
 export const IdentityChip = ({

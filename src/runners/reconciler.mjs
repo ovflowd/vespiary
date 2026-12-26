@@ -5,8 +5,6 @@ import { sweepCodexInstances } from '#runners/codex/reset.mjs';
 import { createGithubReconciler } from '#runners/github/reconcile.mjs';
 import { findKind } from '#runners/kinds.mjs';
 
-export { poolState } from '#runners/claude/status.mjs';
-
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { CodexManifest, ReconcilerDeps, RunnerManifest, RunnerPool, RunnersSettings } from '#runners/types.d.ts' */
 

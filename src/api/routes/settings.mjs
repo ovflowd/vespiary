@@ -7,17 +7,14 @@ import { hasErrorCode, invalid } from '#core/errors.mjs';
 import { reviewSettings, withoutTerms } from '#integrations/terms.mjs';
 import { refuseCodexOffWhileLive } from '#runners/codex/settings-guard.mjs';
 
+import { audit } from '../audit.mjs';
+import { actorOf, authOf } from '../auth/caller.mjs';
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
-import {
-  actorOf,
-  audit,
-  authOf,
-  mountRoutes,
-  queryFlag,
-  validate,
-} from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { queryFlag } from '../query-schemas.mjs';
 import { expectedVersion } from '../revision.mjs';
 import { settingsAction } from '../sensitive-words.mjs';
+import { validate } from '../validation.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */

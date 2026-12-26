@@ -1,7 +1,8 @@
-import { readPage, usePagination } from '../../components/pagination.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
+import { readPage } from '../../lib/pagination.mjs';
 import { location } from '../../lib/router.mjs';
+import { usePagination } from '../../lib/use-pagination.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { jobsParams } from './query.mjs';
 
 /** @import { QueueQuery } from './query.mjs' */

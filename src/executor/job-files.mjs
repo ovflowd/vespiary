@@ -2,13 +2,9 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { lstat, readdir, rename, rm } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 
-import {
-  isNotFound,
-  lstatOrNull,
-  readJsonFile,
-  readTextFile,
-  writeFileAtomic,
-} from '#core/fs.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
+import { lstatOrNull, readJsonFile, readTextFile } from '#core/fs.mjs';
 
 import {
   ACCOUNT_DIR,

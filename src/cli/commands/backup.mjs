@@ -5,8 +5,9 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
+import { syncDir } from '#core/atomic-write.mjs';
 import { conflict } from '#core/errors.mjs';
-import { isNotFound, syncDir } from '#core/fs.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
 
 import { examples } from '../arguments.mjs';
 import { responseError } from '../client.mjs';

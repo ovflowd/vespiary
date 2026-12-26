@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
+import { MAX_LOG_TEXT } from '#core/scrub.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
 import { categoryOf, levelName, levelOf, LOG_LEVELS } from '../log-levels.mjs';
-import { MAX_LOG_TEXT, parseCursor, safeLogData, scrubText } from '../logs.mjs';
+import { parseCursor } from '../logs/cursor.mjs';
+import { safeLogData, scrubText } from '../logs/redaction.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
 

@@ -9,9 +9,11 @@ import { NODE_NAME_MAX, randomNodeName } from '#core/node-name.mjs';
 import { shellJoin, shellQuote } from '#core/shell.mjs';
 import { forwardTarget } from '#services/forwards.mjs';
 
+import { audit } from '../audit.mjs';
+import { authOf, tokenOwnerOf } from '../auth/caller.mjs';
 import { requireAdmin } from '../auth/guard.mjs';
 import { dashboardBaseUrl } from '../auth/relying-party.mjs';
-import { audit, authOf, tokenOwnerOf, validate } from '../helpers.mjs';
+import { validate } from '../validation.mjs';
 
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */

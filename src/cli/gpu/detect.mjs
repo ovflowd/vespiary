@@ -1,4 +1,5 @@
-import { gidOrNull, pathExists, readFileOrNull } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { gidOrNull, readFileOrNull } from '#core/fs.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 
 import {

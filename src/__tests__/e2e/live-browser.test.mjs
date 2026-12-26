@@ -26,6 +26,7 @@ import {
 /** @import { Browser, Page } from 'playwright' */
 /** @import { Daemon, Module } from '#src/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
+/** @import { TestContext } from 'node:test' */
 
 /*
  * The dashboard in a real browser against a real daemon: its live streams
@@ -171,7 +172,7 @@ const runningJob = async output => {
 /**
  * Opens signed-in tabs of one browser, which share its connections.
  *
- * @param {import('node:test').TestContext} t - The test, which closes them
+ * @param {TestContext} t - The test, which closes them
  * @param {{ url?: string, session?: string }} [options] - The dashboard's
  * address, by default the daemon's own, and whose session, by default the
  * owner's
@@ -321,7 +322,7 @@ const followLog = async (tab, id) => {
 /**
  * A reverse proxy in front of the daemon that spoils the socket.
  *
- * @param {import('node:test').TestContext} t - The test, which closes it
+ * @param {TestContext} t - The test, which closes it
  * @param {boolean} silent - Whether it never answers an upgrade, instead of
  * passing it on as a plain request, as nginx does by default
  * @returns {Promise<string>} Its address

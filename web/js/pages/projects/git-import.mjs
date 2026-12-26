@@ -1,23 +1,24 @@
 import { useState } from 'preact/hooks';
 
 import { FieldRow } from '../../components/field-row.mjs';
-import { SelectField, TextField } from '../../components/fields.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { PushSelect } from '../../components/forms/project-form.mjs';
 import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { api } from '../../lib/api.mjs';
 import { useDraftValue } from '../../lib/draft-scope.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { JobToolsField } from '../git/job-tools.mjs';
-import { importFooter, importLabels, importName } from './import-fields.mjs';
 import {
   accountIcon,
   gitImportBody,
   kindLabel,
   projectNameFrom,
-} from './sources.mjs';
+} from '../../lib/project-sources.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
+import { JobToolsField } from '../git/job-tools.mjs';
+import { importFooter, importLabels, importName } from './import-fields.mjs';
 import { useBackToSources, useImportProject } from './use-import-project.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */

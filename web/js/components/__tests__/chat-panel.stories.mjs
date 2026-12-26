@@ -1,24 +1,26 @@
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api, ApiError } from '../../lib/api.mjs';
+import { loadChat } from '../../lib/chat/messages.mjs';
+import {
+  saveChatPreference,
+  toggleChat,
+  WIDTH_KEY,
+  OPEN_KEY,
+  chatPreference,
+} from '../../lib/chat/preferences.mjs';
 import {
   chatCommands,
   chatDraft,
   chatDraftFiles,
   chatSending,
-  followChat,
-  loadChat,
   resetChat,
-  saveChatPreference,
-  toggleChat,
-  WIDTH_KEY,
   chatMessages,
   chatOpen,
   chatReadId,
-  OPEN_KEY,
-  chatPreference,
   chatUnread,
-} from '../../lib/chat.mjs';
+} from '../../lib/chat/state.mjs';
+import { followChat } from '../../lib/chat/subscription.mjs';
 import { html } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { authState } from '../../lib/session.mjs';

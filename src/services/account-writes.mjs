@@ -1,6 +1,9 @@
 import { ID_PREFIX } from '#core/constants.mjs';
 import { notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { toFlag, toJson } from '#store/columns.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { credentialChange, storeCredential } from './account-credentials.mjs';
 import { refuseTakenLabel } from './account-label.mjs';
@@ -11,17 +14,17 @@ import { record } from './audit.mjs';
 import { DELETED_ACCOUNTS } from './constants.mjs';
 import { setValue } from './kv.mjs';
 import { forgetAccountWindows } from './usage-windows.mjs';
-import { forUpdate, parseInput, toFlag, toJson } from './utils.mjs';
 
+/** @import { input } from 'zod' */
 /** @import { SqlValue } from '#store/types.d.ts' */
-/** @import { Account, AccountsDeps, ServiceDeps } from './types.d.ts' */
+/** @import { Account, AccountsDeps, Actor, ServiceDeps } from './types.d.ts' */
 
 /**
  * Adds a provider account.
  *
  * @param {AccountsDeps} deps - The store, transactor, clock and secrets
  * service
- * @param {import('zod').input<typeof createSchema>} input - The account; `secret` is
+ * @param {input<typeof createSchema>} input - The account; `secret` is
  * plaintext or an existing `secret:<id>` ref
  * @param {{ id?: string, verifiedAt?: number }} [options] - The id the account
  * has on the primary, and when its login passed the test
@@ -72,8 +75,8 @@ export const create = async (deps, input, options = {}) => {
  *
  * @param {AccountsDeps} deps - The store, transactor and secrets service
  * @param {string} id - The account id
- * @param {import('zod').input<typeof updateSchema>} patch - The fields to change
- * @param {import('./types.d.ts').Actor & {via:string}} [actor] - Authenticated credential editor
+ * @param {input<typeof updateSchema>} patch - The fields to change
+ * @param {Actor & {via:string}} [actor] - Authenticated credential editor
  * @returns {Promise<Account>} The updated account
  */
 export const update = async (deps, id, patch, actor) => {

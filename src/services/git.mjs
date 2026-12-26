@@ -1,4 +1,7 @@
 import { invalid, notFound } from '#core/errors.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { toFlag } from '#store/columns.mjs';
 
 import {
   createAccount,
@@ -36,7 +39,8 @@ import {
   updateProfile,
 } from './git-profiles.mjs';
 import { changed, mappingSet, toMapping } from './git-records.mjs';
-import { bindOperations, parseInput, toFlag } from './utils.mjs';
+
+/** @import { input } from 'zod' */
 
 export { githubUser, hostName, publicView } from './git-records.mjs';
 
@@ -84,7 +88,7 @@ const getMapping = async ({ store }, projectId) => {
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {string} projectId - The project id (checked by the caller)
- * @param {import('zod').input<typeof mappingSet>} input - The mapping
+ * @param {input<typeof mappingSet>} input - The mapping
  * @returns {Promise<GitMapping>} The mapping
  */
 const setMapping = async (deps, projectId, input) => {
@@ -162,7 +166,6 @@ const ACCOUNTS = {
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {{ secrets: SecretsService }} services - Where secrets go
- * @returns The git service
  */
 export const createGitService = (deps, { secrets }) => {
   const shared = { ...deps, secretsService: secrets };
@@ -189,7 +192,6 @@ export const createGitService = (deps, { secrets }) => {
      * What a person stored for themselves.
      *
      * @param {string} personId - The person
-     * @returns Their accounts and names
      */
     of: personId => {
       if (!personId) {

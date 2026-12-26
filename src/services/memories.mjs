@@ -4,6 +4,7 @@ import {
   invalid,
   isVespiaryError,
 } from '#core/errors.mjs';
+import { bindOperations } from '#core/operations.mjs';
 
 import { SERIALIZABLE } from './constants.mjs';
 import {
@@ -23,7 +24,6 @@ import { preview, markdown, fileResult } from './memory-markdown.mjs';
 import { retrieve, previewRetrieval } from './memory-retrieval.mjs';
 import { proposals } from './memory-suggestions.mjs';
 import { destination, history, write } from './memory-writes.mjs';
-import { bindOperations } from './utils.mjs';
 
 export { memoryInput };
 

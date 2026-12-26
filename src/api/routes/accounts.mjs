@@ -3,8 +3,10 @@ import { z } from 'zod';
 import { requireTerms, recordTerms } from '#integrations/terms.mjs';
 import { noteAccount } from '#providers/primary-accounts.mjs';
 
+import { audit } from '../audit.mjs';
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
-import { audit, idParams, mountRoutes, validate } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { idParams, validate } from '../validation.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */

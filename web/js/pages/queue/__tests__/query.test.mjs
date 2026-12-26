@@ -78,7 +78,7 @@ describe('queue filters in the URL', () => {
 });
 
 const { readPage, pageQuery, pageRange, focusIndex } =
-  await import('../../../components/pagination.mjs');
+  await import('../../../lib/pagination.mjs');
 const { toggled } = await import('../selection.mjs');
 
 describe('record pages', () => {

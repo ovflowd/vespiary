@@ -1,12 +1,12 @@
 import { useRef } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
+import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
 import {
   ReferenceSuggestions,
   useReferencePicker,
 } from './chat/reference-suggestions.mjs';
-import { Field } from './fields.mjs';
-import { usePrefixedId } from './ui.mjs';
+import { Field } from './fields/field.mjs';
 
 /** @import {Markup} from '../types.d.ts' */
 

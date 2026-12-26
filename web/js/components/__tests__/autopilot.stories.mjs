@@ -207,7 +207,7 @@ export const Landed = {
     await expect(canvas.queryByText('Review note')).toBeNull();
   },
 };
-/** @type {import('@storybook/preact-vite').StoryObj} */
+/** @type {StoryObj} */
 export const TieBreak = {
   render: () => loop('tie-break'),
   play: async ({ canvas }) => {

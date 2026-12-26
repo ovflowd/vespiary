@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { z } from 'zod';
 
 import { SECTION_SCHEMAS } from '#config/settings.mjs';
-import { AGENT_NAMES } from '#providers/installers.mjs';
+import { AGENT_NAMES } from '#providers/install-plan.mjs';
 
 import { INSTALLABLE_AGENTS } from '../lib/constants.mjs';
 import { actorLabel, numberInput } from '../lib/format.mjs';

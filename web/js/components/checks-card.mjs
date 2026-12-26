@@ -2,12 +2,14 @@ import { useState } from 'preact/hooks';
 
 import { checksSummary, worstStatus } from '../lib/checks.mjs';
 import { html } from '../lib/html.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
 import { ChecksList, STATUS_LOOKS } from './checks-list.mjs';
 import { countWords } from './count-label.mjs';
 import { Icon } from './icons.mjs';
 import { SkeletonText } from './skeleton.mjs';
-import { Card, ErrorNotice, Time } from './ui.mjs';
+import { Card } from './ui/card.mjs';
+import { ErrorNotice } from './ui/error-notice.mjs';
+import { Time } from './ui/time.mjs';
 
 /** @import { CheckItem, Markup } from '../types.d.ts' */
 

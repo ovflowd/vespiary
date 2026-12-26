@@ -1,14 +1,13 @@
 import { confirmAction } from '../../components/dialog.mjs';
-import {
-  CheckField,
-  SelectField,
-  TextField,
-} from '../../components/fields.mjs';
+import { CheckField } from '../../components/fields/check-field.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
 import { kindView } from './kinds/index.mjs';
 import {
   addBody,

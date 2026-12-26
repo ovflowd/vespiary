@@ -3,13 +3,14 @@ import { useRef } from 'preact/hooks';
 import { Alerts } from '../components/alerts.mjs';
 import { PagingFooter, usePaging } from '../components/paging.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
-import { ErrorNotice, PageHeader } from '../components/ui.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
 import { api } from '../lib/api.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { status } from '../lib/status.mjs';
 import { toast } from '../lib/toast.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { useNames } from './security/names.mjs';
 
 /** @import {LiveEvent} from '../types.d.ts' */

@@ -31,6 +31,8 @@ import { dirname, join, relative, resolve } from 'node:path';
 
 import { tarHeader } from './tar.mjs';
 
+/** @import { Stats } from 'node:fs' */
+
 const [tool = '', ...args] = process.argv.slice(2);
 const env = process.env;
 const root = resolve(String(env.FAKE_REMOTE_DIR));
@@ -209,7 +211,7 @@ const words = (line, escapes = true) => {
 /**
  * An entry's mode as `ls -l` prints it, such as `-rw-r-----`.
  *
- * @param {import('node:fs').Stats} info - Its lstat
+ * @param {Stats} info - Its lstat
  * @returns {string} The mode string
  */
 const modeString = info => {

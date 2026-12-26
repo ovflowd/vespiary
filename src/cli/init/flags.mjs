@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
-import { parseAgentList } from '#providers/installers.mjs';
+import { parseAgentList } from '#providers/install-plan.mjs';
 
 import { POSTGRES_URL } from '../constants.mjs';
 import { readSecret } from '../input.mjs';

@@ -2,9 +2,11 @@
 import { writeFile } from 'node:fs/promises';
 import { relative } from 'node:path';
 
+/** @import { Reporter } from 'vitest/node' */
+
 /** Vitest's JSON reporter omits the theme and viewport. */
 export default class StoryReport {
-  /** @type {import('vitest/node').Reporter['onTestRunEnd']} */
+  /** @type {Reporter['onTestRunEnd']} */
   onTestRunEnd = async (modules, errors, reason) => {
     const failures = [];
     const skipped = [];

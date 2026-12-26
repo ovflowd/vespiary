@@ -6,8 +6,8 @@ import { DAY_MS } from '#core/constants.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
-import { recordPass } from '../index.mjs';
 import { runJanitor } from '../janitor.mjs';
+import { recordPass } from '../report.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */

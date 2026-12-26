@@ -15,7 +15,7 @@ import { it } from 'node:test';
 import { cli as runCli } from '#cli/__tests__/fixtures/cli.mjs';
 import { runCommand } from '#core/process.mjs';
 import { shellJoin } from '#core/shell.mjs';
-import { planAgentInstall } from '#providers/installers.mjs';
+import { planAgentInstall } from '#providers/install-plan.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 
 import { createUpdatesModule } from '../index.mjs';

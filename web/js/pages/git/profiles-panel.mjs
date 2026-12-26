@@ -1,18 +1,17 @@
 import { useState } from 'preact/hooks';
 
 import { ActionMenu } from '../../components/action-menu.mjs';
-import { ActionButton, CopyButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
+import { CopyButton } from '../../components/buttons/copy-button.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import { RowCards } from '../../components/row-cards.mjs';
-import {
-  ACTIONS_COLUMN,
-  Card,
-  Empty,
-  Loaded,
-  SectionHeader,
-} from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { ACTIONS_COLUMN } from '../../components/ui/data-table.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { Loaded } from '../../components/ui/loaded.mjs';
+import { SectionHeader } from '../../components/ui/section-header.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';

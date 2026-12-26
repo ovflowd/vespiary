@@ -4,15 +4,18 @@ import { nameUpdate } from '#services/identity-names.mjs';
 import { listensTo, may } from '#services/permissions.mjs';
 
 import { explainUnanswered, tryApproval } from './chat-approvals.mjs';
+import { recordInbound } from './chat-audit.mjs';
 import { forwardToOrchestrator } from './chat-forward.mjs';
 import { linkAccount } from './chat-link.mjs';
 import { handleReaction } from './chat-reactions.mjs';
-import { recordInbound, replyTo } from './chat-utils.mjs';
+import { replyTo } from './chat-replies.mjs';
 import { dispatchChatCommand } from './commands.mjs';
 import { WEB_CHANNEL_ID } from './constants.mjs';
 import { isBareAnswer, parseApprovalAnswer, parseCommand } from './intent.mjs';
 import { notifyMentions } from './mentions.mjs';
 import { platformMessageSchema } from './model.mjs';
+
+/** @import { CommandContext } from './types.d.ts' */
 
 /**
  * @import {
@@ -166,7 +169,7 @@ const runCommand = async (deps, inbound, command) => {
     return;
   }
 
-  /** @type {import('./types.d.ts').CommandContext['visibility']} */
+  /** @type {CommandContext['visibility']} */
   const visibility = {};
   const output = await dispatchChatCommand(
     {

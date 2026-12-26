@@ -14,7 +14,7 @@ import {
   unauthenticated,
   unavailable,
 } from '#core/errors.mjs';
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
 import { createExecutorModule } from '#executor/index.mjs';
@@ -35,6 +35,7 @@ import { LOGIN_RETAIN_MS, LOGIN_TIMEOUT_MS } from '../constants.mjs';
 /** @import { TunnelClient, TunnelHub } from '#cluster/types.d.ts' */
 /** @import { Account } from '#services/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
+/** @import { TestContext } from 'node:test' */
 
 const FINAL = ['done', 'failed', 'expired', 'cancelled'];
 
@@ -189,7 +190,7 @@ const signIn = async id => {
 /**
  * A node the test plays itself, answering `account.login` as it likes.
  *
- * @param {import('node:test').TestContext} t - The test
+ * @param {TestContext} t - The test
  * @param {string} name - Its id and name
  * @param {((params: any) => any) | null} login - Its answers, null for a node
  * from before the op

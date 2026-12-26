@@ -1,3 +1,5 @@
+/** @import { Queryable } from '../types.d.ts' */
+
 export const id = '078_followup_triage';
 
 const kept = [
@@ -100,7 +102,7 @@ export const postgres = [table, merge('CAST(finding AS json)'), swap].join('');
 /**
  * Closes the open repeats of a place, which its one record now counts.
  *
- * @param {import('../types.d.ts').Queryable} db - Migration transaction
+ * @param {Queryable} db - Migration transaction
  * @param {{ now: number }} options - When it runs
  * @returns {Promise<void>}
  */

@@ -12,17 +12,7 @@ import {
 } from '../values.mjs';
 import { registerSession } from './orchestrator-session.mjs';
 import { registerOrchestratorSettings } from './orchestrator-settings.mjs';
-export {
-  MAIN_BASE,
-  showPane,
-  tmuxTarget,
-  runTmux,
-  attachArgs,
-  attach,
-  registerSession,
-} from './orchestrator-session.mjs';
 /** @import { Command } from 'commander' */
-
 /** @import { CommandContext, Io, Output } from '../types.d.ts' */
 
 const LIFECYCLE = /** @type {const} */ ([

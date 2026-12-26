@@ -1,5 +1,5 @@
 import { api } from './api.mjs';
-import { useResource } from './hooks.mjs';
+import { useResource } from './use-resource.mjs';
 
 /** @import { Resource } from '../types.d.ts' */
 

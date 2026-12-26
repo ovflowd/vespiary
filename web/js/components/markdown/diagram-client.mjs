@@ -4,6 +4,8 @@ import { onColoursChange } from '../../lib/colours.mjs';
 import { cutText } from '../../lib/cut.mjs';
 import { MARKDOWN_LIMITS } from './limits.mjs';
 
+/** @import { RefObject } from 'preact' */
+
 /** @typedef {{ svg: string, title: string, description: string, width: number, height: number }} Diagram */
 /** @typedef {{ diagram?: Diagram, error?: string }} DiagramResult */
 
@@ -132,7 +134,7 @@ const renderFrame = (host, source, report) => {
 /**
  * Keeps the last successful image visible while the dashboard theme changes.
  * @param {string} source - The fenced Mermaid source
- * @returns {{host: import('preact').RefObject<HTMLSpanElement | null>, result: DiagramResult}} Frame mount and status
+ * @returns {{host: RefObject<HTMLSpanElement | null>, result: DiagramResult}} Frame mount and status
  */
 export const useDiagram = source => {
   const host = useRef(/** @type {HTMLSpanElement | null} */ (null));

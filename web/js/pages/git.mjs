@@ -2,12 +2,13 @@ import { useEffect } from 'preact/hooks';
 
 import { CliCommands } from '../components/cli-commands.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
-import { ErrorNotice, SectionHeader } from '../components/ui.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { SectionHeader } from '../components/ui/section-header.mjs';
 import { api } from '../lib/api.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { revealNextFrame } from '../lib/page-focus.mjs';
 import { location, navigate, setQuery } from '../lib/router.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { AccountsPanel } from './git/accounts-panel.mjs';
 import { ChecksPanel } from './git/checks-panel.mjs';
 import { useGitOAuthReturn } from './git/oauth-return.mjs';

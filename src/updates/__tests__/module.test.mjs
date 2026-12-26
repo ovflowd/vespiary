@@ -19,6 +19,7 @@ import { deleteRequest, getRequest } from '../state.mjs';
 import { debianHost, fakeSystem } from './fake-system.mjs';
 import { callUpdatesApi } from './updates-api.mjs';
 
+/** @import { FakeSystem } from './fake-system.mjs' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 it('refuses redirects on advisory and release lookups', async t => {
@@ -123,7 +124,7 @@ const cliUpdateReport = (nodeId, source) => ({
 describe('updates module', () => {
   /** @type {TestDaemon} */
   let daemon;
-  /** @type {import('./fake-system.mjs').FakeSystem} */
+  /** @type {FakeSystem} */
   const host = { ...debianHost(), installedVersion: '2.0.0' };
   const deps = fakeSystem(host);
 

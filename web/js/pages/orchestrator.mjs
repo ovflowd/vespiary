@@ -2,11 +2,12 @@ import { useState } from 'preact/hooks';
 
 import { SkeletonCard } from '../components/skeleton.mjs';
 import { TabPanel } from '../components/tabs.mjs';
-import { ErrorNotice, PageHeader } from '../components/ui.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
 import { api } from '../lib/api.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { AddDialog } from './orchestrator/add-dialog.mjs';
 import {
   FleetTabs,

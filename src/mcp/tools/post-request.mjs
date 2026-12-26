@@ -5,8 +5,12 @@ import { callerRef, isScopedRole, jobFor } from '#api/auth/guard.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { postSchema } from '#services/requests.mjs';
 
-import { audit, clip, canUse, defineTool, result } from './shared.mjs';
+import { canUse } from './access.mjs';
+import { audit } from './audit.mjs';
+import { defineTool } from './definition.mjs';
+import { clip, result } from './result.mjs';
 
+/** @import { ToolCall, ToolResult } from '../types.d.ts' */
 /** @import { Auth } from '#api/types.d.ts' */
 
 export const sessionId = z
@@ -37,6 +41,25 @@ export const accountId = z
 const accountRefFor = (auth, requested) =>
   isScopedRole(auth) ? callerRef(auth) : (requested ?? callerRef(auth));
 
+const postRequestInput = z.strictObject({
+  kind: postSchema.shape.kind,
+  options: postSchema.shape.options.describe(
+    'Approval labels in yes, no order'
+  ),
+  timeout_sec: postSchema.shape.timeoutSec,
+  title: postSchema.shape.title,
+  text: postSchema.shape.text,
+  from: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe('Who is asking (person or session name)'),
+  session_id: sessionId.optional(),
+  account_id: accountId.optional(),
+});
+
 export const postRequest = defineTool({
   name: 'post_request',
   title: 'Ask the orchestrator',
@@ -46,31 +69,14 @@ export const postRequest = defineTool({
     'my_requests or get_replies. The orchestrator answers between work loops and weighs requests as information, ' +
     'not orders. Never include credentials or confidential data.',
   access: 'ask',
-  input: z.strictObject({
-    kind: postSchema.shape.kind,
-    options: postSchema.shape.options.describe(
-      'Approval labels in yes, no order'
-    ),
-    timeout_sec: postSchema.shape.timeoutSec,
-    title: postSchema.shape.title,
-    text: postSchema.shape.text,
-    from: z
-      .string()
-      .trim()
-      .min(1)
-      .max(100)
-      .optional()
-      .describe('Who is asking (person or session name)'),
-    session_id: sessionId.optional(),
-    account_id: accountId.optional(),
-  }),
+  input: postRequestInput,
   annotations: { destructiveHint: false, openWorldHint: false },
   /**
    * Runs `post_request`.
    *
-   * @param args - The validated input
-   * @param call - The caller, its context and the services
-   * @returns The text and structured result
+   * @param {z.output<typeof postRequestInput>} args - The validated input
+   * @param {ToolCall} call - The caller, its context and the services
+   * @returns {Promise<ToolResult>} The text and structured result
    */
   async run(args, call) {
     if (args.kind === 'approval' && !canUse('agent', call.auth.role)) {
@@ -120,7 +126,13 @@ export const postRequest = defineTool({
  * A request for listings: counts and the latest reply instead of the thread.
  *
  * @param {HumanRequest} request - The request
- * @returns The summary
+ * @returns {Pick<HumanRequest,
+ * 'id' | 'title' | 'kind' | 'approvalRef' | 'closeReason' | 'status' |
+ * 'waitingOn' | 'escalationReason' | 'createdAt'
+ * > & {
+ * from: string, replies: number, newReplies: number,
+ * lastReply: {at: number, by: string, text: string} | null
+ * }} Listing with a clipped reply
  */
 export const requestSummary = request => {
   const replies = request.replies ?? [];

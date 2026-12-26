@@ -1,8 +1,10 @@
 import { z } from 'zod';
 
+import { audit } from '#api/audit.mjs';
+import { actorOf } from '#api/auth/caller.mjs';
 import { requireAdmin, requireWholeRead } from '#api/auth/guard.mjs';
-import { actorOf, audit, validate } from '#api/helpers.mjs';
 import { expectedVersion } from '#api/revision.mjs';
+import { validate } from '#api/validation.mjs';
 import { effort } from '#config/effort.mjs';
 import { providerId } from '#config/fields.mjs';
 import {
@@ -22,6 +24,7 @@ import {
 } from './instances.mjs';
 import { streamPane } from './pane-stream.mjs';
 
+/** @import { ConsoleSize } from '#web/lib/console-size.mjs' */
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { Settings } from '#config/types.d.ts' */
 /** @import { RouteContext } from '#api/types.d.ts' */
@@ -266,7 +269,7 @@ const registerControls = (app, ctx, fleet, mount) => {
       runningOf(fleet, id);
       await streamPane(request, reply, ctx, {
         size,
-        /** @param {import('#web/lib/console-size.mjs').ConsoleSize} [requested] - Viewer dimensions */
+        /** @param {ConsoleSize} [requested] - Viewer dimensions */
         resize: requested => runningOf(fleet, id).resizeConsole(requested),
         id,
         /** Capture the current session even after a restart. */

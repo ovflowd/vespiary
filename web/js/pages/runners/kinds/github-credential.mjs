@@ -1,13 +1,11 @@
-import {
-  Fieldset,
-  SelectField,
-  TextField,
-} from '../../../components/fields.mjs';
-import { ErrorNotice } from '../../../components/ui.mjs';
+import { Fieldset } from '../../../components/fields/fieldset.mjs';
+import { SelectField } from '../../../components/fields/select-field.mjs';
+import { TextField } from '../../../components/fields/text-field.mjs';
+import { ErrorNotice } from '../../../components/ui/error-notice.mjs';
 import { api } from '../../../lib/api.mjs';
-import { useResource } from '../../../lib/hooks.mjs';
 import { html } from '../../../lib/html.mjs';
 import { href } from '../../../lib/router.mjs';
+import { useResource } from '../../../lib/use-resource.mjs';
 
 /** @import { Markup } from '../../../types.d.ts' */
 /** @import { KindFieldsProps, PoolDraft } from '../types.d.ts' */

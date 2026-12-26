@@ -2,8 +2,10 @@ import { h } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
 import { classes, html } from '../../lib/html.mjs';
-import { CopyButton } from '../buttons.mjs';
+import { CopyButton } from '../buttons/copy-button.mjs';
 import { MARKDOWN_LIMITS } from './limits.mjs';
+
+/** @import { Markup } from '../../types.d.ts' */
 
 const aliases = new Map(
   Object.entries({
@@ -124,7 +126,7 @@ const highlightCode = async (text, language, signal) => {
 /**
  * Keeps a fence readable while its optional grammar is loading.
  * @param {{ text: string, language?: string, wrap?: boolean, tools?: boolean }} props - Code and display options
- * @returns {import('../../types.d.ts').Markup} The code. Unless `tools` is off,
+ * @returns {Markup} The code. Unless `tools` is off,
  * it has its controls and is a stop for the keyboard, to scroll it
  */
 export const CodeBlock = ({

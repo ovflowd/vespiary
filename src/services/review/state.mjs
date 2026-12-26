@@ -1,9 +1,11 @@
+import { toJson } from '#store/columns.mjs';
+import { forUpdate, sqlList } from '#store/sql.mjs';
+
 import { createAuditService } from '../audit.mjs';
-import { forUpdate, sqlList, toJson } from '../utils.mjs';
 import { limitFor } from './rounds.mjs';
 
 /** @import {ServiceDeps,Job,QueueDeps,SqlCondition} from '../types.d.ts' */
-/** @import {Context} from './autopilot.mjs' */
+/** @import { Context, Series } from './autopilot.mjs' */
 
 /** The loop goes on from these by itself. */
 const automatic = ['tie-break', 'triage', 'pending', 'reviewing', 'fixing'];
@@ -58,12 +60,12 @@ export function manualCutoff({ store, tx }, id) {
 
 /** Work with accepted findings still needs an approved review.
  * @param {string} status - Transition
- * @param {Partial<import('./autopilot.mjs').Series>} [data] - Current rounds */
+ * @param {Partial<Series>} [data] - Current rounds */
 const canLand = (status, data) =>
   status === 'approved' && data?.history?.at(-1)?.verdict === 'APPROVED';
 
 /** @param {string} status - Transition
- * @param {Partial<import('./autopilot.mjs').Series>} [data] - Current rounds
+ * @param {Partial<Series>} [data] - Current rounds
  * @param {boolean} [settled] - Whether nobody has to do anything */
 function reviewDetails(status, data, settled) {
   const decision = status.startsWith('needs owner');
@@ -101,7 +103,7 @@ function reviewDetails(status, data, settled) {
  * @param {ServiceDeps} deps - Services
  * @param {Job} root - Locked work
  * @param {string} status - New state
- * @param {{data?:Partial<import('./autopilot.mjs').Series>,message?:string,settled?:boolean,cutoff?:number|null}} [options] - Round data, notification and since when manual reviews count, if not from now */
+ * @param {{data?:Partial<Series>,message?:string,settled?:boolean,cutoff?:number|null}} [options] - Round data, notification and since when manual reviews count, if not from now */
 export async function transition(
   deps,
   root,
@@ -142,7 +144,7 @@ export async function transition(
 
 /** @param {Job} root - Work item
  * @param {string} status - New state
- * @param {Partial<import('./autopilot.mjs').Series>} [data] - Recorded decision */
+ * @param {Partial<Series>} [data] - Recorded decision */
 function transitionData(root, status, data) {
   const round = data?.history?.at(-1);
   return {
@@ -175,7 +177,7 @@ export const outsideReview = [
   ...activeSeries,
 ];
 
-/** @param {import('./autopilot.mjs').Context} ctx - Locked series
+/** @param {Context} ctx - Locked series
  * @param {string} status - New state
  * @param {string} [message] - Owner notification
  * @param {boolean} [settled] - Whether nobody has to do anything */
@@ -240,8 +242,8 @@ export function endedByOwner(state) {
 }
 
 /** Withdraw an obsolete request or report how the owner decision ended the loop.
- * @param {import('../types.d.ts').ServiceDeps & Pick<QueueDeps,'approvals'>} deps - Transaction
- * @param {Partial<import('./autopilot.mjs').Series>} data - Locked series
+ * @param {ServiceDeps & Pick<QueueDeps,'approvals'>} deps - Transaction
+ * @param {Partial<Series>} data - Locked series
  * @returns {Promise<string|undefined>} State of a question that ended without an approval */
 export async function withdrawOwnerRequest(deps, data) {
   if (!data.approvalId) {
@@ -275,7 +277,7 @@ export async function retireParked({ deps }, job) {
   }
 }
 
-/** @param {import('./autopilot.mjs').Series} data - Review attempt counters */
+/** @param {Series} data - Review attempt counters */
 export function resetFailures(data) {
   data.failures = 0;
   delete data.contractFailures;

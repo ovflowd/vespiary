@@ -1,6 +1,6 @@
 import { isVespiaryError } from '#core/errors.mjs';
+import { fromJson } from '#store/columns.mjs';
 
-import { fromJson } from '../utils.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import {
   resolveTarget,

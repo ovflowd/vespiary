@@ -5,6 +5,8 @@ import { DAY_MS } from '#core/constants.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
+/** @import { SqlValue } from '#store/types.d.ts' */
+
 for (const driver of DRIVERS) {
   describe(`usage service (${driver})`, () => {
     /** @type {Awaited<ReturnType<typeof createTestServices>>} */
@@ -37,7 +39,7 @@ for (const driver of DRIVERS) {
           'get',
           async (
             /** @type {string} */ sql,
-            /** @type {import('#store/types.d.ts').SqlValue[]} */ params
+            /** @type {SqlValue[]} */ params
           ) => {
             if (sql.includes('FROM jobs')) {
               assert.ok(store.inTx());
@@ -54,7 +56,7 @@ for (const driver of DRIVERS) {
           'run',
           async (
             /** @type {string} */ sql,
-            /** @type {import('#store/types.d.ts').SqlValue[]} */ params
+            /** @type {SqlValue[]} */ params
           ) => {
             if (sql.includes('INSERT INTO usage')) {
               assert.ok(store.inTx());

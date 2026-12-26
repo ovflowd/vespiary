@@ -469,7 +469,6 @@ const satelliteOf = async (ctx, ref) => {
  *
  * @param {ModuleContext} ctx - The module context
  * @param {LoginSessions} logins - The sign-ins on this node
- * @returns The sign-in operations
  */
 export const createNodeLogins = (ctx, logins) => {
   /** @type {Manager} */

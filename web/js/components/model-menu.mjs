@@ -2,13 +2,14 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
 import { modelEffort, modelGroups } from '../lib/model-choices.mjs';
-import { IconButton } from './buttons.mjs';
+import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { Icon } from './icons.mjs';
 import { wrapIndex } from './selection-index.mjs';
 import { usePlacement } from './tooltip.mjs';
 import { TruncatedText } from './truncated-text.mjs';
-import { usePrefixedId } from './ui.mjs';
 
+/** @import { RefObject } from 'preact' */
 /** @import {Markup} from '../types.d.ts' */
 /** @import {Catalogue, Choice} from '../lib/model-choices.mjs' */
 /** @import {Picker, PickerProps} from './model-popover.mjs' */
@@ -16,7 +17,7 @@ import { usePrefixedId } from './ui.mjs';
 
 /**
  * Focus search once the nested popover has entered the top layer.
- * @param {import('preact').RefObject<HTMLButtonElement|null>} modelButton - Menu anchor
+ * @param {RefObject<HTMLButtonElement|null>} modelButton - Menu anchor
  */
 export const useModelDropdown = modelButton => {
   const [menu, showMenu] = useState(/** @type {string|null} */ (null));

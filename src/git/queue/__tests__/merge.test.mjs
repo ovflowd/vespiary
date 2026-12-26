@@ -9,12 +9,14 @@ import { DRIVERS } from '#test/stores.mjs';
 
 import { generateSshKey, keyTools } from '../../keys.mjs';
 import { saveOutcome } from '../audit.mjs';
+import { control, controls } from '../control.mjs';
 import { regressions } from '../evidence.mjs';
 import { fastForward } from '../fast-forward.mjs';
 import { prune } from '../hygiene.mjs';
-import { control, controls, nextEntry, readLane, saveLane } from '../merge.mjs';
+import { nextEntry } from '../merge.mjs';
 import { processProject, tick } from '../processor.mjs';
 import { approver } from '../standing-grant.mjs';
+import { readLane, saveLane } from '../state.mjs';
 import { repository } from './merge-repo.mjs';
 import { completeQueuedJob, createQueueProject } from './queue-fixture.mjs';
 
@@ -989,7 +991,7 @@ it('asks nobody to land work the queue took, and keeps a newer review alert', as
   await using t = await createTestServices();
   const { ctx, p, work, head, finish } = await enrollment(t);
   const { reviews, eventsLog } = t.services;
-  /** @returns The review states that still ask */
+  /** @returns {Promise<unknown[]>} The review states that still ask */
   const asking = async () => {
     await eventsLog.sweepAlerts();
     const open = await eventsLog.recent({ alerts: 'open' });
@@ -1046,7 +1048,7 @@ const shown = async ctx => {
 };
 
 /** Reviews one piece of work in any order. Its queue starts out manual.
- * @param {import('#test/types.d.ts').TestServices} t - Services */
+ * @param {TestServices} t - Services */
 async function reviewing(t) {
   const lab = await enrollment(t, false);
   const { ctx, p, work, head, input, actor, finish } = lab;
@@ -1100,7 +1102,7 @@ async function reviewing(t) {
 
 const off = 'Enable automatic enrollment for this merge queue';
 /** What owners read after one more pass.
- * @type {Record<string,(lab:Awaited<ReturnType<typeof reviewing>>,t:import('#test/types.d.ts').TestServices)=>Promise<string[][]>>} */
+ * @type {Record<string,(lab:Awaited<ReturnType<typeof reviewing>>,t:TestServices)=>Promise<string[][]>>} */
 const refusals = {
   'manual queue': async ({ work, approve }) => {
     await approve();

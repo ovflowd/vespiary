@@ -3,7 +3,7 @@ import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { isNotFound } from '#core/fs.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
 import { formatHost } from '#core/net.mjs';
 import { CLI_ENTRY, systemdQuote, unitText } from '#core/shell.mjs';
 import { DEFAULT_AGENT_SOCKET } from '#executor/constants.mjs';

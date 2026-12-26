@@ -1,4 +1,4 @@
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Disclosure } from '../../components/disclosure.mjs';
 import { api } from '../../lib/api.mjs';

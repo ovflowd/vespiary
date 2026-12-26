@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { Card, PageHeader } from '../components/ui.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
 import { html } from '../lib/html.mjs';
 import { askConfirmation } from '../lib/sudo.mjs';
 

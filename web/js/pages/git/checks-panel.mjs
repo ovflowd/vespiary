@@ -3,10 +3,10 @@ import { useState } from 'preact/hooks';
 import { ChecksCard } from '../../components/checks-card.mjs';
 import { api } from '../../lib/api.mjs';
 import { checkStatus, splitFix } from '../../lib/checks.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { toastError } from '../../lib/toast.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { runAccountTest, runProfileCheck } from './shared.mjs';
 
 /** @import { CheckItem, Markup } from '../../types.d.ts' */

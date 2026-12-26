@@ -8,6 +8,10 @@ import { digest, laneFor, policyFor } from '../policy.mjs';
 import { approver } from '../standing-grant.mjs';
 import { readLane } from '../state.mjs';
 
+/** @import { Project } from '#services/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { TestServices } from '#test/types.d.ts' */
+
 const { regenerate } = landPolicy.parse({});
 const own = [{ paths: ['out.txt'], command: ['make'] }];
 
@@ -24,7 +28,7 @@ const neutral = Object.fromEntries(
   settings.map(([name, value]) => [name, value])
 );
 
-/** @param {import('#test/types.d.ts').TestServices} t - Scratch services
+/** @param {TestServices} t - Scratch services
  * @param {Record<string,unknown>} overrides - Queue settings of the project */
 async function queue(t, overrides) {
   const { services } = t;
@@ -36,9 +40,7 @@ async function queue(t, overrides) {
     pushBranches: true,
     providerOverrides: { mergeQueue: { enabled: true, ...overrides } },
   });
-  const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
-    /** @type {unknown} */ (t)
-  );
+  const ctx = /** @type {ModuleContext} */ (/** @type {unknown} */ (t));
   const lane = async () => {
     const fresh = await services.projects.get(project.id);
     return readLane(ctx, fresh);
@@ -66,8 +68,8 @@ async function queue(t, overrides) {
 }
 
 /** What releases before these settings counted computed for a queue.
- * @param {import('#src/types.d.ts').ModuleContext} ctx - Settings
- * @param {import('#services/types.d.ts').Project} p - Project */
+ * @param {ModuleContext} ctx - Settings
+ * @param {Project} p - Project */
 async function earlierTerms(ctx, p) {
   const policy = await policyFor(ctx, p);
   return digest(
@@ -224,7 +226,7 @@ it('names no grant owner for repaired work once its settings loosen', async () =
 
 /** Changes that count for a grant since repaired and reviewed work is bound to
  * it: who repairs a conflict, and what makes work reviewed.
- * @type {[string,(t:import('#test/types.d.ts').TestServices,id:string)=>Promise<unknown>][]} */
+ * @type {[string,(t:TestServices,id:string)=>Promise<unknown>][]} */
 const changes = [
   [
     'the project turns conflict repairs off',

@@ -1,20 +1,22 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
-import { CheckField } from '../../components/fields.mjs';
+import { CheckField } from '../../components/fields/check-field.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { RowCards } from '../../components/row-cards.mjs';
 import { SkeletonRow } from '../../components/skeleton.mjs';
-import { Badge, ErrorNotice, Time } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { api } from '../../lib/api.mjs';
 import { bytes, pct } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { unreachable } from './reach.mjs';
 
 /** @import { Markup, Tone } from '../../types.d.ts' */

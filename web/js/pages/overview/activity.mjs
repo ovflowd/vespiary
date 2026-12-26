@@ -11,14 +11,16 @@ import { SkeletonCard } from '../../components/skeleton.mjs';
 import { Marker, TIMELINE_KINDS } from '../../components/timeline.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { TruncatedText, workTitle } from '../../components/truncated-text.mjs';
-import { Card, ErrorNotice } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { api } from '../../lib/api.mjs';
 import { ago, dateTime } from '../../lib/format.mjs';
-import { useResource, useTick } from '../../lib/hooks.mjs';
 import { classes, html } from '../../lib/html.mjs';
 import { useJobTitles } from '../../lib/job-titles.mjs';
 import { connection, subscribe } from '../../lib/live.mjs';
 import { href } from '../../lib/router.mjs';
+import { useTick } from '../../lib/use-poll.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { activityLimit } from '../settings/dashboard.mjs';
 import {
   ACTIVITY_TYPES,
@@ -29,7 +31,17 @@ import {
   unnamedJobs,
 } from './feed.mjs';
 
-/** @import { ConnectionState, LiveEvent, Markup, TimelineEntry } from '../../types.d.ts' */
+/** @import { Feed } from './feed.mjs' */
+
+/**
+ * @import {
+ *   ConnectionState,
+ *   LiveEvent,
+ *   Markup,
+ *   Resource,
+ *   TimelineEntry,
+ * } from '../../types.d.ts'
+ */
 
 /**
  * Fetch a replacement snapshot after an interruption.
@@ -88,7 +100,7 @@ const row = entry => {
  * @param {typeof subscribe} listen - Shared event channel
  * @param {ConnectionState} state - Channel health
  * @param {number} limit - Maximum events retained
- * @returns Current feed and request state
+ * @returns {{ feed: Feed; recent: Resource<void> & { replace: (value: void) => void; }; }} Current feed and request state
  */
 const useActivity = (read, listen, state, limit) => {
   const [feed, setFeed] = useState(emptyFeed);
@@ -163,7 +175,7 @@ const useActivityRows = (loading, events) => {
 
 /**
  * The rows that fit, each job by its title.
- * @param {import('./feed.mjs').Feed} feed - Current events
+ * @param {Feed} feed - Current events
  * @param {number} rows - Complete rows that fit in the card
  */
 const useTimeline = ({ events, fresh }, rows) => {

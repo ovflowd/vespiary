@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { toastError } from '../lib/toast.mjs';
-import { IconButton } from './buttons.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { Modal } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 

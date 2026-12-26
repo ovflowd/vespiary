@@ -1,5 +1,5 @@
 import { ReviewChip } from '../../components/autopilot.mjs';
-import { CopyButton } from '../../components/buttons.mjs';
+import { CopyButton } from '../../components/buttons/copy-button.mjs';
 import { CiChip, RefreshCi } from '../../components/ci.mjs';
 import { Disclosure } from '../../components/disclosure.mjs';
 import { Markdown } from '../../components/markdown.mjs';
@@ -8,7 +8,7 @@ import { JobModelButton } from '../../components/model-picker.mjs';
 import { IssueLinks } from '../../components/reference-chip.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { workTitle } from '../../components/truncated-text.mjs';
-import { StateBadge } from '../../components/ui.mjs';
+import { StateBadge } from '../../components/ui/state-badge.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { PushBadge } from '../queue/push-badge.mjs';

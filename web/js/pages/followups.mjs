@@ -2,24 +2,22 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { FilteredEmpty } from '../components/filtered-empty.mjs';
 import { Icon } from '../components/icons.mjs';
-import { Pagination } from '../components/pagination.mjs';
+import { Pagination } from '../components/pagination/pagination.mjs';
 import { RowAction } from '../components/row-actions.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
-import {
-  ACTIONS_COLUMN,
-  DataTable,
-  Empty,
-  ErrorNotice,
-  PageHeader,
-} from '../components/ui.mjs';
+import { ACTIONS_COLUMN, DataTable } from '../components/ui/data-table.mjs';
+import { Empty } from '../components/ui/empty.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
 import { api } from '../lib/api.mjs';
 import { DOCS_URL } from '../lib/constants.mjs';
 import { DraftScope } from '../lib/draft-scope.mjs';
 import { plural } from '../lib/format.mjs';
-import { useResource, useDebounced } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, location, setQuery } from '../lib/router.mjs';
+import { useDebounced } from '../lib/use-poll.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { CleanUps } from './followups/cleanup.mjs';
 import { defaults, filterFindings } from './followups/filters.mjs';
 import { FindingGroup, occurrences } from './followups/finding-row.mjs';

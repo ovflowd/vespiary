@@ -9,6 +9,8 @@ import { group } from './summary.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { Entry, Lane } from './types.d.ts' */
+/** @import { output } from 'zod' */
+/** @import { controls } from './control.mjs' */
 /** @typedef {{denied?:string,own?:boolean,alone?:boolean,lost?:boolean}} Right */
 /** @typedef {Pick<Lane,'project'|'name'|'entries'>} Owned */
 /** @typedef {Pick<Entry,'id'|'author'|'requester'|'people'>} Tested */
@@ -147,7 +149,7 @@ export async function assertApprover(ctx, lane, id, actor) {
 /** Keeps an owner's word on a landing as an answered approval.
  * @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Project queue
- * @param {import('zod').infer<typeof import('./merge.mjs').controls>} input - Decision
+ * @param {output<typeof controls>} input - Decision
  * @param {{actor:string,alone:boolean}} owner - Who decided, and whether nobody else could */
 export async function recordLand(ctx, lane, input, { actor, alone }) {
   const { action, id } = input;

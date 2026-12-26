@@ -6,7 +6,7 @@ import { act } from 'preact/test-utils';
  * Dispose the feed before another story opens the shared inbox, otherwise
  * detached feeds can still publish their counts to the next story's bell.
  * @param {{canvasElement: HTMLElement}} context - Story canvas
- * @returns Cleanup that also flushes passive subscription disposals
+ * @returns {() => Promise<void>} Cleanup that also flushes passive subscription disposals
  */
 export const notificationCanvas =
   ({ canvasElement }) =>

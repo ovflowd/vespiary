@@ -7,6 +7,8 @@ import { it } from 'node:test';
 
 import { exportReview } from '#executor/review-export.mjs';
 
+/** @import { WrapperRun } from '#executor/types.d.ts' */
+
 // Fed to Node in /opt/vespiary so the image supplies the production modules.
 it('exports the parent commit in the runtime image', async t => {
   assert.equal(process.getuid?.(), 10001);
@@ -49,7 +51,7 @@ it('exports the parent commit in the runtime image', async t => {
       const scratch = join(temp.path, `review-${kind}`);
       const cwd = join(scratch, 'export');
       await exportReview(
-        /** @type {import('#executor/types.d.ts').WrapperRun} */ (
+        /** @type {WrapperRun} */ (
           /** @type {unknown} */ ({
             spec: { cwd, review: { root, commit } },
             files: { scratch },

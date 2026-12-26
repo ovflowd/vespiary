@@ -4,27 +4,25 @@ import { ChecksCard } from '../components/checks-card.mjs';
 import { CliCommands } from '../components/cli-commands.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { Icon } from '../components/icons.mjs';
-import { useRecords } from '../components/pagination.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
-import {
-  Card,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  SectionHeader,
-} from '../components/ui.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { Empty } from '../components/ui/empty.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { Loaded } from '../components/ui/loaded.mjs';
+import { SectionHeader } from '../components/ui/section-header.mjs';
 import { api } from '../lib/api.mjs';
 import { checkStatus, splitFix } from '../lib/checks.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { useNodes } from '../lib/provider-hosts.mjs';
 import { href, navigate } from '../lib/router.mjs';
+import { useRecords } from '../lib/use-pagination.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { integrationPath } from './integrations/sections.mjs';
 import { unknownKind } from './runners/kinds/index.mjs';
 import { PoolCard } from './runners/pool-card.mjs';
 import { PoolForm } from './runners/pool-form.mjs';
 
-/** @import { CheckItem, Markup } from '../types.d.ts' */
+/** @import { CheckItem, Markup, Resource } from '../types.d.ts' */
 /** @import { RunnerKind } from './runners/types.d.ts' */
 
 /** How often pools reload besides live events. */
@@ -87,7 +85,7 @@ const NoPools = () =>
 /**
  * The pools with their slots and the kinds that can be added, kept fresh.
  *
- * @returns {import('../types.d.ts').Resource<any>} GET /runners
+ * @returns {Resource<any>} GET /runners
  */
 export const useRunners = () =>
   useResource(signal => api.get('/runners', { signal }), [], {

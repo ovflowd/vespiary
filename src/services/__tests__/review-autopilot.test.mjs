@@ -21,6 +21,8 @@ import {
 import { createTestServices, TEST_KEY } from '#test/services.mjs';
 
 import { createServices } from '../index.mjs';
+
+/** @import { Job } from '../types.d.ts' */
 /** @import {TestServices} from '#test/types.d.ts' */
 /** Reopens services against the same store to exercise persisted review state.
  * @param {Awaited<ReturnType<typeof createTestServices>>} t - Test services
@@ -241,7 +243,7 @@ it('does not start disabled projects or work stopped before completion', async (
 });
 
 /** @param {TestServices} t - Test store
- * @param {import('../types.d.ts').Job} work - Requested parent */
+ * @param {Job} work - Requested parent */
 function manualReview(t, work) {
   return t.services.queue.enqueue(
     {

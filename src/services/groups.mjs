@@ -4,12 +4,14 @@ import { GROUPS } from '#access/groups.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { fromJson, num, toJson } from '#store/columns.mjs';
 
 import { PERSON_ACTIONS, PERSON_ROLES } from './constants.mjs';
 import { accessValues, inGroups, limitsOf } from './memberships.mjs';
 import { lockPeople, nameKey } from './people-checks.mjs';
 import { toPeople } from './people-read.mjs';
-import { bindOperations, fromJson, num, parseInput, toJson } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Group, PeopleService, Person, ServiceDeps } from './types.d.ts' */
@@ -266,7 +268,6 @@ const remove = (deps, id) =>
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {{ people: PeopleService }} services - Who is told of a change
- * @returns The groups service
  */
 export const createGroupsService = (deps, { people }) =>
   bindOperations({ ...deps, people }, { list, create, update, remove });

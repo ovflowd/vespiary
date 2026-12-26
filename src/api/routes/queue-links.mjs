@@ -1,9 +1,9 @@
 import { forbidden } from '#core/errors.mjs';
 import { assertNoUnauthorizedAsk } from '#mcp/tools/request-checks.mjs';
 
+import { actorOf } from '../auth/caller.mjs';
 import { isPersonToken } from '../auth/rights.mjs';
 import { readScope } from '../auth/scope.mjs';
-import { actorOf } from '../helpers.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { Actor } from '#services/types.d.ts' */

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it, mock } from 'node:test';
 
-import * as install from '#runners/claude/install.mjs';
+import * as install from '#runners/run-install.mjs';
 
 import * as terms from '../terms.mjs';
 
@@ -10,7 +10,7 @@ let installed = 0;
 mock.module('../terms.mjs', {
   namedExports: { ...terms, installTerms: async () => {} },
 });
-mock.module('#runners/claude/install.mjs', {
+mock.module('#runners/run-install.mjs', {
   namedExports: {
     ...install,
     runRunnerInstall: async () => {

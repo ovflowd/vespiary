@@ -10,6 +10,7 @@ import { createDefaultModules } from '#src/modules.mjs';
 import { TEST_KEY } from '#test/constants.mjs';
 import { createTestServices } from '#test/services.mjs';
 
+/** @import { TestServicesOptions } from '#test/types.d.ts' */
 /** @import { ApiServer } from '#api/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
 
@@ -18,7 +19,7 @@ import { createTestServices } from '#test/services.mjs';
  * orchestrator, agent CLI or chat bot runs. Requests go in through
  * `app.inject`; nothing listens.
  *
- * @param {import('#test/types.d.ts').TestServicesOptions} [options] - Service overrides
+ * @param {TestServicesOptions} [options] - Service overrides
  * @returns {Promise<{ server: ApiServer, services: Services } & AsyncDisposable>}
  * The server and its services, disposable with `await using`
  */

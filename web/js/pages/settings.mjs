@@ -6,9 +6,11 @@ import { SettingsMatches } from '../components/schema-form.mjs';
 import { SettingsNav, SettingsSearch } from '../components/settings-nav.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
 import { TabPanel } from '../components/tabs.mjs';
-import { Card, Empty, ErrorNotice, PageHeader } from '../components/ui.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { Empty } from '../components/ui/empty.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
 import { api } from '../lib/api.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, location, navigate, setQuery } from '../lib/router.mjs';
@@ -24,6 +26,7 @@ import {
   settingsPath,
 } from '../lib/settings-search.mjs';
 import { loadSection } from '../lib/settings.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { CapacitySettings } from './settings/capacity.mjs';
 import { DashboardSettings } from './settings/dashboard.mjs';
 import { MergeProjects } from './settings/merge-project.mjs';

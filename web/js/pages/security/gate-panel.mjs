@@ -2,21 +2,19 @@ import { useState } from 'preact/hooks';
 
 import { Disclosure } from '../../components/disclosure.mjs';
 import { FieldRow } from '../../components/field-row.mjs';
-import { TextField } from '../../components/fields.mjs';
-import {
-  Badge,
-  Card,
-  DataTable,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  Time,
-} from '../../components/ui.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { DataTable } from '../../components/ui/data-table.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Loaded } from '../../components/ui/loaded.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
 import { toastError } from '../../lib/toast.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { actorId, scopeId, Reference, useNames } from './names.mjs';
 
 /** @import { Markup, Tone } from '../../types.d.ts' */

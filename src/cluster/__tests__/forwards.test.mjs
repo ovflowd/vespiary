@@ -439,9 +439,13 @@ describe('the SSH connection to a node', { skip }, () => {
       });
       await waitUntil(async () => {
         const socket = connect(entry, '127.0.0.1');
-        const refused = once(socket, 'error').then(() => false);
-        const open = once(socket, 'connect').then(() => true);
-        const opened = await Promise.race([open, refused]);
+        let opened = true;
+        try {
+          // It rejects when the socket fails instead.
+          await once(socket, 'connect');
+        } catch {
+          opened = false;
+        }
         socket.on('error', () => {});
         socket.write(`GET /${page} HTTP/1.0\r\n\r\n`);
 

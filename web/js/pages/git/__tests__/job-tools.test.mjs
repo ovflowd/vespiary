@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { accountView } from '#git/job-tools.mjs';
 
 import { stubWindow } from '../../../__tests__/window.mjs';
-import { CheckField } from '../../../components/fields.mjs';
+import { CheckField } from '../../../components/fields/check-field.mjs';
 
 // The router reads the location when it loads.
 stubWindow('#/integrations/git?tab=projects');

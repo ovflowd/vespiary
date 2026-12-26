@@ -5,9 +5,11 @@ import { scrubText } from '#core/scrub.mjs';
 import { truncate } from '#core/text.mjs';
 import { renderBody } from '#git/policy.mjs';
 
+/** @import { Settings } from '#config/types.d.ts' */
+/** @import { projectClient } from './project-api.mjs' */
 /** @import { Job, Project } from '#services/types.d.ts' */
-/** @typedef {Awaited<ReturnType<typeof import('./project-api.mjs').projectClient>>} Client */
-/** @typedef {import('#config/types.d.ts').Settings['gitPolicy']['pullRequest']} Options */
+/** @typedef {Awaited<ReturnType<typeof projectClient>>} Client */
+/** @typedef {Settings['gitPolicy']['pullRequest']} Options */
 /** @typedef {{number:number,branch:string,base:string,head?:string|null,state:'open'|'closed'|'merged'}} Pull */
 
 const labPull = z.object({

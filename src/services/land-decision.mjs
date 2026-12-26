@@ -1,7 +1,10 @@
 import { can } from '#access/index.mjs';
 import { forbidden } from '#core/errors.mjs';
-/** @param {import('./types.d.ts').Approval} approval - Stored request
- * @param {import('./types.d.ts').ApprovalDecision} decision - Authenticated decision */
+
+/** @import { Approval, ApprovalDecision } from './types.d.ts' */
+
+/** @param {Approval} approval - Stored request
+ * @param {ApprovalDecision} decision - Authenticated decision */
 export function assertLandDecision(approval, decision) {
   if (
     approval.kind === 'land' &&

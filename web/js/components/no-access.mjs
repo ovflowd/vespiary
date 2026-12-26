@@ -1,5 +1,6 @@
 import { html } from '../lib/html.mjs';
-import { Empty, PageHeader } from './ui.mjs';
+import { Empty } from './ui/empty.mjs';
+import { PageHeader } from './ui/page-header.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

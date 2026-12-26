@@ -1,4 +1,4 @@
-import { authOf } from '#api/helpers.mjs';
+import { authOf } from '#api/auth/caller.mjs';
 import { conflict, forbidden, unauthenticated } from '#core/errors.mjs';
 import { TOKEN_BINDINGS } from '#services/constants.mjs';
 

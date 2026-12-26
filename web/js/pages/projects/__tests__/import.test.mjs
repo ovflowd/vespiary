@@ -7,6 +7,12 @@ import { stubWindow } from '../../../__tests__/window.mjs';
 import { IntegrationIcon } from '../../../components/integration-icon.mjs';
 import { activeIndex, moveActive } from '../../../components/search-picker.mjs';
 import {
+  gitHostOf,
+  KNOWN_HOSTS,
+  kindLabel,
+  sourceIcon,
+} from '../../../lib/project-sources.mjs';
+import {
   ALL,
   entriesOf,
   listingOf,
@@ -19,7 +25,6 @@ import {
   REPO_LIMIT,
   searchEntries,
 } from '../import-sources.mjs';
-import { gitHostOf, KNOWN_HOSTS, kindLabel, sourceIcon } from '../sources.mjs';
 
 // The router reads the location when it loads.
 stubWindow('#/projects');

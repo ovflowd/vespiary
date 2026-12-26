@@ -3,6 +3,7 @@ import { it } from 'node:test';
 
 import { by, queueSuite } from './queue-fixture.mjs';
 
+/** @import { createTestServices } from '#test/services.mjs' */
 /** @import { Project } from '../types.d.ts' */
 /** @import { JobFailure } from '../queue/types.d.ts' */
 
@@ -12,7 +13,7 @@ it('types a job failure kind', () => {
   assert.equal(kind, 'unknown');
 });
 
-/** @type {Awaited<ReturnType<typeof import('#test/services.mjs').createTestServices>>} */
+/** @type {Awaited<ReturnType<typeof createTestServices>>} */
 let t;
 /** @type {Project} */
 let project;

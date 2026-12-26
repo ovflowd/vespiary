@@ -7,12 +7,14 @@ import { isAdmin } from '../lib/rights.mjs';
 import { authState } from '../lib/session.mjs';
 import { readPreference, writePreference } from '../lib/storage.mjs';
 import { statement, termsFor, TERMS, termsFailure } from '../lib/terms.mjs';
-import { ActionButton, IconButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { countWords } from './count-label.mjs';
 import { DialogActions, Modal } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
-import { Badge, Time } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { Time } from './ui/time.mjs';
 import { UserLink } from './user-link.mjs';
 
 /** @typedef {{id:string,kind:string,name?:string,version?:string}} Target */

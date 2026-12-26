@@ -12,7 +12,8 @@ import {
 
 import { z } from 'zod';
 
-import { isNotFound, pathExists, writeFileAtomic } from '#core/fs.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
+import { isNotFound, pathExists } from '#core/file-entry.mjs';
 
 import { PRIVATE_FILE_MODE } from '../constants.mjs';
 import {

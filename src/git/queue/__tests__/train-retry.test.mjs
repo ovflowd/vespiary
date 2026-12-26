@@ -7,12 +7,17 @@ import { unavailable } from '#core/errors.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { incidents } from '../alerts.mjs';
+import { control } from '../control.mjs';
 import { validateIntegration } from '../evidence.mjs';
-import { control, readLane, saveLane } from '../merge.mjs';
+import { readLane, saveLane } from '../state.mjs';
 import { prepare } from '../train.mjs';
 import { addFile, setup } from './train-fixture.mjs';
 
-/** @param {import('#test/types.d.ts').TestServices} t - Diverged target fixture */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { TestServices } from '#test/types.d.ts' */
+/** @import { Lane } from '../merge.mjs' */
+
+/** @param {TestServices} t - Diverged target fixture */
 async function diverged(t) {
   const repo = await setup(t);
   const tree = await repo.run('rev-parse', `${repo.base}^{tree}`);
@@ -200,10 +205,10 @@ it('warns again when a retried failure needs reconciliation', async () => {
 
 it('ends queue alerts once the work moves on, and raises a new failure', async () => {
   await using t = await createTestServices();
-  const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
+  const ctx = /** @type {ModuleContext} */ (
     /** @type {unknown} */ ({ services: t.services })
   );
-  /** @type {import('../merge.mjs').Lane} */
+  /** @type {Lane} */
   let lane = {
     name: 'demo',
     key: 'key',
@@ -224,7 +229,7 @@ it('ends queue alerts once the work moves on, and raises a new failure', async (
     ],
   };
   /** @param {string} state - The entry's next state
-   * @returns The kinds and what they end */
+   * @returns {Promise<unknown[]>} The kinds and what they end */
   const move = async state => {
     const before = t.eventsOf('alert').length;
     const next = structuredClone(lane);
@@ -252,7 +257,7 @@ it('ends queue alerts once the work moves on, and raises a new failure', async (
 it('raises a failure again once nobody sees the last alert any more', async () => {
   await using t = await createTestServices();
   const { eventsLog } = t.services;
-  const ctx = /** @type {import('#src/types.d.ts').ModuleContext} */ (
+  const ctx = /** @type {ModuleContext} */ (
     /** @type {unknown} */ ({ services: t.services })
   );
   const entry = {
@@ -265,7 +270,7 @@ it('raises a failure again once nobody sees the last alert any more', async () =
     state: 'rebasing',
   };
   const login = { credentials: 3, account: 'laptop' };
-  /** @type {import('../merge.mjs').Lane} */
+  /** @type {Lane} */
   let lane = {
     name: 'demo',
     key: 'key',
@@ -285,7 +290,7 @@ it('raises a failure again once nobody sees the last alert any more', async () =
     lane = next;
   };
   /** Retries both, which fail for the same reason.
-   * @returns The kinds that ask for action afterwards */
+   * @returns {Promise<unknown[]>} The kinds that ask for action afterwards */
   const fail = async () => {
     await move('waiting');
     await move('failed');

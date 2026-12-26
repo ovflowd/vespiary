@@ -13,7 +13,7 @@ export class PageBudget {
     this.empty = 0;
   }
 
-  /** @returns Whether another request requires user input */
+  /** @returns {boolean} Whether another request requires user input */
   get full() {
     return this.used >= PAGE_BUDGET;
   }
@@ -38,7 +38,7 @@ export class PageBudget {
  * @param {AbortSignal} signal - Request lifetime
  * @param {(cursor:string,signal:AbortSignal)=>Promise<{items:T[],next:string|null,total?:number,waiting?:number}>} read - Same filtered query
  * @param {Set<string|number>|{seen:Set<string|number>,budget:PageBudget}} state - Loaded ids and optional shared request budget
- * @returns First unseen rows and the server's next cursor
+ * @returns {Promise<{ next: string | null; total?: number; waiting?: number; items: T[]; }>} First unseen rows and the server's next cursor
  */
 export const readMore = async (cursor, signal, read, state) => {
   const { seen, budget } =
@@ -80,7 +80,7 @@ export class RecoveryError extends Error {}
  * @param {AbortSignal} signal - Request lifetime
  * @param {(cursor:string,signal:AbortSignal,budget:PageBudget)=>Promise<number>} append - Append unseen rows
  * @param {PageBudget} [budget] - Shared across all recovery attempts
- * @returns Number added
+ * @returns {Promise<number>} Number added
  */
 export const recoverPage = async (
   cursor,

@@ -11,9 +11,18 @@ import { revokeInstallationToken } from '#git/minting.mjs';
 import { parseRemote, safeSource } from '#git/remote.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 
-/** @import { ServiceDeps, GitService, SecretsService } from './types.d.ts' */
+/** @import { Paths } from '#core/types.d.ts' */
+
+/**
+ * @import {
+ *   GitService,
+ *   SecretsService,
+ *   ServiceDeps,
+ *   SettingsService,
+ * } from './types.d.ts'
+ */
 /** @import { GitAccountRecord, RepoRef } from '#git/types.d.ts' */
-/** @typedef {ServiceDeps & {paths:import('#core/types.d.ts').Paths,git:GitService,settings:import('./types.d.ts').SettingsService,secretsService:SecretsService}} ProjectDeps */
+/** @typedef {ServiceDeps & {paths:Paths,git:GitService,settings:SettingsService,secretsService:SecretsService}} ProjectDeps */
 
 /**
  * Reject stale or incomplete checks. A successful installation or SSH

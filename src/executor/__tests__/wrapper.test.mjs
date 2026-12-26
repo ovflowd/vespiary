@@ -12,7 +12,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { pathExists, readJson, writeJsonAtomic } from '#core/fs.mjs';
+import { writeJsonAtomic } from '#core/atomic-write.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { readJson } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { fingerprint } from '#git/queue/repair-policy.mjs';
 import { RESULT_TEXT_MAX } from '#services/constants.mjs';

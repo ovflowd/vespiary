@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { requireAdmin } from '#api/auth/guard.mjs';
-import { validate } from '#api/helpers.mjs';
+import { validate } from '#api/validation.mjs';
 
 import { lookUpIdentityNames } from '../identity-lookup.mjs';
 

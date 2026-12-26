@@ -2,14 +2,15 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
+import { authOf } from '#api/auth/caller.mjs';
 import {
   jobFor,
   requireAdmin,
   requireRead,
   requireRole,
 } from '#api/auth/guard.mjs';
-import { authOf, validate } from '#api/helpers.mjs';
-import { readTail } from '#core/fs.mjs';
+import { validate } from '#api/validation.mjs';
+import { readTail } from '#core/file-tail.mjs';
 
 import { appendAuditLine, auditEntrySchema } from './audit.mjs';
 import {

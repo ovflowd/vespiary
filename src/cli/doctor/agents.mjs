@@ -1,4 +1,4 @@
-import { AGENTS } from '#providers/installers.mjs';
+import { AGENTS } from '#providers/install-plan.mjs';
 import { loginNeeded, resolveLogin } from '#providers/login.mjs';
 import { runsProviderJobs } from '#services/nodes.mjs';
 

@@ -1,6 +1,6 @@
 import { conflict, invalid, notFound, hasErrorCode } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
-import { scrubText } from '#services/logs.mjs';
+import { scrubText } from '#services/logs/redaction.mjs';
 
 import { checkCliLogin, openCliLogin, releaseCli } from './cli-sessions.mjs';
 import {
@@ -21,6 +21,7 @@ import { endpoints, webBase } from './hosts.mjs';
 import { expectOk, hostRequest } from './http.mjs';
 import { servicesOf } from './personal.mjs';
 
+/** @import { Selection } from '#src/githosts/types.d.ts' */
 /** @import { Logger } from 'pino' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { SignInLink } from '#core/qr.mjs' */
@@ -41,7 +42,7 @@ import { servicesOf } from './personal.mjs';
  * @property {string | null} [clientSecret] - Kept to refresh expiring tokens
  * @property {string | null} [scope] - The scopes to ask for
  * @property {boolean} [emails] - Whether gh asks for the user's addresses too
- * @property {{baseUrl:string,selection:import('#src/githosts/types.d.ts').Selection}} [connection] - Managed permissions
+ * @property {{baseUrl:string,selection:Selection}} [connection] - Managed permissions
  * @property {GitAccountRecord} [replacement] - Connection snapshot to replace
  * @property {boolean} [isDefault] - Make it the host's default
  */
@@ -596,7 +597,6 @@ const stop = manager => {
  *
  * @param {Omit<Manager, 'sessions' | 'starting'>} deps - Services, host access and the
  * logger
- * @returns The device flow manager
  */
 export const createDeviceFlows = deps => {
   /** @type {Manager} */

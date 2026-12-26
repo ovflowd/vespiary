@@ -1,16 +1,16 @@
 import { ApprovalCard } from '../../components/approval-card.mjs';
+import { decideApproval } from '../../components/decide-approval.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { ErrorNotice } from '../../components/ui.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { api } from '../../lib/api.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { focusMoved } from '../../lib/list-focus.mjs';
 import { deniedReason, isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
-import { decideApproval } from './decide.mjs';
+import { useApprovalFacts } from '../../lib/use-approval-facts.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { ChooseDecision } from './decision-actions.mjs';
-import { useApprovalFacts } from './facts.mjs';
 
 /** @import { Decision } from '../../components/approval-card.mjs' */
 /** @import { Markup } from '../../types.d.ts' */

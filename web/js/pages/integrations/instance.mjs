@@ -1,15 +1,15 @@
 import { useState } from 'preact/hooks';
 
-import { CopyValue } from '../../components/buttons.mjs';
+import { CopyValue } from '../../components/buttons/copy-value.mjs';
 import { ChannelCard } from '../../components/channels/channel-card.mjs';
 import { ChannelForm } from '../../components/channels/channel-form.mjs';
 import { InlineCode } from '../../components/markdown.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { TermsStatus } from '../../components/terms.mjs';
-import { Card, PageHeader } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { PageHeader } from '../../components/ui/page-header.mjs';
 import { useWindowsByAccount } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { integrationStatus } from '../../lib/integration-kinds.mjs';
 import { signsInOnNodes } from '../../lib/login.mjs';
@@ -18,6 +18,7 @@ import { useAccounts } from '../../lib/resources.mjs';
 import { href, location, navigate } from '../../lib/router.mjs';
 import { SECTION_DESCRIPTIONS } from '../../lib/settings-labels.mjs';
 import { settingsPath } from '../../lib/settings-search.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import {
   AccountActions,
   AccountSettings,

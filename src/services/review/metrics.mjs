@@ -1,6 +1,7 @@
 import { trend } from '#src/review/convergence.mjs';
+import { fromJson } from '#store/columns.mjs';
+import { inProjects, sqlList, whereClause } from '#store/sql.mjs';
 
-import { fromJson, inProjects, sqlList, whereClause } from '../utils.mjs';
 import { waiting } from './state.mjs';
 
 /** @import {Deps,Series} from './autopilot.mjs' */

@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { html } from '../lib/html.mjs';
 import { Tooltip } from './tooltip.mjs';
 
+/** @import { VNode } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
 
 /**
@@ -36,7 +37,7 @@ const isCut = (part, multiline) =>
 /**
  * Attach the overflow tooltip to the original control so focus and clicks
  * keep working. Composite controls mark their shrinking parts with .truncate.
- * @param {{text:string, original?:string, detail?:string, composite?:boolean, multiline?:boolean, children:import('preact').VNode<any>}} props - Visible value, stored title, control description and trigger
+ * @param {{text:string, original?:string, detail?:string, composite?:boolean, multiline?:boolean, children:VNode<any>}} props - Visible value, stored title, control description and trigger
  * @returns {Markup} Trigger and its overflow tooltip
  */
 export const TruncatedText = ({

@@ -21,6 +21,8 @@ import {
   startWake,
 } from './wake-events.mjs';
 
+/** @import { Settings } from '#config/types.d.ts' */
+/** @import { Presence } from './types.d.ts' */
 /** @import { Invocation, UsageEntry, UsageLimit } from '#providers/types.d.ts' */
 /** @import { OrchestratorRuntime } from './runtime.mjs' */
 /** @import { SessionSetup } from './setup.mjs' */
@@ -221,9 +223,7 @@ export class HeadlessDriver {
       adapter,
       accountId,
       model: build.model ?? null,
-      effort: /** @type {import('./types.d.ts').Session['effort']} */ (
-        build.effort
-      ),
+      effort: /** @type {Session['effort']} */ (build.effort),
     });
   }
 
@@ -390,7 +390,7 @@ export class HeadlessDriver {
 
   /**
    * Starts the first turn of a session.
-   * @param {import('#config/types.d.ts').Settings['orchestrator']} current - Launch settings
+   * @param {Settings['orchestrator']} current - Launch settings
    * @param {string} reason - Why the session starts
    */
   async launch(current, reason) {
@@ -524,7 +524,7 @@ export class HeadlessDriver {
   /**
    * An idle session still owns its slot. A child whose termination is
    * pending cannot release it until close.
-   * @returns {import('./types.d.ts').Presence} The headless session's liveness
+   * @returns {Presence} The headless session's liveness
    */
   probe() {
     const session = this.runtime.session?.mode === 'headless';

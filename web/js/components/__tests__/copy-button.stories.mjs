@@ -2,8 +2,11 @@ import { expect, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { COPIED_MS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
-import { CopyButton, CopyCommand, CopyValue, SecretOnce } from '../buttons.mjs';
+import { CopyButton } from '../buttons/copy-button.mjs';
+import { CopyCommand } from '../buttons/copy-command.mjs';
 import { CopyIconButton } from '../buttons/copy-icon-button.mjs';
+import { CopyValue } from '../buttons/copy-value.mjs';
+import { SecretOnce } from '../buttons/secret-once.mjs';
 import { LongValue } from '../long-value.mjs';
 import layout from './story-layout.module.css';
 

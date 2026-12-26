@@ -5,11 +5,14 @@ import { html } from '../lib/html.mjs';
 import { commandArgs, commandText } from '../lib/policy-draft.mjs';
 import { choiceName } from '../lib/setting-names.mjs';
 import { humanize } from '../lib/settings-labels.mjs';
-import { IconButton } from './buttons.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
+import { ChipsField } from './chips-field.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
-import { ChipsField, SelectField, TextField } from './fields.mjs';
+import { SelectField } from './fields/select-field.mjs';
+import { TextField } from './fields/text-field.mjs';
 import { AddButton } from './schema-fields.mjs';
 
+/** @import { ContextType } from 'preact' */
 /** @import {Markup} from '../types.d.ts' */
 /** @typedef {{label:string, value:any, onChange:(next:any)=>void}} Editor */
 
@@ -199,7 +202,7 @@ let nextRowId = 0;
 const swap = (items, from, to) =>
   items.with(from, items[to]).with(to, items[from]);
 
-/** @param {import('preact').ContextType<typeof DraftFieldScope>} scope - Shared policy draft
+/** @param {ContextType<typeof DraftFieldScope>} scope - Shared policy draft
  * @param {number} count - Number of visible rows */
 const useRowKeys = (scope, count) => {
   const localKeys = useRef(/** @type {string[] | undefined} */ (undefined));

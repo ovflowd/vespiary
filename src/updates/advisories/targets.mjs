@@ -1,4 +1,4 @@
-import { AGENTS } from '#providers/installers.mjs';
+import { AGENTS } from '#providers/install-plan.mjs';
 
 import { SYSTEM_TOOLS } from '../constants.mjs';
 import { debSource, hostEcosystem } from './ecosystem.mjs';

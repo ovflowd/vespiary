@@ -2,7 +2,8 @@ import { useState } from 'preact/hooks';
 import { expect } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
-import { Field, TextField } from '../fields.mjs';
+import { Field } from '../fields/field.mjs';
+import { TextField } from '../fields/text-field.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 /** @import { FieldWiring, TextFieldProps } from '../fields/types.d.ts' */

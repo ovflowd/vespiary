@@ -1,6 +1,7 @@
 import { Notice } from '../../components/notice.mjs';
 import { TabBar, TabLabel } from '../../components/tab-bar.mjs';
-import { Badge, StateBadge } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { StateBadge } from '../../components/ui/state-badge.mjs';
 import { html } from '../../lib/html.mjs';
 import { navigate } from '../../lib/router.mjs';
 

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 
 import { TERMS } from '#web/lib/terms.mjs';
-/** @param {import('./types.d.ts').TestDaemon} daemon - Local owner socket
+
+/** @import { Services } from '#services/types.d.ts' */
+/** @import { TestDaemon } from './types.d.ts' */
+
+/** @param {TestDaemon} daemon - Local owner socket
  * @param {string} kind - Kind about to be connected
  */
 export const acknowledge = async (daemon, kind) => {
@@ -17,7 +21,7 @@ export const acknowledge = async (daemon, kind) => {
 };
 
 /** Set up an account whose owner has already reviewed this version.
- * @param {import('#services/types.d.ts').Services} services - Fixture
+ * @param {Services} services - Fixture
  * @param {Parameters<typeof services.accounts.create>[0]} input - Account
  */
 export const reviewedAccount = async (services, input) => {

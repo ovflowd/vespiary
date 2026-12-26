@@ -8,6 +8,10 @@ import { MIGRATIONS } from '#store/migrations/index.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 import { createTestStore, DRIVERS } from '#test/stores.mjs';
 
+/** @import { ApprovalsService, Services } from '#services/types.d.ts' */
+/** @import { Migration, Store } from '#store/types.d.ts' */
+/** @import { TestServices } from '#test/types.d.ts' */
+
 const requestIds = [
   ['032_typed_requests', '033_typed_requests'],
   ['033_request_principal', '034_request_principal'],
@@ -21,7 +25,7 @@ const decisionIds = [
 /**
  * Builds the two request schemas using the IDs recorded by each source branch.
  * @param {'main'|'parent'|'reviewed'} source - Historical schema
- * @returns {import('#store/types.d.ts').Migration[]} Migrations on that branch
+ * @returns {Migration[]} Migrations on that branch
  */
 const history = source => {
   const prior = MIGRATIONS.filter(m => m.id <= '031_chat_projects');
@@ -307,7 +311,7 @@ const actor = { by: 'token:orchestrator' };
 
 /**
  * Files a review decision for the named job.
- * @param {import('#services/types.d.ts').Services} services - Approval service
+ * @param {Services} services - Approval service
  * @param {string} workItem - Job to review
  * @param {'cancel_review' | 'extend_review_cap'} type - Review action
  */
@@ -331,7 +335,7 @@ const fileReviewAction = ({ approvals }, workItem, type) =>
 
 /**
  * Answers a review decision as an owner.
- * @param {import('#services/types.d.ts').ApprovalsService} approvals - Approval service
+ * @param {ApprovalsService} approvals - Approval service
  * @param {string} ref - The decision to answer
  */
 const choose = (approvals, ref) =>
@@ -345,7 +349,7 @@ const choose = (approvals, ref) =>
 
 /**
  * Reproduces the storage at an upgrade boundary without running an old daemon.
- * @param {import('#store/types.d.ts').Store} store - Fixture store
+ * @param {Store} store - Fixture store
  * @param {boolean} beforeSeries - Whether 042 had been applied
  */
 const restoreLegacyReviewSchema = async (store, beforeSeries) => {
@@ -371,7 +375,7 @@ const restoreLegacyReviewSchema = async (store, beforeSeries) => {
 
 /**
  * Creates two legacy reviews whose shared source is later deleted.
- * @param {import('#test/types.d.ts').TestServices} t - Fixture
+ * @param {TestServices} t - Fixture
  * @param {boolean} intermediate - Whether the reviews follow a fix or rerun a review
  */
 const seedReviewSeries = async (t, intermediate) => {

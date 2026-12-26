@@ -1,5 +1,5 @@
 import { counted, shown } from '#access/sensitive.mjs';
-import { validate } from '#api/helpers.mjs';
+import { validate } from '#api/validation.mjs';
 import { humanize } from '#web/lib/settings-labels.mjs';
 
 import { agentOf } from './apply.mjs';

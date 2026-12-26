@@ -1,7 +1,7 @@
 import { DAY_MS } from '#core/constants.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 
 import { lockPeople } from './people-checks.mjs';
-import { fromJson, toJson } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /**

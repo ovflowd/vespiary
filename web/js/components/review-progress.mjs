@@ -1,6 +1,6 @@
 import { html } from '../lib/html.mjs';
 import { Tooltip } from './tooltip.mjs';
-import { Badge } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
 
 /** @import { Tone } from '../types.d.ts' */
 

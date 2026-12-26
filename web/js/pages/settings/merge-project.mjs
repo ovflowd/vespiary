@@ -1,11 +1,12 @@
 import { useLayoutEffect, useState } from 'preact/hooks';
 
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import {
   DraftFieldScope,
   DraftStatus,
 } from '../../components/draft-status.mjs';
-import { FormActions, SelectField } from '../../components/fields.mjs';
+import { FormActions } from '../../components/fields/form-actions.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
 import { GitPolicy } from '../../components/git-policy.mjs';
 import {
   PolicyField,
@@ -15,10 +16,10 @@ import {
 import { AddButton } from '../../components/schema-fields.mjs';
 import { SettingsCard } from '../../components/settings-card.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { Card, ErrorNotice } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { api } from '../../lib/api.mjs';
 import { FOLDER_QUEUE } from '../../lib/folder-queue.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import {
   changeSetting,
@@ -28,6 +29,7 @@ import {
 } from '../../lib/policy-draft.mjs';
 import { useProjects } from '../../lib/resources.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import {
   saveProjectFields,
   useProjectDraft,

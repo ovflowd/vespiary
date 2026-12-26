@@ -1,8 +1,8 @@
 import { html } from '../../lib/html.mjs';
-import { SubmitButton } from '../buttons.mjs';
+import { SubmitButton } from '../buttons/submit-button.mjs';
 import { CancelButton } from '../dialog.mjs';
-import { FormActions } from '../fields.mjs';
-import { FormError } from '../ui.mjs';
+import { FormActions } from '../fields/form-actions.mjs';
+import { FormError } from '../ui/form-error.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

@@ -3,6 +3,8 @@ import { executorSchema } from '#config/sections/system.mjs';
 import { systemdEscape } from '#core/shell.mjs';
 import { POOL_SLICE, SYSTEM_POOL } from '#executor/pool/cgroup.mjs';
 
+/** @import { Client, ServiceOptions } from './types.d.ts' */
+
 export const MEMORY_SOCKET_UNIT = 'vespiary-memory.socket';
 export const MEMORY_SERVICE_UNIT = 'vespiary-memory@.service';
 
@@ -99,8 +101,8 @@ export const renderCapacityUnits = user => ({
 
 /**
  * Read the live settings as root at install time, falling back to bootstrap seed.
- * @param {import('./types.d.ts').Client} client - Local daemon client
- * @param {import('./types.d.ts').ServiceOptions['settingsSeed']} seed - Bootstrap settings
+ * @param {Client} client - Local daemon client
+ * @param {ServiceOptions['settingsSeed']} seed - Bootstrap settings
  */
 export const readInstalledCapacity = async (client, seed) => {
   const current = await client

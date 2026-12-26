@@ -1,8 +1,9 @@
 import { appendFile, chmod, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { unavailable } from '#core/errors.mjs';
-import { readTextFile, writeFileAtomic } from '#core/fs.mjs';
+import { readTextFile } from '#core/fs.mjs';
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 import { requireOwnDir } from '#runners/own-dir.mjs';
 

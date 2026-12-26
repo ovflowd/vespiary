@@ -3,8 +3,10 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
 
 import { categoryOf, levelName, levelOf } from '#services/log-levels.mjs';
-import { publicEventData } from '#services/logs.mjs';
+import { publicEventData } from '#services/logs/redaction.mjs';
 
+import { audit } from '../audit.mjs';
+import { authOf } from '../auth/caller.mjs';
 import { callerFilter, PRIVATE_PREFIX } from '../auth/event-filter.mjs';
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
 import { accessHolds, eventScope } from '../auth/scope.mjs';
@@ -14,14 +16,10 @@ import {
   REPLAY_WAIT_MS,
 } from '../constants.mjs';
 import { continuation } from '../continuation.mjs';
-import {
-  audit,
-  authOf,
-  mountRoutes,
-  queryList,
-  validate,
-} from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { queryList } from '../query-schemas.mjs';
 import { closeWhenAccessEnds, liveCall, openSse } from '../sse.mjs';
+import { validate } from '../validation.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */

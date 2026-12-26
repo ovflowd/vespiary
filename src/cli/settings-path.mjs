@@ -1,5 +1,5 @@
 import { UNSAFE_KEYS } from '#config/constants.mjs';
-import { isPlainObject } from '#config/utils.mjs';
+import { isPlainObject } from '#config/plain-object.mjs';
 import { invalid } from '#core/errors.mjs';
 
 /** @import { Path } from '#core/value-path.mjs' */

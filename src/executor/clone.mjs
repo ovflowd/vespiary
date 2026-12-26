@@ -12,7 +12,7 @@ import {
 import { dirname, join } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { safeSource } from '#git/remote.mjs';
 
 import { keepList } from './checkout-list.mjs';

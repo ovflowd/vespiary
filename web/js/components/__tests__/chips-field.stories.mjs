@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { html } from '../../lib/html.mjs';
-import { ChipsField } from '../fields.mjs';
+import { ChipsField } from '../chips-field.mjs';
 import { saveWithoutEnter } from './pending-chip.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */

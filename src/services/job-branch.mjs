@@ -6,7 +6,7 @@ import { invalid } from '#core/errors.mjs';
 
 import { DEFAULT_BRANCH_PREFIX } from './constants.mjs';
 
-/** @import {Project} from './types.d.ts' */
+/** @import { Project, SettingsService } from './types.d.ts' */
 
 export const patterns = z.array(z.string().regex(/^[\w./-]+\*?$/)).max(256);
 
@@ -93,7 +93,7 @@ export const assertJobBranch = (branch, rules) => {
 /**
  * Include every global landing base even when a project has overrides.
  * @param {Project} project - Current project
- * @param {import('./types.d.ts').SettingsService} settings - Instance policy
+ * @param {SettingsService} settings - Instance policy
  */
 export const currentBranchRules = async (project, settings) => {
   const queue = await settings.get('mergeQueue');
@@ -107,7 +107,7 @@ export const currentBranchRules = async (project, settings) => {
 /**
  * @param {Project} project - Project at enqueue
  * @param {string|null|undefined} branch - Requested name
- * @param {import("./types.d.ts").SettingsService} settings - Global settings
+ * @param {SettingsService} settings - Global settings
  */
 export const checkRequestedBranch = async (project, branch, settings) => {
   if (branch) {

@@ -1,8 +1,8 @@
 import { can } from '#access/index.mjs';
 import { DAY_MS } from '#core/constants.mjs';
+import { fromJson } from '#store/columns.mjs';
 
 import { setValue } from './kv.mjs';
-import { fromJson } from './utils.mjs';
 
 /** @import { KvService, ServiceDeps } from './types.d.ts' */
 /** @typedef {{ id: string, name: string }} Approver */

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 
 import { STOP_POLL_MS } from './constants.mjs';
 import { NO_DEBUG_SIGNAL } from './debug-signal.mjs';

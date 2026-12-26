@@ -1,12 +1,13 @@
 import { checkWorker } from '#git/queue/repair-policy.mjs';
 import { jobRoleQuery, roleProblem } from '#providers/roles.mjs';
+import { toJson } from '#store/columns.mjs';
 
 import { inRotation } from '../account-selection.mjs';
 import { toJob } from '../job-model.mjs';
-import { toJson } from '../utils.mjs';
 import { providerPinned, schedulingMetadata } from './metadata.mjs';
 import { fallbackTarget, selectNodeTarget } from './model.mjs';
 
+/** @import { Settings } from '#config/types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { QueueDeps,LeaseRequest } from '../types.d.ts' */
 
@@ -113,7 +114,7 @@ const rejected = (row, metadata) =>
   metadata.attemptedTargets?.[targetKey(row.provider, row.model)] === null;
 
 /**
- * @param {import('#config/types.d.ts').Settings['providers']} providers - Provider settings
+ * @param {Settings['providers']} providers - Provider settings
  * @param {Row} row - Job restrictions
  * @param {{provider:string,model:string|null}} target - Effective choice
  * @param {boolean} [reported] - The node reported provider availability

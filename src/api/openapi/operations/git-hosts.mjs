@@ -1,4 +1,4 @@
-import { idParams } from '#api/helpers.mjs';
+import { idParams } from '#api/validation.mjs';
 import { acceptance } from '#integrations/terms.mjs';
 import { browserFinish, browserStart } from '#src/githosts/browser-oauth.mjs';
 import { hostInput } from '#src/githosts/connection.mjs';
@@ -7,7 +7,9 @@ import { planBody, replaceBody } from '#src/githosts/routes.mjs';
 import { V1 } from '../constants.mjs';
 import { ADMIN } from '../roles.mjs';
 
-/** @type {import('../types.d.ts').Operation[]} */
+/** @import { Operation } from '../types.d.ts' */
+
+/** @type {Operation[]} */
 export const GIT_HOST_OPERATIONS = [
   {
     method: 'POST',

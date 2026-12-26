@@ -2,18 +2,13 @@ import { z } from 'zod';
 
 import { ID_PREFIX } from '#core/constants.mjs';
 import { newId } from '#core/ids.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { fromJson, num, toJson } from '#store/columns.mjs';
+import { inProjects, whereClause } from '#store/sql.mjs';
 
 import { MAX_SAMPLE_LIMIT, SAMPLE_LIMIT } from './constants.mjs';
-import {
-  bindOperations,
-  clampLimit,
-  fromJson,
-  inProjects,
-  whereClause,
-  num,
-  parseInput,
-  toJson,
-} from './utils.mjs';
+import { clampLimit } from './pagination.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Sample, SamplesService, ServiceDeps } from './types.d.ts' */
@@ -178,7 +173,6 @@ const prune = async ({ store }, olderThan) => {
  * CPU, memory and disk samples for the dashboard's charts.
  *
  * @param {ServiceDeps} deps - The store, clock and this node's id
- * @returns The samples service
  */
 export const createSamplesService = deps =>
   bindOperations(deps, { record, list, prune, runningMemory });

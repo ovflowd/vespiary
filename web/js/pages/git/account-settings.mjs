@@ -1,4 +1,5 @@
-import { CheckField, TextField } from '../../components/fields.mjs';
+import { CheckField } from '../../components/fields/check-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import {

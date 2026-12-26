@@ -10,11 +10,13 @@ import {
   NODE_FILES_PUT_KIND,
 } from '#services/constants.mjs';
 
+import { audit } from './audit.mjs';
+import { defineTool } from './definition.mjs';
 import { approvalFor, onceApproved } from './gate.mjs';
 import { approvalWait, confirmationRef } from './input-schemas.mjs';
-import { audit, clip, defineTool, isoTime, result } from './shared.mjs';
+import { clip, isoTime, result } from './result.mjs';
 
-/** @import { ToolResult } from '../types.d.ts' */
+/** @import { ToolCall, ToolResult } from '../types.d.ts' */
 
 const nodeRef = z.string().min(1).max(64);
 const rootName = z.string().min(1).max(32);
@@ -59,9 +61,9 @@ const nodesFilesListTool = defineTool({
   /**
    * Runs `nodes_files_list`.
    *
-   * @param _args - No input
-   * @param call - The caller, its context and the services
-   * @returns The nodes and their roots
+   * @param {Record<string, never>} _args - No input
+   * @param {ToolCall} call - The caller, its context and the services
+   * @returns {Promise<ToolResult>} The nodes and their roots
    */
   async run(_args, call) {
     const nodes = await createNodeFiles(call.ctx).list();
@@ -101,9 +103,9 @@ const nodeLsTool = defineTool({
   /**
    * Runs `node_ls`.
    *
-   * @param args - The validated input
-   * @param call - The caller, its context and the services
-   * @returns The entries
+   * @param {{ node: string; root: string; path?: string; depth?: number }} args - The validated input
+   * @param {ToolCall} call - The caller, its context and the services
+   * @returns {Promise<ToolResult>} The entries
    */
   async run(args, call) {
     const listing = await createNodeFiles(call.ctx).look(
@@ -144,9 +146,9 @@ const nodeStatTool = defineTool({
   /**
    * Runs `node_stat`.
    *
-   * @param args - The validated input
-   * @param call - The caller, its context and the services
-   * @returns The entry
+   * @param {{ node: string; root: string; path: string; hash?: boolean }} args - The validated input
+   * @param {ToolCall} call - The caller, its context and the services
+   * @returns {Promise<ToolResult>} The entry
    */
   async run(args, call) {
     const info = await createNodeFiles(call.ctx).look(args.node, 'files.stat', {
@@ -184,9 +186,9 @@ const nodeFetchTool = defineTool({
    * Runs `node_fetch`: at once when the policy allows, else once a human
    * approves.
    *
-   * @param args - The validated input
-   * @param call - The caller, its context and the services
-   * @returns Where the file was saved
+   * @param {{ node: string; root: string; path: string; approval_ref?: string; wait_sec: number }} args - The validated input
+   * @param {ToolCall} call - The caller, its context and the services
+   * @returns {Promise<ToolResult>} Where the file was saved
    */
   async run(args, call) {
     const files = createNodeFiles(call.ctx);
@@ -281,6 +283,15 @@ const putResult = (nodeName, root, landed) => {
   });
 };
 
+const nodePutInput = z.strictObject({
+  node: nodeRef,
+  root: rootName,
+  source: z.string().min(1).max(1024),
+  name: z.string().min(1).max(200).optional(),
+  approval_ref: confirmationRef,
+  wait_sec: approvalWait,
+});
+
 const nodePutTool = defineTool({
   name: 'node_put',
   title: 'Drop a file on a node',
@@ -291,21 +302,14 @@ const nodePutTool = defineTool({
     'An approval covers exactly this file, content, node, root and name, once. Status dropped: it landed; held: it ' +
     'waits for the person on the node to accept it; queued: the node is asleep and gets it when it is back.',
   access: 'orchestrator',
-  input: z.strictObject({
-    node: nodeRef,
-    root: rootName,
-    source: z.string().min(1).max(1024),
-    name: z.string().min(1).max(200).optional(),
-    approval_ref: confirmationRef,
-    wait_sec: approvalWait,
-  }),
+  input: nodePutInput,
   annotations: { destructiveHint: false, openWorldHint: false },
   /**
    * Runs `node_put` once a human approves.
    *
-   * @param args - The validated input
-   * @param call - The caller, its context and the services
-   * @returns The name the file got on the node
+   * @param {z.output<typeof nodePutInput>} args - The validated input
+   * @param {ToolCall} call - The caller, its context and the services
+   * @returns {Promise<ToolResult>} The name the file got on the node
    */
   async run(args, call) {
     const files = createNodeFiles(call.ctx);

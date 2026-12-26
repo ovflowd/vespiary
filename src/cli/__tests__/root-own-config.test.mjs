@@ -6,6 +6,8 @@ import { after, before, describe, it, mock } from 'node:test';
 
 import * as owners from '#core/owners.mjs';
 
+/** @import { Server } from 'node:http' */
+
 /** What is below a folder of this name counts as root's alone. */
 const ROOTS = '/roots/';
 
@@ -41,7 +43,7 @@ describe(
     let marker;
     /** @type {string} */
     let roots;
-    /** @type {import('node:http').Server} */
+    /** @type {Server} */
     let server;
     const env = { PATH: '/usr/bin:/bin', HOME: '/nonexistent' };
 

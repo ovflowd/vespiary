@@ -10,6 +10,7 @@ import { isDecision } from './decision-input.mjs';
 import { decisionDetail } from './decisions.mjs';
 import { peopleBehind } from './tokens.mjs';
 
+/** @import { Row } from '#store/types.d.ts' */
 /** @import { Approval, ApprovalDecision, ServiceDeps } from './types.d.ts' */
 
 /** What a review files when it is stuck, or out of rounds. */
@@ -29,7 +30,7 @@ export const isForOwners = ({ kind }) =>
  * Checks the requester ban and flags the one exception for the audit log.
  *
  * @param {Approval} approval - The pending approval
- * @param {import('#store/types.d.ts').Row} row - Private principal IDs
+ * @param {Row} row - Private principal IDs
  * @param {ApprovalDecision} decision - Who is deciding and how
  * @returns {boolean} Whether the requester is deciding
  */
@@ -67,7 +68,7 @@ export const checkSelfDecision = (approval, row, decision) => {
  * nobody knows whose it was, so only somebody in person may answer.
  *
  * @param {ServiceDeps} deps - The store, inside the transaction
- * @param {import('#store/types.d.ts').Row} row - The approval, with who asked
+ * @param {Row} row - The approval, with who asked
  * @param {ApprovalDecision} decision - Who answers
  * @returns {Promise<void>}
  */

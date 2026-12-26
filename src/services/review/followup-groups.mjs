@@ -1,7 +1,8 @@
 import { findingJson, severities } from './followup-rules.mjs';
 
+/** @import { Audience } from './followup-rules.mjs' */
 /** @import {Store, SqlValue} from '#store/types.d.ts' */
-/** @typedef {{for?:import('./followup-rules.mjs').Audience,limit:number,groupId?:string,offset?:number,status?:string,search?:string,category?:string,project?:string,severity?:string,grouped?:string}} GroupQuery */
+/** @typedef {{for?:Audience,limit:number,groupId?:string,offset?:number,status?:string,search?:string,category?:string,project?:string,severity?:string,grouped?:string}} GroupQuery */
 
 /** Extract only fields needed before pagination.
  * @param {Store} store - Registry database

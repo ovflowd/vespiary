@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import { createTestServices } from '#test/services.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
 
-import { safeLogData } from '../logs.mjs';
+import { safeLogData } from '../logs/redaction.mjs';
 
 /** @type {Awaited<ReturnType<typeof createTestServices>>} */
 let t;

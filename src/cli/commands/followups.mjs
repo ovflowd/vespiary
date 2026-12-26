@@ -4,7 +4,7 @@ import { enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 
 /** @import {Command} from 'commander' */
-/** @import {Io} from '../types.d.ts' */
+/** @import { CommandContext, Io } from '../types.d.ts' */
 
 /** @param {Io} io - Streams
  * @param {Command} program - Root command */
@@ -58,7 +58,7 @@ export function registerFollowupCommands(io, program) {
   });
 }
 
-/** @param {Awaited<ReturnType<import('../types.d.ts').CommandContext['client']>>} client - API
+/** @param {Awaited<ReturnType<CommandContext['client']>>} client - API
  * @param {string} action - Subcommand
  * @param {string} path - Encoded record route
  * @param {{query:URLSearchParams,reason?:string,note?:string,ids:string[],issue:boolean,confirmedMissing:boolean}} options - Listing and export options */

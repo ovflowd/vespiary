@@ -1,9 +1,9 @@
-import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 
 import { which } from '#cli/system.mjs';
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
+import { pathExistsSync } from '#core/file-entry.mjs';
 import {
   deferReviews,
   installVersion,
@@ -15,6 +15,9 @@ import {
   id,
 } from '#store/migrations/062_install_receipts.mjs';
 import { settingsConnections } from '#web/lib/terms.mjs';
+
+/** @import { InitInput } from '#cli/types.d.ts' */
+/** @import { BootstrapConfig } from '#config/types.d.ts' */
 
 /** @param {ReturnType<typeof openStore>} store - Target, possibly before migration */
 export const targetVersions = async store => {
@@ -35,7 +38,7 @@ export const targetVersions = async store => {
 /** Read before init writes anything, including when the service is stopped.
  * @param {string|undefined} home - Target data directory
  * @param {NodeJS.ProcessEnv} env - Installer environment
- * @param {import('#cli/types.d.ts').InitInput} [input] - Pending store overrides
+ * @param {InitInput} [input] - Pending store overrides
  * @param {string[]} [installs] - Software selected for upgrade
  */
 export const savedReviews = async (home, env, input, installs = []) => {
@@ -76,12 +79,12 @@ export const upgradesOf = async (versions, kinds, env) => {
   return upgrades;
 };
 
-/** @param {import('#config/types.d.ts').BootstrapConfig['store']} options - Target store
+/** @param {BootstrapConfig['store']} options - Target store
  * @param {string[]} installs - Selected software
  * @param {NodeJS.ProcessEnv} env - Installer environment
  */
 export const readTarget = async (options, installs, env) => {
-  if (options.driver === 'sqlite' && !existsSync(options.url)) {
+  if (options.driver === 'sqlite' && !pathExistsSync(options.url)) {
     return null;
   }
   const store = openStore(options);

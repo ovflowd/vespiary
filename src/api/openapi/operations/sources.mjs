@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { idParams } from '#api/helpers.mjs';
+import { idParams } from '#api/validation.mjs';
 import { fixBody, refreshBody } from '#git/ci/routes.mjs';
 import { acceptance } from '#integrations/terms.mjs';
 import {

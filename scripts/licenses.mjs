@@ -82,7 +82,12 @@ export const checkFiles = files => {
       if (!asset?.source?.trim()) {
         throw new Error(`Missing asset source: ${file}`);
       }
-      checkLicense(file, asset.license);
+      // Only the project's own work may carry the project's licence.
+      const own =
+        asset.license === 'BUSL-1.1' && asset.source.startsWith('Vespiary');
+      if (!own) {
+        checkLicense(file, asset.license);
+      }
     }
   }
 };

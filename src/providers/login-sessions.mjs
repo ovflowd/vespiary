@@ -395,7 +395,6 @@ const submitCode = async (manager, { id, owner, code }) => {
  *
  * @param {LoginSessionsDeps} deps - Services, logger, clock, settings and the
  * terminal factory
- * @returns The sign-in operations
  */
 export const createLoginSessions = deps => {
   const manager = {

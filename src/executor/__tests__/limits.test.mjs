@@ -6,6 +6,7 @@ import { describe, it } from 'node:test';
 
 import { renderAgentUnits } from '#cli/systemd.mjs';
 import { limitsSchema } from '#config/sections/system.mjs';
+import { readCgroupStats } from '#core/cgroup-stats.mjs';
 import {
   createExecutorHarness,
   createSourceRepo,
@@ -15,7 +16,6 @@ import {
 import { delegated, installedLimits, protectsWrappers } from '../controls.mjs';
 import { launchWrapper } from '../launcher.mjs';
 import { memoryBytes, unitLimits } from '../limits.mjs';
-import { readCgroupStats } from '../proc.mjs';
 import {
   causedExit,
   namesVictim,

@@ -6,11 +6,12 @@ import { KV } from '#orchestrator/constants.mjs';
 import { doctorSummary } from '#orchestrator/doctor-policy.mjs';
 import { describeReset } from '#providers/limits.mjs';
 import { ACTIVE_STATES, USAGE_LIMITED_KV } from '#services/constants.mjs';
-import { scrubText } from '#services/logs.mjs';
+import { scrubText } from '#services/logs/redaction.mjs';
 import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 
 import { QUEUE_HEAD, UNACKED_SHOWN } from '../constants.mjs';
-import { clip, isoTime, jobLine, jobSummary, WHOLE_JOB } from './shared.mjs';
+import { jobLine, jobSummary, WHOLE_JOB } from './job-view.mjs';
+import { clip, isoTime } from './result.mjs';
 
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Job, UsageTotals } from '#services/types.d.ts' */
@@ -68,7 +69,6 @@ const latestProgress = async (services, active) => {
  * Reads everything a snapshot shows from the store.
  *
  * @param {ToolCall} call - The caller, its context and the services
- * @returns The raw parts
  */
 const readParts = async ({ services, ctx }) => {
   const now = ctx.clock.now();
@@ -142,7 +142,6 @@ const orchestratorSummary = event => {
  * the store.
  *
  * @param {ToolCall} call - The caller, its context and the services
- * @returns The snapshot
  */
 export const liveSnapshot = async call => {
   const { ctx } = call;

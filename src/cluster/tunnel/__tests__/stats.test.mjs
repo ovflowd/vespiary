@@ -27,14 +27,15 @@ import {
   silenceOf,
   timingsOf,
 } from '../client-state.mjs';
-import { createTunnelClient, tunnelUrl } from '../client.mjs';
+import { createTunnelClient } from '../client.mjs';
+import { tunnelUrl } from '../connect.mjs';
 import { hubState, nextPingIn, statsOf } from '../hub-state.mjs';
 import { getTunnelHub } from '../hub.mjs';
 import { closeReason, createLinkStats, OTHER_KEY } from '../stats.mjs';
 import { createTraffic } from '../traffic.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
-/** @import { NodeTunnel, TunnelHub } from '../../types.d.ts' */
+/** @import { ClientTimings, NodeTunnel, TunnelHub } from '../../types.d.ts' */
 
 const silent = createLogger({ level: 'silent' });
 
@@ -253,7 +254,7 @@ const HANDLERS = {
 /**
  * Timings as a satellite's settings would give them.
  *
- * @returns {Promise<import('../../types.d.ts').ClientTimings>} The timings
+ * @returns {Promise<ClientTimings>} The timings
  */
 const readTimings = async () => ({
   silenceMs: 90_000,

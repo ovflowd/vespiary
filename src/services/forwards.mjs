@@ -1,11 +1,12 @@
 import { z } from 'zod';
 
 import { notFound } from '#core/errors.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { fromFlag, fromJson } from '#store/columns.mjs';
 
 import { FORWARDS, TOKEN_BINDINGS } from './constants.mjs';
 import { host, user } from './file-remotes.mjs';
 import { getValue, setValue } from './kv.mjs';
-import { bindOperations, fromFlag, fromJson } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Forward, NewForward, ServiceDeps, StoredForward } from './types.d.ts' */
@@ -214,7 +215,6 @@ const update = (deps, nodeId, target) =>
  * with it.
  *
  * @param {ServiceDeps} deps - The store, transactor, master key and clock
- * @returns The forwards service
  */
 export const createForwardsService = deps =>
   bindOperations(deps, { list, dropEnded, privateKey, update });

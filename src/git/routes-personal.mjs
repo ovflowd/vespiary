@@ -1,6 +1,8 @@
 import { quoted, shown } from '#access/sensitive.mjs';
+import { audit } from '#api/audit.mjs';
+import { authOf } from '#api/auth/caller.mjs';
 import { requireSelf } from '#api/auth/guard.mjs';
-import { audit, authOf, idParams, validate } from '#api/helpers.mjs';
+import { idParams, validate } from '#api/validation.mjs';
 import { signInQr, signInQrQuery } from '#core/qr.mjs';
 import {
   readWithoutTerms,
@@ -60,7 +62,8 @@ const overview = (ctx, request) => ownGit(ctx.services, selfOf(request));
  * @param {FastifyRequest} request - The request, which keeps the rest of its
  * body
  * @param {z.ZodType<{ host: string }>} body - The route's body
- * @returns The host and the receipt
+ * @returns {Promise<{ target: Awaited<ReturnType<typeof ownHost>>, receipt: Awaited<ReturnType<typeof requireTerms>> }>}
+ * The host and the receipt
  */
 const reviewHost = async (ctx, request, body) => {
   const { host } = readWithoutTerms(body, request);

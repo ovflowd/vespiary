@@ -6,6 +6,8 @@ import {
   DISCORD_MEMBER_PAGES,
 } from '../constants.mjs';
 
+/** @import * as DiscordModule from 'discord.js' */
+
 /**
  * @import {
  *   Client,
@@ -29,7 +31,7 @@ export const discordCode = error =>
  * Every text and announcement channel in the servers the bot is in.
  *
  * @param {Client} client - The connected client
- * @param {typeof import('discord.js')} library - discord.js, for its constants
+ * @param {typeof DiscordModule} library - discord.js, for its constants
  * @returns {GroupInfo[]} The channels, by name
  */
 export const listGuildChannels = (client, { ChannelType }) => {
@@ -89,7 +91,7 @@ const memberPage = async (target, after) => {
  * @param
  * {SendableChannels & { guild: any, permissionsFor: (member: GuildMember) => any }}
  * target - A server channel
- * @param {typeof import('discord.js')} library - discord.js, for its constants
+ * @param {typeof DiscordModule} library - discord.js, for its constants
  * @returns {Promise<MemberInfo[]>} The members
  */
 export const listChannelMembers = async (target, { PermissionFlagsBits }) => {

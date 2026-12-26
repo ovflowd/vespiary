@@ -1,12 +1,14 @@
 import { api } from '../lib/api.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
-import { ActionButton } from './buttons.mjs';
+import { useResource } from '../lib/use-resource.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
 import { Modal } from './dialog.mjs';
 import { MemoryAuthor } from './memory-list.mjs';
 import { SkeletonCard } from './skeleton.mjs';
 import { Snippet } from './snippet.mjs';
-import { Card, ErrorNotice, Time } from './ui.mjs';
+import { Card } from './ui/card.mjs';
+import { ErrorNotice } from './ui/error-notice.mjs';
+import { Time } from './ui/time.mjs';
 
 /** @typedef {{version:number,title:string,body:string,tags:string[],actor:string,replacedAt:number}} Version */
 

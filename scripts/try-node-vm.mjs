@@ -326,11 +326,15 @@ const untilOnline = async ({ vespiary }, when) => {
  */
 const firstBoot = async trial => {
   await waitUntil(
-    () =>
-      trial.ssh('true').then(
-        () => true,
-        () => false
-      ),
+    async () => {
+      try {
+        await trial.ssh('true');
+
+        return true;
+      } catch {
+        return false;
+      }
+    },
     { what: 'the machine', timeoutMs: 5 * MINUTE, intervalMs: 2000 }
   );
   const failure = await trial.ssh(

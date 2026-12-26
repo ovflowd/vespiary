@@ -7,12 +7,8 @@ import {
   discardFile,
   storeAttachment,
 } from './attachments.mjs';
-import {
-  acknowledge,
-  auditChat,
-  recordInbound,
-  replyTo,
-} from './chat-utils.mjs';
+import { auditChat, recordInbound } from './chat-audit.mjs';
+import { acknowledge, replyTo } from './chat-replies.mjs';
 import {
   DM_CONTEXT_CHARS,
   DM_CONTEXT_MS,

@@ -2,26 +2,24 @@ import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { bytes, spacedDuration, num, plural, DASH } from '../lib/format.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { href } from '../lib/router.mjs';
 import { TUNNEL_REFRESH_MS } from '../lib/tunnel.mjs';
-import { CopyValue } from './buttons.mjs';
+import { useResource } from '../lib/use-resource.mjs';
+import { CopyValue } from './buttons/copy-value.mjs';
 import { Icon } from './icons.mjs';
 import { PagingFooter, useWindowedList } from './paging.mjs';
 import { RecentConnections } from './recent-connections.mjs';
 import { SkeletonCard, SkeletonRow } from './skeleton.mjs';
 import { TrafficDialog } from './traffic-dialog.mjs';
 import { ReasonBadge, TunnelBadge } from './tunnel-status.mjs';
-import {
-  Badge,
-  ErrorNotice,
-  Card,
-  DataTable,
-  Time,
-  Stat,
-  PageHeader,
-} from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { Card } from './ui/card.mjs';
+import { DataTable } from './ui/data-table.mjs';
+import { ErrorNotice } from './ui/error-notice.mjs';
+import { PageHeader } from './ui/page-header.mjs';
+import { Stat } from './ui/stat.mjs';
+import { Time } from './ui/time.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -268,7 +266,6 @@ const Results = ({ page, nodes, all }) => {
 
 /** Refresh the selected history page when a satellite changes.
  * @param {{node:string,hours:string,all:boolean,limit:number,offset:number}} query - Filters and pagination
- * @returns History resource
  */
 const useHistory = ({ node, hours, all, limit, offset }) => {
   const params = new URLSearchParams({

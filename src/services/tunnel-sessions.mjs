@@ -21,7 +21,7 @@ const pruneSql = `DELETE FROM tunnel_sessions
  * @param {number} from - Start of the range
  * @param {Row[]} rows - Recent sessions and older rows on the page
  * @param {number} now - Snapshot time
- * @returns Per-node uptime fractions and reconnect counts
+ * @returns {{ nodeId: string; nodeName: string | null; reconnects: number; uptime: number[]; }[]} Per-node uptime fractions and reconnect counts
  */
 const activity = (from, rows, now) => {
   const range = Math.max(1, now - from);
@@ -57,7 +57,6 @@ const activity = (from, rows, now) => {
 /** Normalize database timestamps and include elapsed time for open sessions.
  * @param {Row} row - Stored connection
  * @param {number} now - Snapshot time
- * @returns Session details
  */
 const session = (row, now) => ({
   id: row.id,
@@ -82,7 +81,7 @@ const session = (row, now) => ({
 /** Page by session or by node, counting all overlapping sessions for uptime.
  * @param {Pick<ServiceDeps,"store"|"nodeId"|"clock">} deps - Listener
  * @param {{view?:"nodes",node?:string,hours:number,offset:number,limit:number}} query - Filters
- * @returns Newest sessions first
+ * @returns {Promise<{more:boolean,from?:number,to?:number,activity:ReturnType<typeof activity>,sessions:ReturnType<typeof session>[]}>} Newest sessions first
  */
 const readPage = async (
   { store, nodeId: hub, clock },
@@ -139,7 +138,6 @@ const readPage = async (
 
 /** Keep each listener's history separate on a shared store.
  * @param {Pick<ServiceDeps,'store'|'nodeId'|'clock'>} deps - Listener identity and storage
- * @returns Session operations
  */
 export const createTunnelSessions = ({ store, nodeId: hub, clock }) => ({
   /** Recover links abandoned by an unclean exit. */
@@ -153,7 +151,7 @@ export const createTunnelSessions = ({ store, nodeId: hub, clock }) => ({
   },
   /** Claim the first connection atomically with the session.
    * @param {{id:string,nodeId:string,since:number,remote:string,version:string}} link - Accepted hello
-   * @returns Whether this is the first tunnel
+   * @returns {Promise<boolean>} Whether this is the first tunnel
    */
   open: link =>
     store.tx(async db => {
@@ -196,7 +194,7 @@ export const createTunnelSessions = ({ store, nodeId: hub, clock }) => ({
     );
   },
   /** Oldest retained connection on this listener.
-   * @returns Epoch milliseconds or null
+   * @returns {Promise<number | null>} Epoch milliseconds or null
    */
   async oldest() {
     const row = await store.get(
@@ -207,12 +205,12 @@ export const createTunnelSessions = ({ store, nodeId: hub, clock }) => ({
   },
   /** Read a filtered history page.
    * @param {Parameters<typeof readPage>[1]} query - Filters
-   * @returns Session page
+   * @returns {ReturnType<typeof readPage>} Session page
    */
   page: query => readPage({ store, nodeId: hub, clock }, query),
   /** Preserve live links even when older than the retention window.
    * @param {number} before - Expiry cutoff
-   * @returns Deleted rows
+   * @returns {Promise<number>} Deleted rows
    */
   async prune(before) {
     const result = await store.run(pruneSql, [before]);

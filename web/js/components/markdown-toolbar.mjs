@@ -1,7 +1,7 @@
 import { useRef } from 'preact/hooks';
 
 import { html } from '../lib/html.mjs';
-import { IconButton } from './buttons.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { Tooltip } from './tooltip.mjs';
 
 const groups = [

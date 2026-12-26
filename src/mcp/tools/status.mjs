@@ -10,8 +10,12 @@ import { USAGE_GROUPS } from '#services/constants.mjs';
 import { notificationQuery, notifications } from '#services/notifications.mjs';
 
 import { IDEMPOTENT_WRITE } from '../constants.mjs';
-import { defineTool, isoTime, projectNames, result } from './shared.mjs';
+import { defineTool } from './definition.mjs';
+import { projectNames } from './job-view.mjs';
+import { isoTime, result } from './result.mjs';
 import { liveSnapshot, renderSnapshot, usageLine } from './snapshot.mjs';
+
+/** @import { ToolCall, ToolResult } from '../types.d.ts' */
 
 export const statusTools = [
   defineTool({
@@ -24,9 +28,9 @@ export const statusTools = [
     annotations: { readOnlyHint: true, openWorldHint: false },
     /**
      * Read the caller's inbox.
-     * @param args - Page
-     * @param call - Caller
-     * @returns The inbox
+     * @param {z.output<typeof notificationQuery>} args - Page
+     * @param {ToolCall} call - Caller
+     * @returns {Promise<ToolResult>} The inbox
      */
     async run(args, call) {
       const { services, auth, ctx } = call;
@@ -56,9 +60,9 @@ export const statusTools = [
     /**
      * Runs `get_status`.
      *
-     * @param _args - The validated input (unused)
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {Record<string, never>} _args - The validated input (unused)
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(_args, call) {
       const board = await call.services.board.get();
@@ -96,9 +100,9 @@ export const statusTools = [
     /**
      * Runs `get_live_status`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ format: "json" | "markdown" }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const snapshot = await liveSnapshot(call);
@@ -125,9 +129,9 @@ export const statusTools = [
     /**
      * Runs `set_status`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ text: string }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const board = await call.services.board.set(args.text, call.actor, {
@@ -153,9 +157,9 @@ export const statusTools = [
     /**
      * Runs `usage_summary`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ by: "account" | "day" | "effort" | "job" | "model" | "node" | "provider" | "role"; since: string }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const since = parseSince(args.since, call.ctx.clock.now());

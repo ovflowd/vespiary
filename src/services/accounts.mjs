@@ -1,4 +1,5 @@
 import { unavailable } from '#core/errors.mjs';
+import { bindOperations } from '#core/operations.mjs';
 
 import { credential, test } from './account-credentials.mjs';
 import { setError, setCooldown, testUnsaved } from './account-health.mjs';
@@ -15,29 +16,8 @@ import {
 import * as terms from './account-terms.mjs';
 import { announceUsable, onUsable, registerTester } from './account-usable.mjs';
 import { create, markUsed, remove, update } from './account-writes.mjs';
-import { bindOperations } from './utils.mjs';
 
 /** @import { Account, AccountsDeps, PickOptions, SecretsService, ServiceDeps } from './types.d.ts' */
-
-export {
-  credential,
-  credentialChange,
-  storeCredential,
-  test,
-} from './account-credentials.mjs';
-export {
-  bestAccount,
-  candidates,
-  choose,
-  get,
-  getRow,
-  list,
-  pinnedAccount,
-  ready,
-  resolve,
-  shares,
-} from './account-read.mjs';
-export { create, markUsed, remove, update } from './account-writes.mjs';
 
 /**
  * The account a run uses, marked as used: the pinned one, else the preferred
@@ -69,7 +49,6 @@ const pick = async (deps, provider, options = {}) => {
  *
  * @param {ServiceDeps & Pick<AccountsDeps,"paths">} deps - The store, paths, transactor and clock
  * @param {{ secrets: SecretsService }} services - The secrets service
- * @returns The accounts service
  */
 export const createAccountsService = (deps, { secrets }) =>
   bindOperations(

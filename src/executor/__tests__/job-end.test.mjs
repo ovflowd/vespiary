@@ -26,7 +26,8 @@ import { describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { MINUTE_MS } from '#core/constants.mjs';
-import { pathExists, readJson } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { readJson } from '#core/fs.mjs';
 import { CLI_ENTRY } from '#core/shell.mjs';
 import { accountHome } from '#providers/accounts.mjs';
 import {

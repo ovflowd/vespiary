@@ -1,7 +1,9 @@
 import { EventEmitter } from 'node:events';
 
+import { trimOldest } from '#core/collections.mjs';
+
+import { sameStatus } from '../channel-status.mjs';
 import { PLATFORM_IDS_REMEMBERED } from '../constants.mjs';
-import { sameStatus, trimOldest } from '../utils.mjs';
 
 /** @import { DispatchDm } from '../direct-message.d.ts' */
 /** @import { ChannelStatus, StatusInfo, StatusReason } from '../types.d.ts' */

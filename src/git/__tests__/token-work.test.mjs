@@ -6,8 +6,9 @@ import { createTestServices } from '#test/services.mjs';
 
 import { contributors } from '../contributors.mjs';
 import { lab } from '../queue/__tests__/queue-lab.mjs';
+import { control } from '../queue/control.mjs';
 import { landingRight } from '../queue/landing-approval.mjs';
-import { control, readLane } from '../queue/merge.mjs';
+import { readLane } from '../queue/state.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */

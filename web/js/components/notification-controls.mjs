@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { inboxOpen as open } from '../lib/chat.mjs';
-import { useDebounced } from '../lib/hooks.mjs';
+import { inboxOpen as open } from '../lib/chat/state.mjs';
 import { html } from '../lib/html.mjs';
 import { href } from '../lib/router.mjs';
-import { IconButton } from './buttons.mjs';
+import { useDebounced } from '../lib/use-poll.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { Icon } from './icons.mjs';
 import { Tooltip } from './tooltip.mjs';
 /** @import {Markup} from '../types.d.ts' */
@@ -39,7 +39,7 @@ export const DeliveryLink = () =>
       <${Icon} name="settings" /></a
   ><//>`;
 
-/** @returns Filter values and controls */
+/** Filter values and controls */
 export const useFilters = () => {
   const [selecting, setSelecting] = useState(false);
   const [searching, setSearching] = useState(false);

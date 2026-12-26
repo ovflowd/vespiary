@@ -6,9 +6,10 @@ import { it } from 'node:test';
 import { invalid, unavailable } from '#core/errors.mjs';
 import { createTestServices } from '#test/services.mjs';
 
+import { control } from '../control.mjs';
 import { discover } from '../enrollment.mjs';
-import { control, readLane, saveLane } from '../merge.mjs';
 import { processProject } from '../processor.mjs';
+import { readLane, saveLane } from '../state.mjs';
 import { summary } from '../summary.mjs';
 import {
   entriesOf,

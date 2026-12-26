@@ -10,6 +10,8 @@ import { createHarness, createFakeProvider } from './fixtures/fakes.mjs';
 import { drafts, logins } from './fixtures/login-panes.mjs';
 import { paneFixture as fixture } from './fixtures/pane-fixture.mjs';
 
+/** @import { Account } from '#services/types.d.ts' */
+
 const MIN = 60_000;
 
 const NOTICE =
@@ -20,9 +22,9 @@ const MENU =
 
 /** @type {Awaited<ReturnType<typeof createHarness>>} */
 let h;
-/** @type {import('#services/types.d.ts').Account} */
+/** @type {Account} */
 let first;
-/** @type {import('#services/types.d.ts').Account} */
+/** @type {Account} */
 let other;
 
 /** @param {string} label */

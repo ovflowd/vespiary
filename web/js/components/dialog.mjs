@@ -13,12 +13,13 @@ import {
   useDraftSlot,
   useDraftValue,
 } from '../lib/draft-scope.mjs';
-import { newSubmitState, useSubmit } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { useModalFocus } from '../lib/use-modal-focus.mjs';
-import { IconButton } from './buttons.mjs';
-import { FormActions, FormLock } from './fields.mjs';
-import { usePrefixedId } from './ui.mjs';
+import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
+import { newSubmitState, useSubmit } from '../lib/use-submit.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
+import { FormActions } from './fields/form-actions.mjs';
+import { FormLock } from './fields/form-lock.mjs';
 
 export { openDialogs } from '../lib/use-modal-focus.mjs';
 

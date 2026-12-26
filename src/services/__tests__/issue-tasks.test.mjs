@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { control } from '#git/queue/control.mjs';
 import { supersede } from '#git/queue/hygiene.mjs';
-import { control, readLane } from '#git/queue/merge.mjs';
 import { laneFor } from '#git/queue/policy.mjs';
+import { readLane } from '#git/queue/state.mjs';
 import { issueProvider } from '#test/issue-provider.mjs';
 import { finish, head } from '#test/review.mjs';
 import { createTestServices } from '#test/services.mjs';

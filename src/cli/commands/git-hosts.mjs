@@ -1,5 +1,5 @@
 import { parseJsonOrNull } from '#core/text.mjs';
-import { parseInput } from '#services/utils.mjs';
+import { parseInput } from '#core/validation.mjs';
 import { selection as accessSelection } from '#src/githosts/catalogue.mjs';
 
 import { enc } from '../arguments.mjs';

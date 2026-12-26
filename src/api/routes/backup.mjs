@@ -1,7 +1,8 @@
 import { finished } from 'node:stream';
 
+import { audit } from '../audit.mjs';
 import { requireAdmin } from '../auth/guard.mjs';
-import { audit, mountRoutes } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */

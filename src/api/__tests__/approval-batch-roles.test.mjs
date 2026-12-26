@@ -6,6 +6,7 @@ import { routeModules } from '#test/route-modules.mjs';
 
 import { testSession } from '../auth/__tests__/session-case.mjs';
 
+/** @import { Role } from '../types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { Approval } from '#services/types.d.ts' */
 
@@ -54,7 +55,7 @@ const post = async (headers, url, body, method = 'POST') => {
 };
 
 /**
- * @param {import('../types.d.ts').Role} role - A token's role
+ * @param {Role} role - A token's role
  * @returns {Promise<Record<string, string>>} Its headers
  */
 const tokenOf = async role => {

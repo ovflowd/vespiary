@@ -4,10 +4,13 @@ import { html } from '../lib/html.mjs';
 import { choiceName } from '../lib/setting-names.mjs';
 import { mebibytes } from '../lib/settings-labels.mjs';
 import { isSecretRef } from '../lib/settings.mjs';
-import { IconButton } from './buttons.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
+import { ChipsField } from './chips-field.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
 import { FieldRow } from './field-row.mjs';
-import { CheckField, ChipsField, SelectField, TextField } from './fields.mjs';
+import { CheckField } from './fields/check-field.mjs';
+import { SelectField } from './fields/select-field.mjs';
+import { TextField } from './fields/text-field.mjs';
 import { Icon } from './icons.mjs';
 import { MarkdownField } from './markdown-field.mjs';
 

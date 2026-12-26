@@ -7,7 +7,6 @@ import { mock } from 'node:test';
  * @param {Buffer} tarball - The tarball to serve
  * @param {string} integrity - The integrity the metadata claims
  * @param {string} archive - The fake registry tarball name
- * @returns The fetch mock
  */
 export const registry = (tarball, integrity, archive) =>
   mock.method(globalThis, 'fetch', async (/** @type {string} */ url) =>

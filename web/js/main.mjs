@@ -5,10 +5,6 @@ import { refreshAuth } from './lib/session.mjs';
 import { waitingConfirmation } from './lib/sudo.mjs';
 import { recheckSession } from './signed-in.mjs';
 
-export { App } from './app.mjs';
-export { resolve } from './routes.mjs';
-export { recheckSession, SignedIn } from './signed-in.mjs';
-
 // Using the passkey gives the session a new id, and a request on its way with
 // the old one is refused. The prompt itself notices a session that ended.
 onUnauthenticated(() => {

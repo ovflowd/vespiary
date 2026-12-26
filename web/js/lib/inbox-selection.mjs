@@ -1,13 +1,15 @@
 import { useId, useLayoutEffect, useState } from 'preact/hooks';
 
-import { IconButton } from '../components/buttons.mjs';
+import { IconButton } from '../components/buttons/icon-button.mjs';
 import { useBulk } from './bulk.mjs';
 import { html } from './html.mjs';
 import { toast, toastError } from './toast.mjs';
 
-/** @param {import('../components/notifications.mjs').Entry[]} filtered - Visible notices
- * @param {import('../components/notifications.mjs').Change} change - Personal state writer
- * @param {(row:import('../components/notifications.mjs').Entry)=>string} noticeTitle - Display label
+/** @import { Change, Entry } from '../components/notifications.mjs' */
+
+/** @param {Entry[]} filtered - Visible notices
+ * @param {Change} change - Personal state writer
+ * @param {(row:Entry)=>string} noticeTitle - Display label
  * @param {boolean} selecting - Show selection controls */
 export function useInboxSelection(filtered, change, noticeTitle, selecting) {
   const rows = filtered.filter(row => !row.review);
@@ -50,7 +52,7 @@ export function useInboxSelection(filtered, change, noticeTitle, selecting) {
   }
 
   return {
-    /** @param {import('../components/notifications.mjs').Entry} row - Visible notice */
+    /** @param {Entry} row - Visible notice */
     check: row => selecting && !row.review && bulk.check(row),
     bar:
       selecting &&

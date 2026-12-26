@@ -13,6 +13,8 @@ import { location, navigate, setQuery } from '../../lib/router.mjs';
 import { IntegrationsList } from './overview.mjs';
 import { CATEGORIES, GROUP_TITLES, integrationPath } from './sections.mjs';
 
+/** @import { Listing } from '../../lib/marketplace.mjs' */
+
 export const path = '/integrations/marketplace';
 /** One row per program and node, as the node filter needs them.
  * @param {any[]} reports - Update reports from every node */
@@ -43,7 +45,7 @@ export function installedAgents(reports) {
  * it, those with an update first.
  *
  * @param {ReturnType<typeof installedAgents>} rows - A program on a node each
- * @returns {import('../../lib/marketplace.mjs').Listing[]} The cards
+ * @returns {Listing[]} The cards
  */
 export const programCards = rows =>
   Object.values(Object.groupBy(rows, row => row.id)).flatMap(copies => {

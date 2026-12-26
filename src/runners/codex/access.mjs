@@ -2,7 +2,7 @@ import { stat } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { conflict, invalid, unavailable } from '#core/errors.mjs';
-import { isNotFound } from '#core/fs.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
 import { readLoginOutput } from '#providers/login-output.mjs';
 
 import { kindOptions, requireKindEnabled } from '../kinds.mjs';

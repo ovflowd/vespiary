@@ -5,11 +5,14 @@ import { enqueueFor } from '#runners/hold.mjs';
 import { accountFields } from '#services/queue/account.mjs';
 import { runAgain } from '#services/queue/rerun.mjs';
 
+import { audit } from '../audit.mjs';
+import { actorOf, authOf } from '../auth/caller.mjs';
 import { assertMayIn, isPerson } from '../auth/rights.mjs';
 import { visibleJob, withVisibleParents } from '../auth/scope.mjs';
-import { actorOf, audit, authOf, idParams, validate } from '../helpers.mjs';
+import { idParams, validate } from '../validation.mjs';
 import { rerunActor } from './queue-links.mjs';
 
+/** @import { Job } from '#services/types.d.ts' */
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { RouteContext } from '../types.d.ts' */
 
@@ -40,7 +43,7 @@ export const assertMayChangeJob = async (ctx, request, id) => {
  * A queue action can return a job whose parent belongs to another project.
  * @param {RouteContext} ctx - Services
  * @param {FastifyRequest} request - Caller
- * @param {import('#services/types.d.ts').Job} job - Updated job
+ * @param {Job} job - Updated job
  */
 export const mutationResult = async (ctx, request, job) => {
   const [visible] = await withVisibleParents(ctx.services, authOf(request), [

@@ -2,7 +2,8 @@ import { open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
-import { readTail, writeFileAtomic } from '#core/fs.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
+import { readTail } from '#core/file-tail.mjs';
 import {
   maskDiagnosticBlocks,
   maskPrivateKeys,

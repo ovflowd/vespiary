@@ -5,18 +5,14 @@ import { forbidden, invalid, notFound } from '#core/errors.mjs';
 import { HAND_TOKEN_ROLES, TOKEN_PERMISSIONS } from '#services/constants.mjs';
 import { tokenLabelSchema } from '#services/person-tokens.mjs';
 
+import { audit } from '../audit.mjs';
+import { authOf, tokenOwnerOf } from '../auth/caller.mjs';
 import { requireInPerson } from '../auth/guard.mjs';
 import { OAUTH_SCOPE_PREFIX } from '../auth/oauth/constants.mjs';
 import { ACTION_TEXT } from '../auth/rights.mjs';
-import {
-  audit,
-  authOf,
-  idParams,
-  mountRoutes,
-  queryFlag,
-  tokenOwnerOf,
-  validate,
-} from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { queryFlag } from '../query-schemas.mjs';
+import { idParams, validate } from '../validation.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { TokenPermission } from '#services/types.d.ts' */

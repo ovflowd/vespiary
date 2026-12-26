@@ -25,6 +25,7 @@ import { main } from './card-spacing.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 /** @import { Markup } from '../../types.d.ts' */
+/** @import { VNode } from 'preact' */
 
 const DAY = 86_400_000;
 /** What the empty field of a stored credential shows. */
@@ -503,7 +504,7 @@ const change = async (path, input) => {
 /**
  * The page at the address, as the dashboard shows it.
  *
- * @returns The page, or nothing once it was left
+ * @returns {VNode | null} The page, or nothing once it was left
  */
 const AtAddress = () => {
   const page = match('/integrations/:section/:ref', location.value.path);

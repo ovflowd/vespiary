@@ -5,6 +5,8 @@ import { BlockList, isIP } from 'node:net';
 import { METADATA_ADDRESSES } from '#core/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 
+/** @import { IncomingMessage } from 'node:http' */
+/** @import { LookupFunction } from 'node:net' */
 /** @import { FetchLike } from '#git/types.d.ts' */
 
 const reserved = [
@@ -120,7 +122,7 @@ export const targetUrl = value => {
 
 /**
  * Read a bounded API response, excluding redirects.
- * @param {import('node:http').IncomingMessage} response - HTTPS response
+ * @param {IncomingMessage} response - HTTPS response
  * @returns {Promise<Response>} Fetch-compatible result
  */
 const readResponse = async response => {
@@ -191,9 +193,9 @@ export const guardedFetch = allow => async (value, init) => {
         rejectUnauthorized: true,
         /**
          * Use only the address checked against the policy.
-         * @param _host - URL hostname
-         * @param _opts - Node resolver options
-         * @param done - Lookup completion
+         * @param {string} _host - URL hostname
+         * @param {Parameters<LookupFunction>[1]} _opts - Node resolver options
+         * @param {Parameters<LookupFunction>[2]} done - Lookup completion
          */
         lookup(_host, _opts, done) {
           // Before this returns, nobody handles a connection that fails at once.

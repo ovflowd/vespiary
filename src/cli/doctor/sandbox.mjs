@@ -1,4 +1,4 @@
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { requestAgent } from '#executor/isolation.mjs';
 import { sandboxHint } from '#executor/sandbox-hint.mjs';
 import { probeSandbox } from '#executor/sandbox-probe.mjs';

@@ -1,18 +1,23 @@
 import { spawnPolicy } from '#config/sections/agents.mjs';
 import { conflict, hasErrorCode, invalid } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { toJob } from '../job-model.mjs';
-import { forUpdate, fromJson, toJson } from '../utils.mjs';
 import { lockJob } from './rows.mjs';
+
+/** @import { Row } from '#store/types.d.ts' */
+/** @import { enqueueSchema } from './enqueue.mjs' */
+/** @import { output } from 'zod' */
 /** @import {QueueDeps,Project} from '../types.d.ts' */
-/** @typedef {import('zod').output<typeof import('./manage.mjs').enqueueSchema>} Input */
+/** @typedef {output<typeof enqueueSchema>} Input */
 
 /** Creator of every job the merge queue starts. */
 const MERGE_QUEUE = 'merge-queue';
 
 /** @param {Project} project - Project policy
- * @param {import('zod').output<typeof spawnPolicy>} defaults - Global limits */
+ * @param {output<typeof spawnPolicy>} defaults - Global limits */
 export function policy(project, defaults) {
   const override = project.providerOverrides?.spawn;
   return spawnPolicy.parse({
@@ -250,7 +255,7 @@ export async function parkBlocked(deps) {
 
 /** Index a bounded number of references without revealing which IDs exist.
  * @param {Pick<QueueDeps,'store'|'clock'>} deps - Transaction
- * @param {import('#store/types.d.ts').Row} row - Authoring job
+ * @param {Row} row - Authoring job
  * @param {string} text - Prompt or report */
 export async function references({ store, clock }, row, text) {
   for (const key of [...new Set(text.match(/\bj_[a-z0-9]{22}\b/g) ?? [])].slice(

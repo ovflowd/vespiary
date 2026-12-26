@@ -3,12 +3,15 @@ import { join } from 'node:path';
 
 import { z } from 'zod';
 
+import { writeFileAtomic, writeJsonAtomic } from '#core/atomic-write.mjs';
 import { invalid } from '#core/errors.mjs';
-import { readTextFile, writeFileAtomic, writeJsonAtomic } from '#core/fs.mjs';
+import { readTextFile } from '#core/fs.mjs';
 
 import { secureEntry, secureLoginHome } from '../login-home.mjs';
 import { plainText } from '../login-output.mjs';
 import { COPILOT_CONFIG_FILE, GITHUB_ORIGIN } from './constants.mjs';
+
+/** @import { LoginVerification } from '../types.d.ts' */
 
 /**
  * @param {string | null} text - Copilot JSON with its comment header
@@ -76,7 +79,7 @@ const reusedToken = (entries, token) => {
  * @param {string} home - The live account
  * @param {string} stage - The clean login home
  * @param {string} output - CLI output
- * @param {import('../types.d.ts').LoginVerification} verification - Session checks
+ * @param {LoginVerification} verification - Session checks
  * @returns {Promise<void>}
  */
 export const installCopilotLogin = async (

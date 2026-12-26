@@ -2,7 +2,7 @@ import { expect, fn, userEvent } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { ActionMenu } from '../action-menu.mjs';
-import { ActionButton } from '../buttons.mjs';
+import { ActionButton } from '../buttons/action-button.mjs';
 import { Icon } from '../icons.mjs';
 import layout from './story-layout.module.css';
 

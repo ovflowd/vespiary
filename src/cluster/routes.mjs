@@ -1,4 +1,4 @@
-import { mountRoutes } from '#api/helpers.mjs';
+import { mountRoutes } from '#api/mount-routes.mjs';
 
 import { requireNode } from './binding.mjs';
 import { registerNodeFileRoutes } from './files/routes.mjs';

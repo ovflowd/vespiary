@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { CopyValue, IconButton } from '../../components/buttons.mjs';
+import { CopyValue } from '../../components/buttons/copy-value.mjs';
+import { IconButton } from '../../components/buttons/icon-button.mjs';
 import { LiveBadge } from '../../components/live-badge.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { SkeletonText } from '../../components/skeleton.mjs';
 import { TerminalConsole } from '../../components/terminal-console.mjs';
-import { Card, ErrorNotice, Badge } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
 import { LIVE_RETRY_MS } from '../../lib/constants.mjs';
 import {
@@ -22,7 +25,6 @@ import { MAIN } from './fleet.mjs';
 
 /** @import { TerminalRow } from '../../lib/terminal.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
-
 /** @import { ConsoleSize } from '../../lib/console-size.mjs' */
 
 /**

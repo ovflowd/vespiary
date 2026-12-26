@@ -5,8 +5,12 @@ import { z } from 'zod';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { parseInput } from '#core/validation.mjs';
 import { FILE_REMOTE_KINDS } from '#sources/constants.mjs';
 import { rootProblem } from '#sources/names.mjs';
+import { toFlag, toJson } from '#store/columns.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { raiseOnce } from './alert-lifecycle.mjs';
 import { SERIALIZABLE, SOURCE_WRITE_KIND } from './constants.mjs';
@@ -21,17 +25,11 @@ import { credentialProjects, gitRef, gitSource } from './project-source.mjs';
 import { pushDefault } from './push-default.mjs';
 import { validateProjectTargets } from './queue/model.mjs';
 import { changed as writeChanged } from './source-writes.mjs';
-import {
-  bindOperations,
-  forUpdate,
-  parseInput,
-  toFlag,
-  toJson,
-} from './utils.mjs';
 
+/** @import { ProjectDeps as ImportedProjectDeps } from './push-default.mjs' */
 /** @import { SqlValue } from '#store/types.d.ts' */
 /** @import { Project, ProjectsService, ServiceDeps, SettingsService } from './types.d.ts' */
-/** @typedef {import('./push-default.mjs').ProjectDeps & {settings: SettingsService}} ProjectDeps */
+/** @typedef {ImportedProjectDeps & {settings: SettingsService}} ProjectDeps */
 
 export const PROJECT_NAME = /^[a-z0-9][a-z0-9._-]{0,62}$/;
 
@@ -489,7 +487,6 @@ const remove = (deps, id) =>
  * The repositories and directories jobs run in.
  *
  * @param {ProjectDeps} deps - Project and Git services
- * @returns The projects service
  */
 export const createProjectsService = deps =>
   bindOperations(deps, {

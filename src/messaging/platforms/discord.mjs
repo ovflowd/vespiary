@@ -8,7 +8,7 @@ import {
   DISCORD_CANNOT_DM,
   SUBMISSION_TIMEOUT_MS,
 } from '../constants.mjs';
-import { runAfter, settle } from '../utils.mjs';
+import { runAfter, settle } from '../task-runners.mjs';
 import { PlatformBase, sendDirectly } from './base.mjs';
 import {
   describeDiscordUser,
@@ -17,6 +17,8 @@ import {
   listGuildChannels,
 } from './discord-directory.mjs';
 import { normalizeMessage, normalizeReaction } from './discord-events.mjs';
+
+/** @import * as DiscordModule from 'discord.js' */
 
 /**
  * @import {
@@ -63,7 +65,7 @@ const TOKEN_ERROR = /token/i;
 /**
  * Waits outside the SDK rate-limit queue so shutdown can interrupt retries.
  * @param {REST} rest - Client REST manager
- * @param {typeof import('discord.js').RateLimitError} RateLimitError - SDK rate-limit error
+ * @param {typeof DiscordModule.RateLimitError} RateLimitError - SDK rate-limit error
  * @param {AbortSignal} lifetime - Adapter shutdown
  * @returns {REST['request']} The request function
  */
@@ -119,7 +121,7 @@ class DiscordPlatform extends PlatformBase {
   #token;
   /** @type {Logger} */
   #log;
-  /** @type {typeof import('discord.js') | null} */
+  /** @type {typeof DiscordModule | null} */
   #library;
   /** @type {Client | null} */
   #client = null;
@@ -351,7 +353,7 @@ class DiscordPlatform extends PlatformBase {
 
   /**
    * discord.js may queue or retry a content request after the adapter starts it.
-   * @param {typeof import('discord.js').DefaultRestOptions} defaults - REST defaults
+   * @param {typeof DiscordModule.DefaultRestOptions} defaults - REST defaults
    * @param {AbortSignal} lifetime - Adapter shutdown
    * @returns {typeof defaults.makeRequest} Authorization at each HTTP attempt
    */
@@ -376,7 +378,7 @@ class DiscordPlatform extends PlatformBase {
   /**
    * Creates the client and wires its events.
    *
-   * @param {typeof import('discord.js')} library - discord.js
+   * @param {typeof DiscordModule} library - discord.js
    * @param {AbortSignal} lifetime - Adapter shutdown
    * @returns {Client} The client, not logged in
    */
@@ -424,7 +426,7 @@ class DiscordPlatform extends PlatformBase {
   /**
    * Routes gateway events through the adapter.
    * @param {Client} client - Discord client
-   * @param {typeof import('discord.js').Events} Events - Gateway event names
+   * @param {typeof DiscordModule.Events} Events - Gateway event names
    */
   #listen(client, Events) {
     client.on(Events.ClientReady, ready => {

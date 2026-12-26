@@ -6,7 +6,7 @@ import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { createCodexAdapter } from '#providers/codex/index.mjs';
 
 import { chatView, chatViewOf } from '../chat-view.mjs';
-import { viewableCapture } from '../pane.mjs';
+import { viewableCapture } from '../pane-capture.mjs';
 import { paneFixture } from './fixtures/pane-fixture.mjs';
 
 const CLAUDE = { provider: 'claude', hints: createClaudeAdapter().paneHints };

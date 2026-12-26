@@ -9,7 +9,8 @@ import { PERSON_ACTIONS } from '#services/constants.mjs';
  * } from '#services/types.d.ts'
  */
 
-/** @typedef {import('./types.d.ts').Principal} Principal */
+/** @import { Principal as ImportedPrincipal } from './types.d.ts' */
+/** @typedef {ImportedPrincipal} Principal */
 
 /**
  * The groups that always exist. Each list is written out: a new permission

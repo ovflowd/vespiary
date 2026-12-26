@@ -1,10 +1,14 @@
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { bindOperations } from '#core/operations.mjs';
 import { scrubRecord } from '#core/scrub.mjs';
+import { parseInput } from '#core/validation.mjs';
 import { DESIRED_STATES } from '#runners/constants.mjs';
 import { kindOptions, runnerKind } from '#runners/kinds.mjs';
 import { slotScope } from '#runners/slot-token.mjs';
+import { fromFlag, fromJson, num, toFlag, toJson } from '#store/columns.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { addPoolSchema, updatePoolSchema } from './runner-schemas.mjs';
 import {
@@ -22,16 +26,6 @@ import {
   settleHeldJobs,
 } from './runner-work.mjs';
 import { refToId } from './secrets.mjs';
-import {
-  bindOperations,
-  forUpdate,
-  fromFlag,
-  fromJson,
-  num,
-  parseInput,
-  toFlag,
-  toJson,
-} from './utils.mjs';
 
 /** @import { z } from 'zod' */
 /** @import { Row } from '#store/types.d.ts' */
@@ -522,7 +516,6 @@ const recordStatus = async (deps, poolId, status, slots) => {
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {{ secrets: SecretsService, queue: QueueService,
  * approvals: ApprovalsService }} services - The services it builds on
- * @returns The runners service
  */
 export const createRunnersService = (deps, services) =>
   bindOperations(

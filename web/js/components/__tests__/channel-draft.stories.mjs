@@ -5,6 +5,8 @@ import { html } from '../../lib/html.mjs';
 import { ChannelForm } from '../channels/channel-form.mjs';
 import { DraftProvider } from '../draft-status.mjs';
 
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+
 const channel = {
   id: 'telegram',
   platform: 'telegram',
@@ -30,7 +32,7 @@ function Demo() {
   <//>`;
 }
 
-/** @type {import('@storybook/preact-vite').Meta<typeof ChannelForm>} */
+/** @type {Meta<typeof ChannelForm>} */
 export default {
   title: 'Forms/ChannelDraft',
   component: ChannelForm,
@@ -55,7 +57,7 @@ export default {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof ChannelForm>} */
+/** @type {StoryObj<typeof ChannelForm>} */
 export const CreateAndEdit = {
   play: async ({ canvas }) => {
     await expect(canvas.getByText(/presses Start once/)).toBeVisible();

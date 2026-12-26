@@ -12,6 +12,7 @@ import {
 } from './constants.mjs';
 import { registerPrompts } from './prompts.mjs';
 import { registerResources } from './resources.mjs';
+import { canUse } from './tools/access.mjs';
 import { approvalTools } from './tools/approvals.mjs';
 import { checkTools } from './tools/checks.mjs';
 import { claimTools } from './tools/claims.mjs';
@@ -32,7 +33,6 @@ import { queueTools } from './tools/queue.mjs';
 import { requestTools } from './tools/requests.mjs';
 import { runnerPoolTools } from './tools/runner-pools.mjs';
 import { runnerTools } from './tools/runners.mjs';
-import { canUse } from './tools/shared.mjs';
 import { statusTools } from './tools/status.mjs';
 
 /** @import { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js' */

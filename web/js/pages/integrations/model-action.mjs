@@ -1,20 +1,23 @@
 import { useRef, useState } from 'preact/hooks';
 
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { Modal } from '../../components/dialog.mjs';
-import { SelectField, TextField } from '../../components/fields.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import {
   nodeLabels,
   RUNTIME_LABELS,
 } from '../../components/model-catalogue.mjs';
 import { saveProjectModel } from '../../components/model-picker.mjs';
-import { Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Loaded } from '../../components/ui/loaded.mjs';
 import { api } from '../../lib/api.mjs';
 import { ago, bytes } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { useProjects } from '../../lib/resources.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { modelsOn } from './families.mjs';
 
 /** @import {InventoryRow} from '../../components/model-inventory.mjs' */

@@ -4,11 +4,12 @@ import { once } from 'node:events';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { isProcessAlive, signalGroup } from '#core/proc.mjs';
+import { listProcesses } from '#core/process-tree.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { isProcessAlive, listProcesses, signalGroup } from '../proc.mjs';
 import { createSupervisor } from '../supervisor.mjs';
 
 const cancelGraceMs = 150;

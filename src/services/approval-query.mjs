@@ -1,4 +1,4 @@
-import { inProjects, textSearch } from './utils.mjs';
+import { inProjects, textSearch } from '#store/sql.mjs';
 
 /** @import { Approval, ServiceDeps, SqlCondition } from './types.d.ts' */
 

@@ -1,3 +1,5 @@
+/** @import { Queryable } from '../types.d.ts' */
+
 export const id = '046_notification_activity';
 
 // Keep the original transcript and chat read cursor intact. Notification
@@ -31,7 +33,7 @@ export const postgres = sqlite;
 
 /**
  * Preserve an inbox already upgraded on the notification delivery branch.
- * @param {import('../types.d.ts').Queryable} db - Migration transaction
+ * @param {Queryable} db - Migration transaction
  */
 export const backfill = async db => {
   const prior = await db.get(

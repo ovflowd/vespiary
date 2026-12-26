@@ -5,9 +5,10 @@ import { it } from 'node:test';
 
 import { readJson } from '#core/fs.mjs';
 import { createLogger } from '#core/logger.mjs';
-import { control, readLane } from '#git/queue/merge.mjs';
+import { control } from '#git/queue/control.mjs';
 import { digest } from '#git/queue/policy.mjs';
 import { processProject } from '#git/queue/processor.mjs';
+import { readLane } from '#git/queue/state.mjs';
 import {
   cleanupExecutors,
   createExecutorHarness,

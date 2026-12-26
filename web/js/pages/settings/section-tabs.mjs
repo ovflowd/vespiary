@@ -127,8 +127,8 @@ const useOpenTab = ({ section, entries, tab, query, matches }) => {
  * @param
  * {{ section: string, schema: any, tab?: string, query: string, matches?: SectionMatches }}
  * props - The section, its JSON Schema, the tab the path names and what the
- * search matched in the section
- * @returns The visible tabs and the form and CLI path for the active tab
+ * search matched in the section. Returns the visible tabs, and the form and CLI
+ * path for the active one.
  */
 export const useSectionTabs = ({ section, schema, tab, query, matches }) => {
   const nodes = useNodes(section === 'providers');

@@ -1,21 +1,18 @@
 import { useRef } from 'preact/hooks';
 
-import { ActionButton } from '../components/buttons.mjs';
+import { ActionButton } from '../components/buttons/action-button.mjs';
 import { confirmAction, Modal } from '../components/dialog.mjs';
 import { FilteredEmpty } from '../components/filtered-empty.mjs';
 import { EnqueueForm } from '../components/forms/enqueue-form.mjs';
 import { HeldJobs } from '../components/held-jobs.mjs';
 import { Icon } from '../components/icons.mjs';
 import { Tabs } from '../components/tabs.mjs';
-import {
-  ACTIONS_COLUMN,
-  Card,
-  DataTable,
-  Empty,
-  ErrorNotice,
-  Loaded,
-  PageHeader,
-} from '../components/ui.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { ACTIONS_COLUMN, DataTable } from '../components/ui/data-table.mjs';
+import { Empty } from '../components/ui/empty.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { Loaded } from '../components/ui/loaded.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
 import { api } from '../lib/api.mjs';
 import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';

@@ -1,6 +1,8 @@
 import { html } from '../../lib/html.mjs';
 import { Entry, KeyValues } from '../key-values.mjs';
-import { Card, StateBadge, Time } from '../ui.mjs';
+import { Card } from '../ui/card.mjs';
+import { StateBadge } from '../ui/state-badge.mjs';
+import { Time } from '../ui/time.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

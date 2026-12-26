@@ -1,14 +1,15 @@
-import { SubmitButton } from '../../components/buttons.mjs';
+import { SubmitButton } from '../../components/buttons/submit-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { DraftStatus } from '../../components/draft-status.mjs';
-import { FormLock } from '../../components/fields.mjs';
+import { FormLock } from '../../components/fields/form-lock.mjs';
 import { swarmPatch } from '../../components/schema-form.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { ErrorNotice, FormError, Time } from '../../components/ui.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { FormError } from '../../components/ui/form-error.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
 import { plural } from '../../lib/format.mjs';
-import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { humanize } from '../../lib/settings-labels.mjs';
 import {
@@ -17,9 +18,12 @@ import {
   patchSection,
 } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
 import { offerRestart } from '../orchestrator/switch-form.mjs';
 import { draftValue, sectionPatch, useSectionDraft } from './section-draft.mjs';
 import { SectionFields } from './section-tabs.mjs';
+
+/** @import { useSectionTabs } from './section-tabs.mjs' */
 
 export { useSectionTabs } from './section-tabs.mjs';
 
@@ -223,7 +227,7 @@ const restartChanges = async (previous, draft) => {
  * section with several groups shows one tab per group and saves as a whole.
  *
  * @param
- * {{ section: string, tabs: ReturnType<typeof import('./section-tabs.mjs').useSectionTabs>, matches?: SectionMatches, entry: Resource<SettingsEntry | undefined> }}
+ * {{ section: string, tabs: ReturnType<typeof useSectionTabs>, matches?: SectionMatches, entry: Resource<SettingsEntry | undefined> }}
  * props - The section, its tab state and its search matches
  * @returns {Markup} The form
  */

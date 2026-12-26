@@ -5,10 +5,10 @@ import {
   Modal,
   useDialogSubmit,
 } from '../../components/dialog.mjs';
-import { TextField } from '../../components/fields.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { WeightField } from '../../components/forms/account-form.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
-import { FormError } from '../../components/ui.mjs';
+import { FormError } from '../../components/ui/form-error.mjs';
 import { api } from '../../lib/api.mjs';
 import { numberInput } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';

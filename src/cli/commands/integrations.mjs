@@ -9,7 +9,7 @@ import { askTerms, termsClient, termsDetails } from '../terms.mjs';
 import { registerIntegrationHandOffs } from './integrations-dispatch.mjs';
 
 /** @import { Command } from 'commander' */
-/** @import { Column, CommandContext, Io } from '../types.d.ts' */
+/** @import { Client, Column, CommandContext, Io } from '../types.d.ts' */
 
 /**
  * The users of an integration, by kind and name.
@@ -276,7 +276,7 @@ export const registerIntegrationCommands = (io, program) => {
   registerIntegrationHandOffs(io, integrations, program);
 };
 
-/** @param {import('../types.d.ts').Client} client - Local daemon
+/** @param {Client} client - Local daemon
  * @param {string} id - Integration or runner reference
  */
 const termsTarget = async (client, id) => {

@@ -4,7 +4,7 @@ import { html } from '../../lib/html.mjs';
 import { identityName } from '../../lib/identities.mjs';
 import { href } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { IconActionButton } from '../buttons.mjs';
+import { IconActionButton } from '../buttons/icon-action-button.mjs';
 import { Icon } from '../icons.mjs';
 import { Identity, PlatformIcon } from '../identity.mjs';
 import { LookUpNamesButton } from './names.mjs';

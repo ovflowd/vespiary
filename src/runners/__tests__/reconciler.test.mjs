@@ -10,11 +10,12 @@ import { TEST_NODE_ID } from '#test/constants.mjs';
 import { createFakeDriver } from '#test/runner-driver.mjs';
 import { createTestServices } from '#test/services.mjs';
 
-import { installManifest, installOptions } from '../claude/install.mjs';
+import { poolState } from '../claude/status.mjs';
 import { createRunnerFiles } from '../files.mjs';
 import { createGithubHost } from '../github/host.mjs';
+import { installManifest, installOptions } from '../install-options.mjs';
 import { orchestratorUnit, runnerLayout, slotUnit } from '../manifest.mjs';
-import { createReconciler, poolState } from '../reconciler.mjs';
+import { createReconciler } from '../reconciler.mjs';
 import { watchRunners } from '../watch.mjs';
 
 /** @import {RunnerPool} from '../types.d.ts' */

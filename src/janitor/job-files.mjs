@@ -2,8 +2,10 @@ import { readdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import { DAY_MS, HOUR_MS, ID_PREFIX } from '#core/constants.mjs';
-import { isNotFound, lstatOrNull } from '#core/fs.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
+import { lstatOrNull } from '#core/fs.mjs';
 
+import { keep, perform } from './actions.mjs';
 import {
   GZIP_MIN_BYTES,
   GZIP_SAVING,
@@ -19,7 +21,8 @@ import {
   safeRemoveTree,
   treeSize,
 } from './files.mjs';
-import { byLevel, jobStatus, keep, perform } from './utils.mjs';
+import { jobStatus } from './job-status.mjs';
+import { byLevel } from './levels.mjs';
 
 /** @import { JanitorPass } from './types.d.ts' */
 

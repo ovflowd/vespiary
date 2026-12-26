@@ -5,15 +5,17 @@ import { effort } from '#config/effort.mjs';
 import { modelId } from '#config/fields.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { newId } from '#core/ids.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { toJson } from '#store/columns.mjs';
 
 import { ISSUE_REQUESTS_NAMESPACE, JOB_PROMPT_MAX } from '../constants.mjs';
+import { prioritySchema } from '../input-schemas.mjs';
 import { linkInput } from '../issues/references.mjs';
 import { checkRequestedBranch } from '../job-branch.mjs';
 import { setValue } from '../kv.mjs';
 import { pinReview } from '../merge-policy.mjs';
 import { readableProjects, seesProject } from '../read-scope.mjs';
 import { startReview } from '../review/completion.mjs';
-import { parseInput, prioritySchema, toJson } from '../utils.mjs';
 import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
 import { initialMetadata, jobLabels } from './metadata.mjs';
 import { resolveTarget } from './model.mjs';
@@ -22,7 +24,7 @@ import { endRank, jobSubject, reload } from './rows.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import {JobLinks} from '../issues/types.d.ts' */
-/** @import { Actor, Job, JobState, QueueDeps } from '../types.d.ts' */
+/** @import { Actor, Job, JobState, Project, QueueDeps } from '../types.d.ts' */
 
 export const rerunLinks = Symbol('rerunLinks');
 
@@ -172,7 +174,7 @@ const recordIssueRequest = async (deps, id, actor) => {
  * @param {QueueDeps} deps - Queue services
  * @param {EnqueueInput} input - Original job input
  * @param {z.output<typeof enqueueSchema>} data - Validated job
- * @param {{actor:Actor,project:import('../types.d.ts').Project}} context - Link authority and default project
+ * @param {{actor:Actor,project:Project}} context - Link authority and default project
  */
 const enqueueIssueLinks = async (deps, input, data, { actor, project }) => {
   const saved = input[rerunLinks];
@@ -259,7 +261,7 @@ async function prepare(deps, data) {
 
 /** @param {QueueDeps} deps - Transaction
  * @param {z.output<typeof enqueueSchema>} data - Work
- * @param {{id:string,project:import('../types.d.ts').Project,actor:Actor,managed:boolean}} created - Job
+ * @param {{id:string,project:Project,actor:Actor,managed:boolean}} created - Job
  * @param {Set<unknown>} sources - Personal context sources */
 async function lineage(deps, data, { id, project, actor, managed }, sources) {
   await recordRelations(deps, data, id, {

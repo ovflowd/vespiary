@@ -4,7 +4,7 @@ import { settingsConnections, settingsTerms } from '#web/lib/terms.mjs';
 import { enc } from './arguments.mjs';
 import { challenged } from './terms.mjs';
 
-/** @import { ApiServices, Client } from './types.d.ts' */
+/** @import { ApiServices, Client, InitInput } from './types.d.ts' */
 
 /**
  * The value of a lookup, or null when the daemon answers 404.
@@ -122,7 +122,7 @@ const collectionOver = (client, collection) => ({
  * writes.
  *
  * @param {Client} client - The daemon
- * @param {import('./types.d.ts').InitInput['reviews']} [reviewed] - Kinds acknowledged by the installer
+ * @param {InitInput['reviews']} [reviewed] - Kinds acknowledged by the installer
  * @returns {ApiServices} The services
  */
 export const createApiServices = (client, reviewed = new Map()) => ({

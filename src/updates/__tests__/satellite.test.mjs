@@ -17,6 +17,7 @@ import { HELPER_PROTOCOL } from '../system-helper.mjs';
 import { requestPath } from '../system-updates.mjs';
 import { debianHost, fakeSystem, tmuxPolicy } from './fake-system.mjs';
 
+/** @import { FakeSystem } from './fake-system.mjs' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 
 const NODE_ID = 'n_satellitec';
@@ -28,7 +29,7 @@ describe('updates on a satellite', () => {
   let local;
   /** @type {any} */
   let ctx;
-  /** @type {import('./fake-system.mjs').FakeSystem} */
+  /** @type {FakeSystem} */
   const host = { ...debianHost(), installedVersion: '2.0.0' };
   const deps = fakeSystem(host);
   const runner = new UpdatesRunner(deps);

@@ -9,7 +9,9 @@ import {
 import { html } from '../lib/html.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
 import { Notice } from './notice.mjs';
-import { Badge, DataTable, Time } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { DataTable } from './ui/data-table.mjs';
+import { Time } from './ui/time.mjs';
 
 /** @import { Markup, Tone } from '../types.d.ts' */
 

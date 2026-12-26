@@ -1,7 +1,8 @@
 import { lstat, mkdtemp, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { openNoFollow, readTextFile } from '#core/fs.mjs';
+import { openNoFollow } from '#core/file-entry.mjs';
+import { readTextFile } from '#core/fs.mjs';
 import { createKeyedLocks, every } from '#core/schedule.mjs';
 import { LOGIN_FILE_MAX_BYTES } from '#providers/constants.mjs';
 import { GROK_CONFIG_FILE } from '#providers/grok/constants.mjs';

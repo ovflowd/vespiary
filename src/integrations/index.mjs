@@ -5,6 +5,8 @@ import { createSourceTools } from '#sources/tools.mjs';
 
 import { registerIntegrationRoutes } from './routes.mjs';
 
+/** @import { SourcesDeps } from '#sources/types.d.ts' */
+/** @import { FastifyInstance } from 'fastify' */
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
 /** @import { IntegrationsModuleOptions, TestDeps } from './types.d.ts' */
 
@@ -44,7 +46,7 @@ const testDeps = (ctx, options) => {
     /**
      * The sources dependencies, built when a remote is tested.
      *
-     * @returns {import('#sources/types.d.ts').SourcesDeps} The dependencies
+     * @returns {SourcesDeps} The dependencies
      */
     sources: () => sourcesDeps(ctx, tools),
   };
@@ -66,7 +68,7 @@ export const createIntegrationsModule = (options = {}) => ({
   /**
    * Mounts the integration routes.
    *
-   * @param {import('fastify').FastifyInstance} app - The /api/v1 scope
+   * @param {FastifyInstance} app - The /api/v1 scope
    * @param {ModuleContext} ctx - The module context
    * @returns {Promise<void>}
    */

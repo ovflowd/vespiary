@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { runCommand } from '#core/process.mjs';
 import { supportsMode } from '#test/bubblewrap.mjs';
 import { tempDirectory } from '#test/temp.mjs';

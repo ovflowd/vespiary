@@ -1,7 +1,7 @@
 import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
-import { inboxOpen } from '../../lib/chat.mjs';
+import { inboxOpen } from '../../lib/chat/state.mjs';
 import { html } from '../../lib/html.mjs';
 import {
   DeliveryLink,
@@ -13,6 +13,8 @@ import { Bell, Inbox, Notifications } from '../notifications.mjs';
 import { TermsHost } from '../terms.mjs';
 import { notificationCanvas } from './notification-canvas.mjs';
 import styles from './notifications.module.css';
+
+/** @import { StoryObj } from '@storybook/preact-vite' */
 
 const items = Array.from({ length: 50 }, (_, i) => ({
   key: String(i),
@@ -64,7 +66,7 @@ export default {
   },
   args: { items: mixed, change: fn() },
 };
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const Mixed = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
@@ -99,7 +101,7 @@ export const Loading = {
   render: () => html`<${Notifications} />`,
 };
 /** An unread failure is as red as a read one, not amber like the rest.
- * @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+ * @type {StoryObj<typeof Inbox>} */
 export const UnreadSeverity = {
   args: {
     items: [
@@ -123,7 +125,7 @@ export const UnreadSeverity = {
     await expect(unread).not.toBe(warning);
   },
 };
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const SettingsNotice = {
   args: {
     items: [
@@ -146,7 +148,7 @@ export const SettingsNotice = {
     );
   },
 };
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const AccountFailures = {
   args: {
     items: ['auth', 'network'].map((lastErrorClass, i) => ({
@@ -172,7 +174,7 @@ export const AccountFailures = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const Approval = {
   args: {
     items: [
@@ -198,7 +200,7 @@ export const Approval = {
 export const Empty = { args: { items: [] } };
 export const LongList = { args: { items } };
 export const Snoozed = { args: { items: items.slice(1, 3) } };
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const SmallScreen = {
   parameters: { layout: 'fullscreen' },
   beforeEach: () => {
@@ -247,7 +249,7 @@ export const SmallScreen = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const SearchFromFilter = {
   ...SmallScreen,
   play: async ({ canvasElement }) => {
@@ -272,7 +274,7 @@ export const SearchFromFilter = {
 
 /** A busy browser draws late. The panel must not move the focus of a person who
  * is already in it by then.
- * @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+ * @type {StoryObj<typeof Inbox>} */
 export const LateFrame = {
   ...SmallScreen,
   play: async ({ canvasElement }) => {
@@ -298,7 +300,7 @@ export const LateFrame = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const Center = {
   ...SmallScreen,
   beforeEach: () => {
@@ -349,7 +351,7 @@ const activity = {
 };
 
 /** News is a quiet line whose title is the link, beside what needs a person.
- * @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+ * @type {StoryObj<typeof Inbox>} */
 export const News = {
   args: {
     items: [
@@ -390,7 +392,7 @@ export const News = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const GroupedActivity = {
   args: { items: [activity] },
   play: async ({ canvasElement }) => {
@@ -434,7 +436,7 @@ export const LongText = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const Terms = {
   beforeEach: () => {
     const post = spyOn(api, 'post').mockResolvedValue({ challengeId: 'inbox' });
@@ -467,7 +469,7 @@ export const Terms = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const JobProjects = {
   args: {
     items: [
@@ -525,7 +527,7 @@ const layoutItems = [
 /**
  * Exercise both row arrangements at fixed sheet widths in the same viewport.
  * @param {'narrow'|'wide'} width - Sheet width
- * @returns {import('@storybook/preact-vite').StoryObj<typeof Inbox>} Layout story
+ * @returns {StoryObj<typeof Inbox>} Layout story
  */
 const layoutStory = width => ({
   parameters: { layout: 'fullscreen' },
@@ -632,7 +634,7 @@ async function selectSheet(element) {
   return canvas;
 }
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const NormalSheet = {
   ...SmallScreen,
   play: async ({ canvasElement }) => {
@@ -640,7 +642,7 @@ export const NormalSheet = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const SelectionMode = {
   globals: { viewport: { value: 'compact' } },
   ...SmallScreen,
@@ -668,7 +670,7 @@ export const SelectionMode = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof Inbox>} */
+/** @type {StoryObj<typeof Inbox>} */
 export const FilterWithSelection = {
   ...SmallScreen,
   play: async ({ canvasElement }) => {

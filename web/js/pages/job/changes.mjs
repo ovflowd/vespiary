@@ -5,12 +5,15 @@ import {
 import { Notice } from '../../components/notice.mjs';
 import { ReviewCommit } from '../../components/review-rounds.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { Card, Empty, ErrorNotice, Time } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { api, ApiError } from '../../lib/api.mjs';
 import { num } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { status } from '../../lib/status.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

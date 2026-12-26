@@ -10,7 +10,7 @@ import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 
 import { VespiaryError } from '#core/errors.mjs';
-import { isNotFound } from '#core/fs.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
 import { socketAnswers } from '#core/net.mjs';
 import { restrictPipe } from '#core/windows-pipe.mjs';
 

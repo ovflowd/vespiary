@@ -5,11 +5,11 @@ import { TruncatedText, workTitle } from '../../components/truncated-text.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { senderText } from '../../lib/actors.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { previewLink } from '../../lib/job-references.mjs';
 import { owesReply } from '../../lib/rights.mjs';
 import { href, location } from '../../lib/router.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 
 const groups = [
   ['blocker', 'Blockers', 'alert'],

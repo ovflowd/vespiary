@@ -3,7 +3,7 @@ import { lstat, mkdir, open, realpath } from 'node:fs/promises';
 import { join, parse, resolve, sep } from 'node:path';
 
 import { forbidden } from '#core/errors.mjs';
-import { isNotFound } from '#core/fs.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
 
 /** @import { Stats } from 'node:fs' */
 

@@ -1,7 +1,7 @@
 import { expect } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
-import { Time } from '../ui.mjs';
+import { Time } from '../ui/time.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

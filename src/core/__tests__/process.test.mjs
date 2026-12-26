@@ -4,6 +4,8 @@ import { describe, it } from 'node:test';
 
 import { commandFailure, minimalEnv, runCommand } from '../process.mjs';
 
+/** @import { ChildProcess } from 'node:child_process' */
+
 const node = process.execPath;
 
 /**
@@ -17,10 +19,9 @@ function withInputFailure(code, script) {
   const children = channel('child_process');
   /** @param {unknown} message */
   const inject = message => {
-    const { process: child } =
-      /** @type {{ process: import('node:child_process').ChildProcess }} */ (
-        message
-      );
+    const { process: child } = /** @type {{ process: ChildProcess }} */ (
+      message
+    );
     child.once('spawn', () => {
       child.stdin?.emit(
         'error',

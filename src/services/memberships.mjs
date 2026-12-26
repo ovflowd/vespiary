@@ -10,11 +10,11 @@ import {
   isBeyondRoles,
 } from '#access/groups.mjs';
 import { invalid } from '#core/errors.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 
 import { canonical } from './catalog/canonical.mjs';
 import { CHAT_KINDS, PERSON_ACTIONS } from './constants.mjs';
 import { assertProjectsKnown, nameKey } from './people-checks.mjs';
-import { fromJson, toJson } from './utils.mjs';
 
 /** @import { Row, Store } from '#store/types.d.ts' */
 /**

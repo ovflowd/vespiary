@@ -1,4 +1,4 @@
-import { Badge } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
 import { html } from '../../lib/html.mjs';
 import { pushLine, readPush } from '../../lib/push-outcome.mjs';
 

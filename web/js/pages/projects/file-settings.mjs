@@ -1,15 +1,16 @@
 import { Disclosure } from '../../components/disclosure.mjs';
-import { TextField } from '../../components/fields.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { PagingFooter, useWindowedList } from '../../components/paging.mjs';
 import { SkeletonText } from '../../components/skeleton.mjs';
-import { ErrorNotice, Time } from '../../components/ui.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { api } from '../../lib/api.mjs';
 import { bytes } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
-/** @import { SyncDraft } from './sources.mjs' */
+/** @import { SyncDraft } from '../../lib/project-sources.mjs' */
 
 const SHOWN_SKIPPED = 50;
 

@@ -1,5 +1,5 @@
+import { authOf } from '#api/auth/caller.mjs';
 import { assertInGroup } from '#api/auth/guard.mjs';
-import { authOf } from '#api/helpers.mjs';
 import { forbidden, hasErrorCode, VespiaryError } from '#core/errors.mjs';
 
 import { WEB_CHANNEL_ID } from '../constants.mjs';

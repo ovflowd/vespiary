@@ -9,6 +9,8 @@ import { enc, intArg } from '../arguments.mjs';
 import { LOOPBACK_URL_HOSTS } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { readSecret } from '../input.mjs';
+
+/** @import { Tries, Work } from '#git/queue/entry-work.mjs' */
 /** @import {Command} from 'commander' */
 /** @import {Io} from '../types.d.ts' */
 /**
@@ -191,7 +193,7 @@ function registerReconcile(io, merge) {
     });
   });
 }
-/** @typedef {{landingDenied?:string,batchWith?:string[],work?:import('#git/queue/entry-work.mjs').Work,tries?:import('#git/queue/entry-work.mjs').Tries}} Progress */
+/** @typedef {{landingDenied?:string,batchWith?:string[],work?:Work,tries?:Tries}} Progress */
 /** @param {NonNullable<Progress['work']>} work - Job of the queue
  * @returns {string} What it is, how far it got and which job it is */
 function job({ job: id, text, since, note }) {

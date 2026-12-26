@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 
-import { TextField } from '../../components/fields.mjs';
-import { Card } from '../../components/ui.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
+import { Card } from '../../components/ui/card.mjs';
 import { html } from '../../lib/html.mjs';
 import { readPreference, writePreference } from '../../lib/storage.mjs';
 

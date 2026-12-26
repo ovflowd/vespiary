@@ -1,6 +1,6 @@
+import { authOf } from '#api/auth/caller.mjs';
 import { requireRead } from '#api/auth/guard.mjs';
 import { visibleJobItems } from '#api/auth/scope.mjs';
-import { authOf } from '#api/helpers.mjs';
 
 import { createExecutor } from './executor.mjs';
 

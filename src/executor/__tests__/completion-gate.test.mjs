@@ -14,13 +14,16 @@ import { it, mock } from 'node:test';
 
 import { gitPolicySchema } from '#config/sections/git-policy.mjs';
 import { mergeQueueSchema } from '#config/sections/merge-queue.mjs';
-import { readJson, writeJsonAtomic } from '#core/fs.mjs';
+import { writeJsonAtomic } from '#core/atomic-write.mjs';
+import { readJson } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
 
 import { gateSpec, requirements } from '../completion-gate.mjs';
 import { LAUNCH_FILE } from '../constants.mjs';
 import * as supervisors from '../supervisor.mjs';
 import { restoreBuiltinsAfter } from './fixtures/builtin-mocks.mjs';
+
+/** @import { Settings } from '#config/types.d.ts' */
 
 // Runs push hooks without Bubblewrap, which needs user namespaces that some
 // CI hosts deny. The sandbox itself has its own tests. The fixtures load the
@@ -375,7 +378,7 @@ it('requires the push hooks only for work that Vespiary pushes', () => {
     source: 'https://example.org/demo.git',
     providerOverrides: { mergeQueue: { checks: [['npm', 'test']] } },
   };
-  const settings = /** @type {import('#config/types.d.ts').Settings} */ (
+  const settings = /** @type {Settings} */ (
     /** @type {unknown} */ ({
       mergeQueue: mergeQueueSchema.parse(undefined),
       gitPolicy: gitPolicySchema.parse({

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { beforeEach, it, mock } from 'node:test';
 
+/** @import { TestContext } from 'node:test' */
+
 const browser = await import('@simplewebauthn/browser');
 mock.module('@simplewebauthn/browser', {
   namedExports: {
@@ -19,7 +21,7 @@ beforeEach(t => {
   sent = [];
   live = true;
   authState.value = null;
-  /** @type {import('node:test').TestContext} */ (t).mock.method(
+  /** @type {TestContext} */ (t).mock.method(
     globalThis,
     'fetch',
     async (/** @type {string} */ url, /** @type {RequestInit} */ init) => {

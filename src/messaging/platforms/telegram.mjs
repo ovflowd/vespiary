@@ -3,7 +3,8 @@ import { scrubError } from '#core/scrub.mjs';
 import { redactUserinfo } from '#core/url.mjs';
 
 import { SUBMISSION_TIMEOUT_MS, TELEGRAM_API_ROOT } from '../constants.mjs';
-import { runDetached, telegramApiRoot } from '../utils.mjs';
+import { runDetached } from '../task-runners.mjs';
+import { telegramApiRoot } from '../telegram-api.mjs';
 import { PlatformBase, sendDirectly } from './base.mjs';
 import {
   decodeId,

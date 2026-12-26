@@ -6,17 +6,15 @@ import { tmpdir, uptime } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { requiresProc } from '#test/host.mjs';
-
 import {
-  groupAlive,
   isProcessAlive,
   nodeStartedAt,
   parseProcStat,
   processStartTime,
-  processTree,
   verifiedProcess,
-} from '../proc.mjs';
+} from '#core/proc.mjs';
+import { groupAlive, processTree } from '#core/process-tree.mjs';
+import { requiresProc } from '#test/host.mjs';
 
 /**
  * @param {number} pid

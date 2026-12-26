@@ -2,25 +2,25 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { DeviceSignInLayout } from '../../components/device-sign-in-layout.mjs';
 import { Disclosure } from '../../components/disclosure.mjs';
-import {
-  FormActions,
-  SelectField,
-  TextField,
-} from '../../components/fields.mjs';
+import { FormActions } from '../../components/fields/form-actions.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { LoginTool } from '../../components/login-tool.mjs';
 import { InlineCode } from '../../components/markdown.mjs';
 import { useQrCode } from '../../components/qr-code.mjs';
 import { SignInResult } from '../../components/sign-in-result.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { ErrorNotice, FormError } from '../../components/ui.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { FormError } from '../../components/ui/form-error.mjs';
 import { api } from '../../lib/api.mjs';
 import { LOGIN_POLL_MS } from '../../lib/constants.mjs';
 import { providerLabel } from '../../lib/format.mjs';
-import { usePoll, useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { subscribe } from '../../lib/live.mjs';
 import { loginEnded, loginStatus } from '../../lib/login.mjs';
+import { usePoll } from '../../lib/use-poll.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

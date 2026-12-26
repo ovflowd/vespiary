@@ -10,7 +10,7 @@ import { nodeRunnerDeps } from '../node-deps.mjs';
 import { localCiHost, requireCiSlot, startCiSlot } from './ci-host.mjs';
 import { CI_STARTS_KEPT } from './constants.mjs';
 import { cachedVersion, pinnedDownload } from './release.mjs';
-import { githubInstall } from './units.mjs';
+import { githubInstall } from './slot-scripts.mjs';
 
 /** @import { Logger } from 'pino' */
 /** @import { ModuleContext } from '#src/types.d.ts' */

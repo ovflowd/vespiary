@@ -2,12 +2,15 @@ import { z } from 'zod';
 
 import { notifyMentions } from '#messaging/mentions.mjs';
 
+import { authOf } from '../auth/caller.mjs';
 import { requireAction, requireRead } from '../auth/guard.mjs';
 import { assertMayIn, isPersonToken } from '../auth/rights.mjs';
 import { visibleJob } from '../auth/scope.mjs';
-import { authOf, idParams, mountRoutes, validate } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { idParams, validate } from '../validation.mjs';
 
-/** @import {Auth, RouteSpec} from '../types.d.ts' */
+/** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
 
 export const commentsQuery = z.strictObject({
   before: z
@@ -40,8 +43,8 @@ const routes = [
     preHandler: requireRead(),
     /**
      * Read discussion after checking job access.
-     * @param ctx - Daemon services
-     * @param request - Caller and query
+     * @param {RouteContext} ctx - Daemon services
+     * @param {FastifyRequest} request - Caller and query
      */
     async handler(ctx, request) {
       const { id } = validate(idParams, request.params, 'params');
@@ -60,9 +63,9 @@ const routes = [
     preHandler: requireAction('request'),
     /**
      * Record a comment after checking project permissions.
-     * @param ctx - Daemon services
-     * @param request - Caller and comment
-     * @param reply - Created response
+     * @param {RouteContext} ctx - Daemon services
+     * @param {FastifyRequest} request - Caller and comment
+     * @param {FastifyReply} reply - Created response
      */
     async handler(ctx, request, reply) {
       const { id } = validate(idParams, request.params, 'params');
@@ -85,8 +88,8 @@ const routes = [
 
 /**
  * Mount job discussion alongside the job's other subresources.
- * @param {import('fastify').FastifyInstance} app - API
- * @param {import('../types.d.ts').RouteContext} ctx - Daemon services
+ * @param {FastifyInstance} app - API
+ * @param {RouteContext} ctx - Daemon services
  */
 export const registerJobComments = async (app, ctx) => {
   mountRoutes(app, ctx, routes);

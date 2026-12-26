@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { readdir, rename, rm, writeFile } from 'node:fs/promises';
 
 import { conflict, invalid, notFound } from '#core/errors.mjs';
-import { isNotFound, readTextFile } from '#core/fs.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
+import { readTextFile } from '#core/fs.mjs';
 import { randomToken } from '#core/ids.mjs';
 
 import { ALLOWED_FETCH_MS, HOLD_MS, MAX_FETCH_HOLDS } from './constants.mjs';

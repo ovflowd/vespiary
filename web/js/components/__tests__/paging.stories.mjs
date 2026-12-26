@@ -16,13 +16,16 @@ import { ThreadItems } from '../chat/thread.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { PatchTable } from '../diff-view.mjs';
 import { NodeCard } from '../node-card.mjs';
-import { Pagination } from '../pagination.mjs';
+import { Pagination } from '../pagination/pagination.mjs';
 import { PagingFooter, useOlderPages } from '../paging.mjs';
 import { PersonCard } from '../people.mjs';
 import { SearchPicker } from '../search-picker.mjs';
 import { SkeletonText } from '../skeleton.mjs';
 import { TreeView } from '../tree-view.mjs';
-import { DataTable } from '../ui.mjs';
+import { DataTable } from '../ui/data-table.mjs';
+
+/** @import { StoryObj } from '@storybook/preact-vite' */
+/** @import { ComponentChildren } from 'preact' */
 
 export default {
   title: 'Lists/Loading',
@@ -79,7 +82,7 @@ const approval = {
  * Shows the row layout at the initial, append, exhausted and failed boundaries.
  * @param {(index:number)=>any} rows - List fixture
  * @param {boolean} [up] - History grows upwards
- * @returns Story for the four states
+ * @returns {{render: () => ComponentChildren}} Story for the four states
  */
 const states = (rows, up = false) => ({
   render: () =>
@@ -200,7 +203,7 @@ export const Files = states(
     />`
 );
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof LogView>} */
+/** @type {StoryObj<typeof LogView>} */
 export const ScrollUp = {
   render: () => html`<${LogView} jobId="demo" kind="output" active=${false} />`,
   beforeEach: () => {
@@ -231,7 +234,7 @@ export const ScrollUp = {
 
 let liveStream = new EventTarget();
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof LogView>} */
+/** @type {StoryObj<typeof LogView>} */
 export const LiveTail = {
   render: () => html`<${LogView} jobId="live" kind="output" active />`,
   beforeEach: () => {
@@ -275,7 +278,7 @@ export const LiveTail = {
 
 let searched = 0;
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof LogsPage>} */
+/** @type {StoryObj<typeof LogsPage>} */
 export const SparseLogs = {
   render: () => html`<${LogsPage} />`,
   beforeEach: () => {
@@ -367,7 +370,7 @@ const PrefetchExample = () => {
     </div>`;
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof PrefetchExample>} */
+/** @type {StoryObj<typeof PrefetchExample>} */
 export const Prefetch = {
   render: () => html`<${PrefetchExample} />`,
   play: async ({ canvasElement }) => {
@@ -413,7 +416,7 @@ const job = {
   maxAttempts: 1,
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof JobsTable>} */
+/** @type {StoryObj<typeof JobsTable>} */
 export const ActiveQueue = {
   render: () =>
     html`<${JobsTable}

@@ -6,6 +6,7 @@ import { html } from '../../lib/html.mjs';
 import { AlertFeed } from '../../pages/alerts.mjs';
 import { Alerts } from '../alerts.mjs';
 import { ConfirmHost } from '../dialog.mjs';
+import { NudgeDialog } from '../nudge-dialog.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
@@ -65,6 +66,7 @@ const events = [
 export default {
   title: 'Data/Alerts',
   component: Alerts,
+  subcomponents: { NudgeDialog },
   args: { events, names: new Map(), full: true },
 };
 

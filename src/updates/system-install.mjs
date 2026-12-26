@@ -1,8 +1,9 @@
 import { chmod, mkdir, readFile, rm, rmdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { invalid, unavailable } from '#core/errors.mjs';
-import { lstatOrNull, writeFileAtomic } from '#core/fs.mjs';
+import { lstatOrNull } from '#core/fs.mjs';
 import { commandFailure } from '#core/process.mjs';
 
 import {

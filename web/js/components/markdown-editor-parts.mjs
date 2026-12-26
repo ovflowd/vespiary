@@ -2,6 +2,7 @@ import { html } from '../lib/html.mjs';
 import { Icon } from './icons.mjs';
 import { Tooltip } from './tooltip.mjs';
 
+/** @import { MarkdownFieldProps } from './markdown-field.mjs' */
 /** @import { Markup } from '../types.d.ts' */
 
 const GUIDE =
@@ -17,7 +18,7 @@ export const MarkdownHelpLink = () =>
     /></a>
   <//>`;
 
-/** @param {Pick<import('./markdown-field.mjs').MarkdownFieldProps, 'value'|'limit'>} props - Document and optional character limit */
+/** @param {Pick<MarkdownFieldProps, 'value'|'limit'>} props - Document and optional character limit */
 export const EditorFooter = ({ value, limit }) => {
   const count = limit ? `${value.length} / ${limit}` : value.length;
   const estimate = value
@@ -32,7 +33,7 @@ export const EditorFooter = ({ value, limit }) => {
 /**
  * A message box without tabs, toolbar or history, for chat composers.
  *
- * @param {import('./markdown-field.mjs').MarkdownFieldProps & {wiring:Record<string,any>}} props - Control and accessible label wiring
+ * @param {MarkdownFieldProps & {wiring:Record<string,any>}} props - Control and accessible label wiring
  * @returns {Markup} The text box
  */
 export const PlainEditor = props =>

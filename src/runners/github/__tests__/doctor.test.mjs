@@ -11,11 +11,8 @@ import { startFakeGithub } from '#test/fake-github.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { githubInstallOptions, githubManifest } from '../install.mjs';
-import {
-  renderCiUnit,
-  renderSlotCleanup,
-  renderSlotCredential,
-} from '../units.mjs';
+import { renderSlotCleanup, renderSlotCredential } from '../slot-scripts.mjs';
+import { renderCiUnit } from '../units.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
 

@@ -5,6 +5,7 @@ import { parseFrame } from '#cluster/tunnel/protocol.mjs';
 import { forbidden, notFound } from '#core/errors.mjs';
 import { every } from '#core/schedule.mjs';
 
+import { authOf } from './auth/caller.mjs';
 import { assertAllowedOrigin, assertInGroup } from './auth/guard.mjs';
 import { revocationKeys } from './auth/rights.mjs';
 import {
@@ -17,8 +18,8 @@ import {
   SSE_KEEPALIVE_MS,
 } from './constants.mjs';
 import { toErrorResponse } from './errors.mjs';
-import { authOf, mountRoutes } from './helpers.mjs';
 import { answered, drop, finish, outputOf, ping } from './live-queue.mjs';
+import { mountRoutes } from './mount-routes.mjs';
 import { liveCall } from './sse.mjs';
 import { forwardedHeaders, refuseUpgrade } from './upgrade.mjs';
 

@@ -8,8 +8,12 @@ import { proposalInput, proposeChannel } from '#messaging/channel-proposal.mjs';
 import { capability, level } from '#src/githosts/catalogue.mjs';
 import { requestPermission } from '#src/githosts/requests.mjs';
 
-import { audit, defineTool, projectFor, result } from './shared.mjs';
+import { projectFor } from './access.mjs';
+import { audit } from './audit.mjs';
+import { defineTool } from './definition.mjs';
+import { result } from './result.mjs';
 
+/** @import { ToolCall, ToolResult } from '../types.d.ts' */
 /** @import { Integration } from '#integrations/types.d.ts' */
 
 /**
@@ -23,6 +27,13 @@ const line = item =>
   `${item.detail ? `, ${item.detail}` : ''}` +
   `${item.usedBy > 0 ? `; used by ${item.users.map(user => `${user.kind} ${user.name}`).join(', ')}` : ''}`;
 
+const requestPermissionInput = z.strictObject({
+  capability,
+  access: level.default('read'),
+  reason: z.string().trim().min(1).max(500),
+  project: z.string().min(1).max(100).optional(),
+});
+
 export const integrationTools = [
   defineTool({
     name: 'request_permission',
@@ -30,17 +41,12 @@ export const integrationTools = [
     description:
       'Notify administrators that this project’s git host connection needs a permission. Jobs use their own project. Never include a credential.',
     access: 'agent',
-    input: z.strictObject({
-      capability,
-      access: level.default('read'),
-      reason: z.string().trim().min(1).max(500),
-      project: z.string().min(1).max(100).optional(),
-    }),
+    input: requestPermissionInput,
     annotations: { destructiveHint: false, openWorldHint: false },
     /**
      * Raise a request for the scoped repository.
-     * @param args - Requested feature and reason
-     * @param call - Authenticated caller
+     * @param {z.output<typeof requestPermissionInput>} args - Requested feature and reason
+     * @param {ToolCall} call - Authenticated caller
      */
     async run(args, call) {
       const { services } = call;
@@ -78,9 +84,9 @@ export const integrationTools = [
     /**
      * Runs `propose_channel`.
      *
-     * @param args - The proposed channel
-     * @param call - The caller, its context and the services
-     * @returns The decision
+     * @param {z.output<typeof proposalInput>} args - The proposed channel
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The decision
      */
     async run(args, call) {
       const approval = await proposeChannel(call.services, args, call.actor);
@@ -105,9 +111,9 @@ export const integrationTools = [
     /**
      * Runs `list_integrations`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ group?: "agent" | "chat" | "ci" | "file" | "git" }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const all = await listIntegrations(call.services, {

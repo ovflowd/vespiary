@@ -10,6 +10,8 @@ import { tempDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 /** @import { TestContext } from 'node:test' */
+/** @import { ChildProcessByStdio } from 'node:child_process' */
+/** @import { Readable } from 'node:stream' */
 
 const modulePath = fileURLToPath(new URL('../process.mjs', import.meta.url));
 const groupPath = fileURLToPath(
@@ -21,7 +23,7 @@ const groupPath = fileURLToPath(
  * `runCommand` and `endCommands`.
  *
  * @param {string} source - What it does
- * @returns {import('node:child_process').ChildProcessByStdio<null, import('node:stream').Readable, null>}
+ * @returns {ChildProcessByStdio<null, Readable, null>}
  * The process
  */
 const startAsDaemon = source =>

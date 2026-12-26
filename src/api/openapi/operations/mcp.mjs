@@ -12,7 +12,7 @@ import {
   revokeForm,
   tokenForm,
 } from '#api/auth/oauth/forms.mjs';
-import { idParams } from '#api/helpers.mjs';
+import { idParams } from '#api/validation.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN, MCP, PUBLIC } from '../roles.mjs';

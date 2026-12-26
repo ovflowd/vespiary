@@ -1,15 +1,10 @@
 import { readdir } from 'node:fs/promises';
 
+import { cgroupUsage } from '#core/cgroup-stats.mjs';
 import { readJsonFile } from '#core/fs.mjs';
+import { isProcessAlive, procSupported, systemConstants } from '#core/proc.mjs';
+import { listProcesses, processTree } from '#core/process-tree.mjs';
 import { PID_MAX_BYTES } from '#executor/job-files.mjs';
-import {
-  cgroupUsage,
-  isProcessAlive,
-  listProcesses,
-  processTree,
-  procSupported,
-  systemConstants,
-} from '#executor/proc.mjs';
 import { readJobSummary, stateDir } from '#executor/state.mjs';
 
 import { DISK_EVERY_MS, ORCHESTRATOR_ID } from './constants.mjs';

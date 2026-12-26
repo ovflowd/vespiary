@@ -2,9 +2,11 @@ import { z } from 'zod';
 
 import { jobChanges, jobFileDiff } from '#executor/job-changes.mjs';
 
+import { authOf } from '../auth/caller.mjs';
 import { requireRead } from '../auth/guard.mjs';
 import { visibleJob } from '../auth/scope.mjs';
-import { authOf, idParams, mountRoutes, validate } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { idParams, validate } from '../validation.mjs';
 
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 /** @import { RouteContext, RouteSpec } from '../types.d.ts' */

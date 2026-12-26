@@ -2,27 +2,30 @@ import { useState } from 'preact/hooks';
 
 import { AccountChoice } from '../../components/account-status.mjs';
 import { DraftStatus } from '../../components/draft-status.mjs';
-import { Fieldset, SelectField, TextField } from '../../components/fields.mjs';
+import { Fieldset } from '../../components/fields/fieldset.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { ModelPicker } from '../../components/model-picker.mjs';
 import { ProviderStatus } from '../../components/providers.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { ErrorNotice, FormError } from '../../components/ui.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { FormError } from '../../components/ui/form-error.mjs';
 import { api } from '../../lib/api.mjs';
 import {
   orchestratorDefaults,
   swarmDefaults,
 } from '../../lib/default-model.mjs';
 import { numberInput } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { navigate } from '../../lib/router.mjs';
 import { MODE_OPTIONS, settingName } from '../../lib/setting-names.mjs';
 import { loadSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { markSkipped, StepFooter } from './steps.mjs';
 
-/** @import { Markup, SettingsEntry } from '../../types.d.ts' */
+/** @import { Markup, Resource, SettingsEntry } from '../../types.d.ts' */
 
 /**
  * @typedef {object} AgentsDraft
@@ -221,7 +224,7 @@ const SignInNote = () =>
   </p>`;
 
 /** @param {ReturnType<typeof useDraftForm>} edits - Wizard draft
- * @param {{orchestrator:import('../../types.d.ts').Resource<SettingsEntry>,swarm:import('../../types.d.ts').Resource<SettingsEntry>,setError:(text:string)=>void}} options - Resources and error display */
+ * @param {{orchestrator:Resource<SettingsEntry>,swarm:Resource<SettingsEntry>,setError:(text:string)=>void}} options - Resources and error display */
 function saveAgents(edits, { orchestrator, swarm, setError }) {
   /** @param {SubmitEvent} event - Saves the two sections in one request */
   return async event => {

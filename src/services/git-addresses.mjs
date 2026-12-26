@@ -1,7 +1,6 @@
 import { conflict, invalid } from '#core/errors.mjs';
 import { KNOWN_HOSTS } from '#git/constants.mjs';
-
-import { fromJson } from './utils.mjs';
+import { fromJson } from '#store/columns.mjs';
 
 /** @import { GitAccountRecord } from '#git/types.d.ts' */
 /** @import { ServiceDeps } from './types.d.ts' */

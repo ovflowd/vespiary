@@ -9,9 +9,10 @@ import {
   useNames,
 } from '../security/names.mjs';
 
+/** @import { Names as ImportedNames } from '../security/names.mjs' */
 /** @import { LogEntry } from './rows.mjs' */
 
-/** @typedef {import('../security/names.mjs').Names} Names */
+/** @typedef {ImportedNames} Names */
 /** @import {Part} from '../../components/log-table.mjs' */
 /**
  * @typedef {object} Message

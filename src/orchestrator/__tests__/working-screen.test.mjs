@@ -5,7 +5,7 @@ import { createClaudeAdapter } from '#providers/claude/index.mjs';
 
 import { chatView } from '../chat-view.mjs';
 import { turnEvidence } from '../composer.mjs';
-import { classifyPane, promptInput } from '../pane.mjs';
+import { classifyPane, promptInput } from '../pane-input.mjs';
 import { laterEvidence } from '../turn-watch.mjs';
 import {
   claudeScreen,

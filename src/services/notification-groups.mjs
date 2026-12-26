@@ -63,7 +63,7 @@ const plurals = new Map([
 
 /** @param {Item[]} rows - Visible occurrences, newest first
  * @param {number} now - Snapshot time
- * @returns Group caption with the time range only when it applies */
+ * @returns {string} Group caption with the time range only when it applies */
 const caption = (rows, now) => {
   const [row] = rows;
   if (row.kind === 'update') {

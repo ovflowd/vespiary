@@ -1,12 +1,13 @@
 import { api } from '../../lib/api.mjs';
 import { ACCOUNT_PROVIDERS, AUTH_KIND_LABELS } from '../../lib/constants.mjs';
 import { numberInput } from '../../lib/format.mjs';
-import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { useAccounts } from '../../lib/resources.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { draftFields, useDraftForm } from '../../lib/use-draft-form.mjs';
-import { SelectField, TextField } from '../fields.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
+import { SelectField } from '../fields/select-field.mjs';
+import { TextField } from '../fields/text-field.mjs';
 import { ModelPicker } from '../model-popover.mjs';
 import { FormFooter } from './form-footer.mjs';
 

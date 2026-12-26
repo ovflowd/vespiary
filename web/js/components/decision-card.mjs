@@ -1,19 +1,21 @@
 import { useState } from 'preact/hooks';
 
 import { DEADLINE_TICK_MS } from '../lib/constants.mjs';
-import { useTick } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { FROM_ORCHESTRATOR, isQuoted } from '../lib/landing-change.mjs';
 import { decisionDraft } from '../lib/request-drafts.mjs';
 import { useApprovalDetail, useOpened } from '../lib/use-approval-detail.mjs';
+import { useTick } from '../lib/use-poll.mjs';
+import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
 import { ApprovalRow } from './approval-card.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
 import { ChannelProposal } from './channels/channel-proposal.mjs';
 import { ChecksProposal } from './checks-proposal.mjs';
 import { QuotedText } from './landing-change.mjs';
 import { ClampedMarkdown, Markdown } from './markdown.mjs';
-import { Badge, usePrefixedId } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
 
+/** @import { OpenOne } from '../lib/use-approval-detail.mjs' */
 /** @import { Markup } from '../types.d.ts' */
 /** @import { Proposal } from './channels/channel-proposal.mjs' */
 /** @import { ProposedChecks } from './checks-proposal.mjs' */
@@ -167,7 +169,7 @@ const Proposals = ({ options }) =>
   html`${options.map(({ action }) => action?.type === 'connect_channel' && html`<${ChannelProposal} action=${action} />`)}
   ${options.map(({ action }) => action?.type === 'add_checks' && html`<${ChecksProposal} action=${action} />`)}`;
 
-/** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, denied?:string|null, list?:import('../lib/use-approval-detail.mjs').OpenOne, startOpen?:boolean}} props - Decision and answer controls
+/** @param {{approval: any, check?:Markup, onChoose?: ChooseOption, denied?:string|null, list?:OpenOne, startOpen?:boolean}} props - Decision and answer controls
  * @returns {Markup} Approval card with consequences and an optional note
  */
 export const DecisionCard = ({

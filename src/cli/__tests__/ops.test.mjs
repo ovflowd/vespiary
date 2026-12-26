@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { createExecutorModule } from '#executor/index.mjs';
-import { createJanitorModule } from '#janitor/index.mjs';
+import { createJanitorModule } from '#janitor/schedule.mjs';
 import { createMetricsModule } from '#metrics/index.mjs';
 import { createProvidersModule } from '#providers/index.mjs';
 import { createSecurityModule } from '#security/index.mjs';

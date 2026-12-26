@@ -3,13 +3,16 @@ import { useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { providerLabel } from '../lib/format.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href } from '../lib/router.mjs';
-import { CopyCommand, CopyValue } from './buttons.mjs';
+import { useResource } from '../lib/use-resource.mjs';
+import { CopyCommand } from './buttons/copy-command.mjs';
+import { CopyValue } from './buttons/copy-value.mjs';
 import { SkeletonText } from './skeleton.mjs';
-import { Badge, ErrorNotice, Spinner } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { ErrorNotice } from './ui/error-notice.mjs';
+import { Spinner } from './ui/spinner.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @typedef {{id:string, installed:boolean, message:string, command:string|null, canInstall:boolean}} Tool */

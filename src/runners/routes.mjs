@@ -1,15 +1,14 @@
 import { z } from 'zod';
 
+import { audit } from '#api/audit.mjs';
 import { requireAdmin } from '#api/auth/guard.mjs';
 import { MAX_ID_LENGTH, MAX_TAIL_LINES } from '#api/constants.mjs';
-import { audit, mountRoutes, queryFlag, validate } from '#api/helpers.mjs';
+import { mountRoutes } from '#api/mount-routes.mjs';
+import { queryFlag } from '#api/query-schemas.mjs';
+import { validate } from '#api/validation.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
-import { readTail } from '#core/fs.mjs';
-import {
-  currentReceipt,
-  requireTerms,
-  recordTerms,
-} from '#integrations/terms.mjs';
+import { readTail } from '#core/file-tail.mjs';
+import { requireTerms, recordTerms } from '#integrations/terms.mjs';
 import { addPoolSchema, updatePoolSchema } from '#services/runner-schemas.mjs';
 
 import { codexLayout } from './codex/manifest.mjs';
@@ -30,6 +29,7 @@ import {
 } from './kinds.mjs';
 import { logFile, runnerLayout } from './manifest.mjs';
 import { POOL_ACTIONS } from './pool-action.mjs';
+import { withSlots } from './pool-view.mjs';
 import { removePoolAndTokens } from './remove.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
@@ -82,51 +82,6 @@ export const logsQuery = z.object({
 });
 
 export { actionParams, secretBody };
-
-/**
- * What a pool's options loosen, by its kind. A pool of a kind this
- * Vespiary does not know, or with options it no longer reads, still lists,
- * with none.
- *
- * @param {RunnerPool} pool - The pool
- * @returns {string[]} The warnings
- */
-const poolWarnings = pool => {
-  const kind = findKind(pool.kind);
-  const options = kind?.options.safeParse(pool.options ?? {});
-
-  return options?.success ? (kind?.warnings?.(options.data) ?? []) : [];
-};
-
-/**
- * A pool with its slots, for the API, what its options loosen, and whether
- * it is on the node that answers: sign-in and pairing of a Codex instance
- * run there only.
- *
- * @param {ModuleContext} ctx - The module context
- * @param {RunnerPool} pool - The pool
- * @returns {Promise<RunnerPool & { slots: unknown[], warnings: string[],
- * local: boolean, acceptance: unknown }>} The pool
- */
-const withSlots = async (ctx, pool) => {
-  const slots = await ctx.services.runners.listSlots(pool.id);
-  const acceptance = await currentReceipt(
-    ctx.services,
-    {
-      kind: pool.kind === 'github' ? 'github-actions' : pool.kind,
-      ref: pool.id,
-    },
-    true
-  );
-
-  return {
-    ...pool,
-    acceptance,
-    warnings: poolWarnings(pool),
-    local: pool.nodeId === ctx.nodeId,
-    slots: slots.map(({ tokenId: _tokenId, ...slot }) => slot),
-  };
-};
 
 /**
  * Lists every pool with its slots, and the kinds that can be added.

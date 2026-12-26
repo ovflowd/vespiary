@@ -1,5 +1,5 @@
-import { ActionButton } from '../../components/buttons.mjs';
-import { Card } from '../../components/ui.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
+import { Card } from '../../components/ui/card.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';

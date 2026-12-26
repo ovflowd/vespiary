@@ -3,6 +3,7 @@ import { hash } from 'node:crypto';
 import { z } from 'zod';
 
 import { conflict } from '#core/errors.mjs';
+import { sqlList } from '#store/sql.mjs';
 
 import {
   DELETE_CHUNK,
@@ -11,7 +12,6 @@ import {
   MAX_DELETE_IDS,
   MAX_JOB_SEARCH,
 } from './constants.mjs';
-import { sqlList } from './utils.mjs';
 
 /** @import {ServiceDeps} from './types.d.ts' */
 

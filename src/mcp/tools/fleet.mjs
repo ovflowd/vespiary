@@ -7,15 +7,16 @@ import { effectivePolicy } from '#git/policy.mjs';
 import { CLAIM_PREFIX } from '#orchestrator/constants.mjs';
 import { orchestratorSpecs } from '#orchestrator/instances.mjs';
 import { publicView } from '#services/git.mjs';
-import { idCursor } from '#services/utils.mjs';
+import { idCursor } from '#services/input-schemas.mjs';
 import { securitySummary } from '#updates/advisories/view.mjs';
 import { getReport, getRequest } from '#updates/state.mjs';
 
+import { defineTool } from './definition.mjs';
 import { gitPolicyTools } from './git-policy.mjs';
-import { clip, defineTool, isoTime, result } from './shared.mjs';
+import { clip, isoTime, result } from './result.mjs';
 
 /** @import { OrchestratorSpec } from '#orchestrator/types.d.ts' */
-/** @import { ToolCall } from '../types.d.ts' */
+/** @import { ToolCall, ToolResult } from '../types.d.ts' */
 
 /** How many audit entries one call returns at most. */
 const MAX_AUDIT = 500;
@@ -61,6 +62,16 @@ const targetOf = (spec, last = {}) => {
   };
 };
 
+const auditListInput = z.strictObject({
+  action: z.string().min(1).max(100).optional(),
+  actor: z.string().min(1).max(200).optional(),
+  before: idCursor.optional(),
+  search: z.string().trim().min(1).max(200).optional(),
+  since: z.iso.date().optional(),
+  until: z.iso.date().optional(),
+  limit: z.number().int().min(1).max(MAX_AUDIT).default(50),
+});
+
 export const fleetTools = [
   ...gitPolicyTools,
   defineTool({
@@ -75,9 +86,9 @@ export const fleetTools = [
     /**
      * Runs `orchestrators_list`.
      *
-     * @param _args - The validated input (unused)
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {Record<string, never>} _args - The validated input (unused)
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(_args, call) {
       const section = await call.services.settings.get('orchestrator');
@@ -137,9 +148,9 @@ export const fleetTools = [
     /**
      * Runs `accounts_status`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ provider?: string }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const accounts = await call.services.accounts.shares({
@@ -176,9 +187,9 @@ export const fleetTools = [
     /**
      * Runs `usage_limits`.
      *
-     * @param _args - The validated input (unused)
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {Record<string, never>} _args - The validated input (unused)
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(_args, call) {
       const limits = await call.services.usageWindows.list();
@@ -212,9 +223,9 @@ export const fleetTools = [
     /**
      * Runs `git_overview`.
      *
-     * @param _args - The validated input (unused)
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {Record<string, never>} _args - The validated input (unused)
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(_args, call) {
       const accounts = await call.services.git.listAccounts();
@@ -270,9 +281,9 @@ export const fleetTools = [
     /**
      * Runs `updates_status`.
      *
-     * @param _args - The validated input (unused)
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {Record<string, never>} _args - The validated input (unused)
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(_args, call) {
       const nodes = await call.services.nodes.list();
@@ -310,22 +321,14 @@ export const fleetTools = [
       'The audit log, newest first: who did what, through which surface (mcp, token, web, socket) and from which MCP ' +
       'client. Search actor, action, target or token id, filter by actor, action or inclusive UTC dates (since, until), and pass next as before.',
     access: 'admin',
-    input: z.strictObject({
-      action: z.string().min(1).max(100).optional(),
-      actor: z.string().min(1).max(200).optional(),
-      before: idCursor.optional(),
-      search: z.string().trim().min(1).max(200).optional(),
-      since: z.iso.date().optional(),
-      until: z.iso.date().optional(),
-      limit: z.number().int().min(1).max(MAX_AUDIT).default(50),
-    }),
+    input: auditListInput,
     annotations: { readOnlyHint: true, openWorldHint: false },
     /**
      * Runs `audit_list`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {z.output<typeof auditListInput>} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const { entries, next } = await call.services.audit.page(args);

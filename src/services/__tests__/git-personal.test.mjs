@@ -13,11 +13,8 @@ import { fleetTools } from '#mcp/tools/fleet.mjs';
 import { withAccount } from '#runners/github/credential.mjs';
 import { inboxOf } from '#services/notifications.mjs';
 import { pushDefault } from '#services/push-default.mjs';
-import {
-  accountRepos,
-  gitSources,
-  repoBranches,
-} from '#src/sources/git-import.mjs';
+import { accountRepos, gitSources } from '#sources/account-repos.mjs';
+import { repoBranches } from '#sources/repo-branches.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 

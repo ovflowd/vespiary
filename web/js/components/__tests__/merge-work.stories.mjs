@@ -15,7 +15,7 @@ import {
   openQueue,
 } from './merge-fixtures.mjs';
 
-/** @import { StoryObj } from '@storybook/preact-vite' */
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const MINUTE = 60000;
 const now = Date.now();
@@ -176,7 +176,7 @@ function Queue({ entries, extra, approvals }) {
   />`;
 }
 
-/** @type {import('@storybook/preact-vite').Meta<typeof MergeHead>} */
+/** @type {Meta<typeof MergeHead>} */
 export default {
   title: 'Pages/MergeQueueWork',
   component: MergeHead,

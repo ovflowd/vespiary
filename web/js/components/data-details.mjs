@@ -3,10 +3,11 @@ import { useState } from 'preact/hooks';
 import { DASH, plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { humanize } from '../lib/settings-labels.mjs';
-import { CopyButton, IconButton } from './buttons.mjs';
+import { CopyButton } from './buttons/copy-button.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { Modal } from './dialog.mjs';
 import { Entry, KeyValues } from './key-values.mjs';
-import { Badge } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

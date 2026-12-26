@@ -2,13 +2,15 @@
 // (0.3.0): the reference `before-groups.test.mjs` compares with. Do not change
 // it.
 import { digestBatch, digestLine } from '#services/notifications.mjs';
-import { sqlList, fromJson, toJson } from '#services/utils.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
+import { sqlList } from '#store/sql.mjs';
 
 import { can, historyGrants, projectResource } from './access.mjs';
 import { listensTo } from './permissions.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import {Person,ServiceDeps,Services,WebChatMessage} from '#services/types.d.ts' */
+/** @import { inboxOf } from '#services/notifications.mjs' */
 
 /** The most messages one read returns. */
 const PAGE_LIMIT = 200;
@@ -42,7 +44,7 @@ export const messageOf = (row, lines) => {
 /**
  * @typedef {ServiceDeps & {
  * people: Services['people'],
- * inbox: (person: Person) => ReturnType<typeof import('#services/notifications.mjs').inboxOf>
+ * inbox: (person: Person) => ReturnType<typeof inboxOf>
  * }} ChatDeps
  */
 
@@ -229,7 +231,8 @@ const digestLines = async (deps, person, lines) => {
  * @param {ChatDeps} deps - Services
  * @param {string} personId - Thread owner
  * @param {View} [view] - Section of the transcript
- * @returns Visible rows and their current digest lines
+ * @returns {Promise<{ sql: string; params: string[]; lines: Map<string, string>; }>}
+ * Visible rows and their current digest lines
  */
 const visibility = async (deps, personId, view = 'all') => {
   const person = await deps.people.get(personId, { idOnly: true });

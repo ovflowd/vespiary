@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { it } from 'node:test';
 
-import { isProcessAlive } from '#executor/proc.mjs';
+import { isProcessAlive } from '#core/proc.mjs';
 import { LEADER_STOP_TIMEOUT_MS, STOP_TIMEOUT_MS } from '#src/constants.mjs';
 import { createModuleRegistry } from '#src/modules.mjs';
 import { waitUntil } from '#test/wait.mjs';
@@ -17,11 +17,13 @@ import {
 } from './fixtures/fakes.mjs';
 import { cliWithCommand, commandPid } from './fixtures/leftover.mjs';
 
+/** @import { TestContext } from 'node:test' */
+
 /**
  * Runs a headless turn in each orchestrator, with a command that only SIGKILL
  * ends, under the registry and the time limits the daemon uses.
  *
- * @param {import('node:test').TestContext} t
+ * @param {TestContext} t
  * @param {string[]} [others] - Orchestrators besides `main`
  */
 const runTurns = async (t, others = []) => {

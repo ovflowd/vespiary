@@ -4,9 +4,10 @@ import { actorName } from '#core/actors.mjs';
 import { conflict } from '#core/errors.mjs';
 import { ISSUE_WRITE_KIND, MCP_CONFIRM_KIND } from '#services/constants.mjs';
 
+import { audit } from './audit.mjs';
 import { approvalFor, onceApproved } from './gate.mjs';
 import { approvalWait, confirmationRef } from './input-schemas.mjs';
-import { audit, result } from './shared.mjs';
+import { result } from './result.mjs';
 
 /** @import { ElicitRequestFormParams } from '@modelcontextprotocol/sdk/types.js' */
 /** @import { Auth } from '#api/types.d.ts' */

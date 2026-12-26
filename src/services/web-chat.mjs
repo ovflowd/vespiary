@@ -1,13 +1,13 @@
 import { ID_PREFIX } from '#core/constants.mjs';
 import { invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { toJson } from '#store/columns.mjs';
 
 import { postKind } from './notification-posts.mjs';
-import { bindOperations, toJson } from './utils.mjs';
 import { messageOf, list, readState, notices } from './web-chat-history.mjs';
 
 /** @import {ChatDeps} from './web-chat-history.mjs' */
-
 /** @import { Row } from '#store/types.d.ts' */
 /**
  * @import {
@@ -345,7 +345,6 @@ const uploadPaths = async ({ store }) => {
  * this only keeps what the panel shows.
  *
  * @param {ChatDeps} deps - The store, transactor and clock
- * @returns The web chat service
  */
 export const createWebChatService = deps =>
   bindOperations(deps, {

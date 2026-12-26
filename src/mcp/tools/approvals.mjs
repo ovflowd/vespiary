@@ -5,13 +5,16 @@ import { jobFor } from '#api/auth/guard.mjs';
 import { deciderOf } from '#api/routes/approval-batch.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { quoteData } from '#core/text.mjs';
+import { idCursor } from '#services/input-schemas.mjs';
 import { listView, viewApprovals } from '#services/list-view.mjs';
-import { idCursor } from '#services/utils.mjs';
 
+import { audit } from './audit.mjs';
+import { defineTool } from './definition.mjs';
 import { askedByCaller } from './gate.mjs';
 import { approvalWait, jobId as jobIdInput } from './input-schemas.mjs';
-import { audit, clip, defineTool, result } from './shared.mjs';
+import { clip, result } from './result.mjs';
 
+/** @import { ToolCall, ToolResult } from '../types.d.ts' */
 /** @import { Approval } from '#services/types.d.ts' */
 
 const approvalRef = z.string().min(1).max(100);
@@ -25,6 +28,41 @@ const approvalRef = z.string().min(1).max(100);
 const approvalLine = approval =>
   `${approval.ref} [${approval.state}] (${quoteData(approval.kind)}) ${clip(approval.summary, 2000, { where: 'the Approvals page has the whole text', wrap: quoteData })}, requested by ${approval.requestedBy}`;
 
+const requestApprovalInput = z.strictObject({
+  kind: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .describe('short category, e.g. git.push, merge, delete, settings'),
+  summary: z
+    .string()
+    .trim()
+    .min(1)
+    .max(2000)
+    .describe('what exactly will happen if approved, and why'),
+  detail: z.record(z.string(), z.unknown()).optional(),
+  timeout_sec: z
+    .number()
+    .int()
+    .min(5)
+    .max(86_400)
+    .optional()
+    .describe('how long humans have to decide'),
+  wait_sec: approvalWait,
+  job_id: jobIdInput.optional(),
+  session_id: z.string().min(1).max(200).optional(),
+});
+
+const approvalsPendingInput = z.strictObject({
+  ref: approvalRef.optional(),
+  jobId: jobIdInput.optional(),
+  fromExpiry: z.number().int().nonnegative().optional(),
+  before: idCursor.optional(),
+  limit: z.number().int().min(1).max(1000).optional(),
+  view: listView,
+});
+
 export const approvalTools = [
   defineTool({
     name: 'request_approval',
@@ -35,38 +73,14 @@ export const approvalTools = [
       "dashboard. wait_sec blocks up to that long for the decision (keep it below your MCP client's request timeout, " +
       'often 60 s); otherwise poll approvals_pending. Only proceed once the state is approved. Orchestrators use decision_request for all human choices. Keep this tool for job approvals and actions that require their own approval ref.',
     access: 'agent',
-    input: z.strictObject({
-      kind: z
-        .string()
-        .trim()
-        .min(1)
-        .max(64)
-        .describe('short category, e.g. git.push, merge, delete, settings'),
-      summary: z
-        .string()
-        .trim()
-        .min(1)
-        .max(2000)
-        .describe('what exactly will happen if approved, and why'),
-      detail: z.record(z.string(), z.unknown()).optional(),
-      timeout_sec: z
-        .number()
-        .int()
-        .min(5)
-        .max(86_400)
-        .optional()
-        .describe('how long humans have to decide'),
-      wait_sec: approvalWait,
-      job_id: jobIdInput.optional(),
-      session_id: z.string().min(1).max(200).optional(),
-    }),
+    input: requestApprovalInput,
     annotations: { destructiveHint: false, openWorldHint: true },
     /**
      * Runs `request_approval`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {z.output<typeof requestApprovalInput>} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const jobId = jobFor(call.auth, args.job_id);
@@ -116,21 +130,14 @@ export const approvalTools = [
     description:
       "Approvals still waiting for a human decision, oldest first; pass ref to check one approval's state. Set limit to page by deadline, then pass the last expiresAt as fromExpiry and id as before. Set view to summary to leave long details, named in omitted, out of the list.",
     access: 'read',
-    input: z.strictObject({
-      ref: approvalRef.optional(),
-      jobId: jobIdInput.optional(),
-      fromExpiry: z.number().int().nonnegative().optional(),
-      before: idCursor.optional(),
-      limit: z.number().int().min(1).max(1000).optional(),
-      view: listView,
-    }),
+    input: approvalsPendingInput,
     annotations: { readOnlyHint: true, openWorldHint: false },
     /**
      * Runs `approvals_pending`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {z.output<typeof approvalsPendingInput>} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       if (args.ref) {
@@ -178,9 +185,9 @@ export const approvalTools = [
      * stays with people on the dashboard, in chat and on the CLI. Who may
      * deny, and as whom, is what the REST API allows the same caller.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ ref: string }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const approval = await call.services.approvals.get(args.ref);
@@ -220,9 +227,9 @@ export const approvalTools = [
      * caller takes back what it asked for itself, which the id stored with
      * the approval says, not the caller's name.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ ref: string }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const approval = await call.services.approvals.get(args.ref);

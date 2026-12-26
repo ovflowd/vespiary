@@ -2,8 +2,8 @@ import { createContext } from 'preact';
 import { useContext } from 'preact/hooks';
 
 import { api } from './api.mjs';
-import { useResource } from './hooks.mjs';
 import { isAdmin } from './rights.mjs';
+import { useResource } from './use-resource.mjs';
 
 /** @import { Resource } from '../types.d.ts' */
 

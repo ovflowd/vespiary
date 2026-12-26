@@ -9,7 +9,7 @@ import { createCodexAdapter } from '#providers/codex/index.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { blocksTyping, classifyPane } from '../pane.mjs';
+import { blocksTyping, classifyPane } from '../pane-input.mjs';
 import { claudeScreen, EARLIER, message } from './fixtures/claude-screen.mjs';
 import {
   createFakeProvider,
@@ -17,6 +17,8 @@ import {
   settle,
 } from './fixtures/fakes.mjs';
 import { paneFixture } from './fixtures/pane-fixture.mjs';
+
+/** @import { Account } from '#services/types.d.ts' */
 
 const MIN = 60_000;
 const CLAUDE = createClaudeAdapter().paneHints;
@@ -110,7 +112,7 @@ describe('a CLI signed out beside its live prompt', () => {
 describe('an orchestrator whose login expired', () => {
   /** @type {Awaited<ReturnType<typeof createHarness>>} */
   let h;
-  /** @type {import('#services/types.d.ts').Account} */
+  /** @type {Account} */
   let own;
 
   /** @param {string} id - Account whose CLI login is written now */

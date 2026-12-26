@@ -36,6 +36,8 @@ import {
   runLogged,
 } from '../system-helper-release.mjs';
 
+/** @import { Server } from 'node:http' */
+/** @import { AddressInfo } from 'node:net' */
 /** @import { HelperDeps } from '../system-helper.mjs' */
 
 const UID = process.getuid?.() ?? 1000;
@@ -778,7 +780,7 @@ describe('Node.js release keys', () => {
 });
 
 describe('the helper’s downloads', () => {
-  /** @type {import('node:http').Server} */
+  /** @type {Server} */
   let server;
   /** @type {string} */
   let base;
@@ -803,9 +805,7 @@ describe('the helper’s downloads', () => {
     await new Promise(resolve =>
       server.listen(0, '127.0.0.1', () => resolve(null))
     );
-    const address = /** @type {import('node:net').AddressInfo} */ (
-      server.address()
-    );
+    const address = /** @type {AddressInfo} */ (server.address());
     base = `http://127.0.0.1:${address.port}`;
   });
 

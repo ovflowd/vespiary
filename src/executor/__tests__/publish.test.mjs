@@ -3,7 +3,7 @@ import { rm } from 'node:fs/promises';
 import { it } from 'node:test';
 
 import { VespiaryError } from '#core/errors.mjs';
-import { scrubText } from '#services/logs.mjs';
+import { scrubText } from '#services/logs/redaction.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 
 import { git as run, gitEnvironmentFrom } from '../git.mjs';
@@ -25,8 +25,8 @@ const repo = async t => {
 };
 
 /**
+ * Returns publication input and its remote.
  * @param {TestContext} t - Cleanup scope
- * @returns Publication input and remote
  */
 const fixture = async t => {
   const remote = await repo(t);

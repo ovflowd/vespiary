@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 
-import { matchCommands } from '../../lib/chat.mjs';
+import { matchCommands } from '../../lib/chat/commands.mjs';
 import { plural } from '../../lib/format.mjs';
 import { classes, html } from '../../lib/html.mjs';
 import { wrapIndex } from '../selection-index.mjs';

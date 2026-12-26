@@ -4,7 +4,8 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
-import { readTextFile, writeJsonAtomic } from '#core/fs.mjs';
+import { writeJsonAtomic } from '#core/atomic-write.mjs';
+import { readTextFile } from '#core/fs.mjs';
 import { VERSION } from '#core/version.mjs';
 import { finish } from '#executor/finish.mjs';
 import { newTrackedJob, readStatus } from '#executor/job-files.mjs';
@@ -22,6 +23,8 @@ import { createClusterModule } from '../index.mjs';
 import { getRemoteQueue } from '../queue.mjs';
 import { createRemoteQueueClient } from '../remote-queue.mjs';
 
+/** @import { TestContext } from 'node:test' */
+
 /** @param {number} inputTokens - Total so far */
 const usage = inputTokens => [
   {
@@ -37,7 +40,7 @@ const usage = inputTokens => [
 
 /**
  * Set up a real satellite client and lease a job from its primary.
- * @param {import('node:test').TestContext} t - Test cleanup
+ * @param {TestContext} t - Test cleanup
  * @param {number} [leaseTtlMs] - Short lease for an explicit expiry
  */
 const satelliteFixture = async (t, leaseTtlMs) => {
@@ -101,7 +104,7 @@ const satelliteFixture = async (t, leaseTtlMs) => {
 
 /**
  * Register an attempt and leave the wrapper's final status for finish().
- * @param {import('node:test').TestContext} t - Test cleanup
+ * @param {TestContext} t - Test cleanup
  * @param {number} live - Tokens reported before the wrapper exits
  * @param {'cancelled' | 'succeeded' | 'queued' | 'refresh'} [outcome] - How it ends
  */

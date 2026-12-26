@@ -1,13 +1,13 @@
 import { useRef, useState } from 'preact/hooks';
 
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import {
   PreferenceCard,
   PreferenceRow,
 } from '../../components/preference-card.mjs';
-import { Badge } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
 import { api } from '../../lib/api.mjs';
 import { categories, localDelivery, utcDelivery } from '../../lib/delivery.mjs';
 import { html } from '../../lib/html.mjs';

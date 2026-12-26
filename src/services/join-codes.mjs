@@ -1,11 +1,12 @@
 import { conflict, unauthenticated } from '#core/errors.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { fromJson } from '#store/columns.mjs';
 
 import { JOIN_CODE_TTL_MS, JOIN_CODES, TOKEN_BINDINGS } from './constants.mjs';
 import { moveForward, storeForward } from './forwards.mjs';
 import { getValue, setValue } from './kv.mjs';
 import { lockPeople } from './people-checks.mjs';
 import { create as createToken, revokeAudited } from './tokens.mjs';
-import { bindOperations, fromJson } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { NewForward, ServiceDeps } from './types.d.ts' */
@@ -259,7 +260,6 @@ const bind = (deps, id, nodeId) =>
  * shells and templates kept of it, opens nothing once the machine joined.
  *
  * @param {ServiceDeps} deps - The store, transactor, clock and event bus
- * @returns The join codes service
  */
 export const createJoinCodesService = deps =>
   bindOperations(deps, { create, swap, bind });

@@ -1,6 +1,6 @@
 import { ACCOUNT_WAIT_ALERT_MS, REDRAW_MS } from './constants.mjs';
 import { unconfirmedLogin } from './login-screen.mjs';
-import { promptInput } from './pane.mjs';
+import { promptInput } from './pane-input.mjs';
 import { captureSessionView } from './session-view.mjs';
 import { providerReady } from './setup.mjs';
 import { endPause, limitMenu } from './usage-pause.mjs';

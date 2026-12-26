@@ -2,6 +2,9 @@ import { RUNTIME_LABELS } from '../../components/model-catalogue.mjs';
 import { api } from '../../lib/api.mjs';
 import { bytes, plural } from '../../lib/format.mjs';
 import { variantTags } from '../../lib/marketplace.mjs';
+
+/** @import { Listing } from '../../lib/marketplace.mjs' */
+
 /**
  * What a node has and is pulling, by `<runtime>:<name>`.
  *
@@ -46,7 +49,7 @@ const compact = new Intl.NumberFormat('en', { notation: 'compact' });
  * @param {any} model - Catalogue family
  * @param {any[]} nodes - Inventory
  * @param {any} node - Selected node
- * @returns {import('../../lib/marketplace.mjs').Listing} Searchable entry
+ * @returns {Listing} Searchable entry
  */
 export const modelListing = (model, nodes, node) => {
   const installed = node

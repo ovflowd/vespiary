@@ -1,7 +1,9 @@
 import { quoted } from '#access/sensitive.mjs';
 import { removeCliLogins } from '#git/cli-login.mjs';
 
-import { audit, authOf, validate } from '../helpers.mjs';
+import { audit } from '../audit.mjs';
+import { validate } from '../validation.mjs';
+import { authOf } from './caller.mjs';
 import { toPasskey, giverOf, gitRemoved } from './passkeys.mjs';
 import { clearSessionCookies } from './relying-party.mjs';
 import { isPerson } from './rights.mjs';

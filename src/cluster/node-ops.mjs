@@ -1,5 +1,7 @@
 import { notFound } from '#core/errors.mjs';
-import { pathExists, readFrom, readTailOrGzipped } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { readFrom } from '#core/file-follow.mjs';
+import { readTailOrGzipped } from '#core/file-tail.mjs';
 import { JOB_LOG_FILE } from '#core/paths.mjs';
 import { VERSION } from '#core/version.mjs';
 import { nodeJanitorOps } from '#janitor/registry.mjs';

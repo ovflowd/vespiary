@@ -10,12 +10,14 @@ import { boundMarkdown, MARKDOWN_LIMITS } from './limits.mjs';
 import { parseMarkdown } from './parse.mjs';
 import { findHeading, renderNodes } from './render.mjs';
 
+/** @import { Markup } from '../../types.d.ts' */
+/** @import { RefObject } from 'preact' */
 /** @import { MarkdownProps, Node } from './types.d.ts' */
 
 /**
  * Defers off-screen articles until they approach the viewport.
  * @param {boolean} lazy - Whether to defer the first render
- * @returns {{ref: import('preact').RefObject<HTMLElement | null>, ready: boolean}} Root and render state
+ * @returns {{ref: RefObject<HTMLElement | null>, ready: boolean}} Root and render state
  */
 const useVisible = lazy => {
   const ref = useRef(/** @type {HTMLElement | null} */ (null));
@@ -120,7 +122,7 @@ const useLegacyPreview = (source, mode, prefix, target) => {
 
 /**
  * Opens any collapsed details around the rendered heading before scrolling.
- * @param {import('preact').RefObject<HTMLElement | null>} ref - Markdown root
+ * @param {RefObject<HTMLElement | null>} ref - Markdown root
  * @param {ReturnType<typeof findHeading>} section - Resolved heading and block
  */
 const useSectionLink = (ref, section) => {
@@ -178,7 +180,7 @@ const useBudget = (source, maxLength, fullSource) => {
 /**
  * Shows loading, expansion, or a terminal preview limit.
  * @param {{pending: boolean, empty: boolean, more: boolean, ready: boolean, truncated: boolean, reveal: () => void}} state - Preview state
- * @returns {import('../../types.d.ts').Markup} The applicable control
+ * @returns {Markup} The applicable control
  */
 const markdownControls = ({
   pending,
@@ -255,7 +257,7 @@ const useDocument = (props, anchorPrefix, prefix) => {
 /**
  * Renders bounded Markdown as dashboard elements with progressively revealed blocks.
  * @param {MarkdownProps} props - Source and per-surface display behavior
- * @returns {import('../../types.d.ts').Markup} Safe rich text
+ * @returns {Markup} Safe rich text
  */
 export const Markdown = props => {
   const { variant = 'full', mode = 'block' } = props;

@@ -9,6 +9,7 @@ import {
   testedStatus,
 } from '../shared.mjs';
 
+/** @import { TestDeps } from '../types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { FileRemote } from '#sources/types.d.ts' */
 /**
@@ -160,7 +161,7 @@ export const fileIntegrations = {
    * Lists the remote's root with its stored credential, as `projects
    * sources test` does.
    *
-   * @param {import('../types.d.ts').TestDeps} deps - The sources' tools
+   * @param {TestDeps} deps - The sources' tools
    * @param {string} ref - The remote id
    * @returns {ReturnType<IntegrationAdapter['test']>} The outcome
    */

@@ -1,11 +1,12 @@
-import { mountRoutes } from '#api/helpers.mjs';
+import { mountRoutes } from '#api/mount-routes.mjs';
 import { unavailable } from '#core/errors.mjs';
 
 import { CHANNEL_ROUTES } from './channels.mjs';
 import { IDENTITY_NAME_ROUTES } from './identity-names.mjs';
 import { LIVE_ROUTES } from './live.mjs';
 import { NOTIFY_ROUTES } from './notify.mjs';
-import { registerWebUploadRoute, WEB_CHAT_ROUTES } from './web.mjs';
+import { registerWebUploadRoute } from './web-uploads.mjs';
+import { WEB_CHAT_ROUTES } from './web.mjs';
 
 /** @import { FastifyInstance } from 'fastify' */
 /** @import { ModuleContext } from '#src/types.d.ts' */

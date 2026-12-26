@@ -3,10 +3,10 @@ import { expect, spyOn, waitFor, within, userEvent } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { queueDefaults } from '../../lib/default-model.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { forgetProviderModels } from '../../lib/provider-models.mjs';
 import { loadSection } from '../../lib/settings.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { SwitchForm } from '../../pages/orchestrator/switch-form.mjs';
 import { EditProject } from '../../pages/projects/edit-project.mjs';
 import { useProjectGit } from '../../pages/projects/project-git.mjs';
@@ -860,8 +860,8 @@ const DraftedDefaults = ({ effort: first = '', model: firstModel = '' }) => {
 };
 
 /**
+ * Returns the open popover.
  * @param {Parameters<NonNullable<StoryObj['play']>>[0]} context - Story
- * @returns The open popover
  */
 const openPicker = async ({ canvas }) => {
   const trigger = await canvas.findByRole('button', {

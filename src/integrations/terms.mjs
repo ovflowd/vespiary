@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
-import { authOf, validate } from '#api/helpers.mjs';
-import { isPlainObject } from '#config/utils.mjs';
+import { authOf } from '#api/auth/caller.mjs';
+import { validate } from '#api/validation.mjs';
+import { isPlainObject } from '#config/plain-object.mjs';
 import { invalid, forbidden, conflict } from '#core/errors.mjs';
 import {
   connectionKind,
@@ -9,6 +10,11 @@ import {
   TERMS,
   settingsConnections,
 } from '#web/lib/terms.mjs';
+
+/** @import { Auth } from '#api/types.d.ts' */
+/** @import { BootstrapConfig } from '#config/types.d.ts' */
+/** @import { Services } from '#services/types.d.ts' */
+/** @import { FastifyRequest } from 'fastify' */
 
 export const acceptance = z.object({
   challengeId: z.string().min(1),
@@ -60,7 +66,7 @@ export const withoutTerms = value =>
 /** The same, checked as the route will check it once the review is used up.
  * @template {z.ZodType} S
  * @param {S} schema - The route's body
- * @param {import('fastify').FastifyRequest} request - Authenticated request
+ * @param {FastifyRequest} request - Authenticated request
  * @returns {z.output<S>} The body
  */
 export const readWithoutTerms = (schema, request) =>
@@ -77,7 +83,7 @@ export function termsBody(value) {
 }
 
 /** Separate the review fields from the integration input.
- * @param {import('fastify').FastifyRequest} request - Authenticated request
+ * @param {FastifyRequest} request - Authenticated request
  * @param {string} path - Creation endpoint
  * @param {string} [existing] - Server-resolved kind for renewal
  */
@@ -102,14 +108,14 @@ const readTerms = (request, path, existing) => {
   };
 };
 
-/** @param {import('#api/types.d.ts').Auth} auth - Personal session or local owner */
+/** @param {Auth} auth - Personal session or local owner */
 const sessionOf = auth =>
   JSON.stringify([auth.via, auth.personId, auth.sessionKey]);
 
 export const challengeBody = z.strictObject({ kind: z.string().min(1) });
 
-/** @param {import('#services/types.d.ts').Services} services - Daemon services
- * @param {import('fastify').FastifyRequest} request - Authenticated request
+/** @param {Services} services - Daemon services
+ * @param {FastifyRequest} request - Authenticated request
  */
 export const issueTerms = (services, request) => {
   const auth = termsOwner(request);
@@ -125,8 +131,8 @@ export const issueTerms = (services, request) => {
 };
 
 /** Claim the challenge before any integration side effects.
- * @param {import('#services/types.d.ts').Services} services - Daemon services
- * @param {import('fastify').FastifyRequest} request - Authenticated request
+ * @param {Services} services - Daemon services
+ * @param {FastifyRequest} request - Authenticated request
  * @param {string} path - Creation endpoint
  * @param {string} [existing] - Server-resolved kind for renewal
  */
@@ -137,7 +143,7 @@ export const requireTerms = async (services, request, path, existing) => {
 };
 
 /** Persist a receipt independently of audit retention.
- * @param {Pick<import('#services/types.d.ts').Services,'terms'>} services - Daemon services
+ * @param {Pick<Services,'terms'>} services - Daemon services
  * @param {ReturnType<typeof readTerms>} receipt - Verified acceptance
  * @param {string} ref - Integration reference
  */
@@ -156,8 +162,8 @@ export const modelChanged = (kind, models, current) =>
   localDefault(models[kind]) !== localDefault(current?.[kind]);
 
 /** Check settings imports for new channels and local model selections.
- * @param {import('#services/types.d.ts').Services} services - Store
- * @param {import('fastify').FastifyRequest} request - Settings request
+ * @param {Services} services - Store
+ * @param {FastifyRequest} request - Settings request
  * @param {Record<string,unknown>} value - Parsed patch
  * @param {string} [section] - Section for individual writes
  */
@@ -208,7 +214,7 @@ export const reviewSettings = async (services, request, value, section) => {
   };
 };
 
-/** @param {import('fastify').FastifyRequest} request - Caller */
+/** @param {FastifyRequest} request - Caller */
 export const termsOwner = request => {
   const auth = authOf(request);
   if (
@@ -224,8 +230,8 @@ export const termsOwner = request => {
 
 /** Bootstrap has no person present. Only replay previously seeded connections.
  * An account that was renamed or removed since must not keep the daemon down.
- * @param {import('#services/types.d.ts').Services} services - Local services
- * @param {import('#config/types.d.ts').BootstrapConfig['seed']} seed - Configuration
+ * @param {Services} services - Local services
+ * @param {BootstrapConfig['seed']} seed - Configuration
  * @returns {Promise<string[]>} The `provider/label` of each seeded account
  * that does not exist
  */

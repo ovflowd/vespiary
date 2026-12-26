@@ -7,6 +7,7 @@ import { invalid } from '#core/errors.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { readValueArg } from '../input.mjs';
 
+/** @import { FileHandle } from 'node:fs/promises' */
 /** @import {Command} from 'commander' */
 /** @import {Io} from '../types.d.ts' */
 
@@ -81,7 +82,7 @@ const checkPath = async (path, opened = path) => {
 };
 
 /** Bound the read even if the file grows after stat.
- * @param {import('node:fs/promises').FileHandle} handle - Verified file
+ * @param {FileHandle} handle - Verified file
  * @param {number} remaining - Unused batch budget
  */
 const readNote = async (handle, remaining) => {

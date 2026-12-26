@@ -17,6 +17,8 @@ import {
 } from '../constants.mjs';
 import { referencePolicy } from '../routes.mjs';
 
+/** @import { Response } from 'light-my-request' */
+
 /** @type {Awaited<ReturnType<typeof buildApi>>} */
 let api;
 
@@ -41,7 +43,7 @@ after(() => api[Symbol.asyncDispose]());
  * @param {string} url - The path
  * @param {string} [authorization] - An `Authorization` header
  * @param {Record<string, string>} [headers] - Other headers
- * @returns {Promise<import('light-my-request').Response>} The response
+ * @returns {Promise<Response>} The response
  */
 const get = (url, authorization, headers = {}) =>
   api.server.app.inject({

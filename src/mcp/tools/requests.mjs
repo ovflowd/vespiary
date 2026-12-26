@@ -8,10 +8,13 @@ import { ago } from '#core/time.mjs';
 import { CLAIM_PREFIX } from '#orchestrator/constants.mjs';
 import { orchestratorOfScope } from '#orchestrator/instances.mjs';
 import { assertRequestClaim } from '#orchestrator/request-claim.mjs';
+import { idCursor } from '#services/input-schemas.mjs';
 import { replyProjectSchema, requestTextSchema } from '#services/requests.mjs';
-import { idCursor } from '#services/utils.mjs';
 
 import { IDEMPOTENT_WRITE } from '../constants.mjs';
+import { canUse } from './access.mjs';
+import { audit } from './audit.mjs';
+import { defineTool } from './definition.mjs';
 import { requestId } from './input-schemas.mjs';
 import { chatContexts } from './memories.mjs';
 import {
@@ -26,18 +29,11 @@ import {
   requestEscalate,
   requestReply,
 } from './request-actions.mjs';
-import {
-  audit,
-  canUse,
-  clip,
-  defineTool,
-  isoTime,
-  result,
-  senderLine,
-  senderView,
-} from './shared.mjs';
+import { clip, isoTime, result } from './result.mjs';
+import { senderLine, senderView } from './sender-view.mjs';
+
 /** @import { HumanRequest, Services } from '#services/types.d.ts' */
-/** @import { ToolCall } from '../types.d.ts' */
+/** @import { ToolCall, ToolResult } from '../types.d.ts' */
 
 /**
  * A request without the session and account ids it was filed under.
@@ -101,6 +97,22 @@ const requestHolders = async call => {
   );
 };
 
+const listRequestsInput = z.strictObject({
+  offset: z.number().int().min(0).max(2147483647).default(0),
+  before: idCursor
+    .optional()
+    .describe('Older than this request id when open_only is false'),
+  open_only: z.boolean().default(true),
+  waiting_on: z.enum(['agent', 'human', 'none']).optional(),
+  limit: z.number().int().min(1).max(500).default(100),
+  all: z
+    .boolean()
+    .default(false)
+    .describe(
+      'With several orchestrators, also list the requests handed to the others'
+    ),
+});
+
 export const requestTools = [
   postRequest,
   requestReply,
@@ -122,9 +134,9 @@ export const requestTools = [
     /**
      * Runs `my_requests`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ session_id?: string; account_id?: string; open_only: boolean; limit: number }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const status = args.open_only ? /** @type {const} */ ('open') : undefined;
@@ -167,9 +179,9 @@ export const requestTools = [
     /**
      * Runs `get_replies`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ id: string }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const scope = await readScope(call.services, call.auth);
@@ -224,29 +236,15 @@ export const requestTools = [
       'queue_enqueue request_id, which refuses senders ' +
       'not allowed to request jobs in that project. open_only defaults to true.',
     access: 'read',
-    input: z.strictObject({
-      offset: z.number().int().min(0).max(2147483647).default(0),
-      before: idCursor
-        .optional()
-        .describe('Older than this request id when open_only is false'),
-      open_only: z.boolean().default(true),
-      waiting_on: z.enum(['agent', 'human', 'none']).optional(),
-      limit: z.number().int().min(1).max(500).default(100),
-      all: z
-        .boolean()
-        .default(false)
-        .describe(
-          'With several orchestrators, also list the requests handed to the others'
-        ),
-    }),
+    input: listRequestsInput,
     annotations: { readOnlyHint: true, openWorldHint: false },
     /**
      * Runs `list_requests`. With several orchestrators, each sees the requests
      * handed to it and those nobody holds yet.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {z.output<typeof listRequestsInput>} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const self = orchestratorOfScope(call.auth.scope);
@@ -335,9 +333,9 @@ export const requestTools = [
     /**
      * Runs `reply`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ id: string; text: string; project_id?: string; escalate?: boolean; close: boolean }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       await assertRequestClaim(
@@ -376,9 +374,9 @@ export const requestTools = [
     /**
      * Runs `request_close`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ id: string }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       await assertRequestClaim(

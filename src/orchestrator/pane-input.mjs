@@ -20,7 +20,7 @@ import { namedPrompt, selectPrompt, setupScreen } from './pane-options.mjs';
 import { showsSignedOut } from './signed-out.mjs';
 
 /** @import { PaneHints } from '#providers/types.d.ts' */
-/** @import { PaneView } from './types.d.ts' */
+/** @import { PaneView, Tmux } from './types.d.ts' */
 
 /**
  * @param {PaneHints} hints - Provider markers
@@ -199,7 +199,7 @@ export const inputPane = (capture, hints) => {
 };
 
 /**
- * @param {import('./types.d.ts').Tmux} tmux - Live terminal
+ * @param {Tmux} tmux - Live terminal
  * @param {PaneHints} hints - Provider patterns
  */
 const captureForInput = async (tmux, hints) => {
@@ -214,7 +214,7 @@ const captureForInput = async (tmux, hints) => {
  * When typing replaces a verified blank Codex prompt, its row stays the
  * composer while the retained transcript uniquely identifies its boundary.
  * A pasted second marker must never move this boundary.
- * @param {import('./types.d.ts').Tmux} tmux - Live terminal
+ * @param {Tmux} tmux - Live terminal
  */
 export const inputReader = tmux => {
   /** @type {{rows:string[], firstRow?:number} | null} */

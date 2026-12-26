@@ -3,14 +3,12 @@ import { runCommand } from '#core/process.mjs';
 
 import { FINISHED_PULLS_KEPT, PULL_TIMEOUT_MS } from './constants.mjs';
 import { runtimeSupported } from './detect.mjs';
+import { runtimeModels } from './installed-models.mjs';
 import { localFetch, serverOf } from './local-fetch.mjs';
-import {
-  errorText,
-  pullOllama,
-  pullMlx,
-  removeOllama,
-  runtimeModels,
-} from './runtime-io.mjs';
+import { pullMlx } from './mlx-pull.mjs';
+import { removeOllama } from './model-removal.mjs';
+import { pullOllama } from './ollama-pull.mjs';
+import { errorText } from './runtime-http.mjs';
 import { LOCAL_RUNTIMES } from './runtimes.mjs';
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { LocalRuntimeId } from '../types.d.ts' */

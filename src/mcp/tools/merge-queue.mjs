@@ -5,12 +5,15 @@ import { jobFor } from '#api/auth/guard.mjs';
 import { assertLandingConfirmed, ownsQueue } from '#api/routes/merge-queue.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
-import { controls, control, lanes } from '#git/queue/merge.mjs';
+import { controls, control } from '#git/queue/control.mjs';
+import { lanes } from '#git/queue/merge.mjs';
 
+import { audit } from './audit.mjs';
 import { confirmThen, confirmInput } from './confirm.mjs';
+import { defineTool } from './definition.mjs';
 import { jobId } from './input-schemas.mjs';
+import { result } from './result.mjs';
 import { confirmedProject, confirmedSettings } from './sensitive.mjs';
-import { audit, defineTool, result } from './shared.mjs';
 
 /** @import { ToolCall } from '../types.d.ts' */
 
@@ -39,6 +42,42 @@ const behind = ({ auth }) => ({
   tokenId: auth.tokenId,
 });
 
+const mergeQueueManageInput = z.strictObject({
+  ...confirmInput,
+  id: jobId,
+  base: controls.shape.base,
+  action: z.enum([
+    'pause',
+    'resume',
+    'retry',
+    'retry-failed',
+    'remove-failed',
+    'revoke',
+    'reconcile',
+  ]),
+  candidate: controls.shape.candidate,
+  outcome: controls.shape.outcome,
+});
+
+const mergeQueueSettingsInput = z.strictObject({
+  ...confirmInput,
+  project: jobId.optional(),
+  patch: z
+    .record(z.string(), z.unknown())
+    .refine(
+      value => landPolicy.safeParse(value).success,
+      'Invalid merge queue settings'
+    )
+    .optional(),
+});
+
+const mergeQueueAddInput = controls
+  .pick({ base: true, id: true, depends: true, priority: true })
+  .extend({
+    ...confirmInput,
+    action: z.enum(['add', 'up', 'down', 'priority', 'remove']).default('add'),
+  });
+
 export const mergeTools = [
   defineTool({
     name: 'merge_queue_list',
@@ -48,8 +87,8 @@ export const mergeTools = [
     access: 'agent',
     annotations: { readOnlyHint: true, openWorldHint: false },
     input: z.strictObject({}),
-    /** @param args - No filters
-     * @param call - Authenticated caller */
+    /** @param {Record<string, never>} args - No filters
+     * @param {ToolCall} call - Authenticated caller */
     async run(args, call) {
       let queues = await lanes(call.ctx);
       if (call.auth.role === 'agent') {
@@ -67,24 +106,9 @@ export const mergeTools = [
     access: 'admin',
     confirm: 'ask',
     annotations: { destructiveHint: true, openWorldHint: false },
-    input: z.strictObject({
-      ...confirmInput,
-      id: jobId,
-      base: controls.shape.base,
-      action: z.enum([
-        'pause',
-        'resume',
-        'retry',
-        'retry-failed',
-        'remove-failed',
-        'revoke',
-        'reconcile',
-      ]),
-      candidate: controls.shape.candidate,
-      outcome: controls.shape.outcome,
-    }),
-    /** @param args - Requested operation
-     * @param call - Authenticated caller */
+    input: mergeQueueManageInput,
+    /** @param {z.output<typeof mergeQueueManageInput>} args - Requested operation
+     * @param {ToolCall} call - Authenticated caller */
     async run(args, call) {
       // Before anyone is asked to confirm what would be refused.
       if (!ownsQueue(call.auth)) {
@@ -129,22 +153,12 @@ export const mergeTools = [
     access: 'admin',
     description:
       'Read or patch global defaults or a Git project’s merge queue overrides. Checks are arrays of command arguments. Does not grant landing approval.',
-    input: z.strictObject({
-      ...confirmInput,
-      project: jobId.optional(),
-      patch: z
-        .record(z.string(), z.unknown())
-        .refine(
-          value => landPolicy.safeParse(value).success,
-          'Invalid merge queue settings'
-        )
-        .optional(),
-    }),
+    input: mergeQueueSettingsInput,
     confirm: 'ask',
     annotations: { destructiveHint: true, openWorldHint: false },
     /** Read or update the policy.
-     * @param args - Requested scope and fields
-     * @param call - Authenticated administrator
+     * @param {z.output<typeof mergeQueueSettingsInput>} args - Requested scope and fields
+     * @param {ToolCall} call - Authenticated administrator
      */
     async run(args, call) {
       const { project, patch, approval_ref, wait_sec } = args;
@@ -206,18 +220,11 @@ export const mergeTools = [
     access: 'agent',
     confirm: 'ask',
     annotations: { destructiveHint: true, openWorldHint: false },
-    input: controls
-      .pick({ base: true, id: true, depends: true, priority: true })
-      .extend({
-        ...confirmInput,
-        action: z
-          .enum(['add', 'up', 'down', 'priority', 'remove'])
-          .default('add'),
-      }),
+    input: mergeQueueAddInput,
     /**
      * Edits reviewed work without granting permission to land.
-     * @param args - Queue command
-     * @param call - Authenticated caller
+     * @param {z.output<typeof mergeQueueAddInput>} args - Queue command
+     * @param {ToolCall} call - Authenticated caller
      */
     async run(args, call) {
       if (call.auth.role === 'agent') {

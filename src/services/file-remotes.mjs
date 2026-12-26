@@ -3,16 +3,13 @@ import { z } from 'zod';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { parseInput } from '#core/validation.mjs';
 import { rootProblem } from '#sources/names.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { decrypt, refToId } from './secrets.mjs';
-import {
-  bindOperations,
-  forUpdate,
-  fromJson,
-  parseInput,
-  toJson,
-} from './utils.mjs';
 
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
 /** @import { FileRemote, HostKey, RemoteCredentials } from '#sources/types.d.ts' */
@@ -516,7 +513,6 @@ const remove = async (deps, idOrName) => {
  * SFTP servers, SCP servers and Samba shares file projects come from.
  *
  * @param {FileRemotesDeps} deps - The store, transactor, clock and secrets
- * @returns The file remotes service
  */
 export const createFileRemotesService = deps =>
   bindOperations(deps, {

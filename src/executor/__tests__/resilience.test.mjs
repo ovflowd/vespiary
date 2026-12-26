@@ -5,7 +5,8 @@ import { basename, join } from 'node:path';
 import { describe, it, mock } from 'node:test';
 
 import { unauthenticated, unavailable, VespiaryError } from '#core/errors.mjs';
-import { pathExists, readJson } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { readJson } from '#core/fs.mjs';
 import { reviewedAccount } from '#test/terms.mjs';
 import { waitUntil } from '#test/wait.mjs';
 

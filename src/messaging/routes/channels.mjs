@@ -1,7 +1,9 @@
 import { assertConfirmed } from '#access/sensitive.mjs';
+import { audit } from '#api/audit.mjs';
+import { actorOf, authOf } from '#api/auth/caller.mjs';
 import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
-import { actorOf, audit, authOf, validate } from '#api/helpers.mjs';
 import { channelSentence, settingsAction } from '#api/sensitive-words.mjs';
+import { validate } from '#api/validation.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 import {
   requireTerms,

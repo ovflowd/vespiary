@@ -91,10 +91,9 @@ const followTail = ({ jobId, kind, onChunk, onStreaming, onResume }) => {
 /**
  * The text of a job file: followed live while the job is active, fetched once
  * otherwise.
+ * Returns what is known so far, and whether a finished job's file has loaded.
  *
  * @param {JobFileOptions} options - The job, file and whether the job is active
- * @returns
- * What is known so far, and whether a finished job's file has loaded
  */
 export const useJobFile = ({ jobId, kind, active }) => {
   const [unavailable, setUnavailable] = useState(false);

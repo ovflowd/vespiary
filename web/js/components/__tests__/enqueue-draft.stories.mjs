@@ -8,9 +8,11 @@ import { QueuePage } from '../../pages/queue.mjs';
 import { DraftProvider } from '../draft-status.mjs';
 import { EnqueueForm } from '../forms/enqueue-form.mjs';
 
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+
 const enqueue = fn();
 
-/** @type {import('@storybook/preact-vite').Meta<typeof EnqueueForm>} */
+/** @type {Meta<typeof EnqueueForm>} */
 export default {
   title: 'Forms/EnqueueDraft',
   component: EnqueueForm,
@@ -83,7 +85,7 @@ export default {
     /><//>`,
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof EnqueueForm>} */
+/** @type {StoryObj<typeof EnqueueForm>} */
 export const GpuKeepsPin = {
   play: async ({ canvas }) => {
     const team = await canvas.findByRole('option', { name: 'Team' });
@@ -117,7 +119,7 @@ export const GpuKeepsPin = {
   },
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof EnqueueForm>} */
+/** @type {StoryObj<typeof EnqueueForm>} */
 export const RestoredProject = {
   render: () => {
     const [names, change] = useState(['beta']);
@@ -169,7 +171,7 @@ export const RestoredProject = {
 /**
  * Another page can link to the form: the address opens and closes it.
  *
- * @type {import('@storybook/preact-vite').StoryObj<typeof EnqueueForm>}
+ * @type {StoryObj<typeof EnqueueForm>}
  */
 export const OpenedByALink = {
   beforeEach: () => {

@@ -1,3 +1,4 @@
+import { authOf } from '#api/auth/caller.mjs';
 import { requireRead } from '#api/auth/guard.mjs';
 import {
   isProjectLimited,
@@ -6,7 +7,6 @@ import {
   visibleJobItems,
 } from '#api/auth/scope.mjs';
 import { READ_ROLES } from '#api/constants.mjs';
-import { authOf } from '#api/helpers.mjs';
 import { DAY_MS } from '#core/constants.mjs';
 import { forbidden, unauthenticated } from '#core/errors.mjs';
 

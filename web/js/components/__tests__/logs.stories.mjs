@@ -6,6 +6,7 @@ import { location as route, navigate } from '../../lib/router.mjs';
 import { LogsPage } from '../../pages/logs.mjs';
 import { expectLiveAlignment, openStream } from './live-alignment.mjs';
 
+/** @import { LogEntry } from '../../pages/logs/rows.mjs' */
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
 const MINUTE = 60_000;
@@ -14,7 +15,7 @@ const second = 'j_0000000000000000000002';
 const account = 'ga_0000000000000000000003';
 const third = 'j_0000000000000000000004';
 const LONG_TITLE = `Refactor, by person “Olivia Owner” · ${'and a very long title '.repeat(11)}here`;
-/** @type {import('../../pages/logs/rows.mjs').LogEntry[]} */
+/** @type {LogEntry[]} */
 const entries = [
   {
     id: 'e6',

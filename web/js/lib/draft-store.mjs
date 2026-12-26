@@ -1,12 +1,14 @@
 import { signal } from '@preact/signals';
 
+/** @import { Signal } from '@preact/signals' */
+
 /** @typedef {Record<string, any>} Values */
 /** @typedef {string | number | undefined} Revision */
 /** @typedef {{ secret?: boolean }} Field */
 /** @typedef {{ value: any, base: any, secret?: boolean }} Edit */
 /** @typedef {{ defaults?: Values, fields: Record<string, Edit>, pending: Record<string, {text: string, secret?: boolean}> }} Changes */
 /** @typedef {{value: Values, revision?: Revision}} Snapshot */
-/** @typedef {{ changes: Changes, serial: import('@preact/signals').Signal<number>, saving: Record<string, Edit> | null, warn: boolean, listKeys: Map<string, string[]>, settled?: { before: Snapshot, after: Snapshot } }} Draft */
+/** @typedef {{ changes: Changes, serial: Signal<number>, saving: Record<string, Edit> | null, warn: boolean, listKeys: Map<string, string[]>, settled?: { before: Snapshot, after: Snapshot } }} Draft */
 
 const PREFIX = 'vespiary.draft.v1:';
 

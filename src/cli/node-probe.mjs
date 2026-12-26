@@ -2,7 +2,7 @@
 // there. It runs on that machine, sent to its `node` on standard input, so it
 // can import nothing but Node.js and has to start on older versions too.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { accessSync, readFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
 
@@ -44,6 +44,22 @@ const read = path => {
     return readFileSync(path, 'utf8');
   } catch {
     return '';
+  }
+};
+
+/**
+ * Whether a path is there. Vespiary's own helper cannot be imported here.
+ *
+ * @param {string} path - The path
+ * @returns {boolean} True when it can be reached
+ */
+const exists = path => {
+  try {
+    accessSync(path);
+
+    return true;
+  } catch {
+    return false;
   }
 };
 
@@ -108,7 +124,7 @@ const look = () => {
     user: username,
     userServices:
       output('systemctl', ['--user', 'show', '--property=Version']) !== null,
-    prepared: existsSync(JOIN_SCRIPT),
+    prepared: exists(JOIN_SCRIPT),
     systemService:
       output('systemctl', [
         'show',
@@ -125,7 +141,7 @@ const look = () => {
       ]) === 'yes',
     home,
     installed: ['config.yaml', 'vespiary.db', 'master.key'].some(name =>
-      existsSync(join(home, name))
+      exists(join(home, name))
     ),
     primaryUrl: primaryUrl?.replace(/\/+$/, '') ?? null,
     hasToken:
@@ -140,7 +156,7 @@ const look = () => {
       .join(' '),
     codexBlocked:
       read('/proc/sys/kernel/apparmor_restrict_unprivileged_userns').trim() ===
-        '1' && !existsSync('/etc/apparmor.d/bwrap'),
+        '1' && !exists('/etc/apparmor.d/bwrap'),
   };
 };
 

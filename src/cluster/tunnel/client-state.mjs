@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { scrubText } from '#services/logs.mjs';
+import { scrubText } from '#services/logs/redaction.mjs';
 
 import {
   TUNNEL_RETRY_MAX_MS,

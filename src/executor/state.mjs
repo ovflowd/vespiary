@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { isNotFound, readJson, writeJsonAtomic } from '#core/fs.mjs';
+import { writeJsonAtomic } from '#core/atomic-write.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
+import { readJson } from '#core/fs.mjs';
 
 /** @import { Paths } from '#core/types.d.ts' */
 /** @import { ExecJob, JobState, JobSummary, TrackedJob } from './types.d.ts' */

@@ -3,9 +3,10 @@ import { z } from 'zod';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
-import { forUpdate, parseInput } from './utils.mjs';
-
+/** @import { HumanRequest } from './request-types.d.ts' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Actor, Reply, ServiceDeps } from './types.d.ts' */
 /** The text of a request or of a reply to one. */
@@ -14,7 +15,7 @@ export const replyProjectSchema = z.string().trim().min(1).max(100).optional();
 
 /**
  * @param {Row} row - The request or a reply joined to its request
- * @returns The request's routing fields
+ * @returns {Pick<HumanRequest, 'source' | 'channelId' | 'chatKind' | 'chatId' | 'personId'>} Delivery address
  */
 export const routing = row => ({
   source: row.source,

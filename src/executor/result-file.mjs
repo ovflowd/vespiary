@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises';
 
-import { openNoFollow, writeFileAtomic } from '#core/fs.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
+import { openNoFollow } from '#core/file-entry.mjs';
 
 /** @import { WrapperRun } from './types.d.ts' */
 

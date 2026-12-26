@@ -4,7 +4,7 @@ import { expect, userEvent, waitFor } from 'storybook/test';
 import { html } from '../../lib/html.mjs';
 import { IntegrationIcon } from '../integration-icon.mjs';
 import { SearchPicker } from '../search-picker.mjs';
-import { Empty } from '../ui.mjs';
+import { Empty } from '../ui/empty.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

@@ -3,6 +3,7 @@ import { MAIN_ORCHESTRATOR } from '#config/sections/agents.mjs';
 
 import { getProvider } from './registry.mjs';
 
+/** @import { JobMode } from './types.d.ts' */
 /** @import { Settings } from '#config/types.d.ts' */
 /**
  * @import {
@@ -109,7 +110,7 @@ export const roleProblem = (
 /**
  * A review needs worktree tools even when the job is read-only.
  * @param {string} kind - Queued job kind
- * @param {import('./types.d.ts').JobMode} mode - Job permissions
+ * @param {JobMode} mode - Job permissions
  * @returns {Pick<ProvidersRoleQuery,'role'|'jobMode'>} Execution role
  */
 export const jobRoleQuery = (kind, mode) => ({

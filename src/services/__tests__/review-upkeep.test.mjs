@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { HOUR_MS } from '#core/constants.mjs';
+import { fromJson } from '#store/columns.mjs';
 import {
   approved,
   by,
@@ -14,8 +15,6 @@ import {
 } from '#test/review.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
-
-import { fromJson } from '../utils.mjs';
 
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @import {Site} from '../review/loop-upkeep.mjs' */

@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 
 import { forbidden } from './errors.mjs';
 
+/** @import { Stats } from 'node:fs' */
+
 /** The most links the kernel follows on the way to a path. */
 const MAX_LINKS = 40;
 
@@ -51,7 +53,7 @@ export const isRootsAlone = ({ uid, gid, mode }, last = true) => {
  * that is an error, never a missing entry.
  *
  * @param {string} path - The entry
- * @returns {Promise<import('node:fs').Stats | null>} Its stats
+ * @returns {Promise<Stats | null>} Its stats
  */
 const entryAt = async path => {
   try {

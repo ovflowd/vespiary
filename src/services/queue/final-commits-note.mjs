@@ -1,4 +1,4 @@
-import { fromJson, toJson } from '../utils.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { LeaseRequest, QueueDeps } from '../types.d.ts' */

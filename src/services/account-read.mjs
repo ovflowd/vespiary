@@ -1,4 +1,6 @@
 import { conflict, invalid, notFound } from '#core/errors.mjs';
+import { toFlag } from '#store/columns.mjs';
+import { whereClause } from '#store/sql.mjs';
 
 import { toAccount } from './account-health.mjs';
 import { nextReset } from './account-limits.mjs';
@@ -11,7 +13,6 @@ import {
 } from './account-selection.mjs';
 import * as terms from './account-terms.mjs';
 import { rankByHeadroom } from './usage-windows.mjs';
-import { toFlag, whereClause } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Account, AccountsDeps, PickOptions, ServiceDeps } from './types.d.ts' */

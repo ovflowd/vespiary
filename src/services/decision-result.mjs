@@ -1,6 +1,9 @@
 import { can } from '#access/index.mjs';
 import { conflict, forbidden, invalid } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { personPrincipal, record } from './audit.mjs';
 import {
@@ -15,8 +18,8 @@ import {
   lockReviewSeries,
   workRoot,
 } from './decisions.mjs';
-import { forUpdate, fromJson, parseInput, toJson } from './utils.mjs';
 
+/** @import { DecisionOption } from './decision-types.d.ts' */
 /** @import { Approval, ApprovalDecision, ApprovalsDeps } from './types.d.ts' */
 
 /** @param {Approval} approval - Pending approval
@@ -55,7 +58,7 @@ export const choiceOf = (approval, decision) => {
   };
 };
 
-/** @param {import('./decision-types.d.ts').DecisionOption['action']} action - Selected action
+/** @param {DecisionOption['action']} action - Selected action
  * @param {ApprovalDecision} decision - Authenticated human response */
 const authorizeAction = (action, decision) => {
   if (
@@ -90,7 +93,7 @@ const authorizeAction = (action, decision) => {
  * Verify the effect of an owner workflow before recording its decision.
  * @param {ApprovalsDeps} deps - Transaction and target services
  * @param {Approval} approval - Decision
- * @param {import('./decision-types.d.ts').DecisionOption['action']} action - Selected action
+ * @param {DecisionOption['action']} action - Selected action
  * @param {string} person - Authenticated owner id
  */
 const verifyWorkflow = async (deps, approval, action, person) => {
@@ -151,7 +154,7 @@ const verifyWorkflow = async (deps, approval, action, person) => {
 
 /** @param {ApprovalsDeps} deps - Queue and transaction
  * @param {Approval} approval - Decision
- * @param {import('./decision-types.d.ts').DecisionOption['action']} action - Selected action
+ * @param {DecisionOption['action']} action - Selected action
  * @param {{by: string, mayChangeAccount: boolean, reviewSeriesId?: string|null}} actor - Decider and bound review series */
 const enact = async (
   deps,

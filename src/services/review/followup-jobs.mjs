@@ -1,12 +1,13 @@
 import { DAY_MS } from '#core/constants.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
 import { describe } from '#src/review/convergence.mjs';
+import { fromJson } from '#store/columns.mjs';
+import { forUpdate, inProjects, whereClause } from '#store/sql.mjs';
 
 import { createAuditService } from '../audit.mjs';
 import { ACTIVE_STATES } from '../constants.mjs';
 import { getValue, setValue } from '../kv.mjs';
 import { inheritContext } from '../queue/continuation.mjs';
-import { forUpdate, fromJson, inProjects, whereClause } from '../utils.mjs';
 import {
   audiences,
   openCondition,
@@ -16,7 +17,16 @@ import {
 } from './followup-rules.mjs';
 import { activeSeries } from './state.mjs';
 
-/** @import {Actor,Job,ProjectsService,QueueService,ServiceDeps} from '../types.d.ts' */
+/**
+ * @import {
+ *   Actor,
+ *   Job,
+ *   Project,
+ *   ProjectsService,
+ *   QueueService,
+ *   ServiceDeps,
+ * } from '../types.d.ts'
+ */
 /** @import {Finding} from '#src/review/contract.mjs' */
 /** @import {Followup,Scope} from './followups.mjs' */
 /** @typedef {ServiceDeps & {projects:ProjectsService}} Deps */
@@ -264,7 +274,7 @@ const makeOverview =
  * @param {(scope:Scope,condition:string,params:string[])=>Promise<Followup[]>} find - Scoped records */
 export const makeCleanUp = (deps, enqueue, find) => {
   /** One job per project at a time, however it was asked for.
-   * @param {import('../types.d.ts').Project} project - Where
+   * @param {Project} project - Where
    * @param {Scope} scope - Authorized visibility
    * @param {Actor} actor - Caller
    * @param {JobOptions & {enqueue:Enqueue}} options - Queue entry point */

@@ -4,7 +4,7 @@ import { html } from '../../lib/html.mjs';
 import { LoginProgress } from '../../pages/accounts/sign-in.mjs';
 import { DeviceSignInLayout } from '../device-sign-in-layout.mjs';
 import { Modal } from '../dialog.mjs';
-import { FormActions } from '../fields.mjs';
+import { FormActions } from '../fields/form-actions.mjs';
 import { DeviceCode, QrCode, SIGN_IN_QR_ALT } from '../qr-code.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */

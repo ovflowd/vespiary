@@ -17,6 +17,7 @@ import { revokeInstallationToken } from './minting.mjs';
 import { digest } from './queue/policy.mjs';
 import { repoWebUrl } from './remote.mjs';
 
+/** @import { FetchLike, GitAccount, RepoRef } from './types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Followup} from '#services/review/followups.mjs' */
 
@@ -86,7 +87,7 @@ async function publishIssue(ctx, item, scope, confirmedMissing) {
   }
 }
 
-/** @typedef {{github:boolean,url:string,fetch:import('./types.d.ts').FetchLike,token:string,marker:string}} Destination */
+/** @typedef {{github:boolean,url:string,fetch:FetchLike,token:string,marker:string}} Destination */
 
 /** A timed-out POST can still succeed. Reconcile before any explicit retry.
  * @param {Destination} dest - Verified destination
@@ -208,8 +209,8 @@ export const exportIssue = (ctx, scope, id, owner) =>
   });
 
 /** @param {Followup} item - Finding
- * @param {import('./types.d.ts').RepoRef} repo - Source
- * @param {import('./types.d.ts').GitAccount} account - Connected account */
+ * @param {RepoRef} repo - Source
+ * @param {GitAccount} account - Connected account */
 export function publicIssueTarget(item, repo, account) {
   return (
     repo.host === account.host &&

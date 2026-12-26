@@ -5,7 +5,7 @@ import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { patchSection } from '../lib/settings.mjs';
 import { refreshStatus, status } from '../lib/status.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
 import { CliCommands } from './cli-commands.mjs';
 import { countWords } from './count-label.mjs';
 import { Notice } from './notice.mjs';

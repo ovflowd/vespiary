@@ -5,6 +5,8 @@ import { html } from '../../lib/html.mjs';
 import { setTheme, theme } from '../../lib/theme.mjs';
 import { ProfilePage } from '../../pages/profile.mjs';
 
+/** @import { StoryObj } from '@storybook/preact-vite' */
+
 const person = {
   id: 'person_story',
   name: 'Claudio',
@@ -18,7 +20,7 @@ export default {
   component: ProfilePage,
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof ProfilePage>} */
+/** @type {StoryObj<typeof ProfilePage>} */
 export const General = {
   render: () => html`<${ProfilePage} />`,
   beforeEach: () => {

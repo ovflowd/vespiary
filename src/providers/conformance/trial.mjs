@@ -3,9 +3,10 @@ import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { writeJsonAtomic } from '#core/atomic-write.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
-import { readTextFile, writeJsonAtomic } from '#core/fs.mjs';
+import { readTextFile } from '#core/fs.mjs';
 import { localUrl } from '#core/net.mjs';
 import { minimalEnv } from '#core/process.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';

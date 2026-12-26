@@ -10,6 +10,8 @@ import {
   createTestServices,
 } from '#test/services.mjs';
 
+/** @import { Auth } from '#api/types.d.ts' */
+
 it('isolates personal memories even from other owners and their jobs', async () => {
   await using t = await createTestServices();
   const s = t.services;
@@ -176,7 +178,7 @@ it('filters projects, archives and expiry, and requires review', async () => {
     scope: `job:${job.id}`,
     tokenId: 'worker',
   });
-  const member = /** @type {import('#api/types.d.ts').Auth} */ ({
+  const member = /** @type {Auth} */ ({
     actor: 'web',
     via: 'web',
     role: 'observer',

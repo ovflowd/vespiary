@@ -120,8 +120,6 @@ export const startFakeGithub = async () => {
 
 /**
  * The fake's state and request handler.
- *
- * @returns The state
  */
 const fakeGithubState = () => {
   const self = {

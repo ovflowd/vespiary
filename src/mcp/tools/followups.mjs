@@ -3,10 +3,14 @@ import { z } from 'zod';
 import { followupId, scopeFor } from '#api/routes/followups.mjs';
 import { enqueueWatched } from '#runners/hold.mjs';
 
+import { audit } from './audit.mjs';
+import { defineTool } from './definition.mjs';
 import { requestId } from './input-schemas.mjs';
 import { authorizeEnqueue } from './queue-authorization.mjs';
-import { audit, clip, defineTool, result } from './shared.mjs';
+import { clip, result } from './result.mjs';
 
+/** @import { EnqueueInput } from '#services/queue/enqueue.mjs' */
+/** @import { Actor } from '#services/types.d.ts' */
 /** @import {ToolCall} from '../types.d.ts' */
 
 export const followupTools = [
@@ -22,8 +26,8 @@ export const followupTools = [
       limit: z.number().int().min(1).max(100).default(20),
     }),
     annotations: { readOnlyHint: true, openWorldHint: false },
-    /** @param args - Part of the list
-     * @param call - Authenticated caller */
+    /** @param {{ for: "agents" | "checks" | "person"; after?: string; limit: number }} args - Part of the list
+     * @param {ToolCall} call - Authenticated caller */
     async run(args, call) {
       const scope = await scopeFor(call.services, call.auth);
       const { items, next } = await call.services.followups.list(scope, args);
@@ -60,8 +64,8 @@ export const followupTools = [
       request_id: requestId.optional(),
     }),
     annotations: { destructiveHint: false, openWorldHint: false },
-    /** @param args - Project
-     * @param call - Authenticated caller */
+    /** @param {{ project: string; request_id?: string }} args - Project
+     * @param {ToolCall} call - Authenticated caller */
     async run(args, call) {
       const actor = await authorizeEnqueue(call, args);
       const scope = await scopeFor(call.services, call.auth);
@@ -73,8 +77,8 @@ export const followupTools = [
         actor,
         {
           /** Hold the job while a remote runner's request is open.
-           * @param input - The job
-           * @param by - Who queues it */
+           * @param {EnqueueInput} input - The job
+           * @param {Actor} by - Who queues it */
           async enqueue(input, by) {
             const { job, approvalRef } = await enqueueWatched(
               call.services,

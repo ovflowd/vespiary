@@ -1,6 +1,6 @@
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { pathExistsSync } from '#core/file-entry.mjs';
 import { shellJoin } from '#core/shell.mjs';
 import { claudeGateSettings } from '#security/gate.mjs';
 import { compareVersions } from '#updates/versions.mjs';
@@ -137,7 +137,7 @@ const jobIsolationFlags = opts => [
     const path = join(opts.cwd, file);
     const found =
       opts.instructionFiles?.includes(file) ??
-      existsSync(join(opts.instructionCwd ?? opts.cwd, file));
+      pathExistsSync(join(opts.instructionCwd ?? opts.cwd, file));
 
     return found ? [CLAUDE_FLAGS.appendSystemPromptFile, path] : [];
   }),

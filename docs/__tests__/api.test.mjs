@@ -4,8 +4,8 @@ import { describe, it } from 'node:test';
 import { BODY_LIMIT, RATE_LIMIT } from '#api/constants.mjs';
 import { INFO_DESCRIPTION } from '#api/openapi/about.mjs';
 import { OPERATIONS } from '#api/openapi/operations/index.mjs';
+import { mergePatch } from '#config/merge-patch.mjs';
 import { defaultSettings, SECTION_SCHEMAS } from '#config/settings.mjs';
-import { mergePatch } from '#config/utils.mjs';
 import {
   API_PAGE,
   DOCUMENT_FILE,

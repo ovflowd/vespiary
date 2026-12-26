@@ -1,6 +1,7 @@
 import { notFound } from '#core/errors.mjs';
 
-import { audit, validate } from '../helpers.mjs';
+import { audit } from '../audit.mjs';
+import { validate } from '../validation.mjs';
 import { clearSessionCookies } from './relying-party.mjs';
 import { sessionParams } from './schemas.mjs';
 
@@ -12,7 +13,7 @@ import { sessionParams } from './schemas.mjs';
  *
  * @param {AuthContext} ctx - The auth route context
  * @param {FastifyRequest} request - The request
- * @returns The sessions,
+ * @returns {Promise<{ sessions: { id: string; label: string | null; credentialId: string | null; person: { id: string; name: string | null; } | null; createdAt: number; expiresAt: number; lastSeenAt: number; ip: string | null; userAgent: string | null; current: boolean; }[]; }>} The sessions,
  * identified by the hash of their id
  */
 export const listSessions = async (ctx, request) => {

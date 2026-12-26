@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
-import { ActionButton, SecretOnce } from '../../../components/buttons.mjs';
+import { ActionButton } from '../../../components/buttons/action-button.mjs';
+import { SecretOnce } from '../../../components/buttons/secret-once.mjs';
 import { DeviceSignInLayout } from '../../../components/device-sign-in-layout.mjs';
 import { Modal } from '../../../components/dialog.mjs';
 import { Icon } from '../../../components/icons.mjs';
@@ -8,18 +9,16 @@ import { ActionsCell } from '../../../components/row-actions.mjs';
 import { RowCards } from '../../../components/row-cards.mjs';
 import { SignInResult } from '../../../components/sign-in-result.mjs';
 import { SkeletonCard } from '../../../components/skeleton.mjs';
-import {
-  ACTIONS_COLUMN,
-  Badge,
-  ErrorNotice,
-  StateBadge,
-  Time,
-} from '../../../components/ui.mjs';
+import { Badge } from '../../../components/ui/badge.mjs';
+import { ACTIONS_COLUMN } from '../../../components/ui/data-table.mjs';
+import { ErrorNotice } from '../../../components/ui/error-notice.mjs';
+import { StateBadge } from '../../../components/ui/state-badge.mjs';
+import { Time } from '../../../components/ui/time.mjs';
 import { api } from '../../../lib/api.mjs';
 import { LOGIN_POLL_MS } from '../../../lib/constants.mjs';
 import { DASH, sentenceCase } from '../../../lib/format.mjs';
-import { usePoll } from '../../../lib/hooks.mjs';
 import { html } from '../../../lib/html.mjs';
+import { usePoll } from '../../../lib/use-poll.mjs';
 import { DrainButton, UnitCell } from '../slots.mjs';
 
 /** @import { Markup } from '../../../types.d.ts' */

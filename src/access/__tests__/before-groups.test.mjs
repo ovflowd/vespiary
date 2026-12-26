@@ -37,7 +37,7 @@ import * as beforePermissions from './fixtures/before-groups/permissions.mjs';
 
 /** @import { Principal, Resource } from '#access/index.mjs' */
 /** @import { Auth } from '#api/types.d.ts' */
-/** @import { Membership, PersonAction, PersonPermissions, PersonRole } from '#services/types.d.ts' */
+/** @import { Membership, PersonAction, PersonPermissions, PersonRole, NotificationVisibility, Person } from '#services/types.d.ts' */
 
 /** @typedef {{ roles: string[], permissions: PersonPermissions | null }} Stored */
 /** @typedef {[question: string, now: unknown, before: unknown]} Answer */
@@ -355,7 +355,7 @@ const directory = {
     [WEB, API].find(project => project.id === id) ?? null,
 };
 
-/** @typedef {import('#services/types.d.ts').NotificationVisibility} Visibility */
+/** @typedef {NotificationVisibility} Visibility */
 
 /**
  * Every kind of access a stored chat answer can ask for.
@@ -534,7 +534,7 @@ for (const driver of DRIVERS) {
       /**
        * Pairs everybody, as the store has them now, with what 0.3 read.
        *
-       * @returns {Promise<{ person: import('#services/types.d.ts').Person, stored: Stored }[]>}
+       * @returns {Promise<{ person: Person, stored: Stored }[]>}
        * The pairs, in order
        */
       const pairs = async () => {

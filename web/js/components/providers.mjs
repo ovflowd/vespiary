@@ -3,19 +3,23 @@ import { useState } from 'preact/hooks';
 import { api, ApiError } from '../lib/api.mjs';
 import { INSTALLABLE_AGENTS } from '../lib/constants.mjs';
 import { DASH, providerLabel, sentenceCase } from '../lib/format.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { hostsSuffix, useNodes } from '../lib/provider-hosts.mjs';
 import { isAdmin } from '../lib/rights.mjs';
-import { AgentSettings } from '../pages/integrations/agent-default.mjs';
-import { ActionButton, CopyCommand } from './buttons.mjs';
+import { useResource } from '../lib/use-resource.mjs';
+import { AgentSettings } from './agent-default.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
+import { CopyCommand } from './buttons/copy-command.mjs';
 import { countWords } from './count-label.mjs';
 import { Icon } from './icons.mjs';
 import { installation } from './login-tool.mjs';
 import { ProviderListSetting } from './model-picker.mjs';
 import { ActionsCell } from './row-actions.mjs';
 import { RowCards } from './row-cards.mjs';
-import { ACTIONS_COLUMN, Badge, Card, ErrorNotice } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { Card } from './ui/card.mjs';
+import { ACTIONS_COLUMN } from './ui/data-table.mjs';
+import { ErrorNotice } from './ui/error-notice.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

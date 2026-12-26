@@ -9,7 +9,7 @@ import {
 import { enc } from '../arguments.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { escapeLines } from '../format.mjs';
-import { installationTarget } from '../install-reviews.mjs';
+import { installationTarget } from '../install-target.mjs';
 import { printNode, printAvailable } from './updates-list.mjs';
 import { securityOnly } from './updates-security.mjs';
 

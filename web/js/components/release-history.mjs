@@ -2,7 +2,6 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
 import { RELEASES_URL } from '../lib/constants.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import {
   parseChangelog,
@@ -12,11 +11,12 @@ import {
 } from '../lib/release-notes.mjs';
 import { status } from '../lib/status.mjs';
 import { hasReleaseNotes } from '../lib/updates.mjs';
-import { IconButton } from './buttons.mjs';
+import { useResource } from '../lib/use-resource.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { Modal } from './dialog.mjs';
 import { ReleaseNotes } from './release-notes.mjs';
 import { SkeletonText } from './skeleton.mjs';
-import { ErrorNotice } from './ui.mjs';
+import { ErrorNotice } from './ui/error-notice.mjs';
 
 const repositories = new Map([
   ['vespiary', 'ovflowd/vespiary'],

@@ -2,12 +2,16 @@ import { useState } from 'preact/hooks';
 
 import { downloadBlob } from '../../lib/download.mjs';
 import { html } from '../../lib/html.mjs';
-import { ActionButton, CopyButton } from '../buttons.mjs';
+import { ActionButton } from '../buttons/action-button.mjs';
+import { CopyButton } from '../buttons/copy-button.mjs';
 import { SkeletonText } from '../skeleton.mjs';
 import { CodeBlock } from './code.mjs';
 import { useDiagram } from './diagram-client.mjs';
 
-/** @typedef {import('./diagram-client.mjs').Diagram} Diagram */
+/** @import { Markup } from '../../types.d.ts' */
+/** @import { Diagram as ImportedDiagram } from './diagram-client.mjs' */
+
+/** @typedef {ImportedDiagram} Diagram */
 
 /**
  * Keeps SVG markup in the browser's image context.
@@ -43,7 +47,7 @@ const png = async diagram => {
 /**
  * Presents a labeled diagram and keeps the image container scrollable at zoom.
  * @param {{ diagram: Diagram, zoom: boolean }} props - The image and zoom state
- * @returns {import('../../types.d.ts').Markup} The image region
+ * @returns {Markup} The image region
  */
 const Drawing = ({ diagram, zoom }) =>
   html`<div
@@ -66,7 +70,7 @@ const Drawing = ({ diagram, zoom }) =>
 /**
  * Shows source on error or on request, otherwise reserves drawing space.
  * @param {{source: string, showSource: boolean, zoom: boolean, diagram?: Diagram, error?: string}} view - Diagram state
- * @returns {import('../../types.d.ts').Markup} The figure body
+ * @returns {Markup} The figure body
  */
 const diagramBody = ({ source, showSource, zoom, diagram, error }) => {
   if (error || showSource) {
@@ -82,7 +86,7 @@ const diagramBody = ({ source, showSource, zoom, diagram, error }) => {
 /**
  * Keeps controls at a stable size while Mermaid loads and lays out the drawing.
  * @param {{source: string, diagram?: Diagram, showSource: boolean, toggleSource: () => void, zoom: boolean, toggleZoom: () => void, fullscreen: () => Promise<void> | undefined}} props - Figure controls
- * @returns {import('../../types.d.ts').Markup} The toolbar
+ * @returns {Markup} The toolbar
  */
 const toolbar = ({
   source,
@@ -137,7 +141,7 @@ const toolbar = ({
 /**
  * Displays the drawing or source, with export and viewing controls.
  * @param {{ source: string }} props - Mermaid fence body
- * @returns {import('../../types.d.ts').Markup} The diagram figure
+ * @returns {Markup} The diagram figure
  */
 export const Mermaid = ({ source }) => {
   const { host, result } = useDiagram(source);

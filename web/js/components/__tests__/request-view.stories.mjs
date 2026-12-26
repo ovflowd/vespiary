@@ -6,6 +6,7 @@ import { html } from '../../lib/html.mjs';
 import { authState, refreshAuth, signOut } from '../../lib/session.mjs';
 import { RequestView } from '../../pages/requests/request-detail.mjs';
 
+/** @import * as RequestDetailModule from '../../pages/requests/request-detail.mjs' */
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 
 const MINUTE = 60_000;
@@ -13,7 +14,7 @@ const MINUTE = 60_000;
 /**
  * Queries anew after a draft restores or the request switches.
  * @param {ReturnType<typeof within>} canvas - The story canvas
- * @returns The reply editor and close-checkbox queries
+ * @returns {{editor: () => HTMLElement, close: () => HTMLElement}} The reply editor and close-checkbox queries
  */
 const replyControls = canvas => ({
   editor: () => canvas.getByRole('textbox', { name: 'Reply' }),
@@ -171,7 +172,7 @@ export const ReplyDraftReload = {
           const path = '../../pages/requests/request-detail.mjs';
           const url = new URL(path, import.meta.url);
           url.searchParams.set('reload', String(performance.now()));
-          /** @type {typeof import('../../pages/requests/request-detail.mjs')} */
+          /** @type {typeof RequestDetailModule} */
           const fresh = await import(/* @vite-ignore */ url.href);
           setView(() => fresh.RequestView);
         }}

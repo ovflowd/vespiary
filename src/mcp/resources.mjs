@@ -2,7 +2,7 @@ import { READ_ROLES } from '#api/constants.mjs';
 import { clusterView } from '#cluster/health.mjs';
 
 import { RESOURCES } from './constants.mjs';
-import { jobSummary, projectNames } from './tools/shared.mjs';
+import { jobSummary, projectNames } from './tools/job-view.mjs';
 import { liveSnapshot, renderSnapshot } from './tools/snapshot.mjs';
 
 /** @import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js' */

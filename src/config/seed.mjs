@@ -1,14 +1,15 @@
 import { invalid } from '#core/errors.mjs';
 import { getAt, setAt } from '#core/value-path.mjs';
 
+import { mergePatch } from './merge-patch.mjs';
 import {
   needsPerplexityOn,
   PERPLEXITY_ON,
   selectsPerplexity,
 } from './perplexity.mjs';
+import { isPlainObject } from './plain-object.mjs';
 import { storedProjectReview } from './sections/agents.mjs';
 import { isSettingsSection, secretPaths } from './settings.mjs';
-import { isPlainObject, mergePatch } from './utils.mjs';
 import { resolveValueRef } from './value-ref.mjs';
 
 /**

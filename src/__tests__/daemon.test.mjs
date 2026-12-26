@@ -21,9 +21,9 @@ import { promisify } from 'node:util';
 import { loadBootstrapConfig } from '#config/bootstrap.mjs';
 import { DAY_MS } from '#core/constants.mjs';
 import { createLogger } from '#core/logger.mjs';
+import { processExists } from '#core/proc.mjs';
 import { runCommand } from '#core/process.mjs';
 import { VERSION } from '#core/version.mjs';
-import { processExists } from '#executor/proc.mjs';
 import { namespace as usageLeases } from '#services/usage-lease.mjs';
 import { startDaemon } from '#src/daemon.mjs';
 import { openStore } from '#store/index.mjs';
@@ -32,6 +32,8 @@ import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 /** @import { AccountsService } from '#services/types.d.ts' */
+/** @import { BootstrapConfig } from '#config/types.d.ts' */
+/** @import { Services } from '#services/types.d.ts' */
 /** @import { Readable } from 'node:stream' */
 
 const run = promisify(execFile);
@@ -42,7 +44,7 @@ const BIN = join(import.meta.dirname, '..', '..', 'bin', 'vespiary.mjs');
  *
  * @param {{ path: string, socket: string }} home - Home of the node
  * @param {string} version - What its Git reports
- * @param {Partial<import('#config/types.d.ts').BootstrapConfig['cluster']>} [cluster] -
+ * @param {Partial<BootstrapConfig['cluster']>} [cluster] -
  * Kind of node
  * @returns {Promise<string[]>} Their texts
  */
@@ -309,7 +311,7 @@ describe('daemon', () => {
     /**
      * Starts the daemon once and reads what it says about its key.
      *
-     * @param {(services: import('#services/types.d.ts').Services) => Promise<unknown>} [use] -
+     * @param {(services: Services) => Promise<unknown>} [use] -
      * What to do before it stops
      */
     const start = async use => {

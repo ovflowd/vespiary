@@ -17,7 +17,7 @@ import { createOutput } from '../output.mjs';
 import { cli } from './fixtures/cli.mjs';
 
 /** @import { TestDaemon } from '#test/types.d.ts' */
-/** @import { TunnelClient, TunnelHub } from '#cluster/types.d.ts' */
+/** @import { TunnelClient, TunnelHub, ForwardState } from '#cluster/types.d.ts' */
 
 /**
  * An output layer whose text is kept.
@@ -170,7 +170,7 @@ describe('vespiary nodes tunnel', () => {
     const box = { id: 'n_box', name: 'box', version: '1' };
     await nodes.register({ ...box, role: 'satellite' });
     const error = 'The machine does not answer the primary.';
-    /** @type {[import('#cluster/types.d.ts').ForwardState | null, RegExp, RegExp][]} */
+    /** @type {[ForwardState | null, RegExp, RegExp][]} */
     const cases = [
       [null, / connecting /, /connection: +me@box\.example, connecting\n/],
       [

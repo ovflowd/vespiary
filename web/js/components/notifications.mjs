@@ -1,11 +1,12 @@
 import { signal as observable } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { chatOpen, inboxOpen as open, toggleChat } from '../lib/chat.mjs';
+import { toggleChat } from '../lib/chat/preferences.mjs';
+import { chatOpen, inboxOpen as open } from '../lib/chat/state.mjs';
 import { html } from '../lib/html.mjs';
 import { useInboxSelection } from '../lib/inbox-selection.mjs';
 import { useFeed } from '../lib/notification-feed.mjs';
-import { IconButton } from './buttons.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { dockButton, useNarrow, useDockTransition } from './chat/dock.mjs';
 import { Icon } from './icons.mjs';
 import {
@@ -19,11 +20,12 @@ import { PagingFooter } from './paging.mjs';
 import { SideSheet } from './side-sheet.mjs';
 import { SkeletonRow } from './skeleton.mjs';
 import { pendingReviews } from './terms.mjs';
-import { ErrorNotice } from './ui.mjs';
+import { ErrorNotice } from './ui/error-notice.mjs';
 
+/** @import { Target } from './ci.mjs' */
 /** @import {Markup} from '../types.d.ts' */
 /** @typedef {{key:string,title:string,detail:string,at:number,path:string}} Line */
-/** @typedef {Line & {ci?:import("./ci.mjs").Target,account?:{authKind:string,provider:string,lastErrorClass?:string,cooldownUntil?:number},requestedBy?:string,requesterPersonId?:string,kind:string,severity:string,state?:string,projectId?:string,projectName?:string,personId?:string,personName?:string,read:boolean,review?:unknown,actionable?:boolean,occurrences?:number,summary?:string,history?:Line[]}} Entry */
+/** @typedef {Line & {ci?:Target,account?:{authKind:string,provider:string,lastErrorClass?:string,cooldownUntil?:number},requestedBy?:string,requesterPersonId?:string,kind:string,severity:string,state?:string,projectId?:string,projectName?:string,personId?:string,personName?:string,read:boolean,review?:unknown,actionable?:boolean,occurrences?:number,summary?:string,history?:Line[]}} Entry */
 /** @typedef {(action:string,key?:string|string[],read?:boolean)=>unknown} Change */
 export const notificationTotals = observable({
   count: 0,
@@ -131,7 +133,7 @@ export const Inbox = ({ items, change, count, selecting = false }) => {
 
 /** @param {any} data - Latest totals
  * @param {{current:HTMLDivElement|null}} list - Scroll container
- * @returns Text for the polite region */
+ * @returns {string} Text for the polite region */
 const useAnnouncements = (data, list) => {
   const latest = useRef(/** @type {number|null} */ (null));
   const [announcement, announce] = useState('');

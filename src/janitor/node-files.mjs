@@ -3,10 +3,11 @@ import { join } from 'node:path';
 
 import { FILES_QUEUE_NS, HOLD_MS } from '#cluster/files/constants.mjs';
 import { DAY_MS, HOUR_MS } from '#core/constants.mjs';
-import { isNotFound, lstatOrNull } from '#core/fs.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
+import { lstatOrNull } from '#core/fs.mjs';
 
+import { perform } from './actions.mjs';
 import { listDirs } from './files.mjs';
-import { perform } from './utils.mjs';
 
 /** @import { JanitorPass } from './types.d.ts' */
 

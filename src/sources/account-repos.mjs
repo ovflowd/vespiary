@@ -100,7 +100,7 @@ const byRecency = (a, b) =>
  * @param {HostRepo[]} matches - Sorted matches in the current snapshot
  * @param {string} generation - Current generation
  * @param {{after?:string,generation?:string}} query - Continuation
- * @returns Whether to replace prior pages and where this page starts
+ * @returns {{ start: number; restarted: boolean; }} Whether to replace prior pages and where this page starts
  */
 const repoPosition = (matches, generation, query) => {
   const index = query.after

@@ -1,16 +1,17 @@
 import { useState } from 'preact/hooks';
 
 import { useDialogSubmit } from '../../components/dialog.mjs';
-import { TextField } from '../../components/fields.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
 import { SubmitForm } from '../../components/forms/submit-form.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { ErrorNotice, Loaded } from '../../components/ui.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Loaded } from '../../components/ui/loaded.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { pickedKey, preferredKey } from '../../lib/project-sources.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { pickedKey, preferredKey } from './sources.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

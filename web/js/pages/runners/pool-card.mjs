@@ -1,11 +1,13 @@
 import { ActionMenu } from '../../components/action-menu.mjs';
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { RowActions } from '../../components/row-actions.mjs';
 import { TermsStatus } from '../../components/terms.mjs';
-import { Card, StateBadge, Time } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { StateBadge } from '../../components/ui/state-badge.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { removePool, runAction } from './actions.mjs';

@@ -4,11 +4,6 @@ import { access, lstat, readFile, stat } from 'node:fs/promises';
 import { TEXT_FILE_MAX_BYTES } from './constants.mjs';
 import { isNotFound, openNoFollow } from './file-entry.mjs';
 
-export { syncDir, writeFileAtomic, writeJsonAtomic } from './atomic-write.mjs';
-export { isNotFound, openNoFollow, pathExists } from './file-entry.mjs';
-export { readFrom } from './file-follow.mjs';
-export { readTail, readTailOrGzipped } from './file-tail.mjs';
-
 /** @import { Stats } from 'node:fs' */
 /** @import { ReadLimit } from './types.d.ts' */
 

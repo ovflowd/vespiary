@@ -7,7 +7,8 @@ import { it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-import { readJson, writeJsonAtomic } from '#core/fs.mjs';
+import { writeJsonAtomic } from '#core/atomic-write.mjs';
+import { readJson } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
 import { reviewSandbox } from '#test/bubblewrap.mjs';
 import {

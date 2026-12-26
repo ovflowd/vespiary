@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
+/** @import { ReadableStream } from 'node:stream/web' */
 /** @import { HelperDeps } from './system-helper.mjs' */
 
 /** Where Node.js releases and their signed checksums are. */
@@ -287,9 +288,7 @@ export const downloadFile = async (url, path, maxBytes) => {
       done(size > maxBytes ? new Error(`${url} is too large`) : null, chunk);
     },
   });
-  const body = Readable.fromWeb(
-    /** @type {import('node:stream/web').ReadableStream} */ (response.body)
-  );
+  const body = Readable.fromWeb(/** @type {ReadableStream} */ (response.body));
 
   await pipeline(
     body,

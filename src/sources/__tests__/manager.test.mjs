@@ -21,8 +21,10 @@ import {
   refreshSnapshot,
   scanRemoteKeys,
 } from '../manager.mjs';
-import { proposeWrite, settleWrites } from '../write-back.mjs';
+import { settleWrites } from '../write-back.mjs';
+import { proposeWrite } from '../write-proposal.mjs';
 
+/** @import * as WriteBackModule from '../write-back.mjs' */
 /** @import { Project } from '#services/types.d.ts' */
 /** @import { SourcesDeps, SourceWrite } from '../types.d.ts' */
 
@@ -344,7 +346,7 @@ describe('sources manager', () => {
     const snapshot = await refreshSnapshot(deps, project);
     // Another member of the cluster: a process of its own, so a lock of its
     // own; only the store is shared.
-    const other = /** @type {typeof import('../write-back.mjs')} */ (
+    const other = /** @type {typeof WriteBackModule} */ (
       await import(new URL('../write-back.mjs?node=b', import.meta.url).href)
     );
     const otherDeps = { ...deps, nodeId: 'node-b' };
@@ -356,7 +358,7 @@ describe('sources manager', () => {
       project,
       snapshot.commit,
       { id: 'b', text: 'from b\n' },
-      { deps: otherDeps, propose: other.proposeWrite }
+      { deps: otherDeps, propose: proposeWrite }
     );
     assert.equal(second.nodeId, 'node-b');
     await approve(first);

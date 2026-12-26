@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton, CopyButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
+import { CopyButton } from '../../components/buttons/copy-button.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { GitLoginTool } from '../../components/login-tool.mjs';
@@ -9,13 +10,15 @@ import {
   PreferenceRow,
 } from '../../components/preference-card.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { Badge, ErrorNotice, Time } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
+import { accountIcon } from '../../lib/project-sources.mjs';
 import { authState } from '../../lib/session.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { accountIcon } from '../projects/sources.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { ConnectForm, RenewForm } from './git-connect.mjs';
 import { freeAddresses, NameForm } from './git-name.mjs';
 

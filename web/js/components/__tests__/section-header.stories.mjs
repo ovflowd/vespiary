@@ -2,7 +2,7 @@ import { expect } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { Icon } from '../icons.mjs';
-import { SectionHeader } from '../ui.mjs';
+import { SectionHeader } from '../ui/section-header.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

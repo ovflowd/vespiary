@@ -7,7 +7,9 @@ import {
   detailTabs,
 } from '../lib/marketplace.mjs';
 import { href, location, navigate } from '../lib/router.mjs';
-import { SearchField, SelectField } from './fields.mjs';
+import { useRecords } from '../lib/use-pagination.mjs';
+import { SearchField } from './fields/search-field.mjs';
+import { SelectField } from './fields/select-field.mjs';
 import { FilterChips } from './filter-chips.mjs';
 import { FilteredEmpty } from './filtered-empty.mjs';
 import { Icon } from './icons.mjs';
@@ -15,12 +17,14 @@ import { IntegrationIcon } from './integration-icon.mjs';
 import { FilterBar } from './list-controls.mjs';
 import { Markdown } from './markdown.mjs';
 import { catalogueHref, Results, Tags } from './market-results.mjs';
-import { useRecords } from './pagination.mjs';
 import { SkeletonCard } from './skeleton.mjs';
 import { SkillBrowser } from './skill-browser.mjs';
 import { Tabs, TabPanel } from './tabs.mjs';
 import { Toggletip } from './tooltip.mjs';
-import { Badge, Card, Empty, Loaded } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { Card } from './ui/card.mjs';
+import { Empty } from './ui/empty.mjs';
+import { Loaded } from './ui/loaded.mjs';
 import { markOf, VerifiedMark } from './verified-mark.mjs';
 
 /** @import {Listing} from '../lib/marketplace.mjs' */

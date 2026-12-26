@@ -4,7 +4,7 @@ import { ProjectLink } from '../../components/project-link.mjs';
 import { RowAction } from '../../components/row-actions.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { TruncatedText } from '../../components/truncated-text.mjs';
-import { Badge } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';

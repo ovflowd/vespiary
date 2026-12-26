@@ -83,6 +83,5 @@ const list = async (deps, query = {}) => {
  * for it alone.
  *
  * @param {ServiceDeps} deps - The store and transactor
- * @returns The logs service
  */
 export const createLogsService = deps => bindOperations(deps, { list, record });

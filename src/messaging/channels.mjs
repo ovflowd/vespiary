@@ -21,6 +21,7 @@ import {
   statusOf,
   stopAdapter,
 } from './channel-runtime.mjs';
+import { sameStatus } from './channel-status.mjs';
 import {
   CHANNEL_KV_PREFIX,
   PLATFORM_STOP_MS,
@@ -29,7 +30,7 @@ import {
 import { routeInbound } from './inbound.mjs';
 import { loadPlatformFactory, PLATFORM_SPECS } from './platforms/index.mjs';
 import { createScopedKv } from './scoped-kv.mjs';
-import { runAfter, runDetached, sameStatus, settle } from './utils.mjs';
+import { runAfter, runDetached, settle } from './task-runners.mjs';
 
 /** @import { PairingOptions } from './options.d.ts' */
 /** @import { Logger } from 'pino' */

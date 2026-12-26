@@ -1,4 +1,5 @@
 import { conflict, invalid } from '#core/errors.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { FINISHED_STATES } from './constants.mjs';
 import { toJob } from './job-model.mjs';
@@ -6,10 +7,11 @@ import { lockJob } from './queue/rows.mjs';
 import { autoAnswer } from './request-autoanswer.mjs';
 import { alertBlocker } from './request-maintenance.mjs';
 import { reply } from './request-thread.mjs';
-import { forUpdate } from './utils.mjs';
 
+/** @import { postSchema } from './requests.mjs' */
+/** @import { output } from 'zod' */
 /** @import { RequestDeps, Actor } from './types.d.ts' */
-/** @typedef {import('zod').output<typeof import('./requests.mjs').postSchema>} Post */
+/** @typedef {output<typeof postSchema>} Post */
 
 /** Serialize a worker post against cancellation and completion.
  * @param {RequestDeps} deps - Services

@@ -3,7 +3,7 @@ import { projectResource, recipientsFor } from '#access/index.mjs';
 import { orchestratorOf } from './events-log.mjs';
 import { item } from './notification-sources.mjs';
 
-/** @import {Services, WebChatMessageInput} from './types.d.ts' */
+/** @import { Project, Services, WebChatMessageInput } from './types.d.ts' */
 /** @import {VespiaryEvent} from '#core/types.d.ts' */
 /** @import {Item, Scope} from './notification-sources.mjs' */
 
@@ -184,7 +184,7 @@ const jobOf = event =>
  * reach only those who see the whole system.
  * @param {Services} services - Current jobs and projects
  * @param {VespiaryEvent[]} events - Source events
- * @returns {Promise<(event:VespiaryEvent)=>import('./types.d.ts').Project|null>} Project of an event
+ * @returns {Promise<(event:VespiaryEvent)=>Project|null>} Project of an event
  */
 const alertProjects = async (services, events) => {
   const ids = new Set(events.map(jobOf).filter(Boolean));

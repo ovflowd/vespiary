@@ -3,7 +3,7 @@ import { forbidden, notFound } from '#core/errors.mjs';
 import { decode } from './memory-content.mjs';
 /** @import {ServiceDeps,SettingsService} from './types.d.ts' */
 /** @typedef {{actor:string,actorPersonId?:string|null,batch?:{id:string,requested:number},via:string,admin:boolean,projects:string[]|null,person?:string|null,job?:string,sourceJobId?:string,tokenId?:string,proposal?:'agent'|'orchestrator'}} Principal */
-/** @import {Input} from './memory-content.mjs' */
+/** @import { Input, Memory } from './memory-content.mjs' */
 /** @typedef {ServiceDeps & {settings:SettingsService}} Deps */
 
 /** Only the daemon can mark a token as assigned to a running worker.
@@ -181,7 +181,7 @@ export const markPersonal = async ({ store, clock }, jobId, personId) => {
 /** Keep the disclosure independent of a note's lifetime.
  * @param {Deps} deps - Services
  * @param {Principal} p - Caller
- * @param {import('./memory-content.mjs').Memory[]} items - Returned notes
+ * @param {Memory[]} items - Returned notes
  */
 export const trackPersonal = async (deps, p, items) => {
   if (p.job && p.person && items.some(item => item.scope === 'person')) {

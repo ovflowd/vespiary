@@ -8,7 +8,7 @@ import {
 } from '../../components/decision-card.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
-import { Card } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
 import { api } from '../../lib/api.mjs';
 import { REVIEW_CHOICES } from '../../lib/approvals.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';

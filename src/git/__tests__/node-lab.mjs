@@ -8,6 +8,7 @@ import { gitEnv } from '#executor/git.mjs';
 import { createWorkspaceManager } from '#executor/workspace.mjs';
 import { useTestJail } from '#test/git-jail.mjs';
 
+/** @import { TestContext } from 'node:test' */
 /** @import {GitConfigPair} from '#executor/types.d.ts' */
 /** @import {Job} from '#services/types.d.ts' */
 /** @import {Lab} from '../queue/__tests__/queue-lab.mjs' */
@@ -33,7 +34,7 @@ async function userHome(home, files) {
  * has a home and Git settings of its own, the shared clone and a checkout for
  * each job, and the commit at the end.
  * @param {Lab} repo - Queue and remote
- * @param {import('node:test').TestContext} test - Forgets the sandbox
+ * @param {TestContext} test - Forgets the sandbox
  * @param {{name:string,files?:Record<string,string>,isolated?:boolean}} node - Its name, the files in the home of its user, and whether jobs have a user of their own */
 export async function daemon(repo, test, { name, files = {}, isolated }) {
   const { t, p } = repo;

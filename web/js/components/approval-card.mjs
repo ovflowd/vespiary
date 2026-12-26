@@ -9,14 +9,15 @@ import {
 } from '../lib/approvals.mjs';
 import { DEADLINE_TICK_MS } from '../lib/constants.mjs';
 import { dateTime, sentenceCase } from '../lib/format.mjs';
-import { useTick } from '../lib/hooks.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { changeOf, commitsOf, isQuoted } from '../lib/landing-change.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { useApprovalDetail, useOpened } from '../lib/use-approval-detail.mjs';
+import { useTick } from '../lib/use-poll.mjs';
+import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
 import { Evidence, ReviewDetails } from './approval-review.mjs';
-import { ActionButton } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
 import { WriteChanges } from './changes-dialog.mjs';
 import { DetailsButton } from './details-button.mjs';
 import { Ago, CopyTime } from './exact-time.mjs';
@@ -27,9 +28,12 @@ import { ClampedMarkdown } from './markdown.mjs';
 import { Notice } from './notice.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { JobTitle, TruncatedText } from './truncated-text.mjs';
-import { Badge, StateBadge, usePrefixedId } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { StateBadge } from './ui/state-badge.mjs';
 import { UserLink } from './user-link.mjs';
 
+/** @import { OpenOne } from '../lib/use-approval-detail.mjs' */
+/** @import { Project } from './project-link.mjs' */
 /** @import { Markup, Tone } from '../types.d.ts' */
 
 /** The badge tone of each state an approval ends in. */
@@ -43,7 +47,7 @@ const END_TONES = /** @type {Record<string, Tone>} */ ({
 /**
  * @typedef {object} ApprovalFacts
  * @property {any} [job] - The job the approval is for, when it was loaded
- * @property {import('./project-link.mjs').Project} [project] - The visible project
+ * @property {Project} [project] - The visible project
  * @property {string | null} [projectName] - The project it concerns
  * @property {string | null} [nodeName] - The node it concerns
  * @property {any} [write] - The write back a `source.write` approval covers
@@ -60,7 +64,7 @@ const END_TONES = /** @type {Record<string, Tone>} */ ({
  * approve or deny it, which those buttons then say
  * @property {boolean} [withdraw] - Whether they may withdraw it, an owner's
  * step; true when left out
- * @property {import('../lib/use-approval-detail.mjs').OpenOne} [list] - The list it stands in, which opens one at a time
+ * @property {OpenOne} [list] - The list it stands in, which opens one at a time
  * @property {boolean} [startOpen] - Whether it is open at first, as on its own
  * page
  */

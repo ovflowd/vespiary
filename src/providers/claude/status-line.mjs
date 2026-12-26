@@ -1,10 +1,11 @@
 import { z } from 'zod';
 
-import { readJsonFile, writeJsonAtomic } from '#core/fs.mjs';
+import { writeJsonAtomic } from '#core/atomic-write.mjs';
+import { readJsonFile } from '#core/fs.mjs';
 
 import { PRIVATE_FILE_MODE } from '../constants.mjs';
-import { claudeStatusLineWindows } from '../usage-windows.mjs';
 import { STATUS_LINE_INPUT_MAX } from './constants.mjs';
+import { claudeStatusLineWindows } from './usage-windows.mjs';
 
 /** @import { Readable, Writable } from 'node:stream' */
 /** @import { ObservedWindow, UsageWindow } from '../types.d.ts' */

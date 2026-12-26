@@ -1,8 +1,8 @@
 import { invalid } from '#core/errors.mjs';
 import { MLX_PLATFORMS } from '#providers/local/constants.mjs';
+import { fromJson } from '#store/columns.mjs';
 
 import { runsAgents, runsProviderJobs } from '../nodes.mjs';
-import { fromJson } from '../utils.mjs';
 
 /** @import { QueueDeps } from '../types.d.ts' */
 

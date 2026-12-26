@@ -10,10 +10,12 @@ import { addOwner, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
 import { requiredCheckReader } from '../../required-reader.mjs';
-import { control, readLane, saveLane } from '../merge.mjs';
+import { control } from '../control.mjs';
 import { processProject } from '../processor.mjs';
+import { readLane, saveLane } from '../state.mjs';
 import { entriesOf, lab, submitAll } from './queue-lab.mjs';
 
+/** @import { FakeRoute } from '#test/fake-git-host.mjs' */
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @import {Lab} from './queue-lab.mjs' */
 /** @import {Entry} from '../merge.mjs' */
@@ -193,7 +195,7 @@ const github = async repo => {
   };
   const api = 'https://api.github.com';
   const base = `GET ${api}/repos/acme/web`;
-  /** @type {Record<string,import('#test/fake-git-host.mjs').FakeRoute>} */
+  /** @type {Record<string,FakeRoute>} */
   const routes = {
     [`${base}/installation`]: () => ({ body: { id: 7 } }),
     [`POST ${api}/app/installations/7/access_tokens`]: () => ({

@@ -4,11 +4,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { KeyMask } from '#core/key-mask.mjs';
+import { processExists, signalGroup } from '#core/proc.mjs';
+import { groupAlive } from '#core/process-tree.mjs';
 import { inputFailureCode, npmEnv } from '#core/process.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { withoutGroupWrite } from '#core/umask.mjs';
 import { REAP_POLL_MS } from '#executor/constants.mjs';
-import { groupAlive, processExists, signalGroup } from '#executor/proc.mjs';
 import { environmentKeys, loginKeys } from '#providers/job-keys.mjs';
 import { refusedSignIn } from '#providers/sign-in-refusal.mjs';
 import {
@@ -26,6 +27,7 @@ import {
   STDERR_TAIL_CHARS,
 } from './constants.mjs';
 
+/** @import { Said } from '#providers/sign-in-refusal.mjs' */
 /** @import { ChildProcess } from 'node:child_process' */
 /**
  * @import {
@@ -44,6 +46,8 @@ import {
  *   TurnResult,
  * } from './types.d.ts'
  */
+/** @import { HeadlessConsole } from './headless-console.mjs' */
+/** @import { HeadlessDriver } from './headless-driver.mjs' */
 
 /**
  * @typedef {object} TurnState
@@ -57,7 +61,7 @@ import {
  * @property {string | null} error - Why the turn failed, once known
  * @property {boolean} completed - Saw the provider's final success event
  * @property {string | null} providerError - An error from the output stream
- * @property {import('#providers/sign-in-refusal.mjs').Said} said - The same,
+ * @property {Said} said - The same,
  * by what kind of event said it
  * @property {string} [inputCode] - Why the prompt could not be written
  * @property {NodeJS.Signals | null} signal - Signal that ended the child
@@ -467,7 +471,7 @@ const newTurn = () => ({
  * Lets the console show a turn's text while it runs, without the keys known
  * at its start. A login renewed meanwhile is hidden once the turn ends.
  *
- * @param {import('./headless-console.mjs').HeadlessConsole | undefined} shownOn
+ * @param {HeadlessConsole | undefined} shownOn
  * - The console, if the turn has one
  * @param {TurnState} turn - The turn
  * @param {Record<string, string>} env - The provider's environment
@@ -505,7 +509,7 @@ const showLive = async (shownOn, turn, env, login) => {
  * @param {(pid?: number) => void} [options.onUncertain] - Child termination is unconfirmed
  * @param {Spawner} [options.spawn] - Starts the process, for tests
  * @param {() => void} [options.onSubmit] - Records provider dispatch
- * @param {import('./headless-console.mjs').HeadlessConsole} [options.console]
+ * @param {HeadlessConsole} [options.console]
  * - Shows the turn's text, while it runs and after
  * @returns {Promise<TurnResult>} What the turn produced
  */
@@ -583,7 +587,7 @@ export const turnUsage = (result, resumedId, saved) => {
 /**
  * What the orchestrator's status says about its headless turns.
  *
- * @param {import('./headless-driver.mjs').HeadlessDriver} driver - The driver
+ * @param {HeadlessDriver} driver - The driver
  * @returns {Pick<OrchestratorStatus, 'turnStartedAt' | 'lastTurn'>} The running
  * turn and the last one, each only when there is one
  */

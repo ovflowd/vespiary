@@ -4,6 +4,7 @@ import { parseRemote } from '#git/remote.mjs';
 
 import { integration, joinDetail, stampOf, usersOfKind } from '../shared.mjs';
 
+/** @import { TestDeps } from '../types.d.ts' */
 /** @import { GitAccount, GitMapping } from '#git/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
 /**
@@ -246,7 +247,7 @@ export const gitIntegrations = {
    * Tests an account against its host, as `git accounts test` does, and
    * keeps the check on the account.
    *
-   * @param {import('../types.d.ts').TestDeps} deps - Services and the host
+   * @param {TestDeps} deps - Services and the host
    * @param {string} ref - The account id
    * @returns {ReturnType<IntegrationAdapter['test']>} The outcome
    */

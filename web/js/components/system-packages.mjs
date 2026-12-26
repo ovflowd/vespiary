@@ -1,8 +1,10 @@
 import { html } from '../lib/html.mjs';
 import { INSTALL_HELPER } from '../lib/updates.mjs';
-import { ActionButton, CopyValue } from './buttons.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
+import { CopyValue } from './buttons/copy-value.mjs';
 import { Notice } from './notice.mjs';
-import { DataTable, Time } from './ui.mjs';
+import { DataTable } from './ui/data-table.mjs';
+import { Time } from './ui/time.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

@@ -4,7 +4,14 @@ import { urlFor } from './forge-items.mjs';
 import { issuePolicy } from './references.mjs';
 
 /** @import {Job, Project} from '../types.d.ts' */
-/** @import {IssueDeps, IssueSummary, IssuePatch} from './types.d.ts' */
+/**
+ * @import {
+ *   IssueDeps,
+ *   IssuePatch,
+ *   IssueRepository,
+ *   IssueSummary,
+ * } from './types.d.ts'
+ */
 /** @typedef {{actor:string, via:string}} Writer */
 
 /**
@@ -28,7 +35,7 @@ export const assertIssueWrites = project => {
 
 /**
  * Avoid repointing a saved association if an operator changes account or remote.
- * @param {import('./types.d.ts').IssueRepository} repo - Current source
+ * @param {IssueRepository} repo - Current source
  * @param {IssueSummary} item - Stored association
  */
 export const appliesTo = (repo, item) =>

@@ -1,7 +1,6 @@
 import { scrubRecord } from '#core/scrub.mjs';
 import { ALIVE_UNIT_STATES } from '#runners/constants.mjs';
-
-import { fromJson, num, toJson } from './utils.mjs';
+import { fromJson, num, toJson } from '#store/columns.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { RunnerSlot, SlotStatus } from '#runners/types.d.ts' */

@@ -5,7 +5,10 @@ import { fileDecision } from '#git/queue/landing-decision.mjs';
 import { assertRequestClaim } from '#orchestrator/request-claim.mjs';
 import { decisionInput } from '#services/decision-input.mjs';
 
-import { defineTool, result } from './shared.mjs';
+import { defineTool } from './definition.mjs';
+import { result } from './result.mjs';
+
+/** @import { ToolCall } from '../types.d.ts' */
 
 export const decisionTools = [
   defineTool({
@@ -16,8 +19,8 @@ export const decisionTools = [
       'Use this for every decision a human must make. It files an Approval and wakes you with the chosen label and note. Park that work and continue. Context is Markdown. Set recommendation and default to option labels. Omit default to expire without selecting anything. Actions: extend_review_cap adds one review round, cancel_review stops a review series, cancel cancels a job, set_model changes a queued job’s provider or model, and resume queues a parked job again. reauthorize and accept_terms open human dialogs. A land option must name an exact tested merge queue candidate. To connect or change a chat channel, use propose_channel instead, and propose_checks to add checks to a project. Never include credentials.',
     input: decisionInput,
     annotations: { destructiveHint: false, openWorldHint: true },
-    /** @param args - Decision proposal
-     * @param call - Authenticated orchestrator */
+    /** @param {z.output<typeof decisionInput>} args - Decision proposal
+     * @param {ToolCall} call - Authenticated orchestrator */
     async run(args, call) {
       if (args.work_ref?.startsWith('r_')) {
         await assertRequestClaim(
@@ -45,8 +48,8 @@ export const decisionTools = [
       'Read the current global review cap plus any approved one-round extensions for this job and its review series.',
     input: z.strictObject({ work_ref: z.string().min(1).max(100) }),
     annotations: { readOnlyHint: true, openWorldHint: false },
-    /** @param args - Work item
-     * @param call - Authenticated orchestrator */
+    /** @param {{ work_ref: string }} args - Work item
+     * @param {ToolCall} call - Authenticated orchestrator */
     async run(args, call) {
       const allowance = await call.services.approvals.reviewAllowance(
         args.work_ref

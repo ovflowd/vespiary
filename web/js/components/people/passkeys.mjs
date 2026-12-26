@@ -1,7 +1,6 @@
 import { useState } from 'preact/hooks';
 
 import { api } from '../../lib/api.mjs';
-import { useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import {
   describePasskeyError,
@@ -11,15 +10,19 @@ import {
   registerPasskey,
 } from '../../lib/session.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { ActionButton } from '../buttons.mjs';
+import { useRecords } from '../../lib/use-pagination.mjs';
+import { usePrefixedId } from '../../lib/use-prefixed-id.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
+import { ActionButton } from '../buttons/action-button.mjs';
 import { confirmAction } from '../dialog.mjs';
-import { SelectField, TextField } from '../fields.mjs';
+import { SelectField } from '../fields/select-field.mjs';
+import { TextField } from '../fields/text-field.mjs';
 import { FormFooter } from '../forms/form-footer.mjs';
 import { Icon } from '../icons.mjs';
-import { useRecords } from '../pagination.mjs';
 import { PasskeyDetails } from '../sessions-table.mjs';
 import { Tooltip } from '../tooltip.mjs';
-import { Time, usePrefixedId } from '../ui.mjs';
+import { Time } from '../ui/time.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-import { idParams } from '#api/helpers.mjs';
 import {
   gitParams,
   identityBody,
@@ -17,6 +16,7 @@ import {
   createBody as tokenBody,
   listQuery as tokensQuery,
 } from '#api/routes/tokens.mjs';
+import { idParams } from '#api/validation.mjs';
 import { SECTION_SCHEMAS, SETTINGS_SECTIONS } from '#config/settings.mjs';
 import {
   createSchema as personCreate,

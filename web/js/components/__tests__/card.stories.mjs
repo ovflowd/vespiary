@@ -2,7 +2,8 @@ import { expect } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { ItemCard } from '../item-card.mjs';
-import { Card, DataTable } from '../ui.mjs';
+import { Card } from '../ui/card.mjs';
+import { DataTable } from '../ui/data-table.mjs';
 import { expectCardPadding } from './card-padding.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */

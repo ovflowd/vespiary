@@ -1,8 +1,11 @@
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
 import { newApprovalRef, newId } from '#core/ids.mjs';
+import { parseInput } from '#core/validation.mjs';
 import { displayCommand } from '#security/call-text.mjs';
 import { MASKED_TOKEN } from '#security/patterns.mjs';
+import { toJson } from '#store/columns.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { expireRow } from './approval-expiry.mjs';
 import { createApprovalSchema, scrubApproval } from './approval-input.mjs';
@@ -18,7 +21,6 @@ import {
   MAX_OPEN_ASKS,
   SYSTEM_APPROVAL_KINDS,
 } from './constants.mjs';
-import { forUpdate, parseInput, toJson } from './utils.mjs';
 
 /** @import { z } from 'zod' */
 /** @import { VespiaryError } from '#core/errors.mjs' */

@@ -1,7 +1,7 @@
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 
-import { validate } from '#api/helpers.mjs';
+import { validate } from '#api/validation.mjs';
 import { invalid, notFound } from '#core/errors.mjs';
 
 import { discardFile, storeAttachment } from '../attachments.mjs';

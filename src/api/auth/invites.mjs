@@ -2,7 +2,9 @@ import { roleWords } from '#access/sensitive.mjs';
 import { HOUR_MS } from '#core/constants.mjs';
 import { notFound } from '#core/errors.mjs';
 
-import { audit, validate, authOf } from '../helpers.mjs';
+import { audit } from '../audit.mjs';
+import { validate } from '../validation.mjs';
+import { authOf } from './caller.mjs';
 import { giverOf } from './passkeys.mjs';
 import { dashboardBaseUrl } from './relying-party.mjs';
 import { inviteBody, inviteParams } from './schemas.mjs';

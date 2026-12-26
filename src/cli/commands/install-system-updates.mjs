@@ -2,7 +2,7 @@ import { realpath, stat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import { forbidden, invalid, unavailable } from '#core/errors.mjs';
-import { pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
 import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 import { runnerHostChecks } from '#runners/doctor.mjs';
 import { SYSTEM_UPDATE_FILES } from '#updates/constants.mjs';

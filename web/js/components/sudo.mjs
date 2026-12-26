@@ -8,9 +8,10 @@ import {
 } from '../lib/session.mjs';
 import { settleConfirmation, waitingConfirmation } from '../lib/sudo.mjs';
 import { CancelButton, Modal } from './dialog.mjs';
-import { FormActions } from './fields.mjs';
+import { FormActions } from './fields/form-actions.mjs';
 import { Icon } from './icons.mjs';
-import { FormError, Spinner } from './ui.mjs';
+import { FormError } from './ui/form-error.mjs';
+import { Spinner } from './ui/spinner.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

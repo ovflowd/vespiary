@@ -2,7 +2,8 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { GPU_LABEL } from '#config/constants.mjs';
-import { gidOrNull, pathExists } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { gidOrNull } from '#core/fs.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 
 import {

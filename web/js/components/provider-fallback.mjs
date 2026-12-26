@@ -4,7 +4,7 @@ import {
   fallbacksOf,
   USUAL_FALLBACKS,
 } from '../lib/orchestrator-fallbacks.mjs';
-import { CheckField } from './fields.mjs';
+import { CheckField } from './fields/check-field.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 

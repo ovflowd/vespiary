@@ -35,7 +35,7 @@ const RELEASES_URL =
 
 const run = promisify(execFile);
 
-/** @import { UpdateItem } from '../types.d.ts' */
+/** @import { JsonResponse, LatestCache, UpdateItem } from '../types.d.ts' */
 
 /**
  * Scans a fake system.
@@ -806,7 +806,7 @@ describe('inspectNode', () => {
 
 describe('cachedLatest', () => {
   it('reuses a fresh answer, asks again when forced, and keeps the last version when a lookup fails', async () => {
-    /** @type {import('../types.d.ts').LatestCache} */
+    /** @type {LatestCache} */
     const cache = {};
     let calls = 0;
     const lookup = async () => {
@@ -843,7 +843,7 @@ describe('cachedLatest', () => {
   });
 
   it('does not ask a source that asked to wait, not even when forced', async () => {
-    /** @type {import('../types.d.ts').LatestCache} */
+    /** @type {LatestCache} */
     const cache = {};
     let calls = 0;
     const lookup = async () => {
@@ -883,7 +883,7 @@ describe('cachedLatest', () => {
 /**
  * The lookup against one fake answer.
  *
- * @param {import('../types.d.ts').JsonResponse} response - The answer
+ * @param {JsonResponse} response - The answer
  * @param {number} [now] - The time
  */
 const lookupRelease = (response, now = 1_000_000) =>

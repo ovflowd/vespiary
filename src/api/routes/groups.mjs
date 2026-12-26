@@ -1,11 +1,14 @@
 import { assertConfirmed } from '#access/sensitive.mjs';
 import { createGroupSchema } from '#services/groups.mjs';
 
+import { audit } from '../audit.mjs';
+import { authOf } from '../auth/caller.mjs';
 import { requireAdmin, requireWholeRead } from '../auth/guard.mjs';
-import { audit, authOf, idParams, mountRoutes, validate } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
 import { groupAction } from '../sensitive-words.mjs';
+import { idParams, validate } from '../validation.mjs';
 
-/** @import { FastifyInstance, FastifyRequest } from 'fastify' */
+/** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { GroupCheck } from '#services/groups.mjs' */
 /** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
@@ -40,8 +43,9 @@ const ROUTES = [
     /**
      * Lists the groups.
      *
-     * @param ctx - The route context
-     * @returns The groups
+     * @param {RouteContext} ctx - The route context
+     * @returns {Promise<{ groups: Awaited<ReturnType<RouteContext['services']['groups']['list']>> }>}
+     * The groups
      */
     async handler(ctx) {
       const groups = await ctx.services.groups.list();
@@ -57,10 +61,10 @@ const ROUTES = [
     /**
      * Makes a group; the service validates the body.
      *
-     * @param ctx - The route context
-     * @param request - The request
-     * @param reply - The reply
-     * @returns The group (201)
+     * @param {RouteContext} ctx - The route context
+     * @param {FastifyRequest} request - The request
+     * @param {FastifyReply} reply - The reply
+     * @returns {ReturnType<RouteContext['services']['groups']['create']>} The group (201)
      */
     async handler(ctx, request, reply) {
       const group = await ctx.services.groups.create(
@@ -86,9 +90,9 @@ const ROUTES = [
     /**
      * Changes a group; the service validates the body.
      *
-     * @param ctx - The route context
-     * @param request - The request
-     * @returns The group
+     * @param {RouteContext} ctx - The route context
+     * @param {FastifyRequest} request - The request
+     * @returns {ReturnType<RouteContext['services']['groups']['update']>} The group
      */
     async handler(ctx, request) {
       const { id } = validate(idParams, request.params, 'params');
@@ -114,9 +118,9 @@ const ROUTES = [
     /**
      * Deletes a group nobody is in, and audits it under its name.
      *
-     * @param ctx - The route context
-     * @param request - The request
-     * @param reply - The reply
+     * @param {RouteContext} ctx - The route context
+     * @param {FastifyRequest} request - The request
+     * @param {FastifyReply} reply - The reply
      */
     async handler(ctx, request, reply) {
       const { id } = validate(idParams, request.params, 'params');

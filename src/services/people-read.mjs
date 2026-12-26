@@ -1,6 +1,7 @@
+import { fromFlag, fromJson } from '#store/columns.mjs';
+
 import { namesOf } from './identity-names.mjs';
 import { accessValues, readMemberships } from './memberships.mjs';
-import { fromFlag, fromJson } from './utils.mjs';
 
 /** @import { Row, Store } from '#store/types.d.ts' */
 /** @import { AccessColumns } from './memberships.mjs' */

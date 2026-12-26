@@ -192,7 +192,7 @@ const useTooltipLifetime = (open, close, anchor, tip) => {
  * @param {RefObject<HTMLElement | null>} anchor - The last trigger
  * @param {RefObject<HTMLElement | null>} tip - The tooltip
  * @param {boolean} interactive - Whether focus can move into the panel
- * @returns The open state and its handlers
+ * @returns {{ open: boolean; close: () => void; show: (event: Event) => void; leave: () => void; enterTip: () => void; toggle: (event: MouseEvent) => void; }} The open state and its handlers
  */
 export const useOpen = (anchor, tip, interactive = false) => {
   const [open, setOpen] = useState(false);
@@ -258,7 +258,12 @@ export const useOpen = (anchor, tip, interactive = false) => {
  *
  * @param {ReturnType<typeof useOpen>} state - The tooltip's switches
  * @param {boolean} toggleOnClick - Whether a tap toggles the tooltip
- * @returns The trigger's event handlers
+ * @returns {{
+ * onPointerEnter: (event: PointerEvent) => void,
+ * onPointerLeave: (event: PointerEvent) => void,
+ * onFocus: (event: FocusEvent) => void, onBlur: () => void,
+ * onClick?: (event: MouseEvent) => void
+ * }} Trigger events, including click for interactive previews
  */
 export const triggerHandlers = (state, toggleOnClick) => ({
   /** @param {PointerEvent} event - Entry into the trigger */

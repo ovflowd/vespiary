@@ -16,16 +16,17 @@ import { pendingReviews, reviewExisting } from '../../components/terms.mjs';
 import { api } from '../../lib/api.mjs';
 import { fallbackStore } from '../../lib/draft-store.mjs';
 import { platformLabel } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { changeOf, commitsOf, isQuoted } from '../../lib/landing-change.mjs';
 import { canSignIn } from '../../lib/login.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { DraftSession } from '../../lib/use-draft-form.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 import { ReplaceSecret } from '../accounts/account-dialogs.mjs';
 import { SignIn } from '../accounts/sign-in.mjs';
 
+/** @import { OpenOne } from '../../lib/use-approval-detail.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
 /** @import { DecisionOption } from '../../components/decision-card.mjs' */
 /** @typedef {{account:any,resolve:(answer:boolean)=>void}} CredentialRequest */
@@ -204,7 +205,7 @@ const confirmChoice = async ({ approval, option, note, saved }, open) => {
   return true;
 };
 
-/** @param {{approval:any, check?:Markup, onDone:()=>Promise<void>, list?:import('../../lib/use-approval-detail.mjs').OpenOne, startOpen?:boolean}} props - Decision, refresh callback and where it stands */
+/** @param {{approval:any, check?:Markup, onDone:()=>Promise<void>, list?:OpenOne, startOpen?:boolean}} props - Decision, refresh callback and where it stands */
 export const ChooseDecision = ({
   approval,
   check,

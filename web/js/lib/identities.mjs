@@ -2,6 +2,8 @@ import { signal } from '@preact/signals';
 
 import { platformLabel } from './format.mjs';
 
+/** @import * as LibphonenumberModule from '../vendor/libphonenumber/libphonenumber.mjs' */
+
 /**
  * @typedef {object} IdentityText
  * @property {'phone' | 'handle' | 'id'} kind - A phone number, a username or
@@ -17,7 +19,7 @@ import { platformLabel } from './format.mjs';
  * @property {string} [note] - What the text reads as, or what is missing
  */
 
-/** @typedef {typeof import('../vendor/libphonenumber/libphonenumber.mjs')} PhoneNumbers */
+/** @typedef {typeof LibphonenumberModule} PhoneNumbers */
 
 /** Platforms whose user ids are phone numbers, stored as bare digits. */
 const PHONE_PLATFORMS = new Set(['whatsapp']);

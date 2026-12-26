@@ -23,11 +23,8 @@ import {
 } from '#runners/manifest.mjs';
 import { readText } from '#test/repo.mjs';
 
-import {
-  installManifest,
-  installOptions,
-  planRunnerInstall,
-} from '../install.mjs';
+import { installManifest, installOptions } from '../../install-options.mjs';
+import { planRunnerInstall } from '../install.mjs';
 import { renderRunnerCredential, renderRunnerRun } from '../scripts.mjs';
 import {
   renderOrchestratorUnit,

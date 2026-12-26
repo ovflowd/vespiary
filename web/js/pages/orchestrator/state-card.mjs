@@ -3,13 +3,11 @@ import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { StartFailure } from '../../components/terms.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
-import {
-  Badge,
-  Card,
-  ErrorNotice,
-  StateBadge,
-  Time,
-} from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { StateBadge } from '../../components/ui/state-badge.mjs';
+import { Time } from '../../components/ui/time.mjs';
 import { UsageWindows } from '../../components/usage-windows.mjs';
 import {
   ago,
@@ -20,10 +18,10 @@ import {
   providerLabel,
   usd,
 } from '../../lib/format.mjs';
-import { useTick } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { choiceName } from '../../lib/setting-names.mjs';
 import { status } from '../../lib/status.mjs';
+import { useTick } from '../../lib/use-poll.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

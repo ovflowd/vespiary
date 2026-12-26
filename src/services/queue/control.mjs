@@ -1,12 +1,13 @@
 import { actorName } from '#core/actors.mjs';
 import { conflict, forbidden, invalid } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { fromJson, num, toJson } from '#store/columns.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import { CLEAR_EVENT_IDS, JOB_ERROR_MAX, QUEUE_STATES } from '../constants.mjs';
 import { checkJobs } from '../job-set.mjs';
 import { closeObsolete } from '../request-maintenance.mjs';
 import { retainUsageLease } from '../usage-lease.mjs';
-import { forUpdate, fromJson, num, toJson } from '../utils.mjs';
 import { changeAccount } from './account.mjs';
 import { lockForResume } from './continuation.mjs';
 import { assertReviewActive } from './review-stop.mjs';
@@ -18,7 +19,7 @@ import {
   unparkedMetadata,
 } from './rows.mjs';
 
-/** @import { Row } from '#store/types.d.ts' */
+/** @import { Row, SqlValue } from '#store/types.d.ts' */
 /** @import { Actor, Job, QueueDeps, ReleaseOptions } from '../types.d.ts' */
 
 /**
@@ -28,7 +29,7 @@ import {
  * @param {Row} row - The job's row
  * @param {string} reason - Why it is cancelled
  * @param {number} now - The current time
- * @returns {import('#store/types.d.ts').SqlValue[]} Its end time, error and metadata
+ * @returns {SqlValue[]} Its end time, error and metadata
  */
 const cancelledEnd = (row, reason, now) => {
   if (row.state !== 'parked') {

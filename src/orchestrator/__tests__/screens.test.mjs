@@ -6,7 +6,7 @@ import { createCodexAdapter } from '#providers/codex/index.mjs';
 
 import { ALERT_COOLDOWN_MS, PROMPT_ALERT_MS } from '../constants.mjs';
 import { initialGuardState } from '../guard.mjs';
-import { blocksTyping, classifyPane } from '../pane.mjs';
+import { blocksTyping, classifyPane } from '../pane-input.mjs';
 import { watchPrompt } from '../screens.mjs';
 import { ADVERSARIAL_PANES } from './fixtures/adversarial-panes.mjs';
 import { paneFixture as pane } from './fixtures/pane-fixture.mjs';

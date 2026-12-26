@@ -1,8 +1,9 @@
 import { useRef } from 'preact/hooks';
 
 import { loopStatus } from '../components/autopilot.mjs';
-import { ActionButton } from '../components/buttons.mjs';
-import { SearchField, SelectField } from '../components/fields.mjs';
+import { ActionButton } from '../components/buttons/action-button.mjs';
+import { SearchField } from '../components/fields/search-field.mjs';
+import { SelectField } from '../components/fields/select-field.mjs';
 import { Icon } from '../components/icons.mjs';
 import { FilterBar } from '../components/list-controls.mjs';
 import { safeHref } from '../components/markdown/urls.mjs';
@@ -13,22 +14,20 @@ import { TabBar } from '../components/tab-bar.mjs';
 import { TabPanel } from '../components/tabs.mjs';
 import { Toggletip } from '../components/tooltip.mjs';
 import { JobTitle, TruncatedText } from '../components/truncated-text.mjs';
-import {
-  Badge,
-  Card,
-  DataTable,
-  Empty,
-  ErrorNotice,
-  PageHeader,
-  Time,
-} from '../components/ui.mjs';
+import { Badge } from '../components/ui/badge.mjs';
+import { Card } from '../components/ui/card.mjs';
+import { DataTable } from '../components/ui/data-table.mjs';
+import { Empty } from '../components/ui/empty.mjs';
+import { ErrorNotice } from '../components/ui/error-notice.mjs';
+import { PageHeader } from '../components/ui/page-header.mjs';
+import { Time } from '../components/ui/time.mjs';
 import { api } from '../lib/api.mjs';
 import { DOCS_URL } from '../lib/constants.mjs';
 import { plural, sentenceCase } from '../lib/format.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { deniedReason } from '../lib/rights.mjs';
 import { href, jobPath, location, navigate, setQuery } from '../lib/router.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { MAX_SEARCH } from './queue/query.mjs';
 import { taskKey, useTasks } from './tasks/use-tasks.mjs';
 

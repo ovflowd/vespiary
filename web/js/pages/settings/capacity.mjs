@@ -1,15 +1,19 @@
 import { useState } from 'preact/hooks';
 
-import { SubmitButton } from '../../components/buttons.mjs';
+import { SubmitButton } from '../../components/buttons/submit-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
-import { CheckField, TextField } from '../../components/fields.mjs';
+import { CheckField } from '../../components/fields/check-field.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { Card, ErrorNotice, FormError } from '../../components/ui.mjs';
+import { Card } from '../../components/ui/card.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { FormError } from '../../components/ui/form-error.mjs';
 import { api } from '../../lib/api.mjs';
-import { useResource, useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { loadSection, patchSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
 
 /** @import {Markup, Resource, SettingsEntry} from '../../types.d.ts' */
 

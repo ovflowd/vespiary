@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { LabelAndWeight } from '../../components/forms/account-form.mjs';
 import { html } from '../../lib/html.mjs';
 import {

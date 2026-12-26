@@ -3,8 +3,10 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { consoleSize } from '../lib/console-size.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { atEnd, screenRows } from '../lib/terminal.mjs';
-import { IconButton, useCopy } from './buttons.mjs';
+import { useCopy } from '../lib/use-copy.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 
+/** @import { RefObject } from 'preact' */
 /** @import { TerminalRow, Ink } from '../lib/terminal.mjs' */
 /** @import { Markup } from '../types.d.ts' */
 
@@ -39,7 +41,7 @@ const Line = ({ row }) =>
   );
 
 /**
- * @param {import('preact').RefObject<HTMLDivElement|null>} box - Viewport
+ * @param {RefObject<HTMLDivElement|null>} box - Viewport
  * @returns {string} Selection wholly inside the console
  */
 const useSelection = box => {
@@ -67,7 +69,7 @@ const useSelection = box => {
 
 /**
  * Measure the actual monospace font independently of the received frame.
- * @param {import('preact').RefObject<HTMLDivElement|null>} box - Viewport
+ * @param {RefObject<HTMLDivElement|null>} box - Viewport
  * @param {number} size - Font size
  * @param {Report|undefined} report - Request a new stream geometry
  * @param {number} revision - Explicit fit requests
@@ -174,7 +176,7 @@ const FontControls = ({ size, setSize, fit }) => html`
   </span>
 `;
 /**
- * @param {{rows:TerminalRow[],box:import('preact').RefObject<HTMLDivElement|null>}} props - Capture and selection
+ * @param {{rows:TerminalRow[],box:RefObject<HTMLDivElement|null>}} props - Capture and selection
  * @returns {Markup} Clipboard action
  */
 const CopyScreen = ({ rows, box }) => {

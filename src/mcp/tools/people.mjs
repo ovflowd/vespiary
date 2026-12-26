@@ -6,13 +6,12 @@ import { enqueueNotification } from '#messaging/outbox.mjs';
 import { channelsWithWeb } from '#messaging/web-chat.mjs';
 import { clarify } from '#orchestrator/decisions.mjs';
 
-import {
-  audit,
-  defineTool,
-  result,
-  senderLine,
-  senderView,
-} from './shared.mjs';
+import { audit } from './audit.mjs';
+import { defineTool } from './definition.mjs';
+import { result } from './result.mjs';
+import { senderLine, senderView } from './sender-view.mjs';
+
+/** @import { ToolCall, ToolResult } from '../types.d.ts' */
 
 const NOTIFY_KINDS = /** @type {const} */ ([
   'info',
@@ -21,6 +20,22 @@ const NOTIFY_KINDS = /** @type {const} */ ([
   'alert',
   'progress',
 ]);
+
+const notifyHumansInput = z.strictObject({
+  text: z.string().trim().min(1).max(4000),
+  kind: z.enum(NOTIFY_KINDS).default('info'),
+  to: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
+  dm: z
+    .boolean()
+    .default(false)
+    .describe('require names or roles in to; every message is private'),
+  channel: z
+    .string()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe('channel id; default: every enabled channel'),
+});
 
 export const peopleTools = [
   defineTool({
@@ -34,9 +49,9 @@ export const peopleTools = [
     /**
      * Runs `list_projects`.
      *
-     * @param _args - The validated input (unused)
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {Record<string, never>} _args - The validated input (unused)
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(_args, call) {
       const projects = await call.services.projects.list();
@@ -75,9 +90,9 @@ export const peopleTools = [
     /**
      * Runs `list_people`.
      *
-     * @param _args - The validated input (unused)
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {Record<string, never>} _args - The validated input (unused)
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(_args, call) {
       const people = await call.services.people.list();
@@ -110,28 +125,14 @@ export const peopleTools = [
       '(something is wrong), progress. to: person names or role:owner, role:approver etc. who get it (default: the owners). ' +
       'Orchestrators use decision_request for all human decisions. Keep notices short and never ask for credentials.',
     access: 'steer',
-    input: z.strictObject({
-      text: z.string().trim().min(1).max(4000),
-      kind: z.enum(NOTIFY_KINDS).default('info'),
-      to: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
-      dm: z
-        .boolean()
-        .default(false)
-        .describe('require names or roles in to; every message is private'),
-      channel: z
-        .string()
-        .min(1)
-        .max(100)
-        .optional()
-        .describe('channel id; default: every enabled channel'),
-    }),
+    input: notifyHumansInput,
     annotations: { destructiveHint: false, openWorldHint: true },
     /**
      * Runs `notify_humans`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {z.output<typeof notifyHumansInput>} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       if (

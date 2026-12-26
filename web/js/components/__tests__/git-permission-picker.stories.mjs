@@ -7,7 +7,10 @@ import {
   permissionPreset,
 } from '../git-permission-picker.mjs';
 
-/** @type {import('@storybook/preact-vite').Meta<typeof GitPermissionPicker>} */
+/** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+/** @import { VNode } from 'preact' */
+
+/** @type {Meta<typeof GitPermissionPicker>} */
 export default {
   title: 'Forms/GitPermissionPicker',
   component: GitPermissionPicker,
@@ -16,16 +19,16 @@ export default {
 /**
  * Editable permission selection for each preset.
  * @param {boolean} write - Whether to start with write access
- * @returns {import('preact').VNode} Picker
+ * @returns {VNode} Picker
  */
 const Picker = write => {
   const [value, setValue] = useState(permissionPreset(write));
-  return /** @type {import('preact').VNode} */ (
+  return /** @type {VNode} */ (
     html`<${GitPermissionPicker} value=${value} onChange=${setValue} />`
   );
 };
 
-/** @type {import('@storybook/preact-vite').StoryObj<typeof GitPermissionPicker>} */
+/** @type {StoryObj<typeof GitPermissionPicker>} */
 export const FullLifecycle = {
   render: () => Picker(true),
   play: async ({ canvasElement }) => {

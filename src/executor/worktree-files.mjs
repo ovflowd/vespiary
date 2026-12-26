@@ -2,7 +2,7 @@ import { realpath } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
 import { pinChild, pinDirectory } from '#cluster/files/directory.mjs';
-import { writeFileAtomic } from '#core/fs.mjs';
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 
 /**
  * Writes a file into the Git folder of a worktree. On Linux the folder

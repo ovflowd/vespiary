@@ -9,9 +9,11 @@ import {
 } from '#runners/constants.mjs';
 import { findKind } from '#runners/kinds.mjs';
 
-import { audit, clip, defineTool, isoTime, result } from './shared.mjs';
+import { audit } from './audit.mjs';
+import { defineTool } from './definition.mjs';
+import { clip, isoTime, result } from './result.mjs';
 
-/** @import { ToolCall } from '../types.d.ts' */
+/** @import { ToolCall, ToolResult } from '../types.d.ts' */
 
 /** How much of the board runner_status shows. */
 const BOARD_CHARS = 2000;
@@ -62,9 +64,9 @@ export const runnerTools = [
     /**
      * Runs `runner_status`.
      *
-     * @param _args - The validated input (unused)
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {Record<string, never>} _args - The validated input (unused)
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(_args, call) {
       const me = await runnerOf(call);
@@ -103,9 +105,9 @@ export const runnerTools = [
     /**
      * Runs `runner_peers`.
      *
-     * @param _args - The validated input (unused)
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {Record<string, never>} _args - The validated input (unused)
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(_args, call) {
       const me = await runnerOf(call);
@@ -161,9 +163,9 @@ export const runnerTools = [
     /**
      * Runs `runner_send`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ to: string; text: string }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const me = await runnerOf(call);
@@ -197,9 +199,9 @@ export const runnerTools = [
     /**
      * Runs `runner_inbox`.
      *
-     * @param args - The validated input
-     * @param call - The caller, its context and the services
-     * @returns The text and structured result
+     * @param {{ since?: string }} args - The validated input
+     * @param {ToolCall} call - The caller, its context and the services
+     * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
       const me = await runnerOf(call);

@@ -39,6 +39,8 @@ import { liveCall } from '../sse.mjs';
 /** @import { Module } from '#src/types.d.ts' */
 /** @import { TestDaemon } from '#test/types.d.ts' */
 /** @import { LiveCall } from '../types.d.ts' */
+/** @import { RequestOptions } from 'node:http' */
+/** @import { TestContext } from 'node:test' */
 
 /** @typedef {{ ws: WebSocket, frames: any[], closed: Promise<number> }} Tab */
 
@@ -241,7 +243,7 @@ const alert = (text, base = d) =>
 /**
  * Sends a request with an `Upgrade` header and reads the plain answer.
  *
- * @param {import('node:http').RequestOptions} options - Where
+ * @param {RequestOptions} options - Where
  * @returns {Promise<number>} The status
  */
 const upgradeStatus = async options => {
@@ -869,7 +871,7 @@ describe('a socket whose session ended', () => {
 /**
  * Lets a heartbeat pass, until each tab has its ping or closed.
  *
- * @param {import('node:test').TestContext} t - The test, with `setInterval`
+ * @param {TestContext} t - The test, with `setInterval`
  * mocked
  * @param {Tab[]} tabs - The tabs
  * @returns {Promise<void>}
@@ -952,7 +954,7 @@ it('keeps a page that answers only the last of several pings', async t => {
  * Puts a line in front of the daemon that carries only so much. What it takes
  * ahead of that waits in the system's buffers, as before a real proxy.
  *
- * @param {import('node:test').TestContext} t - The test, which closes it
+ * @param {TestContext} t - The test, which closes it
  * @param {number} rate - Its bytes a second towards the page
  * @returns {Promise<string>} Its address
  */

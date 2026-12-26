@@ -1,5 +1,7 @@
 import { plural } from './format.mjs';
 
+/** @import { Tone } from '../types.d.ts' */
+
 const unconfirmed =
   'This change may already be on the target, but the queue could not confirm it. Check the target, then remove the entry or queue a fix.';
 const moving =
@@ -361,7 +363,7 @@ export const newestFirst = (entries, records) => {
 };
 
 /** @param {any} e - Retired entry
- * @returns {{label:string,tone:import('../types.d.ts').Tone,why:string}} Outcome, before who and when.
+ * @returns {{label:string,tone:Tone,why:string}} Outcome, before who and when.
  * `By` goes on with the person or the replacement. */
 export const retirement = e => {
   switch (e.state) {

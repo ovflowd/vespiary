@@ -1,14 +1,19 @@
-import { CopyButton } from '../../components/buttons.mjs';
-import { SelectField } from '../../components/fields.mjs';
+import { CopyButton } from '../../components/buttons/copy-button.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { SkeletonText } from '../../components/skeleton.mjs';
 import { TruncatedText } from '../../components/truncated-text.mjs';
-import { ErrorNotice } from '../../components/ui.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { api } from '../../lib/api.mjs';
 import { DASH } from '../../lib/format.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
-import { gitHostOf, isFileProject, kindLabel, repoOf } from './sources.mjs';
+import {
+  gitHostOf,
+  isFileProject,
+  kindLabel,
+  repoOf,
+} from '../../lib/project-sources.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

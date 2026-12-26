@@ -12,6 +12,8 @@ import { jobTools } from '#git/job-tools.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
 
+/** @import { CheckDeps } from '#git/checks.mjs' */
+
 const NOW = Date.parse('2026-12-17T12:00:00Z');
 const KEY =
   'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOsQWzXhKpH/2u1ZwxsVuEGKAB3epAsGI7y8VsOQxlUI me';
@@ -21,7 +23,7 @@ const KEY =
  *
  * @param {Awaited<ReturnType<typeof createTestServices>>} t - The services
  * @param {ReturnType<typeof createFakeHost>} host - The fake host
- * @returns {import('#git/checks.mjs').CheckDeps} The dependencies
+ * @returns {CheckDeps} The dependencies
  */
 const depsOf = (t, host) => ({
   services: t.services,

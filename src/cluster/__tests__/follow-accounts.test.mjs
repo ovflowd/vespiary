@@ -4,7 +4,8 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { forbidden } from '#core/errors.mjs';
-import { pathExists, readJson } from '#core/fs.mjs';
+import { pathExists } from '#core/file-entry.mjs';
+import { readJson } from '#core/fs.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
 import { claudeLogin } from '#executor/__tests__/fixtures/logins.mjs';

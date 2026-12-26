@@ -37,7 +37,7 @@ const paddedPosition = (position, expires) => {
  * @param {Auth} auth - Current caller
  * @param {readonly string[] | undefined} projects - Effective read scope
  * @param {object} selection - Feed and stable filters without page size or position
- * @returns Encoder and decoder for this request
+ * @returns {{ encode: (position: string | number | null) => string | null; decode: (token: string) => string; }} Encoder and decoder for this request
  */
 export const continuation = (clock, auth, projects, selection) => {
   const aad = Buffer.from(

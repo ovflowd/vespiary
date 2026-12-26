@@ -1,7 +1,9 @@
 import { useEffect } from 'preact/hooks';
 
 import { SkeletonCard } from '../../components/skeleton.mjs';
-import { Empty, ErrorNotice, Loaded } from '../../components/ui.mjs';
+import { Empty } from '../../components/ui/empty.mjs';
+import { ErrorNotice } from '../../components/ui/error-notice.mjs';
+import { Loaded } from '../../components/ui/loaded.mjs';
 import { html } from '../../lib/html.mjs';
 import { useDropSettings } from './settings-form.mjs';
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { describeChanges } from '#sources/summary.mjs';
-import { approvalHeading } from '#sources/write-back.mjs';
+import { approvalHeading } from '#sources/write-proposal.mjs';
 
 import { writeLines } from '../../../components/change-list.mjs';
 import { parseMarkdown } from '../../../components/markdown/parse.mjs';
@@ -19,7 +19,10 @@ import {
   remoteBody,
   remoteChanges,
   repoOf,
-} from '../sources.mjs';
+} from '../../../lib/project-sources.mjs';
+
+/** @import { Project } from '#services/types.d.ts' */
+/** @import { FileRemote } from '#sources/types.d.ts' */
 
 describe('project sources helpers', () => {
   it("finds a repository's host, path and web page from any remote", () => {
@@ -254,9 +257,9 @@ describe('write-back approvals in the dashboard', () => {
     // A valid project folder: no part over 255, all of it under 1024.
     const source = ['a', 'b', 'c'].map(letter => letter.repeat(200)).join('/');
     const heading = approvalHeading(
-      /** @type {import('#sources/types.d.ts').FileRemote} */ ({ name: 'box' }),
+      /** @type {FileRemote} */ ({ name: 'box' }),
       {
-        project: /** @type {import('#services/types.d.ts').Project} */ ({
+        project: /** @type {Project} */ ({
           name: 'site',
           source,
         }),

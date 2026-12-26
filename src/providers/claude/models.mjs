@@ -31,7 +31,7 @@ const claudeModels = z.object({
  * Initialize the CLI without sending a user message.
  * @param {ModuleContext} ctx - Daemon
  * @param {Account | undefined} account - Account or node login
- * @returns Resolved models and supported effort levels
+ * @returns {Promise<Map<string, { resolvedModel?: string; supportedEffortLevels?: string[]; }>>} Resolved models and supported effort levels
  */
 export const claudeModelResolutions = async (ctx, account) => {
   const {

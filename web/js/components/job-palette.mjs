@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { api } from '../lib/api.mjs';
-import { useDebounced, useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { useProjects } from '../lib/resources.mjs';
 import { href, jobPath } from '../lib/router.mjs';
+import { useDebounced } from '../lib/use-poll.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { Modal } from './dialog.mjs';
 import { runAgainAction } from './job-actions.mjs';
 import { RowActions } from './row-actions.mjs';
 import { JobTitle } from './truncated-text.mjs';
-import { ErrorNotice, StateBadge, Time } from './ui.mjs';
+import { ErrorNotice } from './ui/error-notice.mjs';
+import { StateBadge } from './ui/state-badge.mjs';
+import { Time } from './ui/time.mjs';
 
 /** Search only while the command palette is open.
  * @param {{close:()=>void}} props - Leaves the palette for a job's page */

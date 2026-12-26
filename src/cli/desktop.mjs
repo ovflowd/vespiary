@@ -2,10 +2,12 @@ import { mkdir } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
 import { posix, dirname, join } from 'node:path';
 
+import { writeFileAtomic } from '#core/atomic-write.mjs';
 import { invalid } from '#core/errors.mjs';
-import { writeFileAtomic } from '#core/fs.mjs';
 import { runCommand } from '#core/process.mjs';
 import { CLI_ENTRY } from '#core/shell.mjs';
+
+/** @import { CommandContext } from './types.d.ts' */
 
 export const LABEL = 'org.vespiary.satellite';
 /** Why a login service is not installed here. */
@@ -142,7 +144,7 @@ const registerTask = async (definition, start) => {
   return taskName();
 };
 /**
- * @param {import('./types.d.ts').CommandContext} ctx - Command options and output
+ * @param {CommandContext} ctx - Command options and output
  * @param {string} home - Data directory
  */
 export const installDesktop = async (ctx, home) => {

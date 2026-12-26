@@ -1,11 +1,11 @@
 import { api } from '../../lib/api.mjs';
-import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
-import { ActionButton } from '../buttons.mjs';
+import { usePrefixedId } from '../../lib/use-prefixed-id.mjs';
+import { useResource } from '../../lib/use-resource.mjs';
+import { ActionButton } from '../buttons/action-button.mjs';
 import { confirmAction } from '../dialog.mjs';
 import { Icon } from '../icons.mjs';
-import { usePrefixedId } from '../ui.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

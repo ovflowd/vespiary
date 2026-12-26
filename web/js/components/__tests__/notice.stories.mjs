@@ -1,6 +1,7 @@
 import { html } from '../../lib/html.mjs';
 import { Notice } from '../notice.mjs';
-import { ErrorNotice, FormError } from '../ui.mjs';
+import { ErrorNotice } from '../ui/error-notice.mjs';
+import { FormError } from '../ui/form-error.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

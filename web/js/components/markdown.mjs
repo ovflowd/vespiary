@@ -7,6 +7,8 @@ import { parseMarkdown } from './markdown/parse.mjs';
 import { renderNodes } from './markdown/render.mjs';
 import { scrollParents } from './tooltip-placement.mjs';
 
+/** @import { RefObject } from 'preact' */
+
 export { Markdown };
 export { InlineCode } from './markdown/inline-code.mjs';
 
@@ -32,7 +34,7 @@ export const inlineMarkdown = (text, linked = true) =>
 
 /**
  * Cut the text again once it has loaded and when its size changes.
- * @param {import('preact').RefObject<HTMLElement|null>} ref - The box
+ * @param {RefObject<HTMLElement|null>} ref - The box
  * @param {string} body - Markdown in it
  * @param {boolean} expanded - Whether all of it shows
  * @param {()=>void} expand - Find in page has a match below the cut

@@ -62,10 +62,19 @@ const startSshd = async dir => {
     const child = spawn(path, ['-D', '-e', '-f', join(dir, 'sshd_config')], {
       stdio: ['ignore', 'ignore', 'pipe'],
     });
-    const started = await Promise.race([
-      once(child.stderr, 'data').then(([text]) => String(text)),
-      once(child, 'error').then(() => ''),
-    ]);
+    /** The first thing it says. */
+    const said = async () => {
+      const [text] = await once(child.stderr, 'data');
+
+      return String(text);
+    };
+    /** Nothing, when it cannot be run at all. */
+    const failed = async () => {
+      await once(child, 'error');
+
+      return '';
+    };
+    const started = await Promise.race([said(), failed()]);
     if (started.includes('Server listening')) {
       child.stderr.resume();
 

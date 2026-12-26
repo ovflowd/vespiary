@@ -1,10 +1,12 @@
 import { grantedIn, isGranted } from '#access/groups.mjs';
 import { can, historyGrants, projectResource } from '#access/index.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
+import { sqlList } from '#store/sql.mjs';
 
 import { digestBatch, digestLine } from './notifications.mjs';
 import { listensTo } from './permissions.mjs';
-import { sqlList, fromJson, toJson } from './utils.mjs';
 
+/** @import { inboxOf } from './notifications.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import {Person,ServiceDeps,Services,WebChatMessage} from './types.d.ts' */
 
@@ -40,7 +42,7 @@ export const messageOf = (row, lines) => {
 /**
  * @typedef {ServiceDeps & {
  * people: Services['people'],
- * inbox: (person: Person) => ReturnType<typeof import('./notifications.mjs').inboxOf>
+ * inbox: (person: Person) => ReturnType<typeof inboxOf>
  * }} ChatDeps
  */
 
@@ -272,7 +274,7 @@ const digestLines = async (deps, person, lines) => {
  * @param {ChatDeps} deps - Services
  * @param {string} personId - Thread owner
  * @param {View} [view] - Section of the transcript
- * @returns Visible rows and their current digest lines
+ * @returns {Promise<{ sql: string; params: string[]; lines: Map<string, string>; }>} Visible rows and their current digest lines
  */
 const visibility = async (deps, personId, view = 'all') => {
   const person = await deps.people.get(personId, { idOnly: true });

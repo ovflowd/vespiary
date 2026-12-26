@@ -2,6 +2,7 @@ import { hash } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { authOf } from '#api/auth/caller.mjs';
 import {
   jobFor,
   requireAdmin,
@@ -9,7 +10,8 @@ import {
   requireRole,
   requireWholeRead,
 } from '#api/auth/guard.mjs';
-import { authOf, mountRoutes, validate } from '#api/helpers.mjs';
+import { mountRoutes } from '#api/mount-routes.mjs';
+import { validate } from '#api/validation.mjs';
 import { nodeOf, requireNode } from '#cluster/binding.mjs';
 import { conflict, invalid } from '#core/errors.mjs';
 import { publicView } from '#services/git.mjs';
@@ -21,10 +23,12 @@ import { MAX_SIGN_BYTES } from './constants.mjs';
 import { doctorChecks } from './doctor.mjs';
 import { buildGrant, releaseGrants } from './grant.mjs';
 import { accountView } from './job-tools.mjs';
-import { manageRoutes, projectRows } from './routes-manage.mjs';
+import { projectRows } from './mapping-routes.mjs';
+import { manageRoutes } from './routes-manage.mjs';
 import { personalRoutes } from './routes-personal.mjs';
 import { signForJob } from './signing.mjs';
 
+/** @import { GrantDeps } from './grant.mjs' */
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { RouteSpec } from '#api/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -120,7 +124,7 @@ const sign = async (ctx, request) => {
  * @param {GitRouteContext} ctx - Route context
  * @param {string} nodeId - Authenticated node
  * @param {{jobId:string, leaseToken:string}} body - Attempt
- * @returns {import('./grant.mjs').GrantDeps} Grant dependencies
+ * @returns {GrantDeps} Grant dependencies
  */
 const grantDeps = (ctx, nodeId, { jobId, leaseToken }) => ({
   services: ctx.services,
@@ -198,8 +202,8 @@ export const registerGitRoutes = async (app, ctx) => {
       preHandler: admin,
       /**
        * Preview or apply an owner-confirmed plan.
-       * @param context - Primary
-       * @param request - Owner request
+       * @param {GitRouteContext} context - Primary
+       * @param {FastifyRequest} request - Owner request
        */
       handler: (context, request) => {
         const { actor, personId, tokenId } = authOf(request);

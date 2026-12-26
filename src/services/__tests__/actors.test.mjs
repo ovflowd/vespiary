@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { publicEventData } from '#services/logs.mjs';
+import { publicEventData } from '#services/logs/redaction.mjs';
+import { fromJson } from '#store/columns.mjs';
 import { createProject, createTestServices } from '#test/services.mjs';
 
 import { notifications } from '../notifications.mjs';
-import { fromJson } from '../utils.mjs';
 
 const orchestrator = 'token:orchestrator';
 

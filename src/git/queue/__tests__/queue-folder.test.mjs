@@ -4,7 +4,8 @@ import { describe, it } from 'node:test';
 import { createTestServices } from '#test/services.mjs';
 import { FOLDER_QUEUE } from '#web/lib/folder-queue.mjs';
 
-import { control, lanes } from '../merge.mjs';
+import { control } from '../control.mjs';
+import { lanes } from '../merge.mjs';
 import { digest } from '../policy.mjs';
 import { tick } from '../processor.mjs';
 import { readLane } from '../state.mjs';

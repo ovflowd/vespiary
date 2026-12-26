@@ -1,10 +1,12 @@
+/** @import { Queryable } from '../types.d.ts' */
+
 export const id = '063_merge_queue';
 export const sqlite = 'SELECT 1;';
 export const postgres = sqlite;
 
 /** Invalidate patch-only decisions. The leased worker verifies live refs and
  * records retirements with the normal audit service on its first pass.
- * @param {import('../types.d.ts').Queryable} db - Migration transaction */
+ * @param {Queryable} db - Migration transaction */
 export async function backfill(db) {
   await restoreApprovals(db);
   const rows = await db.all(
@@ -55,7 +57,7 @@ function decode(value) {
 }
 
 /** Restore only the daemon's own classified verdict, never an override.
- * @param {import('../types.d.ts').Queryable} db - Migration transaction */
+ * @param {Queryable} db - Migration transaction */
 async function restoreApprovals(db) {
   const roots = await db.all(
     "SELECT id,review_data FROM jobs WHERE review_status='approved'"

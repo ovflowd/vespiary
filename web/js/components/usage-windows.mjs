@@ -1,10 +1,11 @@
 import { DAY_S, HOUR_S, MINUTE_S, SECOND_MS } from '../lib/constants.mjs';
 import { ago, dateTime, pct } from '../lib/format.mjs';
-import { useTick } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { useLimits } from '../lib/resources.mjs';
+import { useTick } from '../lib/use-poll.mjs';
 import { Tooltip } from './tooltip.mjs';
-import { METER_HIGH, Meter, Time } from './ui.mjs';
+import { METER_HIGH, Meter } from './ui/meter.mjs';
+import { Time } from './ui/time.mjs';
 
 /** @import { Markup, UsageWindow } from '../types.d.ts' */
 

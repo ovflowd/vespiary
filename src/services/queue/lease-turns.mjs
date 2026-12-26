@@ -1,10 +1,11 @@
+import { sqlList } from '#store/sql.mjs';
+
 import {
   LEASE_CANDIDATES,
   LEASE_TURNS,
   MEMORY_PASS_MS,
 } from '../constants.mjs';
 import { getValue, setValue } from '../kv.mjs';
-import { sqlList } from '../utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { QueueDeps } from '../types.d.ts' */

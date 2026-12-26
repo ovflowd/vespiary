@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 
 import { html } from '../../lib/html.mjs';
-import { CheckField } from '../fields.mjs';
+import { CheckField } from '../fields/check-field.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
 

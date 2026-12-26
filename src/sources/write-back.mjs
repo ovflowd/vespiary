@@ -19,8 +19,6 @@ import {
 } from './write-outcome.mjs';
 import { applyWrite } from './writes.mjs';
 
-export { approvalHeading, proposeWrite } from './write-proposal.mjs';
-
 /**
  * @import {
  *   FileRemote,

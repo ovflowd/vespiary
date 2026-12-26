@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { isProcessAlive } from '#executor/proc.mjs';
+import { isProcessAlive } from '#core/proc.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
 import { waitUntil } from '#test/wait.mjs';
 import { KV_NAMESPACE } from '#updates/constants.mjs';

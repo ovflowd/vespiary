@@ -2,7 +2,7 @@ import { secretPaths } from '#config/settings.mjs';
 import { invalid } from '#core/errors.mjs';
 import { getAt, setAt } from '#core/value-path.mjs';
 import { VOICE_OPENAI_BASE } from '#messaging/constants.mjs';
-import { telegramApiRoot } from '#messaging/utils.mjs';
+import { telegramApiRoot } from '#messaging/telegram-api.mjs';
 
 import { isSecretRef, refToId } from './secrets.mjs';
 

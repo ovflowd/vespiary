@@ -3,7 +3,7 @@
 // `defaultAccount` of `src/services/git-accounts.mjs`, `listProfiles`,
 // `getProfile` and `defaultProfile` of `src/services/git-profiles.mjs` and
 // `getMapping` of `src/services/git.mjs`, with their queries unchanged.
-import { fromFlag, fromJson } from '#services/utils.mjs';
+import { fromFlag, fromJson } from '#store/columns.mjs';
 
 /** @import { Row, Store } from '#store/types.d.ts' */
 

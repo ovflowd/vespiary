@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 
 import { settingsInForce } from '#cluster/primary-rules.mjs';
-import { writeJsonAtomic } from '#core/fs.mjs';
+import { writeJsonAtomic } from '#core/atomic-write.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 
 import {

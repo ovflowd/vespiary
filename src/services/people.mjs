@@ -5,6 +5,10 @@ import { PLATFORMS } from '#config/constants.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
+import { bindOperations } from '#core/operations.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { fromJson, toFlag, toJson } from '#store/columns.mjs';
+import { forUpdate } from '#store/sql.mjs';
 
 import {
   MAX_PERSON_ALIASES,
@@ -26,14 +30,6 @@ import { toPeople, withAccess } from './people-read.mjs';
 import { describeRights, may, permissionsSchema } from './permissions.mjs';
 import { linkCodes, forgetRemoved, verifiedDm } from './private-chats.mjs';
 import { revokeOwnedBy } from './tokens.mjs';
-import {
-  bindOperations,
-  forUpdate,
-  fromJson,
-  parseInput,
-  toFlag,
-  toJson,
-} from './utils.mjs';
 import { removeAccessOf } from './web-credentials.mjs';
 
 /** @import { GitGone } from './git-personal.mjs' */
@@ -577,7 +573,6 @@ const authorize = async (deps, idOrName, action, scope = {}) => {
  * identities that prove who they are.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
- * @returns The people service
  */
 export const createPeopleService = deps =>
   bindOperations(deps, {

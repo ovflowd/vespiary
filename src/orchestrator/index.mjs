@@ -8,6 +8,7 @@ import { identityOf, orchestratorSpecs } from './instances.mjs';
 import { registerRoutes } from './routes.mjs';
 import { createTmux } from './tmux/client.mjs';
 
+/** @import { RouteContext } from '#api/types.d.ts' */
 /** @import { FastifyInstance } from 'fastify' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Module, ModuleContext } from '#src/types.d.ts' */
@@ -356,7 +357,7 @@ export const createOrchestratorModule = (options = {}) => {
      * exist.
      *
      * @param {FastifyInstance} app - The API server
-     * @param {import('#api/types.d.ts').RouteContext} ctx - The module context
+     * @param {RouteContext} ctx - The module context
      * @returns {Promise<void>}
      */
     async routes(app, ctx) {

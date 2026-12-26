@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 
-import { chatAvailable, chatIdentity, chatOpen } from '../lib/chat.mjs';
+import { chatAvailable, chatIdentity, chatOpen } from '../lib/chat/state.mjs';
 import { RELEASES_URL } from '../lib/constants.mjs';
 import { plural } from '../lib/format.mjs';
 import { useMedia } from '../lib/hooks.mjs';
@@ -14,7 +14,7 @@ import { authState, signOut } from '../lib/session.mjs';
 import { status } from '../lib/status.mjs';
 import { cycleTheme, theme } from '../lib/theme.mjs';
 import { toastError } from '../lib/toast.mjs';
-import { IconButton } from './buttons.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { useChat } from './chat/dock.mjs';
 import { ChatButton, ChatDock } from './chat/panel.mjs';
 import { Icon } from './icons.mjs';
@@ -24,6 +24,7 @@ import { Bell, Notifications } from './notifications.mjs';
 import { Tooltip } from './tooltip.mjs';
 import { FooterIdentity } from './user-link.mjs';
 
+/** @import { Ref } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
 
 const THEME_TEXT = {
@@ -262,7 +263,7 @@ const SidebarHeading = props => {
  * Opens the drawer on small screens. While it is closed, a dot and the tooltip
  * sum up the queues it hides.
  *
- * @param {{ buttonRef: import('preact').Ref<HTMLButtonElement>, open: boolean, onOpen: () => void }} props
+ * @param {{ buttonRef: Ref<HTMLButtonElement>, open: boolean, onOpen: () => void }} props
  * - Where to keep the button, whether the drawer is open and how to open it
  * @returns {Markup} The menu button
  */
@@ -297,11 +298,10 @@ const SMALL_SCREEN = '(max-width: 900px)';
 /**
  * The navigation as a drawer on a small screen. It behaves like a dialog:
  * opening it moves focus to its first page, and closing it gives focus back
- * to the menu button.
+ * to the menu button. Returns the drawer's state, what changes it, and refs for
+ * its button and itself.
  *
  * @param {boolean} small - Whether the screen shows the drawer at all
- * @returns The drawer's state, what changes it, and refs for its button and
- * itself
  */
 const useDrawer = small => {
   const [wanted, setOpen] = useState(false);

@@ -22,7 +22,7 @@ import { basename, dirname } from 'node:path';
 import { FOLDER_FLAGS } from '#cluster/files/directory.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
-import { isNotFound } from '#core/fs.mjs';
+import { isNotFound } from '#core/file-entry.mjs';
 
 import { changeable, pathForHand } from './git-jail/fixed.mjs';
 

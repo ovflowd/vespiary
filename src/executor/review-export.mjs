@@ -121,7 +121,7 @@ export const settleExport = async ({ spec, files, env }) => {
  * @param {string} commit - Full object id
  * @param {string} scratch - Fresh private directory containing export/
  * @param {string} path - Executable search path
- * @returns The repository and Git for it
+ * @returns {Promise<{ git: (args: string[], input?: string) => Promise<string>; repo: string; }>} The repository and Git for it
  */
 const privateIndex = async (source, commit, scratch, path) => {
   const repo = join(scratch, 'index');

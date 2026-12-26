@@ -1,4 +1,5 @@
-import { SearchField, SelectField } from '../../components/fields.mjs';
+import { SearchField } from '../../components/fields/search-field.mjs';
+import { SelectField } from '../../components/fields/select-field.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
 import { html } from '../../lib/html.mjs';
 import { setQuery } from '../../lib/router.mjs';

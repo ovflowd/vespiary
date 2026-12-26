@@ -1,6 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import {
   PageBudget,
@@ -9,8 +8,10 @@ import {
   RecoveryError,
   REPLAY,
 } from '../lib/paging.mjs';
+import { useResource } from '../lib/use-resource.mjs';
 import { SkeletonCard, SkeletonRow } from './skeleton.mjs';
 
+/** @import { RefObject } from 'preact' */
 /** @import { Markup } from '../types.d.ts' */
 
 /**
@@ -32,7 +33,11 @@ const usePaged = (key, next) => {
  * @param {string|null} next - Cursor or end
  * @param {(cursor:string,signal:AbortSignal,budget:PageBudget)=>Promise<number>} append - Returns how many rows were added
  * @param {PageBudget} [initial] - Budget used to seed this list
- * @returns The state for the footer and table
+ * @returns {{
+ * busy: boolean, failed: boolean, reload: boolean, message: string,
+ * next: string | null, load: (manual?: boolean) => Promise<void>,
+ * paused: boolean, empty: number, paged: boolean
+ * }} The state for the footer and table
  */
 export const usePaging = (key, next, append, initial) => {
   const operation = useMemo(
@@ -102,7 +107,10 @@ export const usePaging = (key, next, append, initial) => {
  * @param {string | object} key - Applied filters or authoritative snapshot
  * @param {{items:any[],next:string|null}|undefined} first - Current first page
  * @param {(cursor:string,signal:AbortSignal)=>Promise<{items:any[],next:string|null}>} read - Fetch another page
- * @returns Combined rows and paging state
+ * @returns {{
+ * items: Awaited<ReturnType<PageReader>>['items'],
+ * paging: ReturnType<typeof usePaging> & {count: number}, hasOlder: boolean
+ * }} Combined rows and paging state
  */
 export const useOlderPages = (key, first, read) => {
   const [extra, setExtra] = useState(
@@ -157,7 +165,7 @@ const scrollRoot = marker => {
 
 /**
  * @param {number} empty - Consecutive pages without new rows
- * @returns Visible status at the automatic request limit
+ * @returns {string} Visible status at the automatic request limit
  */
 const searchStatus = empty =>
   empty
@@ -169,7 +177,7 @@ const searchStatus = empty =>
  * @param {Paging} paging - Current page and request state
  * @param {boolean} automatic - Whether scrolling may request another page
  * @param {boolean} up - Watch the top edge for prepended history
- * @returns The footer marker
+ * @returns {RefObject<HTMLDivElement | null>} The footer marker
  */
 const usePrefetch = ({ next, busy, failed, paused, load }, automatic, up) => {
   const marker = useRef(/** @type {HTMLDivElement|null} */ (null));
@@ -279,7 +287,7 @@ export const PagingFooter = ({
  * @param {T[]} rows - Rows in display order
  * @param {string} [key] - Filter identity
  * @param {number} [size] - Batch size
- * @returns Visible rows and their continuation
+ * @returns {{items:T[],paging:Paging|null}} Visible rows and their continuation
  */
 export const useWindowedList = (rows, key = '', size = 50) => {
   const [limit, setLimit] = useState(size);
@@ -308,7 +316,9 @@ export const useWindowedList = (rows, key = '', size = 50) => {
  * @param {PageReader} read - Filtered page request
  * @param {AbortSignal} signal - Lifetime of this refresh
  * @param {any[]} previous - Rows visible before this refresh
- * @returns Refreshed list and the remaining automatic request budget
+ * @returns {Promise<Awaited<ReturnType<PageReader>> & {
+ * budget: PageBudget
+ * }>} Refreshed list and remaining automatic request budget
  */
 const refreshRange = async (read, signal, previous) => {
   const budget = new PageBudget(1);
@@ -342,7 +352,6 @@ const refreshRange = async (read, signal, previous) => {
  * @param {string} key - Applied filters
  * @param {PageReader} read - Fetch one page
  * @param {string[]} events - Live changes
- * @returns Resource with all loaded items
  */
 export const useCursorList = (key, read, events) => {
   const previous = useRef(/** @type {any[]} */ ([]));
@@ -406,7 +415,7 @@ export const useCursorList = (key, read, events) => {
  * @param {(params:string,signal:AbortSignal)=>Promise<any>} get - Filtered endpoint
  * @param {string} field - Response collection
  * @param {string[]} events - Live changes
- * @returns Paged collection
+ * @returns {ReturnType<typeof useCursorList>} Paged collection
  */
 export const useIdList = (key, get, field, events) =>
   useCursorList(
@@ -429,7 +438,7 @@ export const useIdList = (key, get, field, events) =>
  * @param {string} key - Stream identity
  * @param {string|null} cursor - Previous page
  * @param {(cursor:string,signal:AbortSignal,budget:PageBudget)=>Promise<{count:number,insert:()=>void}>} read - Fetch without changing layout
- * @returns Paging state for a top sentinel
+ * @returns {ReturnType<typeof usePaging>} Paging state for a top sentinel
  */
 export const usePrepend = (box, key, cursor, read) => {
   const anchor = useRef(/** @type {number|null} */ (null));

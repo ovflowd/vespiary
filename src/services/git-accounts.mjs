@@ -2,7 +2,9 @@ import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { parseInput } from '#core/validation.mjs';
 import { apiBase } from '#git/hosts.mjs';
+import { fromJson, toFlag, toJson } from '#store/columns.mjs';
 
 import { cleanCheck, readAccount } from './git-account-check.mjs';
 import {
@@ -25,9 +27,10 @@ import {
 } from './git-records.mjs';
 import { forgetIntegration } from './integration-cache.mjs';
 import { refToId } from './secrets.mjs';
-import { fromJson, parseInput, toFlag, toJson } from './utils.mjs';
 
-/** @import { SqlValue } from '#store/types.d.ts' */
+/** @import { Connection } from '#src/githosts/types.d.ts' */
+/** @import { input, output } from 'zod' */
+/** @import { Row, SqlValue } from '#store/types.d.ts' */
 /**
  * @import {
  *   GitAccountRecord,
@@ -100,8 +103,8 @@ export const defaultAccount = async (deps, host) => {
  *
  * @param {AccountDeps} deps - The store,
  * transactor, clock and secrets
- * @param {import('zod').input<typeof accountCreate>} input - The account
- * @param {import('#src/githosts/types.d.ts').Connection} [connection] - Verified grant state
+ * @param {input<typeof accountCreate>} input - The account
+ * @param {Connection} [connection] - Verified grant state
  * @returns {Promise<GitAccountRecord>} The account
  */
 export const createAccount = async (deps, input, connection) => {
@@ -170,7 +173,7 @@ export const createAccount = async (deps, input, connection) => {
  * Only a replacement sign-in may change a CLI credential or its destination.
  *
  * @param {GitAccountRecord} account - Current account
- * @param {import('zod').input<typeof accountUpdate>} data - Changes
+ * @param {input<typeof accountUpdate>} data - Changes
  * @param {string} [expectedDir] - Sign-in generation
  * @returns {void}
  */
@@ -184,8 +187,8 @@ const checkCliUpdate = (account, data, expectedDir) => {
   }
 };
 
-/** @typedef {{state?:import('#src/githosts/types.d.ts').Connection, revision:number}} ConnectionUpdate */
-/** @typedef {import('zod').output<typeof accountUpdate>} AccountPatch */
+/** @typedef {{state?:Connection, revision:number}} ConnectionUpdate */
+/** @typedef {output<typeof accountUpdate>} AccountPatch */
 
 /**
  * Whether a patch sends the credential to another API. The default URL written
@@ -315,7 +318,7 @@ const columnsOf = (deps, account, data, connection) => {
  * Replace a credential and its grant metadata in the same transaction.
  * @param {AccountDeps} deps - Services
  * @param {string} idOrLabel - Account identifier
- * @param {import('zod').input<typeof accountUpdate>} patch - Changes
+ * @param {input<typeof accountUpdate>} patch - Changes
  * @param {string|ConnectionUpdate} [expected] - CLI generation or managed connection revision
  * @returns {Promise<GitAccountRecord>} Updated account
  */

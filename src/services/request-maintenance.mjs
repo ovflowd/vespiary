@@ -1,6 +1,7 @@
+import { forUpdate } from '#store/sql.mjs';
+
 import { cancel } from './approvals.mjs';
 import { reply } from './request-thread.mjs';
-import { forUpdate } from './utils.mjs';
 
 /** @import { ServiceDeps } from './types.d.ts' */
 

@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { gateCheck } from '#cli/doctor/environment.mjs';
-import { isProcessAlive } from '#executor/proc.mjs';
+import { isProcessAlive } from '#core/proc.mjs';
 import { accountHome } from '#providers/accounts.mjs';
 import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { readStatusLineWindows } from '#providers/claude/status-line.mjs';
@@ -48,7 +48,8 @@ import { drafts, logins } from './fixtures/login-panes.mjs';
 import { paneFixture as fixture } from './fixtures/pane-fixture.mjs';
 import { steppedTurns } from './fixtures/stepped.mjs';
 
-/** @import { InteractiveSeed } from '#providers/types.d.ts' */
+/** @import { DetectResult, InteractiveSeed } from '#providers/types.d.ts' */
+/** @import { TestContext } from 'node:test' */
 
 const MIN = 60_000;
 
@@ -2510,7 +2511,7 @@ describe('orchestrator controller (headless mode)', () => {
   /**
    * Starts a turn whose CLI started a command that ignores SIGTERM.
    *
-   * @param {import('node:test').TestContext} t
+   * @param {TestContext} t
    * @param {Parameters<typeof cliWithCommand>[0]} [options]
    */
   const startCommand = async (t, options) => {
@@ -2732,7 +2733,7 @@ describe('orchestrator controller (accounts, detection and diagnostics)', () => 
   });
 
   it('detects the provider again on a manual restart, and says when its CLI is not executable', async () => {
-    /** @type {{ detected: import('#providers/types.d.ts').DetectResult }} */
+    /** @type {{ detected: DetectResult }} */
     const options = {
       detected: {
         installed: false,

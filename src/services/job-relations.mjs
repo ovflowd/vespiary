@@ -1,7 +1,7 @@
 import { scrubText } from '#core/scrub.mjs';
-
-import { fromJson, sqlList, num } from './utils.mjs';
-/** @import {Job,ServiceDeps} from './types.d.ts' */
+import { fromJson, num } from '#store/columns.mjs';
+import { sqlList } from '#store/sql.mjs';
+/** @import { Job, ServiceDeps, SqlCondition } from './types.d.ts' */
 /** @import {JobLink} from './models.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
 
@@ -156,7 +156,7 @@ export async function setStack({ store, tx }, job, detached, by) {
 }
 
 /** @param {string} [type] - Outgoing relation
- * @returns {import('./types.d.ts').SqlCondition} Scope-safe relation filter */
+ * @returns {SqlCondition} Scope-safe relation filter */
 export function relationFilter(type) {
   return (
     type && [

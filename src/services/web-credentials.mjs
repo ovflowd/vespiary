@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import { CONFIRMED_MS } from '#access/sensitive.mjs';
 import { conflict, notFound } from '#core/errors.mjs';
+import { parseInput } from '#core/validation.mjs';
+import { fromJson, num, toBuffer, toJson } from '#store/columns.mjs';
 
 import { guardNewPasskey } from './git-personal.mjs';
 import {
@@ -9,7 +11,6 @@ import {
   keepingOwnerAccess,
   lockPeople,
 } from './people-checks.mjs';
-import { fromJson, num, parseInput, toBuffer, toJson } from './utils.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { GitGone } from './git-personal.mjs' */

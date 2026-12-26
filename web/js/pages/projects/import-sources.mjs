@@ -1,4 +1,4 @@
-import { accountIcon, kindLabel } from './sources.mjs';
+import { accountIcon, kindLabel } from '../../lib/project-sources.mjs';
 
 /**
  * The repositories the Import dialog asks of an account at once. An account

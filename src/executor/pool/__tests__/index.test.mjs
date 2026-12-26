@@ -5,7 +5,7 @@ import os from 'node:os';
 import { join } from 'node:path';
 import { it } from 'node:test';
 
-import { writeJsonAtomic } from '#core/fs.mjs';
+import { writeJsonAtomic } from '#core/atomic-write.mjs';
 import { STOP_FILE } from '#executor/constants.mjs';
 import { newTrackedJob } from '#executor/job-files.mjs';
 import { waitingForMemory } from '#executor/limits.mjs';

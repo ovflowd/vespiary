@@ -1,20 +1,27 @@
 import { api } from '../lib/api.mjs';
 import { dateTime } from '../lib/format.mjs';
-import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { href, jobPath, navigate } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
-import { ActionButton, CopyButton } from './buttons.mjs';
+import { useResource } from '../lib/use-resource.mjs';
+import { ActionButton } from './buttons/action-button.mjs';
+import { CopyButton } from './buttons/copy-button.mjs';
+import { ChipsField } from './chips-field.mjs';
 import { countWords } from './count-label.mjs';
-import { CheckField, ChipsField } from './fields.mjs';
+import { CheckField } from './fields/check-field.mjs';
 import { Tooltip } from './tooltip.mjs';
-import { Badge, ErrorNotice, Time } from './ui.mjs';
+import { Badge } from './ui/badge.mjs';
+import { ErrorNotice } from './ui/error-notice.mjs';
+import { Time } from './ui/time.mjs';
+
+/** @import { Tone } from '../types.d.ts' */
+/** @import { DraftForm } from './draft-status.mjs' */
 
 /** @typedef {{state:string,url?:string,failures?:string[]}} Chip */
 /** @typedef {{project:string,name:string,sha:string,url?:string}} Target */
 /** @typedef {{observe:boolean,workflows:string[],notify:boolean}} Settings */
-/** @type {Record<string,import('../types.d.ts').Tone>} */
+/** @type {Record<string,Tone>} */
 const tones = {
   passing: 'ok',
   queued: 'info',
@@ -133,7 +140,7 @@ export function RefreshCi({ project, jobId }) {
     : null;
 }
 
-/** @param {{value:Settings,form?:import('./draft-status.mjs').DraftForm,onChange:(settings:Settings)=>void}} props - Project overrides */
+/** @param {{value:Settings,form?:DraftForm,onChange:(settings:Settings)=>void}} props - Project overrides */
 export function CiSettings({ value, form, onChange }) {
   return html`<fieldset class="stack">
     <legend>Continuous integration</legend>

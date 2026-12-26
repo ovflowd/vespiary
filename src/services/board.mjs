@@ -1,11 +1,12 @@
 import { z } from 'zod';
 
 import { invalid } from '#core/errors.mjs';
+import { bindOperations } from '#core/operations.mjs';
 import { cutText } from '#core/text.mjs';
+import { parseInput } from '#core/validation.mjs';
 
 import { SERIALIZABLE } from './constants.mjs';
 import { getValue, setValue } from './kv.mjs';
-import { bindOperations, parseInput } from './utils.mjs';
 
 /** @import { Actor, Board, BoardSection, BoardService, ServiceDeps } from './types.d.ts' */
 
@@ -309,7 +310,6 @@ const pruneSections = (deps, keep, actor) =>
  * The orchestrator's published status text.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
- * @returns The board service
  */
 export const createBoardService = deps =>
   bindOperations(deps, {

@@ -7,6 +7,7 @@ import {
   crossfade,
 } from '../skeleton.mjs';
 
+/** @import { Paging } from '../paging.mjs' */
 /** @import { Column, Markup } from '../../types.d.ts' */
 
 /**
@@ -104,7 +105,7 @@ const scrollable = box => {
  * A data table with an accessible caption, inside a scroll container.
  *
  * @param
- * {{ footer?: Markup, caption: Markup, columns: (Column | null)[], busy?: boolean, paging?: import('../paging.mjs').Paging | null, detail?: boolean, card?: boolean, class?: string, children: Markup }}
+ * {{ footer?: Markup, caption: Markup, columns: (Column | null)[], busy?: boolean, paging?: Paging | null, detail?: boolean, card?: boolean, class?: string, children: Markup }}
  * props - Caption, column headers (null ones are skipped), `card` to sit in a
  * card of its own edge to edge, the wrapper's classes, and the rows
  * @returns {Markup} The table

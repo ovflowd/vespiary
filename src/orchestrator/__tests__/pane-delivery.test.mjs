@@ -6,14 +6,14 @@ import { createClaudeAdapter } from '#providers/claude/index.mjs';
 import { createCodexAdapter } from '#providers/codex/index.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
+import { submittedLine } from '../composer.mjs';
 import { nudgeText } from '../messages.mjs';
 import {
   classifyPane,
   emptyPrompt,
   promptInput,
-  submittedLine,
   typedLine,
-} from '../pane.mjs';
+} from '../pane-input.mjs';
 import { createTmux } from '../tmux/client.mjs';
 import { queuedMessages } from '../wake-events.mjs';
 import { requestKey } from '../wake.mjs';

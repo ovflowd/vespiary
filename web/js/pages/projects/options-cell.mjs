@@ -1,8 +1,8 @@
-import { Badge } from '../../components/ui.mjs';
+import { Badge } from '../../components/ui/badge.mjs';
 import { clusterPush, CLUSTER_PUSH_NOTE } from '../../lib/branch-push.mjs';
 import { DASH } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
-import { isFileProject } from './sources.mjs';
+import { isFileProject } from '../../lib/project-sources.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

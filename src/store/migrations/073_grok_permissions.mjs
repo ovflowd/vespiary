@@ -1,12 +1,14 @@
 import { grokExtraArgs } from '#config/grok-args.mjs';
 
+/** @import { Queryable } from '../types.d.ts' */
+
 export const id = '073_grok_permissions';
 export const sqlite = '';
 export const postgres = '';
 
 /**
  * Remove legacy blanket approvals before the stricter settings schema loads.
- * @param {import('../types.d.ts').Queryable} db - Migration transaction
+ * @param {Queryable} db - Migration transaction
  */
 export async function backfill(db) {
   const row = await db.get(

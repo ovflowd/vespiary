@@ -21,6 +21,8 @@ import { codeBlocksOf } from '#scripts/docs/markdown.mjs';
 import { ROOT, readText } from '#test/repo.mjs';
 import { tarballDownloadSteps } from '#updates/system.mjs';
 
+/** @import { SpawnSyncReturns } from 'node:child_process' */
+
 const packageJson = await readText('package.json');
 /** The release that the install guides and the Compose example name. */
 const { version } = JSON.parse(packageJson);
@@ -316,7 +318,7 @@ it('installs only after successful downloads and verification of the exact tarba
       script = await releaseInstallExample(source);
     }
     for (const [shell, executable] of shells) {
-      /** @type {import('node:child_process').SpawnSyncReturns<string>} */
+      /** @type {SpawnSyncReturns<string>} */
       const syntax = spawnSync(executable, ['-n'], {
         ...options,
         input: script,

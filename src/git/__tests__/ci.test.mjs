@@ -18,6 +18,7 @@ import { poll } from '../ci/observer.mjs';
 import { hostDeps } from '../host-deps.mjs';
 import { createGitModule } from '../index.mjs';
 
+/** @import { TestServices } from '#test/types.d.ts' */
 /** @import {Services} from '#services/types.d.ts' */
 /** @import {FetchLike} from '../types.d.ts' */
 
@@ -263,7 +264,7 @@ it('keeps a dismissed CI incident hidden when the next commit also fails', async
 const APP_KEY = appKey();
 
 /** Issue installation tokens for the same movable repository.
- * @param {import('#test/types.d.ts').TestServices} t - Fixture */
+ * @param {TestServices} t - Fixture */
 function appHost(t) {
   const repo = fake();
   const state = Object.assign(repo.state, {

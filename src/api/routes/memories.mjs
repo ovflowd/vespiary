@@ -1,14 +1,17 @@
 import { forbidden } from '#core/errors.mjs';
 import { memoryInput } from '#services/memories.mjs';
 
+import { batchAudit } from '../audit.mjs';
+import { authOf } from '../auth/caller.mjs';
 import { requireRole, scopedJob } from '../auth/guard.mjs';
 import { readScope } from '../auth/scope.mjs';
 import { READ_ROLES } from '../constants.mjs';
-import { authOf, batchAudit, mountRoutes, validate } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { validate } from '../validation.mjs';
 
 /** @import {Auth,RouteContext} from '../types.d.ts' */
 /** @import {Services} from '#services/types.d.ts' */
-/** @import {FastifyInstance} from 'fastify' */
+/** @import { FastifyInstance, FastifyRequest } from 'fastify' */
 
 /**
  * Never accept a person id, author or agent job from command arguments.
@@ -68,8 +71,8 @@ export const registerMemoryRoutes = async (app, ctx) => {
       preHandler: requireRole(...READ_ROLES, 'agent'),
       /**
        * Dispatch the validated command.
-       * @param context - Services
-       * @param request - HTTP request
+       * @param {RouteContext} context - Services
+       * @param {FastifyRequest} request - HTTP request
        */
       handler: (context, request) =>
         memoryCommand(

@@ -1,14 +1,21 @@
 import { assertConfirmed, counted, shown } from '#access/sensitive.mjs';
 import { forbidden } from '#core/errors.mjs';
+import { control, controls } from '#git/queue/control.mjs';
 import { NEEDS_OWNER } from '#git/queue/landing-approval.mjs';
-import { control, controls, lanes } from '#git/queue/merge.mjs';
+import { lanes } from '#git/queue/merge.mjs';
 
+import { batchAudit } from '../audit.mjs';
+import { authOf } from '../auth/caller.mjs';
 import { requireAdmin } from '../auth/guard.mjs';
 import { isPersonToken } from '../auth/rights.mjs';
-import { authOf, batchAudit, validate } from '../helpers.mjs';
+import { validate } from '../validation.mjs';
 import { landingView } from './landing-view.mjs';
 
-/** @import {Auth,RouteSpec} from '../types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Viewed } from './landing-view.mjs' */
+/** @import { FastifyRequest } from 'fastify' */
+/** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
+/** @import { output } from 'zod' */
 
 /** Whether a caller acts as an owner of the queue, over HTTP and MCP alike: a
  * passkey session or the server's own socket does, a token never.
@@ -23,8 +30,8 @@ export const MERGE_ROUTES = [
     preHandler: requireAdmin(),
     /**
      * Lists queues.
-     * @param ctx - Daemon
-     * @param request - Who looks at them
+     * @param {RouteContext} ctx - Daemon
+     * @param {FastifyRequest} request - Who looks at them
      */
     async handler(ctx, request) {
       const queues = await lanes(ctx);
@@ -38,7 +45,7 @@ export const MERGE_ROUTES = [
       );
       const labels = await ctx.services.jobs.mergeLabels([...new Set(ids)]);
       const refused = await readRefusals(ctx, queues);
-      /** @type {Map<string,import('./landing-view.mjs').Viewed>} */
+      /** @type {Map<string,Viewed>} */
       const views = new Map();
       for (const queue of queues) {
         const undecided = queue.entries.filter(
@@ -82,8 +89,8 @@ export const MERGE_ROUTES = [
     sensitive: { lines: ['landing'] },
     /**
      * Changes the queue.
-     * @param ctx - Daemon
-     * @param request - Queue command
+     * @param {RouteContext} ctx - Daemon
+     * @param {FastifyRequest} request - Queue command
      */
     handler: async (ctx, request) => {
       const auth = authOf(request);
@@ -111,9 +118,12 @@ export const MERGE_ROUTES = [
     },
   },
 ];
-/** @param {import('#src/types.d.ts').ModuleContext} ctx - Daemon
+/**
+ * @param {ModuleContext} ctx - Daemon
  * @param {Awaited<ReturnType<typeof lanes>>} queues - Every queue
- * @returns Approved work outside the queues, which must not hide them if it fails */
+ * @returns {ReturnType<ModuleContext['services']['jobs']['refusals']>} Approved
+ * work outside the queues, which must not hide them if it fails
+ */
 async function readRefusals(ctx, queues) {
   try {
     return await ctx.services.jobs.refusals(queues);
@@ -127,8 +137,8 @@ async function readRefusals(ctx, queues) {
  * with its passkey in the last ten minutes. Tokens and the CLI socket never
  * pass.
  *
- * @param {import('#src/types.d.ts').ModuleContext} ctx - Daemon
- * @param {import('../types.d.ts').Auth} auth - Request identity
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Auth} auth - Request identity
  * @param {string} sentence - What would happen, for the prompt
  * @param {number} [now] - As of `assertConfirmed`
  * @returns {Promise<void>}
@@ -152,7 +162,7 @@ export async function assertLandingConfirmed(ctx, auth, sentence, now) {
 /**
  * What a command of the queue lands or lets land, as a sentence says it.
  *
- * @param {import('zod').output<typeof controls>} input - The command
+ * @param {output<typeof controls>} input - The command
  * @returns {string} The sentence
  */
 const landingSentence = ({ action, id, base, hours, outcome }) => {

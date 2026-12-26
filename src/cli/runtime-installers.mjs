@@ -2,7 +2,7 @@ import { delimiter, join } from 'node:path';
 
 import { invalid } from '#core/errors.mjs';
 import { runCommand } from '#core/process.mjs';
-import { runInstallerScript } from '#providers/installers.mjs';
+import { runInstallerScript } from '#providers/installer-download.mjs';
 
 import {
   INSTALL_TIMEOUT_MS,

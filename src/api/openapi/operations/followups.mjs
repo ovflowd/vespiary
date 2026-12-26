@@ -1,4 +1,3 @@
-import { idParams } from '#api/helpers.mjs';
 import {
   cleanUpInput,
   jobInput,
@@ -6,11 +5,14 @@ import {
   exportInput,
   followupQuery,
 } from '#api/routes/followups.mjs';
+import { idParams } from '#api/validation.mjs';
 
 import { V1 } from '../constants.mjs';
 import { ADMIN, READ } from '../roles.mjs';
 
-/** @type {import('../types.d.ts').Operation[]} */
+/** @import { Operation } from '../types.d.ts' */
+
+/** @type {Operation[]} */
 export const FOLLOWUP_OPERATIONS = [
   {
     method: 'POST',

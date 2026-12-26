@@ -25,7 +25,7 @@ import type { createIntegrationCacheService } from './integration-cache.mjs';
 import type { createJobsService } from './jobs.mjs';
 import type { createLeasesService } from './leases.mjs';
 import type { LogCategory, LogLevelName } from './log-levels.mjs';
-import type { createLogsService } from './logs.mjs';
+import type { createLogsService } from './logs/index.mjs';
 import type {
   AccountTester,
   Identities,

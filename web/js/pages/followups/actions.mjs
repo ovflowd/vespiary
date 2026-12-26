@@ -1,20 +1,21 @@
 import { useState } from 'preact/hooks';
 
-import { ActionButton, CopyButton } from '../../components/buttons.mjs';
+import { ActionButton } from '../../components/buttons/action-button.mjs';
+import { CopyButton } from '../../components/buttons/copy-button.mjs';
 import {
   DialogActions,
   Modal,
   confirmAction,
 } from '../../components/dialog.mjs';
-import { TextField } from '../../components/fields.mjs';
+import { TextField } from '../../components/fields/text-field.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { RowAction } from '../../components/row-actions.mjs';
 import { Toggletip } from '../../components/tooltip.mjs';
 import { api } from '../../lib/api.mjs';
 import { useDraftValue } from '../../lib/draft-scope.mjs';
-import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
 import { bulkScope, siteOf } from './filters.mjs';
 
 /** Match the open group partition in followup-groups.mjs across member changes.

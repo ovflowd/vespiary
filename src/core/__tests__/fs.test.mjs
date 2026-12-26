@@ -15,15 +15,13 @@ import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { gzipSync } from 'node:zlib';
 
-import {
-  pathExists,
-  readFrom,
-  readJson,
-  readTail,
-  readTailOrGzipped,
-  writeFileAtomic,
-  writeJsonAtomic,
-} from '../fs.mjs';
+import { writeFileAtomic, writeJsonAtomic } from '../atomic-write.mjs';
+import { pathExists } from '../file-entry.mjs';
+import { readFrom } from '../file-follow.mjs';
+import { readTail, readTailOrGzipped } from '../file-tail.mjs';
+import { readJson } from '../fs.mjs';
+
+/** @import { FileHandle } from 'node:fs/promises' */
 
 const dir = await mkdtemp(join(tmpdir(), 'vespiary-fs-'));
 after(() => rm(dir, { recursive: true, force: true }));
@@ -89,7 +87,7 @@ describe('fs helpers', () => {
       Object.getPrototypeOf(handle),
       'read',
       /**
-       * @this {import('node:fs/promises').FileHandle}
+       * @this {FileHandle}
        * @param {Buffer} buffer
        * @param {number} offset
        * @param {number} length

@@ -2,7 +2,7 @@ import { DAY_MS } from '#core/constants.mjs';
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { REFUSED } from '#services/refusals.mjs';
 
-import { control } from './merge.mjs';
+import { control } from './control.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Enrollment} from './merge.mjs' */

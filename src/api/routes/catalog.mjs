@@ -20,12 +20,15 @@ import { bundledSkills } from '#services/catalog/market-sources.mjs';
 import { compareVersions } from '#updates/versions.mjs';
 import { connectionKind } from '#web/lib/terms.mjs';
 
+import { audit } from '../audit.mjs';
+import { authOf } from '../auth/caller.mjs';
 import { requireAdmin } from '../auth/guard.mjs';
-import { authOf, audit, mountRoutes, validate } from '../helpers.mjs';
+import { mountRoutes } from '../mount-routes.mjs';
+import { validate } from '../validation.mjs';
 
-/** @import {FastifyInstance, FastifyRequest} from 'fastify' */
-/** @import {SensitiveAction} from '#access/sensitive.mjs' */
-/** @import {Action} from '#services/catalog/hub-index.mjs' */
+/** @import { Action } from '#services/catalog/hub-index.mjs' */
+/** @import { FastifyInstance, FastifyRequest } from 'fastify' */
+/** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import {RouteContext,RouteSpec} from '../types.d.ts' */
 
 export const catalogRequest = z.union(
@@ -92,7 +95,7 @@ const routes = [
     handler:
       /**
        * Review declarations.
-       * @param ctx - Services
+       * @param {RouteContext} ctx - Services
        */ async ctx => {
         const catalog = await readCatalog(ctx.services);
         const ids = await ctx.services.kv.keys('catalog-jobs');
@@ -122,8 +125,8 @@ const routes = [
     handler:
       /**
        * Apply one owner action.
-       * @param ctx - Services
-       * @param request - Owner request
+       * @param {RouteContext} ctx - Services
+       * @param {FastifyRequest} request - Owner request
        */ async (ctx, request) => {
         const body = termsBody(request.body);
         const input = validate(catalogRequest, body, 'body');
@@ -189,7 +192,7 @@ export async function registerCatalogRoutes(app, ctx) {
 }
 
 /** Keep acknowledgement fields out of both audit and installation history.
- * @param {import('#services/catalog/hub-index.mjs').Action} input - Catalog action */
+ * @param {Action} input - Catalog action */
 function auditData(input) {
   if (input.action === 'hub') {
     return { trustUnsigned: input.hub.trustUnsigned ?? false };
@@ -201,7 +204,7 @@ function auditData(input) {
   return {};
 }
 
-/** @param {import('#services/catalog/hub-index.mjs').Action} input - Catalog action */
+/** @param {Action} input - Catalog action */
 function targetOf(input) {
   if ('name' in input) {
     return input.name;
@@ -209,7 +212,7 @@ function targetOf(input) {
   return input.action === 'hub' ? input.hub.name : input.server.name;
 }
 
-/** @param {import('#services/catalog/hub-index.mjs').Action} input - Reviewed action
+/** @param {Action} input - Reviewed action
  * @param {Awaited<ReturnType<typeof readCatalog>>} state - Prior declarations */
 function transition(input, state) {
   if (input.action === 'source') {
@@ -236,7 +239,7 @@ function transition(input, state) {
   }
   return pinTransition(input, state ?? { servers: {}, skills: {}, hubs: {} });
 }
-/** @param {Extract<import('#services/catalog/hub-index.mjs').Action,{checksum:string}>} input - Pin
+/** @param {Extract<Action,{checksum:string}>} input - Pin
  * @param {NonNullable<Awaited<ReturnType<typeof readCatalog>>>} state - Prior catalog */
 function pinTransition(input, state) {
   if (input.action === 'scope') {

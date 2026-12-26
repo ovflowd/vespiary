@@ -3,10 +3,13 @@ import { conflict } from '#core/errors.mjs';
 import { CLAIM_PREFIX } from './constants.mjs';
 import { orchestratorOfScope } from './instances.mjs';
 
+/** @import { Clock } from '#core/types.d.ts' */
+/** @import { Services } from '#services/types.d.ts' */
+
 /**
  * Respect a request's active claim when acting as an orchestrator.
- * @param {Pick<import('#services/types.d.ts').Services, 'leases'>} services - Request leases
- * @param {import('#core/types.d.ts').Clock} clock - Lease clock
+ * @param {Pick<Services, 'leases'>} services - Request leases
+ * @param {Clock} clock - Lease clock
  * @param {{role: string, scope?: string|null}} auth - Authenticated caller
  * @param {string} id - Request
  */

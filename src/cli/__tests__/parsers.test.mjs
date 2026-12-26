@@ -9,7 +9,7 @@ import { fakeSystem } from '#updates/__tests__/fake-system.mjs';
 import { imageCommand } from '#updates/system.mjs';
 
 import { capabilityList } from '../arguments.mjs';
-import { attach, attachArgs } from '../commands/orchestrator.mjs';
+import { attach, attachArgs } from '../commands/orchestrator-session.mjs';
 import { accountBody } from '../commands/queue-changes.mjs';
 import { actionCell, printItems } from '../commands/updates-items.mjs';
 import { uncheckedNames } from '../commands/updates.mjs';

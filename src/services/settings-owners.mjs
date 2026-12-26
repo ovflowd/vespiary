@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import { PROVIDER_IDS } from '#config/constants.mjs';
-import { isPlainObject } from '#config/utils.mjs';
+import { isPlainObject } from '#config/plain-object.mjs';
 
 /** @import { SettingsSection } from '#config/types.d.ts' */
 

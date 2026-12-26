@@ -2,7 +2,6 @@ import { useContext, useLayoutEffect } from 'preact/hooks';
 
 import { DraftStatus } from '../../components/draft-status.mjs';
 import { FormFooter } from '../../components/forms/form-footer.mjs';
-import { useSubmit } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { toast } from '../../lib/toast.mjs';
 import {
@@ -11,6 +10,7 @@ import {
   DraftSession,
   useDraftForm,
 } from '../../lib/use-draft-form.mjs';
+import { useSubmit } from '../../lib/use-submit.mjs';
 
 /** @import { Markup, Submission } from '../../types.d.ts' */
 /** @typedef {ReturnType<typeof useDraftForm>} Edits */

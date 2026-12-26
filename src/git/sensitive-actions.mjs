@@ -1,5 +1,6 @@
 import { quoted, shown } from '#access/sensitive.mjs';
-import { authOf, validate } from '#api/helpers.mjs';
+import { authOf } from '#api/auth/caller.mjs';
+import { validate } from '#api/validation.mjs';
 import { readWithoutTerms } from '#integrations/terms.mjs';
 
 import {

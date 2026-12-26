@@ -5,8 +5,11 @@ import { connectionKind } from '#web/lib/terms.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { askTerms } from '../terms.mjs';
 
-/** @param {import('../types.d.ts').Io} io - Streams
- * @param {import('commander').Command} program - CLI */
+/** @import { Io } from '../types.d.ts' */
+/** @import { Command } from 'commander' */
+
+/** @param {Io} io - Streams
+ * @param {Command} program - CLI */
 export function registerCatalogCommands(io, program) {
   const group = program
     .command('mcp-servers')
@@ -52,8 +55,8 @@ export function registerCatalogCommands(io, program) {
   mirrors(io, group);
 }
 const route = '/mcp-servers';
-/** @param {import('../types.d.ts').Io} io - Streams
- * @param {import('commander').Command} group - Catalog CLI */
+/** @param {Io} io - Streams
+ * @param {Command} group - Catalog CLI */
 function mirrors(io, group) {
   for (const action of ['import', 'export']) {
     bind(
