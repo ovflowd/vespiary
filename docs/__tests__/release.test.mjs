@@ -183,10 +183,7 @@ it('isolates release commands and rejects unusable stubs before running snippets
   }
 });
 
-const releaseInstallGuides = [
-  'README.md',
-  'docs/deployment/bare-metal.md',
-];
+const releaseInstallGuides = ['README.md', 'docs/deployment/bare-metal.md'];
 const tarball = `vespiary-${version}.tgz`;
 const content = 'release asset';
 const sum = createHash('sha256').update(content).digest('hex');
