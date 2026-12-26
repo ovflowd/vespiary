@@ -22,147 +22,155 @@
     },
     "docs/assets/logo.svg": {
       "source": "Vespiary project artwork",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/approvals-dark.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/approvals-light.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/integrations-add-dark.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/integrations-add-light.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/integrations-chat-dark.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/integrations-chat-light.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/integrations-dark.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/integrations-light.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/job-dark.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/job-light.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/merge-queue-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/merge-queue-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/nodes-dark.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/nodes-light.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/orchestrator-board-dark.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/orchestrator-board-light.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/orchestrator-dark.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/orchestrator-light.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/overview-dark.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/overview-light.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/people-dark.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/people-light.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/projects-import-dark.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/projects-import-light.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/queue-dark.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/queue-history-dark.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/queue-history-light.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/queue-light.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/requests-dark.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/requests-light.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/runners-dark.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/runners-light.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/updates-dark.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/updates-light.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/usage-dark.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "docs/assets/screenshots/usage-light.png": {
       "source": "Vespiary dashboard with demo data",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     },
     "web/favicon.svg": {
       "source": "Vespiary project artwork",
-      "license": "MIT"
+      "license": "BUSL-1.1"
     }
   },
   "mitCredits": {

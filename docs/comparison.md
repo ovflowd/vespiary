@@ -1,6 +1,6 @@
 # Comparing self-hosted agent orchestrators
 
-As of 18 December 2026, these open-source tools let you run agents on your own machines.
+As of 18 December 2026, these tools, open source or source-available, let you run agents on your own machines.
 The links below point to the project documentation used for each comparison. Unknown means the
 linked source does not establish support.
 
