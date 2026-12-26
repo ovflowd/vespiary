@@ -122,8 +122,8 @@ for what is done with one. Search it for the token's id to see all of that. Only
 follow-ups, and about how an update of one node ended, have just the token's name. End a token right
 away on the dashboard or with `vespiary tokens revoke <id>`.
 
-**Tokens from before 0.4.0 have a role instead of a person.** They keep working through 0.4 and stop
-with 0.5.0. **Security → API tokens** calls them "Old token". The ones made on the server, and those
+**Tokens from before 0.2.0 have a role instead of a person.** They keep working through 0.2 and stop
+with 0.3.0. **Security → API tokens** calls them "Old token". The ones made on the server, and those
 from before 0.3.0-rc.4, belong to **Nobody** there, and `vespiary doctor` warns about them. Make a new
 one for each program, and revoke the old. The exception is an MCP client that steers the queue, since
 a new token only reads there: let it [sign in](mcp.md#oauth) instead. Where a client can't, the CLI on
@@ -2061,7 +2061,7 @@ Who sees what:
   `signer` kind, whose key no Vespiary process can read.
 - **Signing on satellites**: there a job's git runs `vespiary git-sign`, which sends the commit to
   `POST /api/v1/git/sign` with the job's own token and gets the signature back. So does a job that
-  was already running when its node was updated to 0.4. Only a read-write job that is leased or
+  was already running when its node was updated to 0.2. Only a read-write job that is leased or
   running can sign; a read-only or ended job is refused. Like the [signer](#commit-signing), this
   lets a running job sign anything with that key while it runs (each signature is audited), never
   take the key away.

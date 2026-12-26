@@ -353,7 +353,7 @@ describe('vespiary doctor', () => {
     assert.equal(checks[1]?.status, 'warn');
     assert.match(
       checks[1].detail,
-      /^1 with a role .* 0\.5\.0: graphs\. .* sign in instead/
+      /^1 with a role .* 0\.3\.0: graphs\. .* sign in instead/
     );
   });
 

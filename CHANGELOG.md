@@ -4,6 +4,21 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+### Changed
+
+- `vespiary doctor` now warns about programs and settings of the daemon's user that belong to another
+  user, as the log does at each start, and names their paths.
+- One passkey confirmation now covers every sensitive action for ten minutes in that browser
+  session, landing and bulk approval included, where each took a sign-in of its own before. Letting
+  the merge queue land for some hours asks first instead.
+
+### Fixed
+
+- Removing or moving a passkey now also ends the confirmations it gave in the last ten minutes, in
+  sessions that another passkey opened.
+- On Linux and macOS, a command of the daemon that runs into its time limit no longer leaves behind
+  what it had started itself.
+
 ## 0.1.0 (2026-12-26)
 
 The first release of Vespiary under the [Business Source License 1.1](LICENSE). Vespiary is a

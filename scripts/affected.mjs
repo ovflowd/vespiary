@@ -100,8 +100,8 @@ export const base = () =>
   git(
     'merge-base',
     'HEAD',
-    // On the 0.4.0 branch. Back to origin/main before it merges there.
-    process.env.VESPIARY_TEST_BASE || 'origin/0.4.0'
+    // On the 0.2.0 branch. Back to origin/main before it merges there.
+    process.env.VESPIARY_TEST_BASE || 'origin/0.2.0'
   ).trim();
 
 /**

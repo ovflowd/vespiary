@@ -383,9 +383,9 @@ writing job that would run the hooks of the primary or of its project. The job w
 has one, and the queue says so when there is none. The primary does not know the hooks you set on a
 satellite itself: without an agent user, set none there, or its writing jobs fail.
 
-A satellite older than 0.4.0 gets the primary's checks and hooks too, but in place of its own, and it
+A satellite older than 0.2.0 gets the primary's checks and hooks too, but in place of its own, and it
 fails a job with hooks if it has no agent user. It keeps its own gate rules and times. Its card says
-so: update it. With a primary older than 0.4.0, a satellite's own settings apply.
+so: update it. With a primary older than 0.2.0, a satellite's own settings apply.
 
 ### Adding a machine over SSH
 

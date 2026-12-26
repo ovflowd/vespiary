@@ -45,7 +45,7 @@ export const createBody = z
       .enum(HAND_TOKEN_ROLES)
       .optional()
       .describe(
-        'Instead of `permissions`: a token that belongs to nobody. `node` is for a machine; the others are made on the server only, and stop working with 0.5.0.'
+        'Instead of `permissions`: a token that belongs to nobody. `node` is for a machine; the others are made on the server only, and stop working with 0.3.0.'
       ),
     ttlSec: z
       .number()

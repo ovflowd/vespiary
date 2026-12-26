@@ -83,7 +83,7 @@ const capacityCell = row =>
  * asked: versions alone can be the same.
  *
  * @param {any} row - The node
- * @returns {string} Such as `0.4.0 (other build)`
+ * @returns {string} Such as `0.2.0 (other build)`
  */
 const versionCell = row =>
   row.sameBuild === false ? `${row.version} (other build)` : row.version;

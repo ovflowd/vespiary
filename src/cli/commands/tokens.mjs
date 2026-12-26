@@ -188,7 +188,7 @@ export const registerTokenCommands = (io, program) => {
     )
     .option(
       '--role <role>',
-      `instead of --allow, one that belongs to nobody: ${HAND_TOKEN_ROLES.join('|')} (node: for a machine; the others stop working with 0.5.0)`,
+      `instead of --allow, one that belongs to nobody: ${HAND_TOKEN_ROLES.join('|')} (node: for a machine; the others stop working with 0.3.0)`,
       choice(HAND_TOKEN_ROLES, 'role')
     )
     .option('--scope <scope>', 'optional scope with --role, e.g. node:<id>')

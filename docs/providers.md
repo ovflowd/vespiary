@@ -452,7 +452,7 @@ try names the command that removes the folder. Repeat the command to sign the ac
 - It works for enabled `--cli-login` accounts of Claude Code, Codex, Grok and Copilot. API keys and
   OAuth tokens are secrets of the primary, which it doesn't send to nodes.
 - The satellite needs the provider's CLI (`vespiary install agents codex` there) and its tunnel. A
-  satellite with `cluster.transport: https` can't be reached from here, and one from before 0.4.0
+  satellite with `cluster.transport: https` can't be reached from here, and one from before 0.2.0
   says to update it. Both sides must know the same version of the provider's terms.
 - A folder that is already there for the account is refused, since it may hold a copied login. The
   message gives the command that removes it. An account the satellite added by itself is never

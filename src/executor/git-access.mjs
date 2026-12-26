@@ -411,7 +411,7 @@ const NO_ACCESS = Object.freeze({
  * holds: the job's agent token on a satellite, else a short-lived job token.
  * The token of the lease goes with it, because the signer of another node
  * signs a candidate only for the node that holds the job.
- * Only a job leased before 0.4 needs the latter, so it can go in a later
+ * Only a job leased before 0.2 needs the latter, so it can go in a later
  * release.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime

@@ -323,7 +323,7 @@ const oldTokensCheck = tokens => {
           id: 'old-tokens',
           label: 'API tokens',
           status: 'warn',
-          detail: `${labels.length} with a role belong to nobody and stop working with 0.5.0: ${labels.join(', ')}. Make a new one for each program (vespiary tokens create --for <name> --allow <permissions>) and revoke the old. Let MCP clients that run the queue sign in instead: a new token only reads there.`,
+          detail: `${labels.length} with a role belong to nobody and stop working with 0.3.0: ${labels.join(', ')}. Make a new one for each program (vespiary tokens create --for <name> --allow <permissions>) and revoke the old. Let MCP clients that run the queue sign in instead: a new token only reads there.`,
         },
       ]
     : [];

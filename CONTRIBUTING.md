@@ -15,12 +15,12 @@ npm ci
 npm run gate
 ```
 
-Install Chromium as described under [Dashboard components](#dashboard-components) . Vespiary jobs, including landing and review, run
+Install Chromium as described under [Dashboard components](#dashboard-components). Vespiary jobs, including landing and review, run
 `npm run gate -- --changed` once on the candidate and report failures and skips. Do not run a baseline.
 In a review export set `VESPIARY_GATE_REPO` to the read-only checkout for Git history.
 
 The changed gate compares the working tree (including untracked files) with the merge base of
-HEAD and `origin/0.4.0` (on this branch). Set `VESPIARY_TEST_BASE` for another base. It follows imports from Node
+HEAD and `origin/0.2.0` (on this branch). Set `VESPIARY_TEST_BASE` for another base. It follows imports from Node
 tests and stories and runs affected stories in light mode at phone and desktop widths. Tests that
 read the whole source tree are listed in `scripts/affected.mjs`, so add a new one there.
 Use `npm run test:changed` or `npm run test:storybook:changed` for either suite alone.

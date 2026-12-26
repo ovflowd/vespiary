@@ -20,7 +20,7 @@ import { IdentitiesField } from './identities-field.mjs';
 
 const ROLE_HINTS = /** @type {Record<string, string>} */ ({
   owner:
-    'Full control from chat and the dashboard. Their messages reach the orchestrator right away. Taking this role away ends their tokens from before 0.4.0 and those that can do everything an owner can, but not the others.',
+    'Full control from chat and the dashboard. Their messages reach the orchestrator right away. Taking this role away ends their tokens from before 0.2.0 and those that can do everything an owner can, but not the others.',
   approver:
     'Can approve or deny risky actions and steer the queue from chat and the dashboard.',
   member: 'Can read the dashboard, ask questions and request work.',

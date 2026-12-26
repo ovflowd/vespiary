@@ -428,12 +428,12 @@ is `POST /updates/cluster` with an `action` of `preview`, `start`, `status`, `pa
    verified result the primary stops waiting. Inspect the card, node logs and doctor before
    repairing the node and starting a fresh preview. Package rollback does not revert store data.
 
-Going back from 0.4 to 0.3 keeps people working. 0.3 knows no [groups](messaging.md#groups), so it
+Going back from 0.2 to 0.1 keeps people working. 0.1 knows no [groups](messaging.md#groups), so it
 gives somebody in groups of your own, or in different groups per project, only the actions they
 have in all their projects, and shows them as `observer`. It gives nobody more, except whoever is
-in no group. 0.3 cannot say that, so there they can sign in again and read what belongs to no
+in no group. 0.1 cannot say that, so there they can sign in again and read what belongs to no
 project, such as nodes, settings and accounts. Remove them, or their passkeys, before you go back.
-An automatic rollback does not wait for that. What you change in 0.3 about somebody's roles or
+An automatic rollback does not wait for that. What you change in 0.1 about somebody's roles or
 permissions counts when you update again; everybody else is back in their groups.
 
 0.3 refuses every [token](security.md#tokens) that acts as its person, so what uses one gets a 401

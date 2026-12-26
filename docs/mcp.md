@@ -19,7 +19,7 @@ for everything. There are three ways in:
   daemon must be reachable over HTTPS ([network](#network)).
 - **A token**: create one and give it to the client as an `Authorization` header. A token of
   [a person](security.md#tokens) only reads here, whatever it may do over the API. One that steers the
-  queue still needs a role, is made on the server, and stops working with 0.5.0.
+  queue still needs a role, is made on the server, and stops working with 0.3.0.
 - **stdio**: the client starts `vespiary mcp serve --stdio` on the daemon's machine, which relays to
   the daemon over its unix socket. No token, no network.
 
