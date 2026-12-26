@@ -4,6 +4,7 @@ import { ActionButton } from '../components/buttons.mjs';
 import { openConversation } from '../components/chat/dock.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { FormActions, TextField } from '../components/fields.mjs';
+import { FilteredEmpty } from '../components/filtered-empty.mjs';
 import { Icon } from '../components/icons.mjs';
 import { readPage, usePagination } from '../components/pagination.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
@@ -18,7 +19,7 @@ import {
 } from '../components/ui.mjs';
 import { api } from '../lib/api.mjs';
 import { chatAvailable } from '../lib/chat.mjs';
-import { plural, sentenceCase } from '../lib/format.mjs';
+import { plural } from '../lib/format.mjs';
 import { useResource } from '../lib/hooks.mjs';
 import { html } from '../lib/html.mjs';
 import { composerKey, requestDraft } from '../lib/request-drafts.mjs';
@@ -226,16 +227,15 @@ const RequestToolbar = ({ group, counts }) => {
 
 /** @param {{group:string, counts?:Record<string,number>}} props - Active filter and queue totals */
 const EmptyRequests = ({ group, counts }) => {
-  const human = isAdmin() ? 'you' : 'an owner';
-  const waiting = WAITING.has(group);
+  if (group !== 'waiting') {
+    return html`<${FilteredEmpty}
+      title=${WAITING.has(group) ? 'No waiting requests' : `No ${group} requests`}
+      onReset=${() => selectQueue('waiting')}
+    />`;
+  }
   const other = ['waiting', 'answered', 'closed'].find(key => counts?.[key]);
-  return html`<${Empty}
-    icon="requests"
-    title=${waiting ? 'No waiting requests' : `No ${group} requests`}
-  >
-    <p>
-      ${waiting ? `No request is waiting for ${group === 'waiting' ? 'anyone' : human}.` : `${sentenceCase(group)} requests are listed here.`}
-    </p>
+  return html`<${Empty} icon="requests" title="No waiting requests">
+    <p>No request is waiting for anyone.</p>
     ${other && other !== group && html`<button type="button" class="small" onClick=${() => selectQueue(other)}>Show ${other} requests</button>`}
   <//>`;
 };

@@ -2,7 +2,7 @@ import { conflict } from '#core/errors.mjs';
 
 import { toJob } from '../job-model.mjs';
 import { forUpdate, fromJson } from '../utils.mjs';
-import { needsAction } from './metrics.mjs';
+import { canDismiss } from './metrics.mjs';
 import { manualCutoff, transition, withdrawOwnerRequest } from './state.mjs';
 
 /** @import {Row} from '#store/types.d.ts' */
@@ -24,12 +24,13 @@ async function retireWaiting(deps, root) {
   }
 }
 
-/** End a loop that waits for a person, without approving its work.
+/** End a waiting loop without approving its work.
  * @param {Deps} deps - Transaction
  * @param {Row} row - Locked root
  * @param {string} id - Selected job */
 export async function dismissWaiting(deps, row, id) {
-  if (row.id !== id || !needsAction.includes(row.review_status)) {
+  const { review } = await deps.settings.get('swarm');
+  if (row.id !== id || !canDismiss(row.review_status, review.paused)) {
     throw conflict('This review loop has changed. Refresh and try again.');
   }
   const data = fromJson(row.review_data, { workId: id, history: [] });

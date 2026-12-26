@@ -3,7 +3,7 @@ import {
   ApprovalState,
 } from '../../components/approval-card.mjs';
 import { SearchField, SelectField } from '../../components/fields.mjs';
-import { Icon } from '../../components/icons.mjs';
+import { FilteredEmpty } from '../../components/filtered-empty.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
 import { useCursorList } from '../../components/paging.mjs';
 import {
@@ -142,19 +142,18 @@ const Count = ({ shown, more }) =>
  */
 const NoDecisions = ({ filtered, onClear }) =>
   html`<${Card}>
-    <${Empty}
-      title=${filtered ? 'Nothing matches these filters' : 'No decisions yet'}
-    >
-      ${
-        filtered
-          ? html`<button type="button" class="small" onClick=${onClear}>
-              <${Icon} name="close" />Clear the filters
-            </button>`
-          : html`<p class="muted">
+    ${
+      filtered
+        ? html`<${FilteredEmpty}
+            title="No matching decisions"
+            onReset=${onClear}
+          />`
+        : html`<${Empty} title="No decisions yet">
+            <p class="muted">
               Approved, denied, withdrawn and expired approvals are listed here.
-            </p>`
-      }
-    <//>
+            </p>
+          <//>`
+    }
   <//>`;
 
 /**

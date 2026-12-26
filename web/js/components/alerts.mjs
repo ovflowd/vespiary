@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { groupAlerts, needsAction, plain } from '../lib/alerts.mjs';
-import { useBulk } from '../lib/bulk.mjs';
 import { bytes, dateTime, reviewVerdictLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { previewLink } from '../lib/job-references.mjs';
 import { deniedReason, isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { NudgeDialog } from '../pages/orchestrator/controls.mjs';
+import { emptyAlerts } from './alert-empty.mjs';
+import { useDismissal } from './alert-selection.mjs';
 import { CopyButton } from './buttons.mjs';
 import { SearchField } from './fields.mjs';
 import { FilterChips } from './filter-chips.mjs';
@@ -226,13 +227,6 @@ const Preview = ({ group, names, wake }) => {
 /** How many alerts the Overview shows. */
 const PREVIEWS = 5;
 
-/** What an empty list says, by filter.
- * @type {Map<string,string>} */
-const empty = new Map([
-  ['All', 'No alerts.'],
-  ['Needs action', 'Nothing needs action.'],
-]);
-
 /** Keep a row that just ended in view while it fades.
  * @param {LiveEvent[]} events - Current feed
  * @param {AlertGroup[]} groups - The same alerts, grouped */
@@ -277,45 +271,19 @@ function useWake() {
 }
 
 /** @param {string} filter - Selected chip
- * @param {AlertGroup} group - Repeats of one alert */
-function shows(filter, group) {
+ * @param {AlertGroup} group - Repeats of one alert
+ * @param {Set<number>} fading - Recently resolved rows */
+function shows(filter, group, fading) {
   switch (filter) {
+    case 'History':
+      return group.resolved;
     case 'Needs action':
       return needsAction(group);
     case 'Info':
       return !group.resolved && !group.stale && !needsAction(group);
     default:
-      return !group.resolved;
+      return !group.resolved || fading.has(group.events[0].id);
   }
-}
-
-/** The daemon closes the earlier repeats of an alert with it.
- * @param {AlertGroup[]} groups - Selected rows */
-const idsOf = groups =>
-  groups.flatMap(({ events, ready }) =>
-    (ready ? events : events.slice(0, 1)).map(e => e.id)
-  );
-
-/** Checkboxes are for owners only, since dismissing is all a selection does.
- * @param {AlertGroup[]} rows - Rows shown
- * @param {(ids:number[])=>Promise<void>} [dismiss] - Closes alerts, for who may
- * @returns {{bar:import('../types.d.ts').Markup|null,check?:(group:AlertGroup)=>import('../types.d.ts').Markup}} Bar and checkbox of a row */
-function useDismissal(rows, dismiss) {
-  const bulk = useBulk(
-    'alerts',
-    dismiss ? rows : [],
-    g => g.key,
-    g => g.title
-  );
-  if (!dismiss) {
-    return { bar: null };
-  }
-  /** Close the selected alerts. */
-  const run = () => dismiss(idsOf(bulk.selected));
-  return {
-    bar: bulk.bar([{ label: 'Dismiss for everyone', icon: 'check', run }]),
-    check: bulk.check,
-  };
 }
 
 /** The card's name and how many alerts wait for somebody.
@@ -352,23 +320,31 @@ const Filters = ({ groups, filter, setFilter, query, search }) => {
     <//>`;
 };
 
-/** @param {{events:LiveEvent[],names:Names,full?:boolean,dismiss?:(ids:number[])=>Promise<void>}} props - Scoped events, display names and what an owner may do */
-export const Alerts = ({ events, names, full = false, dismiss }) => {
+/** @param {{events:LiveEvent[],names:Names,full?:boolean,historyFooter?:import('../types.d.ts').Markup,dismiss?:(ids:number[])=>Promise<void>}} props - Scoped events, display names and what an owner may do */
+export const Alerts = ({
+  events,
+  names,
+  full = false,
+  dismiss,
+  historyFooter,
+}) => {
   const [filter, setFilter] = useState(full ? 'All' : 'Needs action');
   const [query, search] = useState('');
   const { wake, dialog } = useWake();
   const groups = groupAlerts(events, names, query, r => !deniedReason(r));
   const fading = useFading(events, groups);
   const history = filter === 'History';
-  const visible = groups.filter(g =>
-    history
-      ? g.resolved
-      : shows(filter, g) || (filter === 'All' && fading.has(g.events[0].id))
+  const visible = groups.filter(g => shows(filter, g, fading));
+  const { bar, check, clear } = useDismissal(
+    visible.filter(g => !g.resolved),
+    full ? dismiss : undefined
   );
-  const { bar, check } = useDismissal(
-    visible,
-    full && !history ? dismiss : undefined
-  );
+  /** Restores the default alerts view. */
+  const reset = () => {
+    clear();
+    search('');
+    setFilter('All');
+  };
   const list = html`<${Card}
     class=${full ? 'alerts' : 'alerts alert-preview'}
     label="Alerts"
@@ -377,23 +353,27 @@ export const Alerts = ({ events, names, full = false, dismiss }) => {
     ${bar}${
       visible.length
         ? html`<ul class=${history ? 'alert-list history' : 'alert-list'}>
-            ${full ? visible.map(group => html`<${Row} check=${check?.(group)} key=${group.key} group=${group} names=${names} wake=${wake} />`) : visible.slice(0, PREVIEWS).map(group => html`<${Preview} key=${group.key} group=${group} names=${names} wake=${wake} />`)}
+            ${full ? visible.map(group => html`<${Row} check=${check(group)} key=${group.key} group=${group} names=${names} wake=${wake} />`) : visible.slice(0, PREVIEWS).map(group => html`<${Preview} key=${group.key} group=${group} names=${names} wake=${wake} />`)}
           </ul>`
-        : html`<p class=${full ? 'muted' : 'muted small'}>
-            ${(!query && empty.get(filter)) || 'No alerts match this filter.'}
-          </p>`
+        : emptyAlerts(filter, query, full ? reset : undefined)
     }
     ${!full && html`<footer class="card-more"><a href=${href('/alerts')}>View all alerts</a></footer>`}
-    ${dialog}
+    ${history && historyFooter} ${dialog}
   <//>`;
   return full
     ? html`<div class="stack">
         <${Filters}
           groups=${groups}
           filter=${filter}
-          setFilter=${setFilter}
+          setFilter=${(/** @type {string} */ value) => {
+            clear();
+            setFilter(value);
+          }}
           query=${query}
-          search=${search}
+          search=${(/** @type {string} */ value) => {
+            clear();
+            search(value);
+          }}
         />
         ${list}
       </div>`

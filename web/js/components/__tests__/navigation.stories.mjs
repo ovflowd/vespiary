@@ -453,3 +453,14 @@ export const ConnectedSatellites = {
     await expect(tip).toHaveTextContent('3 satellites connected');
   },
 };
+
+/** @type {StoryObj<typeof Navigation>} */
+export const AlertsPage = {
+  beforeEach: () => open('/alerts'),
+  play: async ({ canvas }) => {
+    const observe = canvas.getByRole('list', { name: 'Observe' });
+    await expect(
+      within(observe).getByRole('link', { name: 'Alerts', current: 'page' })
+    ).toBeVisible();
+  },
+};

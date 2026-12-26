@@ -12,6 +12,7 @@ import { toast } from '../lib/toast.mjs';
 import { ActionButton } from './buttons.mjs';
 import { confirmAction } from './dialog.mjs';
 import { SearchField } from './fields.mjs';
+import { FilteredEmpty } from './filtered-empty.mjs';
 import { Icon } from './icons.mjs';
 import { ItemCard } from './item-card.mjs';
 import { FilterBar } from './list-controls.mjs';
@@ -306,6 +307,20 @@ const onlyOwner = (all, person) =>
   person.roles.includes('owner') &&
   !all.some(other => other !== person && other.roles.includes('owner'));
 
+/** @param {string} term - Applied search */
+const emptyPeople = term =>
+  term
+    ? html`<${Card}
+        ><${FilteredEmpty}
+          title="No matching people"
+          onReset=${() => setQuery({ q: null, page: null })}
+      /><//>`
+    : html`<${Card}
+        ><${Empty} title="Nobody yet"
+          >Invite someone, or add yourself as owner.<//
+        ><//
+      >`;
+
 /**
  * The people, each as a card, or a note when there is nobody.
  *
@@ -336,13 +351,6 @@ const PeopleList = ({
     people.loading || Boolean(selected)
   );
 
-  const empty = term
-    ? html`<${Empty} title="No matching people" />`
-    : html`<${Card}
-        ><${Empty} title="Nobody yet"
-          >Invite someone, or add yourself as owner.<//
-        ><//
-      >`;
   return html`${
       !compact && !selected
         ? html`<${FilterBar}
@@ -357,7 +365,7 @@ const PeopleList = ({
       loading=${people.loading}
       skeleton=${html`<${SkeletonCard} grid=${compact ? 'stack' : 'grid wide'} label="Loading people" />`}
       empty=${list.length === 0}
-      fallback=${selected ? html`<${Empty} title="Person unavailable">This person is no longer listed.<//>` : empty}
+      fallback=${selected ? html`<${Empty} title="Person unavailable">This person is no longer listed.<//>` : emptyPeople(term)}
     >
       ${!selected && anchor}
       <div class=${compact ? 'stack' : 'grid wide'}>

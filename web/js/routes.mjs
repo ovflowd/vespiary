@@ -22,6 +22,7 @@ import { MessagingPage } from './pages/messaging.mjs';
 import { NodesPage } from './pages/nodes.mjs';
 import { OrchestratorPage } from './pages/orchestrator.mjs';
 import { OverviewPage } from './pages/overview.mjs';
+import { ReviewLoopsPage } from './pages/overview/reviews.mjs';
 import { ProfilePage } from './pages/profile.mjs';
 import { ProjectsPage } from './pages/projects.mjs';
 import { QueuePage } from './pages/queue.mjs';
@@ -72,6 +73,7 @@ const ROUTES = [
   ['/help/markdown', 'Markdown guide', () => html`<${MarkdownHelpPage} />`],
   ['/memory', 'Memory', () => html`<${MemoryPage} />`],
   ['/followups', 'Follow-ups', () => html`<${FollowupsPage} />`],
+  ['/review-loops', 'Review loops', () => html`<${ReviewLoopsPage} />`],
   [
     '/followups/:id',
     'Follow-up',

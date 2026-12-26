@@ -8,6 +8,7 @@ import {
   SelectField,
   TextField,
 } from '../../components/fields.mjs';
+import { FilteredEmpty } from '../../components/filtered-empty.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
@@ -298,6 +299,10 @@ const actionsWith = applied =>
  * @returns {(value:string)=>void} Its change handler */
 const set = name => value => setQuery({ [name]: value || null });
 
+/** Clears the audit filters and keeps the current security tab. */
+const resetAuditFilters = () =>
+  setQuery(Object.fromEntries(FIELDS.map(name => [name, null])));
+
 /**
  * The filters of the page's query, each applied as it changes.
  *
@@ -339,11 +344,8 @@ const AuditFilters = ({ filters }) => {
     />
     ${
       Object.values(filters).some(Boolean) &&
-      html`<button
-        type="button"
-        onClick=${() => setQuery(Object.fromEntries(FIELDS.map(name => [name, null])))}
-      >
-        <${Icon} name="close" />Clear
+      html`<button type="button" onClick=${resetAuditFilters}>
+        <${Icon} name="close" />Reset filters
       </button>`
     }
   <//>`;
@@ -406,10 +408,9 @@ const AuditHistory = ({ query: key, restart }) => {
     : plural(live.count, 'new entry', 'new entries');
   const empty = audit.error
     ? null
-    : html`<${Card}
-        ><${Empty}
-          title=${key ? 'No matching audit entries' : 'No audit entries yet'}
-      /><//>`;
+    : html`<${Card}>
+        ${key ? html`<${FilteredEmpty} title="No matching audit entries" onReset=${resetAuditFilters} />` : html`<${Empty} title="No audit entries yet" />`}
+      <//>`;
   return html`<div class="stack">
     <div class="row between">
       <${LiveBadge}

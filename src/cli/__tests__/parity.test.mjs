@@ -896,6 +896,9 @@ describe('CLI parity with the dashboard', () => {
       await run(['jobs', 'result', job.id]);
       await run(['jobs', 'push', job.id]);
       await run(['jobs', 'pause-autopilot', job.id]);
+      await run(['jobs', 'dismiss-autopilot', job.id, '--yes'], {
+        check: true,
+      });
       await run(['jobs', 'stop-autopilot', job.id]);
       await run(['jobs', 'usage', job.id], { check: true });
       await run(['jobs', 'samples', job.id], { check: true });

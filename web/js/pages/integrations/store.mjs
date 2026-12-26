@@ -7,7 +7,7 @@ import { api } from '../../lib/api.mjs';
 import { useResource } from '../../lib/hooks.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
-import { location } from '../../lib/router.mjs';
+import { location, setQuery } from '../../lib/router.mjs';
 import { Activity } from './activity.mjs';
 import { listing } from './catalogue-detail.mjs';
 import { modelListing } from './families.mjs';
@@ -224,6 +224,7 @@ function Inventory({
         ? html`<${Activity}
             category=${query.get('category')}
             q=${query.get('q') ?? ''}
+            onReset=${() => setQuery({ category: null, q: null })}
             receipts=${data.history ?? []}
           />`
         : html`${loading ? html`<${SkeletonCard} label="Loading installed tools" />` : null}

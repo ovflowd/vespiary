@@ -632,7 +632,7 @@ export const FiltersActive = {
     const clear = await canvas.findByRole('button', {
       name: 'Remove Capability · Tools',
     });
-    await expect(canvas.getByText('Clear filters')).toBeVisible();
+    await expect(canvas.getByText('Reset filters')).toBeVisible();
     await userEvent.click(clear);
   },
 };

@@ -18,6 +18,7 @@ import {
   showJob,
 } from '../jobs.mjs';
 import { prettyLogs } from '../transcript.mjs';
+import { registerReviewControls } from './job-review.mjs';
 import { registerMerge } from './merge-queue.mjs';
 import { JOB_ID } from './queue-changes.mjs';
 import { registerJobDiscussion } from './references.mjs';
@@ -392,28 +393,7 @@ export const registerJobCommands = (io, program) => {
     .command('jobs')
     .description('jobs in every state: history, logs, results, usage');
 
-  for (const action of ['pause', 'resume', 'cancel']) {
-    const command = jobs
-      .command(`${action}-autopilot`)
-      .argument('<id>', JOB_ID)
-      .description(`${action} the review loop for this work`);
-    bind(io, clientOptions(command), async (ctx, id) => {
-      const client = await ctx.client();
-      const result = await client.post(`/jobs/${enc(id)}/review-loop`, {
-        action,
-      });
-      ctx.out.result(result);
-    });
-  }
-  const stop = jobs
-    .command('stop-autopilot')
-    .argument('<id>', JOB_ID)
-    .description('stop future automatic review rounds for this work');
-  bind(io, clientOptions(stop), async (ctx, id) => {
-    const client = await ctx.client();
-    const result = await client.post(`/jobs/${enc(id)}/stop-autopilot`, {});
-    ctx.out.result(result, () => ctx.out.success('Review autopilot stopped'));
-  });
+  registerReviewControls(io, jobs);
   registerListing(io, jobs);
   registerJobDiscussion(io, jobs);
   registerDelete(io, jobs);

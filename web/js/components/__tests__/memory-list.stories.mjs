@@ -614,7 +614,7 @@ export const NoMatches = {
     await userEvent.type(canvas.getByRole('searchbox'), 'missing');
     await canvas.findByText('No memories match these filters');
     await expect(
-      canvas.getByRole('button', { name: 'Clear filters' })
+      canvas.getByRole('button', { name: 'Reset filters' })
     ).toBeVisible();
   },
 };
@@ -911,7 +911,7 @@ export const ReviewFirstSuggestion = {
     const accept = await canvas.findByRole('button', { name: 'Accept' });
     await userEvent.click(accept);
     await confirmAccept(canvas, suggestion.body);
-    const reset = await canvas.findByRole('button', { name: 'Clear filters' });
+    const reset = await canvas.findByRole('button', { name: 'Reset filters' });
     await userEvent.click(reset);
     await canvas.findByText(suggestion.title);
     await expect(canvas.queryByRole('button', { name: 'Accept' })).toBeNull();
@@ -937,7 +937,7 @@ export const SuggestionChanged = {
     await expect(canvas.queryByText(suggestion.body)).toBeNull();
     await userEvent.click(canvas.getByRole('button', { name: 'Accept' }));
     await confirmAccept(canvas, 'Run the setup script first.');
-    await canvas.findByRole('button', { name: 'Clear filters' });
+    await canvas.findByRole('button', { name: 'Reset filters' });
     await expect(canvas.queryByRole('button', { name: 'Accept' })).toBeNull();
   },
 };

@@ -5,6 +5,7 @@ import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { ChildActions } from './child-actions.mjs';
 import { SelectField } from './fields.mjs';
+import { FilteredEmpty } from './filtered-empty.mjs';
 import { FilterBar } from './list-controls.mjs';
 import { Progress, RelationBadge, names } from './relations.mjs';
 import { JobTitle } from './truncated-text.mjs';
@@ -104,6 +105,12 @@ export function ChildList({ job, reload }) {
         move(0);
       }}
     />`;
+  /** Clears the sub-job filters and returns to the first page. */
+  const reset = () => {
+    setType('');
+    setState('');
+    move(0);
+  };
   return html`<div class="stack child-list">
     <${Progress} job=${job} />
     <${FilterBar}
@@ -116,7 +123,7 @@ export function ChildList({ job, reload }) {
       </button>
     <//>
     ${Array.from(groups, ([key, group]) => html`<${JobGroup} key=${key} job=${job} rows=${group} title=${groups.size > 1 && `${names[key]} (${rows.filter(r => r.type === key).length})`} />`)}
-    ${!rows.length && html`<p>No matching jobs</p>`}
+    ${!rows.length && (type || state ? html`<${FilteredEmpty} title="No matching jobs" onReset=${reset} />` : html`<p>No sub-jobs yet</p>`)}
     ${rows.length > PAGE && html`<${Pages} start=${start} total=${rows.length} move=${move} />`}
   </div>`;
 }

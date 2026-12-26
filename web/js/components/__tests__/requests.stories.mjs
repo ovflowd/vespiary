@@ -588,7 +588,7 @@ export const FilteredEmpty = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const show = await canvas.findByRole('button', {
-      name: 'Show waiting requests',
+      name: 'Reset filters',
     });
     await userEvent.click(show);
     await canvas.findByText('Missing dependency');

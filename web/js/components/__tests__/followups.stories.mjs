@@ -795,7 +795,7 @@ export const ReviewDecision = {
     const link = await canvas.findByRole('link', {
       name: /2 review loops waiting/,
     });
-    await expect(link).toHaveAttribute('href', '#/');
+    await expect(link).toHaveAttribute('href', '#/review-loops');
     await expect(canvas.queryByText('Nothing needs you')).toBeNull();
   },
 };

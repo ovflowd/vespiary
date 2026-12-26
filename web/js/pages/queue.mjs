@@ -2,6 +2,7 @@ import { useRef, useState } from 'preact/hooks';
 
 import { ActionButton } from '../components/buttons.mjs';
 import { confirmAction, Modal } from '../components/dialog.mjs';
+import { FilteredEmpty } from '../components/filtered-empty.mjs';
 import { EnqueueForm } from '../components/forms/enqueue-form.mjs';
 import { HeldJobs } from '../components/held-jobs.mjs';
 import { Icon } from '../components/icons.mjs';
@@ -225,8 +226,13 @@ const JobsPanel = ({ query, jobs, projects, selection, children }) => {
   /** @type {{ current: HTMLInputElement | null }} */
   const search = useRef(null);
   /** Drops the search and hands focus to its emptied input. */
-  const clearSearch = () => {
-    setQuery(filterChange('q', ''));
+  const resetFilters = () => {
+    setQuery({
+      ...filterChange('q', ''),
+      project: null,
+      state: null,
+      relation: null,
+    });
     search.current?.focus();
   };
 
@@ -255,7 +261,11 @@ const JobsPanel = ({ query, jobs, projects, selection, children }) => {
     <${Loaded}
       empty=${!jobs.loading && !list.length}
       fallback=${html`<${Card}
-        ><${NoJobs} q=${q} active=${active} onClear=${clearSearch}
+        ><${NoJobs}
+          q=${q}
+          active=${active}
+          filtered=${Boolean(q || project || state || query.relation)}
+          onReset=${resetFilters}
       /><//>`}
     >
       <${JobsTable}
@@ -275,12 +285,12 @@ const JobsPanel = ({ query, jobs, projects, selection, children }) => {
  * The empty state of a view; of a search that found nothing, with a way out
  * of it.
  *
- * @param {{ q: string, active: boolean, onClear: () => void }} props - The
+ * @param {{ q: string, active: boolean, filtered: boolean, onReset: () => void }} props - The
  * search, the view, and what drops the search
  * @returns {Markup} The empty state
  */
-const NoJobs = ({ q, active, onClear }) => {
-  if (!q) {
+const NoJobs = ({ q, active, filtered, onReset }) => {
+  if (!filtered) {
     return active
       ? html`<${Empty} title="The queue is empty"
           ><p>The orchestrator queues work here; you can too.</p><//
@@ -288,17 +298,11 @@ const NoJobs = ({ q, active, onClear }) => {
       : html`<${Empty} title="No finished jobs" />`;
   }
 
-  return html`<${Empty}
-    title=${`No ${active ? 'active' : 'finished'} jobs match “${q}”`}
-  >
-    <p class="muted">
-      The search looks in each job's title, prompt, id and branch, within the
-      project and state picked.
-    </p>
-    <button type="button" class="small" onClick=${onClear}>
-      Show all ${active ? 'active' : 'finished'} jobs
-    </button>
-  <//>`;
+  const kind = active ? 'active' : 'finished';
+  return html`<${FilteredEmpty}
+    title=${q ? `No ${kind} jobs match “${q}”` : `No matching ${kind} jobs`}
+    onReset=${onReset}
+  />`;
 };
 
 /**

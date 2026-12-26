@@ -4,6 +4,10 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Show why review loops are waiting when autopilot is paused and let administrators dismiss them one at a time or in bulk.
+- Open Alerts from the sidebar, select all matching alerts, see bulk dismissals update promptly, and scroll to load older history.
+- Filtered dashboard lists share one empty state with a Reset filters button.
+
 ## 0.1.0 (2026-12-26)
 
 The first release of Vespiary under the [Business Source License 1.1](LICENSE). Vespiary is a

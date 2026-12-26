@@ -82,7 +82,7 @@ export const Errors = {
       canvas.getByRole('rowheader', { name: 'GET /cluster/info' })
     ).toBeVisible();
     await userEvent.type(canvas.getByRole('searchbox'), 'missing');
-    await expect(canvas.getByText('No matching calls.')).toBeVisible();
+    await expect(canvas.getByText('No matching calls')).toBeVisible();
     await userEvent.selectOptions(canvas.getByLabelText('Call range'), 'hour');
     await expect(canvas.getByText('No calls in the last hour.')).toBeVisible();
     // One sentence needs no dialog the size of the screen.

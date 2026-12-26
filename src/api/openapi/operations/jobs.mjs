@@ -1,6 +1,6 @@
 import { idParams, samplesQuery } from '#api/helpers.mjs';
 import { recoverySchema } from '#api/routes/job-push.mjs';
-import { reviewControl } from '#api/routes/job-review.mjs';
+import { dismissReviewLoops, reviewControl } from '#api/routes/job-review.mjs';
 import { stackBody } from '#api/routes/job-stack.mjs';
 import { listQuery, tailQuery } from '#api/routes/jobs.mjs';
 import { controls } from '#git/queue/merge.mjs';
@@ -61,9 +61,20 @@ export const JOB_OPERATIONS = [
     tag: 'Jobs',
     summary: 'Pause, resume, cancel or dismiss a review loop',
     description:
-      'Pause holds new rounds and queued children. Cancel also cancels the active review or fix. Dismiss ends a loop waiting for a person without approving the work, and cancels its queued and parked fix or review.',
+      'Pause holds new rounds and queued children. Cancel also cancels the active review or fix. Dismiss ends a loop waiting for a decision, or a pending loop held by the global review pause, and cancels its queued and parked children.',
     roles: ADMIN,
     params: idParams,
+  },
+  {
+    method: 'POST',
+    path: `${V1}/review/loops/dismiss`,
+    id: 'dismissReviewLoops',
+    body: dismissReviewLoops,
+    tag: 'Jobs',
+    summary: 'Dismiss selected waiting review loops',
+    description:
+      'Pass the original job IDs from the review metrics list. The response has dismissed and skipped ID arrays. Missing jobs and loops that are no longer waiting are skipped.',
+    roles: ADMIN,
   },
   {
     method: 'POST',

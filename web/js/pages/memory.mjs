@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { SearchField } from '../components/fields.mjs';
 import { FilterChips } from '../components/filter-chips.mjs';
+import { FilteredEmpty } from '../components/filtered-empty.mjs';
 import { Icon } from '../components/icons.mjs';
 import { FilterBar } from '../components/list-controls.mjs';
 import { MemoryFiles } from '../components/memory-files.mjs';
@@ -248,13 +249,21 @@ const NoResults = ({ page }) => {
       <//>
     <//>`;
   }
+  if (filtered) {
+    return html`<${Card}
+      ><${FilteredEmpty}
+        title="No memories match these filters"
+        onReset=${page.clear}
+    /><//>`;
+  }
   return html`<${Card} class="memory-empty">
-    <${Empty}
-      title=${html`<${Icon} name=${filtered ? 'search' : 'memory'} />${filtered ? 'No memories match these filters' : 'No memories yet'}`}
-    >
-      ${filtered ? null : html`<p>Vespiary adds relevant notes to jobs. Choose Shared for everyone, Projects for notes tied to a project, or Mine for personal notes.</p>`}
+    <${Empty} title=${html`<${Icon} name="memory" />No memories yet`}>
+      <p>
+        Vespiary adds relevant notes to jobs. Choose Shared for everyone,
+        Projects for notes tied to a project, or Mine for personal notes.
+      </p>
       <div class="row">
-        ${filtered ? html`<button type="button" onClick=${page.clear}>Clear filters</button>` : html`<${CreateActions} page=${page} empty=${true} />`}
+        <${CreateActions} page=${page} empty=${true} />
       </div>
     <//>
   <//>`;

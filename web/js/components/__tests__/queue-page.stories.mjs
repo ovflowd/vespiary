@@ -1,6 +1,7 @@
 import { expect, spyOn, userEvent, waitFor } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
+import { html } from '../../lib/html.mjs';
 import { location, navigate } from '../../lib/router.mjs';
 import { QueuePage } from '../../pages/queue.mjs';
 import { main } from './card-spacing.mjs';
@@ -69,5 +70,24 @@ export const StableTabs = {
       const enqueue = canvas.queryByRole('button', { name: 'Queue job' });
       await expect(Boolean(enqueue)).toBe(id !== 'merge');
     }
+  },
+};
+
+/** @type {StoryObj<typeof QueuePage>} */
+export const FilteredEmpty = {
+  render: () => html`<${QueuePage} />`,
+  beforeEach: () => {
+    navigate('/queue?view=history&q=missing&project=demo&state=done', {
+      replace: true,
+    });
+  },
+  play: async ({ canvas }) => {
+    await canvas.findByText('No finished jobs match “missing”');
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Reset filters' })
+    );
+    await canvas.findByText('No finished jobs');
+    expect(location.value.query.toString()).toBe('view=history');
+    await expect(canvas.getByRole('searchbox')).toHaveFocus();
   },
 };

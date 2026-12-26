@@ -1,10 +1,11 @@
 import { useState } from 'preact/hooks';
-import { expect, fn, spyOn, userEvent, waitFor } from 'storybook/test';
+import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { AlertFeed } from '../../pages/alerts.mjs';
 import { Alerts } from '../alerts.mjs';
+import { ConfirmHost } from '../dialog.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 
@@ -168,6 +169,7 @@ export const Observer = {
 /** @type {StoryObj<typeof Alerts>} */
 export const Dismiss = {
   args: { dismiss: fn(async () => {}) },
+  render: args => html`<${Alerts} ...${args} /><${ConfirmHost} />`,
   play: async ({ args, canvas }) => {
     await userEvent.click(
       canvas.getByRole('checkbox', { name: 'Select Review failed' })
@@ -179,9 +181,17 @@ export const Dismiss = {
     await userEvent.click(
       canvas.getByRole('menuitem', { name: /Dismiss for everyone/ })
     );
+    const confirm = await canvas.findByRole('alertdialog');
+    await userEvent.click(
+      within(confirm).getByRole('button', { name: 'Dismiss' })
+    );
     await waitFor(() =>
-      // The newest repeat stands for its group, but each landing for itself.
-      expect(args.dismiss).toHaveBeenCalledWith([2, 16, 17, 18])
+      expect(args.dismiss).toHaveBeenCalledWith([
+        ...Array.from({ length: 14 }, (_, i) => i + 2),
+        16,
+        17,
+        18,
+      ])
     );
   },
 };
@@ -232,11 +242,15 @@ export const OlderHistory = {
         return { events: [] };
       }
       const older = path.includes('before=');
-      const title = older ? 'Older incident' : 'Recent incident';
       return {
-        events: [
-          occurrence(older ? 2 : 1, { resolved: true, alertTitle: title }),
-        ],
+        events: older
+          ? [occurrence(100, { resolved: true, alertTitle: 'Older incident' })]
+          : Array.from({ length: 60 }, (_, i) =>
+              occurrence(i + 1, {
+                resolved: true,
+                alertTitle: `Recent incident ${i + 1}`,
+              })
+            ),
         next: older ? null : 'cursor',
       };
     });
@@ -247,11 +261,89 @@ export const OlderHistory = {
     const history = await canvas.findByRole('button', { name: 'History' });
     await userEvent.click(history);
     await userEvent.type(canvas.getByRole('searchbox'), 'incident');
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Load older alerts' })
-    );
+    const last = await canvas.findByText('Recent incident 60');
+    await expect(canvas.queryByText('Older incident')).toBeNull();
+    last.scrollIntoView();
     const older = await canvas.findByText('Older incident');
     await expect(older).toBeVisible();
     await expect(canvas.getByRole('searchbox')).toHaveValue('incident');
+  },
+};
+
+/** @type {StoryObj<typeof Alerts>} */
+export const SelectMatching = {
+  args: { dismiss: fn(async () => {}) },
+  render: args => html`<${Alerts} ...${args} /><${ConfirmHost} />`,
+  play: async ({ args, canvas }) => {
+    const search = canvas.getByRole('searchbox');
+    await userEvent.type(search, 'Review failed');
+    await waitFor(() =>
+      expect(canvas.getAllByRole('checkbox')).toHaveLength(1)
+    );
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Select all matching' })
+    );
+    const selected = await canvas.findByText('1 selected');
+    await expect(selected).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+    await userEvent.click(
+      canvas.getByRole('menuitem', { name: /Dismiss for everyone/ })
+    );
+    const confirm = await canvas.findByRole('alertdialog');
+    await userEvent.click(
+      within(confirm).getByRole('button', { name: 'Dismiss' })
+    );
+    await waitFor(() =>
+      expect(args.dismiss).toHaveBeenCalledWith(
+        Array.from({ length: 14 }, (_, i) => i + 2)
+      )
+    );
+    await waitFor(() =>
+      expect(
+        canvas.getByRole('checkbox', { name: 'Select Review failed' })
+      ).not.toBeChecked()
+    );
+  },
+};
+
+/** @type {StoryObj<typeof Alerts>} */
+export const DismissWhileHistoryIsUnavailable = {
+  beforeEach: () => {
+    let dismissed = false;
+    const get = spyOn(api, 'get').mockImplementation(async path => {
+      if (path.includes('alerts=history') && dismissed) {
+        throw new Error('History is unavailable');
+      }
+      return {
+        events: path.includes('alerts=open') && !dismissed ? mixed : [],
+        next: null,
+      };
+    });
+    const post = spyOn(api, 'post').mockImplementation(async () => {
+      dismissed = true;
+      return { dismissed: mixed.length };
+    });
+    return () => {
+      get.mockRestore();
+      post.mockRestore();
+    };
+  },
+  render: () => html`<${AlertFeed} full /><${ConfirmHost} />`,
+  play: async ({ canvas }) => {
+    const selectAll = await canvas.findByRole('button', {
+      name: 'Select all matching',
+    });
+    await userEvent.click(selectAll);
+    await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+    await userEvent.click(
+      canvas.getByRole('menuitem', { name: /Dismiss for everyone/ })
+    );
+    const confirm = await canvas.findByRole('alertdialog');
+    await userEvent.click(
+      within(confirm).getByRole('button', { name: 'Dismiss' })
+    );
+    const error = await canvas.findByText('History is unavailable');
+    await expect(error).toBeVisible();
+    await waitFor(() => expect(canvas.queryByText('Push failed')).toBeNull());
   },
 };

@@ -9,6 +9,7 @@ import {
 import { href, location, navigate } from '../lib/router.mjs';
 import { SearchField, SelectField } from './fields.mjs';
 import { FilterChips } from './filter-chips.mjs';
+import { FilteredEmpty } from './filtered-empty.mjs';
 import { Icon } from './icons.mjs';
 import { IntegrationIcon } from './integration-icon.mjs';
 import { FilterBar } from './list-controls.mjs';
@@ -146,8 +147,15 @@ const BrowseControls = ({ query, filters, compact, count }) => html`
     })}
   <//>
 `;
-/** @param {Controls} props - Applied choices */
-const ActiveFilters = ({ query, filters, categories, categoryLabel, path }) => {
+/** @param {Controls & {showClear:boolean}} props - Applied choices */
+const ActiveFilters = ({
+  query,
+  filters,
+  categories,
+  categoryLabel,
+  path,
+  showClear,
+}) => {
   const active = Object.entries({
     q: { label: 'Search', values: /** @type {Record<string,string>} */ ({}) },
     ...filters,
@@ -169,7 +177,7 @@ const ActiveFilters = ({ query, filters, categories, categoryLabel, path }) => {
             ${label} ×
           </button>`;
         })}
-        <a class="button ghost" href=${href(path)}>Clear filters</a>
+        ${showClear && html`<a class="button ghost" href=${href(path)}>Reset filters</a>`}
       </div>`
     }
   `;
@@ -185,13 +193,16 @@ const defaultFilters = {
   },
 };
 
-/** @param {boolean} hasItems - Whether clearing filters can reveal results
- * @param {string} path - Catalogue without filters */
-const browseEmpty = (hasItems, path) =>
-  hasItems
-    ? html`<${Empty} title="No matches"
-        ><a href=${href(path)}>Clear filters</a><//
-      >`
+/** @param {URLSearchParams} query - Validated catalogue query
+ * @param {string} path - Unfiltered catalogue */
+const browseEmpty = (query, path) =>
+  [...query.keys()].some(
+    key => !['sort', 'limit', 'page', 'rows'].includes(key) && query.get(key)
+  )
+    ? html`<${FilteredEmpty}
+        title="No matches"
+        onReset=${() => navigate(path, { replace: true })}
+      />`
     : html`<${Empty} title="No listings available" />`;
 
 /**
@@ -228,7 +239,7 @@ export const Marketplace = ({
   };
   return html`<div class="stack">
     <${BrowseControls} ...${controls} />
-    ${compact && html`<${ActiveFilters} ...${controls} />`}
+    ${compact && html`<${ActiveFilters} ...${controls} showClear=${results.length > 0} />`}
     <${FilterChips}
       label=${categoryLabel}
       value=${query.get('category') ?? ''}
@@ -239,7 +250,7 @@ export const Marketplace = ({
       loading=${loading}
       skeleton=${html`<${SkeletonCard} shape="list" rows=${6} label="Loading marketplace" />`}
       empty=${!results.length}
-      fallback=${browseEmpty(Boolean(items.length), path)}
+      fallback=${browseEmpty(query, path)}
     >
       ${paginated ? page.anchor : null}<${Results}
         items=${paginated ? page.items : results.slice(0, limit)}
