@@ -112,6 +112,9 @@ const sandboxed =
         dir,
         dir,
       ]),
+      // As the hook sandbox mounts it: a sandbox around this one can refuse it.
+      '--proc',
+      '/proc',
       '/usr/bin/true',
     ],
     { timeout: 5000, env: {} }
