@@ -9,7 +9,7 @@ import { withCi } from '#services/ci.mjs';
 import { audit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
-import { readScope, visibleProject } from '../auth/scope.mjs';
+import { readScope, visibleProject } from '../auth/scope/visibility.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { queryFlag } from '../query-schemas.mjs';
 import { expectedVersion } from '../revision.mjs';

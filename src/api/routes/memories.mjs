@@ -4,7 +4,7 @@ import { memoryInput } from '#services/memories.mjs';
 import { batchAudit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
 import { requireRole, scopedJob } from '../auth/guard.mjs';
-import { readScope } from '../auth/scope.mjs';
+import { readScope } from '../auth/scope/visibility.mjs';
 import { READ_ROLES } from '../constants.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { validate } from '../validation.mjs';

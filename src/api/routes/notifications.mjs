@@ -9,7 +9,7 @@ import {
 
 import { audit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
-import { readScope, requestPosterOf } from '../auth/scope.mjs';
+import { readScope, requestPosterOf } from '../auth/scope/visibility.mjs';
 import { validate } from '../validation.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */

@@ -20,7 +20,7 @@ import { useRecords } from '../lib/use-pagination.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { ChangeWeight, ReplaceSecret } from './accounts/account-dialogs.mjs';
 import { AccountRow } from './accounts/account-row.mjs';
-import { SignIn } from './accounts/sign-in.mjs';
+import { SignIn } from './accounts/sign-in/dialog.mjs';
 
 /** @import { Markup, Resource } from '../types.d.ts' */
 

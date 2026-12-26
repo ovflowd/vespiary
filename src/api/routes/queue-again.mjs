@@ -8,7 +8,7 @@ import { runAgain } from '#services/queue/rerun.mjs';
 import { audit } from '../audit.mjs';
 import { actorOf, authOf } from '../auth/caller.mjs';
 import { assertMayIn } from '../auth/rights.mjs';
-import { visibleJob, withVisibleParents } from '../auth/scope.mjs';
+import { visibleJob, withVisibleParents } from '../auth/scope/visibility.mjs';
 import { idParams, validate } from '../validation.mjs';
 import { rerunActor } from './queue-links.mjs';
 

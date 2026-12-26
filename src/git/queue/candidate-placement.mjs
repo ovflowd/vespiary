@@ -1,5 +1,5 @@
 import { conflict } from '#core/errors.mjs';
-import { keyBlob, signerKey } from '#executor/git-access.mjs';
+import { keyBlob, signerKey } from '#executor/git-access/signer-key.mjs';
 import { named } from '#executor/landing-rule.mjs';
 import { runsAgents } from '#services/nodes.mjs';
 

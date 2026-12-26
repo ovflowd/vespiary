@@ -1,0 +1,206 @@
+/* Log and code views */
+
+.log {
+  overflow-anchor: none;
+  background: var(--log-bg);
+  color: var(--log-text);
+  border-radius: var(--radius-sm);
+  padding: 0.75rem 0.9rem;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  max-height: 32rem;
+  position: relative;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.log.tall {
+  max-height: 70vh;
+}
+/* A terminal snapshot already has the terminal's line breaks; wrapping again
+   splits sentences and full-width rules. Its font shrinks to fit the widest
+   line (--cols, set from the text) down to a readable floor, then the view
+   scrolls sideways. 0.61 is a monospace glyph's advance per em, rounded up;
+   the subtracted length is the padding plus a scrollbar. */
+.terminal-fit {
+  container-type: inline-size;
+  min-width: 0;
+}
+.log.terminal {
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+  line-height: 1.35;
+  font-size: clamp(
+    0.62rem,
+    (100cqi - 1.8rem - 16px) / (var(--cols, 80) * 0.61),
+    0.8rem
+  );
+}
+.prose {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.secret-once {
+  display: flex;
+  max-width: 100%;
+  gap: 0.5rem;
+  align-items: center;
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+.secret-once code {
+  background: transparent;
+  flex: 1;
+  word-break: break-all;
+}
+
+/* A line to read, which the keyboard and a tap reach for its tooltip. It has
+   nothing to keep away from an edge in a row of controls. */
+.review-trend {
+  --control-padding: 0px;
+}
+button.review-line {
+  min-height: 1.5rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: help;
+}
+button.review-line[data-tone='ok'] {
+  color: var(--ok);
+}
+button.review-line[data-tone='danger'] {
+  color: var(--danger);
+}
+.review-line polyline {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.review-line circle {
+  fill: currentColor;
+}
+
+/* A plain disclosure has the line arrow of every other one, not the browser's
+   own triangle. */
+details:not(.disclosure) > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: fit-content;
+  max-width: 100%;
+  list-style: none;
+  cursor: pointer;
+}
+details:not(.disclosure) > summary::-webkit-details-marker {
+  display: none;
+}
+details:not(.disclosure) > summary::after {
+  content: '';
+  flex: none;
+  width: 1em;
+  height: 1em;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  transform: rotate(-90deg);
+}
+details:not(.disclosure)[open] > summary::after {
+  transform: none;
+}
+@media (forced-colors: active) {
+  details:not(.disclosure) > summary::after {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+}
+
+/* Native disclosures */
+.disclosure > summary {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  gap: 0.4rem;
+  /* The words line up with those around them, the hover reaches past them. */
+  margin-inline: -0.5rem;
+  padding: 0.3rem 0.5rem;
+  border-radius: var(--radius-sm);
+  list-style: none;
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.disclosure > summary:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.disclosure-label {
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.disclosure > summary > svg,
+.disclosure-chevron {
+  flex: none;
+}
+.disclosure-chevron {
+  display: flex;
+  transform: rotate(-90deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .disclosure-chevron {
+    transition: transform 0.15s ease;
+  }
+}
+.disclosure[open] > summary > .disclosure-chevron {
+  transform: none;
+}
+.disclosure-body {
+  margin-top: 0.4rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+}
+.disclosure-body > :first-child {
+  margin-top: 0;
+}
+.disclosure-body > :last-child {
+  margin-bottom: 0;
+}
+.disclosure.card > summary {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text);
+  margin: -0.3rem -0.5rem;
+}
+.disclosure.card > .disclosure-body {
+  margin-top: 1rem;
+}
+.disclosure-preview {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+.disclosure[open] > summary > .disclosure-preview {
+  display: none;
+}

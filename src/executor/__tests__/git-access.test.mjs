@@ -11,11 +11,9 @@ import { ensureSigningKey } from '#security/signer-setup.mjs';
 import { serveSigner } from '#security/signer.mjs';
 import { socketPath } from '#test/socket.mjs';
 
-import {
-  createGitGrants,
-  grantSigningConfig,
-  sshsigKey,
-} from '../git-access.mjs';
+import { createGitGrants } from '../git-access/grants.mjs';
+import { sshsigKey } from '../git-access/signer-key.mjs';
+import { grantSigningConfig } from '../git-access/signing.mjs';
 
 /**
  * A satellite's module context whose remote queue client the test drives.

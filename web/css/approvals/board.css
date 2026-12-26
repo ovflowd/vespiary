@@ -1,0 +1,155 @@
+/* Approvals */
+
+/* A pending approval's edge takes the tone of what approving it does. */
+.approval.risk-danger {
+  border-inline-start: 4px solid var(--danger);
+}
+.approval.risk-warn {
+  border-inline-start: 4px solid var(--warn);
+}
+/* The wider edge takes its room from the padding, so titles line up. */
+.card.approval:is(.risk-danger, .risk-warn) {
+  padding-inline-start: calc(0.75rem - 3px);
+}
+.markdown-preview {
+  scroll-margin-block-start: 4.5rem;
+}
+.markdown-preview.clamped {
+  line-height: 1.6;
+  max-block-size: 3lh;
+  overflow: hidden;
+}
+.board-text > .markdown > :first-child {
+  margin-block-start: 0;
+}
+/* The first screen of a board, whose headings a cut can fall into. */
+.board-text.clamped {
+  max-block-size: 34rem;
+}
+.board-text.clipped {
+  mask-image: linear-gradient(black calc(100% - 2lh), transparent);
+}
+@media (max-width: 600px) {
+  .board-text.clamped {
+    max-block-size: 22rem;
+  }
+}
+.grid.wide.approvals {
+  grid-template-columns: minmax(0, 1fr);
+}
+.approval-select {
+  display: grid;
+  place-items: center;
+  min-width: 2rem;
+  min-height: 2.5rem;
+  cursor: pointer;
+}
+.card.approval {
+  position: relative;
+  container-type: inline-size;
+  padding: 0.35rem 0.75rem;
+  overflow-wrap: anywhere;
+}
+.approval-heading,
+.approval-line,
+.approval-commit {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.approval-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.2rem 0.4rem;
+}
+.approval-info {
+  display: grid;
+  flex: 1;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.approval-details {
+  grid-area: 1 / 2;
+}
+/* A sentence beside the title would leave it no room. */
+.approval-reason {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.details-button {
+  font-weight: 600;
+}
+.approval h3 {
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  white-space: nowrap;
+  font-size: 1rem;
+}
+.approval .ref {
+  flex: none;
+  white-space: nowrap;
+}
+.approval .ref {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.approval-actions.row {
+  min-width: 0;
+}
+@container (min-width: 46rem) {
+  .approval-header {
+    grid-template-columns: minmax(14rem, 1fr) auto auto;
+  }
+  .approval-details {
+    grid-column: 3;
+  }
+}
+@container (max-width: 45.999rem) {
+  .approval-header > :not(.approval-heading, .approval-details) {
+    grid-column: 1 / -1;
+  }
+  .approval-details.small {
+    padding-inline: 0.25rem;
+  }
+  .approval-line {
+    font-size: 0.78rem;
+  }
+}
+.landing-change > p {
+  margin: 0;
+}
+.approval > .landing-change {
+  margin-block: 0.4rem;
+}
+.approval-scroll {
+  position: relative;
+  max-height: 18rem;
+  overflow: auto;
+}
+.approval-scroll th,
+.approval-scroll td {
+  padding: 0.3rem;
+  white-space: nowrap;
+}
+.approval pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.approval-asked {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.approval-asked p {
+  margin: 0;
+}
+.eyebrow {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}

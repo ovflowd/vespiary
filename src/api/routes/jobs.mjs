@@ -20,7 +20,7 @@ import {
   listProjectScope,
   visibleJob,
   withVisibleParents,
-} from '../auth/scope.mjs';
+} from '../auth/scope/visibility.mjs';
 import {
   AUDIT_DELETED_IDS,
   DEFAULT_TAIL_LINES,

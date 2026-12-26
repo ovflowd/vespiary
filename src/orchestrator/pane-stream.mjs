@@ -1,6 +1,6 @@
 import { authOf } from '#api/auth/caller.mjs';
 import { authOfSession } from '#api/auth/rights.mjs';
-import { accessHolds } from '#api/auth/scope.mjs';
+import { accessHolds } from '#api/auth/scope/stream-access.mjs';
 import { closeWhenAccessEnds, openSse } from '#api/sse.mjs';
 import { VespiaryError } from '#core/errors.mjs';
 

@@ -7,7 +7,7 @@ import { accountFields } from '#services/queue/account.mjs';
 import { audit, batchAudit } from '../audit.mjs';
 import { actorOf, authOf } from '../auth/caller.mjs';
 import { assertMayIn } from '../auth/rights.mjs';
-import { visibleProject } from '../auth/scope.mjs';
+import { visibleProject } from '../auth/scope/visibility.mjs';
 import { idParams, validate } from '../validation.mjs';
 import {
   assertMayChangeJob,

@@ -9,7 +9,10 @@ import { listView, viewJobs } from '#services/list-view.mjs';
 
 import { authOf } from '../auth/caller.mjs';
 import { requireAction, requireAdmin, requireRead } from '../auth/guard.mjs';
-import { listProjectScope, withVisibleParents } from '../auth/scope.mjs';
+import {
+  listProjectScope,
+  withVisibleParents,
+} from '../auth/scope/visibility.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { jobSearchQuery } from '../query-schemas.mjs';
 import { validate } from '../validation.mjs';

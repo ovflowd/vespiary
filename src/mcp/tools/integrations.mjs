@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { jobFor } from '#api/auth/guard.mjs';
-import { readScope } from '#api/auth/scope.mjs';
+import { readScope } from '#api/auth/scope/visibility.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
 import { resolveProject } from '#git/grant.mjs';
 import { INTEGRATION_GROUPS } from '#integrations/constants.mjs';

@@ -9,11 +9,8 @@ import { prepareTransport } from '#git/transport.mjs';
 import { readPush } from '#web/lib/push-outcome.mjs';
 
 import { errorKind } from './failure-kind.mjs';
-import {
-  candidateGrant,
-  commitAccess,
-  grantSigningConfig,
-} from './git-access.mjs';
+import { commitAccess } from './git-access/commit-token.mjs';
+import { candidateGrant, grantSigningConfig } from './git-access/signing.mjs';
 import { isIntegration } from './integration-job.mjs';
 import { bestEffort } from './runtime.mjs';
 import { pushAccess, savedNotice, uncommittedNotice } from './unpushed.mjs';

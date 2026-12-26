@@ -8,7 +8,7 @@ import { codexLimitReports } from '#services/usage-windows.mjs';
 
 import { authOf } from '../auth/caller.mjs';
 import { requireRead } from '../auth/guard.mjs';
-import { readScope } from '../auth/scope.mjs';
+import { readScope } from '../auth/scope/visibility.mjs';
 import { DEFAULT_USAGE_DAYS } from '../constants.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { validate } from '../validation.mjs';

@@ -4,7 +4,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 
 import { OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
 import { bearerChallenge, issuerOf } from '#api/auth/oauth/site.mjs';
-import { isProjectLimited } from '#api/auth/scope.mjs';
+import { isProjectLimited } from '#api/auth/scope/visibility.mjs';
 import { MCP_ROLES } from '#api/constants.mjs';
 import {
   forbidden,

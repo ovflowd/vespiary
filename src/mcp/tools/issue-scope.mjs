@@ -1,4 +1,4 @@
-import { readScope } from '#api/auth/scope.mjs';
+import { readScope } from '#api/auth/scope/visibility.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { CLAIM_PREFIX } from '#orchestrator/constants.mjs';
 import {

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { authOf } from '#api/auth/caller.mjs';
 import { requireRead } from '#api/auth/guard.mjs';
-import { visibleProject } from '#api/auth/scope.mjs';
+import { visibleProject } from '#api/auth/scope/visibility.mjs';
 import { idParams, validate } from '#api/validation.mjs';
 import { jobTotal, ownJobCapacity } from '#executor/capacity.mjs';
 

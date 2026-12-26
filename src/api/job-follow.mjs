@@ -4,7 +4,7 @@ import { every } from '#core/schedule.mjs';
 import { FINISHED_STATES } from '#services/constants.mjs';
 
 import { authOf } from './auth/caller.mjs';
-import { accessHolds } from './auth/scope.mjs';
+import { accessHolds } from './auth/scope/stream-access.mjs';
 import { FOLLOW_POLL_MS } from './constants.mjs';
 import { openSse } from './sse.mjs';
 

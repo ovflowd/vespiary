@@ -1,0 +1,287 @@
+/* Setup wizard: the steps beside one panel per step. */
+
+.setup-page {
+  min-height: 100vh;
+  max-width: 68rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+  display: grid;
+  align-content: start;
+  gap: 1.25rem;
+}
+.setup-page > .brand {
+  padding: 0;
+  font-size: 1.15rem;
+}
+/* The layout follows the width the wizard gets, which the shell's sidebar
+   narrows once signed in, so it is a container. */
+.setup {
+  container-type: inline-size;
+}
+.setup-layout {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+.setup-aside {
+  position: sticky;
+  top: 1rem;
+  display: grid;
+  gap: 1rem;
+}
+.setup-scene svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.setup-count {
+  display: none;
+  margin: 0;
+  font-weight: 600;
+}
+.setup-rail ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.15rem;
+}
+.setup-rail a,
+.setup-rail li > span {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  text-decoration: none;
+}
+.setup-rail a:hover {
+  background: var(--surface-2);
+}
+.setup-rail li {
+  position: relative;
+}
+/* The line between markers fills in as steps are done. */
+.setup-rail li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: calc(0.6rem + 0.8rem - 1px);
+  top: calc(50% + 0.8rem);
+  height: calc(100% - 1.6rem + 0.15rem);
+  width: 2px;
+  background: var(--border);
+  transition: background-color 0.45s ease-out;
+}
+.setup-rail li[data-state='done']:not(:last-child)::after {
+  background: var(--accent);
+}
+.setup-rail-mark {
+  position: relative;
+  z-index: 1;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  /* An open marker's ring must read as strongly as a filled one, or it
+     looks smaller than the done ones next to it. */
+  border: 2px solid var(--muted);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1;
+  transition:
+    background-color 0.45s ease-out,
+    border-color 0.45s ease-out;
+}
+.setup-rail-mark svg {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+.setup-rail [data-state='current'] .setup-rail-mark,
+.setup-rail [aria-current='step'] .setup-rail-mark {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.setup-rail [data-state='done'] .setup-rail-mark {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+.setup-rail [data-state='skipped'] .setup-rail-mark {
+  border-style: dashed;
+}
+.setup-rail [data-state='skipped'] .setup-rail-label {
+  color: var(--muted);
+}
+.setup-rail-note {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.setup-rail [aria-current='step'] {
+  color: var(--accent);
+  font-weight: 600;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.setup-panel {
+  padding: 1.5rem;
+}
+.setup-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 13rem);
+  gap: 1rem;
+  align-items: center;
+  padding-bottom: 1rem;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid var(--border);
+}
+.setup-eyebrow {
+  margin: 0 0 0.3rem;
+  color: var(--accent);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.setup-head h1 {
+  margin: 0;
+}
+.setup-head h1:focus {
+  outline: none;
+}
+.setup-head-text > .muted {
+  margin: 0.35rem 0 0;
+}
+.setup-section > h2,
+.setup-subhead {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+}
+.setup-section {
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+.setup-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+}
+.setup-list .with-icon {
+  min-width: 0;
+  max-width: 100%;
+}
+.setup-body .stack > p {
+  margin: 0;
+}
+.setup-footer {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+.setup-footer p {
+  margin: 0;
+}
+.setup-footer .setup-back {
+  margin-right: auto;
+}
+/* Adding something inside a step is secondary: Continue, at the bottom, is
+   the one primary action. */
+.setup-section > .form button.primary[type='submit'] {
+  background: var(--surface);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.setup-section > .form button.primary[type='submit']:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.setup-covers,
+.setup-summary,
+.setup-next {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.setup-covers {
+  display: grid;
+  gap: 0.5rem;
+}
+.setup-covers li,
+.setup-summary li {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+.setup-covers svg.icon {
+  color: var(--accent);
+}
+.setup-summary li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.setup-summary li[data-state='done'] svg.icon {
+  color: var(--ok);
+}
+.setup-summary li[data-state='open'] svg.icon {
+  color: var(--muted);
+}
+.setup-summary a {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.setup-next {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.75rem;
+}
+.setup-next a,
+.setup-next button {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 0.3rem;
+  width: 100%;
+  height: 100%;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  text-decoration: none;
+  white-space: normal;
+  transition: border-color 0.2s ease-out;
+}
+.setup-next a:hover,
+.setup-next button:hover {
+  background: var(--surface);
+  border-color: var(--accent);
+}
+.setup-next [data-lead] > button {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.setup-next [data-lead] > button:hover {
+  background: var(--accent-soft);
+}
+.setup-next svg.icon {
+  color: var(--accent);
+  width: 1.4em;
+  height: 1.4em;
+}

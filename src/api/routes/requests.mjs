@@ -22,7 +22,11 @@ import {
   requireRead,
   requireRole,
 } from '../auth/guard.mjs';
-import { readScope, requestPosterOf, visibleRequest } from '../auth/scope.mjs';
+import {
+  readScope,
+  requestPosterOf,
+  visibleRequest,
+} from '../auth/scope/visibility.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { idParams, validate } from '../validation.mjs';
 

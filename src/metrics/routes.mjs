@@ -5,7 +5,7 @@ import {
   readScope,
   requestPosterOf,
   visibleJobItems,
-} from '#api/auth/scope.mjs';
+} from '#api/auth/scope/visibility.mjs';
 import { READ_ROLES } from '#api/constants.mjs';
 import { DAY_MS } from '#core/constants.mjs';
 import { forbidden, unauthenticated } from '#core/errors.mjs';

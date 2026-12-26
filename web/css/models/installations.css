@@ -1,0 +1,38 @@
+.model-variants :is(th, td) {
+  padding-inline: 0.5rem;
+}
+.model-variants tbody th {
+  width: 32%;
+}
+@container (width < 54rem) {
+  .model-variants tbody th {
+    grid-column: 1 / -1;
+    width: auto;
+  }
+  .model-variants tbody .row-actions {
+    justify-content: flex-start;
+  }
+}
+.model-installations {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.model-installations > li {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.45rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+.model-installation-line > :first-child {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.model-installed-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.inventory-menu button[aria-pressed='true'] {
+  background: var(--accent-soft);
+}

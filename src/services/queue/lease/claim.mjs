@@ -1,0 +1,175 @@
+import { randomToken } from '#core/ids.mjs';
+
+import { LEASE_CANDIDATES, LEASE_TOKEN_BYTES } from '../../constants.mjs';
+import { parkTarget } from '../failure.mjs';
+import { routeJob, recordFallback, fallbackPolicy } from '../fallbacks.mjs';
+import { avoidsNode, reviewHold } from '../holds.mjs';
+import { estimateMemory } from '../memory.mjs';
+import { schedulingMetadata } from '../metadata.mjs';
+import { reviewStopped } from '../review-stop.mjs';
+import { claim } from '../rows.mjs';
+import { findCandidates } from './candidates.mjs';
+
+/** @import { Row } from '#store/types.d.ts' */
+/** @import { LeaseRequest, QueueDeps } from '../../types.d.ts' */
+
+/** @import { leaseTurns } from '../lease-turns.mjs' */
+
+/** @typedef {Awaited<ReturnType<typeof leaseTurns>>} Turns */
+
+/**
+ * Lock a review before checking the series decision that governs its claim.
+ * @param {QueueDeps} deps - Transaction and settings
+ * @param {Row} candidate - Eligible job
+ * @param {{nodeId:string,paused:boolean}} scheduling - Node that asks for work, and whether the review scheduler is paused
+ */
+const canClaim = async (deps, candidate, { nodeId, paused }) => {
+  const avoids = await avoidsNode(deps, candidate, nodeId);
+  if (avoids) {
+    return false;
+  }
+  const held = await reviewHold(deps, candidate, paused);
+  if (held || candidate.kind !== 'review') {
+    return !held;
+  }
+  const lock =
+    deps.store.driver === 'postgres' ? ' FOR UPDATE SKIP LOCKED' : '';
+  const row = await deps.store.get(
+    `SELECT id FROM jobs WHERE id = ? AND state = 'queued'${lock}`,
+    [candidate.id]
+  );
+  if (!row) {
+    return false;
+  }
+  const stopped = await reviewStopped(
+    deps,
+    candidate.kind,
+    candidate.id,
+    'try'
+  );
+  return !stopped;
+};
+
+/**
+ * Estimate only when the node sent a memory offer.
+ * @param {QueueDeps} deps - Queue storage
+ * @param {Row} row - Routed job
+ * @param {LeaseRequest['memory']} offer - Node headroom
+ * @param {Map<string, number>} learned - What this lease has read already
+ */
+const candidateEstimate = (deps, row, offer, learned) =>
+  offer ? estimateMemory(deps, row, offer, learned) : undefined;
+
+/** @param {QueueDeps} deps - Local accounts
+ * @param {LeaseRequest} request - Executing node's offer
+ * @param {Row} row - Routed job
+ */
+const termsCheck = async (deps, request, row) => {
+  const { provider, account_id: pinned } = row;
+  const accountFailover = schedulingMetadata(row).accountFailover === true;
+  if (request.satelliteReady) {
+    return request.satelliteReady(provider, pinned, accountFailover);
+  }
+  // Legacy satellites cannot confirm a pin from their own store.
+  if (request.noFileProjects) {
+    return !pinned;
+  }
+  const selected = await deps.accounts.resolve(provider, {
+    pinned,
+    accountFailover,
+  });
+  return (
+    !selected.reason &&
+    deps.accounts.ready(provider, selected.account?.id ?? null)
+  );
+};
+
+/**
+ * Claim a job if its memory fits. If not, the turns say what comes next.
+ * @param {QueueDeps} deps - Services
+ * @param {LeaseRequest} request - Node
+ * @param {{candidate:Row,target:Row,decision:Parameters<typeof recordFallback>[2]|false}} routed - Job and where it runs
+ * @param {Turns} turns - What the node remembers
+ * @returns {Promise<'claimed'|'next'|'hold'>} Whether to go on to the next job
+ */
+const claimFitting = async (deps, request, routed, turns) => {
+  const { candidate, target, decision } = routed;
+  const { nodeId, memory } = request;
+  const estimate = await candidateEstimate(deps, target, memory, turns.learned);
+  if (estimate !== undefined && estimate > (memory?.free ?? Infinity)) {
+    return turns.pass(candidate, estimate) ? 'next' : 'hold';
+  }
+  const claimed = await claim(deps, candidate, {
+    nodeId,
+    token: randomToken(LEASE_TOKEN_BYTES),
+    now: deps.clock.now(),
+    memoryEstimate: estimate,
+    memoryCeiling: memory?.ceiling,
+  });
+  if (!claimed) {
+    return 'next';
+  }
+  if (decision) {
+    await recordFallback(deps, candidate, decision);
+  }
+  return 'claimed';
+};
+
+/**
+ * Claim in queue order, paging past unavailable targets without starving later jobs.
+ * @param {QueueDeps} deps - Services
+ * @param {LeaseRequest} request - Node
+ * @param {{now:number,skip:string[],gpuWaits:boolean,turns:Turns}} filter - Capacity, time and whose turn it is
+ * @returns {Promise<Row|undefined>} Claimed job
+ */
+export const claimFirst = async (deps, request, filter) => {
+  const { now, skip } = filter;
+  const policy = await fallbackPolicy(deps, request);
+  const { review } = await deps.settings.get('swarm');
+  const routing = policy && { ...policy, skip, now };
+  const scheduling = { nodeId: request.nodeId, paused: review.paused };
+
+  for (let offset = 0; ; offset += LEASE_CANDIDATES) {
+    const candidates = await findCandidates(deps, request, {
+      ...filter,
+      skip: skip.filter(id => !policy?.reasons.has(id)),
+      routing: Boolean(policy),
+      order: filter.turns.order,
+      offset,
+    });
+    for (const candidate of candidates) {
+      const allowed = await canClaim(deps, candidate, scheduling);
+      if (!allowed) {
+        continue;
+      }
+      const decision = await routeJob(deps, candidate, request.nodeId, routing);
+      if (decision === null) {
+        continue;
+      }
+      if (decision && 'park' in decision) {
+        const removed = await parkTarget(deps, candidate, decision.park);
+        offset -= removed;
+        continue;
+      }
+      const target = decision
+        ? { ...candidate, provider: decision.provider }
+        : candidate;
+      const ready = await termsCheck(deps, request, target);
+      if (!ready) {
+        continue;
+      }
+      const outcome = await claimFitting(
+        deps,
+        request,
+        { candidate, target, decision },
+        filter.turns
+      );
+      if (outcome !== 'next') {
+        return outcome === 'claimed' ? candidate : undefined;
+      }
+    }
+    if (candidates.length < LEASE_CANDIDATES) {
+      return undefined;
+    }
+  }
+};

@@ -1,0 +1,218 @@
+/* Timeline (components/timeline.mjs). A tone class sets custom properties,
+   not colours, so one class colours an entry's marker, its ring and its label
+   alike. */
+.timeline {
+  --timeline-time: 6.25rem;
+  --timeline-marker: 1.6rem;
+  --timeline-gap: 0.65rem;
+  container-type: inline-size;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.timeline-entry {
+  --tone: var(--muted);
+  --tone-soft: var(--neutral-soft);
+  position: relative;
+  display: grid;
+  grid-template-columns:
+    var(--timeline-time) var(--timeline-marker)
+    minmax(0, 1fr);
+  column-gap: var(--timeline-gap);
+  align-items: start;
+  padding-bottom: 0.9rem;
+}
+.timeline-entry:last-child {
+  padding-bottom: 0;
+}
+/* Each entry draws its own piece of the rail, since entries differ in height;
+   the first and last pieces stop at their marker, so the rail never runs past
+   the ends of the list. */
+.timeline-entry::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(
+    var(--timeline-time) + var(--timeline-gap) + var(--timeline-marker) / 2 -
+      1px
+  );
+  width: 2px;
+  background: var(--border);
+}
+.timeline-entry:first-child::before {
+  top: calc(var(--timeline-marker) / 2);
+}
+.timeline-entry:last-child::before {
+  bottom: auto;
+  height: calc(var(--timeline-marker) / 2);
+}
+.timeline-entry:only-child::before {
+  display: none;
+}
+.timeline-entry.tone-ok {
+  --tone: var(--ok);
+  --tone-soft: var(--ok-soft);
+}
+.timeline-entry.tone-warn {
+  --tone: var(--warn);
+  --tone-soft: var(--warn-soft);
+}
+.timeline-entry.tone-danger {
+  --tone: var(--danger);
+  --tone-soft: var(--danger-soft);
+}
+.timeline-entry.tone-info {
+  --tone: var(--info);
+  --tone-soft: var(--info-soft);
+}
+.timeline-entry.tone-violet {
+  --tone: var(--chart-4);
+  --tone-soft: color-mix(in srgb, var(--chart-4) 16%, var(--surface));
+}
+.timeline-time {
+  padding-top: 0.2rem;
+  text-align: right;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.timeline-marker {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--timeline-marker);
+  height: var(--timeline-marker);
+  border-radius: 50%;
+  background: var(--tone-soft);
+  color: var(--tone);
+  /* A ring in the card's colour parts the marker from the rail. */
+  box-shadow:
+    0 0 0 3px var(--surface),
+    inset 0 0 0 1px currentColor;
+}
+.timeline-marker > svg.icon {
+  width: 0.85rem;
+  height: 0.85rem;
+  stroke-width: 2.5;
+}
+.timeline-marker.dot {
+  background: var(--surface);
+}
+.timeline-marker.dot::after {
+  content: '';
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.timeline-body {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+  padding-top: 0.1rem;
+}
+.timeline-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.35rem;
+  color: var(--tone);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.timeline-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.3rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.timeline-steps > li:not(:last-child) {
+  color: var(--muted);
+}
+.timeline-arrow {
+  margin-inline-end: 0.3rem;
+  color: var(--muted);
+  font-weight: 400;
+}
+/* Two lines at most keep the feed quick to scan. What they cut off is in the
+   entry's details, which timeline.mjs shows only when the text overflows. */
+.timeline-text,
+.timeline-note {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.timeline-details {
+  font-size: 0.82rem;
+}
+.timeline-details p {
+  margin: 0.3rem 0 0;
+  overflow-wrap: anywhere;
+}
+.timeline-history {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0.3rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.timeline-history > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.6rem;
+  overflow-wrap: anywhere;
+}
+.timeline-history > li > :first-child {
+  min-width: 6.5rem;
+}
+
+/* A narrow card has no room for a column of times: the time goes above what
+   happened, so the text keeps the width. */
+@container (max-width: 26rem) {
+  .timeline-entry {
+    grid-template-columns: var(--timeline-marker) minmax(0, 1fr);
+  }
+  .timeline-entry::before {
+    left: calc(var(--timeline-marker) / 2 - 1px);
+  }
+  .timeline-time {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: left;
+  }
+  .timeline-marker {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+  .timeline-body {
+    grid-column: 2;
+    grid-row: 2;
+    padding-top: 0;
+  }
+}
+
+.live-indicator.connecting {
+  color: var(--warn);
+}
+.live-indicator.open {
+  color: var(--ok);
+}
+.live-indicator.offline {
+  color: var(--danger);
+}
+.live-dot {
+  position: relative;
+  flex: none;
+  width: 0.65em;
+  height: 0.65em;
+  border-radius: 50%;
+  background: currentColor;
+}

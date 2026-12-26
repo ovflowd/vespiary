@@ -6,7 +6,7 @@ import { followupText } from '#services/review/followups.mjs';
 
 import { actorOf, authOf } from '../auth/caller.mjs';
 import { requireAdmin, requireRead } from '../auth/guard.mjs';
-import { readScope } from '../auth/scope.mjs';
+import { readScope } from '../auth/scope/visibility.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { idParams, validate } from '../validation.mjs';
 

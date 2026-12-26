@@ -1,0 +1,161 @@
+/* Checks (components/checks-list.mjs): a summary line, then one row per
+   check with its status icon in a tinted circle. A tone class sets custom
+   properties, as on the timeline, so one class colours the icon and the
+   summary alike. */
+.checks {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+.checks-summary.tone-ok,
+.check-row.tone-ok {
+  --tone: var(--ok);
+  --tone-soft: var(--ok-soft);
+}
+.checks-summary.tone-warn,
+.check-row.tone-warn {
+  --tone: var(--warn);
+  --tone-soft: var(--warn-soft);
+}
+.checks-summary.tone-danger,
+.check-row.tone-danger {
+  --tone: var(--danger);
+  --tone-soft: var(--danger-soft);
+}
+.checks-summary.tone-info,
+.check-row.tone-info {
+  --tone: var(--info);
+  --tone-soft: var(--info-soft);
+}
+.checks-summary {
+  --tone: var(--muted);
+  --tone-soft: var(--neutral-soft);
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  color: var(--tone);
+  font-weight: 600;
+}
+.checks-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+.check-row {
+  --tone: var(--muted);
+  --tone-soft: var(--neutral-soft);
+  display: grid;
+  grid-template-columns: 1.6rem minmax(0, 1fr);
+  gap: 0.65rem;
+  align-items: start;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+/* The card's edge or the note under the list closes it; a last rule would
+   read as a second line above it. */
+.check-row:last-child {
+  border-bottom: 0;
+}
+.check-icon {
+  display: grid;
+  place-items: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  background: var(--tone-soft);
+  color: var(--tone);
+}
+.check-icon > svg.icon {
+  width: 0.9rem;
+  height: 0.9rem;
+  stroke-width: 2.5;
+}
+.check-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.15rem;
+  min-width: 0;
+  padding-top: 0.15rem;
+}
+.check-body:has(> button) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.5rem;
+}
+.check-body > button {
+  grid-column: 2;
+  grid-row: 1 / span 4;
+}
+.check-body > :not(button) {
+  grid-column: 1;
+}
+button.checks-toggle {
+  white-space: normal;
+  padding-inline: 0.25rem;
+}
+.checks-toggle[aria-expanded='true'] > svg:last-child {
+  transform: rotate(180deg);
+}
+.check-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.check-message {
+  color: var(--muted);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.check-action {
+  margin-top: 0.3rem;
+}
+/* A command is as wide as it needs, not the row, and a long one breaks
+   between words before it breaks inside one. */
+.check-action > .secret-once,
+.copy-command > .secret-once {
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.35rem 0.35rem 0.35rem 0.6rem;
+  font-size: 0.9rem;
+}
+.check-action > .secret-once code,
+.copy-command > .secret-once code {
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+/* People: a person's passkeys and open invites, one line each, set apart
+   from the person's own details and buttons. */
+.access {
+  display: grid;
+  gap: 0.4rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.6rem;
+}
+.access-title {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.access-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+.access-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.6rem;
+}
+.access-name {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

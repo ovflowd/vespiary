@@ -16,7 +16,7 @@ import { isAdmin } from '../../lib/rights.mjs';
 import { signIn } from '../../lib/session.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { ReplaceSecret } from '../accounts/account-dialogs.mjs';
-import { SignIn } from '../accounts/sign-in.mjs';
+import { SignIn } from '../accounts/sign-in/dialog.mjs';
 
 /** @import { OpenOne } from '../../lib/use-approval-detail.mjs' */
 /** @import { Markup } from '../../types.d.ts' */

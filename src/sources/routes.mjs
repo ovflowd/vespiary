@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { audit } from '#api/audit.mjs';
 import { authOf } from '#api/auth/caller.mjs';
 import { requireAdmin, requireRead } from '#api/auth/guard.mjs';
-import { readScope, visibleProject } from '#api/auth/scope.mjs';
+import { readScope, visibleProject } from '#api/auth/scope/visibility.mjs';
 import { MAX_ID_LENGTH } from '#api/constants.mjs';
 import { mountRoutes } from '#api/mount-routes.mjs';
 import { validate } from '#api/validation.mjs';

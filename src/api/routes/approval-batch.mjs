@@ -10,7 +10,7 @@ import { decisionDetail } from '#services/decisions.mjs';
 
 import { audit } from '../audit.mjs';
 import { actorOf, authOf } from '../auth/caller.mjs';
-import { visibleApproval } from '../auth/scope.mjs';
+import { visibleApproval } from '../auth/scope/visibility.mjs';
 import { validate } from '../validation.mjs';
 import { consumePasskey } from './merge-queue.mjs';
 

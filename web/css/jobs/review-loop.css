@@ -1,0 +1,119 @@
+.card.review-loop > header {
+  flex-wrap: wrap;
+  margin-bottom: 0.35rem;
+}
+.review-marks {
+  gap: 0.4rem 0.75rem;
+}
+.review-loop > p {
+  margin: 0;
+}
+.review-rounds,
+.review-trend {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.review-rounds {
+  max-width: 100%;
+}
+.review-track {
+  min-width: 0;
+  display: flex;
+  gap: 2px;
+}
+.review-track > span {
+  width: 0.65rem;
+  height: 0.4rem;
+  border-radius: 2px;
+  background: var(--border);
+}
+.review-track > .filled {
+  background: var(--accent);
+}
+.review-track > [data-extension] {
+  margin-left: 0.25rem;
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+.review-history {
+  margin-top: 0.75rem;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.review-loop {
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.review-loop .notice,
+.review-history .timeline {
+  margin-top: 1rem;
+}
+.review-loop pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.review-attempt {
+  padding: 0.8rem 1rem;
+  min-width: 0;
+}
+.review-attempt h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.review-attempt > .row {
+  margin-bottom: 0.45rem;
+}
+.review-finding {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  padding: 0.45rem 0;
+  border-top: 1px solid var(--border);
+}
+.review-finding > details {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+.review-finding summary {
+  width: 100%;
+  margin-inline: 0;
+  color: var(--text);
+  padding-inline: 0;
+}
+.review-finding summary > span:first-child {
+  min-width: 0;
+  flex: 1;
+}
+.review-summary {
+  gap: 0.4rem;
+}
+.review-summary code,
+.review-finding > a > code,
+.review-finding > code {
+  font-weight: 400;
+  white-space: normal;
+}
+.review-follow,
+.review-attempt .row > a {
+  text-decoration: none;
+}
+.review-follow:hover,
+.review-attempt .row > a:hover {
+  text-decoration: underline;
+}
+@container (max-width: 32rem) {
+  .review-attempt {
+    padding: 0.6rem;
+  }
+  .review-loop > header .row-actions,
+  .review-loop > header > .row {
+    column-gap: 0.25rem;
+  }
+}
+.review-cancel {
+  width: min(22rem, 90vw);
+  color: var(--text);
+  white-space: normal;
+}

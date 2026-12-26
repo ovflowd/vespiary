@@ -12,7 +12,7 @@ import { cancel, clear, park, resume, retry } from './queue/control.mjs';
 import { enqueue } from './queue/enqueue.mjs';
 import { holds, jobHold } from './queue/holds.mjs';
 import { setNode } from './queue/job-node.mjs';
-import { lease } from './queue/lease.mjs';
+import { lease } from './queue/lease/transaction.mjs';
 import { list, page } from './queue/listing.mjs';
 import { memoryHistoryStatus, resetMemoryHistory } from './queue/memory.mjs';
 import { setModel } from './queue/model.mjs';

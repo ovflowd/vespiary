@@ -3,7 +3,7 @@ import { expect, spyOn, userEvent, within } from 'storybook/test';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
-import { SignIn } from '../../pages/accounts/sign-in.mjs';
+import { SignIn } from '../../pages/accounts/sign-in/dialog.mjs';
 import { PairingPanel } from '../channels/pairing-panel.mjs';
 import { Modal } from '../dialog.mjs';
 

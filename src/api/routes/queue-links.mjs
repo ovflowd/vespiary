@@ -1,7 +1,7 @@
 import { forbidden } from '#core/errors.mjs';
 
 import { actorOf } from '../auth/caller.mjs';
-import { readScope } from '../auth/scope.mjs';
+import { readScope } from '../auth/scope/visibility.mjs';
 
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { Actor } from '#services/types.d.ts' */

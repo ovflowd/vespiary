@@ -1,0 +1,166 @@
+.merge-toolbar {
+  padding: 0.6rem 0.8rem;
+}
+.merge-toolbar h2 {
+  margin: 0;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+/* Titles that differ at the end stay apart, and one queue has one repository,
+   named above it. */
+.merge-work .merge-line > .integration-icon {
+  display: none;
+}
+.merge-work .merge-line > .single-value {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+}
+/* Few enough to show every tab on a phone. */
+.merge-toolbar > .filter-chips {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+.merge-lane {
+  container: merge / inline-size;
+}
+.merge-table table {
+  table-layout: fixed;
+}
+.merge-table :is(td, th) {
+  padding: 0.45rem 0.5rem;
+}
+.merge-table th.select-cell {
+  width: 2.25rem;
+}
+/* A badge with a tooltip is as tall as the plain ones beside it. */
+.merge-table button.badge {
+  min-height: 0;
+}
+.merge-table th.merge-state {
+  width: 30%;
+}
+.merge-table th.merge-commit {
+  width: clamp(12rem, 20cqi, 14rem);
+}
+.merge-table th:last-child {
+  width: 7.75rem;
+}
+.merge-line {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.merge-commit .merge-line,
+.merge-meta {
+  flex-wrap: wrap;
+}
+.merge-meta {
+  column-gap: 0.75rem;
+}
+.merge-state .merge-meta {
+  column-gap: 0.35rem;
+}
+.merge-work .merge-line > .single-value {
+  flex: 0 1 auto;
+}
+.merge-why,
+.merge-reason {
+  overflow-wrap: anywhere;
+}
+.merge-reason {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.merge-work details > pre {
+  position: relative;
+  overflow-x: auto;
+}
+/* A row that simply runs. Yellow and red are for those that need someone. */
+.merge-active {
+  box-shadow: inset 3px 0 0 var(--info);
+}
+/* The name keeps the first line with what can be done, the rules the next. */
+.merge-toolbar::before {
+  content: '';
+  order: 3;
+  flex-basis: 100%;
+}
+.merge-toolbar > .badge ~ .badge {
+  order: 4;
+}
+.merge-work a {
+  color: inherit;
+  text-decoration: none;
+}
+.merge-work a:hover {
+  text-decoration: underline;
+}
+.merge-grip {
+  cursor: grab;
+  color: var(--muted);
+}
+@container merge (width < 46rem) {
+  .merge-table :is(table, thead, tbody, caption) {
+    display: block;
+  }
+  .merge-table tr {
+    display: grid;
+    grid-template-columns: [body] minmax(0, 1fr) [side] auto [end];
+    border-bottom: 1px solid var(--border);
+  }
+  .merge-table tr:has(> .select-cell) {
+    grid-template-columns: 2.25rem [body] minmax(0, 1fr) [side] auto [end];
+  }
+  .merge-table tbody tr {
+    padding-block: 0.35rem;
+  }
+  .merge-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .merge-table :is(td, th) {
+    display: block;
+    grid-column: body / end;
+    border: 0;
+  }
+  .merge-table td {
+    padding-block: 0.15rem;
+  }
+  .merge-table .select-cell {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    width: auto;
+  }
+  .merge-table thead .select-cell {
+    grid-column: 1 / end;
+    width: auto;
+  }
+  .merge-table thead .select-cell::after {
+    content: 'Select all';
+    margin-inline-start: 0.6rem;
+  }
+  .merge-table td.merge-commit {
+    grid-column: body / side;
+  }
+  .merge-table td.actions-cell {
+    grid-column: side / end;
+    align-self: end;
+    width: auto;
+  }
+  .merge-table thead th:not(.select-cell) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .merge-grip {
+    display: none;
+  }
+}

@@ -4,7 +4,7 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { authState } from '../../lib/session.mjs';
 import { AccountsPanel } from '../../pages/accounts.mjs';
-import { SignIn } from '../../pages/accounts/sign-in.mjs';
+import { SignIn } from '../../pages/accounts/sign-in/dialog.mjs';
 import { HistoryView } from '../../pages/approvals/history.mjs';
 import { InvitePage } from '../../pages/auth.mjs';
 import { ProfilesPanel } from '../../pages/git/profiles-panel.mjs';

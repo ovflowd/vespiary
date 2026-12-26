@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { WEB_DIR } from '#api/routes/web-assets.mjs';
@@ -13,10 +13,12 @@ import { WEB_DIR } from '#api/routes/web-assets.mjs';
 const readCss = async name => {
   const source = await readFile(join(WEB_DIR, 'css', name), 'utf8');
   const css = source.replaceAll(/\/\*[\s\S]*?\*\//g, '');
-  const imports = [...css.matchAll(/^@import ['"]\.\/([\w-]+\.css)['"];/gm)];
+  const imports = [
+    ...css.matchAll(/^@import ['"]\.\/((?:[\w-]+\/)*[\w-]+\.css)['"];/gm),
+  ];
   let expanded = css;
   for (const [statement, file] of imports) {
-    const imported = await readCss(file);
+    const imported = await readCss(join(dirname(name), file));
     expanded = expanded.replace(statement, () => imported);
   }
   return expanded;

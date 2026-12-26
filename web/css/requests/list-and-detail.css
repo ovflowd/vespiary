@@ -1,0 +1,224 @@
+.request-detail {
+  padding-bottom: var(--gap);
+}
+.request-thread > :is(h3, p),
+.detail-footer > p {
+  margin: 0;
+}
+.request-replies {
+  gap: var(--gap-sm);
+}
+.request-replies > li {
+  grid-template-columns: minmax(0, 1fr);
+}
+.request-empty {
+  padding: var(--gap);
+  text-align: center;
+}
+.detail-footer {
+  margin-top: var(--gap-lg);
+  border-top: 1px solid var(--border);
+  padding-top: var(--gap);
+}
+.detail-footer > p {
+  flex: 1 1 14rem;
+}
+.request-actions,
+.detail-footer > button {
+  margin-inline-start: auto;
+}
+.inbox-row:has(> .detail-footer) {
+  padding-bottom: var(--gap);
+}
+
+.request-toolbar .filters {
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+/* A setting with a few choices. Filters are chips, and what is on has one
+   colour in both. */
+.policy-segments {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 0.25rem;
+  white-space: nowrap;
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.2rem;
+  margin: 0;
+  overflow-x: auto;
+}
+.request-toolbar .tabs {
+  margin: 0;
+  border: 0;
+}
+.request-toolbar .tabs [role='tab'] {
+  margin: 0;
+  border: 1px solid var(--control-border);
+  color: var(--text);
+}
+.request-toolbar .tabs [role='tab'][aria-selected='false'] {
+  background: var(--surface);
+}
+.request-toolbar .tabs [role='tab'][aria-selected='true'] {
+  border-color: var(--accent);
+}
+.policy-segments button.small {
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  font-size: 0.8125rem;
+  padding: 0 0.55rem;
+  min-height: 2rem;
+  color: var(--muted);
+}
+.policy-segments button.small[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  font-weight: 600;
+}
+.policy-segments button.small:hover {
+  color: var(--accent);
+}
+.policy-segments button:focus-visible {
+  outline-offset: -3px;
+}
+.request-list {
+  position: relative;
+  container-type: inline-size;
+  overflow: auto;
+  max-height: 70vh;
+  scroll-padding-top: 3.5rem;
+  border-radius: inherit;
+}
+.request-list h2 {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 1rem;
+  margin: 0;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+}
+.request-list h2 span {
+  background: var(--surface-2);
+  border-radius: 1rem;
+  padding: 0 0.45rem;
+}
+.request-list ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.request-row {
+  display: grid;
+  position: relative;
+  grid-template-columns: 2rem minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 0.6rem;
+  row-gap: 0.1rem;
+  padding: 0.45rem 1rem;
+  border-top: 1px solid var(--border);
+}
+.request-row:hover,
+.request-row:focus-within {
+  background: var(--surface-2);
+}
+.request-row:has([aria-current]) {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.request-kind {
+  grid-row: 1/3;
+  display: grid;
+  place-items: center;
+  background: var(--info-soft);
+  color: var(--info);
+  border-radius: 50%;
+  aspect-ratio: 1;
+  width: 100%;
+}
+.request-kind[data-kind='blocker'] {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+.request-kind[data-kind='approval'] {
+  color: var(--ok);
+  background: var(--ok-soft);
+}
+.request-kind[data-kind='info'] {
+  color: var(--muted);
+  background: var(--neutral-soft);
+}
+.request-line {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  white-space: nowrap;
+  min-width: 0;
+}
+.request-line > .truncate,
+.request-link {
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+}
+.request-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.request-link:focus-visible::after {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
+}
+.request-title {
+  display: block;
+  font-size: 0.9rem;
+}
+.request-title[data-needs-reply='true'] {
+  font-weight: 700;
+}
+.request-line .badge {
+  margin: 0;
+}
+/* Above the link that covers the row. */
+.request-line .request-person {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  max-width: 34%;
+}
+.request-line span.request-person {
+  color: var(--text);
+}
+@container (width < 30rem) {
+  .request-row {
+    padding-inline: 0.5rem;
+    column-gap: 0.35rem;
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+  }
+  .request-line .badge {
+    font-size: 0.7rem;
+    padding-inline: 0.35rem;
+  }
+  .request-line .badge svg {
+    display: none;
+  }
+  .request-line time {
+    font-size: 0.7rem;
+  }
+}

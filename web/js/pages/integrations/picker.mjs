@@ -16,7 +16,7 @@ import { canSignIn } from '../../lib/login.mjs';
 import { href } from '../../lib/router.mjs';
 import { settingsPath } from '../../lib/settings-search.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
-import { SignIn } from '../accounts/sign-in.mjs';
+import { SignIn } from '../accounts/sign-in/dialog.mjs';
 import { AccountForm as GitAccountForm } from '../git/account-form.mjs';
 import { ConnectionForm } from '../git/connection-form.mjs';
 import { RemoteForm } from '../projects/remote-form.mjs';

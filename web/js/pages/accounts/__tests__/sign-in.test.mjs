@@ -9,7 +9,9 @@ import {
   SIGN_IN_QR_ALT,
 } from '../../../components/qr-code.mjs';
 import { SignInResult } from '../../../components/sign-in-result.mjs';
-import { isGone, LoginProgress, isRunningConflict } from '../sign-in.mjs';
+import { isRunningConflict } from '../sign-in/dialog.mjs';
+import { isGone } from '../sign-in/follow.mjs';
+import { LoginProgress } from '../sign-in/progress.mjs';
 
 /**
  * Every text child and the `href`s of a rendered tree, in order, with the

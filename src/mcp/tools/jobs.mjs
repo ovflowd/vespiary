@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { assertCanReadJob, jobFor } from '#api/auth/guard.mjs';
-import { withVisibleParents } from '#api/auth/scope.mjs';
+import { withVisibleParents } from '#api/auth/scope/visibility.mjs';
 import { ownView } from '#api/routes/job-stack.mjs';
 import { jobFileSource } from '#cluster/job-files.mjs';
 import { conflict, forbidden, invalid } from '#core/errors.mjs';

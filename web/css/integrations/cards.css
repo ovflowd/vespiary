@@ -1,0 +1,217 @@
+/* Integrations: a box per integration, and per kind in Add integration. At
+   20rem an integration's box fits its four actions on one line from tablet
+   to the widest main area; only the narrowest phones wrap them. */
+.integration-grid {
+  display: grid;
+  gap: var(--gap);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+}
+/* The All section: each kind is a cell, so kinds with one card or none sit
+   side by side; a kind with several cards takes the whole row. A kind spans
+   two rows of the grid, its heading and its boxes, so the kinds of a row
+   share the heading's height and their boxes are as tall as each other. */
+.integration-groups {
+  display: grid;
+  gap: 1.5rem var(--gap);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+}
+.integration-groups > .integration-group {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+}
+.integration-groups
+  > .integration-group:has(.integration-card + .integration-card) {
+  grid-column: 1 / -1;
+}
+.integration-grid.picker {
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11.5rem), 1fr));
+}
+/* Two kinds a row on a phone wide enough for their tags, not one tall box
+   each. */
+@media (max-width: 600px) {
+  .integration-grid.picker {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr));
+  }
+  .integration-grid.picker > .integration-card {
+    padding: 0.75rem;
+  }
+}
+.integration-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.integration-card p {
+  margin: 0;
+}
+/* A kind to pick: its name is the button, and the button's ::after covers the
+   card, so a click anywhere picks it and the card shows the focus. */
+.integration-card.pickable {
+  position: relative;
+}
+.integration-card.pickable:hover {
+  border-color: var(--accent);
+}
+.integration-card.pickable:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+button.integration-pick {
+  display: block;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: start;
+  white-space: normal;
+}
+button.integration-pick:hover {
+  background: none;
+}
+button.integration-pick:focus-visible {
+  outline: none;
+}
+button.integration-pick::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+}
+.integration-tags > .badge {
+  margin-inline-end: 0;
+}
+/* Brand marks and the dashboard's own icons share one tile, in the text
+   colour of either theme. */
+.integration-icon {
+  --tile-size: 2.75rem;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  align-self: flex-start;
+  margin-bottom: 0.25rem;
+  width: var(--tile-size);
+  height: var(--tile-size);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.integration-icon > svg {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+/* On a line of text: a table row, a list item, a dialog's heading line. */
+.integration-icon.small {
+  --tile-size: 1.75rem;
+  align-self: center;
+  margin-bottom: 0;
+}
+.integration-icon.small > svg {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+/* Provider marks fill 15/24 of the tile. The stroke icons have space
+   inside their 24-unit viewBox, so scale by their ink including the stroke. */
+.integration-icon[data-provider-icon='code'] {
+  --ink-size: 22;
+}
+.integration-icon[data-provider-icon='terminal'] {
+  --ink-size: 18;
+}
+.integration-icon[data-provider-icon='sparkles'] {
+  --ink-size: 20;
+}
+.integration-icon[data-provider-icon] > svg {
+  --glyph-size: calc(var(--tile-size) * 15 / var(--ink-size, 24));
+  width: var(--glyph-size);
+  height: var(--glyph-size);
+}
+/* An icon before a name, on the name's line. */
+.with-icon {
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+p.with-icon {
+  display: flex;
+  margin: 0;
+}
+/* A name over a line about it, beside an icon. */
+.name-and-line {
+  display: grid;
+  gap: 0.1rem;
+}
+svg.brand-icon {
+  fill: currentColor;
+}
+.integration-name {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+/* Never cut short: an error's reason is what a failing box is for. */
+.integration-description {
+  color: var(--muted);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+.integration-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+/* A kind's tags at the bottom, so they line up across a row of kinds. */
+.integration-card.pickable > .integration-tags {
+  margin-top: auto;
+}
+/* Pinned to the bottom so the actions line up across a row of cards. */
+.integration-card > .card-actions {
+  margin-top: auto;
+  padding-top: 0.25rem;
+}
+/* Every box of a group as tall as its tallest, rows included, so a group
+   reads as one even grid and its actions line up. A phone's single column
+   keeps each box to its own height. */
+@media (min-width: 601px) {
+  .integration-grid:not(.picker) {
+    grid-auto-rows: 1fr;
+  }
+}
+/* The All section: each group's heading close to its boxes. */
+.integration-group {
+  gap: 0.75rem;
+}
+.integration-group > h2 {
+  margin: 0;
+}
+
+.page-header.job-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.job-header > .issue-links {
+  margin: 0;
+}
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  color: var(--muted);
+}
+.breadcrumb-sep {
+  color: var(--muted);
+}
+.job-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+.job-header-actions .row-actions {
+  justify-content: flex-start;
+}
