@@ -39,7 +39,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           # Keeps containers: the build runs in BuildKit's. apt reaches deb.debian.org over HTTP, its packages signed.
@@ -74,7 +74,7 @@ jobs:
           docker run --rm --interactive --network none --read-only --user 0:0 \
             --cap-drop ALL --cap-add MAC_ADMIN --security-opt no-new-privileges \
             --mount type=bind,src=/sys/kernel/security/apparmor/.load,dst=/profile-loader \
-            --entrypoint node node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 \
+            --entrypoint node node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e \
             -e 'const fs = require("node:fs"); fs.writeFileSync("/profile-loader", fs.readFileSync(0))' \
             < "$RUNNER_TEMP/vespiary.apparmor"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

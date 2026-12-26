@@ -16,8 +16,6 @@ import { UsagePage } from '../../pages/usage.mjs';
 import { entry, lane } from './merge-fixtures.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
-/** @import { StoryAnnotations } from 'storybook/internal/csf' */
-/** @import { PreactRenderer } from '@storybook/preact' */
 
 const node = {
   id: 'n_desk',
@@ -350,7 +348,7 @@ const Merges = () => {
  * @param {Record<string, unknown>} fields - What changed about its entry
  * @param {() => void} tell - Sends the event
  * @param {string | RegExp} after - What it shows then
- * @returns {StoryAnnotations<PreactRenderer, {}, {}>} The story that makes the change and checks the page.
+ * @returns {StoryObj} The story that makes the change and checks the page.
  */
 const merge = (fields, tell, after) =>
   follows(() => html`<${Merges} />`, {

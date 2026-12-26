@@ -4,7 +4,6 @@ import { describe, it } from 'node:test';
 import {
   array,
   assert as check,
-  asyncProperty,
   constantFrom,
   oneof,
   property,
@@ -117,8 +116,8 @@ const harmless = constantFrom(
 const separator = constantFrom('; ', ' && ', ' || ', ' | ', '\n');
 
 describe('the gate, for any input', () => {
-  it('splits a command into segments that join back to it, with only separators between them', () => {
-    check(
+  it('splits a command into segments that join back to it, with only separators between them', async () => {
+    await check(
       property(shellText(true), cmd => {
         const parts = splitSegments(cmd);
 
@@ -137,8 +136,8 @@ describe('the gate, for any input', () => {
     );
   });
 
-  it('still denies a denied command whatever unquoted text comes before or after it', () => {
-    check(
+  it('still denies a denied command whatever unquoted text comes before or after it', async () => {
+    await check(
       property(
         record({
           before: shellText(false).filter(unquoted),
@@ -159,8 +158,8 @@ describe('the gate, for any input', () => {
     );
   });
 
-  it('never lets harmless commands around an asked one turn the ask into an allow', () => {
-    check(
+  it('never lets harmless commands around an asked one turn the ask into an allow', async () => {
+    await check(
       property(
         array(tuple(harmless, separator), { maxLength: 3 }),
         constantFrom(...ASKED),
@@ -179,8 +178,8 @@ describe('the gate, for any input', () => {
     );
   });
 
-  it('masks every token it is given, wherever it sits, and never makes the text longer', () => {
-    check(
+  it('masks every token it is given, wherever it sits, and never makes the text longer', async () => {
+    await check(
       property(
         string({ maxLength: 20 }),
         constantFrom(...TOKEN_PREFIXES),
@@ -207,7 +206,7 @@ describe('the gate, for any input', () => {
   it('asks only for what the server then shows whole', async () => {
     const config = await loadGateConfig({ file: '/nowhere/gate.json' });
     await check(
-      asyncProperty(
+      property(
         array(
           oneof(
             shellText(true),

@@ -3,7 +3,7 @@ import { existsSync, globSync, readFileSync } from 'node:fs';
 import { basename, dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { initSync, parse } from 'es-module-lexer';
+import { parse } from 'es-module-lexer/minimal';
 
 // The full suite can take close to an hour on a small job node.
 export const SUITE_TIMEOUT_MINUTES = 90;
@@ -288,7 +288,6 @@ export function affected(paths) {
     return null;
   }
 
-  initSync();
   const tests = globSync(
     '{src,web,deploy,docs,scripts,.github}/**/*.test.mjs'
   ).map(local);

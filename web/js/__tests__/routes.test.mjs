@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
-import { init as lexerReady, parse } from 'es-module-lexer';
+import { init as lexerReady, parse } from 'es-module-lexer/minimal';
 
 import { createAuthModule } from '#api/auth/index.mjs';
 import {
