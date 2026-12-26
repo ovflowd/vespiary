@@ -609,7 +609,9 @@ still stop publication. Required status checks stop it too unless GitHub explici
 and the branch is new. For an existing branch GitHub marks protected, Vespiary also requires a
 nonempty set of compatible rules, a matching leased tip and a current creation record verified against
 GitHub.com activity. A satellite without that record cannot advance such a branch. A tip change
-invalidates the creation record. Archive restores still refuse any rule. The merge queue's separate
+invalidates the creation record. If the protected tip still matches the reviewed commit but the
+primary cannot verify ownership, a review fix can publish to its own new branch after the usual
+creation checks. It leaves the reviewed branch untouched. Archive restores still refuse any rule. The merge queue's separate
 authorization and checks for updating the base are unchanged.
 
 **Hosts must enforce server-side branch protection**, including creation of missing bases.

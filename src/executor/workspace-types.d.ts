@@ -265,8 +265,8 @@ export interface WorkspaceContext {
 export interface SavedCommit {
   /** Exact object to publish. */
   commit: string;
-  /** Refuse to update a branch that already exists. */
-  createOnly?: boolean;
+  /** Require a new branch or allow recovery of an earlier attempt. */
+  createOnly?: 'absent' | 'recover';
   /** Starting revision supplied by the job, before validation. */
   start?: unknown;
 }

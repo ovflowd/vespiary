@@ -391,26 +391,30 @@ const existingProtection = async (target, response) => {
 
 /** @param {string} branch - Destination
  * @param {string} rule - Protection that prevents publication
+ * @param {string} [unverifiedTip] - Matching lease without ownership proof
  * @returns {never} Refuse even for bypass accounts
  */
-const refuse = (branch, rule) => {
+const refuse = (branch, rule, unverifiedTip) => {
   throw conflict(
-    `push refused: host protects the destination branch ${branch} (${rule}). Check the repository branch rules before retrying.`
+    `push refused: host protects the destination branch ${branch} (${rule}). Check the repository branch rules before retrying.`,
+    unverifiedTip ? { unverifiedTip } : undefined
   );
 };
 
 /** @param {ProtectionTarget} target - Leased job branch
  * @param {HostResponse} response - GitHub branch lookup
+ * @returns {Promise<void>} Resolves only for a verified owner.
  */
 const verifyOwner = async (target, response) => {
   const { branch, expected, observe } = target;
-  if (expected && response.body.commit?.sha === expected) {
-    const owned = await observe?.(branch, expected, undefined, true);
-    if (owned === true) {
-      return;
-    }
+  const reason = 'cannot verify ownership of the protected branch';
+  if (!expected || response.body.commit?.sha !== expected || !observe) {
+    return refuse(branch, reason);
   }
-  refuse(branch, 'cannot verify ownership of the protected branch');
+  const owned = await observe(branch, expected, undefined, true);
+  if (owned !== true) {
+    refuse(branch, reason, owned === false ? expected : undefined);
+  }
 };
 
 /**

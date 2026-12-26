@@ -7,7 +7,8 @@ All notable changes to Vespiary are listed here.
 - Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
   commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
   preserves host rejection details during landing. See [push protections](docs/security.md) for
-  existing branch ownership requirements. Update executors in any order. Retry saved pushes on
+  existing branch ownership requirements. Later review fixes can publish to a new job branch
+  when a previous push invalidated the creation record. Update executors in any order. Retry saved pushes on
   the primary with `vespiary jobs push <id>` or rerun affected satellite jobs.
 
 ## 0.1.0 (2026-12-26)
