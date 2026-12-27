@@ -23,7 +23,7 @@ import { InheritedField, SettingRow } from './settings-card.mjs';
 const help = {
   queueReviewedWork: 'What you add or take out by hand stays that way.',
   checks:
-    'One program per line. Quote arguments containing spaces. Commands run without a shell.',
+    'One program per line. Quote spaces on the command line only. Commands run without a shell.',
   rules: 'The first match wins. Human review always opens a pull request.',
   template: 'Use {why}, {job}, {reviews} and {trailers}.',
   'mergeQueue.mergeMethod': '',

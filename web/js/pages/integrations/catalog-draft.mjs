@@ -25,7 +25,7 @@ function parse(text) {
 }
 
 /** @typedef {{name:string, description:string, policy?:string}} Tool */
-/** @typedef {{action: string; server: {policy?: string; tools: Tool[]}}} DraftAction */
+/** @typedef {{action: string; server: {transport?:string,args?:string[],env?:Record<string,string>,policy?: string; tools: Tool[]}}} DraftAction */
 
 /** Separate policy edits from edits to the tool declaration.
  * @param {Tool[]} tools - Valid named tools
@@ -231,6 +231,8 @@ function reconcile(base, draft, latest) {
  * action: DraftAction;
  * edit: (next: unknown, raw?: string) => void;
  * editText: (value: string) => void;
+ * buffers: Record<string,string>;
+ * pending: (path:string)=>{text:string,set:(next:string)=>void};
  * conflict: Markup
  * }} The editor text, parsed action, change handlers, and conflict status
  */
@@ -247,6 +249,7 @@ export function useCatalogDraft(initial, entityId) {
     fields: { state: { secret: true } },
   });
   const retained = Boolean(entityId);
+  const { buffers, pending, setBuffers } = useBuffers(draft, retained);
   const state = retained ? (draft.values.state ?? local) : local;
   /** Retain only edits, so the form is not reported as unsaved without any.
    * @param {typeof local} next - Editor contents and their saved action */
@@ -283,10 +286,53 @@ export function useCatalogDraft(initial, entityId) {
       The saved declaration changed. Finish any incomplete JSON and resolve
       conflicting fields using the saved values above, or discard your draft.
       <button
-        onClick=${() => set({ base: initial, action: initial, text: undefined })}
+        onClick=${() => {
+          if (retained) {
+            draft.discard();
+          }
+          setBuffers({});
+          set({ base: initial, action: initial, text: undefined });
+        }}
       >
         Discard draft and load current settings
       </button>
     </p>`;
-  return { text: text ?? format(action), action, edit, editText, conflict };
+  return {
+    text: text ?? format(action),
+    action,
+    edit,
+    editText,
+    conflict,
+    buffers,
+    pending,
+  };
+}
+
+/** @param {ReturnType<typeof useDraftForm>} draft - Private declaration draft
+ * @param {boolean} retained - Whether edits survive closing the editor
+ * @returns {{buffers:Record<string,string>,pending:(path:string)=>{text:string,set:(next:string)=>void},setBuffers:(next:Record<string,string>)=>void}} Unfinished launch fields
+ */
+function useBuffers(draft, retained) {
+  const [localBuffers, setBuffers] = useState(
+    /** @type {Record<string,string>} */ ({})
+  );
+  const buffers = retained
+    ? Object.fromEntries(
+        Object.entries(draft.pending).map(([key, item]) => [key, item.text])
+      )
+    : localBuffers;
+  /** @param {string} path - Unfinished declaration field
+   * @returns {{text:string,set:(next:string)=>void}} Private input buffer */
+  const pending = path => ({
+    text: buffers[path] ?? '',
+    /** @param {string} next - Unfinished input */
+    set: next => {
+      if (retained) {
+        draft.setPending(path, next, true);
+      } else {
+        setBuffers({ ...buffers, [path]: next });
+      }
+    },
+  });
+  return { buffers, pending, setBuffers };
 }

@@ -322,7 +322,24 @@ export const EditDisabledServer = {
     const editor = /** @type {HTMLTextAreaElement} */ (
       canvas.getByLabelText('Catalog action (JSON)')
     );
+    const name = canvas.getByLabelText('New variable name');
+    await userEvent.type(name, 'lower');
+    await expect(name).toBeInvalid();
+    await expect(editor).toHaveAttribute('readonly');
+    await userEvent.clear(name);
+    await userEvent.paste('REGION=secret:demo');
+    await expect(JSON.parse(editor.value).server.env).toEqual({
+      REGION: 'secret:demo',
+    });
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Remove REGION' })
+    );
+    await userEvent.type(
+      canvas.getByLabelText('New argument'),
+      'Demo project{Enter}'
+    );
     const action = JSON.parse(editor.value);
+    await expect(action.server.args).toEqual(['.', 'Demo project']);
     action.server.args = ['docs'];
     await fireEvent.input(editor, {
       target: { value: JSON.stringify(action) },

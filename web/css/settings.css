@@ -63,3 +63,33 @@ button.ghost.flush-start {
   position: relative;
   inset-inline-start: calc(-1px - var(--control-padding));
 }
+
+.launch-row {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.35rem;
+}
+.launch-row > .muted {
+  align-self: center;
+  text-align: end;
+}
+.launch-row.environment-row {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+}
+.launch-row > .error {
+  grid-column: 1 / -1;
+}
+.launch-row :is(input, textarea) {
+  min-height: var(--control-sm);
+  padding: 0.35rem 0.5rem;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  resize: none;
+}
+.launch-row textarea[rows='1'] {
+  overflow: hidden;
+}
+.environment-row input:not(:focus) {
+  text-overflow: ellipsis;
+}

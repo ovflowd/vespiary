@@ -291,20 +291,25 @@ export const SaveAcrossTabs = {
 export const ProviderEnvironment = {
   args: { section: 'providers', tab: 'grok' },
   play: async ({ canvas }) => {
-    const multiline = await canvas.findByLabelText('MULTILINE');
+    const multiline = await canvas.findByLabelText('Value 1');
     await expect(multiline).toHaveValue('line one\nline two');
-    const mode = canvas.getByLabelText('MODE');
+    const argument = canvas.getByLabelText('New argument');
+    await userEvent.type(argument, '--profile{Enter}');
+    await userEvent.type(
+      canvas.getByLabelText('New argument'),
+      'Demo project{Enter}'
+    );
+    const mode = canvas.getByLabelText('Value 2');
     await userEvent.clear(mode);
     await userEvent.type(mode, 'new');
-    const entry = canvas.getByLabelText('New entry');
-    await userEvent.type(entry, 'NEW=value');
-    // Beside the field on its line, or below it with a gap.
-    const [field, add] = [
-      entry,
-      canvas.getByRole('button', { name: 'Add entry' }),
-    ].map(control => control.getBoundingClientRect());
-    await expect(add.top === field.top || add.top - field.bottom > 4).toBe(
-      true
+    const entry = canvas.getByLabelText('New variable name');
+    await userEvent.type(entry, 'NEW{Enter}');
+    const input = canvas.getByLabelText('New variable value');
+    await expect(input).toHaveFocus();
+    await userEvent.type(input, 'value');
+    const add = canvas.getByRole('button', { name: 'Add variable' });
+    await expect(add.getBoundingClientRect().top).toBe(
+      entry.getBoundingClientRect().top
     );
     const button = canvas.getByRole('button', { name: 'Save' });
     await userEvent.click(button);
@@ -312,11 +317,15 @@ export const ProviderEnvironment = {
       'You have an unfinished entry'
     );
     await expect(save).not.toHaveBeenCalled();
-    await userEvent.click(canvas.getByRole('button', { name: 'Add entry' }));
+    await userEvent.click(add);
+    await expect(canvas.getByLabelText('New variable name')).toHaveFocus();
     await userEvent.click(button);
     await waitFor(() =>
       expect(save).toHaveBeenCalledExactlyOnceWith({
-        grok: { env: { MODE: 'new', NEW: 'value' } },
+        grok: {
+          extraArgs: ['--profile', 'Demo project'],
+          env: { MODE: 'new', NEW: 'value' },
+        },
       })
     );
   },

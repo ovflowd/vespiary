@@ -82,6 +82,19 @@ It is one more chat channel, **Dashboard chat** under Integrations → Chat
 ([messaging.md](messaging.md#the-dashboards-own-chat)). It shows for people who may `ask` or
 `request`, while the chat is on, and only on the cluster leader's dashboard.
 
+### Arguments and environment variables
+
+In provider settings and local MCP server declarations, enter one argument per row and press
+**Enter** to add it. For example, put `--profile` in one row and `Demo project` in the next.
+Spaces stay in the same argument. Quotes in a row become part of the argument. For checks and
+hooks, **Edit arguments** opens the same rows below the command line.
+
+Enter a variable name, press **Enter** to move to its value, then press **Enter** again to add
+the variable. **Shift+Enter** inserts a newline in a value. To add several variables, paste
+lines such as `MODE=dev` and `LANG=en_US.UTF-8` into the empty name field. Correct any highlighted
+names before saving. Keep provider credentials in accounts. MCP servers use uppercase variable
+names and `secret:<id>` references.
+
 ## What each person sees
 
 What the dashboard lets you do follows your roles on the People page, as in chat

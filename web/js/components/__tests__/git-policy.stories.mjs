@@ -638,3 +638,24 @@ export const GlobalDefaults = {
         onChange=${() => {}}
     /><//>`,
 };
+
+/** @type {StoryObj<typeof GitPolicy>} */
+export const CommandArguments = {
+  render: () => html`<${PolicyDraft} id="command-arguments" />`,
+  play: async ({ canvas }) => {
+    const hooks = within(canvas.getByRole('group', { name: 'Before a push' }));
+    const hook = within(hooks.getByRole('group', { name: 'Hook 1' }));
+    await userEvent.click(hook.getByText('Edit arguments'));
+    const input = hook.getByLabelText('New argument');
+    await userEvent.type(input, 'Demo project');
+    const command = hook.getByLabelText('Command');
+    await expect(command).toHaveAttribute('readonly');
+    await userEvent.keyboard('{Enter}');
+    await expect(command).toHaveValue('npm run lint "Demo project"');
+    await expect(hook.getByLabelText('New argument')).toHaveFocus();
+    await userEvent.click(
+      hook.getByRole('button', { name: 'Remove argument 2' })
+    );
+    await expect(command).toHaveValue('npm run "Demo project"');
+  },
+};

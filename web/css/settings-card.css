@@ -23,7 +23,6 @@
   margin: 0;
 }
 .settings-line,
-.policy-command,
 .policy-actions {
   display: flex;
   align-items: center;
@@ -203,4 +202,16 @@
     border-left: 1px solid var(--border);
     padding-left: 0.75rem;
   }
+}
+.policy-command {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.35rem;
+}
+.policy-command > .policy-actions {
+  grid-area: 1 / 2;
+}
+.policy-command > :is(details, .hint) {
+  grid-column: 1 / -1;
 }

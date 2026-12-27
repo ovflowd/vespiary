@@ -4,6 +4,10 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Edit arguments and environment variables in compact rows in the dashboard. Paste several
+  `KEY=value` lines at once and fix invalid or duplicate names before saving. Long names
+  no longer push the remove button off screen. No configuration changes are needed.
+
 - Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
   commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
   preserves host rejection details during landing. See [push protections](docs/security.md) for

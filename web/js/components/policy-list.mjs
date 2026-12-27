@@ -10,6 +10,7 @@ import { ChipsField } from './chips-field.mjs';
 import { DraftFieldScope } from './draft-status.mjs';
 import { SelectField } from './fields/select-field.mjs';
 import { TextField } from './fields/text-field.mjs';
+import { ArgumentsField } from './launch-fields.mjs';
 import { AddButton } from './schema-fields.mjs';
 
 /** @import { RefObject } from 'preact' */
@@ -38,15 +39,39 @@ const Command = ({ label, value, onChange }) => {
       onChange(args);
     }
   };
+  const path = `${scope?.path}.arguments`;
+  const adding = scope?.form.pending[path];
   return html`<input
       class="mono"
       aria-invalid=${unfinished ? true : undefined}
       aria-label=${label}
       spellcheck="false"
       value=${pending ?? (draft.key === JSON.stringify(value) ? draft.text : commandText(value))}
+      readonly=${!!adding}
       placeholder="npm test"
       onInput=${input}
-    />${unfinished && html`<span class="hint">You have an unfinished entry.</span>`}`;
+    />${unfinished && html`<span class="hint">You have an unfinished entry.</span>`}
+    ${
+      !pending &&
+      value.length > 0 &&
+      html`<details
+        ref=${(/** @type {HTMLDetailsElement|null} */ panel) => {
+          if (panel && adding) {
+            panel.open = true;
+          }
+        }}
+      >
+        <summary class="small">Edit arguments</summary>
+        <${DraftFieldScope.Provider} value=${scope && { ...scope, path }}>
+          <${ArgumentsField}
+            label="Arguments"
+            value=${value.slice(1)}
+            required
+            onChange=${(/** @type {string[]} */ args) => onChange([value[0], ...args])}
+          />
+        <//>
+      </details>`
+    }`;
 };
 
 /** @type {Record<string,string>} */
@@ -209,7 +234,7 @@ const swap = (items, from, to) =>
  * @param {number} count - Number of visible rows
  * @returns {{ keys: string[]; remember: (next: string[]) => void }} The keys and remember.
  */
-const useRowKeys = (scope, count) => {
+export const useRowKeys = (scope, count) => {
   const localKeys = useRef(/** @type {string[] | undefined} */ (undefined));
   const stored = scope
     ? scope.form.listKeys.get(scope.path)
