@@ -6,6 +6,7 @@ import {
   DraftStatus,
 } from '../../components/draft-status.mjs';
 import { FormActions } from '../../components/fields/form-actions.mjs';
+import { Locked } from '../../components/fields/form-lock.mjs';
 import { SelectField } from '../../components/fields/select-field.mjs';
 import { GitPolicy } from '../../components/git-policy.mjs';
 import {
@@ -28,6 +29,7 @@ import {
   policyIssues,
 } from '../../lib/policy-draft.mjs';
 import { useProjects } from '../../lib/resources.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 import { settingName } from '../../lib/setting-names.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
@@ -212,11 +214,17 @@ export const ProjectRules = props =>
 
 /**
  * Share a schema request between both cards in the project editor.
- * @param {QueueProps & {rules?:Rules,editRules?:(rules:Rules)=>void,git?:{value:string,onInput:(text:string)=>void,onInvalid:(invalid:boolean)=>void}}} props - Optional Git editor and queue
+ * @param {QueueProps & {locked?:boolean,rules?:Rules,editRules?:(rules:Rules)=>void,git?:{value:string,onInput:(text:string)=>void,onInvalid:(invalid:boolean)=>void}}} props - Optional Git editor and queue, and whether the viewer may change only the landing approvals
  * @returns {Markup} The selected project's merge queue overrides or a loading
  * error
  */
-export function ProjectPolicies({ git, rules, editRules, ...queue }) {
+export function ProjectPolicies({
+  git,
+  rules,
+  editRules,
+  locked = false,
+  ...queue
+}) {
   const showQueue = queue.project.sourceKind === 'git';
   const settings = useResource(async signal => {
     const [schema, merge, policy, landing] = await Promise.all([
@@ -236,9 +244,17 @@ export function ProjectPolicies({ git, rules, editRules, ...queue }) {
   const { schema, merge, policy, landing } = settings.data;
   return html`
     ${queue.project.sourceKind === 'path' && html`<p class="muted small">${FOLDER_QUEUE}.</p>`}
-    ${showQueue && html`<${ProjectPolicy} ...${queue} schema=${schema.mergeQueue} defaults=${merge.value} />`}
+    ${
+      showQueue &&
+      html`<${Locked} locked=${locked}
+        ><${ProjectPolicy}
+          ...${queue}
+          schema=${schema.mergeQueue}
+          defaults=${merge.value}
+      /><//>`
+    }
     ${landing && editRules && html`<${ProjectRules} rules=${rules ?? {}} defaults=${landing.value} edit=${editRules} />`}
-    ${git && html`<${GitPolicy} ...${git} draftForm=${queue.draftForm} project=${queue.project.id} schema=${schema.gitPolicy} defaults=${policy.value} />`}
+    ${git && html`<${GitPolicy} ...${git} draftForm=${queue.draftForm} project=${queue.project.id} schema=${schema.gitPolicy} defaults=${policy.value} locked=${locked} />`}
   `;
 }
 
@@ -283,6 +299,7 @@ export function MergeProjects() {
       ${
         project &&
         html`<${ProjectPolicies}
+            locked=${!isAdmin()}
             onInvalid=${setInvalid}
             key=${id}
             project=${project}

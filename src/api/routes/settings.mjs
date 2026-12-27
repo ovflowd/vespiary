@@ -6,7 +6,7 @@ import { SECTION_SCHEMAS, SETTINGS_SECTIONS } from '#config/settings.mjs';
 import { forbidden, hasErrorCode, invalid } from '#core/errors.mjs';
 import { reviewSettings, withoutTerms } from '#integrations/terms.mjs';
 import { refuseCodexOffWhileLive } from '#runners/codex/settings-guard.mjs';
-import { ownerSettings } from '#services/settings-owners.mjs';
+import { managerSettings, ownerSettings } from '#services/settings-owners.mjs';
 
 import { audit } from '../audit.mjs';
 import { actorOf, authOf } from '../auth/caller.mjs';
@@ -345,12 +345,16 @@ const writeSection = ({ replace }) =>
  * @returns {Promise<void>}
  */
 export const registerSettingsRoutes = async (app, ctx) => {
-  const schemaDocument = { sections: settingsJsonSchema() };
+  const schemaDocument = {
+    sections: settingsJsonSchema(),
+    managers: managerSettings(),
+  };
 
   /**
    * The JSON Schema of every section, built once at start.
    *
-   * @returns {Promise<{ sections: Record<string, unknown> }>} The schemas
+   * @returns {Promise<typeof schemaDocument>} The schemas, and what is not only
+   * an owner's to set
    */
   const getSchema = async () => schemaDocument;
 

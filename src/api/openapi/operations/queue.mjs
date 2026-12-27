@@ -75,8 +75,9 @@ export const QUEUE_OPERATIONS = [
     tag: 'Queue',
     summary: 'Cancel every queued or parked job',
     description:
-      'Takes `operate` in the project, or in every project to clear all. The optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).',
+      'The optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).',
     roles: ADMIN,
+    person: 'may `operate` in the project, or in every project to clear all',
     body: clearBody,
   },
   {
@@ -87,6 +88,7 @@ export const QUEUE_OPERATIONS = [
     summary: 'Cancel a job',
     description: 'A queued, leased, running or parked job.',
     roles: ADMIN,
+    person: 'may `operate` in its project',
     action: 'queue',
     params: idParams,
     body: cancelBody,
@@ -169,6 +171,7 @@ ${HELD} A job held for such an approval that was never granted can be rerun only
     description:
       'For a queued or parked job. `null` lets any node take it. The choice stays until somebody changes it. A model the job had only because its old node prefers it is replaced. A job whose work is saved only on its node cannot leave it (409).',
     roles: ADMIN,
+    person: 'may `operate` in every project',
     params: idParams,
     body: nodeBody,
   },

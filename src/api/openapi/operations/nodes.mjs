@@ -34,6 +34,7 @@ const drain = (action, summary, description) => ({
   summary,
   description,
   roles: ADMIN,
+  person: 'may `operate` in every project',
   params: idParams,
   body: 'none',
 });
@@ -115,12 +116,12 @@ const NODES = [
   drain(
     'drain',
     'Drain a node',
-    'It finishes its jobs and leases no new ones. Also a person who operates every project.'
+    'It finishes its jobs and leases no new ones.'
   ),
   drain(
     'undrain',
     'Undrain a node',
-    'A 409 while an update of the node is pending (see the updates guide). Also a person who operates every project.'
+    'A 409 while an update of the node is pending (see the updates guide).'
   ),
   {
     method: 'PATCH',
@@ -188,8 +189,9 @@ const NODES = [
     tag: 'Nodes',
     summary: 'Run the janitor on a node',
     description:
-      'A dry run unless `apply` is true. `full` forces a full pass, which the scheduled runs make only now and then. `node` (an id or a name) runs it on a satellite, over its tunnel; another member runs its own (409). A real pass is audited as `janitor.run`, with its `error` when it failed, since a satellite that did not answer in time may have cleaned up already. Also a person who operates every project.',
+      'A dry run unless `apply` is true. `full` forces a full pass, which the scheduled runs make only now and then. `node` (an id or a name) runs it on a satellite, over its tunnel; another member runs its own (409). A real pass is audited as `janitor.run`, with its `error` when it failed, since a satellite that did not answer in time may have cleaned up already.',
     roles: ADMIN,
+    person: 'may `operate` in every project',
     body: runBody,
   },
   {

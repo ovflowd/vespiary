@@ -23,7 +23,7 @@ import {
   partitionApprovalBatch,
   requestDraft,
 } from '../../lib/request-drafts.mjs';
-import { deniedReason, isAdmin } from '../../lib/rights.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -38,18 +38,39 @@ const options = row => (row.kind === DECISION_KIND ? row.detail.options : []);
 /** @param {any} row - Selected approval
  * @param {Command} command - Shared decision
  * @returns {string|undefined} Why this person cannot take it for this row */
-const refusal = (row, { action, type }) => {
+const refusal = (row, { action, type, option }) => {
+  if (row.may && !allowed(row, { action, option })) {
+    return row.kind === DECISION_KIND && action === 'deny'
+      ? 'Choose one of the decision options'
+      : 'Your roles don’t let you do this';
+  }
+  // What the server says of dismissing has weighed the landing already.
+  if (action === 'dismiss' && row.may) {
+    return;
+  }
   if (action === 'approve') {
     return (
       row.detail?.landing &&
       (row.landingDenied ?? 'Choose Land tested commit for it instead')
     );
   }
-  if (action === 'dismiss' && row.kind === DECISION_KIND && !isAdmin()) {
-    return 'Only owners and admins can answer decisions.';
-  }
   return mayChoose(row.landingDenied, type) ? undefined : row.landingDenied;
 };
+
+/**
+ * @param {any} row - Pending approval with what the server says one `may` do
+ * @param {{action:string, option?:string}} command - Shared decision
+ * @returns {boolean} Whether the viewer may send it for this row
+ */
+function allowed({ may }, { action, option }) {
+  if (action === 'choose') {
+    return may.options.includes(option);
+  }
+  if (action === 'dismiss') {
+    return may.dismiss;
+  }
+  return action === 'deny' ? may.deny : may.approve;
+}
 
 /** @param {any[]} rows - Snapshot across pages
  * @param {Command} command - Shared decision
@@ -112,20 +133,21 @@ function eligible(command, selected) {
 /** @param {any[]} rows - Snapshot across pages
  * @returns {Command[]} Only offer a named choice when its effect is shared. */
 function commands(rows) {
-  if (!rows.length || deniedReason('approve')) {
+  if (!rows.length) {
     return [];
   }
-  /** @type {Command[]} */
-  const items = rows.every(row => row.kind === DECISION_KIND)
-    ? []
-    : [{ label: 'Reject selected', action: 'deny' }];
+  /** @param {Command} command - Shared decision
+   * @returns {Command[]} It, when the viewer may send it for some row */
+  const some = command =>
+    rows.some(row => !refusal(row, command)) ? [command] : [];
   const dismiss = offer(rows, { label: 'Dismiss selected', action: 'dismiss' });
-  if (!isAdmin()) {
-    return [...items, ...dismiss];
+  // Approving many at once is an owner's.
+  const items = isAdmin()
+    ? offer(rows, { label: 'Approve selected', action: 'approve' })
+    : [];
+  if (!rows.every(row => row.kind === DECISION_KIND)) {
+    items.push(...some({ label: 'Reject selected', action: 'deny' }));
   }
-  items.unshift(
-    ...offer(rows, { label: 'Approve selected', action: 'approve' })
-  );
   if (rows.every(row => row.kind === 'approval')) {
     for (const [reviewChoice, label] of REVIEW_CHOICES) {
       if (
@@ -134,10 +156,10 @@ function commands(rows) {
           (row.detail?.choices ?? ['another', 'land']).includes(reviewChoice)
         )
       ) {
-        items.push({ action: 'review', reviewChoice, label });
+        items.push(...some({ action: 'review', reviewChoice, label }));
       }
     }
-    items.push({ label: 'Cancel loop', action: 'deny' });
+    items.push(...some({ label: 'Cancel loop', action: 'deny' }));
   }
   return [...items, ...sharedChoices(rows), ...dismiss];
 }

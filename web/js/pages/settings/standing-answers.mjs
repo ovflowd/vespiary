@@ -10,7 +10,7 @@ import { Card } from '../../components/ui/card.mjs';
 import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
-import { isAdmin } from '../../lib/rights.mjs';
+import { mayEverywhere } from '../../lib/rights.mjs';
 import { patchSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
@@ -82,7 +82,7 @@ const AnswerList = ({ busy, rules, save }) =>
                 <div class="muted">${rule.answer}</div>
               </div>
               ${
-                isAdmin() &&
+                mayEverywhere('manage') &&
                 html`<${IconButton}
                   icon="trash"
                   label=${`Remove ${rule.question}`}
@@ -116,7 +116,7 @@ export const StandingAnswers = () => {
       settings.data &&
       html`
         <${AnswerList} rules=${rules} busy=${busy} save=${save} />
-        ${isAdmin() && html`<${AnswerForm} save=${save} disabled=${busy || rules.length >= 100} rules=${rules} />`}
+        ${mayEverywhere('manage') && html`<${AnswerForm} save=${save} disabled=${busy || rules.length >= 100} rules=${rules} />`}
       `
     }
   <//>`;

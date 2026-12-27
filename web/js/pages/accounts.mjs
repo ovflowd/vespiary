@@ -124,6 +124,15 @@ const byProvider = list =>
   );
 
 /**
+ * @param {any[]} rows - Every account
+ * @param {() => Promise<void>} reload - Loads them again
+ * @param {any[]} page - The ones shown
+ * @returns {ReturnType<typeof useListActions>} Controls for the selected ones
+ */
+const useAccountActions = (rows, reload, page) =>
+  useListActions(rows, commands, reload, { page });
+
+/**
  * Credentials the agents run with, grouped by provider, and the CLIs installed
  * on this node: the Agents section of the Integrations page.
  *
@@ -139,7 +148,7 @@ export const AccountsPanel = ({ reviews } = {}) => {
   const sorted = byProvider(accounts.data?.accounts ?? []);
   const { items, anchor, footer } = useRecords(sorted, '', accounts.loading);
 
-  const bulk = useListActions(sorted, commands, accounts.reload, items);
+  const bulk = useAccountActions(sorted, accounts.reload, items);
   return html`<div class="stack">
     <${SectionHeader}
       description="Credentials the agents run with. When a provider has several, automatic runs are divided by weight and by the usage each has left. Work moves off an account that is close to its limit, and waits for the reset when none has room."

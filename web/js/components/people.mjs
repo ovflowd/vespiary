@@ -4,26 +4,23 @@ import { api } from '../lib/api.mjs';
 import { sentenceCase } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { permissionsText } from '../lib/people.mjs';
-import { isAdmin } from '../lib/rights.mjs';
+import { isAdmin, mayEverywhere } from '../lib/rights.mjs';
 import { href, location, setQuery } from '../lib/router.mjs';
 import { authState, refreshAuth } from '../lib/session.mjs';
-import { toast } from '../lib/toast.mjs';
 import { useRecords } from '../lib/use-pagination.mjs';
 import { useResource } from '../lib/use-resource.mjs';
-import { ActionButton } from './buttons/action-button.mjs';
-import { confirmAction } from './dialog.mjs';
 import { SearchField } from './fields/search-field.mjs';
 import { FilteredEmpty } from './filtered-empty.mjs';
 import { Icon } from './icons.mjs';
 import { ItemCard } from './item-card.mjs';
 import { FilterBar } from './list-controls.mjs';
 import { Notice } from './notice.mjs';
+import { PersonActions } from './people/actions.mjs';
 import { AccessDialogs, PeopleDialogs } from './people/dialogs.mjs';
 import { PersonGit } from './people/git.mjs';
 import { ProfileIdentities } from './people/identities.mjs';
 import { useNameLookup } from './people/names.mjs';
 import { accessOf, PersonPasskeys, useAccess } from './people/passkeys.mjs';
-import { removalText } from './people/removal-text.mjs';
 import { SkeletonCard } from './skeleton.mjs';
 import { Badge } from './ui/badge.mjs';
 import { Card } from './ui/card.mjs';
@@ -74,71 +71,32 @@ export const useChatPlatforms = () => {
 };
 
 /**
- * A person's buttons: link code, edit and remove, named as the person's so
- * they can't be taken for their passkeys' buttons below.
+ * A badge for each role somebody has, or what versions before groups called
+ * them when they have none with a name.
  *
- * @param
- * {{ person: any, passkeys: number, me: boolean, kept?: boolean, actions: CardActions }}
- * props - The person, how many passkeys they have, whether it is the
- * signed-in person, whether they are the only owner and so must stay, and the
- * card's actions
- * @returns {Markup} The button row
+ * @param {{ person: any }} props - A person from GET /people
+ * @returns {Markup[]} The badges
  */
-const PersonActions = ({ person, passkeys, me, kept, actions }) => {
-  const id = encodeURIComponent(person.id);
-  /** Creates a one-time link code for this person. */
-  const createCode = async () => {
-    const created = await api.post(`/people/${id}/link-code`, {});
-    actions.onLinkCode({
-      person,
-      code: created.code,
-      expiresAt: created.expiresAt,
-    });
-  };
-  /** Removes the person after a confirmation. */
-  const remove = async () => {
-    const ok = await confirmAction({
-      title: `Remove ${person.name}?`,
-      body: removalText(passkeys, me),
-      confirmLabel: 'Remove person',
-      danger: true,
-    });
-    if (!ok) {
-      return;
-    }
+const RoleBadges = ({ person }) => {
+  const named = (person.groups ?? []).filter(
+    (/** @type {any} */ group) => group.name
+  );
+  const roles = named.length
+    ? named.map((/** @type {any} */ { group, name, projects }) => ({
+        name,
+        owner: group === 'owner' && !projects,
+      }))
+    : person.roles.map((/** @type {string} */ role) => ({
+        name: sentenceCase(role),
+        owner: role === 'owner',
+      }));
 
-    await api.del(`/people/${id}`);
-    toast(`${person.name} removed.`, 'ok');
-
-    if (me && passkeys > 0) {
-      await refreshAuth();
-    } else {
-      await actions.reload();
-    }
-  };
-
-  return html`<div class="row control-row end">
-    <${ActionButton} class="small" onClick=${createCode}
-      ><${Icon} name="link" />Link code<//
-    >
-    <button
-      type="button"
-      class="small"
-      aria-label=${`Edit person ${person.name}`}
-      onClick=${() => actions.onEdit(person)}
-    >
-      <${Icon} name="edit" />Edit
-    </button>
-    ${
-      !kept &&
-      html`<${ActionButton}
-        class="small danger"
-        onClick=${remove}
-        label=${`Remove person ${person.name}`}
-        ><${Icon} name="trash" />Remove<//
+  return roles.map(
+    (/** @type {{name: string, owner: boolean}} */ { name, owner }) =>
+      html`<${Badge} key=${name} tone=${owner ? 'info' : 'neutral'} plain
+        >${name}<//
       >`
-    }
-  </div>`;
+  );
 };
 
 /**
@@ -168,37 +126,44 @@ export const PersonCard = ({
     title=${directory ? html`<a href=${href(`/people?person=${encodeURIComponent(person.id)}`)}>${person.name}</a>` : person.name}
     aside=${html`<div class="row">
       ${me && html`<span class="muted small">You</span>`}
-      ${person.roles.map((/** @type {string} */ role) => html`<${Badge} tone=${role === 'owner' ? 'info' : 'neutral'} plain>${sentenceCase(role)}<//>`)}
+      <${RoleBadges} person=${person} />
     </div>`}
   >
     ${person.aliases?.length ? html`<p class="small muted">Also known as ${person.aliases.join(', ')}.</p>` : null}
     ${person.description ? html`<p class="small">${person.description}</p>` : null}
     <p class="small muted">${permissionsText(person)}</p>
-    <${ProfileIdentities}
-      person=${person}
-      platforms=${platforms}
-      editable=${!directory}
-      onEdit=${actions && (() => actions.onEdit(person))}
-      reload=${actions?.reload}
-    />
+    ${
+      // Chat ids are for owners.
+      person.identities &&
+      html`<${ProfileIdentities}
+        person=${person}
+        platforms=${platforms}
+        editable=${!directory && isAdmin()}
+        onEdit=${actions && (() => actions.onEdit(person))}
+        reload=${actions?.reload}
+      />`
+    }
     ${
       actions &&
       html`<${PersonActions}
           person=${person}
-          passkeys=${access.passkeys.length}
+          passkeys=${isAdmin() ? access.passkeys.length : undefined}
           me=${me}
           kept=${kept}
           actions=${actions}
         />
-        <${PersonPasskeys}
-          person=${person}
-          access=${access}
-          me=${me}
-          onEdit=${actions.onEditPasskey}
-          onInvite=${actions.onInvite}
-          reload=${actions.reload}
-        />
-        ${git && !me ? html`<${PersonGit} person=${person} />` : null}`
+        ${
+          isAdmin() &&
+          html`<${PersonPasskeys}
+              person=${person}
+              access=${access}
+              me=${me}
+              onEdit=${actions.onEditPasskey}
+              onInvite=${actions.onInvite}
+              reload=${actions.reload}
+            />
+            ${git && !me ? html`<${PersonGit} person=${person} />` : null}`
+        }`
     }
     ${preferences}
   <//>`;
@@ -226,9 +191,9 @@ const PanelIntro = ({ onInvite, onAdd }) => {
     </div>
     <${Notice} title="Roles set what each person can do">
       <p>
-        Owners can do everything. Everyone else can read the dashboard and do
-        only what their roles or permissions allow in chat, like steering the
-        queue or deciding approvals. There is always at least one owner.
+        Owners can do everything. Everyone else can do only what their roles
+        allow, in the dashboard and from chat, everywhere or in some projects.
+        There is always at least one owner.
       </p>
     <//>`;
 };
@@ -236,10 +201,10 @@ const PanelIntro = ({ onInvite, onAdd }) => {
 /**
  * The directory actions, profile back link or setup instructions.
  *
- * @param {{ compact?: boolean, selected?: string|null, admin: boolean, invite: () => void, add: () => void }} props - View and dialog actions
+ * @param {{ compact?: boolean, selected?: string|null, admin: boolean, manages: boolean, invite: () => void, add: () => void }} props - View, what the viewer may do and dialog actions
  * @returns {Markup} The panel heading
  */
-const PeopleHeader = ({ compact, selected, admin, invite, add }) => {
+const PeopleHeader = ({ compact, selected, admin, manages, invite, add }) => {
   if (compact) {
     return admin && !selected
       ? html`<${PanelIntro} onInvite=${invite} onAdd=${add} />`
@@ -248,11 +213,18 @@ const PeopleHeader = ({ compact, selected, admin, invite, add }) => {
 
   const actions = selected
     ? html`<a href=${href('/people')}>All people</a>`
-    : admin &&
-      html`<button type="button" class="primary" onClick=${invite}>
-          <${Icon} name="key" />Invite person
-        </button>
-        <button type="button" onClick=${add}>
+    : manages &&
+      html`${
+          admin &&
+          html`<button type="button" class="primary" onClick=${invite}>
+            <${Icon} name="key" />Invite person
+          </button>`
+        }
+        <button
+          type="button"
+          class=${admin ? undefined : 'primary'}
+          onClick=${add}
+        >
           <${Icon} name="plus" />Add person
         </button>`;
   return html`
@@ -459,8 +431,9 @@ export const PeoplePanel = ({
   preferences,
 }) => {
   const admin = isAdmin();
+  const manages = mayEverywhere('manage');
   const people = useResource(signal => api.get('/people', { signal }), []);
-  const { access, reload } = useAccess(people);
+  const { access, reload } = useAccess(people, admin);
   useNameLookup(reload);
   const { forms, dialogs, actions, invite, add } = usePeopleDialogs(reload);
 
@@ -468,7 +441,7 @@ export const PeoplePanel = ({
     ${
       !(compact && selected) &&
       html`<${PeopleHeader}
-        ...${{ compact, selected, admin, invite }}
+        ...${{ compact, selected, admin, manages, invite }}
         add=${add}
       />`
     }
@@ -476,7 +449,7 @@ export const PeoplePanel = ({
     <${PeopleList}
       ...${{ platforms, selected, people, preferences }}
       access=${access.data}
-      actions=${admin ? actions : undefined}
+      actions=${manages ? actions : undefined}
       compact=${compact}
     />
     <${PeopleDialogs} ...${{ ...forms, platforms, chatSetup }} />

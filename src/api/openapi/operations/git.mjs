@@ -191,8 +191,8 @@ export const GIT_OPERATIONS = [
     id: 'cleanupGitBranches',
     tag: 'Git',
     summary: 'Preview, delete or restore landed job branches',
-    description: 'Takes `manage` in the project.',
     roles: ADMIN,
+    person: 'may `manage` in the project',
     body: cleanupRequest,
   },
   {

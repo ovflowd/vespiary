@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { SubmitButton } from '../../components/buttons/submit-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { CheckField } from '../../components/fields/check-field.mjs';
+import { Locked } from '../../components/fields/form-lock.mjs';
 import { TextField } from '../../components/fields/text-field.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { Card } from '../../components/ui/card.mjs';
@@ -10,6 +11,7 @@ import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { FormError } from '../../components/ui/form-error.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { isAdmin, mayEverywhere } from '../../lib/rights.mjs';
 import { loadSection, patchSection } from '../../lib/settings.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
@@ -168,12 +170,14 @@ const PoolFields = ({ draft, change }) => html`
     checked=${draft.auto === true}
     onChange=${change('auto')}
   />
-  <${TextField}
-    label="Memory per job"
-    hint="A size such as 6G. Leave empty for half of the memory for all jobs."
-    value=${String(draft.memoryMax ?? '')}
-    onInput=${change('memoryMax')}
-  />
+  <${Locked} locked=${!isAdmin()}>
+    <${TextField}
+      label="Memory per job"
+      hint="A size such as 6G. Leave empty for half of the memory for all jobs."
+      value=${String(draft.memoryMax ?? '')}
+      onInput=${change('memoryMax')}
+    />
+  <//>
 `;
 
 /**
@@ -195,13 +199,16 @@ export const CapacitySettings = ({ entry }) => {
             <${PoolFields} draft=${draft} change=${change} />
             <${FormError} message=${form.error} />
             <div class="actions control-row">
-              <button
-                type="button"
-                class="ghost flush-start"
-                onClick=${resetHistory}
-              >
-                Reset what it learned
-              </button>
+              ${
+                mayEverywhere('operate') &&
+                html`<button
+                  type="button"
+                  class="ghost flush-start"
+                  onClick=${resetHistory}
+                >
+                  Reset what it learned
+                </button>`
+              }
               <span class="spacer"></span>
               <${SubmitButton} busy=${form.busy} disabled=${!dirty}>Save<//>
             </div>

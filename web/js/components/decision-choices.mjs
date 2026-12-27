@@ -102,7 +102,7 @@ const Continue = ({ denied, required, go }) => {
  * The choices to pick one from and one button, which leads to the
  * confirmation.
  *
- * @param {{detail:DecisionDetail, quoted:boolean, choose:(option:DecisionOption)=>Promise<void>, write:(option:DecisionOption)=>void, denied?:string|null, landingDenied?:string}} props - The request, what sends a choice, what opens its note and what this person may pick
+ * @param {{detail:DecisionDetail, quoted:boolean, choose:(option:DecisionOption)=>Promise<void>, write:(option:DecisionOption)=>void, mine?:(option:DecisionOption)=>boolean, denied?:string|null, landingDenied?:string}} props - The request, what sends a choice, what opens its note and what this person may pick
  * @returns {Markup} Markup for the form.
  */
 export const ChoiceForm = ({
@@ -110,15 +110,18 @@ export const ChoiceForm = ({
   quoted,
   choose,
   write,
+  mine,
   denied,
   landingDenied,
 }) => {
   const form = useRef(/** @type {HTMLFormElement|null} */ (null));
   const [picked, setPicked] = useState('');
-  /** @param {DecisionOption} option - A choice
+  /** @param {DecisionOption} choice - A choice
    * @returns {boolean} Whether this person may pick it */
-  const open = ({ action }) =>
-    !denied && mayChoose(landingDenied, action?.type);
+  const open = choice =>
+    !denied &&
+    (mine?.(choice) ?? true) &&
+    mayChoose(landingDenied, choice.action?.type);
   const option = detail.options.find(o => o.label === picked && open(o));
   /** Ask the browser to point at what is missing, else go on.
    * @param {boolean} withNote - Whether to write a note first */

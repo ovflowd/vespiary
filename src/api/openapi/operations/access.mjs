@@ -49,9 +49,9 @@ const SECURITY = [
     id: 'readGateAudit',
     tag: 'Security',
     summary: "Read the gate's log",
-    description:
-      'Its last `tail` decisions. Also a person who manages every project.',
+    description: 'Its last `tail` decisions.',
     roles: ADMIN,
+    person: 'may `manage` in every project',
     query: auditQuery,
   },
   {

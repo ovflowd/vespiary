@@ -5,6 +5,9 @@ import { html } from '../../lib/html.mjs';
 import { location } from '../../lib/router.mjs';
 import { MessagingPage } from '../../pages/messaging.mjs';
 import { ConfirmHost } from '../dialog.mjs';
+import { Roles } from '../forms/person-roles.mjs';
+import { RolePicker } from '../forms/role-picker.mjs';
+import { PersonActions } from '../people/actions.mjs';
 import { PersonGit } from '../people/git.mjs';
 import { ProfileIdentities } from '../people/identities.mjs';
 import { expectCardGaps, expectPagePadding, main } from './card-spacing.mjs';
@@ -16,13 +19,55 @@ const person = {
   name: 'Rae Kim',
   roles: ['owner'],
   identities: {},
+  groups: [
+    { group: 'owner', name: 'Owner', permissions: ['ask'], projects: null },
+  ],
+};
+
+/** The roles of `GET /groups`, as far as the picker reads them. */
+const GROUPS = [
+  'Owner',
+  'Admin',
+  'Developer',
+  'Write',
+  'SRE',
+  'Triage',
+  'Read',
+  'Ops',
+].map(name => ({
+  id: name === 'Ops' ? 'gr_ops' : name.toLowerCase(),
+  name,
+  permissions: ['ask'],
+}));
+
+/**
+ * Answers every read of the page.
+ *
+ * @param {Record<string, unknown>} body - The people, channels, passkeys and
+ * invites
+ * @returns {(path: string) => Promise<any>} The `api.get` of the stories
+ */
+const answer = body => async path => {
+  if (path === '/groups') {
+    return { groups: GROUPS };
+  }
+
+  return path === '/projects'
+    ? { projects: [{ id: 'p_web', name: 'web' }] }
+    : body;
 };
 
 /** @type {Meta<typeof MessagingPage>} */
 export default {
   title: 'Pages/People',
   component: MessagingPage,
-  subcomponents: { ProfileIdentities, PersonGit },
+  subcomponents: {
+    ProfileIdentities,
+    PersonActions,
+    PersonGit,
+    Roles,
+    RolePicker,
+  },
 };
 
 /**
@@ -41,19 +86,21 @@ const showPeople = (query, platforms = [], count = 0) => {
     { length: query.startsWith('person=') ? 60 : count },
     (_, i) => ({ ...person, id: String(i), name: `Another person ${i}` })
   );
-  const get = spyOn(api, 'get').mockResolvedValue({
-    people: [
-      ...people,
-      platforms.length
-        ? { ...person, identities: { telegram: ['123'] } }
-        : person,
-    ],
-    channels: platforms.map(platform => ({ platform })),
-    passkeys: [],
-    invites: [
-      { person, idHash: 'invite_story', expiresAt: Date.UTC(2027, 0, 1) },
-    ],
-  });
+  const get = spyOn(api, 'get').mockImplementation(
+    answer({
+      people: [
+        ...people,
+        platforms.length
+          ? { ...person, identities: { telegram: ['123'] } }
+          : person,
+      ],
+      channels: platforms.map(platform => ({ platform })),
+      passkeys: [],
+      invites: [
+        { person, idHash: 'invite_story', expiresAt: Date.UTC(2027, 0, 1) },
+      ],
+    })
+  );
   const post = spyOn(api, 'post').mockResolvedValue({ learned: 0 });
   return () => {
     window.history.replaceState(window.history.state, '', url);
@@ -71,7 +118,19 @@ const showPeople = (query, platforms = [], count = 0) => {
 export const OwnGitAccounts = {
   beforeEach: () => {
     const previous = location.value;
-    const other = { ...person, id: 'person_other', roles: ['member'] };
+    const other = {
+      ...person,
+      id: 'person_other',
+      roles: ['member'],
+      groups: [
+        {
+          group: 'triage',
+          name: 'Triage',
+          permissions: ['ask', 'request'],
+          projects: null,
+        },
+      ],
+    };
     location.value = {
       path: '/people',
       query: new URLSearchParams(`person=${other.id}`),
@@ -248,10 +307,15 @@ export const EditedRoles = {
   beforeEach: showEdited,
   render: Directory.render,
   play: async context => {
-    const sent = await edit(context, form =>
-      context.userEvent.click(form.getByRole('checkbox', { name: /^Approver/ }))
-    );
-    await expect(sent.roles).toEqual(['owner', 'approver']);
+    const sent = await edit(context, async form => {
+      const triage = await form.findByRole('checkbox', { name: /^Triage/ });
+      await context.userEvent.click(triage);
+    });
+    await expect(sent.groups).toEqual([
+      { group: 'owner', projects: null },
+      { group: 'triage', projects: null },
+    ]);
+    await expect(sent).not.toHaveProperty('roles');
     await expect(sent).not.toHaveProperty('permissions');
   },
 };
@@ -286,12 +350,9 @@ const inGroups = {
  */
 const showInGroups = member => {
   const restore = showEdited();
-  mocked(api.get).mockResolvedValue({
-    people: [member],
-    channels: [],
-    passkeys: [],
-    invites: [],
-  });
+  mocked(api.get).mockImplementation(
+    answer({ people: [member], channels: [], passkeys: [], invites: [] })
+  );
   return restore;
 };
 
@@ -303,12 +364,18 @@ export const EditedChats = {
     await context.canvas.findByText(
       'Can ask questions in every project; decide approvals and steer the queue for the project web.'
     );
-    const sent = await edit(context, form =>
-      context.userEvent.click(form.getByRole('checkbox', { name: /^Groups/ }))
-    );
-    // The list this form shows is not all they may do, and must not become it.
+    const sent = await edit(context, async form => {
+      // Groups that say more than roles can take no list of their own.
+      await expect(
+        form.queryByRole('checkbox', { name: /^Set permissions/ })
+      ).toBeNull();
+      await context.userEvent.click(
+        form.getByRole('checkbox', { name: /^Group chats/ })
+      );
+    });
     await expect(sent.permissions).toEqual({ chats: ['dm'], channels: null });
     await expect(sent).not.toHaveProperty('roles');
+    await expect(sent).not.toHaveProperty('groups');
   },
 };
 
@@ -333,20 +400,22 @@ export const RoleForLimitedPerson = {
   render: Directory.render,
   play: async context => {
     const sent = await edit(context, async form => {
-      const projects = within(
-        form.getByRole('list', { name: 'Only these projects' })
-      );
+      const list = await form.findByRole('list', { name: 'Projects for Read' });
+      const projects = within(list);
       await expect(projects.getByText('web')).toBeVisible();
       await expect(
         projects.getByRole('button', { name: 'Remove web' })
       ).toBeVisible();
       await context.userEvent.click(
-        form.getByRole('checkbox', { name: /^Member/ })
+        form.getByRole('checkbox', { name: /^Triage/ })
       );
     });
-    await expect(sent.roles).toEqual(['observer', 'member']);
-    // Alone, the roles would count in every project.
-    await expect(sent.permissions).toEqual(limited.permissions);
+    await expect(sent.groups).toEqual([
+      { group: 'read', projects: ['p_web'] },
+      { group: 'triage', projects: null },
+    ]);
+    await expect(sent).not.toHaveProperty('roles');
+    await expect(sent).not.toHaveProperty('permissions');
   },
 };
 
@@ -362,6 +431,65 @@ export const MemberDirectory = {
     ).toBeNull();
     await expect(
       canvas.queryByRole('button', { name: 'Add person' })
+    ).toBeNull();
+  },
+};
+
+/**
+ * Who manages every project and is no owner adds people and gives roles, and
+ * changes nothing else of them.
+ *
+ * @type {StoryObj<typeof MessagingPage>}
+ */
+export const AdminDirectory = {
+  parameters: {
+    rights: {
+      admin: false,
+      actions: ['ask', 'request', 'approve', 'queue'],
+      projects: null,
+      groups: [
+        {
+          group: 'admin',
+          permissions: ['ask', 'request', 'approve', 'queue', 'manage'],
+          projects: null,
+        },
+      ],
+    },
+  },
+  beforeEach: () => {
+    const restore = showInGroups({
+      ...limited,
+      id: person.id,
+      identities: undefined,
+    });
+    const put = spyOn(api, 'put').mockResolvedValue({});
+    return () => {
+      restore();
+      put.mockRestore();
+    };
+  },
+  render: Directory.render,
+  play: async ({ canvas, userEvent }) => {
+    const button = await canvas.findByRole('button', {
+      name: `Edit person ${person.name}`,
+    });
+    await userEvent.click(button);
+    const opened = await canvas.findByRole('dialog', {
+      name: `Roles of ${person.name}`,
+    });
+    const dialog = within(opened);
+    await expect(dialog.queryByLabelText(/^Name/)).toBeNull();
+    const triage = await dialog.findByRole('checkbox', { name: /^Triage/ });
+    await userEvent.click(triage);
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledWith(`/people/${person.id}/groups`, {
+        project: null,
+        groups: ['triage'],
+      })
+    );
+    await expect(
+      canvas.queryByRole('button', { name: 'Invite person' })
     ).toBeNull();
   },
 };

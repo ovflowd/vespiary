@@ -49,6 +49,11 @@ export interface Operation {
    */
   action?: PersonAction;
   /**
+   * Who else may call it as a person, in words that follow "a person who",
+   * such as one of a permission only the built-in groups hold.
+   */
+  person?: string;
+  /**
    * What a dashboard session whose person is limited to some projects gets:
    * `scoped`, only what is about those projects; `whole`, a 403, as it
    * covers every project and cannot be cut to some. Unset when it names no

@@ -36,9 +36,23 @@ const PANELS = /** @type {Record<string,(props:{name?:string})=>Markup>} */ ({
 
 /**
  * @param {{section?:string}} props - Explicit view, or the last selection
+ * @returns {Markup} Every integration for an owner, and the runner pools alone
+ * for whoever runs them
+ */
+export const IntegrationsPage = ({ section }) =>
+  isAdmin()
+    ? html`<${Integrations} section=${section} />`
+    : html`<${PageHeader}
+          title="Runners"
+          description="Runner pools on your nodes."
+        />
+        <${RunnersPanel} />`;
+
+/**
+ * @param {{section?:string}} props - Explicit view, or the last selection
  * @returns {Markup} Integration navigation and the selected section
  */
-export const IntegrationsPage = ({ section }) => {
+const Integrations = ({ section }) => {
   const { list, reports } = useInventory();
   const items = list.data?.integrations ?? [];
   const counts = attentionCounts(items, reports.data?.nodes ?? []);
@@ -78,7 +92,7 @@ export const IntegrationsPage = ({ section }) => {
       }}
     />
     <${TabPanel} id=${tab} class="stack">
-      ${isAdmin() && ['agents', 'installed'].includes(tab) && html`<${LoginScope} />`}
+      ${['agents', 'installed'].includes(tab) && html`<${LoginScope} />`}
       ${tab === 'installed' && html`<${InstalledActions} />`} ${content}
     <//>`;
 };

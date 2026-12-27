@@ -28,6 +28,8 @@ export interface LiveEvent {
   /** The log's level and category, which the stream adds. */
   level?: string;
   category?: string;
+  /** An alert that someone who is no owner may dismiss. */
+  dismissible?: boolean;
 }
 
 /**
@@ -138,11 +140,11 @@ export interface Rights {
    * The groups those two add up. An action counts in the projects of its own
    * group. A server from before groups does not send them.
    */
-  groups?: { permissions: string[]; projects: string[] | null }[];
+  groups?: import('./lib/rights.mjs').HeldGroup[];
 }
 
-/** What a control needs: an admin, or a person action. */
-export type Right = 'admin' | 'request' | 'approve' | 'queue';
+/** What a control needs: an admin, or a permission. */
+export type Right = import('./lib/rights.mjs').RightName;
 
 export interface AuthState {
   wizard?: {

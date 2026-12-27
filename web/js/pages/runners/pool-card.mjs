@@ -10,6 +10,7 @@ import { StateBadge } from '../../components/ui/state-badge.mjs';
 import { Time } from '../../components/ui/time.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 import { removePool, runAction } from './actions.mjs';
 import { kindView } from './kinds/index.mjs';
 import { useSlotActions } from './selection.mjs';
@@ -65,8 +66,9 @@ const PoolFacts = ({ pool, node, kind, view }) => {
 /**
  * A pool's actions: drain and restart while it runs, start otherwise, and on
  * its own page its test; in the menu configure, and stop, or remove once
- * stopped. The API refuses all but removal for a kind this Vespiary does not
- * know, so its pools offer only that.
+ * stopped. Configuring and removing a pool are an owner's. The API refuses all
+ * but removal for a kind this Vespiary does not know, so its pools offer only
+ * that.
  *
  * @param {{ pool: any, kind: RunnerKind, run: (action: string) =>
  * Promise<void>, remove: () => Promise<void>, configure?: () => void,
@@ -75,20 +77,22 @@ const PoolFacts = ({ pool, node, kind, view }) => {
  */
 const PoolActions = ({ pool, kind, run, remove, configure, onTest }) => {
   const label = `More actions for ${pool.name}`;
-  const removeButton = html`<${ActionButton}
-    class="small ghost danger"
-    onClick=${remove}
-    ><${Icon} name="trash" />Remove<//
-  >`;
+  const admin = isAdmin();
+  const stopped = pool.desired === 'stopped';
+  const removeButton =
+    admin &&
+    html`<${ActionButton} class="small ghost danger" onClick=${remove}
+      ><${Icon} name="trash" />Remove<//
+    >`;
 
   if (kind.unknown) {
-    return pool.desired === 'stopped'
+    return stopped && admin
       ? html`<${RowActions}
           ><${ActionMenu} label=${label}>${removeButton}<//><//
         >`
       : html`<p class="muted small">
           This node doesn’t know the kind ${pool.kind}. Stop the pool from a
-          cluster member that does, then remove it here.
+          cluster member that does, then an owner can remove it here.
         </p>`;
   }
 
@@ -105,23 +109,27 @@ const PoolActions = ({ pool, kind, run, remove, configure, onTest }) => {
             ><${Icon} name="play" />Start<//
           >`
     }
-    <${ActionMenu} label=${label}>
-      ${
-        configure &&
-        html`<button type="button" class="small ghost" onClick=${configure}>
-          <${Icon} name="settings" />Configure
-        </button>`
-      }
-      ${
-        pool.desired === 'stopped'
-          ? removeButton
-          : html`<${ActionButton}
-              class="small ghost danger"
-              onClick=${() => run('stop')}
-              ><${Icon} name="stop" />Stop<//
-            >`
-      }
-    <//>
+    ${
+      (admin || !stopped) &&
+      html`<${ActionMenu} label=${label}>
+        ${
+          configure &&
+          admin &&
+          html`<button type="button" class="small ghost" onClick=${configure}>
+            <${Icon} name="settings" />Configure
+          </button>`
+        }
+        ${
+          stopped
+            ? removeButton
+            : html`<${ActionButton}
+                class="small ghost danger"
+                onClick=${() => run('stop')}
+                ><${Icon} name="stop" />Stop<//
+              >`
+        }
+      <//>`
+    }
   <//>`;
 };
 

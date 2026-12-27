@@ -60,13 +60,14 @@ export async function reviewMetrics(deps, projects) {
     inProjects('project_id', projects),
   ]);
   const rows = await deps.store.all(
-    `SELECT id, title, review_status, review_data FROM jobs ${where} ORDER BY updated_at DESC,id`,
+    `SELECT id, project_id, title, review_status, review_data FROM jobs ${where} ORDER BY updated_at DESC,id`,
     params
   );
   const items = rows.map(row => {
     const data = /** @type {Series} */ (fromJson(row.review_data, {}));
     return {
       id: String(row.id),
+      projectId: String(row.project_id),
       title: String(row.title),
       status: String(row.review_status),
       needsAction: needsAction.includes(row.review_status),

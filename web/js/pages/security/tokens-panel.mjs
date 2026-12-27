@@ -29,7 +29,7 @@ import { api } from '../../lib/api.mjs';
 import { TOKEN_PERMISSIONS } from '../../lib/constants.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
-import { isAdmin, rights } from '../../lib/rights.mjs';
+import { isAdmin, may } from '../../lib/rights.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import {
   createWithDraft,
@@ -39,6 +39,8 @@ import {
 import { useRecords } from '../../lib/use-pagination.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import { scopeId, useNames } from './names.mjs';
+
+/** @import { Right } from '../../types.d.ts' */
 
 /** @import { Resource, Markup } from '../../types.d.ts' */
 /**
@@ -260,7 +262,7 @@ const AllowsField = ({ value, onChange }) => {
   const offered = TOKEN_PERMISSIONS.filter(name =>
     name === 'owner'
       ? isAdmin()
-      : name !== 'ask' && rights.value.actions.some(action => action === name)
+      : name !== 'ask' && may(/** @type {Right} */ (name))
   );
 
   return html`<${Fieldset} legend="It may">

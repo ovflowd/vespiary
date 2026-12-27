@@ -193,6 +193,22 @@ const PROJECT_NOTES = {
 };
 
 /**
+ * @param {Operation} op - The operation
+ * @returns {string} Who else may call it, after its roles
+ */
+const besidesRoles = op => {
+  const loopback = op.loopback
+    ? ', or no token at all from a client on this host'
+    : '';
+  const action = op.action
+    ? `, or a dashboard session or a token of somebody who may \`${op.action}\``
+    : '';
+  const person = op.person ? `, or a person who ${op.person}` : '';
+
+  return `${loopback}${action}${person}`;
+};
+
+/**
  * Who may call an operation, in the sentence its description starts with.
  *
  * @param {Operation} op - The operation
@@ -224,15 +240,7 @@ export const whoMayCall = op => {
   }
 
   const roles = op.roles.map(role => `\`${role}\``).join(', ');
-  const loopback = op.loopback
-    ? ', or no token at all from a client on this host'
-    : '';
-
-  const action = op.action
-    ? `, or a dashboard session or a token of somebody who may \`${op.action}\``
-    : '';
-
-  return `Roles: ${roles}${loopback}${action}.${PROJECT_NOTES[op.projects ?? 'none']}`;
+  return `Roles: ${roles}${besidesRoles(op)}.${PROJECT_NOTES[op.projects ?? 'none']}`;
 };
 
 /**

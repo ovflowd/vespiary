@@ -104,7 +104,7 @@ The same permissions decide what their dashboard passkeys may do: `queue` queues
 ([dashboard.md](dashboard.md#what-each-person-sees)).
 
 `vespiary people ls` shows what everyone may do; `(own)` marks permissions of their own. The
-dashboard's people panel edits all of this.
+People page edits their chats and channels.
 
 ### Groups
 
@@ -112,67 +112,91 @@ A group is a name for some of these permissions. Somebody can be in several, eac
 or only for some, and the permissions add up. So "reads everywhere, runs the queue in `web`" is two
 groups. Each permission counts only in the projects of its own group.
 
-| Group              | Permissions                                                                   | The role it matches |
-| ------------------ | ----------------------------------------------------------------------------- | ------------------- |
-| `Owner`            | Everything                                                                    | `owner`             |
-| `Admin`            | `ask`, `request`, `approve`, `queue`, `steer`, `operate`, `manage` and `land` | none                |
-| `Developer`        | `ask`, `request`, `approve`, `queue`, `steer` and `land`                      | none                |
-| `Write`            | `ask`, `request`, `queue` and `steer`                                         | none                |
-| `SRE`              | `ask` and `operate`                                                           | none                |
-| `Triage`           | `ask`, `request`                                                              | `member`            |
-| `Read`             | `ask`                                                                         | `observer`          |
-| `Approver (older)` | `ask`, `request`, `approve` and `queue`                                       | `approver`          |
+| Role               | In plain words                                                                                         | Permissions                                                         | Old role   |
+| ------------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | ---------- |
+| `Owner`            | Everything. For every project it includes the server: machines, secrets, accounts, backups and updates | Everything                                                          | `owner`    |
+| `Admin`            | Runs a project: its settings, its members and its jobs                                                 | `ask` `request` `approve` `queue` `steer` `operate` `manage` `land` | none       |
+| `Developer`        | Gets work done and lands it                                                                            | `ask` `request` `approve` `queue` `steer` `land`                    | none       |
+| `Write`            | Gets work done, and somebody else approves it                                                          | `ask` `request` `queue` `steer`                                     | none       |
+| `SRE`              | Keeps machines and queues running, and changes no code                                                 | `ask` `operate`                                                     | none       |
+| `Triage`           | Asks for work                                                                                          | `ask` `request`                                                     | `member`   |
+| `Read`             | Looks, and asks questions                                                                              | `ask`                                                               | `observer` |
+| `Approver (older)` | Queues and approves, as the `approver` role did                                                        | `ask` `request` `approve` `queue`                                   | `approver` |
 
 These always exist and cannot be changed. In their projects:
 
 - `steer` changes review loops, stacks, pushes, follow-ups and CI, and `queue` or `operate` changes
   jobs. Any of `steer`, `operate` or `manage` shows the merge queue; `operate` runs it.
-- `manage` deletes finished jobs, decides stuck reviews, and confirms
-  [destructive tool calls](mcp.md#confirmations).
+- `manage` deletes finished jobs, decides stuck reviews, gives roles, changes the project's open
+  settings and confirms [destructive tool calls](mcp.md#confirmations).
 - `land` approves landings, with your own passkey.
 
 A decision is answered by who has `steer` in its project and in that of the job the choice acts on.
 `approve` of `Admin` and `Developer` answers only the approvals of their projects. What belongs to no
 project, such as a system upgrade or a file on a machine, stays with owners, `Approver (older)` and
 your own groups with `approve` for every project; a tool call of no project takes a global owner or
-admin. `own` (only `Owner` has it) opens nothing yet.
+admin. `own` (only `Owner` has it) deletes a project and chooses its admins.
+
+Some of this takes the role for every project:
+
+- `operate`: drain machines, run runner pools, start, stop and nudge the orchestrator, and run the
+  janitor.
+- `manage`: add and remove people, add projects from other Git hosts, change the open settings and
+  read the audit log.
 
 `Owner` for some projects only does not make somebody an owner of Vespiary. `Approver (older)` is
-what the role `approver` gives. Nobody else can be put in it. Groups of your own hold any of `ask`,
-`request`, `approve` and `queue`, or none for somebody who may only look. Their names cannot be
-those of the groups and roles above. For now they are managed over the [API](api.md#people), by an
-owner:
+what the role `approver` gives. Nobody else can be put in it.
+
+#### Choosing roles
+
+- **On a project.** Its menu on the Projects page has **Members**, for whoever has `manage` there:
+  who has which role, a button to change them and one to add a person.
+- **On the People page.** **Edit**, or **Roles** for whoever is no owner, ticks the roles of one
+  person, each for every project or for the projects you name.
+- **In the terminal:**
+
+  ```sh
+  vespiary people roles                                  # the roles, and what each allows
+  vespiary people groups bob read                        # in every project
+  vespiary people groups bob developer --project web     # and in web
+  vespiary people groups bob none --project web          # take them out of web
+  vespiary projects members web
+  ```
+
+The roles you choose replace those the person had in that place, and leave the other places as they
+are. You give only what you have there. An owner of a project gives and takes its `Owner` and
+`Admin`; an admin gives and takes the rest. `Owner` and `Admin` for every project take a global
+owner.
+
+`"projects": null` in the API means every project. Somebody in no group may do nothing, not even
+read, and Vespiary ignores what they write. That switches somebody off for a while without removing
+them.
+
+Groups of your own hold any of `ask`, `request`, `approve` and `queue`, or none for somebody who may
+only look. Their names cannot be those of the groups and roles above. An owner makes them over the
+[API](api.md#people):
 
 ```sh
-socket="$VESPIARY_HOME/run/vespiary.sock"
-curl --unix-socket "$socket" -H 'content-type: application/json' \
+curl --unix-socket "$VESPIARY_HOME/run/vespiary.sock" -H 'content-type: application/json' \
   -d '{"name": "Ops", "permissions": ["queue", "approve"]}' http://localhost/api/v1/groups
-curl --unix-socket "$socket" -H 'content-type: application/json' -X PATCH \
-  -d '{"groups": [{"group": "Read", "projects": null}, {"group": "Ops", "projects": ["web"]}]}' \
-  http://localhost/api/v1/people/bob
 ```
 
-`"projects": null` means every project. Somebody in no group (`"groups": []`) may do nothing, not
-even read, and Vespiary ignores what they write. That switches somebody off for a while without
-removing them.
+`vespiary people set bob roles member` gives an old role, which replaces their groups and is for
+every project; it says what Bob may do after it. Permissions of their own still count instead: turn
+off **Set permissions for this person** on the People page to use roles again. For somebody in no
+group, a role is refused while their own list is empty.
 
-Giving somebody another role replaces their groups, and a role is for every project.
-`vespiary people set bob roles member` says what Bob may do after it. On the People page, turn off
-**Set permissions for this person** as well: while it is on, the permissions shown there replace the
-groups, and the role waits. For somebody in no group, a role is refused while it is on and no
-permission is ticked.
-
-Whoever is in groups that say more than roles can, or in none, shows as `observer` unless they are
-an owner. Nobody gave them that role, so `vespiary people set <name> roles observer` is refused: put
-them in `Read` instead. They also cannot get permissions of their own from `/allow`,
+Whoever is in groups that say more than the old roles can, or in none, shows as `observer` unless
+they are an owner. Nobody gave them that role, so `vespiary people set <name> roles observer` is
+refused: put them in `Read` instead. They also cannot get permissions of their own from `/allow`,
 `vespiary people allow` or the People page: clearing those later could give them more than their
 groups did. Their chats and channels can still be limited on the People page. An owner has no such
 limits: somebody in groups who becomes one loses theirs for good, unless it was done on the People
 page. A group with people in it cannot be deleted.
 
 Putting somebody in a group, for another project or for all of them, and giving a group another
-permission need a [passkey](security.md#sensitive-actions), so do them on the server as above.
-Taking somebody out of a group needs none.
+permission need a [passkey](security.md#sensitive-actions): the dashboard asks for yours, and the
+command line does it on the server. Taking somebody out of a group needs none.
 
 ### Managing people from chat
 

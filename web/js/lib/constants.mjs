@@ -23,6 +23,18 @@ export const RELEASES_URL = 'https://github.com/ovflowd/vespiary/releases';
 export const PERSON_ROLES = ['owner', 'approver', 'member', 'observer'];
 export const PERSON_ACTIONS = ['ask', 'request', 'approve', 'queue'];
 export const CHAT_KINDS = ['dm', 'group'];
+/** What each built-in role is for, by its id. */
+export const GROUP_HINTS = /** @type {Record<string, string>} */ ({
+  owner: 'Everything, including choosing admins and deleting projects.',
+  admin: 'Runs a project: its queue, approvals, settings and members.',
+  developer: 'Requests work, steers it, and approves and lands it.',
+  write: 'Requests work, steers it and changes the queue. Approves nothing.',
+  sre: 'Runs machines, runners and queues. Approves and changes no code.',
+  triage: 'Asks questions and files requests.',
+  read: 'Looks, and asks questions.',
+  approver:
+    'From before these roles: requests, approves and runs the queue, server actions too.',
+});
 /** What each role may do when a person has no permissions of their own. */
 export const ROLE_ACTIONS = /** @type {Record<string, string[]>} */ ({
   owner: PERSON_ACTIONS,

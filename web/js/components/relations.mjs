@@ -5,7 +5,7 @@ import { api } from '../lib/api.mjs';
 import { ago } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { sentence } from '../lib/review-rounds.mjs';
-import { isAdmin } from '../lib/rights.mjs';
+import { isAdmin, may } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { AccountChoice } from './account-status.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
@@ -239,7 +239,7 @@ export function Relations({ job }) {
           </div>`
       )}
       ${
-        isAdmin() &&
+        (isAdmin() || (mayStack(job) && stackStep(job))) &&
         html`<div class="relation-actions control-row" data-size="small">
           <${SpawnAction} job=${job} /><${SpawnAction} job=${job} sub />
           <${StackMenu} job=${job} />
@@ -325,16 +325,31 @@ export function RelationEvents({
   </div>`;
 }
 
+/**
+ * @param {any} job - A job
+ * @returns {boolean} Whether the viewer may take it out of a stack or back in
+ */
+const mayStack = job => may('steer', { id: job.projectId });
+
+/**
+ * @param {any} job - A job
+ * @returns {any} Its step in a stack, when it has one to leave or rejoin
+ */
+const stackStep = job => {
+  const step = job.stack?.find((/** @type {any} */ r) => r.id === job.id);
+  return step?.relatedId || step?.detached ? step : undefined;
+};
+
 /** What a job in a stack, or one taken out of it, can do about that.
  * @param {{job:any}} props - Current job
  * @returns {Markup} Markup for “Stack actions”, or no content when hidden.
  */
 function StackMenu({ job }) {
-  const current = job.stack?.find((/** @type {any} */ r) => r.id === job.id);
-  if (!current?.relatedId && !current?.detached) {
+  const current = stackStep(job);
+  if (!current || !mayStack(job)) {
     return null;
   }
-  const removing = !current?.detached;
+  const removing = !current.detached;
   /** Only adjust the visualization, preserving provenance and budgets. */
   async function toggle() {
     if (removing) {

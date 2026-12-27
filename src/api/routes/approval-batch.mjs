@@ -32,7 +32,8 @@ import { validate } from '../validation.mjs';
 import { optionAction } from './landing-action.mjs';
 import { assertLandingConfirmed } from './merge-queue.mjs';
 
-/** @import { Approval, ApprovalDecision } from '#services/types.d.ts' */
+/** @import { Approval, ApprovalDecision, Permission } from '#services/types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { Auth, RouteContext, RouteSpec } from '../types.d.ts' */
@@ -74,7 +75,7 @@ export const deciderOf = auth =>
  * Throws unless the caller may withdraw a request: who manages its project, or
  * every project where it is of none.
  *
- * @param {RouteContext} ctx - Services
+ * @param {Pick<RouteContext, 'services'>} ctx - Services
  * @param {Auth} auth - The caller
  * @param {Approval} approval - The request
  * @returns {Promise<void>}
@@ -295,21 +296,67 @@ const BATCH_TAKES = /** @type {const} */ ({
   cancel: 'manage',
 });
 
+/** What a caller needs somewhere to dismiss anything.
+ * @type {Permission[]} */
+export const DISMISS_ACTIONS = ['approve', 'steer'];
+
+/** @param {Auth} auth - Caller
+ * @returns {Parameters<ModuleContext['services']['approvals']['dismiss']>[1]}
+ * Who dismisses, as the approvals service takes it */
+const dismisserOf = auth => ({
+  by: auth.actor,
+  via: auth.via,
+  principal: askerOf(auth),
+  ...deciderOf(auth),
+});
+
 /**
- * @param {RouteContext} ctx - Services
+ * @param {ModuleContext} ctx - Services
+ * @param {Auth} auth - Caller
+ * @param {Approval} pending - Visible request
+ * @returns {Promise<void>} Refuses whoever may not close it for everybody,
+ * as far as its landing goes
+ */
+const assertMayCloseLanding = (ctx, auth, pending) => {
+  const actor = auth.personId ? `person:${auth.personId}` : auth.actor;
+
+  return assertMayDismissLanding(ctx, pending, actor);
+};
+
+/**
+ * @param {ModuleContext} ctx - Services
  * @param {Auth} auth - Caller
  * @param {Approval} pending - Visible request
  * @returns {Promise<Approval>} The request, closed without an answer
  */
 export async function dismissApproval(ctx, auth, pending) {
-  const actor = auth.personId ? `person:${auth.personId}` : auth.actor;
-  await assertMayDismissLanding(ctx, pending, actor);
-  return ctx.services.approvals.dismiss(pending.id, {
-    by: auth.actor,
-    via: auth.via,
-    principal: askerOf(auth),
-    ...deciderOf(auth),
-  });
+  await assertMayCloseLanding(ctx, auth, pending);
+  return ctx.services.approvals.dismiss(pending.id, dismisserOf(auth));
+}
+
+/**
+ * Whether the dismiss route would let the caller: what its guard and
+ * `dismissApproval` check.
+ *
+ * @param {ModuleContext} ctx - Services
+ * @param {Auth} auth - Caller
+ * @param {Approval} pending - Visible pending request
+ * @returns {Promise<boolean>} Whether they may
+ */
+export async function mayDismissApproval(ctx, auth, pending) {
+  if (!DISMISS_ACTIONS.some(action => hasAction(auth, action))) {
+    return false;
+  }
+  try {
+    await assertMayCloseLanding(ctx, auth, pending);
+  } catch (error) {
+    // Dismissing would fail the same way, and the list still has to open.
+    if (!isVespiaryError(error)) {
+      throw error;
+    }
+    return false;
+  }
+  return ctx.services.approvals.mayDismiss(pending.id, dismisserOf(auth));
 }
 
 /** @param {RouteContext} ctx - Services

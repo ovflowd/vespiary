@@ -10,7 +10,7 @@ import { actorLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { useJobTitles } from '../lib/job-titles.mjs';
 import { usePeople } from '../lib/people.mjs';
-import { isAdmin, pageAllowed } from '../lib/rights.mjs';
+import { isAdmin, pageAllowed, rights } from '../lib/rights.mjs';
 import { href as routeHref, jobPath } from '../lib/router.mjs';
 import { authState } from '../lib/session.mjs';
 import { Icon } from './icons.mjs';
@@ -254,14 +254,34 @@ export const UserLink = props => {
 };
 
 /**
+ * Their groups say more than the roles versions before them know.
+ *
+ * @param {any} user - The signed-in caller
+ * @returns {string | undefined} What the footer calls their roles
+ */
+const roleLine = user => {
+  const groups = isAdmin()
+    ? ''
+    : rights.value.groups
+        ?.map(group => group.name)
+        .filter(Boolean)
+        .join(', ');
+
+  return (
+    groups ||
+    user?.roles?.join(', ') ||
+    (user?.person && isAdmin() ? 'owner' : user?.role)
+  );
+};
+
+/**
  * @returns {Markup} The signed-in person's profile and account shortcuts
  */
 export const FooterIdentity = () => {
   const user = authState.value?.user;
   const name = user?.person?.name ?? actorLabel(user?.actor);
   const person = user?.person;
-  const role =
-    user?.roles?.join(', ') || (person && isAdmin() ? 'owner' : user?.role);
+  const role = roleLine(user);
   return html`<div class="footer-who">
       <span class="avatar" aria-hidden="true">${initials(name)}</span>
       <span class="footer-label">

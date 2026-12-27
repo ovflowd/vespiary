@@ -8,9 +8,10 @@ import { Badge } from '../../components/ui/badge.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { isAdmin, pageAllowed } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { toastError } from '../../lib/toast.mjs';
-import { iconLink } from './merge-actions.mjs';
+import { iconLink, laneRights } from './merge-actions.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -64,20 +65,27 @@ function Automatic({ lane, run }) {
  */
 const Grants = ({ lane, run }) =>
   lane.approvalMode === 'standing' &&
-  html`<${RowAction}
+  html`${
+    // A standing approval lands without asking: an owner's.
+    isAdmin() &&
+    html`<${RowAction}
       labelled
       icon="check"
       label=${`Approve for ${lane.approvalHours} h`}
       text=${`Approve for ${lane.approvalHours} h`}
       title=${`Approve automatic landing for work reviewed in the next ${lane.approvalHours} h`}
       onClick=${() => run('grant', undefined, { hours: lane.approvalHours })}
-    /><${RowAction}
+    />`
+  }${
+    laneRights(lane).runs &&
+    html`<${RowAction}
       labelled
       icon="cancel"
       label="Revoke"
       title="Revoke"
       onClick=${() => run('revoke')}
-    />`;
+    />`
+  }`;
 
 /**
  * @param {{lane:any,run:Run,paused:boolean,blocked:boolean}} props - Queue and whether it has to stay paused
@@ -85,8 +93,8 @@ const Grants = ({ lane, run }) =>
  */
 const Controls = ({ lane, run, paused, blocked }) => {
   const pause = paused ? 'Resume' : 'Pause';
-  return html`${!blocked && html`<${RowAction} label=${pause} title=${pause} icon=${paused ? 'play' : 'pause'} onClick=${() => run(paused ? 'resume' : 'pause')} />`}
-  ${iconLink(href(`/settings/mergeQueue?project=${encodeURIComponent(lane.project)}`), 'settings', 'Merge queue settings')}`;
+  return html`${!blocked && laneRights(lane).runs && html`<${RowAction} label=${pause} title=${pause} icon=${paused ? 'play' : 'pause'} onClick=${() => run(paused ? 'resume' : 'pause')} />`}
+  ${pageAllowed('/settings') && iconLink(href(`/settings/mergeQueue?project=${encodeURIComponent(lane.project)}`), 'settings', 'Merge queue settings')}`;
 };
 
 /**
@@ -111,7 +119,7 @@ export function MergeHead(props) {
         >${paused ? 'Paused' : status}<//
       >
     </div>
-    ${!approvals && lane.automatic !== undefined && html`<${Automatic} ...${{ lane, run }} />`}
+    ${!approvals && lane.automatic !== undefined && laneRights(lane).manages && html`<${Automatic} ...${{ lane, run }} />`}
     <div class="merge-controls control-row" data-size="small">
       ${approvals ? html`<${Grants} ...${{ lane, run }} />` : html`<${Controls} ...${{ lane, run, paused, blocked }} />`}
     </div>

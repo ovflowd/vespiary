@@ -165,7 +165,7 @@ export const describeRights = person => {
   }
 
   if (groups.every(({ projects }) => projects === null)) {
-    return describePermissions(granted);
+    return `${describeActions(heldPermissions(person), null)}; ${describeChats(granted)}`;
   }
 
   const parts = groups.map(({ permissions, projects, projectNames }) =>

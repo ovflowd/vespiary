@@ -165,6 +165,28 @@ describe('projects, people and accounts', () => {
     assert.match(listed.stdout, /ask, request; every project/);
     const badAction = await fails(['people', 'allow', 'Bob', 'fly']);
     assert.match(badAction, /permission/);
+    const roles = await ok(['people', 'roles']);
+    assert.match(roles.stdout, /developer\s+ask, request/);
+    const placed = await ok([
+      'people',
+      'groups',
+      'Bob',
+      'developer',
+      '--project',
+      'site',
+    ]);
+    assert.match(placed.stdout, /Bob in site: .*Developer/);
+    const members = await ok(['projects', 'members', 'site']);
+    assert.match(members.stdout, /Developer/);
+    const removed = await ok([
+      'people',
+      'groups',
+      'Bob',
+      'none',
+      '--project',
+      'site',
+    ]);
+    assert.match(removed.stdout, /Bob in site: Triage \(every project\)\n/);
     await ok(['people', 'rm', 'Bob', '--yes']);
     await ok(['projects', 'rm', 'site', '--yes']);
     const lastOwner = await fails(['people', 'rm', 'Alice', '--yes']);

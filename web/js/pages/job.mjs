@@ -24,7 +24,7 @@ import { html } from '../lib/html.mjs';
 import { mergeEntries } from '../lib/merge-queue.mjs';
 import { dropReason } from '../lib/merge-reasons.mjs';
 import { useMergeQueue } from '../lib/queue-resource.mjs';
-import { isAdmin } from '../lib/rights.mjs';
+import { may, QUEUE_OPERATORS } from '../lib/rights.mjs';
 import { jobPath, location, navigate, setQuery } from '../lib/router.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { usePending } from './approvals/use-pending.mjs';
@@ -337,7 +337,7 @@ const RefusalNotice = ({ reason }) =>
 function MergeAction({ job }) {
   const [target, setTarget] = useState('');
   if (
-    !isAdmin() ||
+    !may(QUEUE_OPERATORS, { id: job.projectId }) ||
     job.kind !== 'agent' ||
     job.state !== 'succeeded' ||
     !job.metadata?.pushed ||

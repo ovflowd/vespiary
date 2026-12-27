@@ -4,11 +4,18 @@ import { PageHeader } from './ui/page-header.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
+/** Who may open a page, by the reason `pageRefusal` gives. */
+const WHO = {
+  owner: 'owners',
+  manage: 'owners and admins of every project',
+  operate: 'owners, admins and SREs of every project',
+};
+
 /**
  * Why the page is closed, by the reason `pageRefusal` gives.
  *
- * @param {{ reason: 'owner' | 'projects', person?: string | null }} props
- * - The reason, and the signed-in person's name
+ * @param {{ reason: keyof typeof WHO | 'projects', person?: string | null }}
+ * props - The reason, and the signed-in person's name
  * @returns {Markup} The explanation
  */
 const Why = ({ reason, person }) =>
@@ -19,10 +26,9 @@ const Why = ({ reason, person }) =>
         your permissions on the People page.
       </p>`
     : html`<p>
-        Only owners can open it. It manages people, credentials, settings and
-        security.
-        ${person ? ` You’re signed in as ${person}, who is not an owner.` : null}
-        An owner can change your roles on the People page.
+        Only ${WHO[reason]} can open it.
+        ${person ? ` You’re signed in as ${person}.` : null} An owner can change
+        your roles on the People page.
       </p>`;
 
 /**
@@ -31,10 +37,9 @@ const Why = ({ reason, person }) =>
  * sidebar leaves such pages out.
  *
  * @param
- * {{ title: string, person?: string | null, reason?: 'owner' | 'projects' }}
- * props - The page's title, the signed-in person's name, and why it is
- * closed: an owner's page (the default), or one of every project for someone
- * limited to some
+ * {{ title: string, person?: string | null, reason?: keyof typeof WHO |
+ * 'projects' }} props - The page's title, the signed-in person's name, and why
+ * it is closed, an owner's page by default
  * @returns {Markup} The page
  */
 export const NoAccess = ({ title, person, reason = 'owner' }) =>

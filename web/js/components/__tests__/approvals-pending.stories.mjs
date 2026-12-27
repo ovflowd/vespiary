@@ -101,6 +101,7 @@ export default {
         id: `ap_${i}`,
         ref: `A${100 + i}`,
         ...approvalShape(parameters, i),
+        ...(parameters.may && { may: parameters.may[i] }),
         summary: parameters.summary ?? `Deploy release ${i}`,
         state: 'pending',
         requestedBy: 'token:orch',
@@ -399,6 +400,70 @@ export const DismissSelected = {
     await canvas.findByText(/Skipped — Already decided/);
   },
 };
+
+/** @param {boolean} dismiss - Whether the server lets them close it
+ * @returns {Record<string, unknown>} What one without `approve` may do */
+const mayOnly = dismiss => ({
+  approve: false,
+  deny: false,
+  cancel: false,
+  dismiss,
+  options: [],
+});
+
+/** @param {boolean[]} dismiss - Per decision, whether the viewer may dismiss it
+ * @param {(canvas: ReturnType<typeof within>) => Promise<void>} check - What the
+ * selection's menu holds
+ * @returns {StoryObj<typeof PendingView>} Both decisions selected by somebody
+ * who is no owner */
+const selectedByAWriter = (dismiss, check) => ({
+  parameters: {
+    pendingCount: 2,
+    questions: true,
+    may: dismiss.map(mayOnly),
+    rights: { admin: false, actions: ['ask', 'steer'], projects: null },
+  },
+  play: async ({ canvas }) => {
+    const select = await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(select);
+    const boxes = await canvas.findAllByRole('checkbox', {
+      name: /Select .* A10/,
+    });
+    for (const box of boxes) {
+      await userEvent.click(box);
+    }
+    await check(canvas);
+  },
+});
+
+/** @type {StoryObj<typeof PendingView>} */
+export const DismissSelectedWhereAllowed = selectedByAWriter(
+  [true, false],
+  async canvas => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+    await expect(
+      canvas.getByRole('menuitem', { name: /Dismiss selected/ })
+    ).toHaveTextContent('1');
+  }
+);
+
+/** @type {StoryObj<typeof PendingView>} */
+export const NoBulkDismissWithoutTheRight = selectedByAWriter(
+  [false, false],
+  async canvas => {
+    await canvas.findByText('2 selected');
+    const actions = canvas.queryByRole('button', { name: 'Actions' });
+    if (actions) {
+      await userEvent.click(actions);
+    }
+    await expect(
+      canvas.queryByRole('menuitem', { name: /Dismiss selected/ })
+    ).toBeNull();
+    await expect(
+      canvas.queryByRole('button', { name: /Dismiss selected/ })
+    ).toBeNull();
+  }
+);
 
 /** @type {StoryObj<typeof PendingView>} */
 export const SharedOption = {

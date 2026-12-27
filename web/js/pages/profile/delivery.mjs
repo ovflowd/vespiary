@@ -11,7 +11,7 @@ import { Badge } from '../../components/ui/badge.mjs';
 import { api } from '../../lib/api.mjs';
 import { categories, localDelivery, utcDelivery } from '../../lib/delivery.mjs';
 import { html } from '../../lib/html.mjs';
-import { isAdmin } from '../../lib/rights.mjs';
+import { isAdmin, pageAllowed } from '../../lib/rights.mjs';
 import { href, location } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 
@@ -101,7 +101,7 @@ const Connect = ({ platform, name, refresh }) =>
         ? html`<p>
             Ask an owner to turn the dashboard chat on and to let you ask
             questions or post requests.
-            ${isAdmin() && html`<a href=${href('/settings/messaging')}>Messaging settings</a>`}
+            ${pageAllowed('/settings') && html`<a href=${href('/settings/messaging')}>Messaging settings</a>`}
           </p>`
         : html`<p>
             ${isAdmin() ? html`Create a link code for yourself in <a href=${href('/people')}>People</a>.` : 'Ask an owner for a link code and the bot name.'}

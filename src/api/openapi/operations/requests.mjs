@@ -55,8 +55,8 @@ export const REQUEST_OPERATIONS = [
     id: 'closeObsoleteRequests',
     tag: 'Requests',
     summary: 'Close open requests from finished jobs',
-    description: 'Also a person who manages every project.',
     roles: ORCHESTRATOR,
+    person: 'may `manage` in every project',
     body: cleanupBody,
   },
   {
@@ -101,8 +101,10 @@ export const REQUEST_OPERATIONS = [
     tag: 'Requests',
     summary: 'Answer a request',
     description:
-      'With `close: true`, closes it too. Reopen a closed request before replying. An active claim held by another orchestrator returns 409 to orchestrator callers. Also a person who manages every project, for a request that does not wait for an owner.',
+      'With `close: true`, closes it too. Reopen a closed request before replying. An active claim held by another orchestrator returns 409 to orchestrator callers.',
     roles: ORCHESTRATOR,
+    person:
+      'may `manage` in every project, for a request that does not wait for an owner',
     errors: [409],
     params: idParams,
     body: replyBody,
@@ -115,8 +117,10 @@ export const REQUEST_OPERATIONS = [
     tag: 'Requests',
     summary: 'Close a request',
     description:
-      'Its replies stay readable. An active claim held by another orchestrator returns 409 to orchestrator callers. Also a person who manages every project, for a request that does not wait for an owner.',
+      'Its replies stay readable. An active claim held by another orchestrator returns 409 to orchestrator callers.',
     roles: ORCHESTRATOR,
+    person:
+      'may `manage` in every project, for a request that does not wait for an owner',
     errors: [409],
     params: idParams,
     body: 'none',
@@ -128,8 +132,9 @@ export const REQUEST_OPERATIONS = [
     tag: 'Requests',
     summary: 'Reopen a closed request',
     description:
-      'The orchestrator picks it up again. An active claim held by another orchestrator returns 409 to orchestrator callers. Also a person who manages every project.',
+      'The orchestrator picks it up again. An active claim held by another orchestrator returns 409 to orchestrator callers.',
     roles: ORCHESTRATOR,
+    person: 'may `manage` in every project',
     errors: [409],
     params: idParams,
     body: 'none',
@@ -191,6 +196,7 @@ export const REQUEST_OPERATIONS = [
       'Returns decided references and skipped IDs with reasons. Choosing an option takes what that option needs, withdrawing takes `manage` as for one approval. Landing a tested candidate requires a fresh dashboard passkey.',
     roles: ADMIN,
     action: 'approve',
+    person: 'may `steer` in the project',
     body: bulkDecisionBody,
   },
   {
@@ -246,6 +252,7 @@ export const REQUEST_OPERATIONS = [
       "For whoever may answer it: `steer` for a decision, and what denying takes for any other approval. A person's token cannot dismiss what that person asked for. It ends as cancelled with `dismissed`, which approves nothing: whatever waits on it takes it as no.",
     roles: ADMIN,
     action: 'approve',
+    person: 'may `steer` in the project',
     params: refParams,
     body: 'none',
   },

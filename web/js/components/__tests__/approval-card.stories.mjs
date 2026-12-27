@@ -7,6 +7,7 @@ import {
   ApprovalState,
   ApprovalRow,
 } from '../approval-card.mjs';
+import { Lock } from '../approval-refusals.mjs';
 import { CommitChip, Evidence, ReviewDetails } from '../approval-review.mjs';
 import { expectHeaderAlignment } from './header-alignment.mjs';
 import { pricingChanges, PRICING_FILES } from './pricing-changes.mjs';
@@ -62,6 +63,7 @@ export default {
     ApprovalRow,
     CommitChip,
     Evidence,
+    Lock,
     ReviewDetails,
   },
   args: { onDecide: async () => {} },
@@ -452,7 +454,7 @@ export const InAGrid = {
 
 /**
  * As someone whose roles don't let them decide: the decisions say why, and
- * dismissing is refused with them.
+ * there is no Dismiss.
  *
  * @type {StoryObj<typeof ApprovalCard>}
  */
@@ -460,14 +462,12 @@ export const DecidingDenied = {
   parameters: { rights: { admin: false, actions: [], projects: null } },
   play: async ({ canvas }) => {
     await expect(
-      canvas.getByText('Only an owner can decide', { selector: '.badge' })
+      canvas.getByText('Permission required', { selector: '.badge' })
     ).toBeVisible();
     await expect(
       canvas.getByRole('button', { name: 'Another round' })
     ).toHaveAttribute('aria-disabled', 'true');
-    await expect(
-      canvas.getByRole('button', { name: 'Dismiss' })
-    ).toHaveAttribute('aria-disabled', 'true');
+    await expect(canvas.queryByRole('button', { name: 'Dismiss' })).toBeNull();
     await userEvent.click(canvas.getByText('Details'));
     await expect(canvas.queryByText('Raw details')).toBeNull();
   },
@@ -475,6 +475,13 @@ export const DecidingDenied = {
     approval: approval({
       kind: 'approval',
       detail: { choices: ['another', 'cancel'], head: 'a'.repeat(40) },
+      may: {
+        approve: false,
+        deny: false,
+        cancel: false,
+        dismiss: false,
+        options: [],
+      },
     }),
     denied:
       'Your roles don’t let you decide approvals. An owner can make you an approver on the People page.',

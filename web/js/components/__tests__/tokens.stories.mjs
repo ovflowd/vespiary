@@ -81,7 +81,12 @@ const signedIn = ({ actions, admin = false, tokens = [] }) => {
     user: {
       actor: 'passkey:laptop',
       person: frank,
-      rights: { admin, actions, projects: null, groups: [] },
+      rights: {
+        admin,
+        actions,
+        projects: null,
+        groups: [{ permissions: actions, projects: null }],
+      },
     },
   });
   const get = spyOn(api, 'get').mockResolvedValue({ tokens, people: [] });

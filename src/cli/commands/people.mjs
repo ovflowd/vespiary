@@ -360,6 +360,75 @@ const registerAllow = (io, people) => {
   });
 };
 
+/** @type {Column[]} */
+const ROLE_COLUMNS = [
+  { key: 'name' },
+  { key: 'id' },
+  {
+    key: 'may',
+    /**
+     * @param {any} row - A group of `GET /groups`
+     * @returns {string} The cell
+     */
+    get: row => row.permissions.join(', ') || 'only read',
+  },
+];
+
+/**
+ * Registers `people roles` and `people groups`.
+ *
+ * @param {Io} io - The process streams and environment
+ * @param {Command} people - The `people` command
+ * @returns {void}
+ */
+const registerGroups = (io, people) => {
+  const roles = people
+    .command('roles')
+    .description('list the roles a person may have, and what each allows');
+
+  bind(io, clientOptions(roles), async ctx => {
+    const client = await ctx.client();
+    const body = await client.get('/groups');
+
+    ctx.out.result(body, data =>
+      ctx.out.table(data.groups, ROLE_COLUMNS, { empty: 'no roles' })
+    );
+  });
+
+  const groups = people
+    .command('groups')
+    .argument('<name>', PERSON_NAME)
+    .argument(
+      '<roles>',
+      'role ids from `people roles` (comma-separated), or none'
+    )
+    .option('--project <name>', 'in this project only (default every project)')
+    .description("set a person's roles, everywhere or in one project");
+
+  bind(io, clientOptions(groups), async (ctx, name, raw) => {
+    const words = list(raw, []);
+    const client = await ctx.client();
+    const changed = await client.put(`/people/${enc(name)}/groups`, {
+      project: ctx.opts.project ?? null,
+      groups: words.includes('none') ? [] : words,
+    });
+
+    ctx.out.result(changed, () => {
+      const held = changed.groups.map(
+        (/** @type {any} */ group) =>
+          `${group.name ?? 'own permissions'}${ctx.opts.project && group.everywhere ? ' (every project)' : ''}`
+      );
+      const where = ctx.opts.project
+        ? `in ${ctx.opts.project}`
+        : 'in every project';
+
+      ctx.out.success(
+        `${changed.name} ${where}: ${held.join(', ') || 'no role'}`
+      );
+    });
+  });
+};
+
 /**
  * Registers `vespiary people`: humans, their roles and chat identities.
  *
@@ -375,6 +444,7 @@ export const registerPeopleCommands = (io, program) => {
     );
 
   registerPeople(io, people);
+  registerGroups(io, people);
   registerAllow(io, people);
   registerIdentityCommands(io, people);
   registerAccessCommands(io, people);

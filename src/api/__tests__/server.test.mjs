@@ -830,6 +830,8 @@ describe('API server', () => {
     const schema = await d.adminFetch('/api/v1/settings/schema');
     const schemaBody = await expectJson(schema, 200);
     assert.equal(schemaBody.sections.swarm.type, 'object');
+    assert.ok(schemaBody.managers.open.includes('requests'));
+    assert.ok(schemaBody.managers.owners.includes('cluster'));
     const multi = await d.adminFetch('/api/v1/settings', {
       method: 'PATCH',
       body: { swarm: { maxAttempts: 4 }, instance: { name: 'hive' } },

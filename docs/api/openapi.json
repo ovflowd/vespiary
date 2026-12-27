@@ -225,7 +225,7 @@
           "Status"
         ],
         "summary": "Reset learned peak memory estimates",
-        "description": "Roles: `admin`.\n\nTakes `operate` in every project.",
+        "description": "Roles: `admin`, or a person who may `operate` in every project.",
         "responses": {
           "200": {
             "description": "OK",
@@ -1229,7 +1229,7 @@
           "Status"
         ],
         "summary": "Read the audit log",
-        "description": "Roles: `admin`.\n\nAdmin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Set area=integrations to read installation history, which survives audit cleanup. `tokenId` is the API token it was done with. Search actor, action, target or token id. An action counts by its code and by the words the dashboard has for it. Dates are inclusive UTC days. Pass next as before until next is null. Also a person who manages every project.",
+        "description": "Roles: `admin`, or a person who may `manage` in every project.\n\nAdmin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Set area=integrations to read installation history, which survives audit cleanup. `tokenId` is the API token it was done with. Search actor, action, target or token id. An action counts by its code and by the words the dashboard has for it. Dates are inclusive UTC days. Pass next as before until next is null.",
         "parameters": [
           {
             "name": "area",
@@ -1334,7 +1334,7 @@
           "Status"
         ],
         "summary": "Follow the audit log",
-        "description": "Roles: `admin`.\n\nSends matching audit entries as audit events in commit order. Pass the newest matching ID as after to follow a page, or omit it to replay all matches. If the cursor has expired, replay starts at the oldest retained match. Filters follow the audit list, including inclusive UTC dates. Also a person who manages every project.",
+        "description": "Roles: `admin`, or a person who may `manage` in every project.\n\nSends matching audit entries as audit events in commit order. Pass the newest matching ID as after to follow a page, or omit it to replay all matches. If the cursor has expired, replay starts at the oldest retained match. Filters follow the audit list, including inclusive UTC dates.",
         "parameters": [
           {
             "name": "area",
@@ -1681,7 +1681,7 @@
           "Events"
         ],
         "summary": "Dismiss alerts for everyone",
-        "description": "Roles: `admin`.\n\nCloses the alerts with these event ids and the earlier repeats of each. A later repeat opens a new alert. Takes `operate` in the project of each alert, and in every project for one of none, and only for alerts the caller may read.",
+        "description": "Roles: `admin`, or a person who may `operate` in the project of each alert, and in every project for one of none.\n\nCloses the alerts with these event ids and the earlier repeats of each. A later repeat opens a new alert. Only alerts the caller may read are dismissed.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2217,7 +2217,7 @@
           "Queue"
         ],
         "summary": "Cancel every queued or parked job",
-        "description": "Roles: `admin`.\n\nTakes `operate` in the project, or in every project to clear all. The optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).",
+        "description": "Roles: `admin`, or a person who may `operate` in the project, or in every project to clear all.\n\nThe optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).",
         "requestBody": {
           "required": false,
           "content": {
@@ -2275,7 +2275,7 @@
           "Queue"
         ],
         "summary": "Cancel a job",
-        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `queue`.\n\nA queued, leased, running or parked job.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `queue`, or a person who may `operate` in its project.\n\nA queued, leased, running or parked job.",
         "parameters": [
           {
             "name": "id",
@@ -2928,7 +2928,7 @@
           "Queue"
         ],
         "summary": "Choose the node of a waiting job",
-        "description": "Roles: `admin`.\n\nFor a queued or parked job. `null` lets any node take it. The choice stays until somebody changes it. A model the job had only because its old node prefers it is replaced. A job whose work is saved only on its node cannot leave it (409).",
+        "description": "Roles: `admin`, or a person who may `operate` in every project.\n\nFor a queued or parked job. `null` lets any node take it. The choice stays until somebody changes it. A model the job had only because its old node prefers it is replaced. A job whose work is saved only on its node cannot leave it (409).",
         "parameters": [
           {
             "name": "id",
@@ -3309,7 +3309,7 @@
           "Jobs"
         ],
         "summary": "Detach or reattach a job and its descendants in the stack view",
-        "description": "Roles: `admin`.\n\nTakes `steer` in the project of the job.",
+        "description": "Roles: `admin`, or a person who may `steer` in the project.",
         "parameters": [
           {
             "name": "id",
@@ -3366,7 +3366,7 @@
           "Jobs"
         ],
         "summary": "Pause, resume, cancel or dismiss a review loop",
-        "description": "Roles: `admin`.\n\nPause holds new rounds and queued children. Cancel also cancels the active review or fix. Dismiss ends a loop waiting for a decision, or a pending loop held by the global review pause, and cancels its queued and parked children. Takes `steer` in the project of the job.",
+        "description": "Roles: `admin`, or a person who may `steer` in the project.\n\nPause holds new rounds and queued children. Cancel also cancels the active review or fix. Dismiss ends a loop waiting for a decision, or a pending loop held by the global review pause, and cancels its queued and parked children.",
         "parameters": [
           {
             "name": "id",
@@ -3429,7 +3429,7 @@
           "Jobs"
         ],
         "summary": "Dismiss selected waiting review loops",
-        "description": "Roles: `admin`.\n\nPass the original job IDs from the review metrics list. The response has dismissed and skipped ID arrays. Missing jobs, loops that are no longer waiting and jobs of projects the caller may not steer are skipped.",
+        "description": "Roles: `admin`, or a person who may `steer` in the project of each loop.\n\nPass the original job IDs from the review metrics list. The response has dismissed and skipped ID arrays. Missing jobs, loops that are no longer waiting and jobs of projects the caller may not steer are skipped.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3480,7 +3480,7 @@
           "Jobs"
         ],
         "summary": "Stop review autopilot for a job",
-        "description": "Roles: `admin`.\n\nStop future automatic rounds for this work or one of its reviews or fixes. Existing jobs keep their queue state. Takes `steer` in the project of the job.",
+        "description": "Roles: `admin`, or a person who may `steer` in the project.\n\nStop future automatic rounds for this work or one of its reviews or fixes. Existing jobs keep their queue state.",
         "parameters": [
           {
             "name": "id",
@@ -3581,7 +3581,7 @@
           "Jobs"
         ],
         "summary": "List merge queues and standing approvals",
-        "description": "Roles: `admin`.\n\nOne queue per configured project and base branch, of the projects the caller steers, operates or manages. landingLock gives the owner, started, heartbeat and until times. Entries include status, queuedBehind and unchanged, which is true if a retry can only repeat the last failure. A direct candidate preserves the reviewed SHA. stackedOn names the preceding entry during preparation. overlap counts the files of an entry whose change the target already holds. people names everyone who wrote or queued the work or what it continues. landingDenied says why the caller cannot approve the landing of an entry that waits for it. For such an entry, counted lists who approved it (name, at, standing), needed says how many approvals it takes (left out while one is needed and none given), turnedDown names whose rejection holds it and short says why the number cannot be reached. work is the fix, repair, integration or check job behind an entry, with its job ID, state and a text for people, since when it runs, and a note if something happened to it. tries gives the used tries and their limit. needsPerson is true if another try or a fix job cannot end a failure, so the queue starts none. failedAt and leftAt say when an entry failed or left the queue. Entries that left stay for mergeQueue.historyDays.",
+        "description": "Roles: `admin`, or a person who may `steer`, `operate` or `manage` in a project.\n\nOne queue per configured project and base branch, of the projects the caller steers, operates or manages. landingLock gives the owner, started, heartbeat and until times. Entries include status, queuedBehind and unchanged, which is true if a retry can only repeat the last failure. A direct candidate preserves the reviewed SHA. stackedOn names the preceding entry during preparation. overlap counts the files of an entry whose change the target already holds. people names everyone who wrote or queued the work or what it continues. landingDenied says why the caller cannot approve the landing of an entry that waits for it. For such an entry, counted lists who approved it (name, at, standing), needed says how many approvals it takes (left out while one is needed and none given), turnedDown names whose rejection holds it and short says why the number cannot be reached. work is the fix, repair, integration or check job behind an entry, with its job ID, state and a text for people, since when it runs, and a note if something happened to it. tries gives the used tries and their limit. needsPerson is true if another try or a fix job cannot end a failure, so the queue starts none. failedAt and leftAt say when an entry failed or left the queue. Entries that left stay for mergeQueue.historyDays.",
         "responses": {
           "200": {
             "description": "OK",
@@ -3605,7 +3605,7 @@
           "Jobs"
         ],
         "summary": "Manage reviewed work and landing grants",
-        "description": "Roles: `admin`.\n\nUse the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change every failed entry in one request. Automatic and manual set `mergeQueue.queueReviewedWork` in the overrides of the project. Other actions take the reviewed job ID. In the project, `steer` covers add, up, down, priority and remove, `operate` those, pause, resume, retry, retry-failed, remove-failed, revoke and inspect, and `manage` every action. Only a fresh passkey session can grant, approve, reconcile or withdraw-rejection: grant an owner’s, approve one of who has `land` there, reconcile and withdraw-rejection one of who has `manage` there. withdraw-rejection lets a job be approved that somebody turned down and needs that job to wait for a decision. An approval counts towards the landing.minApprovals setting. Inspecting a candidate SHA gets the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.",
+        "description": "Roles: `admin`, or a person who may `steer`, `operate` or `manage` in the project.\n\nUse the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change every failed entry in one request. Automatic and manual set `mergeQueue.queueReviewedWork` in the overrides of the project. Other actions take the reviewed job ID. In the project, `steer` covers add, up, down, priority and remove, `operate` those, pause, resume, retry, retry-failed, remove-failed, revoke and inspect, and `manage` every action. Only a fresh passkey session can grant, approve, reconcile or withdraw-rejection: grant an owner’s, approve one of who has `land` there, reconcile and withdraw-rejection one of who has `manage` there. withdraw-rejection lets a job be approved that somebody turned down and needs that job to wait for a decision. An approval counts towards the landing.minApprovals setting. Inspecting a candidate SHA gets the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4035,7 +4035,7 @@
           "Jobs"
         ],
         "summary": "Delete a finished job from the history",
-        "description": "Roles: `admin`.\n\nA succeeded, failed or cancelled job. Takes `manage` in its project. See `POST /jobs/delete`.",
+        "description": "Roles: `admin`, or a person who may `manage` in the project.\n\nA succeeded, failed or cancelled job. See `POST /jobs/delete`.",
         "parameters": [
           {
             "name": "id",
@@ -4603,7 +4603,7 @@
           "Jobs"
         ],
         "summary": "Push a finished job's branch",
-        "description": "Roles: `admin`.\n\nCreate the generated branch of a successful read-write job from its saved commit on the original node and repository. Requires a recorded repository identity. Existing and default branches are protected. Repeated requests return the successful job. Does not enable automatic pushes. Takes `steer` in the project of the job.",
+        "description": "Roles: `admin`, or a person who may `steer` in the project.\n\nCreate the generated branch of a successful read-write job from its saved commit on the original node and repository. Requires a recorded repository identity. Existing and default branches are protected. Repeated requests return the successful job. Does not enable automatic pushes.",
         "parameters": [
           {
             "name": "id",
@@ -4641,7 +4641,7 @@
           "Jobs"
         ],
         "summary": "Delete finished jobs from the history",
-        "description": "Roles: `admin`.\n\n`{ \"ids\": [...] }` (at most 1000) deletes the jobs named; `{ \"all\": true, \"project\", \"state\" }` deletes every one that matches, where `all` must be there so an empty body cannot delete the whole history, and `state` is one or more of `succeeded`, `failed` and `cancelled` (all three by default). Queued, running and parked jobs are never deleted. The answer is `{ \"deleted\", \"ids\" }`, with at most 1000 of the deleted ids. Takes `manage` in the project of every job matched; otherwise none is deleted.\n\nThe optional project must be an ID. The optional q uses the same text search as the job list. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).\n\nA deleted job's stored result and samples go with it; its token usage stays in the usage totals, and its events and audit entries age out as usual. The janitor of the node that ran it removes the job's folder and its idle, clean worktree on its next full pass; a satellite, whose store does not know the job, only drops its logs after the retention. A review's `parentId` or a rerun's `metadata.rerunOf` that named a deleted job then names a job that is not found.",
+        "description": "Roles: `admin`, or a person who may `manage` in the project of every job matched.\n\n`{ \"ids\": [...] }` (at most 1000) deletes the jobs named; `{ \"all\": true, \"project\", \"state\" }` deletes every one that matches, where `all` must be there so an empty body cannot delete the whole history, and `state` is one or more of `succeeded`, `failed` and `cancelled` (all three by default). Queued, running and parked jobs are never deleted. The answer is `{ \"deleted\", \"ids\" }`, with at most 1000 of the deleted ids. Otherwise none is deleted.\n\nThe optional project must be an ID. The optional q uses the same text search as the job list. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).\n\nA deleted job's stored result and samples go with it; its token usage stays in the usage totals, and its events and audit entries age out as usual. The janitor of the node that ran it removes the job's folder and its idle, clean worktree on its next full pass; a satellite, whose store does not know the job, only drops its logs after the retention. A review's `parentId` or a rerun's `metadata.rerunOf` that named a deleted job then names a job that is not found.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4759,7 +4759,7 @@
           "Jobs"
         ],
         "summary": "Queue one job for open review follow-ups in one project",
-        "description": "Roles: `admin`.\n\nTakes `steer` in that project.",
+        "description": "Roles: `admin`, or a person who may `steer` in the project.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4815,7 +4815,7 @@
           "Jobs"
         ],
         "summary": "Queue one job that checks and fixes up to 20 related follow-ups",
-        "description": "Roles: `admin`.\n\nThe job closes what the target already fixed, with evidence, and fixes the rest on one branch. One such job runs per project at a time. Answers 409 while one runs or when nothing is open. Takes `manage` in every project.",
+        "description": "Roles: `admin`, or a person who may `manage` in every project.\n\nThe job closes what the target already fixed, with evidence, and fixes the rest on one branch. One such job runs per project at a time. Answers 409 while one runs or when nothing is open.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5064,7 +5064,7 @@
           "Jobs"
         ],
         "summary": "Dismiss a review follow-up",
-        "description": "Roles: `admin`.\n\nTakes `steer` in its project.",
+        "description": "Roles: `admin`, or a person who may `steer` in the project.",
         "parameters": [
           {
             "name": "id",
@@ -5119,7 +5119,7 @@
           "Jobs"
         ],
         "summary": "Export a review follow-up to Markdown or the connected git host",
-        "description": "Roles: `admin`.\n\nTakes `manage` in its project.",
+        "description": "Roles: `admin`, or a person who may `manage` in the project.",
         "parameters": [
           {
             "name": "id",
@@ -5208,7 +5208,7 @@
           "Requests"
         ],
         "summary": "Close open requests from finished jobs",
-        "description": "Roles: `admin`, `orchestrator`.\n\nAlso a person who manages every project.",
+        "description": "Roles: `admin`, `orchestrator`, or a person who may `manage` in every project.",
         "requestBody": {
           "required": false,
           "content": {
@@ -5482,7 +5482,7 @@
           "Requests"
         ],
         "summary": "Answer a request",
-        "description": "Roles: `admin`, `orchestrator`.\n\nWith `close: true`, closes it too. Reopen a closed request before replying. An active claim held by another orchestrator returns 409 to orchestrator callers. Also a person who manages every project, for a request that does not wait for an owner.",
+        "description": "Roles: `admin`, `orchestrator`, or a person who may `manage` in every project, for a request that does not wait for an owner.\n\nWith `close: true`, closes it too. Reopen a closed request before replying. An active claim held by another orchestrator returns 409 to orchestrator callers.",
         "parameters": [
           {
             "name": "id",
@@ -5553,7 +5553,7 @@
           "Requests"
         ],
         "summary": "Close a request",
-        "description": "Roles: `admin`, `orchestrator`.\n\nIts replies stay readable. An active claim held by another orchestrator returns 409 to orchestrator callers. Also a person who manages every project, for a request that does not wait for an owner.",
+        "description": "Roles: `admin`, `orchestrator`, or a person who may `manage` in every project, for a request that does not wait for an owner.\n\nIts replies stay readable. An active claim held by another orchestrator returns 409 to orchestrator callers.",
         "parameters": [
           {
             "name": "id",
@@ -5595,7 +5595,7 @@
           "Requests"
         ],
         "summary": "Reopen a closed request",
-        "description": "Roles: `admin`, `orchestrator`.\n\nThe orchestrator picks it up again. An active claim held by another orchestrator returns 409 to orchestrator callers. Also a person who manages every project.",
+        "description": "Roles: `admin`, `orchestrator`, or a person who may `manage` in every project.\n\nThe orchestrator picks it up again. An active claim held by another orchestrator returns 409 to orchestrator callers.",
         "parameters": [
           {
             "name": "id",
@@ -5954,7 +5954,7 @@
           "Approvals"
         ],
         "summary": "Reject, withdraw, dismiss or decide selected approvals",
-        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `approve`.\n\nReturns decided references and skipped IDs with reasons. Choosing an option takes what that option needs, withdrawing takes `manage` as for one approval. Landing a tested candidate requires a fresh dashboard passkey.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `approve`, or a person who may `steer` in the project.\n\nReturns decided references and skipped IDs with reasons. Choosing an option takes what that option needs, withdrawing takes `manage` as for one approval. Landing a tested candidate requires a fresh dashboard passkey.",
         "requestBody": {
           "required": true,
           "content": {
@@ -6550,7 +6550,7 @@
           "Approvals"
         ],
         "summary": "Close a pending approval without answering it",
-        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `approve`.\n\nFor whoever may answer it: `steer` for a decision, and what denying takes for any other approval. A person's token cannot dismiss what that person asked for. It ends as cancelled with `dismissed`, which approves nothing: whatever waits on it takes it as no.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `approve`, or a person who may `steer` in the project.\n\nFor whoever may answer it: `steer` for a decision, and what denying takes for any other approval. A person's token cannot dismiss what that person asked for. It ends as cancelled with `dismissed`, which approves nothing: whatever waits on it takes it as no.",
         "parameters": [
           {
             "name": "ref",
@@ -6680,7 +6680,7 @@
           "Settings"
         ],
         "summary": "Change several sections at once",
-        "description": "Roles: `admin`.\n\nA JSON merge patch per section, keyed by section. All sections are validated together and saved in one transaction. A change that would end live work, such as turning Codex runners off while they run, needs `force=true`. Also a dashboard person who manages every project, for the settings that run no command, name no server and weaken no protection.",
+        "description": "Roles: `admin`, or a person who may `manage` in every project, for the settings that are not an owner's.\n\nA JSON merge patch per section, keyed by section. All sections are validated together and saved in one transaction. A change that would end live work, such as turning Codex runners off while they run, needs `force=true`. Also a dashboard person who manages every project, for the settings that run no command, name no server and weaken no protection.",
         "parameters": [
           {
             "name": "force",
@@ -6742,7 +6742,7 @@
           "Settings"
         ],
         "summary": "Read the JSON Schema of every section",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThe input shape of each section, which the dashboard renders forms from and the CLI checks paths against.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`.\n\nThe input shape of each section, which the dashboard renders forms from and the CLI checks paths against. `managers` says what a person who manages every project may set: the paths under `open` that are not under `owners`.",
         "responses": {
           "200": {
             "description": "OK",
@@ -6810,7 +6810,7 @@
           "Settings"
         ],
         "summary": "Change a section",
-        "description": "Roles: `admin`.\n\nA JSON merge patch of the section: the keys to change, in the shape `PUT` shows for it and `GET /settings/schema` gives. A change that would end live work, such as turning Codex runners off while they run, needs `force=true`. Also a dashboard person who manages every project, for the settings that run no command, name no server and weaken no protection.",
+        "description": "Roles: `admin`, or a person who may `manage` in every project, for the settings that are not an owner's.\n\nA JSON merge patch of the section: the keys to change, in the shape `PUT` shows for it and `GET /settings/schema` gives. A change that would end live work, such as turning Codex runners off while they run, needs `force=true`. Also a dashboard person who manages every project, for the settings that run no command, name no server and weaken no protection.",
         "parameters": [
           {
             "name": "section",
@@ -6880,7 +6880,7 @@
           "Settings"
         ],
         "summary": "Replace a section",
-        "description": "Roles: `admin`.\n\nThe body is the whole section, in its shape below, which `GET /settings/schema` gives too. Unreadable chat settings are only replaced without `If-Match`, or by `{}`. A change that would end live work, such as turning Codex runners off while they run, needs `force=true`. Also a dashboard person who manages every project, for the settings that run no command, name no server and weaken no protection.",
+        "description": "Roles: `admin`, or a person who may `manage` in every project, for the settings that are not an owner's.\n\nThe body is the whole section, in its shape below, which `GET /settings/schema` gives too. Unreadable chat settings are only replaced without `If-Match`, or by `{}`. A change that would end live work, such as turning Codex runners off while they run, needs `force=true`. Also a dashboard person who manages every project, for the settings that run no command, name no server and weaken no protection.",
         "parameters": [
           {
             "name": "section",
@@ -9990,7 +9990,7 @@
           "Projects"
         ],
         "summary": "Add a project",
-        "description": "Roles: `admin`.\n\nFor a Git URL, set `autoPush` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit `pushBranches` takes precedence. On a standalone node, a `path` project's folder must exist. After resolving symlinks, a local folder that overlaps Vespiary's data or config folder is refused. The response includes a `warning` naming any other projects whose folders overlap. A file project names its `remote` and a folder under the remote's root as `source`. Also a dashboard person who manages every project, who may add only a Git project on another host that no project is on, with `autoPush: true` at most and nothing that runs a command or weakens a check.",
+        "description": "Roles: `admin`, or a person who may `manage` in every project, for a hosted Git URL.\n\nFor a Git URL, set `autoPush` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit `pushBranches` takes precedence. On a standalone node, a `path` project's folder must exist. After resolving symlinks, a local folder that overlaps Vespiary's data or config folder is refused. The response includes a `warning` naming any other projects whose folders overlap. A file project names its `remote` and a folder under the remote's root as `source`. Also a dashboard person who manages every project, who may add only a Git project on another host that no project is on, with `autoPush: true` at most and nothing that runs a command or weakens a check.",
         "requestBody": {
           "required": true,
           "content": {
@@ -10828,7 +10828,7 @@
           "Projects"
         ],
         "summary": "Change a project",
-        "description": "Roles: `admin`.\n\nPass the project's `version` as `expectedVersion` to reject a stale edit with 409. A file project's `sync` is replaced whole, and it has no `defaultBranch`. Also a dashboard person who manages the project, who may set only what runs no command and weakens no protection; `labels` and review accounts only if they manage every project.",
+        "description": "Roles: `admin`, or a person who may `manage` in the project, for the fields that are not an owner's.\n\nPass the project's `version` as `expectedVersion` to reject a stale edit with 409. A file project's `sync` is replaced whole, and it has no `defaultBranch`. Also a dashboard person who manages the project, who may set only what runs no command and weakens no protection; `labels` and review accounts only if they manage every project.",
         "parameters": [
           {
             "name": "id",
@@ -11031,7 +11031,7 @@
           "Projects"
         ],
         "summary": "Remove a project by ID",
-        "description": "Roles: `admin`.\n\nAlso a dashboard person who owns the project.",
+        "description": "Roles: `admin`, or a person who may `own` the project.\n\nAlso a dashboard person who owns the project.",
         "parameters": [
           {
             "name": "id",
@@ -11064,7 +11064,7 @@
           "Projects"
         ],
         "summary": "List who is in which group in a project",
-        "description": "Roles: `admin`.\n\nNames only, with the groups each has there, and the `groups` the caller may give. Also a person who manages the project.",
+        "description": "Roles: `admin`, or a person who may `manage` in the project.\n\nNames only, with the groups each has there, and the `groups` the caller may give.",
         "parameters": [
           {
             "name": "id",
@@ -11130,7 +11130,7 @@
           "People"
         ],
         "summary": "Add a person",
-        "description": "Roles: `admin`.\n\nA `member` unless `roles` or `groups` say otherwise. `groups` names each group once, by id or name, with its `projects`, by id or name, or `null` for every project. `roles` are groups for every project: `member` is Triage, `observer` is Read. `permissions` limits their chats and channels; with `actions` it is a list of their own instead of any group, which cannot go with `groups`. Somebody in no group, or in groups that say more than roles can, only takes such a list together with `roles`, and the `roles` they are shown with only together with such a list or with `permissions: null`. Also a dashboard person who manages every project, who may send only `name`, `aliases`, `description` and `groups`, and give no more than they hold: never `Owner` or `Admin`.",
+        "description": "Roles: `admin`, or a person who may `manage` in every project.\n\nA `member` unless `roles` or `groups` say otherwise. `groups` names each group once, by id or name, with its `projects`, by id or name, or `null` for every project. `roles` are groups for every project: `member` is Triage, `observer` is Read. `permissions` limits their chats and channels; with `actions` it is a list of their own instead of any group, which cannot go with `groups`. Somebody in no group, or in groups that say more than roles can, only takes such a list together with `roles`, and the `roles` they are shown with only together with such a list or with `permissions: null`. Also a dashboard person who manages every project, who may send only `name`, `aliases`, `description` and `groups`, and give no more than they hold: never `Owner` or `Admin`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -11606,7 +11606,7 @@
           "People"
         ],
         "summary": "Remove a person",
-        "description": "Roles: `admin`.\n\nRequires the person ID. Names are no longer accepted. With their passkeys, those passkeys' sessions, their open invites, their own Git accounts and their API tokens. A passkey session cannot remove the person who holds the last passkeys (409). Also a dashboard person who manages every project, unless the person is an owner or an admin anywhere, may approve what belongs to no project, or has a list from before groups.",
+        "description": "Roles: `admin`, or a person who may `manage` in every project.\n\nRequires the person ID. Names are no longer accepted. With their passkeys, those passkeys' sessions, their open invites, their own Git accounts and their API tokens. A passkey session cannot remove the person who holds the last passkeys (409). Also a dashboard person who manages every project, unless the person is an owner or an admin anywhere, may approve what belongs to no project, or has a list from before groups.",
         "parameters": [
           {
             "name": "id",
@@ -11639,7 +11639,7 @@
           "People"
         ],
         "summary": "Set a person's groups in one project, or in every project",
-        "description": "Roles: `admin`.\n\nThe groups, by id, the person has in `project`, or in every project when it is `null`; everything else stays. By id or exact name. Also a person who manages that place, who may give and take no more than they hold: `Owner` and `Admin` only as an owner of the project.",
+        "description": "Roles: `admin`, or a person who may `manage` there.\n\nThe groups, by id, the person has in `project`, or in every project when it is `null`; everything else stays. By id or exact name. A person gives and takes no more than they hold: `Owner` and `Admin` only as an owner of the project.",
         "parameters": [
           {
             "name": "id",
@@ -13024,7 +13024,7 @@
           "Projects"
         ],
         "summary": "Refresh default branch CI or a published job commit",
-        "description": "Roles: `admin`.\n\nTakes `steer` in the project.",
+        "description": "Roles: `admin`, or a person who may `steer` in the project.",
         "parameters": [
           {
             "name": "id",
@@ -13182,7 +13182,7 @@
           "Projects"
         ],
         "summary": "Pull a file project now",
-        "description": "Roles: `admin`.\n\nPulls a new snapshot from its remote on the node that answers, however recent the last one is, and returns it. Takes `steer` in the project.",
+        "description": "Roles: `admin`, or a person who may `steer` in the project.\n\nPulls a new snapshot from its remote on the node that answers, however recent the last one is, and returns it.",
         "parameters": [
           {
             "name": "id",
@@ -15815,7 +15815,7 @@
           "Orchestrators"
         ],
         "summary": "Start the orchestrator session",
-        "description": "Roles: `admin`.\n\nOn the node that runs it. Also a person who operates every project.",
+        "description": "Roles: `admin`, or a person who may `operate` in every project.\n\nOn the node that runs it.",
         "responses": {
           "200": {
             "description": "OK",
@@ -15841,7 +15841,7 @@
           "Orchestrators"
         ],
         "summary": "Stop the orchestrator session",
-        "description": "Roles: `admin`.\n\nOn the node that runs it. Also a person who operates every project.",
+        "description": "Roles: `admin`, or a person who may `operate` in every project.\n\nOn the node that runs it.",
         "responses": {
           "200": {
             "description": "OK",
@@ -15867,7 +15867,7 @@
           "Orchestrators"
         ],
         "summary": "Restart the orchestrator session",
-        "description": "Roles: `admin`.\n\nOn the node that runs it. Also a person who operates every project.",
+        "description": "Roles: `admin`, or a person who may `operate` in every project.\n\nOn the node that runs it.",
         "responses": {
           "200": {
             "description": "OK",
@@ -15893,7 +15893,7 @@
           "Orchestrators"
         ],
         "summary": "Nudge the `main` orchestrator",
-        "description": "Roles: `admin`.\n\nTypes a one-line nudge, or `text`, into its pane; never while a dialog is open. Also a person who operates every project. Only an owner may send `text`.",
+        "description": "Roles: `admin`, or a person who may `operate` in every project.\n\nTypes a one-line nudge, or `text`, into its pane; never while a dialog is open. Only an owner may send `text`.",
         "requestBody": {
           "required": false,
           "content": {
@@ -16490,7 +16490,7 @@
           "Orchestrators"
         ],
         "summary": "Start an orchestrator session",
-        "description": "Roles: `admin`.\n\nOn the node that runs it. Also a person who operates every project.",
+        "description": "Roles: `admin`, or a person who may `operate` in every project.\n\nOn the node that runs it.",
         "parameters": [
           {
             "name": "id",
@@ -16527,7 +16527,7 @@
           "Orchestrators"
         ],
         "summary": "Stop an orchestrator session",
-        "description": "Roles: `admin`.\n\nOn the node that runs it. Also a person who operates every project.",
+        "description": "Roles: `admin`, or a person who may `operate` in every project.\n\nOn the node that runs it.",
         "parameters": [
           {
             "name": "id",
@@ -16564,7 +16564,7 @@
           "Orchestrators"
         ],
         "summary": "Restart an orchestrator session",
-        "description": "Roles: `admin`.\n\nOn the node that runs it. Also a person who operates every project.",
+        "description": "Roles: `admin`, or a person who may `operate` in every project.\n\nOn the node that runs it.",
         "parameters": [
           {
             "name": "id",
@@ -16601,7 +16601,7 @@
           "Orchestrators"
         ],
         "summary": "Nudge an orchestrator",
-        "description": "Roles: `admin`.\n\nTypes a one-line nudge, or `text`, into its pane; never while a dialog is open. Also a person who operates every project. Only an owner may send `text`.",
+        "description": "Roles: `admin`, or a person who may `operate` in every project.\n\nTypes a one-line nudge, or `text`, into its pane; never while a dialog is open. Only an owner may send `text`.",
         "parameters": [
           {
             "name": "id",
@@ -18454,7 +18454,7 @@
           "Git"
         ],
         "summary": "Preview, delete or restore landed job branches",
-        "description": "Roles: `admin`.\n\nTakes `manage` in the project.",
+        "description": "Roles: `admin`, or a person who may `manage` in the project.",
         "requestBody": {
           "required": true,
           "content": {
@@ -20809,7 +20809,7 @@
           "Nodes"
         ],
         "summary": "Drain a node",
-        "description": "Roles: `admin`.\n\nIt finishes its jobs and leases no new ones. Also a person who operates every project.",
+        "description": "Roles: `admin`, or a person who may `operate` in every project.\n\nIt finishes its jobs and leases no new ones.",
         "parameters": [
           {
             "name": "id",
@@ -20847,7 +20847,7 @@
           "Nodes"
         ],
         "summary": "Undrain a node",
-        "description": "Roles: `admin`.\n\nA 409 while an update of the node is pending (see the updates guide). Also a person who operates every project.",
+        "description": "Roles: `admin`, or a person who may `operate` in every project.\n\nA 409 while an update of the node is pending (see the updates guide).",
         "parameters": [
           {
             "name": "id",
@@ -21145,7 +21145,7 @@
           "Nodes"
         ],
         "summary": "Run the janitor on a node",
-        "description": "Roles: `admin`.\n\nA dry run unless `apply` is true. `full` forces a full pass, which the scheduled runs make only now and then. `node` (an id or a name) runs it on a satellite, over its tunnel; another member runs its own (409). A real pass is audited as `janitor.run`, with its `error` when it failed, since a satellite that did not answer in time may have cleaned up already. Also a person who operates every project.",
+        "description": "Roles: `admin`, or a person who may `operate` in every project.\n\nA dry run unless `apply` is true. `full` forces a full pass, which the scheduled runs make only now and then. `node` (an id or a name) runs it on a satellite, over its tunnel; another member runs its own (409). A real pass is audited as `janitor.run`, with its `error` when it failed, since a satellite that did not answer in time may have cleaned up already.",
         "requestBody": {
           "required": false,
           "content": {
@@ -24469,7 +24469,7 @@
           "Runners"
         ],
         "summary": "List runner pools",
-        "description": "Roles: `admin`.\n\nWith their slots, warnings, whether each is on the node that answers (`local`), and the kinds. Also a person who operates every project.",
+        "description": "Roles: `admin`, or a person who may `operate` in every project.\n\nWith their slots, warnings, whether each is on the node that answers (`local`), and the kinds.",
         "responses": {
           "200": {
             "description": "OK",
@@ -24609,7 +24609,7 @@
           "Runners"
         ],
         "summary": "Check this node's runner setup",
-        "description": "Roles: `admin`.\n\nIts install, units, secret and health. Also a person who operates every project.",
+        "description": "Roles: `admin`, or a person who may `operate` in every project.\n\nIts install, units, secret and health.",
         "responses": {
           "200": {
             "description": "OK",
@@ -24635,7 +24635,7 @@
           "Runners"
         ],
         "summary": "Read a runner pool",
-        "description": "Roles: `admin`.\n\nA GitHub Actions pool also has its last jobs. Also a person who operates every project.",
+        "description": "Roles: `admin`, or a person who may `operate` in every project.\n\nA GitHub Actions pool also has its last jobs.",
         "parameters": [
           {
             "name": "pool",
@@ -24862,7 +24862,7 @@
           "Runners"
         ],
         "summary": "Start, stop, restart or drain a pool or one slot",
-        "description": "Roles: `admin`.\n\nAn action that ends live work answers 409 without `force`. A slot runs one session and is never restarted: drain or stop it. Also a person who operates every project.",
+        "description": "Roles: `admin`, or a person who may `operate` in every project.\n\nAn action that ends live work answers 409 without `force`. A slot runs one session and is never restarted: drain or stop it.",
         "parameters": [
           {
             "name": "pool",
@@ -24936,7 +24936,7 @@
           "Runners"
         ],
         "summary": "Read the end of a pool's log",
-        "description": "Roles: `admin`.\n\nOn the pool's node, which another node answers with a 409. A GitHub Actions pool has a log per slot and needs `slot`. Also a person who operates every project.",
+        "description": "Roles: `admin`, or a person who may `operate` in every project.\n\nOn the pool's node, which another node answers with a 409. A GitHub Actions pool has a log per slot and needs `slot`.",
         "parameters": [
           {
             "name": "pool",
@@ -25265,7 +25265,7 @@
           "Security"
         ],
         "summary": "Read the gate's log",
-        "description": "Roles: `admin`.\n\nIts last `tail` decisions. Also a person who manages every project.",
+        "description": "Roles: `admin`, or a person who may `manage` in every project.\n\nIts last `tail` decisions.",
         "parameters": [
           {
             "name": "tail",

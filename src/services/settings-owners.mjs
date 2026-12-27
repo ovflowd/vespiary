@@ -167,6 +167,18 @@ const isUnder = (path, prefixes) =>
   );
 
 /**
+ * What of the settings someone who manages every project may set, for the
+ * dashboard: what is under `open` and not under `owners`, dotted, `*` standing
+ * for any name.
+ *
+ * @returns {{ open: string[], owners: string[] }} The paths
+ */
+export const managerSettings = () => ({
+  open: OPEN_SETTINGS.map(path => path.join('.')),
+  owners: OWNERS_SETTINGS.map(path => path.join('.')),
+});
+
+/**
  * The options of a chat channel for owners that a change sets: the address of
  * the server it talks to, and any option nobody has looked at.
  *

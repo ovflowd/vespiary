@@ -46,9 +46,9 @@ export const STATUS_OPERATIONS = [
     id: 'resetCapacityHistory',
     tag: 'Status',
     summary: 'Reset learned peak memory estimates',
-    description: 'Takes `operate` in every project.',
     body: 'none',
     roles: ADMIN,
+    person: 'may `operate` in every project',
   },
   {
     method: 'POST',
@@ -149,8 +149,9 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Read the audit log',
     description:
-      'Admin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Set area=integrations to read installation history, which survives audit cleanup. `tokenId` is the API token it was done with. Search actor, action, target or token id. An action counts by its code and by the words the dashboard has for it. Dates are inclusive UTC days. Pass next as before until next is null. Also a person who manages every project.',
+      'Admin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Set area=integrations to read installation history, which survives audit cleanup. `tokenId` is the API token it was done with. Search actor, action, target or token id. An action counts by its code and by the words the dashboard has for it. Dates are inclusive UTC days. Pass next as before until next is null.',
     roles: ADMIN,
+    person: 'may `manage` in every project',
     query: auditQuery,
   },
   {
@@ -160,8 +161,9 @@ export const STATUS_OPERATIONS = [
     tag: 'Status',
     summary: 'Follow the audit log',
     description:
-      'Sends matching audit entries as audit events in commit order. Pass the newest matching ID as after to follow a page, or omit it to replay all matches. If the cursor has expired, replay starts at the oldest retained match. Filters follow the audit list, including inclusive UTC dates. Also a person who manages every project.',
+      'Sends matching audit entries as audit events in commit order. Pass the newest matching ID as after to follow a page, or omit it to replay all matches. If the cursor has expired, replay starts at the oldest retained match. Filters follow the audit list, including inclusive UTC dates.',
     roles: ADMIN,
+    person: 'may `manage` in every project',
     query: auditStreamQuery,
     produces: 'sse',
     headers: [
@@ -222,8 +224,10 @@ export const STATUS_OPERATIONS = [
     tag: 'Events',
     summary: 'Dismiss alerts for everyone',
     description:
-      'Closes the alerts with these event ids and the earlier repeats of each. A later repeat opens a new alert. Takes `operate` in the project of each alert, and in every project for one of none, and only for alerts the caller may read.',
+      'Closes the alerts with these event ids and the earlier repeats of each. A later repeat opens a new alert. Only alerts the caller may read are dismissed.',
     roles: ADMIN,
+    person:
+      'may `operate` in the project of each alert, and in every project for one of none',
     body: dismissBody,
   },
   {

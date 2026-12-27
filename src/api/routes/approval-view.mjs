@@ -1,14 +1,29 @@
-import { isVespiaryError } from '#core/errors.mjs';
+import { hasErrorCode, isVespiaryError } from '#core/errors.mjs';
 import { landingWork } from '#git/queue/landing-decision.mjs';
+import { mayDecide } from '#services/approval-decision.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
+import { hasAction } from '../auth/rights.mjs';
+import {
+  assertMayWithdraw,
+  deciderOf,
+  mayDismissApproval,
+} from './approval-batch.mjs';
 import { landingView } from './landing-view.mjs';
 
 /** @import {Approval} from '#services/types.d.ts' */
 /** @import {ModuleContext} from '#src/types.d.ts' */
 /** @import {Auth} from '../types.d.ts' */
 /** @import {Viewed} from './landing-view.mjs' */
+/**
+ * @typedef {object} MayDo
+ * @property {boolean} approve - Say yes; false for a decision
+ * @property {boolean} deny - Say no; false for a decision
+ * @property {boolean} cancel - Withdraw it
+ * @property {boolean} dismiss - Close it without an answer
+ * @property {string[]} options - The options of a decision they may choose
+ */
 
 const GONE =
   'This work changed or landed, so there is nothing to approve. The request closes on its own.';
@@ -39,4 +54,64 @@ export const viewLanding = async (ctx, auth, approval) => {
     }
     return approval;
   }
+};
+
+/**
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Auth} auth - Caller
+ * @param {Approval} approval - Pending approval
+ * @returns {Promise<boolean>} Whether the route would let them withdraw it
+ */
+const mayWithdraw = async (ctx, auth, approval) => {
+  try {
+    await assertMayWithdraw(ctx, auth, approval);
+  } catch (error) {
+    if (!hasErrorCode(error, 'E_FORBIDDEN')) {
+      throw error;
+    }
+
+    return false;
+  }
+
+  return true;
+};
+
+/**
+ * Adds what this caller may do with a pending approval, so the dashboard offers
+ * that and nothing else: the routes' permissions and `mayDecide`.
+ *
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Auth} auth - Caller
+ * @param {Approval} approval - Visible approval
+ * @returns {Promise<Approval & { may?: MayDo }>} The approval
+ */
+export const viewMay = async (ctx, auth, approval) => {
+  if (approval.state !== 'pending') {
+    return approval;
+  }
+  const scope = await ctx.services.approvals.scopeOf(approval);
+  const decider = deciderOf(auth);
+  /** @type {(permission: 'approve' | 'steer', answer: { approve?: boolean, option?: string }) => boolean} */
+  const decides = (permission, answer) =>
+    hasAction(auth, permission) && mayDecide(decider, approval, scope, answer);
+  const decision = isDecision(approval);
+  let cancel = hasAction(auth, 'manage');
+  if (cancel) {
+    cancel = await mayWithdraw(ctx, auth, approval);
+  }
+  const dismiss = await mayDismissApproval(ctx, auth, approval);
+  return {
+    ...approval,
+    may: {
+      approve: !decision && decides('approve', { approve: true }),
+      deny: !decision && decides('approve', { approve: false }),
+      cancel,
+      dismiss,
+      options: decision
+        ? decisionDetail(approval)
+            .options.map(({ label }) => label)
+            .filter(option => decides('steer', { option }))
+        : [],
+    },
+  };
 };

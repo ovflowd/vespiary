@@ -2,10 +2,15 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { z } from 'zod';
 
+import { isGranted } from '#access/groups.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { categoryOf, levelName, levelOf } from '#services/log-levels.mjs';
 import { publicEventData } from '#services/logs/redaction.mjs';
-import { alertProject, canReadAlert } from '#services/notification-posts.mjs';
+import {
+  alertProject,
+  alertProjects,
+  canReadAlert,
+} from '#services/notification-posts.mjs';
 
 import { audit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
@@ -13,8 +18,10 @@ import { callerFilter, PRIVATE_PREFIX } from '../auth/event-filter.mjs';
 import { requireAction, requireRead } from '../auth/guard.mjs';
 import {
   assertMayIn,
+  hasAction,
   holdsEverywhere,
   isPerson,
+  principalOf,
   readerOf,
 } from '../auth/rights.mjs';
 import { eventScope } from '../auth/scope/events.mjs';
@@ -33,7 +40,7 @@ import { validate } from '../validation.mjs';
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
-/** @import { RouteContext, RouteSpec, SseStream } from '../types.d.ts' */
+/** @import { Auth, RouteContext, RouteSpec, SseStream } from '../types.d.ts' */
 
 /** @typedef {(event: VespiaryEvent) => Promise<VespiaryEvent | null>} EventFilter */
 export const streamQuery = z.object({
@@ -158,6 +165,36 @@ const recentInScope = async (ctx, query, filter) => {
 };
 
 /**
+ * The events as sent, each alert saying whether a person who is no owner may
+ * dismiss it, as `closable` decides: the dashboard offers only those.
+ *
+ * @param {RouteContext['services']} services - Jobs and projects
+ * @param {Auth} auth - The caller
+ * @param {VespiaryEvent[]} events - Events the caller may read
+ * @returns {Promise<Record<string, unknown>[]>} Their public fields
+ */
+const listed = async (services, auth, events) => {
+  if (!isPerson(auth) || auth.role === 'admin' || !hasAction(auth, 'operate')) {
+    return events.map(eventData);
+  }
+
+  const projectOf = await alertProjects(services, events);
+
+  return events.map(event => {
+    if (event.type !== 'alert') {
+      return eventData(event);
+    }
+
+    const project = projectOf(event);
+    const dismissible = project
+      ? isGranted(principalOf(auth), 'operate', project)
+      : holdsEverywhere(auth, 'operate');
+
+    return { ...eventData(event), dismissible };
+  });
+};
+
+/**
  * The newest events, newest first, in the shape the stream sends: the
  * dashboard seeds its activity feed with them, since the stream itself only
  * replays from a known id. A caller limited to some projects gets only those
@@ -190,9 +227,10 @@ const recentEvents = async (ctx, request) => {
   };
 
   const { events, next, ...scan } = await recentInScope(ctx, selection, filter);
+  const shown = await listed(ctx.services, auth, events);
   return {
     ...scan,
-    events: events.map(eventData),
+    events: shown,
     next: cursor.encode(next),
   };
 };

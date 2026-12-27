@@ -14,6 +14,7 @@ import { api } from '../lib/api.mjs';
 import { checkStatus, splitFix } from '../lib/checks.mjs';
 import { html } from '../lib/html.mjs';
 import { useNodes } from '../lib/provider-hosts.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { href, navigate } from '../lib/router.mjs';
 import { useRecords } from '../lib/use-pagination.mjs';
 import { useResource } from '../lib/use-resource.mjs';
@@ -76,10 +77,14 @@ const DoctorCard = () => {
 const NoPools = () =>
   html`<${Card}>
     <${Empty} title="No runner pools yet">
-      Switch on the runners capability of a node on the
-      <a href=${href('/nodes')}>Nodes</a> page, install the slots there as root
-      with <code>sudo vespiary install runners</code>, then add a pool. Each
-      kind has its own slots and users.
+      ${
+        isAdmin()
+          ? html`Switch on the runners capability of a node on the
+              <a href=${href('/nodes')}>Nodes</a> page, install the slots there
+              as root with <code>sudo vespiary install runners</code>, then add
+              a pool. Each kind has its own slots and users.`
+          : 'An owner adds them.'
+      }
     <//>
   <//>`;
 
@@ -132,6 +137,18 @@ const AddPool = ({ open, kinds, onClose }) =>
   <//>`;
 
 /**
+ * A pool is added by an owner, as it installs on a node.
+ *
+ * @param {{ onClick: () => void }} props - Opens the form
+ * @returns {Markup | false} The button, for an owner
+ */
+const AddPoolButton = ({ onClick }) =>
+  isAdmin() &&
+  html`<button type="button" class="small primary" onClick=${onClick}>
+    <${Icon} name="plus" />Add pool
+  </button>`;
+
+/**
  * Runner pools of every kind on your nodes, each slot a user of its own: the
  * Runners section of the Integrations page. What runner sessions ask for is
  * untrusted, so jobs that follow their requests wait for an approval.
@@ -170,13 +187,7 @@ export const RunnersPanel = () => {
       <${CliCommands}
         commands=${['vespiary runners doctor', 'sudo vespiary install runners --help']}
       />
-      <button
-        type="button"
-        class="small primary"
-        onClick=${() => setAdding(true)}
-      >
-        <${Icon} name="plus" />Add pool
-      </button>
+      <${AddPoolButton} onClick=${() => setAdding(true)} />
     <//>
     <${ErrorNotice} error=${runners.error} retry=${runners.reload} />
     <${Loaded}

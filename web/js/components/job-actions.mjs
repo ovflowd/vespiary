@@ -5,7 +5,7 @@ import { api } from '../lib/api.mjs';
 import { ACTIVE_STATES } from '../lib/constants.mjs';
 import { html } from '../lib/html.mjs';
 import { InMenu } from '../lib/menu.mjs';
-import { deniedReason, isAdmin } from '../lib/rights.mjs';
+import { deniedReason, isAdmin, may, QUEUE_RUNNERS } from '../lib/rights.mjs';
 import { toast } from '../lib/toast.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { RepeatAccount } from './account-status.mjs';
@@ -72,7 +72,7 @@ const FINISHED = new Set(['succeeded', 'failed', 'cancelled']);
  * @returns {boolean} Whether to offer a one-time push
  */
 const canPush = job =>
-  isAdmin() &&
+  may('steer', { id: job.projectId }) &&
   job.state === 'succeeded' &&
   job.mode === 'rw' &&
   job.branch &&
@@ -368,7 +368,7 @@ const endJob = ({
     }
   };
   if (FINISHED.has(job.state)) {
-    return isAdmin()
+    return may('manage', { id: job.projectId })
       ? html`<${RowAction}
           labelled=${labelled}
           danger
@@ -398,8 +398,8 @@ const endJob = ({
 
 /**
  * Queue controls for one job; which ones show depends on its state. Those
- * the signed-in person may not take say why; deleting, an owner's, shows to
- * owners only. With words the rare ones sit in a menu; in a list all of them
+ * the signed-in person may not take say why; deleting shows only to who
+ * manages the job's project. With words the rare ones sit in a menu; in a list all of them
  * move into one where the page is narrow.
  *
  * @param {JobActionsProps} props - The job, what to do after a change, and
@@ -415,7 +415,10 @@ export const JobActions = ({
   project,
   labelled,
 }) => {
-  const denied = deniedReason('queue', { id: job.projectId, name: project });
+  const denied = deniedReason(QUEUE_RUNNERS, {
+    id: job.projectId,
+    name: project,
+  });
   /** @type {RefObject<(() => void) | null>} */
   const priority = createRef();
   const queued = job.state === 'queued';

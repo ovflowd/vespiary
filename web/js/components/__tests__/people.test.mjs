@@ -111,7 +111,7 @@ describe('permissionsText', () => {
         roles: ['owner'],
         permissions: { ...own, actions: [] },
       }),
-      'Can ask questions, request work, decide approvals and steer the queue.'
+      'Can do everything, in every project.'
     );
     assert.equal(
       permissionsText({ roles: [] }),
@@ -165,6 +165,11 @@ describe('permissionsText', () => {
   it('says what each group allows, and where', () => {
     const list = { ...own, actions: ['ask'] };
     const read = { group: 'read', permissions: ['ask'], projects: null };
+    const triage = {
+      group: 'triage',
+      permissions: ['ask', 'request'],
+      projects: null,
+    };
     const ops = {
       group: 'gr_1',
       permissions: ['approve', 'queue'],
@@ -173,7 +178,7 @@ describe('permissionsText', () => {
     };
     for (const [person, text] of [
       [
-        { roles: ['member'], permissions: null, groups: [read] },
+        { roles: ['member'], permissions: null, groups: [triage] },
         'Can ask questions and request work.',
       ],
       [

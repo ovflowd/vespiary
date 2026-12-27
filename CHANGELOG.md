@@ -8,10 +8,13 @@ All notable changes to Vespiary are listed here.
 
 - New built-in groups: **Admin**, **Developer**, **Write** and **SRE**, and **Owner** can now be
   held for some projects only. Nobody is moved into them, and nobody's rights change. Their
-  `approve` never answers what belongs to no job, such as a system upgrade. Not all of their
-  permissions open something yet
+  `approve` never answers what belongs to no job, such as a system upgrade
   ([docs/messaging.md](docs/messaging.md#groups)). Tokens can name `steer`, `operate`, `manage`
   and `own`.
+- The dashboard shows each person the controls of their roles, in the projects they have them for.
+  A project's **Members** and the People page choose roles per project, as do
+  `vespiary people groups`, `people roles` and `projects members`. The API reference says who else
+  than an admin may call each operation.
 - Administration and operations open to the new groups; machines, secrets, accounts, backups and
   updates stay with owners, as does every setting or project field that runs a command or weakens a
   protection. **SRE** and **Admin** drain machines, run runner pools, start, stop and nudge the

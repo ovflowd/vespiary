@@ -99,25 +99,29 @@ names and `secret:<id>` references.
 
 ## What each person sees
 
-What the dashboard lets you do follows your roles or [groups](messaging.md#groups), as in chat
-([security.md](security.md#the-dashboard)). An owner sees and does everything. Anyone else sees
-Overview, Memory, Follow-ups, Queue and its jobs, Tasks, Orchestrators (state and board), Requests,
-Approvals, Logs (without
-daemon errors or the audit log), Usage, Nodes (their Info) and Projects, and takes the actions their roles, groups or own permissions give:
+What the dashboard lets you do follows your [roles](messaging.md#groups), as in chat
+([security.md](security.md#the-dashboard)), in the projects you have each for. A global owner sees
+and does everything. Everyone else sees Overview, Memory, Follow-ups, Queue and its jobs, Tasks,
+Orchestrators (state and board), Requests, Approvals, Logs (without daemon errors), Usage, Nodes
+and Projects, and gets the controls of their permissions:
 
-- **`queue`** (approvers, by default): queue a job, and move, reprioritize, park, resume, retry,
-  rerun and cancel jobs, in the projects they have it for. Only an owner picks the account,
-  node, node labels or GPU a job runs with.
-- **`approve`** (approvers): approve and deny approvals.
-- **`request`** (approvers and members): request work from the orchestrator.
-- **`ask`** (everyone by default): ask questions in [chat](#chat) if your permissions allow
-  direct messages on `web`.
+| Permission | Adds to the dashboard                                                                                                          |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `ask`      | Questions in [chat](#chat), if direct messages on `web` are allowed                                                            |
+| `request`  | Requests to the orchestrator                                                                                                   |
+| `approve`  | Approving and denying approvals                                                                                                |
+| `queue`    | Queuing a job, and cancel, park, resume, retry, rerun, move and reprioritize. Only an owner picks the account, node or GPU     |
+| `steer`    | Review loops, stacks, pushes, follow-ups, CI, dismissing alerts and pulling a project                                          |
+| `operate`  | Running the merge queue. For every project: drain nodes, the janitor, runner pools and the orchestrator's controls             |
+| `manage`   | A project's **Members** and open settings, deleting finished jobs. For every project: People, Settings, adding projects, audit |
+| `land`     | Approving landings, with your passkey                                                                                          |
+| `own`      | Removing a project and choosing its admins                                                                                     |
 
-A control they may not use is disabled, and its tooltip says why; one that is only ever an owner's,
-such as clearing the queue, deleting jobs, draining a node or editing a project, is not shown. The
-sidebar leaves out Tunnel, Updates, Integrations, People, Settings, Security and the setup wizard,
-and a link to one of them shows that you don't have access. `GET /api/v1/auth/state` returns what
-the signed-in person may do as `user.rights`.
+A control you may not use is disabled with a tooltip that says why, or is not shown, and a setting
+only an owner changes shows greyed. The sidebar leaves out the pages you can't open: Tunnel,
+Updates, Security's sessions and the setup wizard are an owner's, Integrations shows runner pools to
+who has `operate` for every project, and People and Settings need `manage` for every project.
+`GET /api/v1/auth/state` returns what the signed-in person may do as `user.rights`.
 
 When their permissions limit them to some projects, the dashboard shows them those only, as chat
 does: the Queue and its history, job pages, Tasks, Approvals, Logs, Usage, Projects and the Overview's
@@ -166,7 +170,7 @@ and the number completed before retrying. Completed changes remain in effect.
 | Alerts                                  | Dismiss for everyone or export                                                    |
 | Review loops                            | Dismiss                                                                           |
 | Notifications                           | Mark read or unread, snooze or dismiss                                            |
-| Pending approvals                       | Approve, reject, withdraw, choose an option, decide review loops or export        |
+| Pending approvals                       | Approve, reject, dismiss, choose an option, decide review loops or export         |
 | Accounts                                | Test, enable or disable                                                           |
 | Git accounts, profiles and mappings     | Test connections, verify grants or return mappings to defaults                    |
 | File remotes, projects and integrations | Test connections or pull file projects                                            |
@@ -865,8 +869,10 @@ stop. With reduced motion turned on in the system, they stay still.
 
 Every passkey belongs to a person, and the People page shows each person's passkeys, when each was
 last used, and their open invites. The person's roles decide what a passkey may do
-([what each person sees](#what-each-person-sees)): only an owner's can do everything, and only
-owners open this page.
+([what each person sees](#what-each-person-sees)): only an owner's can do everything.
+
+Whoever has `manage` for every project opens this page too, to add and remove people and give
+[roles](messaging.md#choosing-roles). Passkeys, invites, chat identities and names are an owner's.
 
 - **More devices of yours:** Add a passkey here, on your own card, registers one on this device.
 - **Someone else, or your other device:** Invite a person picks someone listed, or adds someone new

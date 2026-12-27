@@ -20,7 +20,6 @@ import { platformLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { changeOf, commitsOf, isQuoted } from '../../lib/landing-change.mjs';
 import { canSignIn } from '../../lib/login.mjs';
-import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { DraftSession } from '../../lib/use-draft-form.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
@@ -292,7 +291,6 @@ export const ChooseDecision = ({
       startOpen=${startOpen}
       onChoose=${choose}
       onDismiss=${dismiss}
-      denied=${isAdmin() ? null : 'Only owners and admins can answer decisions.'}
     />
     ${dialog && 'account' in dialog ? html`<${CredentialDialog} dialog=${dialog} done=${finish} />` : null}
     ${dialog && 'action' in dialog ? html`<${ChannelDialog} dialog=${dialog} done=${finish} />` : null}`;

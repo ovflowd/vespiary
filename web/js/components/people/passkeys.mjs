@@ -64,15 +64,20 @@ export const accessOf = (access, person) => {
 };
 
 /**
- * Everyone's passkeys and invites, and a reload of them with the people.
+ * Everyone's passkeys and invites, which only an owner reads, and a reload of
+ * them with the people.
  *
  * @param {{ reload: () => Promise<void> }} people - The people's resource
+ * @param {boolean} [owner] - Whether the viewer is an owner
  * @returns
  * {{ access: ReturnType<typeof useResource<Access>>, reload: () => Promise<void> }}
  * The passkeys and invites, and the reload
  */
-export const useAccess = people => {
-  const access = useResource(loadAccess, []);
+export const useAccess = (people, owner = true) => {
+  const access = useResource(
+    signal => (owner ? loadAccess(signal) : Promise.resolve(undefined)),
+    [owner]
+  );
   /** Reloads the people, their passkeys and invites. */
   const reload = async () => {
     await people.reload();

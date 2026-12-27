@@ -18,7 +18,7 @@ import { beingFixed, dropReason } from '../../lib/merge-reasons.mjs';
 import { useMergeQueue } from '../../lib/queue-resource.mjs';
 import { useProjects } from '../../lib/resources.mjs';
 import { href, jobPath, location, setQuery } from '../../lib/router.mjs';
-import { needsReconciliation } from './merge-actions.mjs';
+import { laneRights, needsReconciliation } from './merge-actions.mjs';
 import {
   confirmFailed,
   confirmGrant,
@@ -97,12 +97,12 @@ function laneRows(lane, tab, approvals) {
 /** The actions for all failed work of the Failed tab, whose chip counts it.
  * Each sends one request for the whole group. Work that waits for someone to
  * reconcile it is in that tab too, but is not part of the group.
- * @param {{entries:any[],run:ReturnType<typeof commands>}} props - Rows of the tab
+ * @param {{entries:any[],lane:any,run:ReturnType<typeof commands>}} props - Rows of the tab
  * @returns {Markup} The bulk retry and fix controls, or null when unavailable
  */
-function FailedActions({ entries, run }) {
+function FailedActions({ entries, lane, run }) {
   const failed = entries.filter(e => e.state === 'failed');
-  if (!failed.length) {
+  if (!failed.length || !laneRights(lane).runs) {
     return null;
   }
   const retry = failed.filter(e => !beingFixed(e));
@@ -162,7 +162,7 @@ function MergeLane({ lane, project, prefix, approvals, reload }) {
             value=${tab}
             onChange=${(/** @type {string} */ next) => setQuery(tabChange(next, prefix, target))}
           />
-          ${tab === 'Failed' && html`<${FailedActions} ...${{ entries, run }} />`}
+          ${tab === 'Failed' && html`<${FailedActions} ...${{ entries, lane, run }} />`}
         </div>
         ${tab === 'Active' && html`<${Refused} refused=${lane.refused ?? []} />`}`
     }

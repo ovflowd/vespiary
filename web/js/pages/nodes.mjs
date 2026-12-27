@@ -21,7 +21,7 @@ import { html } from '../lib/html.mjs';
 import { useListActions } from '../lib/list-actions.mjs';
 import { cpuScale, loadCluster } from '../lib/node-stats.mjs';
 import { useUpdates } from '../lib/resources.mjs';
-import { isAdmin } from '../lib/rights.mjs';
+import { isAdmin, mayEverywhere } from '../lib/rights.mjs';
 import { href } from '../lib/router.mjs';
 import { loadSection } from '../lib/settings.mjs';
 import { status } from '../lib/status.mjs';
@@ -225,6 +225,9 @@ const useUpdateCounts = () => {
   return new Map(nodes.map(node => [node.id, availableUpdates(node).length]));
 };
 
+/** @returns {boolean} Whether the viewer drains and resumes nodes */
+const operatesAll = () => mayEverywhere('operate');
+
 /**
  * Every node's card, with its CPU history, capabilities and actions.
  *
@@ -236,16 +239,17 @@ const useUpdateCounts = () => {
  */
 const NodeGrid = ({ nodes, selfId, open, reload }) => {
   const counts = useUpdateCounts();
-  const admin = isAdmin();
+  const manages = mayEverywhere('manage');
   const defaults = useResource(
-    async () => (admin ? loadSection('swarm') : null),
-    [admin]
+    async () => (manages ? loadSection('swarm') : null),
+    [manages]
   );
 
   const bulk = useListActions(
     nodes,
     [drainAction(true), drainAction(false)],
-    reload
+    reload,
+    { allowed: operatesAll }
   );
   return html`<h2 class="sr-only">Cluster members</h2>
     ${bulk.bar}

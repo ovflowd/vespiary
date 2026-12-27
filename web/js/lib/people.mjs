@@ -141,15 +141,24 @@ const doesText = actions =>
 /**
  * What a person can do and where, in a sentence. Somebody in several groups
  * gets one part for each: added up, they would claim every action everywhere.
+ * Nothing limits an owner of the server.
  *
  * @param {any} person - A person from GET /people
  * @returns {string} Such as "Can ask questions and send requests, only in
  * direct messages and for the project web. Set for this person, not by a role."
  */
 export const permissionsText = person => {
-  const own = person.roles.includes('owner') ? null : person.permissions;
+  if (person.roles.includes('owner')) {
+    return 'Can do everything, in every project.';
+  }
 
-  if (!own) {
+  const own = person.permissions ?? {
+    chats: CHAT_KINDS,
+    channels: null,
+    projects: null,
+  };
+
+  if (!person.permissions && !person.groups) {
     const actions = PERSON_ACTIONS.filter((/** @type {string} */ action) =>
       person.roles.some((/** @type {string} */ role) =>
         ROLE_ACTIONS[role]?.includes(action)

@@ -74,7 +74,7 @@ const SETTINGS = [
     tag: 'Settings',
     summary: 'Read the JSON Schema of every section',
     description:
-      'The input shape of each section, which the dashboard renders forms from and the CLI checks paths against.',
+      'The input shape of each section, which the dashboard renders forms from and the CLI checks paths against. `managers` says what a person who manages every project may set: the paths under `open` that are not under `owners`.',
     roles: READ,
   },
   {
@@ -101,6 +101,8 @@ const SETTINGS = [
       },
     ],
     roles: ADMIN,
+    person:
+      "may `manage` in every project, for the settings that are not an owner's",
     query: writeQuery,
     body: objectBody,
   },
@@ -112,6 +114,8 @@ const SETTINGS = [
     summary: 'Change a section',
     description: `A JSON merge patch of the section: the keys to change, in the shape \`PUT\` shows for it and \`GET /settings/schema\` gives. ${FORCE} Also a dashboard person who manages every project, for the settings that run no command, name no server and weaken no protection.`,
     roles: ADMIN,
+    person:
+      "may `manage` in every project, for the settings that are not an owner's",
     params: sectionParams,
     query: writeQuery,
     headers: [IF_MATCH],
@@ -125,6 +129,8 @@ const SETTINGS = [
     summary: 'Replace a section',
     description: `The body is the whole section, in its shape below, which \`GET /settings/schema\` gives too. Unreadable chat settings are only replaced without \`If-Match\`, or by \`{}\`. ${FORCE} Also a dashboard person who manages every project, for the settings that run no command, name no server and weaken no protection.`,
     roles: ADMIN,
+    person:
+      "may `manage` in every project, for the settings that are not an owner's",
     params: sectionParams,
     query: writeQuery,
     headers: [IF_MATCH],
@@ -231,6 +237,7 @@ const PEOPLE = [
     summary: 'Add a person',
     description: `A \`member\` unless \`roles\` or \`groups\` say otherwise. ${GROUPS_BODY} Also a dashboard person who manages every project, who may send only \`name\`, \`aliases\`, \`description\` and \`groups\`, and give no more than they hold: never \`Owner\` or \`Admin\`.`,
     roles: ADMIN,
+    person: 'may `manage` in every project',
     body: personCreate,
     status: 201,
   },
@@ -252,8 +259,9 @@ const PEOPLE = [
     tag: 'People',
     summary: "Set a person's groups in one project, or in every project",
     description:
-      'The groups, by id, the person has in `project`, or in every project when it is `null`; everything else stays. By id or exact name. Also a person who manages that place, who may give and take no more than they hold: `Owner` and `Admin` only as an owner of the project.',
+      'The groups, by id, the person has in `project`, or in every project when it is `null`; everything else stays. By id or exact name. A person gives and takes no more than they hold: `Owner` and `Admin` only as an owner of the project.',
     roles: ADMIN,
+    person: 'may `manage` there',
     params: idParams,
     body: groupsBody,
   },
@@ -266,6 +274,7 @@ const PEOPLE = [
     description:
       "Requires the person ID. Names are no longer accepted. With their passkeys, those passkeys' sessions, their open invites, their own Git accounts and their API tokens. A passkey session cannot remove the person who holds the last passkeys (409). Also a dashboard person who manages every project, unless the person is an owner or an admin anywhere, may approve what belongs to no project, or has a list from before groups.",
     roles: ADMIN,
+    person: 'may `manage` in every project',
     params: idParams,
     status: 204,
   },

@@ -1,7 +1,7 @@
 import { api } from '../lib/api.mjs';
 import { dateTime } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import { deniedReason, isAdmin } from '../lib/rights.mjs';
+import { deniedReason, may } from '../lib/rights.mjs';
 import { href, jobPath, navigate } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
 import { useResource } from '../lib/use-resource.mjs';
@@ -155,7 +155,7 @@ export function RefreshCi({ project, jobId }) {
     });
     toast('CI refresh scheduled.', 'ok');
   }
-  return isAdmin()
+  return may('steer', { id: project, name: project })
     ? html`<${ActionButton} class="small" onClick=${refresh}>Refresh CI<//>`
     : null;
 }

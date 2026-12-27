@@ -201,7 +201,7 @@ const jobOf = event =>
  * @param {VespiaryEvent[]} events - Source events
  * @returns {Promise<(event:VespiaryEvent)=>Project|null>} Project of an event
  */
-const alertProjects = async (services, events) => {
+export const alertProjects = async (services, events) => {
   const ids = new Set(events.map(jobOf).filter(Boolean));
   if (!ids.size) {
     return () => null;

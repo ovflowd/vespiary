@@ -36,7 +36,7 @@ export default {
   title: 'Data/FollowupDetails',
   component: FollowupsList,
   subcomponents: { DetailsButton },
-  args: { items: [item], admin: true, refresh: () => {} },
+  args: { items: [item], refresh: () => {} },
 };
 
 /** @type {StoryObj<typeof FollowupsList>} */

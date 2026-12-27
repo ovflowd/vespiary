@@ -7,7 +7,7 @@ import { ErrorNotice } from '../components/ui/error-notice.mjs';
 import { PageHeader } from '../components/ui/page-header.mjs';
 import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
-import { isAdmin } from '../lib/rights.mjs';
+import { may } from '../lib/rights.mjs';
 import { status } from '../lib/status.mjs';
 import { toast } from '../lib/toast.mjs';
 import { useResource } from '../lib/use-resource.mjs';
@@ -152,7 +152,7 @@ export const AlertFeed = ({ full = false }) => {
       events=${events}
       names=${names}
       full=${full}
-      dismiss=${isAdmin() ? dismiss : undefined}
+      dismiss=${may('operate') ? dismiss : undefined}
       historyFooter=${html`<${PagingFooter} paging=${paging} moreLabel="Load older alerts" />`}
     />`;
 };

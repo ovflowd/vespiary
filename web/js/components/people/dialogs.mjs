@@ -1,4 +1,5 @@
 import { html } from '../../lib/html.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 import { SecretOnce } from '../buttons/secret-once.mjs';
 import { Modal } from '../dialog.mjs';
 import { PersonForm } from '../forms/person-form.mjs';
@@ -153,7 +154,7 @@ export const PeopleDialogs = ({
     <//>
     <${Modal}
       open=${Boolean(editing)}
-      title=${`Edit ${editing?.name ?? ''}`}
+      title=${`${isAdmin() ? 'Edit' : 'Roles of'} ${editing?.name ?? ''}`}
       onClose=${close}
       wide=${true}
     >

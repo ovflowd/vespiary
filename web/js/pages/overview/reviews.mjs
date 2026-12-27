@@ -14,7 +14,7 @@ import { api } from '../../lib/api.mjs';
 import { useBulk } from '../../lib/bulk.mjs';
 import { plural, sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
-import { isAdmin } from '../../lib/rights.mjs';
+import { may } from '../../lib/rights.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 
@@ -37,9 +37,16 @@ const tones = {
 /** How many review loops the card shows. */
 const PREVIEWS = 5;
 
-/** @typedef {{id:string,title:string,status:string,needsAction:boolean,dismissible:boolean,unpublished:boolean,findings:number,round?:number}} ReviewLoop */
+/** @typedef {{id:string,projectId?:string,title:string,status:string,needsAction:boolean,dismissible:boolean,unpublished:boolean,findings:number,round?:number}} ReviewLoop */
 /** @typedef {{items:ReviewLoop[],paused?:boolean,stuck:number,followUpCount:number,approvalRate:number|null,roundsToApproval:number[]}} ReviewMetrics */
 /** @typedef {{items:ReviewLoop[],reload:()=>Promise<void>,all?:boolean}} Selection */
+
+/**
+ * @param {ReviewLoop} item - A review loop
+ * @returns {boolean} Whether the viewer may dismiss it
+ */
+const mayDismiss = item =>
+  item.dismissible && may('steer', { id: item.projectId });
 
 /**
  * @param {Selection} props - The loops the administrator is confirming
@@ -134,8 +141,7 @@ function LoopStatus({ item, held }) {
  * @returns {Markup} The review loop rows and available bulk controls
  */
 function Chains({ items, reload, all, paused }) {
-  const admin = isAdmin();
-  const eligible = admin ? items.filter(item => item.dismissible) : [];
+  const eligible = items.filter(mayDismiss);
   const bulk = useBulk(
     'reviews',
     eligible,
@@ -157,7 +163,7 @@ function Chains({ items, reload, all, paused }) {
   );
   if (all) {
     return html`${toolbar}<${LoopTable}
-        ...${{ items, admin, paused, reload, check: bulk.check }}
+        ...${{ items, paused, reload, check: bulk.check }}
       />`;
   }
   return html`${toolbar}
@@ -168,12 +174,12 @@ function Chains({ items, reload, all, paused }) {
           key=${item.id}
           class=${item.needsAction ? 'decision' : undefined}
         >
-          ${admin && item.dismissible && bulk.check(item)}<${JobTitle}
+          ${mayDismiss(item) && bulk.check(item)}<${JobTitle}
             job=${item}
             href=${href(jobPath(item.id))}
           />
           <${LoopStatus} item=${item} held=${held} />
-          ${admin && item.dismissible && html`<${Dismiss} item=${item} reload=${reload} />`}
+          ${mayDismiss(item) && html`<${Dismiss} item=${item} reload=${reload} />`}
           <${RowActions}><${RelatedRunAgain} id=${item.id} /><//>
         </li>`;
       })}
@@ -263,9 +269,9 @@ export function ReviewLoopsPage() {
     }`;
 }
 
-/** @param {Selection & {admin:boolean,paused?:boolean,check:(row:ReviewLoop)=>Markup}} props - All review loops
+/** @param {Selection & {paused?:boolean,check:(row:ReviewLoop)=>Markup}} props - All review loops
  * @returns {Markup} Review status and decisions */
-function LoopTable({ items, admin, paused, reload, check }) {
+function LoopTable({ items, paused, reload, check }) {
   return html`<${DataTable}
     caption="Review loops"
     columns=${['Work', 'Status', ACTIONS_COLUMN]}
@@ -274,7 +280,7 @@ function LoopTable({ items, admin, paused, reload, check }) {
       item =>
         html`<tr key=${item.id}>
           <th scope="row">
-            ${admin && item.dismissible && check(item)}<${JobTitle}
+            ${mayDismiss(item) && check(item)}<${JobTitle}
               job=${item}
               href=${href(jobPath(item.id))}
             />
@@ -286,7 +292,7 @@ function LoopTable({ items, admin, paused, reload, check }) {
             />
           </td>
           <${ActionsCell}
-            >${admin && item.dismissible && html`<${Dismiss} item=${item} reload=${reload} />`}<${RelatedRunAgain}
+            >${mayDismiss(item) && html`<${Dismiss} item=${item} reload=${reload} />`}<${RelatedRunAgain}
               id=${item.id}
           /><//>
         </tr>`

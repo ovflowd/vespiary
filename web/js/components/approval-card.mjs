@@ -11,11 +11,11 @@ import { DEADLINE_TICK_MS } from '../lib/constants.mjs';
 import { dateTime, sentenceCase } from '../lib/format.mjs';
 import { classes, html } from '../lib/html.mjs';
 import { changeOf, commitsOf, isQuoted } from '../lib/landing-change.mjs';
-import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { useApprovalDetail, useOpened } from '../lib/use-approval-detail.mjs';
 import { useTick } from '../lib/use-poll.mjs';
 import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
+import { Lock, reasonFor, refusals } from './approval-refusals.mjs';
 import { Evidence, ReviewDetails } from './approval-review.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { WriteChanges } from './changes-dialog.mjs';
@@ -232,6 +232,7 @@ const Decisions = ({ approval: a, main, denied, onDecide, effect }) => {
   const review = a.kind === 'approval';
   const choices = a.detail?.choices ?? ['another', 'land'];
   const disabled = a.kind === 'land';
+  const refused = refusals(a, denied);
   /** @param {Decision} decision - Command
    * @param {string} label - Button label
    * @param {string} help - Effect
@@ -239,9 +240,10 @@ const Decisions = ({ approval: a, main, denied, onDecide, effect }) => {
    * @returns {Markup} Markup for the action button.
    */
   const action = (decision, label, help, icon) => {
+    const reason = reasonFor(decision, refused);
     return html`<${ActionButton}
       class=${classes('small', icon && 'icon', decision === 'dismiss' && 'ghost', main && ANSWER_LOOKS[decision])}
-      denied=${icon && denied ? `${label} · ${denied}` : denied}
+      denied=${icon && reason ? `${label} · ${reason}` : reason}
       label=${review ? label : `${label} ${a.ref}`}
       opensDialog
       title=${icon ? `${label} · ${help}` : help}
@@ -249,18 +251,16 @@ const Decisions = ({ approval: a, main, denied, onDecide, effect }) => {
       >${icon ? html`<${Icon} name=${icon} />` : label}<//
     >`;
   };
-  const dismiss = action(
-    'dismiss',
-    'Dismiss',
-    'Close it without answering. Nothing is approved',
-    // A review's row is full: a fifth labelled button takes a line of its own.
-    review ? 'close' : undefined
-  );
-  const lock =
-    denied &&
-    html`<${Badge} icon="lock" title=${denied}
-      >${denied === 'Only an owner can decide' ? denied : 'Permission required'}<//
-    >`;
+  const dismiss =
+    (a.may ? a.may.dismiss : true) &&
+    action(
+      'dismiss',
+      'Dismiss',
+      'Close it without answering. Nothing is approved',
+      // A review's row is full: a fifth labelled button takes a line of its own.
+      review ? 'close' : undefined
+    );
+  const lock = html`<${Lock} ...${refused} />`;
   if (review) {
     return html`<div class="row approval-actions control-row" data-size="small">
       ${lock}
@@ -410,21 +410,12 @@ function Actions(props) {
       html`<${Outcome} approval=${a} />`
     );
   }
-  const ownerOnly =
-    [
-      'approval',
-      'review-cap',
-      'mcp-server',
-      'unsigned-skill',
-      'gate.owner',
-      'issue.write',
-    ].includes(a.kind) && !isAdmin();
   return html`<${Decisions}
     approval=${a}
     main=${main}
     effect=${effect}
     onDecide=${onDecide}
-    denied=${ownerOnly ? 'Only an owner can decide' : denied}
+    denied=${denied}
   />`;
 }
 

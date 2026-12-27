@@ -175,4 +175,57 @@ describe('work in a project', () => {
     });
     assert.equal(developer.status, 403);
   });
+
+  it('says on each pending approval what the caller may answer', async () => {
+    const released = await finished('alpha');
+    const { ref } = await d.services.approvals.create({
+      kind: 'shell',
+      summary: 'Run the release script',
+      requestedBy: 'worker',
+      jobId: released,
+    });
+    /**
+     * @param {string} who - The group of who reads
+     * @returns {Promise<boolean>} Whether it says they may approve
+     */
+    const approves = async who => {
+      const response = await d.daemon.server.app.inject({
+        url: `/api/v1/approvals/${ref}`,
+        headers: sessions.get(who),
+      });
+
+      return response.json().may.approve;
+    };
+
+    const developer = await approves('developer');
+    assert.equal(developer, true);
+    const sre = await approves('sre');
+    assert.equal(sre, false);
+  });
+
+  it('says on each alert whether the caller may dismiss it', async () => {
+    const job = await finished('alpha');
+    const id = await raise(job);
+    /**
+     * @param {string} who - The group of who reads
+     * @returns {Promise<unknown>} What the alert says
+     */
+    const dismissible = async who => {
+      const response = await d.daemon.server.app.inject({
+        url: '/api/v1/events/recent?limit=100',
+        headers: sessions.get(who),
+      });
+      const { events } = response.json();
+
+      return events.find(
+        (/** @type {{ id: number }} */ event) => Number(event.id) === id
+      )?.dismissible;
+    };
+
+    const sre = await dismissible('sre');
+    assert.equal(sre, true);
+    // Whoever operates nothing is told of nothing to dismiss.
+    const developer = await dismissible('developer');
+    assert.equal(developer, undefined);
+  });
 });

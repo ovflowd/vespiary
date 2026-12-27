@@ -2,7 +2,7 @@ import { createContext } from 'preact';
 import { useContext } from 'preact/hooks';
 
 import { api } from './api.mjs';
-import { isAdmin } from './rights.mjs';
+import { may, QUEUE_OPERATORS } from './rights.mjs';
 import { useResource } from './use-resource.mjs';
 
 /** @import { Resource } from '../types.d.ts' */
@@ -40,17 +40,17 @@ const MERGE_EVENTS = [
 ];
 
 /**
- * Loads the merge lanes, which only owners may read. Polls as well, for what
- * only time changes.
+ * Loads the merge lanes of the projects the viewer steers, operates or
+ * manages. Polls as well, for what only time changes.
  *
  * @returns {Resource<any[]>} The merge lanes
  */
 export const useMergeResource = () => {
-  const admin = isAdmin();
+  const operates = may(QUEUE_OPERATORS);
   return useResource(
     signal =>
-      admin ? api.get('/merge-queue', { signal }) : Promise.resolve([]),
-    [admin],
+      operates ? api.get('/merge-queue', { signal }) : Promise.resolve([]),
+    [operates],
     { events: MERGE_EVENTS, intervalMs: 60_000 }
   );
 };

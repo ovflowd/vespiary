@@ -247,26 +247,29 @@ them in chat ([messaging.md](messaging.md#permissions)), within the projects tho
 | `request` | all but observers     | Message the orchestrator (post a request)                                      |
 | `ask`     | everyone              | Ask questions in [dashboard chat](dashboard.md#chat)                           |
 
-Everything else is an owner's: people, passkeys, invites and sessions, tokens, settings,
-integrations and their credentials, projects and remotes, nodes (adding, draining, removing,
-capabilities, files, housekeeping and updates), runners, the orchestrators' controls and pane,
-signing, clearing the queue and deleting jobs, answering requests and withdrawing approvals, and
-daemon errors and the audit log. The server decides on every request, from the person's roles as
-they are now: a role change applies to sessions already signed in. A stream that stays open, the
+The built-in [roles](messaging.md#groups) add `steer`, `operate`, `manage`, `land` and `own`, for
+operating and administering what they are given for.
+
+Everything else is an owner's: passkeys, invites and sessions, other people's tokens, integrations
+and their credentials, remotes, adding and removing nodes, their capabilities, files and updates,
+backups, signing, daemon errors, and every setting or project field that runs a command or weakens a
+protection. The server decides on every request, from the person's roles as they are now: a role change applies to sessions already signed in. A stream that stays open, the
 live event feed, the orchestrator's live terminal or a followed job log, checks again every 15
 seconds that its session is still signed in, of the same person with the same rights and projects,
 and ends once that changes: signing out, `vespiary auth logout-all`, removing the person or their
 passkey, or changing their roles, groups or projects, or what one of their groups allows. The
 browser reconnects under the new ones. A stream opened with a token ends the same way, also once the
 token is revoked. The dashboard hides or disables what the person may not do, and its owner-only pages
-show that they have no access.
+show that they have no access. The text that goes with an orchestrator nudge is an owner's too:
+`operate` wakes an orchestrator without one.
 
 **Groups add up, and there is no deny.** Somebody in several [groups](messaging.md#groups) has each
 permission only in the projects of the group that gives it: whoever reads everywhere and may
 `approve` in one project sees the other approvals and cannot decide them. Somebody in no group gets
-403 on every read and action, and Vespiary ignores them in chat. Only owners make groups and choose
-who is in them, so nobody can give more than they have. An approval is decided with the rights the
-person has at that moment, not with those a page or a chat message was loaded with.
+403 on every read and action, and Vespiary ignores them in chat. Only owners make groups. Whoever
+has `manage` somewhere chooses who is in them there, and never gives more than they have. An approval
+is decided with the rights the person has at that moment, not with those a page or a chat message was
+loaded with.
 
 **Someone limited to some projects reads only those, as in chat.** When a person's own permissions
 name projects, or all their groups do, every read of their session is cut to them, with the same
@@ -917,7 +920,8 @@ replace `deny` with `cancel` to withdraw them, or with `dismiss` to close them u
 or `land`). For named decisions use `bulk-decide choose REF1 REF2 --option "Another round"`.
 Add `--note "…"` for a shared note, required for clarification. The
 dashboard skips cards with unsent notes and leaves credential and terms
-dialogs on individual cards. Choosing and withdrawing require admin access.
+dialogs on individual cards. Choosing takes what the option needs, dismissing what answering takes,
+and withdrawing `manage` in the project.
 Rejection uses the same approval rights as a single denial and cancels
 review loops. Landing tested candidates requires a fresh dashboard passkey
 and checks each candidate separately. The API returns

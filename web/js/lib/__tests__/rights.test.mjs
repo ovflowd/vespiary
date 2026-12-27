@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
+import { z } from 'zod';
+
+import { SECTION_SCHEMAS } from '#config/settings.mjs';
+import { managerSettings, ownerSettings } from '#services/settings-owners.mjs';
+
 import { nodes } from '../../__tests__/nodes.mjs';
 import { stubWindow } from '../../__tests__/window.mjs';
 
@@ -22,6 +27,10 @@ const {
   isAdmin,
   isInNoGroup,
   isProjectLimited,
+  managerAccess,
+  may,
+  mayEverywhere,
+  mayGrant,
   wizardOpen,
   pageAllowed,
   pageRefusal,
@@ -78,6 +87,18 @@ const signInAs = rights => {
 const paths = rights =>
   navGroups(rights).flatMap(([, items]) => items.map(item => item.path));
 
+/**
+ * @param {string[]} permissions - What one group gives
+ * @param {string[] | null} projects - Where
+ * @returns {Rights} The rights of a person in it
+ */
+const holding = (permissions, projects) => ({
+  admin: false,
+  actions: ['ask'],
+  projects,
+  groups: [{ permissions, projects }],
+});
+
 describe('dashboard rights', () => {
   it('opens every page to an owner, and none of theirs to anyone else', () => {
     for (const path of ['/settings', '/security/tokens', '/people', '/']) {
@@ -126,7 +147,7 @@ describe('dashboard rights', () => {
     assert.equal(isProjectLimited(OWNER), false);
     assert.equal(pageRefusal('/orchestrator', SCOPED), 'projects');
     assert.equal(pageRefusal('/orchestrator/worker', SCOPED), 'projects');
-    assert.equal(pageRefusal('/settings', SCOPED), 'owner');
+    assert.equal(pageRefusal('/settings', SCOPED), 'manage');
     assert.equal(pageRefusal('/queue', SCOPED), null);
     assert.equal(pageRefusal('/orchestrator', MEMBER), null);
     assert.ok(!paths(SCOPED).includes('/orchestrator'));
@@ -209,6 +230,91 @@ describe('dashboard rights', () => {
     );
     assert.equal(deniedReason('request', { id: 'p1' }, mixed), DENIED.request);
     assert.equal(isProjectLimited(mixed), false);
+  });
+
+  it('opens pages to who manages or operates every project', () => {
+    const admin = holding(['ask', 'manage', 'operate'], null);
+    const sre = holding(['ask', 'operate'], null);
+    const lead = holding(['ask', 'manage'], ['p1']);
+
+    for (const path of ['/settings', '/people', '/security']) {
+      assert.equal(pageRefusal(path, admin), null, path);
+      assert.equal(pageRefusal(path, sre), 'manage', path);
+      assert.equal(pageRefusal(path, lead), 'manage', path);
+    }
+
+    for (const path of ['/integrations', '/runners/ci']) {
+      assert.equal(pageRefusal(path, sre), null, path);
+      assert.equal(pageRefusal(path, lead), 'operate', path);
+    }
+
+    assert.equal(pageRefusal('/updates', admin), 'owner');
+    assert.equal(mayEverywhere('manage', lead), false);
+    assert.equal(may('manage', { id: 'p1' }, lead), true);
+    assert.equal(may('manage', { id: 'p2' }, lead), false);
+  });
+
+  it('greys out the settings the server keeps for owners', () => {
+    const access = managerAccess(managerSettings());
+    /**
+     * @param {any} schema - A JSON Schema
+     * @param {string[]} path - Where it is
+     * @returns {string[][]} The path of every setting
+     */
+    const leaves = (schema, path) =>
+      schema.type === 'object' && schema.properties
+        ? Object.entries(schema.properties).flatMap(([key, value]) =>
+            leaves(value, [...path, key])
+          )
+        : [path];
+
+    for (const [section, schema] of Object.entries(SECTION_SCHEMAS)) {
+      const json = z.toJSONSchema(schema, {
+        io: 'input',
+        unrepresentable: 'any',
+      });
+
+      for (const [, ...rest] of leaves(json, [section])) {
+        const after = rest.reduceRight(
+          (value, key) => ({ [key]: value }),
+          /** @type {any} */ ('changed')
+        );
+        const path = [section, ...rest].join('.');
+
+        assert.equal(
+          access?.(path),
+          ownerSettings(/** @type {any} */ (section), {}, after).length === 0,
+          path
+        );
+      }
+    }
+
+    assert.equal(managerAccess(undefined), null);
+  });
+
+  it('offers only the roles the viewer may give', () => {
+    /** @type {Rights} */
+    const lead = {
+      admin: false,
+      actions: ['ask', 'request', 'approve', 'queue'],
+      projects: ['p1'],
+      groups: [
+        {
+          permissions: ['ask', 'request', 'approve', 'queue', 'manage'],
+          projects: ['p1'],
+        },
+      ],
+    };
+    const triage = { id: 'triage', permissions: ['ask', 'request'] };
+    const admins = { id: 'admin', permissions: ['ask', 'manage'] };
+    const sre = { id: 'sre', permissions: ['ask', 'operate'] };
+
+    assert.equal(mayGrant(triage, { id: 'p1' }, lead), true);
+    assert.equal(mayGrant(triage, { id: 'p2' }, lead), false);
+    assert.equal(mayGrant(triage, null, lead), false);
+    assert.equal(mayGrant(sre, { id: 'p1' }, lead), false);
+    assert.equal(mayGrant(admins, { id: 'p1' }, lead), false);
+    assert.equal(mayGrant(admins, null, OWNER), true);
   });
 
   it("disables a job's queue controls with the reason, and hides deleting", () => {

@@ -191,7 +191,7 @@ The rest are groups of subcommands:
   `conform <provider[:model]>`, which [runs a provider for real](providers.md#checking-a-provider-for-real)
   to check that it works with Vespiary (`--account`, `--yes`), admin only
 - `projects`, repositories and folders: `ls`, `show`, `add`, `set`, `rm`,
-  `ci` for [GitHub CI](ci-observe.md), `import` from a
+  `members` (who has a role in one), `ci` for [GitHub CI](ci-observe.md), `import` from a
   [Git account](#importing-from-git-accounts) (with `repos` and `branches`) or a
   [file remote](#projects-from-file-remotes), and for file projects `pull`, `snapshot`, `writes`
   and `sources` (`ls`, `show`, `add`, `update`, `pin`, `test`, `browse`, `rm`).
@@ -202,6 +202,7 @@ The rest are groups of subcommands:
   `profiles` (`ls`, `add`, `set`, `key`, `rm`, `check`) and `map` (`ls`, `set`, `rm`)
 - `people`, with roles, aliases, descriptions, permissions and chat identities
   ([messaging.md](messaging.md#people-and-identities)): `ls`, `show`, `add`, `set`, `allow`,
+  `roles` (the [roles](messaging.md#groups) there are), `groups` (the roles of one person),
   `link`, `unlink`, `link-code`, `names` (looks up the names behind chat identities with the
   connected bots), `rm` (their passkeys, invites, Git accounts and API tokens go too), and their
   dashboard passkeys ([dashboard.md](dashboard.md#people-and-passkeys)): `passkeys` lists a person's
@@ -311,7 +312,7 @@ Most pages match the group of the same name.
 - Use `integrations ls|test|rm` for connections on Integrations → Installed. The other tabs
   use `accounts`, `git`, `models`, `projects sources`, `runners` and `messaging`.
 - People: `people`, with `people invite` and `people passkeys`, and `auth rename|move|revoke` for
-  a passkey.
+  a passkey. A project's **Members** is `projects members` and `people groups`.
 - Settings: `config set|edit|reset`, or the group commands above.
 - Security: `auth sessions|logout|logout-all`, `tokens`, `security log` and `audit`.
 

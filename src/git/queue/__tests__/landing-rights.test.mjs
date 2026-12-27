@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { answerDecision } from '#api/routes/approval-batch.mjs';
+import {
+  answerDecision,
+  mayDismissApproval,
+} from '#api/routes/approval-batch.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 import { appKey } from '#test/app-key.mjs';
@@ -909,6 +912,25 @@ for (const driver of DRIVERS) {
         code: 'E_FORBIDDEN',
       });
       await assertMayDismissLanding(repo.ctx, request, 'person:grace');
+      /** @param {string} personId - An owner, signed in
+       * @returns {Promise<boolean>} Whether they are offered Dismiss */
+      const offered = personId =>
+        mayDismissApproval(
+          repo.ctx,
+          {
+            role: 'admin',
+            actor: 'passkey:Phone',
+            via: 'web',
+            principal: personId,
+            personId,
+            personRoles: ['owner'],
+          },
+          request
+        );
+      const own = await offered('ada');
+      assert.equal(own, false);
+      const other = await offered('grace');
+      assert.equal(other, true);
     });
 
     it('does not land a newer round of work a person said no to', async () => {

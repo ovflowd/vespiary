@@ -1,7 +1,5 @@
 import { useState } from 'preact/hooks';
 
-import { ActionMenu } from '../components/action-menu.mjs';
-import { ActionButton } from '../components/buttons/action-button.mjs';
 import {
   BranchCi,
   KnownChecks,
@@ -9,7 +7,7 @@ import {
   ProjectCi,
 } from '../components/ci.mjs';
 import { confirmAction, Modal } from '../components/dialog.mjs';
-import { Icon } from '../components/icons.mjs';
+import { ProjectForm } from '../components/forms/project-form.mjs';
 import { ProjectLink } from '../components/project-link.mjs';
 import { ActionsCell } from '../components/row-actions.mjs';
 import { RowCards } from '../components/row-cards.mjs';
@@ -27,15 +25,17 @@ import { api } from '../lib/api.mjs';
 import { DraftScope, useClearDraft } from '../lib/draft-scope.mjs';
 import { html } from '../lib/html.mjs';
 import { useListActions } from '../lib/list-actions.mjs';
-import { isFileProject, sourceIcon } from '../lib/project-sources.mjs';
+import { sourceIcon } from '../lib/project-sources.mjs';
 import { useProjects } from '../lib/resources.mjs';
-import { isAdmin } from '../lib/rights.mjs';
+import { isAdmin, may, mayEverywhere } from '../lib/rights.mjs';
 import { href, location, setQuery } from '../lib/router.mjs';
 import { toast } from '../lib/toast.mjs';
 import { AddButton } from './projects/add-button.mjs';
 import { EditProject } from './projects/edit-project.mjs';
 import { ImportProject } from './projects/import-dialog.mjs';
+import { MembersDialog } from './projects/members.mjs';
 import { OptionsCell } from './projects/options-cell.mjs';
+import { ProjectActions, pull } from './projects/project-actions.mjs';
 import {
   ProjectAccount,
   ProjectSource,
@@ -64,43 +64,6 @@ const COLUMNS = [
   { label: 'Added', class: 'wide-only' },
   ACTIONS_COLUMN,
 ];
-
-/**
- * An owner's actions on a project: pulling a file project's snapshot,
- * editing and removing it.
- *
- * @param
- * {{ project: any, onEdit: (project: any) => void, onRemove: (project: any) => Promise<void> }}
- * props - The project, and its edit and remove actions
- * @returns {Markup} The buttons
- */
-const ProjectActions = ({ project, onEdit, onRemove }) =>
-  html`<button
-      type="button"
-      class="small"
-      onClick=${() => onEdit(project)}
-      aria-label=${`Edit ${project.name}`}
-    >
-      <${Icon} name="edit" />Edit
-    </button>
-    <${ActionMenu} label=${`More actions for ${project.name}`}>
-      ${
-        isFileProject(project) &&
-        html`<${ActionButton}
-          class="small ghost"
-          label=${`Pull ${project.name} now`}
-          onClick=${() => pullProject(project)}
-          ><${Icon} name="download" />Pull now<//
-        >`
-      }
-      <${ActionButton}
-        class="small ghost danger"
-        label=${`Remove ${project.name}`}
-        opensDialog
-        onClick=${() => onRemove(project)}
-        ><${Icon} name="trash" />Remove<//
-      >
-    <//>`;
 
 /**
  * One project in the projects table, its source's icon before its name and
@@ -158,27 +121,13 @@ const ProjectRow = ({ project, check, icon, git, onEdit, onRemove }) =>
       <${Time} at=${project.createdAt} />
     </td>
     <${ActionsCell}>
-      ${isAdmin() ? html`<${ProjectActions} project=${project} onEdit=${onEdit} onRemove=${onRemove} />` : null}
+      <${ProjectActions}
+        project=${project}
+        onEdit=${onEdit}
+        onRemove=${onRemove}
+      />
     <//>
   </tr>`;
-
-/**
- * Pulls a file project's snapshot now and says what changed.
- *
- * @param {any} project - A file project
- * @returns {Promise<void>}
- */
-const pullProject = async project => {
-  const { snapshot } = await api.post(
-    `/projects/${encodeURIComponent(project.id)}/pull`,
-    {}
-  );
-
-  toast(
-    `${project.name}: ${snapshot.files} files, ${snapshot.changed ? 'new snapshot' : 'unchanged'}${snapshot.skipped.length ? `, ${snapshot.skipped.length} skipped` : ''}.`,
-    'ok'
-  );
-};
 
 /**
  * Removes a project after a typed confirmation.
@@ -201,6 +150,28 @@ const removeProject = async project => {
 
   return ok;
 };
+
+/**
+ * Whoever owns the server finds a repository or folder; an admin of every
+ * project names a hosted repository.
+ *
+ * @param {{ onDone: () => void, onCancel: () => void }} props - What to do
+ * after adding and on cancel
+ * @returns {Markup} The import step or the form
+ */
+const AddProject = ({ onDone, onCancel }) =>
+  isAdmin()
+    ? html`<${ImportProject} onDone=${onDone} onCancel=${onCancel} />`
+    : html`<${ProjectForm} hosted onDone=${onDone} onCancel=${onCancel} />`;
+
+/**
+ * @param {any} project - A project
+ * @returns {boolean} Whether the viewer may pull its snapshot
+ */
+const mayPull = project => may('steer', project);
+
+/** @returns {boolean} Whether the viewer may add projects */
+const mayAdd = () => mayEverywhere('manage');
 
 /**
  * The add and edit dialogs of the projects page.
@@ -233,7 +204,7 @@ const ProjectDialogs = ({
       onClose=${cancel}
       wide=${true}
     >
-      ${adding ? html`<${ImportProject} onDone=${saved} onCancel=${cancel} />` : null}
+      ${adding ? html`<${AddProject} onDone=${saved} onCancel=${cancel} />` : null}
     <//>
     <${Modal}
       open=${Boolean(editing)}
@@ -272,10 +243,10 @@ const DraftedDialogs = props =>
  */
 const useProjectDialogs = (list, reload) => {
   const [editing, setEditing] = useState(/** @type {any} */ (null));
-  const target =
-    editing ??
-    (isAdmin() &&
-      list.find(item => item.id === location.value.query.get('edit')));
+  const linked = list.find(
+    item => item.id === location.value.query.get('edit')
+  );
+  const target = editing ?? (linked && may('manage', linked) && linked);
   /** Closes both dialogs. */
   const close = () => {
     setQuery({ import: null, edit: null });
@@ -303,12 +274,12 @@ const ProjectsPanel = () => {
    */
   const iconOf = project => sourceIcon(project, git.accounts);
   // At `?import=1`, so a link from elsewhere can open it.
-  const adding = isAdmin() && location.value.query.get('import') === '1';
+  const adding = mayAdd() && location.value.query.get('import') === '1';
   /** @type {any[]} */
   const all = projects.data?.projects ?? [];
   const selected = location.value.query.get('project');
   const list = all.filter(item => !selected || item.id === selected);
-  const bulk = useListActions(list, [pull]);
+  const bulk = useListActions(list, [pull], undefined, { allowed: mayPull });
   const { target, setEditing, close, saved } = useProjectDialogs(
     list,
     projects.reload
@@ -324,9 +295,10 @@ const ProjectsPanel = () => {
 
   return html`<div class="stack">
     ${
-      isAdmin()
+      mayAdd()
         ? html`<${SectionHeader}>
             <${AddButton}
+              allowed
               label="Import project"
               onClick=${() => setQuery({ import: '1' })}
             />
@@ -350,6 +322,7 @@ const ProjectsPanel = () => {
       <//>
     <//>
     <${CiDialogs} list=${list} />
+    <${MembersDialog} list=${list} />
     <${DraftedDialogs}
       adding=${adding}
       editing=${target}
@@ -434,10 +407,3 @@ function CiDialogs({ list }) {
     <//>
   `;
 }
-
-const pull = {
-  label: 'Pull now',
-  icon: 'download',
-  eligible: isFileProject,
-  apply: pullProject,
-};

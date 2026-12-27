@@ -19,7 +19,13 @@ import { html } from '../lib/html.mjs';
 import { mergeEntries, queueViews } from '../lib/merge-queue.mjs';
 import { useMergeQueue } from '../lib/queue-resource.mjs';
 import { useProjects } from '../lib/resources.mjs';
-import { deniedReason, isAdmin, isProjectLimited } from '../lib/rights.mjs';
+import {
+  deniedReason,
+  EVERY_PROJECT,
+  isProjectLimited,
+  may,
+  QUEUE_OPERATORS,
+} from '../lib/rights.mjs';
 import { location, setQuery } from '../lib/router.mjs';
 import {
   pageCheckState,
@@ -356,7 +362,8 @@ const switchView = next =>
   });
 
 /**
- * Keep the owner's queue-wide clear control outside selection mode.
+ * Keep the queue-wide clear control, for who operates what the list covers,
+ * outside selection mode.
  *
  * @param
  * {{ query: QueueQuery, projects:any[], jobs: { data: any, reload: () => Promise<void> }, selection: Selection }}
@@ -366,16 +373,17 @@ const switchView = next =>
 const ClearQueueAction = ({ query, projects, jobs, selection }) => {
   const { state, q } = query;
 
-  if (!isAdmin() || selection.active) {
-    return null;
-  }
-
   /** @type {any[]} */
   const list = jobs.data?.jobs ?? [];
   // The jobs shown for a project filter carry its resolved id.
   const project = query.project ? list[0]?.projectId : '';
   const name = projects.find(item => item.id === project)?.name ?? project;
-  if (query.project && !project) {
+  const where = project ? { id: project, name } : EVERY_PROJECT;
+  if (
+    selection.active ||
+    (query.project && !project) ||
+    !may('operate', where)
+  ) {
     return null;
   }
   return html`<${ClearButton}
@@ -398,7 +406,7 @@ function queueTabs(merging, view, lanes) {
     label="Queue views"
     value=${merging ? 'merge' : view}
     onChange=${switchView}
-    tabs=${queueViews(status.value?.jobs, lanes, isAdmin())}
+    tabs=${queueViews(status.value?.jobs, lanes, may(QUEUE_OPERATORS))}
   />`;
 }
 
@@ -420,7 +428,8 @@ export const QueuePage = () => {
   /** @type {any[]} */
   const projectList = projects.data?.projects ?? [];
   const queueable = projectList.filter(item => !deniedReason('queue', item));
-  const merging = isAdmin() && location.value.query.get('view') === 'merge';
+  const merging =
+    may(QUEUE_OPERATORS) && location.value.query.get('view') === 'merge';
   // At `?enqueue=1`, so a link from elsewhere can open the form.
   const enqueueing =
     location.value.query.get('enqueue') === '1' && queueable.length > 0;

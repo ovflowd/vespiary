@@ -36,10 +36,11 @@ import {
   deciderOf,
   decisionBody,
   dismissApproval,
+  DISMISS_ACTIONS,
   answerDecision,
   landsMany,
 } from './approval-batch.mjs';
-import { viewLanding } from './approval-view.mjs';
+import { viewLanding, viewMay } from './approval-view.mjs';
 import { optionAction } from './landing-action.mjs';
 import {
   readRules,
@@ -112,7 +113,8 @@ const listApprovals = async (ctx, request) => {
   const approvals = [];
   for (const approval of found) {
     const viewed = await viewLanding(ctx, auth, approval);
-    approvals.push(viewed);
+    const offered = await viewMay(ctx, auth, viewed);
+    approvals.push(offered);
   }
 
   return {
@@ -131,8 +133,9 @@ const getApproval = async (ctx, request) => {
   const { ref } = validate(refParams, request.params, 'params');
   const auth = authOf(request);
   const approval = await visibleApproval(ctx.services, auth, ref);
+  const viewed = await viewLanding(ctx, auth, approval);
 
-  return viewLanding(ctx, auth, approval);
+  return viewMay(ctx, auth, viewed);
 };
 
 /**
@@ -420,7 +423,7 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/approvals/:ref/dismiss',
-    preHandler: requireAction(['approve', 'steer']),
+    preHandler: requireAction(DISMISS_ACTIONS),
     handler: dismiss,
   },
   {

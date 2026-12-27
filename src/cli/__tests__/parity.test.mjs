@@ -1225,6 +1225,11 @@ describe('CLI parity with the dashboard', () => {
       await run(['logs'], { check: true });
       await gitRoutes();
       await integrationRoutes();
+      await run(['people', 'roles'], { check: true });
+      await run(['projects', 'members', 'demo'], { check: true });
+      await run(['people', 'groups', 'alice', 'triage', '--project', 'demo'], {
+        check: true,
+      });
       await run(['projects', 'rm', 'demo', '--yes'], { check: true });
       await run(['people', 'rm', 'alice', '--yes'], { check: true });
 

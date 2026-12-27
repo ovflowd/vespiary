@@ -1,7 +1,7 @@
 import { api } from '../lib/api.mjs';
 import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
-import { isAdmin } from '../lib/rights.mjs';
+import { may, QUEUE_RUNNERS } from '../lib/rights.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { confirmAction } from './dialog.mjs';
 import { Icon } from './icons.mjs';
@@ -9,11 +9,11 @@ import { Toggletip } from './tooltip.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /**
- * @param {{rows:any[],reload:()=>void|Promise<void>}} props - All matching jobs across pages
+ * @param {{rows:any[],projectId:string,reload:()=>void|Promise<void>}} props - All matching jobs across pages, and the project they share
  * @returns {Markup} Markup for “Sub-job actions”, or no content when hidden.
  */
-export const ChildActions = ({ rows, reload }) => {
-  if (!isAdmin()) {
+export const ChildActions = ({ rows, projectId, reload }) => {
+  if (!may(QUEUE_RUNNERS, { id: projectId })) {
     return null;
   }
   const children = rows.filter(r => r.type === 'parent');

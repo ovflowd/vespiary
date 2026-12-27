@@ -5,7 +5,7 @@ import { CiSettings } from '../../components/ci.mjs';
 import { DialogActions, useDialogSubmit } from '../../components/dialog.mjs';
 import { DraftStatus } from '../../components/draft-status.mjs';
 import { CheckField } from '../../components/fields/check-field.mjs';
-import { FormLock } from '../../components/fields/form-lock.mjs';
+import { FormLock, Locked } from '../../components/fields/form-lock.mjs';
 import { TextField } from '../../components/fields/text-field.mjs';
 import { FOLDER_TRUST } from '../../components/forms/project-form.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
@@ -16,6 +16,7 @@ import { clusterPush, CLUSTER_PUSH_NOTE } from '../../lib/branch-push.mjs';
 import { useDraftValue, useClearDraft } from '../../lib/draft-scope.mjs';
 import { html } from '../../lib/html.mjs';
 import { isFileProject, kindLabel } from '../../lib/project-sources.mjs';
+import { isAdmin, mayEverywhere } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { ProjectPolicies } from '../settings/merge-project.mjs';
 import { SnapshotSummary, SyncFields } from './file-settings.mjs';
@@ -62,22 +63,24 @@ const BranchAndSync = ({ project, draft, set }) => {
   const file = isFileProject(project);
 
   return html`<div class="form-grid">
-      ${
-        file
-          ? null
-          : html`<${TextField}
-              label="Default branch"
-              value=${draft.defaultBranch}
-              onInput=${set('defaultBranch')}
-              placeholder="repository default"
-            />`
-      }
-      <${TextField}
-        label="Setup command"
-        value=${draft.setupCommand}
-        onInput=${set('setupCommand')}
-        mono=${true}
-      />
+      <${Locked} locked=${!isAdmin()}>
+        ${
+          file
+            ? null
+            : html`<${TextField}
+                label="Default branch"
+                value=${draft.defaultBranch}
+                onInput=${set('defaultBranch')}
+                placeholder="repository default"
+              />`
+        }
+        <${TextField}
+          label="Setup command"
+          value=${draft.setupCommand}
+          onInput=${set('setupCommand')}
+          mono=${true}
+        />
+      <//>
     </div>
     ${
       file
@@ -125,31 +128,60 @@ const SourceHeading = ({ project, icon }) =>
  * @returns {Markup} The source-specific repository and account fields
  */
 const SourceFields = ({ project, icon, git, draft, set }) => html`
-  <${SourceHeading} project=${project} icon=${icon} />
-  <${TextField}
-    label=${SOURCE_LABELS[/** @type {'git' | 'path'} */ (project.sourceKind)] ?? 'Folder on the remote'}
-    value=${draft.source}
-    onInput=${set('source')}
-    mono=${true}
-    hint=${project.sourceKind === 'path' ? FOLDER_TRUST : undefined}
-  />
-  <${EditAccountField}
-    source=${gitSource(project, draft.source)}
-    git=${git}
-    value=${draft.account}
-    onChange=${set('account')}
-  />
   ${
-    !isFileProject(project) &&
-    html`<${TextField}
-      label="Job branch patterns"
-      value=${draft.jobBranchPatterns}
-      onInput=${set('jobBranchPatterns')}
-      placeholder="feat/ui-*, fix/api-*"
-      hint="Owners can allow jobs to push new branches. Separate names or prefixes ending in * with commas. Leave blank for Vespiary names only. Protected branches stay blocked."
-    />`
+    !isAdmin() &&
+    html`<p class="muted small">Greyed settings are an owner’s to change.</p>`
   }
+  <${SourceHeading} project=${project} icon=${icon} />
+  <${Locked} locked=${!isAdmin()}>
+    <${TextField}
+      label=${SOURCE_LABELS[/** @type {'git' | 'path'} */ (project.sourceKind)] ?? 'Folder on the remote'}
+      value=${draft.source}
+      onInput=${set('source')}
+      mono=${true}
+      hint=${project.sourceKind === 'path' ? FOLDER_TRUST : undefined}
+    />
+    ${
+      // Accounts are not everybody's to list.
+      (isAdmin() || git.accountReady) &&
+      html`<${EditAccountField}
+        source=${gitSource(project, draft.source)}
+        git=${git}
+        value=${draft.account}
+        onChange=${set('account')}
+      />`
+    }
+    ${
+      !isFileProject(project) &&
+      html`<${TextField}
+        label="Job branch patterns"
+        value=${draft.jobBranchPatterns}
+        onInput=${set('jobBranchPatterns')}
+        placeholder="feat/ui-*, fix/api-*"
+        hint="Owners can allow jobs to push new branches. Separate names or prefixes ending in * with commas. Leave blank for Vespiary names only. Protected branches stay blocked."
+      />`
+    }
+  <//>
   <${BranchAndSync} project=${project} draft=${draft} set=${set} />
+`;
+
+/**
+ * The labels jobs of the project need, which place them on the cluster's nodes.
+ *
+ * @param
+ * {{ values: string[], onChange: (values: string[]) => void, form: ReturnType<typeof useProjectDraft> }}
+ * props - The labels, the change handler and the draft they are part of
+ * @returns {Markup} The field
+ */
+const Labels = ({ values, onChange, form }) => html`
+  <${Locked} locked=${!mayEverywhere('manage')}>
+    <${ChipsField}
+      label="Labels"
+      values=${values}
+      onChange=${onChange}
+      draftEntry=${{ form, path: 'labels' }}
+    />
+  <//>
 `;
 
 /**
@@ -191,11 +223,10 @@ export const EditProject = ({
   return html`<form class="form" onSubmit=${submit.onSubmit}>
     <${FormLock} busy=${form.busy || submit.busy}>
       <${SourceFields} ...${{ project, icon, git, draft, set }} />
-      <${ChipsField}
-        label="Labels"
+      <${Labels}
         values=${draft.labels}
         onChange=${set('labels')}
-        draftEntry=${{ form, path: 'labels' }}
+        form=${form}
       />
       <${ReviewSettings} ...${preferences} />
       <${ModelPreferences} ...${preferences} />
@@ -237,6 +268,7 @@ function useProjectPolicies(project, form) {
   const panes =
     !isFileProject(project) &&
     html`<${ProjectPolicies}
+      locked=${!isAdmin()}
       project=${project}
       draftForm=${form}
       patch=${draft.mergeQueue ?? {}}
