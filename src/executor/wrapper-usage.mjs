@@ -145,3 +145,24 @@ export const describeExit = (
     })),
   };
 };
+
+/** Keep the previous report only if the new gate ran without a repair turn.
+ * @param {WrapperRun} run - Current wrapper
+ * @param {ChildrenEnd} ended - Child exits
+ * @param {CollectedOutput} output - Agent report
+ * @param {ReturnType<typeof describeExit>} outcome - Status to sign
+ */
+export function recordGate(run, ended, output, outcome) {
+  if (run.spec.gate?.recheck) {
+    outcome.rechecked = true;
+    outcome.sessionId = run.spec.gate.recheck;
+  }
+  if (run.spec.gate) {
+    outcome.gatePassed =
+      ended.exit.code === 0 &&
+      ended.reason === 'exit' &&
+      !ended.setupError &&
+      !ended.exit.configurationError &&
+      !output.isError;
+  }
+}
