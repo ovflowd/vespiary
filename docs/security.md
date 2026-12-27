@@ -221,7 +221,8 @@ sessions those started, their open invites and the
 passkey. More passkeys come from a signed-in session, for yourself or a person you name, or from an
 invite link for a person, who is added first when they are new. An invite works once, is valid for
 24 hours, or 1 hour to 30 days with `vespiary people invite <name> --ttl`, is shown once, and only
-an admin can create one. Whoever opens it adds a passkey, and its page names whose, so send it
+an admin can create one. One for somebody else stops working once whoever made it is no owner any
+more. Whoever opens it adds a passkey, and its page names whose, so send it
 privately.
 
 **A passkey that somebody else gives a person removes the

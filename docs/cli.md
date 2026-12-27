@@ -550,10 +550,10 @@ Write-backs tab show each write and its outcome; approve or deny with `vespiary 
 
 ## Orchestrators
 
-`orchestrator nudge` and `orchestrators nudge` are for owners: over `--url` they need a token that can
-do everything an owner can. The same control can type arbitrary text into a session as an
-administrator, including another orchestrator's session. Orchestrator tokens rely on automatic wakes
-and cannot use this control.
+`orchestrator nudge` and `orchestrators nudge` take an owner or somebody with `operate` in every
+project. Only an owner sends a message with them: it is typed into the session as an administrator's,
+including another orchestrator's, so over `--url` it needs a token that can do everything an owner
+can. Orchestrator tokens rely on automatic wakes and cannot use this control.
 
 `main` is the orchestrator the `orchestrator` section configures; `vespiary orchestrator …` acts on
 it. Add more, each with its own provider, model and account, to share the work and the usage limits

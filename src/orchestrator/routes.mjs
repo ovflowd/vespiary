@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { audit } from '#api/audit.mjs';
-import { actorOf } from '#api/auth/caller.mjs';
+import { actorOf, authOf } from '#api/auth/caller.mjs';
 import {
   requireAdmin,
   requireEverywhere,
@@ -17,7 +17,12 @@ import {
   orchestratorId,
   orchestratorInstanceSchema,
 } from '#config/sections/agents.mjs';
-import { hasErrorCode, notFound, unavailable } from '#core/errors.mjs';
+import {
+  forbidden,
+  hasErrorCode,
+  notFound,
+  unavailable,
+} from '#core/errors.mjs';
 
 import { NOT_HERE, PANE_VIEW_LINES } from './constants.mjs';
 import {
@@ -325,6 +330,14 @@ const registerControls = (app, ctx, fleet, mount) => {
   app.post(`${prefix}/nudge`, { preHandler: operates }, async request => {
     const id = idOf(request);
     const { text } = validate(nudgeBody, request.body, 'body');
+
+    // The orchestrator takes a message as coming from an admin of Vespiary.
+    if (text && authOf(request).role !== 'admin') {
+      throw forbidden(
+        'only an owner may send a message: nudge without one to wake it'
+      );
+    }
+
     const result = await runningOf(fleet, id).nudge({
       by: actorOf(request).by,
       text,
@@ -332,7 +345,7 @@ const registerControls = (app, ctx, fleet, mount) => {
     await audit(ctx.services, request, {
       action: 'orchestrator.nudge',
       target: ctx.nodeId,
-      data: { message: Boolean(text), orchestrator: id },
+      data: { message: Boolean(text), orchestrator: id, text },
     });
 
     return result;

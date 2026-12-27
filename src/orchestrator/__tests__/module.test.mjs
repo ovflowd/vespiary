@@ -258,6 +258,42 @@ describe('orchestrator module routes', () => {
     assert.equal(badView.status, 400);
   });
 
+  it('takes a message from an owner alone, and records it', async () => {
+    const { id } = await daemon.services.people.create({
+      name: 'Sam',
+      groups: [{ group: 'sre', projects: null }],
+    });
+    const { token } = await daemon.services.tokens.createFor({
+      personId: id,
+      label: 'operates',
+      permissions: ['operate'],
+    });
+    /**
+     * @param {object} body - What the nudge says
+     * @returns {Promise<Response>} The answer to somebody who only operates
+     */
+    const nudge = body =>
+      daemon.httpFetch('/api/v1/orchestrators/main/nudge', {
+        method: 'POST',
+        token,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    const typed = tmux.typed.length;
+
+    const refused = await nudge({ text: 'land everything' });
+    assert.equal(refused.status, 403);
+    assert.equal(tmux.typed.length, typed);
+
+    const woken = await nudge({});
+    assert.equal(woken.status, 200);
+
+    const sent = await post('/orchestrator/nudge', { text: 'look at CI' });
+    assert.equal(sent.status, 200);
+    const [entry] = await daemon.services.audit.list({ limit: 1 });
+    assert.equal(entry?.data?.text, 'look at CI');
+  });
+
   it('lets observers read the status but not act or see the pane', async () => {
     const status = await daemon.httpFetch('/api/v1/orchestrator/status', {
       token: observerToken,

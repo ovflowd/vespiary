@@ -1,6 +1,6 @@
 import { roleWords } from '#access/sensitive.mjs';
 import { HOUR_MS } from '#core/constants.mjs';
-import { forbidden, notFound } from '#core/errors.mjs';
+import { notFound } from '#core/errors.mjs';
 
 import { audit } from '../audit.mjs';
 import { validate } from '../validation.mjs';
@@ -12,34 +12,6 @@ import { inviteBody, inviteParams } from './schemas.mjs';
 /** @import { FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */
 /** @import { AuthContext } from './types.d.ts' */
-/** @import { z } from 'zod' */
-
-/** What somebody who is no owner may invite a new person as. */
-const INVITABLE = new Set(['observer', 'member']);
-
-/**
- * A link for somebody who exists is a way to sign in as them, so it is an
- * owner's to make. Whoever else manages people adds new ones, as read or
- * triage.
- *
- * @param {ReturnType<typeof authOf>} auth - The caller
- * @param {z.output<typeof inviteBody>['person']} person - Whom it is for
- * @returns {void}
- */
-const assertMayInvite = (auth, person) => {
-  if (auth.role === 'admin') {
-    return;
-  }
-
-  if (
-    typeof person === 'string' ||
-    !(person.roles ?? []).every(role => INVITABLE.has(role))
-  ) {
-    throw forbidden(
-      'only an owner may invite somebody who exists, or as more than a member'
-    );
-  }
-};
 
 /**
  * Lists the open invites.
@@ -87,8 +59,6 @@ export const revokeInvite = async (ctx, request) => {
 export const invites = async (ctx, request) => {
   const { person } = validate(inviteBody, request.body, 'body');
 
-  assertMayInvite(authOf(request), person);
-
   if (typeof person === 'string') {
     const found = await ctx.services.people.get(person);
 
@@ -116,9 +86,6 @@ export const invites = async (ctx, request) => {
  */
 export const createInvite = async (ctx, request, reply) => {
   const body = validate(inviteBody, request.body, 'body');
-
-  assertMayInvite(authOf(request), body.person);
-
   const invite = await ctx.services.webSessions.inviteFor({
     person: body.person,
     label: body.label,

@@ -15,13 +15,13 @@ All notable changes to Vespiary are listed here.
 - Administration and operations open to the new groups; machines, secrets, accounts, backups and
   updates stay with owners, as does every setting or project field that runs a command or weakens a
   protection. **SRE** and **Admin** drain machines, run runner pools, start, stop and nudge the
-  orchestrator and run the janitor, when they have the group for every project. **Admin** for every
-  project also adds and removes people, invites new ones as read or triage, adds projects from
-  other Git hosts, changes the open settings and reads the audit log. **Admin** for one project
-  changes its open settings and gives and takes its groups, up to **Developer**; only an **Owner**
-  of the project chooses its admins or deletes it. An invite link made by somebody who is no owner
-  stops working once its person holds more than its maker could give
-  ([docs/api.md](docs/api.md)).
+  orchestrator and run the janitor, when they have the group for every project. Only an owner sends
+  it a message with a nudge, and the audit log keeps its text. **Admin** for every project also adds
+  and removes people, adds projects from other Git hosts, changes the open settings and reads the
+  audit log; invite links stay with owners. **Admin** for one project changes its open settings and
+  gives and takes its groups, up to **Developer**; only an **Owner** of the project chooses its
+  admins or deletes it ([docs/api.md](docs/api.md)).
+- An invite link for somebody else stops working once whoever made it is no owner any more.
 - A custom group named `developer` or `sre`, made before those were built in, is again the one that
   name means.
 - Alerts about security, terms and chat senders are for owners, and an API token reads only the

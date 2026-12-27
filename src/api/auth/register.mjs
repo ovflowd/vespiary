@@ -7,7 +7,6 @@ import {
 
 import {
   conflict,
-  hasErrorCode,
   invalid,
   notFound,
   unauthenticated,
@@ -15,7 +14,6 @@ import {
 } from '#core/errors.mjs';
 import { removeCliLogins } from '#git/cli-login.mjs';
 import { SERVER } from '#services/git-personal.mjs';
-import { assertMayGrant } from '#services/members.mjs';
 
 import { validate } from '../validation.mjs';
 import { giverOf, recordPasskey, toPasskey } from './passkeys.mjs';
@@ -356,40 +354,22 @@ const verifyAttestation = async (request, { body, ceremony }) => {
 };
 
 /**
- * Whoever made a link holds it. So one made by somebody who is no owner works
- * only while they could still take everything from its person: an owner who
- * has given that person more since would otherwise give the maker it too.
+ * Whoever made a link holds it, and only an owner may hold one for somebody
+ * else. So it stops working once its maker is no owner any more.
  *
  * @param {AuthContext} ctx - The auth route context
  * @param {{ by: string | null, personId: string | null }} invite - Who made
  * the link, and whom it is for
  * @returns {Promise<boolean>} Whether it still works
  */
-const withinMaker = async ({ services }, { by, personId }) => {
-  if (!by || by === SERVER || !personId) {
+const byAnOwner = async ({ services }, { by, personId }) => {
+  if (!by || by === SERVER || by === personId) {
     return true;
   }
 
   const maker = await orNull(services.people.get(by, { idOnly: true }));
 
-  if (!maker || maker.roles.includes('owner')) {
-    return Boolean(maker);
-  }
-
-  const person = await services.people.get(personId, { idOnly: true });
-  const projects = await services.projects.list();
-
-  try {
-    assertMayGrant(maker, { before: person, after: null }, projects);
-
-    return true;
-  } catch (error) {
-    if (hasErrorCode(error, 'E_FORBIDDEN')) {
-      return false;
-    }
-
-    throw error;
-  }
+  return Boolean(maker?.roles.includes('owner'));
 };
 
 /**
@@ -428,7 +408,7 @@ const recheckPurpose = async (ctx, request, ceremony) => {
   if (ceremony.purpose === 'invite') {
     const consumed = await webSessions.consumeInvite(secret);
     const good = await (consumed
-      ? withinMaker(ctx, consumed)
+      ? byAnOwner(ctx, consumed)
       : Promise.resolve(false));
 
     if (!consumed || !good) {

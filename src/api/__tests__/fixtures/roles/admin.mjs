@@ -12,7 +12,7 @@ export const ADMIN_ROUTES = {
     refusedOnly: true,
   },
   'GET /api/v1/auth/invites': 'owner',
-  'POST /api/v1/auth/invites': 'manage@S',
+  'POST /api/v1/auth/invites': 'owner',
   'DELETE /api/v1/auth/invites/:id': 'owner',
   'POST /api/v1/auth/invites/check': 'public',
   'POST /api/v1/auth/login/options': 'public',

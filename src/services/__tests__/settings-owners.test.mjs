@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { syncBuiltinESMExports } from 'node:module';
+import os from 'node:os';
 import { describe, it } from 'node:test';
 
 import { z } from 'zod';
@@ -522,6 +524,27 @@ describe('what somebody who is no owner may set', () => {
     );
   });
 
+  it('takes its own host name for this server', t => {
+    const mocked = t.mock.method(os, 'hostname', () => 'Build.Example.com');
+    syncBuiltinESMExports();
+    t.after(() => {
+      mocked.mock.restore();
+      syncBuiltinESMExports();
+    });
+    const fields = { name: 'web', sourceKind: 'git' };
+
+    for (const source of [
+      'https://build.example.com/web.git',
+      'git@BUILD.example.com.:web.git',
+    ]) {
+      assert.deepEqual(
+        ownerNewProjectFields({ ...fields, source }),
+        ['source'],
+        source
+      );
+    }
+  });
+
   it('adds a Git project on another host and nothing of this server', () => {
     const fields = {
       name: 'web',
@@ -546,6 +569,10 @@ describe('what somebody who is no owner may set', () => {
       'ssh://git@[::1]/web.git',
       'https://build.localhost/web.git',
       'git@server:web.git',
+      'https://nas.local/web.git',
+      'ssh://git@NAS.local.:22/web.git',
+      'https://localhost.localdomain4/web.git',
+      'git@localhost6.localdomain6:web.git',
     ]) {
       assert.deepEqual(
         ownerNewProjectFields({ ...fields, source }),

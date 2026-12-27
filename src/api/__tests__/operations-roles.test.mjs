@@ -405,47 +405,51 @@ describe('an admin of every project', () => {
     assert.deepEqual(found, [403, 403, 403, 403, 403, 200, 200, 403, 403, 204]);
   });
 
-  it('invites new people only, as read or triage', async () => {
+  it('adds people, and gives nobody a way to be one of them', async () => {
     const admin = await signIn('admin');
-    await newPerson('Gil');
+    const added = await send(admin.headers, 'POST', '/people', { name: 'Gil' });
+    const second = `/people/${added.body.id}`;
     const found = await statuses(admin.headers, [
+      ['PUT', `${second}/groups`, { project: null, groups: ['developer'] }],
+      ['POST', '/auth/invites', { person: added.body.id }],
       ['POST', '/auth/invites', { person: { name: 'Hal' } }],
-      ['POST', '/auth/invites', { person: 'Gil' }],
       ['POST', '/auth/invites', { person: admin.name }],
-      ['POST', '/auth/invites', { person: { name: 'Gil' } }],
+      ['GET', '/auth/invites'],
+      ['POST', '/auth/register/options', { person: added.body.id }],
+      ['PATCH', `/auth/passkeys/cred-${admin.name}`, { person: added.body.id }],
+      ['POST', `${second}/identities`, { platform: 'slack', id: 'U9' }],
+      ['POST', `${second}/link-code`, {}],
       [
         'POST',
-        '/auth/invites',
-        { person: { name: 'Ida', roles: ['approver'] } },
+        '/tokens',
+        { label: 'gil', permissions: ['approve'], person: added.body.id },
       ],
-      ['POST', '/auth/invites', { person: { name: 'Ida', roles: ['owner'] } }],
-      ['GET', '/auth/invites'],
     ]);
 
-    assert.deepEqual(found, [201, 403, 403, 409, 403, 403, 403]);
+    assert.equal(added.status, 201);
+    assert.deepEqual(found, [200, 403, 403, 403, 403, 401, 403, 403, 403, 403]);
   });
 
-  it('ends the link of an admin once its person holds more', async () => {
-    const admin = await signIn('admin');
+  it('ends the link of an owner who no longer is one', async () => {
     const owner = await signIn('owner');
 
-    for (const [name, raised, expected] of /** @type {const} */ ([
-      ['Kim', null, 201],
-      ['Lou', 'developer', 201],
-      ['Max', 'owner', 401],
+    for (const [name, demoted, expected] of /** @type {const} */ ([
+      ['Kim', false, 201],
+      ['Lou', true, 401],
     ])) {
-      const invite = await send(admin.headers, 'POST', '/auth/invites', {
+      const maker = await signIn('owner');
+      const invite = await send(maker.headers, 'POST', '/auth/invites', {
         person: { name },
       });
 
       assert.equal(invite.status, 201, name);
 
-      if (raised) {
+      if (demoted) {
         const { status } = await send(
           owner.headers,
           'PATCH',
-          `/people/${invite.body.person.id}`,
-          { groups: [{ group: raised, projects: null }] }
+          `/people/${maker.id}`,
+          { groups: [{ group: 'admin', projects: null }] }
         );
 
         assert.equal(status, 200, name);

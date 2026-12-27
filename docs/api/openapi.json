@@ -15784,7 +15784,7 @@
           "Orchestrators"
         ],
         "summary": "Nudge the `main` orchestrator",
-        "description": "Roles: `admin`.\n\nTypes a one-line nudge, or `text`, into its pane; never while a dialog is open. Also a person who operates every project.",
+        "description": "Roles: `admin`.\n\nTypes a one-line nudge, or `text`, into its pane; never while a dialog is open. Also a person who operates every project. Only an owner may send `text`.",
         "requestBody": {
           "required": false,
           "content": {
@@ -16492,7 +16492,7 @@
           "Orchestrators"
         ],
         "summary": "Nudge an orchestrator",
-        "description": "Roles: `admin`.\n\nTypes a one-line nudge, or `text`, into its pane; never while a dialog is open. Also a person who operates every project.",
+        "description": "Roles: `admin`.\n\nTypes a one-line nudge, or `text`, into its pane; never while a dialog is open. Also a person who operates every project. Only an owner may send `text`.",
         "parameters": [
           {
             "name": "id",
@@ -25944,7 +25944,7 @@
           "Sign-in"
         ],
         "summary": "Create an invite",
-        "description": "Roles: `admin`.\n\nA link that adds one passkey for `person`, with its code in `url` and the `idHash` that revokes it: a person by id or name, or `{ name, roles }` to add them (a `member` unless `roles` says otherwise). Their roles decide what the passkey may do: an owner is an admin, anyone else reads and takes only the actions their permissions give. Used, a link that somebody else made for a person removes the Git accounts they connected. Also a dashboard person who manages every project, only to add a new person as `observer` or `member`.",
+        "description": "Roles: `admin`.\n\nA link that adds one passkey for `person`, with its code in `url` and the `idHash` that revokes it: a person by id or name, or `{ name, roles }` to add them (a `member` unless `roles` says otherwise). Their roles decide what the passkey may do: an owner is an admin, anyone else reads and takes only the actions their permissions give. Used, a link that somebody else made for a person removes the Git accounts they connected.",
         "requestBody": {
           "required": true,
           "content": {

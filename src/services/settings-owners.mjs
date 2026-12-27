@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 
 import { PROVIDER_IDS } from '#config/constants.mjs';
@@ -383,7 +384,8 @@ const isHosted = source => {
 
   return (
     /\.[a-z][a-z0-9-]*$/.test(host) &&
-    !/\.(?:localhost|localdomain)$/.test(host)
+    !/\.(?:local|localhost|localdomain[a-z0-9-]*)$/.test(host) &&
+    host !== hostname().toLowerCase()
   );
 };
 

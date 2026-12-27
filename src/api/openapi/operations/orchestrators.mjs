@@ -85,7 +85,7 @@ const controls = named => {
       id: `nudgeOrchestrator${suffix}`,
       ...common,
       summary: `Nudge ${which}`,
-      description: `Types a one-line nudge, or \`text\`, into its pane; never while a dialog is open. ${OPERATES}`,
+      description: `Types a one-line nudge, or \`text\`, into its pane; never while a dialog is open. ${OPERATES} Only an owner may send \`text\`.`,
       body: nudgeBody,
     },
   ];
