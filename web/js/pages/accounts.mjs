@@ -126,9 +126,10 @@ const useAccounts = () =>
  * Credentials the agents run with, grouped by provider, and the CLIs installed
  * on this node: the Agents section of the Integrations page.
  *
+ * @param {{reviews?: Map<string, () => Promise<boolean>>}} props - Outstanding terms from Installed
  * @returns {Markup} The panel
  */
-export const AccountsPanel = () => {
+export const AccountsPanel = ({ reviews } = {}) => {
   const accounts = useAccounts();
   const windows = useWindowsByAccount();
   const [dialog, setDialog] = useState(
@@ -169,6 +170,7 @@ export const AccountsPanel = () => {
           account =>
             html`<${AccountRow}
               account=${account}
+              onReview=${reviews?.get(account.id)}
               windows=${windows.get(account.id)}
               reload=${accounts.reload}
               onReplace=${(/** @type {any} */ replacing) => setDialog({ replacing })}

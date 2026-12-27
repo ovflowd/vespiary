@@ -5,6 +5,7 @@ import { AUTH_KIND_LABELS, SECOND_MS } from '../lib/constants.mjs';
 import { dateTime, providerLabel, sentenceCase } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { canSignIn } from '../lib/login.mjs';
+import { status } from '../lib/status.mjs';
 import { toast } from '../lib/toast.mjs';
 import { useTick } from '../lib/use-poll.mjs';
 import { useResource } from '../lib/use-resource.mjs';
@@ -178,18 +179,28 @@ export const accountMethod = ({ provider, authKind }) =>
 /**
  * Open a guided sign-in for this account.
  *
- * @param {{ account: any, onLogin: (account: any) => void }} props - Account and dialog opener
+ * @param {{ account: any, again?: boolean, onLogin: (account: any) => void }} props - Account and dialog opener
  * @returns {Markup} The button
  */
-export const SignInButton = ({ account, onLogin }) =>
-  html`<button
+export const SignInButton = ({ account, onLogin, again = false }) => {
+  const current = status.value;
+  const session = current?.orchestrator;
+  const waiting =
+    session?.state === 'needs_login' &&
+    session.nodeId === current?.node?.id &&
+    session.accountId &&
+    session.accountId === (account.ref ?? account.id);
+  const primary = !again || waiting;
+  const label = primary ? 'Sign in' : 'Sign in again';
+  return html`<button
     type="button"
-    class="small"
+    class=${primary ? 'small primary' : 'small'}
     onClick=${() => onLogin(account)}
-    aria-label=${`Sign in to ${account.label}`}
+    aria-label=${account.label ? `${label} to ${account.label}` : undefined}
   >
-    <${Icon} name="login" />Sign in
+    <${Icon} name="login" />${label}
   </button>`;
+};
 
 /**
  * Check a credential and refresh its status.

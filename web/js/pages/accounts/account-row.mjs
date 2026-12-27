@@ -27,6 +27,7 @@ import { toast } from '../../lib/toast.mjs';
 /**
  * @typedef {object} AccountRowProps
  * @property {any} account - An entry of GET /accounts
+ * @property {() => Promise<boolean>} [onReview] - Accept outstanding terms
  * @property {any[]} [windows] - Its usage windows from GET /usage/limits
  * @property {() => void} reload - Reloads the accounts
  * @property {(account: any) => void} onReplace - Opens the replace-credential
@@ -59,17 +60,16 @@ const removeAccount = async account => {
 };
 
 /**
- * A sign-in while the account needs one and its test as buttons, everything
- * else in its menu.
+ * Keep guided sign-in and testing visible alongside the management menu.
  *
  * @param {Omit<AccountRowProps, 'onWeight'>} props - The account, a reload, and
  * the dialog openers
  * @returns {Markup} The buttons
  */
-const AccountControls = ({ account, reload, onReplace, onLogin }) => {
+const AccountControls = ({ account, onReview, reload, onReplace, onLogin }) => {
   const id = encodeURIComponent(account.id);
   const state = useAccountState(account);
-  const signIn = needsSignIn(account, state) && canSignIn(account);
+
   /** Enables or disables the account. */
   const toggle = async () => {
     await api.patch(`/accounts/${id}`, { enabled: !account.enabled });
@@ -82,20 +82,21 @@ const AccountControls = ({ account, reload, onReplace, onLogin }) => {
       reload();
     }
   };
-  return html`${signIn && html`<${SignInButton} account=${account} onLogin=${onLogin} />`}
+  const login = onReview
+    ? html`<${ActionButton}
+        opensDialog=${true}
+        class="small"
+        onClick=${onReview}
+        >Review terms<//
+      >`
+    : html`<${SignInButton}
+        account=${account}
+        again=${!needsSignIn(account, state)}
+        onLogin=${onLogin}
+      />`;
+  return html`${isAdmin() && canSignIn(account) && login}
     <${TestButton} account=${account} reload=${reload} />
     <${ActionMenu} label=${`More actions for ${account.label}`}>
-      ${
-        state.text === 'ok' && canSignIn(account)
-          ? html`<button
-              type="button"
-              class="small ghost"
-              onClick=${() => onLogin(account)}
-            >
-              <${Icon} name="login" />Sign in again
-            </button>`
-          : null
-      }
       ${
         account.authKind === 'cli_login'
           ? null
@@ -156,6 +157,7 @@ const Weight = ({ account, onWeight }) => {
  */
 export const AccountRow = ({
   account,
+  onReview,
   windows,
   reload,
   onReplace,
@@ -186,6 +188,7 @@ export const AccountRow = ({
     <${ActionsCell}>
       <${AccountControls}
         account=${account}
+        onReview=${onReview}
         reload=${reload}
         onReplace=${onReplace}
         onLogin=${onLogin}

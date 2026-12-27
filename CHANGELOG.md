@@ -4,6 +4,10 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Owners can sign in to agent accounts directly on both **Agents** and **Installed**, even
+  after a previous successful check or a network error. The dashboard identifies the node
+  handling sign-in and explains how to sign in elsewhere. Update the dashboard node first.
+
 - Give automatic reviews a private pnpm store and private XDG directories during setup
   so installs can run without writing to shared caches. Update the nodes that run reviews.
 

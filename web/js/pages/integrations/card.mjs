@@ -1,4 +1,4 @@
-import { needsSignIn } from '../../components/account-status.mjs';
+import { needsSignIn, SignInButton } from '../../components/account-status.mjs';
 import { ActionMenu } from '../../components/action-menu.mjs';
 import {
   AgentDefault,
@@ -231,7 +231,10 @@ const Manage = ({ item, onSignIn, reload }) => {
       ><${Icon} name="link" />Open ${GROUP_TITLES[item.group]}</a
     >
     ${
-      item.signIn && !needsSignIn(item) && item.status !== 'disabled'
+      item.group !== 'agent' &&
+      item.signIn &&
+      !needsSignIn(item) &&
+      item.status !== 'disabled'
         ? html`<button
             type="button"
             class="small ghost"
@@ -271,6 +274,9 @@ export const IntegrationItem = ({
 }) => {
   const manage = sectionPath(sectionOf(item.group));
   const blocked = needsReview(item);
+  const required = needsSignIn(item);
+  const showLogin =
+    !blocked && item.signIn && (item.group === 'agent' ? isAdmin() : required);
   const reason = blocked
     ? 'Review the current terms before testing or managing this integration.'
     : null;
@@ -292,14 +298,12 @@ export const IntegrationItem = ({
     <${CardActions}
       leading=${html` ${blocked ? null : html`<${NextStep} item=${item} manage=${manage} onPair=${onPair} />`}
       ${
-        !blocked && needsSignIn(item)
-          ? html`<button
-              type="button"
-              class="small"
-              onClick=${() => onSignIn(item)}
-            >
-              <${Icon} name="login" />Sign in
-            </button>`
+        showLogin
+          ? html`<${SignInButton}
+              account=${item}
+              again=${!required}
+              onLogin=${onSignIn}
+            />`
           : null
       }`}
     >
