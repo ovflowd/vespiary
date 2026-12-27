@@ -109,6 +109,9 @@ export interface LoginCopy {
  * restarted daemon can pick the job up again. Holds the lease token, which is why it is deleted when the job ends.
  */
 export interface JobState {
+  /** Old wrapper status cannot certify a checkout being updated. */
+  refreshing?: string;
+  previousReport?: string;
   hookCommands?: Commands;
   job: ExecJob;
   /** This launch: status and pid files of another one are ignored. */
@@ -155,6 +158,12 @@ export interface JobState {
 
 /** A job this node runs, with what only lives in memory. */
 export interface TrackedJob {
+  /** Kept in memory only, never read back from the job directory. */
+  continuation?: {
+    env: Record<string, string>;
+    spec: LaunchSpec;
+    args: string[];
+  };
   usageWrite?: Promise<void>;
   nextUsageAt?: number;
   lastUsage?: string;

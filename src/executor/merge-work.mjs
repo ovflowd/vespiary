@@ -110,7 +110,16 @@ export async function loadMerge(context, workspace, commits, auth) {
 export async function mergeTree(context, options, ours, base) {
   try {
     const tree = await context.run(
-      ['merge-tree', '--write-tree', '-z', '--no-messages', ours, base],
+      [
+        '-c',
+        'merge.conflictStyle=zdiff3',
+        'merge-tree',
+        '--write-tree',
+        '-z',
+        '--no-messages',
+        ours,
+        base,
+      ],
       options
     );
     return { tree: tree.split('\0')[0].trim(), entries: [] };
@@ -231,6 +240,26 @@ export async function protectIgnored(context, options, tree, gitDir) {
  * @returns {string} A confirmation filename scoped to the target base.
  */
 export const confirmationFile = base => `merge-resolved-${base}`;
+
+/** @param {string} base - Current target
+ * @param {boolean} conflicts - Whether resolution is needed
+ * @param {boolean} finished - Whether the conflicts are all that is left to do
+ * @returns {string}
+ * Guidance for the agent about staged changes and remaining checks.
+ */
+export const mergeInstructions = (base, conflicts, finished) => {
+  const next = conflicts
+    ? `Resolve conflicts on disk and remove all conflict markers. After resolving ALL binary and structural conflicts (including deletions), confirm the on-disk result with touch "$TMPDIR/${confirmationFile(base)}".`
+    : 'Preserve the merged changes.';
+  const [before, checks] =
+    conflicts && finished
+      ? [
+          ' An earlier run finished this job. Its work is in this checkout, so do not start over.',
+          'Rerun only the checks that the files in conflict affect, not all of them.',
+        ]
+      : ['', 'Rerun checks on this tree.'];
+  return `The executor merged base ${base}.${before} ${next} ${checks} The executor stages and commits the result.`;
+};
 
 /** Return only marker fragments, even for blobs larger than the command output limit.
  * @param {WorkspaceContext} context - Git runner

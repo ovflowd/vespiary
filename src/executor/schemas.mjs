@@ -25,6 +25,7 @@ export const launchSpecSchema = z.strictObject({
       commands: z.array(z.array(z.string()).min(1)),
       root: z.string().min(1),
       resumeArgs: z.array(z.string()),
+      recheck: z.string().min(1).max(200).optional(),
       env: z.array(z.string()),
     })
     .optional(),
@@ -93,6 +94,7 @@ const tokenCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
  */
 export const jobStatusSchema = z.object({
   gatePassed: z.boolean().optional(),
+  rechecked: z.boolean().optional(),
   gateFailureSummary: z.string().max(1200).optional(),
   mergeReport: z.array(z.string().max(100)).max(64).optional(),
   checkProblems: z.array(z.string().max(300)).max(64).optional(),

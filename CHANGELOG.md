@@ -4,6 +4,10 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Update writable jobs before launch and publication when their target moves. The executor
+  combines independent Markdown list additions and resumes the same agent session for conflicts
+  when available. Queued and running jobs no longer show an earlier stale-base error. Update the
+  primary for job status and each executor for automatic recovery, in either order.
 - Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
   commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
   preserves host rejection details during landing. See [push protections](docs/security.md) for

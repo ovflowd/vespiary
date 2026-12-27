@@ -77,7 +77,7 @@ const isMigrationLine = line => {
 /** Combine independent additions only for recognized list formats.
  * @param {Hunk} h - Conflict in which both sides only add something
  * @returns {string|undefined} The entries of the target as they are, then the new ones */
-const combined = ({ path, main, incoming, after }) => {
+export const combined = ({ path, main, incoming, after }) => {
   if (path === 'src/store/migrations/index.mjs') {
     const left = main.trimEnd().split(CONFLICT_NEWLINE);
     const right = incoming.trimEnd().split(CONFLICT_NEWLINE);
@@ -155,7 +155,7 @@ const deterministic = async (h, base) => {
  * @returns {string}
  * Replacement text with the original boundary newline preserved.
  */
-const terminated = (resolution, block) => {
+export const terminated = (resolution, block) => {
   if (!resolution) {
     return '';
   }

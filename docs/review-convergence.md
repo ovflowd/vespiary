@@ -235,28 +235,32 @@ environment and keeps their output in the job log. It sends failing output back 
 same provider session for up to two repair turns. A job that exhausts the gate ends with
 `blocked: gate failing` and the failing command's diagnostics.
 
-The target branch often moves while a job runs. When the job finishes, the executor
-fetches the newest target and tries the merge without changing the checkout:
+Before a writable job starts, the executor merges any newer target into the checkout,
+keeping the job's edits. It fetches the target again before publishing the branch.
 
-- **It merges.** The job finishes and pushes its branch as it is, on the commit it was
-  checked on. Entries that both sides added to a list merge too, for example in a changelog
-  with one line per entry. The
-  [merge queue](merge-queue.md#automatic-replay-and-conflict-repair) uses the same rule. The
-  result records the tested commit as `baseCommit` and the newest target as `targetCommit`.
-  The job page and the review say that the target has moved since.
-- **It conflicts.** The job goes back to its agent on the same node without spending an
-  attempt. The agent finds its finished work merged with the target, resolves the conflicts
-  and reruns the checks they affect. The project checks above run again as well.
-- **It still conflicts after going back three times.** The job finishes and pushes its branch
-  anyway. `targetConflicts` lists the files. An alert, the job's result and the job page name
-  them.
+- **Clean merge.** When a review or the [merge queue](merge-queue.md) checks the result
+  later, the executor can publish the updated branch directly. It combines independent
+  additions to Markdown lists such as a changelog, keeping the target entries first.
+  It runs configured project checks on the merged files and asks the agent for help if
+  they fail. Pre-push hooks still run.
+- **Conflict.** The executor asks the same provider session to resolve the conflicts and
+  rerun the affected checks. Configured project checks run again. The job stays running
+  under its original lease and deadline. If the session is unavailable, for example
+  after a daemon restart, the job can go back to the same node with its edits intact.
+  Neither path spends a retry attempt. Provider usage still counts.
+- **No later check.** When neither reviews nor the merge queue cover the target, the agent
+  must recheck the merged work even after a clean merge.
 
-This needs a later check of the result, so it applies when the project has reviews on or
-its [merge queue](merge-queue.md) lands on the job's target. No job pushes to its target
-itself. In a project with neither, the job's branch is all that Vespiary checks before a
-person or the Git host merges it. There, a job goes back whenever the target moved, reruns
-all its checks on the merged result, and fails after three times. Integration jobs of the merge queue follow the
-[queue's own rules](merge-queue.md#failure-handling).
+The executor bounds refresh turns and same-node retries to prevent a busy target from
+keeping a job running indefinitely. After three refresh turns with a later check, it can
+publish the tested branch with the newer target recorded as `targetCommit`. It also keeps
+the tested base if the work already landed or the target history was rewritten. Remaining
+conflicts appear in `targetConflicts`, an alert and the job result. Without a later check,
+exhausting the same-node retries fails the job. A retry clears the previous stale-base
+error from the active job and keeps the reason in its event history.
+
+Jobs never push to the target itself. Integration jobs follow the
+[merge queue's own rules](merge-queue.md#failure-handling).
 
 A review starts with the same check. It keeps the pinned commit, and its diff has only the
 work's own changes: what the target gained later is left out, and so is what a fix took in

@@ -1,16 +1,21 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { USAGE_SETTLEMENT_FEATURE } from '#cluster/constants.mjs';
-import { writeFileAtomic } from '#core/atomic-write.mjs';
+import { writeFileAtomic, writeJsonAtomic } from '#core/atomic-write.mjs';
 import { hasErrorCode, unavailable } from '#core/errors.mjs';
 
 import { cleanup, failPreparation } from './cleanup.mjs';
-import { PID_WAIT, STOP_FILE, WRAPPER_LOG_FILE } from './constants.mjs';
+import {
+  LAUNCH_FILE,
+  PID_WAIT,
+  STOP_FILE,
+  WRAPPER_LOG_FILE,
+} from './constants.mjs';
 import { configured, installed, supportedProperties } from './controls.mjs';
 import { recordWrapper, beginFinishing } from './job-end.mjs';
-import { newTrackedJob, readPid } from './job-files.mjs';
+import { newTrackedJob, readPid, resetAttempt } from './job-files.mjs';
 import { askToLaunch } from './launcher-health.mjs';
 import { launchWrapper, systemdAvailable } from './launcher.mjs';
 import { POOL_SLICE, startIsolatedLimits } from './pool/cgroup.mjs';
@@ -27,6 +32,7 @@ import { signalStop, stopJob } from './stop.mjs';
  *   ExecJob,
  *   ExecutorRuntime,
  *   JobLimits,
+ *   JobStatus,
  *   LauncherKind,
  *   PidInfo,
  *   PreparedJob,
@@ -239,16 +245,15 @@ const startWrapper = async (
 };
 
 /**
- * Prepares the job and starts its wrapper, unless it was stopped meanwhile.
+ * Starts its wrapper, unless it was stopped meanwhile.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
+ * @param {PreparedJob} prepared - Launch inputs
  * @returns {Promise<PreparedJob | null>} What was prepared, or null when the
  * job stopped before it started
  */
-const prepareAndStart = async (runtime, item) => {
-  await assertServer(runtime, item.state.job.provider);
-  const prepared = await prepare(runtime, item);
+const startPrepared = async (runtime, item, prepared) => {
   const executor = await runtime.ctx.services.settings.get('executor');
   const launcher = await chooseLauncher(runtime, executor, prepared.env);
   const { queue } = runtime;
@@ -258,7 +263,10 @@ const prepareAndStart = async (runtime, item) => {
     job.agent &&
     'remote' in queue &&
     queue.supports(USAGE_SETTLEMENT_FEATURE);
-  if (!item.stopping && (job.kind === 'review' || replacedUsageAttempt)) {
+  if (
+    !item.stopping &&
+    (item.finishing || job.kind === 'review' || replacedUsageAttempt)
+  ) {
     // A review must clear Stop before its wrapper can run. Register remote
     // replacements here too so settlement can verify the new attempt.
     await queue.markRunning(item.id, item.token, {
@@ -353,7 +361,9 @@ export const launch = async (runtime, job) => {
   runtime.tracked.set(job.id, item);
   let prepared;
   try {
-    prepared = await prepareAndStart(runtime, item);
+    await assertServer(runtime, job.provider);
+    const inputs = await prepare(runtime, item);
+    prepared = await startPrepared(runtime, item, inputs);
   } catch (error) {
     const ending = beginFinishing(runtime, item);
     if (!ending) {
@@ -372,3 +382,63 @@ export const launch = async (runtime, job) => {
     await markStarted(runtime, item, prepared);
   }
 };
+
+/** Start another wrapper under the original lease, deadline and login.
+ * @param {ExecutorRuntime} runtime - Worker
+ * @param {TrackedJob} item - Ended wrapper, still holding its slot
+ * @param {string[]} args - Validated provider continuation
+ * @param {JobStatus} [prior] - Recheck a clean merge before asking for help
+ */
+export async function resumeWork(runtime, item, args, prior) {
+  const { state, continuation } = item;
+  const { workspace, job } = state;
+  if (!continuation || !workspace?.baseUpdate) {
+    throw unavailable('Missing continuation for the updated checkout');
+  }
+  const { spec, env } = continuation;
+  const files = runtime.paths.job(item.id);
+  const permissions = runtime.isolated ? { mode: 0o640 } : {};
+  item.resourceWatch?.abort();
+  item.pid = null;
+  item.quiet = undefined;
+  item.lastUsage = undefined;
+  item.nextStatusAt = undefined;
+  state.wrapper = undefined;
+  state.attempt = randomUUID();
+  state.phase = 'preparing';
+  delete state.refreshing;
+  state.previousReport = prior?.resultText;
+  state.usageRecorded = false;
+  await saveState(runtime.paths, item);
+  await resetAttempt(runtime.paths, job);
+  await writeFileAtomic(
+    files.prompt,
+    `${workspace.baseUpdate}\nFinish the original task and preserve its required final report.\n`,
+    permissions
+  );
+  await writeJsonAtomic(
+    join(files.dir, LAUNCH_FILE),
+    {
+      ...spec,
+      gate: spec.gate && {
+        ...spec.gate,
+        recheck: prior?.sessionId ?? undefined,
+      },
+      attempt: state.attempt,
+      args,
+      setup: null,
+      pendingMerge: workspace.pendingMerge,
+    },
+    permissions
+  );
+  state.guard = await runtime.workspaces.snapshot(workspace.commonDir);
+  const prepared = await startPrepared(runtime, item, {
+    env,
+    workspace,
+    account: null,
+  });
+  if (prepared) {
+    await markStarted(runtime, item, prepared);
+    item.finishing = false;
+  }
+}

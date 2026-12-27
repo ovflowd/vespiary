@@ -152,7 +152,7 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
       lease_node = NULL, lease_token = NULL, lease_expires_at = NULL, pid = NULL, started_at = NULL, metadata = ?`,
     params: [
       Number(failure.baseRetry),
-      ...common,
+      ...(failure.baseRetry ? [common[0], null, null] : common),
       availableAt,
       now,
       toJson(metadata),
