@@ -159,7 +159,7 @@ const reviewSpec = (item, { root, baseCommit, instructions = [] }) => ({
  * @param {TrackedJob} item - The job
  * @param {LaunchSpecInput} input - The provider's invocation, where it runs,
  * the setup and the job timeout
- * @returns {Promise<void>}
+ * @returns {Promise<LaunchSpec>} Trusted wrapper configuration
  */
 export const writeLaunchSpec = async (runtime, item, input) => {
   const { job, attempt, model } = item.state;
@@ -208,11 +208,13 @@ export const writeLaunchSpec = async (runtime, item, input) => {
     setup: input.setup,
   };
   await configureHooks(runtime, item, input, spec);
+
   await writeJsonAtomic(
     join(runtime.paths.job(job.id).dir, LAUNCH_FILE),
     spec,
     runtime.isolated ? { mode: 0o640 } : {}
   );
+  return spec;
 };
 
 /**

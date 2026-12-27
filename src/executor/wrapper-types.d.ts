@@ -40,6 +40,7 @@ export type StatusReason =
 
 export interface JobStatus {
   gatePassed?: boolean;
+  rechecked?: boolean;
   gateFailureSummary?: string;
   mergeReport?: string[];
   /** Why a check could not run, or an empty text, in the same order. */
