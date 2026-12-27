@@ -42,15 +42,33 @@ it('queues a single repair only for verified squash conflicts', async () => {
   }
 });
 
-for (const scenario of ['retry', 'disabled', 'exhausted']) {
+for (const scenario of [
+  'retry',
+  'disabled',
+  'exhausted',
+  'limited',
+  'manual',
+]) {
   it(`verifies hunk workers and queue policy (${scenario})`, async () => {
     await using t = await createTestServices();
+    const repairModels =
+      scenario === 'limited' ? ['codex:mini', 'codex'] : ['claude', 'codex'];
     const repo = await setup(t, {
       checks: [['npm', 'test']],
-      repairModels: ['claude', 'codex'],
+      repairModels,
+      requireLightweightReview: scenario !== 'manual',
+      approvalMode: scenario === 'manual' ? 'standing' : 'per-entry',
       maxRepairAttempts: scenario === 'exhausted' ? 1 : 2,
     });
     const { p, add, step, finish, head, run } = repo;
+    if (scenario === 'manual') {
+      await control(
+        repo.ctx,
+        { action: 'grant', id: p.id },
+        'person:operator',
+        true
+      );
+    }
     // A diverged target needs integration instead of a fast-forward.
     const base = repo.moved;
     await add();
@@ -69,7 +87,7 @@ for (const scenario of ['retry', 'disabled', 'exhausted']) {
     assert.ok(start.repair?.active, start.reason);
     const worker = await t.services.jobs.get(start.repair.active);
     assert.equal(worker.mode, 'ro');
-    assert.equal(worker.provider, 'claude');
+    assert.equal(worker.provider, repairModels[0].split(':')[0]);
     if (scenario === 'disabled') {
       await t.services.projects.update(p.id, {
         providerOverrides: { land: { enabled: true, conflicts: false } },
@@ -107,13 +125,23 @@ for (const scenario of ['retry', 'disabled', 'exhausted']) {
         ...replay,
         hunks: [{ ...hunk, resolution: 'one two' }],
         comparison: 'combined',
-        equivalent: false,
+        equivalent: scenario === 'manual',
       },
     });
-    const reviewing = await step();
-    assert.ok(reviewing.repair?.review, reviewing.reason);
-    await finish('APPROVED', {});
-    await step();
+    if (scenario !== 'manual') {
+      const reviewing = await step();
+      if (scenario === 'limited') {
+        assert.equal(reviewing.state, 'failed');
+        assert.match(String(reviewing.reason), /review model/);
+        assert.equal(reviewing.repair?.review, undefined);
+        return;
+      }
+      assert.ok(reviewing.repair?.review, reviewing.reason);
+      const reviewer = await t.services.jobs.get(reviewing.repair.review);
+      assert.equal(reviewer.provider, 'claude');
+      await finish('APPROVED', {});
+      await step();
+    }
     const checking = await step();
     assert.equal(checking.state, 'checking', checking.reason);
     await finish('', { baseCommit: head, mergeReport: ['ok'] });
@@ -194,13 +222,15 @@ it('limits standing grants to vetted repairs', () => {
   const granted = (rules, work) => approver(lane, work, 15, rules) === 'owner';
   /** @param {boolean} equivalent - Patch comparison
    * @param {string} [approved] - Commit seen by the reviewer
-   * @returns {{ repair: { policy: string; models: never[]; stage: string; attempts: never[]; report: { files: never[]; intent: string; hunks: never[]; equivalent: boolean; }; approved: string | undefined; }; id: string; priority: number; review: string; head: string; reviewedAt: number; depends: never[]; state: string; candidate: string; }}
+   * @returns {Entry}
    */
   const repaired = (equivalent, approved) => ({
     ...entry,
     repair: {
       policy: '',
-      models: [],
+      models: ['codex'],
+      review: 'review',
+      reviewer: 'codex',
       stage: 'verified',
       attempts: [],
       report: { files: [], intent: '', hunks: [], equivalent },
@@ -213,6 +243,23 @@ it('limits standing grants to vetted repairs', () => {
   assert.equal(granted(policy, repaired(true)), true);
   assert.equal(granted(strict, repaired(true)), false);
   assert.equal(granted(strict, entry), true);
+  const work = repaired(true);
+  assert.ok(work.repair);
+  work.repair.attempts.push({
+    target: 'codex',
+    id: 'worker',
+    status: 'proposed',
+    tokens: 10,
+    duration: 1,
+  });
+  assert.equal(granted(policy, work), false);
+  work.repair.approved = work.candidate;
+  assert.equal(granted(policy, work), false);
+  work.repair.models.push('claude');
+  delete work.repair.reviewer;
+  assert.equal(granted(policy, work), false);
+  work.repair.reviewer = 'claude';
+  assert.equal(granted(policy, work), true);
 });
 
 it('records a regeneration as the integration worker of its entry', async () => {
@@ -313,7 +360,7 @@ it('defers a rejected speculative repair until its predecessor changes', async (
   await using t = await createTestServices();
   const { add, step, finish, base, head, moved, run, ctx, p } = await setup(t, {
     checks: [['npm', 'test']],
-    repairModels: ['claude'],
+    repairModels: ['claude', 'codex'],
     maxRepairAttempts: 1,
   });
   await run('branch', 'other', moved);

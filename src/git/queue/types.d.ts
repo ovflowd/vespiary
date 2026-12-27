@@ -133,6 +133,7 @@ export type Repair = {
   prefix?: string[];
   active?: string;
   review?: string;
+  reviewer?: string;
   approved?: string;
   verified?: { head: string; base: string; parent: string; reason: string };
 };

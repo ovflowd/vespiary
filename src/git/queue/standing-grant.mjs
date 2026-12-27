@@ -9,6 +9,7 @@ import { landingTip, landingUnits } from './batch.mjs';
 import { holdsRight, NEEDS_OWNER } from './landing-approval.mjs';
 import { policyFor } from './policy.mjs';
 import { replaced } from './range-approval.mjs';
+import { vetted } from './repair-policy.mjs';
 import { transient } from './retry.mjs';
 import { failureText } from './summary.mjs';
 
@@ -67,10 +68,6 @@ export function approver(lane, entry, now, policy) {
     return entry.approved;
   }
   const { grant } = lane;
-  const vetted =
-    !repair ||
-    repair.report.equivalent === true ||
-    Boolean(candidate && repair.approved === candidate);
   const parts = [entry, ...carried(lane, entry)];
   const repaired = repair || parts.some(({ gate }) => gate?.of);
   if (
@@ -78,7 +75,7 @@ export function approver(lane, entry, now, policy) {
     grant.until <= now ||
     (entry.unproven && entry.unproven === candidate) ||
     policy.approvalMode !== 'standing' ||
-    !vetted ||
+    (repair && !vetted(repair, candidate)) ||
     (!policy.autoLandAfterRepair && repaired)
   ) {
     return;

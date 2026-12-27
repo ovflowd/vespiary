@@ -14,7 +14,7 @@ const methods = /** @type {const} */ (['squash', 'rebase', 'keep']);
 const checks = [['npm', 'test']];
 const repairs = {
   checks,
-  repairModels: ['claude', 'codex'],
+  repairModels: ['claude:sonnet', 'codex', 'claude:haiku'],
   maxRepairAttempts: 2,
 };
 

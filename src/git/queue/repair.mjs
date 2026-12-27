@@ -12,7 +12,13 @@ import {
   REPAIR_REVIEW_RULE,
 } from './constants.mjs';
 import { trainKey } from './lease.mjs';
-import { fingerprint, targets } from './repair-policy.mjs';
+import {
+  fingerprint,
+  repairWorker,
+  reviewTarget,
+  targets,
+  vetted,
+} from './repair-policy.mjs';
 import { landingMethod } from './reviewed-range.mjs';
 
 /** @import { RepairRequest, Repair, Entry } from './types.d.ts' */
@@ -40,9 +46,7 @@ export async function assertPolicy(ctx, e, policy, landing = false) {
       r.verified.head !== e.candidate ||
       r.verified.base !== e.base ||
       r.verified.parent !== e.review ||
-      (!r.report.equivalent &&
-        policy.requireLightweightReview &&
-        r.approved !== e.candidate))
+      (policy.requireLightweightReview && !vetted(r, e.candidate)))
   ) {
     throw conflict('Missing repair verification');
   }
@@ -104,6 +108,7 @@ export async function retryRepair(request, reason) {
     throw conflict(reason);
   }
   delete r.review;
+  delete r.reviewer;
   delete r.approved;
   delete r.verified;
   delete e.checks;
@@ -149,18 +154,7 @@ const refusal = ({ report }, { valid, text }) =>
  */
 export async function response(request, job, integration) {
   const { ctx, e } = request;
-  const r = e.repair;
-  if (
-    !r ||
-    r.active !== job.id ||
-    job.parentId !== e.id ||
-    job.createdBy !== MERGE_QUEUE_ACTOR.by ||
-    job.mode !== 'ro' ||
-    job.metadata.repairPolicy !== r.policy ||
-    !job.metadata.hunkOnly
-  ) {
-    throw conflict('Invalid repair worker');
-  }
+  const { repair: r, target } = repairWorker(e, job);
   delete r.active;
   const raw = await ctx.services.jobs.readResult(job.id);
   const text = (raw ?? job.resultSummary ?? '').trim();
@@ -171,6 +165,7 @@ export async function response(request, job, integration) {
     usage.outputTokens <= 4096;
   if (r.review === job.id) {
     if (valid && text === 'APPROVED') {
+      r.reviewer = target;
       r.approved = integration.metadata.commit;
       return;
     }
@@ -409,18 +404,17 @@ async function reviewPatch(request, r, job) {
   const { report } = r;
   const { policy } = request;
   const m = job.metadata;
-  // An older node sends no comparison for a result that it found equal. The
-  // leader still compares that result before the push.
-  const reviewable = report.comparison || !report.equivalent;
-  if (
-    reviewable &&
-    policy.requireLightweightReview &&
-    (!r.approved || r.approved !== m.commit)
-  ) {
+  if (policy.requireLightweightReview && !vetted(r, m.commit)) {
     if (!report.comparison || !m.commit) {
       throw conflict('Missing comparison for review');
     }
-    await dispatch(request, r, r.attempts.at(-1)?.target ?? r.models[0], true);
+    const target = reviewTarget(r);
+    if (!target) {
+      throw conflict(
+        'No eligible review model. Add another repair model and retry integration'
+      );
+    }
+    await dispatch(request, r, target, true);
     return true;
   }
   r.stage = 'checking';

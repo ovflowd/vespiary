@@ -436,7 +436,9 @@ with a second name (hard links). It puts a new file with the same mode in place 
 An empty model list inherits `swarm.mergeQueue.repair.models`. Otherwise the default
 order starts with a configured local Ollama worker, then inexpensive Codex and Claude
 models with available accounts, then the original worker. Each distinct target gets
-one attempt, up to four by default. Set an explicit order to control cost and disclosure.
+one attempt, up to four by default. The queue picks the first distinct review model
+from the same list. Include at least two models for agent repairs. If no reviewer is
+eligible, the entry stops. Set an explicit order to control cost and disclosure.
 
 Workers run in scratch without a checkout. They receive unresolved hunks, nearby
 lines, commit messages and a diff summary. The executor accepts ordered replacements
@@ -453,8 +455,8 @@ later changes of the target and the result for each of these files. Configured c
 the target and the candidate as usual. The audit links the original review to the tested SHA.
 
 `autoLandAfterRepair` allows an existing standing grant to apply by default to
-equivalent patches and to the exact commit the lightweight review approved. With that
-review disabled, other repairs need a decision. Set `autoLandAfterRepair` to false to
+equivalent patches without conflicts and to the exact commit the lightweight review
+approved. With that review disabled, conflict repairs need a decision. Set `autoLandAfterRepair` to false to
 require one for every repair.
 Per-entry authorization always requires a fresh decision for the tested pair.
 
