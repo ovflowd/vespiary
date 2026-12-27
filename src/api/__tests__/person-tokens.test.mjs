@@ -539,9 +539,54 @@ describe("a limited person's token", () => {
     await d.services.requests.close(body.id, { by: 'cli' });
   });
 
-  it('gets none over MCP, which reads every project', async () => {
+  it('scopes MCP reads, searches, writes and confirmations to the project', async () => {
     const { token } = await tokenOf(lea, ALL);
-    await assert.rejects(connect(d.url, token), /limited to some projects/);
+    const client = await connect(d.url, token);
+    const id = await jobIn('bravo');
+    const mine = await jobIn('alpha');
+    for (const name of [
+      'jobs_list',
+      'queue_list',
+      'list_projects',
+      'get_live_status',
+      'list_requests',
+      'approvals_pending',
+    ]) {
+      const answer = await callTool(client, name);
+      assert.equal(answer.isError, false, answer.text);
+      assert.doesNotMatch(JSON.stringify(answer), /bravo/);
+    }
+    for (const name of ['jobs_list', 'queue_list']) {
+      const result = await callTool(client, name, { search: 'bravo' });
+      assert.equal(result.data.total, 0);
+    }
+    for (const name of [
+      'job_get',
+      'job_output',
+      'job_result',
+      'queue_park',
+      'queue_cancel',
+    ]) {
+      const result = await callTool(client, name, { id });
+      assert.match(result.text, /E_NOT_FOUND/);
+    }
+    for (const extra of [
+      { project: 'bravo' },
+      { project: 'alpha', account_id: 'ac_owner' },
+      { project: 'alpha', parent_id: id },
+    ]) {
+      const result = await callTool(client, 'queue_enqueue', {
+        ...extra,
+        title: 'Work',
+        prompt: 'p',
+      });
+      assert.match(result.text, /E_(FORBIDDEN|NOT_FOUND)/);
+    }
+    const asked = await callTool(client, 'queue_cancel', { id: mine });
+    assert.ok(asked.data.ref, asked.text);
+    const queued = await d.services.jobs.get(mine);
+    assert.equal(queued.state, 'queued');
+    await client.close();
   });
 
   it('gets none through the orchestrator, over MCP or the API', async () => {
@@ -912,20 +957,76 @@ describe('approving with a token', () => {
 });
 
 describe('MCP', () => {
-  it("only reads for a person's token, whatever its list says", async () => {
-    const { token } = await tokenOf(olga, ['owner']);
-    const reader = await machine({ label: 'reader', role: 'observer' });
-    const names = [];
-
-    for (const bearer of [token, reader.token]) {
-      const client = await connect(d.url, bearer);
-      const seen = await toolNames(client);
-      names.push(seen);
+  it('limits even an owner to the list and keeps approval and landing off MCP', async () => {
+    for (const full of [true, false]) {
+      const { token } = await tokenOf(olga, full ? ['owner'] : ['queue']);
+      const client = await connect(d.url, token);
+      const names = await toolNames(client);
+      assert.ok(names.includes('queue_enqueue'));
+      assert.equal(names.includes('node_set_capabilities'), full);
+      assert.equal(names.includes('post_request'), full);
+      assert.ok(!names.includes('approval_approve'));
+      const denied = await callTool(client, 'merge_queue_manage', {
+        action: 'reconcile',
+        id: 'j_example',
+      });
+      assert.equal(denied.isError, true);
       await client.close();
     }
+  });
 
-    assert.ok(names[0]?.includes('queue_list'));
-    assert.deepEqual(names[0], names[1]);
+  it('confirms destructive calls and loses queue rights on an open session', async () => {
+    const writer = await addPerson('Worker', {
+      groups: [{ group: 'write', projects: null }],
+    });
+    const { token } = await tokenOf(writer, ['queue']);
+    const client = await connect(d.url, token, {
+      elicit: () => ({ action: 'decline' }),
+    });
+    const id = await jobIn('alpha');
+    const declined = await callTool(client, 'queue_cancel', { id });
+    assert.equal(declined.data.status, 'declined');
+    await d.services.people.update(writer.id, {
+      groups: [{ group: 'read', projects: null }],
+    });
+    await assert.rejects(
+      callTool(client, 'queue_park', { id }),
+      /404|session/i
+    );
+    await client.close();
+    const queued = await d.services.jobs.get(id);
+    assert.equal(queued.state, 'queued');
+  });
+
+  it('rechecks the person after waiting for a human decision', async () => {
+    const writer = await addPerson('Waiting', {
+      groups: [{ group: 'write', projects: null }],
+    });
+    const { token } = await tokenOf(writer, ['queue']);
+    const client = await connect(d.url, token);
+    const id = await jobIn('alpha');
+    const requested = d.daemon.ctx.events.waitFor(
+      'approval.requested',
+      () => true,
+      5000
+    );
+    const pending = callTool(client, 'queue_cancel', { id, wait_sec: 10 });
+    const event = await requested;
+    assert.ok(event);
+    await d.services.people.update(writer.id, {
+      groups: [{ group: 'read', projects: null }],
+    });
+    const decision = await olga.session(
+      'POST',
+      `/approvals/${event.data.ref}/approve`,
+      {}
+    );
+    const answer = await pending;
+    await client.close();
+    assert.equal(decision.status, 200);
+    assert.equal(answer.isError, true, answer.text);
+    const queued = await d.services.jobs.get(id);
+    assert.equal(queued.state, 'queued');
   });
 
   it('lets a client use its approval after its token was replaced, and no other of the same name', async () => {

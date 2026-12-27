@@ -1,5 +1,13 @@
 import { z } from 'zod';
 
+import { isPerson } from '#api/auth/rights.mjs';
+import {
+  assertMayChangeJob,
+  QUEUE_RUNNERS,
+  checkAccount,
+  mutationResult,
+} from '#api/routes/queue-again.mjs';
+import { rerunActor } from '#api/routes/queue-links.mjs';
 import { enqueueWatched } from '#runners/hold.mjs';
 import { accountFields } from '#services/queue/account.mjs';
 import { runAgain } from '#services/queue/rerun.mjs';
@@ -30,6 +38,15 @@ const jobAccountInput = z.strictObject({
  * The rerun and the runner approval reference, if a hold was filed.
  */
 const enqueueRerun = async (call, input) => {
+  if (isPerson(call.auth)) {
+    const actor = await rerunActor(
+      call.ctx,
+      call.auth,
+      call.actor,
+      input.project
+    );
+    return enqueueWatched(call.services, input, actor);
+  }
   if (call.auth.role !== 'admin') {
     await assertNoUnauthorizedAsk(call, input.project);
   }
@@ -65,10 +82,12 @@ export const queueControlTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
+      await assertMayChangeJob(call.ctx, call, args.id, [...QUEUE_RUNNERS]);
       const job = await call.services.queue.park(args.id, call.actor);
+      const shown = await mutationResult(call.ctx, call, job);
       await audit(call, 'job.park', job.id);
 
-      return result(`Parked ${job.id}.`, { job: jobSummary(job) });
+      return result(`Parked ${job.id}.`, { job: jobSummary(shown) });
     },
   }),
 
@@ -86,12 +105,15 @@ export const queueControlTools = [
      * @returns {Promise<ToolResult>} The queued rerun and any pending runner approval.
      */
     async run(args, call) {
+      await assertMayChangeJob(call.ctx, call, args.id);
+      checkAccount(call, choice(args));
       const { mode, job, approvalRef } = await runAgain(
         call.services,
         args.id,
         { actor: call.actor, keepAccount: false, ...choice(args) },
         input => enqueueRerun(call, input)
       );
+      const shown = await mutationResult(call.ctx, call, job);
       await audit(call, 'job.run-again', job.id, {
         source: args.id,
         mode,
@@ -99,7 +121,7 @@ export const queueControlTools = [
       });
       return result(
         `${mode} job ${job.id}.${approvalRef ? ` Waiting for approval ${approvalRef}` : ''}`,
-        { mode, job: jobSummary(job), approvalRef }
+        { mode, job: jobSummary(shown), approvalRef }
       );
     },
   }),
@@ -119,14 +141,17 @@ export const queueControlTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
+      await assertMayChangeJob(call.ctx, call, args.id, [...QUEUE_RUNNERS]);
+      checkAccount(call, choice(args));
       const job = await call.services.queue.resume(
         args.id,
         call.actor,
         choice(args)
       );
+      const shown = await mutationResult(call.ctx, call, job);
       await audit(call, 'job.resume', job.id);
 
-      return result(`Resumed ${job.id}.`, { job: jobSummary(job) });
+      return result(`Resumed ${job.id}.`, { job: jobSummary(shown) });
     },
   }),
 
@@ -146,14 +171,17 @@ export const queueControlTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
+      await assertMayChangeJob(call.ctx, call, args.id, [...QUEUE_RUNNERS]);
+      checkAccount(call, choice(args));
       const job = await call.services.queue.retry(
         args.id,
         call.actor,
         choice(args)
       );
+      const shown = await mutationResult(call.ctx, call, job);
       await audit(call, 'job.retry', job.id);
 
-      return result(`Requeued ${job.id}.`, { job: jobSummary(job) });
+      return result(`Requeued ${job.id}.`, { job: jobSummary(shown) });
     },
   }),
 
@@ -176,12 +204,15 @@ export const queueControlTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
+      await assertMayChangeJob(call.ctx, call, args.id);
+      checkAccount(call, choice(args));
       const input = await call.services.queue.rerunInput(args.id, {
         keepAccount: false,
         ...choice(args),
       });
 
       const { job, approvalRef } = await enqueueRerun(call, input);
+      const shown = await mutationResult(call.ctx, call, job);
       await audit(call, 'job.rerun', job.id, {
         rerunOf: args.id,
         projectId: job.projectId,
@@ -197,12 +228,12 @@ export const queueControlTools = [
         return result(
           `Parked ${job.id}, a rerun of ${args.id}. A remote runner's request is open, so the job waits for a ` +
             `human to approve ${approvalRef}; it is queued once approved and cancelled if denied.${notice}`,
-          { job: jobSummary(job), approvalRef }
+          { job: jobSummary(shown), approvalRef }
         );
       }
 
       return result(`Queued ${job.id} as a rerun of ${args.id}.${notice}`, {
-        job: jobSummary(job),
+        job: jobSummary(shown),
       });
     },
   }),

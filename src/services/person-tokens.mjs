@@ -2,6 +2,7 @@ import { hash } from 'node:crypto';
 
 import { z } from 'zod';
 
+import { OAUTH_SCOPE_PREFIX } from '#api/auth/oauth/constants.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
 import { forbidden, notFound } from '#core/errors.mjs';
 import { newId, randomToken } from '#core/ids.mjs';
@@ -217,3 +218,19 @@ export const holderOf = async (deps, row) => {
     ? null
     : { person, permissions };
 };
+
+/**
+ * Issue a personal access token for a previously checked OAuth grant.
+ * The list survives refresh. holderOf applies the person's current rights.
+ * @param {ServiceDeps} deps - Store and clock
+ * @param {{label:string,clientId:string,ttl:number,personId:string,permissions:TokenPermission[]}} grant - Consented access
+ * @returns {ReturnType<typeof insertToken>} Access token
+ */
+export const createOAuth = (deps, { clientId, ...grant }) =>
+  deps.tx.run(() =>
+    insertToken(deps, {
+      ...grant,
+      role: 'observer',
+      scope: OAUTH_SCOPE_PREFIX + clientId,
+    })
+  );

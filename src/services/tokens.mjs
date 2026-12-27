@@ -30,6 +30,7 @@ import {
 import { lockPeople } from './people-checks.mjs';
 import {
   createFor,
+  createOAuth,
   digestOf,
   holderOf,
   insertToken,
@@ -611,7 +612,7 @@ const prune = ({ store, tx, clock }) =>
  * stored; the token is shown once at creation.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
- * @returns {BoundOperations<{ create: typeof create, createFor: typeof
+ * @returns {BoundOperations<{ create: typeof create,createOAuth:typeof createOAuth, createFor: typeof
  * createFor, verify: typeof verify, lookup: typeof lookup, peopleBehind: typeof
  * peopleBehind, list: typeof list, get: typeof get, revoke: typeof revoke,
  * revokeScope: typeof revokeScope, revokeOrphans: typeof revokeOrphans, prune:
@@ -620,6 +621,7 @@ const prune = ({ store, tx, clock }) =>
 export const createTokensService = deps =>
   bindOperations(deps, {
     create,
+    createOAuth,
     createFor,
     verify,
     lookup,

@@ -1,7 +1,11 @@
 import { z } from 'zod';
 
 import { callerRef, isScopedRole } from '#api/auth/guard.mjs';
-import { readScope } from '#api/auth/scope/visibility.mjs';
+import {
+  readScope,
+  requestPosterOf,
+  visibleRequest,
+} from '#api/auth/scope/visibility.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { quoteData } from '#core/text.mjs';
 import { ago } from '#core/time.mjs';
@@ -140,6 +144,7 @@ export const requestTools = [
      */
     async run(args, call) {
       const status = args.open_only ? /** @type {const} */ ('open') : undefined;
+      const poster = requestPosterOf(call.auth);
       const query =
         isScopedRole(call.auth) || !(args.session_id || args.account_id)
           ? { accountRef: callerRef(call.auth), status, limit: args.limit }
@@ -150,7 +155,10 @@ export const requestTools = [
               limit: args.limit,
             };
       const scope = await readScope(call.services, call.auth);
-      const requests = await call.services.requests.mine(query, scope);
+      const requests = await call.services.requests.mine(
+        poster ? { personId: poster, status, limit: args.limit } : query,
+        scope
+      );
       const summaries = requests.map(requestSummary);
       const now = call.ctx.clock.now();
       const lines = summaries.map(item => {
@@ -184,8 +192,7 @@ export const requestTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
-      const scope = await readScope(call.services, call.auth);
-      const request = await call.services.requests.get(args.id, scope);
+      const request = await visibleRequest(call.services, call.auth, args.id);
       if (
         isScopedRole(call.auth) &&
         request.accountRef !== callerRef(call.auth)
@@ -249,16 +256,17 @@ export const requestTools = [
     async run(args, call) {
       const self = orchestratorOfScope(call.auth.scope);
       const scope = await readScope(call.services, call.auth);
+      const personId = requestPosterOf(call.auth);
       const { requests: service } = call.services;
       const { waiting_on: waitingOn, offset, before, limit } = args;
       let requests;
       let total;
       if (args.open_only) {
-        requests = await service.listOpen(waitingOn, scope);
+        requests = await service.listOpen(waitingOn, scope, personId);
       } else {
         const holder = args.all ? undefined : (self ?? undefined);
-        total = await service.count({ holder, waitingOn });
-        const query = { holder, waitingOn, offset, before, limit };
+        total = await service.count({ personId, holder, waitingOn });
+        const query = { personId, holder, waitingOn, offset, before, limit };
         requests = await service.list(query, scope);
       }
 

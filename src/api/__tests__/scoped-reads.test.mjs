@@ -65,7 +65,7 @@ const GLOBAL = {
   'GET /api/v1/providers': 'the agent CLIs',
   'GET /api/v1/providers/:id': 'an agent CLI',
   'GET /api/v1/providers/:id/models': "an agent CLI's models",
-  'DELETE /mcp': 'ends an MCP session, which they cannot open',
+  'DELETE /mcp': 'ends an MCP session without reading data',
   'GET /api/v1/security/gate': "the gate's rules",
   'POST /api/v1/security/gate/check':
     'what the gate would decide on a command, which names no job',
@@ -925,14 +925,14 @@ describe('reads of a person limited to some projects', () => {
     }
   );
 
-  it('refuses them MCP, which reads every project, but not owners', async () => {
+  it('scopes the MCP queue and leaves owners reading everything', async () => {
     const body = BODIES['POST /mcp'];
-    const refused = await get(sessions.scoped, '/mcp', {
+    const scoped = await get(sessions.scoped, '/mcp', {
       method: 'POST',
       body,
     });
-    assert.equal(refused.status, 403);
-    assert.deepEqual(leaks(refused.text), []);
+    assert.equal(scoped.status, 200);
+    assert.deepEqual(leaks(scoped.text), []);
     const owner = await get(sessions.owner, '/mcp', { method: 'POST', body });
     assert.equal(owner.status, 200, owner.text);
     assert.match(owner.text, /bravo job title/);

@@ -11,20 +11,18 @@ servers use [`vespiary mcp serve --stdio`](#local-stdio-server) instead.
 
 ## Connecting a client
 
-Pick a [role](#roles) first: `observer` to read, `operator` to steer the day-to-day work, `admin`
-for everything. There are three ways in:
+Choose what the client may do and how it connects.
 
-- **OAuth**: the client signs in through your browser, where you approve it and pick its role. For
+- **OAuth**: the client signs in through your browser, where you approve it and tick permissions. For
   claude.ai and Claude Desktop connectors, and any client that supports MCP authorization. The
   daemon must be reachable over HTTPS ([network](#network)).
 - **A token**: create one and give it to the client as an `Authorization` header. A token of
-  [a person](security.md#tokens) only reads here, whatever it may do over the API. One that steers the
-  queue still needs a role, is made on the server, and stops working with 0.3.0.
+  [a person](security.md#tokens) uses the same permissions and projects as it does over HTTP.
 - **stdio**: the client starts `vespiary mcp serve --stdio` on the daemon's machine, which relays to
   the daemon over its unix socket. No token, no network.
 
 ```sh
-vespiary tokens create --role operator --label my-laptop --ttl 90d
+vespiary tokens create --for alice --allow queue --label my-laptop --ttl 90d
 ```
 
 The examples use `https://vespiary.example.com`; use your `instance.publicUrl`, or
@@ -54,7 +52,7 @@ read [what a confirmation proves](#what-a-confirmation-proves) before you give i
 
 Add a custom connector in Settings, Connectors, with the URL `https://vespiary.example.com/mcp`,
 and press Connect. Your browser opens Vespiary's consent page: sign in to the dashboard with your
-passkey if it asks, pick the role and approve. The connector then shows up in Claude Desktop too.
+passkey if it asks, choose permissions and approve. The connector then shows up in Claude Desktop too.
 Anthropic's servers call the URL, so it must be public HTTPS ([network](#network)).
 
 To run Vespiary as a local server of Claude Desktop instead, on the daemon's machine, add it to
@@ -114,8 +112,30 @@ the primary with.
 
 ## Roles
 
-The token's role decides which tools, resources and prompts a client sees, and the server checks
-the role again on every call. Any other tool fails as unknown.
+A personal token or new OAuth sign-in reads what you can read in your projects, excluding private
+notes. It can act only where both its list and your [current roles](messaging.md#groups) allow it.
+For example, with Write in one project and Read in another, a client with `queue` can list both
+queues but can only enqueue or cancel in the first. Losing Write stops those calls immediately.
+A client limited to some projects sees only its person's requests and cannot read the global
+board, people, integrations, Git overview or orchestrator list.
+
+Tools use the permissions of their HTTP actions. For tools without a direct route:
+
+- Review evidence and review limits read a job or its result. Unacknowledged jobs use the job
+  list, and issue lookup uses reference resolution. Each reads only visible projects.
+- Notifying people sends a message outside one project, like replying to a request. It takes
+  `manage` for every project.
+- Proposals and escalations create approval requests, so they require an owner. Memory changes
+  also require an owner, as HTTP tokens need owner access to write shared or project notes.
+  Clients can only propose notes and edit or withdraw their own pending proposals.
+- Splits and follow-ups set owner-only job links. Linking issues for delivery and writing to
+  issue hosts use owner authority over project integrations. Publishing progress, acknowledging
+  jobs and managing work claims control the orchestrator's records, like publishing the board.
+  These actions require an owner. Worker spawning and runner sessions need their own identities.
+
+The following roles and the **Roles** column in the tool reference describe older tokens and
+OAuth grants, the local socket and Vespiary's agents. A personal client sees its own tools in
+`tools/list`. The server checks each call again, including its target project.
 
 | Role           | For                                                    | Gets                                                                                                                                                                                                                                                                                                                                                   |
 | -------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -129,7 +149,7 @@ the role again on every call. Any other tool fails as unknown.
 
 An `operator` cannot change settings, accounts, secrets, tokens, people or projects, and cannot
 turn a node's capability on or start or restart a runner pool: those widen what a node shares or
-runs, so they stay an admin's, as on the REST API. Over the REST API an operator token reads like an
+runs. Personal clients with `operate` everywhere can control runner pools. Over the REST API an operator token reads like an
 observer's; its control goes through MCP.
 
 No MCP client approves anything, whatever its role. An `admin` client may deny an approval
@@ -142,7 +162,7 @@ A person's MCP client is a model that reads the same untrusted text the orchestr
 requests, chat, job output. So the jobs it queues or reruns while a [remote runner's](runners.md)
 request is open, or for `runners.approval.windowMin` after, wait for a human approval as the
 orchestrator's do ([runners.md](runners.md#jobs-that-follow-a-runners-request-need-approval)),
-whatever its role (`operator` or `admin`) and however it connects (a token, OAuth or stdio). No MCP
+whatever its permissions and however it connects (a token, OAuth or stdio). No MCP
 client can resume, retry or rerun such a job around that approval, or approve it. Jobs queued on the
 dashboard, with the CLI or over the REST API are never held.
 
@@ -167,7 +187,7 @@ nearly does is marked for the reviewer. See [Memories](memories.md#suggestions-f
 
 Tools of kind "destructive, confirmed" in the [reference](#tools) (cancelling or clearing jobs,
 deleting them, changing what a node does, a runner action that ends live work) are confirmed
-before they act when an `operator` or `admin` client calls them:
+before they act when a person's client calls them:
 
 - A client that supports MCP elicitation shows a form from Vespiary with what will happen and one
   box to tick. Nothing happens unless the client answers that the person ticked it and accepted. No
@@ -184,6 +204,8 @@ call acts on, or a global one where it acts on no single project. Whoever only h
 deny it, not approve it. A call that changes what is for owners, such as turning work on for a
 server, takes an owner.
 
+Personal clients need `approve` to deny and `manage` to withdraw, in the approval's project.
+The same owner-only restrictions apply as over HTTP. No client can approve.
 `approval_deny` denies an approval for an `admin` client at once, with no confirmation. An
 `operator` client does not have it: over the REST API its token may not decide an approval either.
 `approval_cancel` withdraws any approval for an admin, and for an operator the ones that client
@@ -228,12 +250,12 @@ in chat, the dashboard or the CLI.
 
 ### Sessions and the audit log
 
-A client that can answer elicitation and has the `operator` or `admin` role gets a session on the
+A personal, `operator` or `admin` client that can answer elicitation gets a session on the
 node it reached, so the question can travel on the stream of the call that asked. Sessions live in
 memory: at most 100 per node and 10 per token or OAuth client, and one unused for an hour is ended
 within a minute. A client that opens more ends its own oldest; a full node ends the oldest session
-of whoever holds the most. A session belongs to the token and role that opened it, or, for an
-[OAuth](#oauth) client, to the client and the role it was granted, so it outlives the hourly token
+of whoever holds the most. A personal client starts a new session when its rights or token change.
+An older OAuth session belongs to the client and the role it was granted, so it outlives the hourly token
 refresh but not a new grant with another role. Anyone else naming it gets 404, like a session the
 node does not hold, and the client starts a new one. Every other call is stateless and any node
 answers it.
@@ -261,8 +283,9 @@ A client finds them from the 401 that `/mcp` answers without a token, whose `WWW
 header names the resource metadata. It registers itself, then sends your browser to the consent
 page. Sign in to the dashboard with your passkey if the page asks (in another tab, then press
 Continue: a link from another site does not carry the dashboard's cookie). It also sends you there
-when you last used your passkey [more than ten minutes ago](security.md#sensitive-actions). Then pick
-the role and approve. The client gets a code, which only it can redeem, with its PKCE verifier.
+when you last used your passkey [more than ten minutes ago](security.md#sensitive-actions). Tick the permissions
+the client needs. All boxes start empty. The page shows the client ID and return address because
+a client chooses its own name. Only a passkey assigned to a person can connect a client.
 
 - Only the authorization code flow with PKCE (S256) is offered. Clients authenticate with `none`,
   `client_secret_post` or `client_secret_basic`. Client ID metadata documents are not supported.
@@ -275,26 +298,18 @@ the role and approve. The client gets a code, which only it can redeem, with its
 - A request the consent page cannot answer (no PKCE, another response type, another resource) is
   shown on Vespiary's page, never sent back to the client: anyone can register a client with any
   redirect URI, so nothing goes there before you approve (RFC 9700 §4.11.2).
-- The scopes are the roles: `observer`, `operator` and `admin`. The page offers `operator` first,
-  or `observer` when the client asks for only that. It never offers `admin` first, whatever the
-  client asks: you pick it. A client names itself when it registers, so the page also shows its
-  client id and where your browser goes back to. Only an owner's dashboard session may give
-  `operator` or `admin`: anyone else's offers `observer` only, which reads every project. MCP's
-  `operator` reaches more than any person's own permissions give, so a client does not act with
-  them, and someone whose permissions limit them to some projects can't connect one at all: the
-  page refuses them, as `/mcp` refuses their dashboard session, and so does a passkey that belongs
-  to nobody on People. A client keeps more than `observer` only while the person who authorized it
-  is an owner. Once they no longer are, its access token is revoked at once and it refreshes into
-  `observer`; once they are removed from People or limited to some projects, it is signed out at
-  once. This follows every change, made from the dashboard, chat or the CLI. A client authorized
-  before Vespiary recorded who authorized it keeps its role: remove the client to end it.
-- An access token lasts an hour. It is an API token with the role you chose, labelled
+- New sign-ins keep the checked list across refreshes. The returned scope includes `observer`
+  and the permissions you selected. A client cannot add rights by requesting a scope.
+- Earlier sign-ins keep their roles. An older `observer` stays read-only even when you gain
+  permissions. Sign in again to choose a list. Older grants tied to a person drop to `observer`
+  on loss of owner access and end when the person is removed or limited to some projects.
+- An access token lasts an hour. It is an API token labelled
   `oauth:<client name> (<client id>)` with the scope `oauth:<client id>`, so `vespiary tokens ls`
   lists it, and it works on `/mcp` only. A refresh token lasts 30 days and is replaced every time it
   is used; the access token it replaces is revoked then. A code or refresh token presented again
   after it was used means someone else holds a copy: every token of that sign-in is revoked, and
   the client signs in again (RFC 9700 §4.14).
-- `vespiary mcp clients ls` lists the clients and the roles they hold, and
+- `vespiary mcp clients ls` lists the clients and their grants, and
   `vespiary mcp clients rm <id>` removes one and revokes every token it holds. A client that
   registered but never got a token is forgotten a day later: every node drops it, with expired
   codes and refresh tokens, within the hour after. At most 200 are kept: past that, a new

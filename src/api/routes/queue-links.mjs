@@ -56,7 +56,7 @@ export const queuerOf = (auth, actor) =>
 /**
  * Who queues a copy of a job, and what it may do with the original's issue
  * links.
- * @param {RouteContext} ctx - The route context
+ * @param {Pick<RouteContext,'services'>} ctx - The route context
  * @param {Auth} auth - The caller
  * @param {Actor} actor - Who queues the copy
  * @param {string} project - Where the job is for
@@ -74,8 +74,8 @@ export const rerunActor = async (ctx, auth, actor, project) => {
 
 /**
  * Who queues a job over the API, and which projects its issue links may reach.
- * @param {RouteContext} ctx - The route context
- * @param {FastifyRequest} request - The request
+ * @param {Pick<RouteContext,'services'>} ctx - The route context
+ * @param {Pick<FastifyRequest,'auth'>} request - The request
  * @param {Auth} auth - The caller
  * @param {{links?: unknown, project?: unknown}} body - The enqueue body
  * @returns {Promise<Actor>} The actor with link authority

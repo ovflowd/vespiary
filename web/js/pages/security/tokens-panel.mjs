@@ -82,7 +82,7 @@ const PERMISSION_TEXT = /** @type {Record<string, string>} */ ({
 });
 
 const NOBODY_HINT =
-  'It stops working with Vespiary 0.3.0. Make a new one for what uses it, and revoke this one. Let an MCP client that runs the queue sign in instead.';
+  'It stops working with Vespiary 0.3.0. Make a new one for what uses it, and revoke this one.';
 
 /**
  * Whether a token has a role that somebody chose for it, as all did before
@@ -278,8 +278,8 @@ const AllowsField = ({ value, onChange }) => {
         />`
     )}
     <p class="muted small">
-      ${readsText(value)} MCP clients can only read with this token. Let them
-      sign in instead.
+      ${readsText(value)} MCP clients follow this list and your current project
+      permissions. They can never approve anything.
     </p>
   <//>`;
 };

@@ -8,7 +8,7 @@ import { unauthenticated } from '#core/errors.mjs';
 /**
  * The caller of a request that must be authenticated.
  *
- * @param {FastifyRequest} request - The request
+ * @param {Pick<FastifyRequest,'auth'>} request - The request
  * @returns {Auth} Who is calling
  * @throws {VespiaryError} `E_UNAUTHENTICATED`
  * when nobody is
@@ -34,7 +34,7 @@ export const sessionPerson = auth =>
 /**
  * The `{ by }` actor passed to service mutations.
  *
- * @param {FastifyRequest} request - The request
+ * @param {Pick<FastifyRequest,'auth'>} request - The request
  * @returns {{ by: string, principal:string, personId?:string|null, tokenId?: string }}
  * The caller's actor label, who asks, whom it acts as and its token
  */

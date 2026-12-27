@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { askerOf } from '#access/principal.mjs';
+import { assertSeesJob } from '#api/auth/scope/visibility.mjs';
 import { fileDecision } from '#git/queue/landing-decision.mjs';
 import { assertRequestClaim } from '#orchestrator/request-claim.mjs';
 import { decisionInput } from '#services/decision-input.mjs';
@@ -57,6 +58,7 @@ export const decisionTools = [
      * @returns {Promise<ToolResult>} The cancellation outcome for the work item.
      */
     async run(args, call) {
+      await assertSeesJob(call.services, call.auth, args.work_ref);
       const allowance = await call.services.approvals.reviewAllowance(
         args.work_ref
       );

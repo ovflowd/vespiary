@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { assertMayClear } from '#api/routes/queue-controls.mjs';
 import { QUEUE_CLEAR_KIND } from '#services/constants.mjs';
 
 import { audit } from './audit.mjs';
@@ -74,6 +75,7 @@ export const queueClearTool = defineTool({
    * @returns {Promise<ToolResult>} The text and structured result
    */
   async run(args, call) {
+    await assertMayClear(call.ctx, call, args.project);
     let project = null;
     if (args.project) {
       project = await call.services.projects.get(args.project);

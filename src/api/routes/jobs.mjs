@@ -126,12 +126,12 @@ const listJobs = async (ctx, request) => {
  * What a deletion has to pass for a caller who does not manage every project:
  * every job it names is in one they manage.
  *
- * @param {RouteContext} ctx - The route context
+ * @param {Pick<RouteContext,'services'>} ctx - The route context
  * @param {Auth} auth - The caller
  * @returns {Promise<((projectIds: string[]) => void) | undefined>} The check,
  * none for an owner or the CLI
  */
-const managedOnly = async (ctx, auth) => {
+export const managedOnly = async (ctx, auth) => {
   if (!isPerson(auth) || auth.role === 'admin') {
     return;
   }

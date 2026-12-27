@@ -156,7 +156,15 @@ describe('OAuth for /mcp', () => {
    * @param {OAuthTestConsent} answer - Session, decision, and role overrides
    * @returns {Promise<Response>} Unfollowed consent response
    */
-  const answerConsent = (page, html, id, answer) => {
+  const answerConsent = async (page, html, id, answer) => {
+    // Exercise compatibility with a form served by a node before the upgrade.
+    if (answer.legacy) {
+      const store = createOAuthStore(d.daemon.ctx);
+      const pending = await store.takeRequest(id);
+      assert.ok(pending);
+      delete pending.offered;
+      await store.putRequest(id, pending);
+    }
     const action = '/oauth/authorize';
 
     return d.httpFetch(action, {
@@ -166,6 +174,7 @@ describe('OAuth for /mcp', () => {
         request: id,
         decision: answer.decision ?? 'approve',
         role: answer.role ?? 'operator',
+        ...answer.fields,
       }),
       headers: {
         ...form({}).headers,
@@ -356,7 +365,7 @@ describe('OAuth for /mcp', () => {
     const pair = pkce();
     const back = await consent(
       authorizeUrl(clientId, { code_challenge: pair.challenge }),
-      { role: options.role ?? 'operator' }
+      { legacy: true, role: options.role ?? 'operator' }
     );
     const code = back.searchParams.get('code') ?? '';
     const issued = await token({
@@ -459,6 +468,15 @@ describe('OAuth for /mcp', () => {
       'observer',
       'operator',
       'admin',
+      'ask',
+      'request',
+      'approve',
+      'queue',
+      'steer',
+      'operate',
+      'manage',
+      'own',
+      'owner',
     ]);
 
     const server = await d.httpFetch('/.well-known/oauth-authorization-server');
@@ -530,7 +548,8 @@ describe('OAuth for /mcp', () => {
     const { body: registered } = await register();
     const pair = pkce();
     const back = await consent(
-      authorizeUrl(registered.client_id, { code_challenge: pair.challenge })
+      authorizeUrl(registered.client_id, { code_challenge: pair.challenge }),
+      { legacy: true }
     );
     const code = back.searchParams.get('code') ?? '';
     assert.equal(back.searchParams.get('state'), 'st');
@@ -544,7 +563,8 @@ describe('OAuth for /mcp', () => {
     assert.equal(wrong.body.error, 'invalid_grant');
 
     const back2 = await consent(
-      authorizeUrl(registered.client_id, { code_challenge: pair.challenge })
+      authorizeUrl(registered.client_id, { code_challenge: pair.challenge }),
+      { legacy: true }
     );
     const fields = {
       grant_type: 'authorization_code',
@@ -934,23 +954,23 @@ describe('OAuth for /mcp', () => {
   it('never offers admin first, whatever the client asks for', async () => {
     const clientId = await addClient();
     const body = { client_id: clientId };
-    for (const [scope, checked] of [
-      ['admin', 'operator'],
-      ['observer', 'observer'],
-      ['observer admin', 'observer'],
-      ['operator observer', 'operator'],
-      ['', 'operator'],
+    for (const scope of [
+      'admin',
+      'observer',
+      'observer admin',
+      'operator observer',
+      '',
     ]) {
       const page = await fetch(authorizeUrl(body.client_id, { scope }), {
         headers: { cookie },
       });
       const html = await page.text();
-      const picked = /value="(\w+)" checked/.exec(html)?.[1];
-      assert.equal(picked, checked, `scope "${scope}"`);
+      assert.match(html, /name="allow_owner"/);
+      assert.doesNotMatch(html, / checked/);
     }
   });
 
-  it('lets a person who is not an owner give a client observer only', async () => {
+  it('ignores a forged role and leaves unchecked permissions out', async () => {
     const approver = await d.services.people.create({
       name: 'Approver',
       roles: ['approver'],
@@ -969,7 +989,9 @@ describe('OAuth for /mcp', () => {
     const offered = [...html.matchAll(/name="role" value="(\w+)"/g)].map(
       match => match[1]
     );
-    assert.deepEqual(offered, ['observer']);
+    assert.deepEqual(offered, []);
+    assert.match(html, /name="allow_queue"/);
+    assert.doesNotMatch(html, /name="allow_owner"/);
     const id = consentId(html) ?? '';
     const answered = await answerConsent(page, html, id, {
       as: theirs,
@@ -982,6 +1004,7 @@ describe('OAuth for /mcp', () => {
     });
     assert.equal(granted?.target, clientId);
     assert.equal(granted?.data.role, 'observer');
+    assert.deepEqual(granted?.data.permissions, []);
   });
 
   it('takes a grant down to observer when its person stops being an owner, and ends it when they are removed', async () => {
@@ -1003,7 +1026,10 @@ describe('OAuth for /mcp', () => {
     );
     const html = await page.text();
     const id = consentId(html) ?? '';
-    const answered = await answerConsent(page, html, id, { as: theirs });
+    const answered = await answerConsent(page, html, id, {
+      as: theirs,
+      legacy: true,
+    });
     assert.equal(answered.status, 302);
     await answered.body?.cancel();
     const back = new URL(answered.headers.get('location') ?? '');
@@ -1042,7 +1068,7 @@ describe('OAuth for /mcp', () => {
     assert.equal(removed.body.error, 'invalid_grant');
   });
 
-  it('ends the grant of a person limited to some projects since, and refuses them consent', async () => {
+  it('ends the grant of a person limited to some projects since, and allows a new scoped sign-in', async () => {
     const project = await createProject(d.services, 'scoped-demo');
     const member = await d.services.people.create({
       name: 'Member',
@@ -1064,6 +1090,7 @@ describe('OAuth for /mcp', () => {
     const id = consentId(html) ?? '';
     const answered = await answerConsent(page, html, id, {
       as: theirs,
+      legacy: true,
       role: 'observer',
     });
     assert.equal(answered.status, 302);
@@ -1095,13 +1122,71 @@ describe('OAuth for /mcp', () => {
     assert.equal(limited.status, 400);
     assert.equal(limited.body.error, 'invalid_grant');
 
-    const refused = await fetch(authorizeUrl(clientId), {
-      headers: { cookie: theirs },
+    const next = pkce();
+    const page2 = await fetch(
+      authorizeUrl(clientId, { code_challenge: next.challenge }),
+      {
+        headers: { cookie: theirs },
+      }
+    );
+    const text = await page2.text();
+    assert.equal(page2.status, 200);
+    assert.doesNotMatch(text, /name="allow_queue"/);
+  });
+
+  it('keeps only checked permissions over OAuth refresh and follows project changes', async () => {
+    const writer = await d.services.people.create({
+      name: 'Writer',
+      groups: [{ group: 'write', projects: ['scoped-demo'] }],
     });
-    const text = await refused.text();
-    assert.equal(refused.status, 403);
-    assert.match(text, /limit you to some projects/);
-    assert.doesNotMatch(text, /name="request"/);
+    const { cookie: as } = await testSession(d.services, {
+      credentialId: 'cred-writer',
+      userLabel: 'desk',
+      personId: writer.id,
+      publicKey: new Uint8Array([5]),
+    });
+    const clientId = await addClient('Writer Client');
+    const pair = pkce();
+    const page = await fetch(
+      authorizeUrl(clientId, { code_challenge: pair.challenge }),
+      { headers: { cookie: as } }
+    );
+    const html = await page.text();
+    assert.match(html, /name="allow_queue"/);
+    assert.doesNotMatch(html, /name="allow_owner"/);
+    const answered = await answerConsent(page, html, consentId(html) ?? '', {
+      as,
+      role: 'personal',
+      fields: { allow_queue: 'on', allow_owner: 'on' },
+    });
+    const back = new URL(answered.headers.get('location') ?? '');
+    const issued = await token({
+      grant_type: 'authorization_code',
+      code: back.searchParams.get('code') ?? '',
+      code_verifier: pair.verifier,
+      client_id: clientId,
+    });
+    assert.equal(issued.status, 200);
+    const renewed = await token({
+      grant_type: 'refresh_token',
+      refresh_token: issued.body.refresh_token,
+      client_id: clientId,
+    });
+    assert.equal(renewed.status, 200);
+    assert.equal(renewed.body.scope, 'observer queue');
+    const client = await connect(d.url, renewed.body.access_token);
+    const list = await client.listTools();
+    const names = new Set(list.tools.map(tool => tool.name));
+    assert.ok(names.has('queue_enqueue'));
+    assert.ok(
+      !names.has('post_request') && !names.has('node_set_capabilities')
+    );
+    await d.services.people.update(writer.id, {
+      groups: [{ group: 'read', projects: null }],
+    });
+    const afterChange = await client.listTools();
+    assert.ok(!afterChange.tools.some(tool => tool.name === 'queue_enqueue'));
+    await client.close();
   });
 
   it('revokes the whole grant when a used code or refresh token comes back', async () => {

@@ -1,5 +1,11 @@
 import { z } from 'zod';
 
+import {
+  listProjectScope,
+  visibleProject,
+  withVisibleParents,
+} from '#api/auth/scope/visibility.mjs';
+import { managedOnly } from '#api/routes/jobs.mjs';
 import { invalid } from '#core/errors.mjs';
 import {
   HISTORY_STATES,
@@ -133,7 +139,13 @@ export const historyTools = [
         throw invalid('pass before or after, not both');
       }
 
+      const projectIds = await listProjectScope(
+        call.services,
+        call.auth,
+        args.project
+      );
       const page = await call.services.jobs.page({
+        projectIds,
         state: args.state,
         project: args.project,
         parentId: args.parent,
@@ -143,6 +155,13 @@ export const historyTools = [
         after: args.after,
         limit: args.limit,
       });
+      if (projectIds) {
+        page.jobs = await withVisibleParents(
+          call.services,
+          call.auth,
+          page.jobs
+        );
+      }
       const names = await projectNames(call.services);
       const lines = page.jobs.map(job => jobLine(job, names));
       const span = page.jobs.length
@@ -180,14 +199,20 @@ export const historyTools = [
       const input = deleteInput(args);
       let label = '';
       if ('project' in input && input.project) {
-        const project = await call.services.projects.get(input.project);
+        const project = await visibleProject(
+          call.services,
+          call.auth,
+          input.project
+        );
         input.project = project.id;
         label = ` (${project.name})`;
       }
+      const check = await managedOnly(call.ctx, call.auth);
       const touched = new Set();
       const snapshot = await call.services.jobs.preview(input, {
         /** @param {string[]} ids - The projects of the jobs named */
         check: ids => {
+          check?.(ids);
           for (const id of ids) {
             touched.add(id);
           }
@@ -214,7 +239,7 @@ export const historyTools = [
           const deleted = await call.services.jobs.remove(
             { ...input, expected },
             call.actor,
-            { idOnly: true }
+            { idOnly: true, check }
           );
           await audit(call, 'jobs.delete', null, {
             ...('ids' in input ? {} : input),

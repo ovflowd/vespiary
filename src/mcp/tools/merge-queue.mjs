@@ -2,7 +2,13 @@ import { z } from 'zod';
 
 import { shown } from '#access/sensitive.mjs';
 import { jobFor } from '#api/auth/guard.mjs';
-import { assertLandingConfirmed, ownsQueue } from '#api/routes/merge-queue.mjs';
+import { isPerson } from '#api/auth/rights.mjs';
+import {
+  assertMayCommand,
+  operated,
+  assertLandingConfirmed,
+  ownsQueue,
+} from '#api/routes/merge-queue.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
 import { withoutPasskeys } from '#git/queue/approvals.mjs';
@@ -15,7 +21,11 @@ import { confirmThen, confirmInput } from './confirm.mjs';
 import { defineTool } from './definition.mjs';
 import { jobId } from './input-schemas.mjs';
 import { result } from './result.mjs';
-import { confirmedProject, confirmedSettings } from './sensitive.mjs';
+import {
+  settingsProject,
+  confirmedProject,
+  confirmedSettings,
+} from './sensitive.mjs';
 
 /** @import { Job } from '../../services/models.d.ts' */
 /** @import { ToolResult } from '../types.d.ts' */
@@ -135,7 +145,9 @@ export const mergeTools = [
      */
     async run(args, call) {
       const all = await lanes(call.ctx);
-      let queues = all.map(withoutPasskeys);
+      let queues = (isPerson(call.auth) ? operated(call.auth, all) : all).map(
+        withoutPasskeys
+      );
       if (call.auth.role === 'agent') {
         const job = await agentJob(call);
         queues = queues.filter(queue => queue.project === job.projectId);
@@ -214,7 +226,9 @@ export const mergeTools = [
      * @returns {Promise<ToolResult>} The effective settings or the required confirmation.
      */
     async run(args, call) {
-      const { project, patch, approval_ref, wait_sec } = args;
+      const { patch, approval_ref, wait_sec } = args;
+      const target = await settingsProject(call, args.project, Boolean(patch));
+      const project = target?.id;
       /**
        * Apply only after a human confirms the exact patch.
        * @returns {Promise<ToolResult>} The settings after the approved patch.
@@ -294,6 +308,9 @@ export const mergeTools = [
         }
       }
       const { wait_sec, approval_ref, ...command } = args;
+      if (isPerson(call.auth)) {
+        await assertMayCommand(call.ctx, call.auth, command);
+      }
       /**
        * Apply the confirmed command in the caller's project.
        * @returns {Promise<ToolResult>} The queue entry after applying the approved command.

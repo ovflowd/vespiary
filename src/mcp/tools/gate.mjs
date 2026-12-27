@@ -1,4 +1,7 @@
 import { askerOf } from '#access/principal.mjs';
+import { isPerson } from '#api/auth/rights.mjs';
+import { accessUnchanged } from '#api/auth/scope/stream-access.mjs';
+import { readScope, visibleApproval } from '#api/auth/scope/visibility.mjs';
 import { DAY_MS } from '#core/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 import { randomToken } from '#core/ids.mjs';
@@ -115,7 +118,7 @@ export const approvalFor = async (call, request) => {
   let approval;
 
   if (request.ref) {
-    approval = await call.services.approvals.get(request.ref);
+    approval = await visibleApproval(call.services, call.auth, request.ref);
     const own = await askedByCaller(call, approval);
     assertMatches(approval, request.kind, request.match ?? request.detail, own);
   } else {
@@ -156,6 +159,22 @@ export const approvalFor = async (call, request) => {
 };
 
 /**
+ * A confirmation can arrive after the person lost access.
+ * @param {ToolCall} call - Caller before the wait
+ */
+export async function assertStillAllowed({ services, auth }) {
+  if (isPerson(auth)) {
+    const scope = await readScope(services, auth);
+    const unchanged = await accessUnchanged(services, auth, scope);
+    if (!unchanged) {
+      throw forbidden(
+        'Access changed during confirmation. Reconnect and try again.'
+      );
+    }
+  }
+}
+
+/**
  * Runs an operation once its approval is granted, or answers where the
  * approval stands.
  *
@@ -180,6 +199,7 @@ export const onceApproved = async (call, approval, next) => {
     );
   }
 
+  await assertStillAllowed(call);
   await consume(call, approval);
 
   return next.act();

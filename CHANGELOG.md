@@ -6,6 +6,8 @@ All notable changes to Vespiary are listed here.
 
 ### Changed
 
+- Personal MCP clients follow the same permissions and projects as the API. Existing OAuth grants keep their roles.
+
 - New built-in groups: **Admin**, **Developer**, **Write** and **SRE**, and **Owner** can now be
   held for some projects only. Nobody is moved into them, and nobody's rights change. Their
   `approve` never answers what belongs to no job, such as a system upgrade

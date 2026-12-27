@@ -5,7 +5,7 @@ import { conflict } from '#core/errors.mjs';
 import { ISSUE_WRITE_KIND, MCP_CONFIRM_KIND } from '#services/constants.mjs';
 
 import { audit } from './audit.mjs';
-import { approvalFor, onceApproved } from './gate.mjs';
+import { approvalFor, assertStillAllowed, onceApproved } from './gate.mjs';
 import { approvalWait, confirmationRef } from './input-schemas.mjs';
 import { result } from './result.mjs';
 
@@ -63,13 +63,13 @@ const CONFIRM_SCHEMA = {
 
 /**
  * Whether a caller's destructive calls need confirming: people's own clients
- * (operator and admin tokens). Vespiary's agents keep their own flows.
+ * (including personal tokens). Vespiary's agents keep their own flows.
  *
  * @param {Pick<Auth, 'role'>} auth - The caller
- * @returns {boolean} True for operator and admin callers
+ * @returns {boolean} True for people’s clients
  */
 export const confirmsDestructive = auth =>
-  auth.role === 'operator' || auth.role === 'admin';
+  auth.role === 'operator' || auth.role === 'admin' || auth.role === 'observer';
 
 /**
  * Sorts an object's keys at every level, so equal arguments hash equally.
@@ -147,6 +147,9 @@ export const elicitConfirmation = async (call, { tool, target, summary }) => {
     { tool, summary }
   );
 
+  if (confirmed) {
+    await assertStillAllowed(call);
+  }
   return confirmed;
 };
 
