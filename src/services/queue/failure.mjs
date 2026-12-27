@@ -18,12 +18,14 @@ import { schedulingMetadata } from './metadata.mjs';
 import { reviewStopped } from './review-stop.mjs';
 import { jobSubject } from './rows.mjs';
 
+/** @import {CheckRun} from '#executor/check-report.mjs' */
 /** @import { Row, SqlValue } from '#store/types.d.ts' */
 /** @import { FailureOutcome, JobFailure, QueueDeps } from '../types.d.ts' */
 
 /**
  * @typedef {object} Failure
  * @property {string} error - What went wrong
+ * @property {CheckRun[]} [checkRuns] - Command measurements
  * @property {string} [gateFailureSummary] - Plain-text summary of the check output
  * @property {boolean} [baseMoved] - The agent has to work on a newer target.
  * Older satellites send it whenever the target moved
@@ -319,12 +321,17 @@ const publishFailure = async (
     error.startsWith(GATE_FAILURE_PREFIX) && failure.gateFailureSummary
       ? scrubText(failure.gateFailureSummary, 1200, failure.guardToken)
       : null;
-  if (gateFailureSummary || fromJson(row.metadata, {}).gateFailureSummary) {
+  if (
+    failure.checkRuns ||
+    gateFailureSummary ||
+    fromJson(row.metadata, {}).gateFailureSummary
+  ) {
     const current = await deps.store.get(
       'SELECT metadata FROM jobs WHERE id = ?',
       [row.id]
     );
     const metadata = fromJson(current?.metadata, {});
+    metadata.checkRuns = failure.checkRuns;
     if (gateFailureSummary) {
       metadata.gateFailureSummary = gateFailureSummary;
     } else {

@@ -42,6 +42,7 @@ export interface JobStatus {
   gatePassed?: boolean;
   rechecked?: boolean;
   gateFailureSummary?: string;
+  checkRuns?: import('./check-report.mjs').CheckRun[];
   mergeReport?: string[];
   /** Why a check could not run, or an empty text, in the same order. */
   checkProblems?: string[];
@@ -188,6 +189,7 @@ export type JobFiles = ReturnType<Paths['job']>;
 
 /** One exec wrapper run, from the launch the daemon wrote. */
 export interface WrapperRun {
+  checkRuns?: import('./check-report.mjs').CheckRun[];
   mergeReport?: string[];
   checkProblems?: string[];
   checkDirs?: Record<string, string>;

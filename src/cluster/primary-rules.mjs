@@ -280,21 +280,29 @@ export const addedChecks = ({ gitRules: theirs }, rules) =>
  * A leased project with the satellite's own Git rules next to those its jobs
  * take from the primary's settings.
  *
- * @param {{ project: Project, gitRules?: Partial<GitRules> }} answer - The
+ * @param {{ project: Project, gitRules?: Partial<GitRules>,comparison?:Pick<Settings['mergeQueue'],'checkReaders'|'allowBaselineFailures'|'pauseOnRedBase'> }} answer - The
  * lease's answer; an older primary sends no `gitRules`
  * @param {NodeRules | undefined} rules - The satellite's rules
  * @returns {Project} The project its job runs with
  */
-export const withOwnRules = ({ project, gitRules: theirs }, rules) => {
+export const withOwnRules = (
+  { project, gitRules: theirs, comparison },
+  rules
+) => {
   if (!theirs || !rules) {
     return project;
   }
 
   const { checks, prePush } = theirs;
 
-  return withGitRules(project, {
+  const joined = withGitRules(project, {
     ...theirs,
     ...(checks && { checks: union(checks, rules.git.checks) }),
     ...(prePush && { prePush: union(prePush, rules.git.prePush) }),
   });
+  if (comparison) {
+    const overrides = overridesOf(joined);
+    overrides.mergeQueue = { ...overrides.mergeQueue, ...comparison };
+  }
+  return joined;
 };

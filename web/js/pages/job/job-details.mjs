@@ -1,3 +1,4 @@
+import { CheckRuns } from '../../components/ci.mjs';
 import { RelatedRunAgain } from '../../components/job-actions.mjs';
 import { Entry, KeyValues } from '../../components/key-values.mjs';
 import { LongValue } from '../../components/long-value.mjs';
@@ -307,6 +308,7 @@ export const JobDetailsCard = ({
       <${Entry} term="Priority">
         ${job.priority}${job.position ? ` · #${job.position} in queue` : ''}
       <//>
+      <${CheckRuns} runs=${job.metadata?.checkRuns} />
       <${Entry} term="Attempts">${job.attempts} of ${job.maxAttempts}<//>
       ${job.labels?.length ? html`<${Entry} term="Labels">${job.labels.join(', ')}<//>` : null}
     <//>

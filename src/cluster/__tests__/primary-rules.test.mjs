@@ -358,6 +358,10 @@ describe("the primary's rules on a satellite", () => {
       baseBranches: ['main'],
       checks: [['npm', 'test']],
       jobChecks: [['npm', 'run', 'test:changed']],
+      checkReaders: [
+        { command: ['npm', 'run', 'test:changed'], reader: 'junit' },
+      ],
+      allowBaselineFailures: false,
     });
     const { h, agent } = await joinSatellite(resources, primary);
     h.track(source);
@@ -371,6 +375,8 @@ describe("the primary's rules on a satellite", () => {
     await executor.start();
     const launch = await launchOf(primary, h, executor, job.id);
 
+    assert.deepEqual(launch.readers, ['junit', null]);
+    assert.equal(launch.allowInherited, false);
     assert.deepEqual(launch.gate?.commands, [
       ['npm', 'run', 'test:changed'],
       ['node', '--check', 'a.mjs'],
@@ -837,5 +843,29 @@ describe("the primary's rules on a satellite", () => {
       env: { VESPIARY_SOCKET: primary.socket },
     });
     assert.deepEqual(Object.keys(plain.json()), ['path', 'value', 'version']);
+  });
+});
+
+it('applies leased test readers alongside inherited checks', () => {
+  const checks = [['npm', 'test']];
+  const comparison = {
+    checkReaders: [
+      { command: checks[0], reader: /** @type {const} */ ('node') },
+    ],
+    allowBaselineFailures: false,
+    pauseOnRedBase: true,
+  };
+  const answer = {
+    project: projectWith({ mergeQueue: { checks } }),
+    gitRules: { checks },
+    comparison,
+  };
+  const joined = withOwnRules(answer, {
+    current: () => true,
+    follow: async () => null,
+    git: { checks: [], prePush: [], repoPrePush: false },
+  });
+  assert.deepEqual(joined.providerOverrides, {
+    mergeQueue: { checks, ...comparison },
   });
 });

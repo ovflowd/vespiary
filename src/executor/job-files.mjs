@@ -236,6 +236,7 @@ export const readStatus = async (paths, item) => {
       return null;
     }
     delete parsed.data.gatePassed;
+    delete parsed.data.checkRuns;
     delete parsed.data.mergeReport;
   }
 

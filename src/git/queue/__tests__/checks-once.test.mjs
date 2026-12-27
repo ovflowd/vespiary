@@ -253,3 +253,64 @@ for (const [policy, reason] of /** @type {const} */ ([
     assert.deepEqual(entries.get(b)?.baseline, [red]);
   });
 }
+
+it('requires a person for inherited reader failures and files each item once', async () => {
+  await using t = await createTestServices();
+  const { repo } = await scripted(t, {
+    checkReaders: [{ command: checks[0], reader: 'junit' }],
+  });
+  const ids = await submitAll(repo, ['a']);
+  repo.hooks.check = async ref => {
+    repo.hooks.checkRuns = [
+      {
+        command: 'npm test',
+        index: 0,
+        code: 1,
+        reason: 'exit',
+        durationMs: 42,
+        tests: [
+          {
+            id: 'a'.repeat(64),
+            file: 'test.js',
+            name: 'old',
+            message: 'b'.repeat(64),
+            status: 'failed',
+          },
+        ],
+      },
+    ];
+    return ref === target ? red : other;
+  };
+  const target = await repo.run('rev-parse', 'main');
+  await settle(repo, async () => {
+    const entries = await entriesOf(repo);
+    return entries.get(ids.a)?.state === 'needs decision';
+  });
+  const page = await t.services.followups.list(
+    { projects: null, private: true },
+    { for: 'checks', limit: 10 }
+  );
+  assert.equal(page.items.length, 1);
+  assert.equal(page.items[0].jobId, null);
+  assert.match(page.items[0].finding.suggestion, new RegExp(target));
+  const lane = await readLane(repo.ctx, repo.p);
+  const [entry] = lane.entries;
+  await control(
+    repo.ctx,
+    {
+      action: 'approve',
+      id: entry.id,
+      candidate: entry.candidate,
+      expected: target,
+    },
+    'person:operator',
+    true
+  );
+  await settle(repo);
+  const entries = await entriesOf(repo);
+  assert.equal(entries.get(ids.a)?.state, 'landed');
+  assert.equal(
+    t.eventsOf('alert').filter(e => e.data.kind === 'check.known').length,
+    1
+  );
+});

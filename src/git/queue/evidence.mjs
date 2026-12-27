@@ -2,6 +2,11 @@ import { z } from 'zod';
 
 import { VespiaryError, conflict, isVespiaryError } from '#core/errors.mjs';
 import { cutText } from '#core/text.mjs';
+import {
+  checkRunsSchema,
+  judgeTests,
+  readerFor,
+} from '#executor/check-report.mjs';
 
 import { checkName } from '../check-name.mjs';
 import { forPerson, passing } from './failure-cause.mjs';
@@ -204,6 +209,7 @@ export async function compare(ctx, e, policy, sourceHash) {
   }
   const alone = ids.length === 1;
   const reports = [];
+  const runs = [];
   let problems;
   for (const id of ids) {
     const job = await jobs.get(id);
@@ -224,6 +230,7 @@ export async function compare(ctx, e, policy, sourceHash) {
       const missing = await withoutReport(ctx, job);
       throw missing;
     }
+    runs.push(checkRunsSchema.safeParse(job.metadata.checkRuns).data ?? []);
     reports.push(report);
     problems = job.metadata.checkProblems;
   }
@@ -231,20 +238,27 @@ export async function compare(ctx, e, policy, sourceHash) {
   if (needsTarget(reports, policy)) {
     return true;
   }
-  evaluate(e, reports, policy, problems);
+  evaluate(e, reports, policy, { runs, problems });
   return false;
 }
 /** @param {Entry} e - Candidate
  * @param {string[][]} reports - Candidate, and target unless the candidate passed without it
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Check requirements
- * @param {unknown} problems - Why checks could not run on the candidate */
-function evaluate(e, reports, policy, problems) {
+ * @param {{runs:CheckRun[][],problems:unknown}} details - Command evidence
+ */
+function evaluate(e, reports, policy, { runs, problems }) {
   const [results = [], baseline = []] = reports;
   e.checkedHead = e.candidate;
   e.checkedBase = e.base;
   e.results = results;
   e.baseline = policy.checks.length ? reports[1] : [];
   assertRan(reports, problems, policy.checks);
+  for (const [index, argv] of policy.checks.entries()) {
+    if (!readerFor(argv, policy.checkReaders)) {
+      continue;
+    }
+    compareItems(index, runs, reports);
+  }
   if (policy.pauseOnRedBase && baseline.some(v => v !== 'ok')) {
     throw forPerson('Base checks failed');
   }
@@ -296,4 +310,63 @@ function verifyRange(m, e) {
       'Missing or mismatched reviewed range. Retry to build a new candidate'
     );
   }
+}
+
+/** @import { CheckRun } from '#executor/check-report.mjs' */
+/** Apply the same item comparison again on the leader before the push.
+ * @param {number} index - Command under review
+ * @param {CheckRun[][]} runs - Target and candidate
+ * @param {string[][]} reports - Candidate and target fingerprints */
+function compareItems(index, runs, reports) {
+  const base = runs[0].find(r => r.index === index);
+
+  if (!base?.tests || runs.length !== 2) {
+    throw forPerson('Missing complete test report on the target', {
+      beyondBatch: true,
+    });
+  }
+  const attempts = runs[1].filter(r => r.index === index);
+  const [first, retry] = attempts;
+  if (
+    !consistent(base, reports[1][index]) ||
+    !consistent(attempts.at(-1), reports[0][index]) ||
+    attempts.length > 2
+  ) {
+    throw gateFailure(
+      `Missing or inconsistent test results in check ${index + 1}`,
+      'regression'
+    );
+  }
+  const verdict = judgeTests(
+    base.tests,
+    first.tests,
+    retry?.tests,
+    retry?.state === 'flaky' ? [] : undefined
+  );
+  if (
+    verdict.state === 'blocked' ||
+    verdict.state === 'retry' ||
+    (retry && verdict.state !== 'flaky')
+  ) {
+    throw gateFailure(
+      `New failure or incomplete test report in check ${index + 1}`,
+      'regression'
+    );
+  }
+  reports[0][index] = verdict.known.length ? reports[1][index] : 'ok';
+}
+
+/** A crash or unexplained exit cannot count as a set of test failures.
+ * @param {CheckRun|undefined} run - Last attempt of one command
+ * @param {string} fingerprint - Original command result
+ * @returns {boolean} Whether both sources agree */
+function consistent(run, fingerprint) {
+  if (!run?.tests || run.reason !== 'exit') {
+    return false;
+  }
+  const red = run.tests.some(t => t.status === 'failed');
+  return (
+    run.code === Number(red) &&
+    (red ? fingerprint.startsWith('1-') : fingerprint === 'ok')
+  );
 }

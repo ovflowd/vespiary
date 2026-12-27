@@ -6,6 +6,7 @@ import {
   ACCOUNT_USE_FEATURE,
   ACCOUNT_LABEL_FEATURE,
   FAILURE_KIND_FEATURE,
+  CHECK_RUNS_FEATURE,
   GATE_FAILURE_SUMMARY_FEATURE,
   JOB_WAITS_FEATURE,
   LEASE_HEARTBEAT_TIMEOUT_MS,
@@ -181,6 +182,7 @@ const leaseCalls = (primary, serves) => ({
       '/cluster/fail',
       leaseBody(id, leaseToken, {
         ...failure,
+        checkRuns: serves(CHECK_RUNS_FEATURE) ? failure.checkRuns : undefined,
         gateFailureSummary: serves(GATE_FAILURE_SUMMARY_FEATURE)
           ? failure.gateFailureSummary
           : undefined,

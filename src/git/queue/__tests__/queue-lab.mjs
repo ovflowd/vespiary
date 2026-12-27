@@ -202,6 +202,7 @@ const createWorkers = (
       const result = await hooks.check(String(job.baseRef), job);
       metadata = {
         ...metadata,
+        checkRuns: hooks.checkRuns,
         mergeReport: result && [result].flat(),
         checkProblems: [hooks.problem ?? ''],
       };

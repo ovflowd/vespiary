@@ -2,6 +2,7 @@ import { hash } from 'node:crypto';
 
 import { scrubText } from '#core/scrub.mjs';
 import { cutText } from '#core/text.mjs';
+import { checkRunsSchema, judgeTests } from '#executor/check-report.mjs';
 import { digest } from '#git/queue/policy.mjs';
 import { fromJson } from '#store/columns.mjs';
 import { assignments, forUpdate, sqlList } from '#store/sql.mjs';
@@ -40,7 +41,7 @@ const QUOTED = [
   'private_context',
 ];
 
-/** @param {Context} ctx - Locked work item
+/** @param {Pick<Context,'deps'|'root'>} ctx - Locked work item
  * @returns {Promise<boolean>} Whether its reports may quote personal notes */
 async function readsPersonal({ deps, root }) {
   const row = await deps.store.get(
@@ -53,8 +54,8 @@ async function readsPersonal({ deps, root }) {
 /** One record per project, class and place. A new report updates it, whichever
  * work item it comes from. A person's dismissal stays unless the new report is
  * more severe. Something the daemon closed by itself opens again.
- * @param {Context} ctx - Locked work item
- * @param {Round} round - Review that reported it
+ * @param {Omit<Context,'data'>} ctx - Locked work item
+ * @param {Pick<Round,'reviewId'|'head'>} round - Review that reported it
  * @param {FindingDecision} item - Finding
  * @param {{rule:string,hidden:boolean}} options - Why it is filed, and whether the review is private
  * @returns {Promise<string>} The record's id */
@@ -90,6 +91,21 @@ async function report({ deps, root, project }, round, item, { rule, hidden }) {
       `INSERT INTO review_followups (${Object.keys(row).join(', ')}) VALUES ${sqlList(Object.keys(row))}`,
       Object.values(row)
     );
+    if (rule === KNOWN_CHECK) {
+      await deps.tx.append(
+        'alert',
+        { kind: 'followups', id },
+        {
+          kind: 'check.known',
+          level: 'info',
+          projectId: root.projectId,
+          alertTitle: 'Known test failure',
+          text: hidden
+            ? 'A private job reported a failing check on the target.'
+            : item.suggestion,
+        }
+      );
+    }
     return id;
   }
   const { set, params } = assignments(updated(saved, latest, item));
@@ -363,4 +379,92 @@ export async function knownFindings({ deps, root, data }) {
     ].join('\n'),
     ...[...items.values()].slice(0, LISTED).map(listed),
   ].join('\n');
+}
+
+/** In the job settlement transaction, deduplicate across work and check jobs.
+ * @param {ServiceDeps & {projects:ProjectsService}} deps - Queue
+ * @param {Row} row - Locked job
+ * @param {unknown} evidence - Executor measurements */
+export async function fileKnownChecks(deps, row, evidence) {
+  const runs = checkRunsSchema.safeParse(evidence).data;
+  if (!runs?.some(r => r.tests)) {
+    return;
+  }
+  const root = toJob(row);
+  const { targets, base } = targetChecks(root, runs);
+  if (!targets?.length) {
+    return;
+  }
+  const project = await deps.projects.get(root.projectId, {
+    idOnly: true,
+    lock: true,
+  });
+  const ctx = { root, project, deps };
+  const hidden = await readsPersonal(ctx);
+  const seen = new Set();
+  for (const run of runs) {
+    if (run.state === 'target' || !run.tests) {
+      continue;
+    }
+    const target = targets.find(r => r.index === run.index);
+    const head = base ?? run.base;
+    if (
+      !target ||
+      typeof head !== 'string' ||
+      !/^[a-f0-9]{40,64}$/.test(head)
+    ) {
+      continue;
+    }
+    const { known } = judgeTests(target.tests, run.tests);
+    for (const test of known) {
+      const id = digest(
+        JSON.stringify(['known-check', run.commandId ?? run.command, test.id])
+      );
+      if (seen.has(id)) {
+        continue;
+      }
+      seen.add(id);
+      const finding = knownFinding(test, id, head, run);
+      await report(ctx, { reviewId: root.id, head }, finding, {
+        rule: KNOWN_CHECK,
+        hidden,
+      });
+    }
+  }
+}
+/** Find the target run in the author's launch or the queue's check job.
+ * @param {Context['root']} root - Reporting job
+ * @param {CheckRun[]} runs - Attempts
+ * @returns {{targets?:CheckRun[],base?:string}} Evidence supplied before the change */
+function targetChecks(root, runs) {
+  const comparison =
+    root.createdBy === 'merge-queue' ? root.metadata.comparison : undefined;
+  const targets = comparison
+    ? checkRunsSchema.safeParse(comparison.targetRuns).data
+    : runs.filter(r => r.state === 'target');
+  return { targets, base: comparison?.checkBase };
+}
+/** @import { CheckRun,Tests } from '#executor/check-report.mjs' */
+
+/** @param {Tests[number]} test - Failing item
+ * @param {string} id - Check and case fingerprint
+ * @param {string} head - Base commit
+ * @param {CheckRun} run - Reporting command
+ * @returns {FindingDecision} Nonblocking target finding */
+function knownFinding(test, id, head, run) {
+  const name = JSON.stringify(scrubText(test.name, 160));
+  const path = scrubText(test.file, 300);
+  return {
+    id,
+    class: 'failing-check',
+    severity: 'medium',
+    blocking: false,
+    blocks: false,
+    rule: KNOWN_CHECK,
+    origin: 'out-of-scope',
+    reachable: 'ordinary single-user flow',
+    reproduction: null,
+    location: { file: path, symbol: name, line: 1, component: 'checks' },
+    suggestion: `Check ${run.index + 1} already failed on ${head} in ${JSON.stringify(path)} for ${name}.`,
+  };
 }

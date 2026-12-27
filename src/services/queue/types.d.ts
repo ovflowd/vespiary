@@ -53,6 +53,7 @@ export interface JobFailure {
   baseMoved?: boolean;
   modelRejected?: boolean;
   error: string;
+  checkRuns?: import('#executor/check-report.mjs').CheckRun[];
   gateFailureSummary?: string;
   retryable?: boolean;
   exitCode?: number | null;

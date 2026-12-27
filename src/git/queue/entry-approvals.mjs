@@ -1,3 +1,5 @@
+import { readerFor } from '#executor/check-report.mjs';
+
 /** @import { Approval, Entry, Lane } from './types.d.ts' */
 
 // The approvals an entry stores. Which of them count is in `approvals.mjs`.
@@ -93,3 +95,16 @@ export const unapprove = entry => {
   delete entry.approvedBase;
   delete entry.approvedHead;
 };
+/** Reader evidence comes from project code and requires a person's approval.
+ * @param {Entry} entry - Tested candidate
+ * @param {{checks?:string[][],checkReaders?:Parameters<typeof readerFor>[1]}} policy - Queue policy
+ * @returns {boolean} Whether a standing approval cannot cover the result */
+export function inherited(entry, policy) {
+  return Boolean(
+    entry.results?.some(
+      (result, i) =>
+        result !== 'ok' &&
+        readerFor(policy.checks?.[i] ?? [], policy.checkReaders)
+    )
+  );
+}

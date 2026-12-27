@@ -18,6 +18,9 @@ vulnerability, see [SECURITY.md](../SECURITY.md).
   sandbox.
 - Grok Build checks and npm scripts execute repository code. Review the project before running
   checks and keep `providers.grok.allowRules` narrow. Those grants also apply during reviews.
+- Project code writes test reports and can forge them. [Test comparisons](merge-queue.md#compare-individual-tests)
+  catch accidents. A person must approve landing with inherited test failures. Inspect changes
+  to tests and the harness before approving.
 - Serve the dashboard over HTTPS, or only on `localhost` through an SSH tunnel.
 - Back up the master key somewhere other than the store's backups.
 - Give a role (owner, approver, member or observer) only to people you would give a shell to, and

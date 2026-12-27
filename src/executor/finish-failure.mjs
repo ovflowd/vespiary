@@ -265,14 +265,7 @@ export const wasSignedOut = async (runtime, item, status) => {
 export const fail = async (runtime, item, status) => {
   const ended = await diagnose(runtime, item, status);
   const { resource, output, now, canRetry, unreadable } = ended;
-  if (unreadable) {
-    await alert(
-      runtime,
-      item.id,
-      `Job ${item.id}: Vespiary cannot read its ${unreadable} on ${runtime.ctx.config.cluster.nodeName}. A program there, such as another job, may have changed it. The job counts as failed, without what that log says.`,
-      'security'
-    );
-  }
+  await warnUnreadable(runtime, item, unreadable);
   const { limit, signedOut, modelRejected, reason } = ended.refusal;
   const oom = resource?.startsWith('ran out of memory') ?? false;
   let renewed = false;
@@ -280,8 +273,11 @@ export const fail = async (runtime, item, status) => {
     renewed = await blameSignIn(runtime, item);
   }
   const said = renewed ? reason.replace(SIGNED_OUT, LOGIN_RENEWED) : reason;
-  const message = resource ?? said + ended.context;
-  const failure = scrubText(message, Infinity, item.token);
+  const failure = scrubText(
+    resource ?? said + ended.context,
+    Infinity,
+    item.token
+  );
   /** @type {Awaited<ReturnType<typeof coolAccount>>} */
   let usageLimited;
   if (ended.agentFailed) {
@@ -297,6 +293,7 @@ export const fail = async (runtime, item, status) => {
     runtime.queue.fail(item.id, item.token, {
       ...usage,
       error: failure,
+      checkRuns: status?.checkRuns,
       gateFailureSummary: status?.gateFailureSummary,
       kind: exitKind(item, status, { resource, message: said }),
       modelRejected,
@@ -324,3 +321,18 @@ export const fail = async (runtime, item, status) => {
 
   return done;
 };
+
+/** Report a job file that could not be trusted.
+ * @param {ExecutorRuntime} runtime - Executor
+ * @param {TrackedJob} item - Failed job
+ * @param {string|undefined|null} unreadable - Affected file */
+async function warnUnreadable(runtime, item, unreadable) {
+  if (unreadable) {
+    await alert(
+      runtime,
+      item.id,
+      `Job ${item.id}: Vespiary cannot read its ${unreadable} on ${runtime.ctx.config.cluster.nodeName}. A program there, such as another job, may have changed it. The job counts as failed, without what that log says.`,
+      'security'
+    );
+  }
+}

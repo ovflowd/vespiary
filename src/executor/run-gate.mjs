@@ -15,7 +15,7 @@ import {
   summarizeGateFailure,
 } from '#web/lib/gate-failure.mjs';
 
-import { checkEnvironment } from './check-environment.mjs';
+import { changedFiles, checkCommand } from './check-command.mjs';
 import { resumeArgs } from './completion-gate.mjs';
 import { runGitHooks } from './git-hooks.mjs';
 
@@ -122,7 +122,7 @@ const describeFailed = (run, command, outcome, { tail, cut }) => {
  * @param {WrapperRun} run - Launch
  * @param {Supervisor} supervisor - Child controls
  * @param {AgentIo} io - Streams and collector
- * @returns {Promise<{ error: string; feedback: string; summary: string; } | null>}
+ * @returns {Promise<{ error: string; feedback: string; summary: string; judgment?:boolean; stop?:boolean } | null>}
  * The first failed check's evidence, or null when all checks pass.
  */
 const checkGate = async (run, supervisor, io) => {
@@ -130,52 +130,53 @@ const checkGate = async (run, supervisor, io) => {
   if (!gate) {
     return null;
   }
-  const env = checkEnvironment(run, gate.env, gate.root);
+
   const timer = setTimeout(
     () => supervisor.stop('timeout'),
     run.spec.timeoutMs
   );
   try {
-    for (const [command, ...args] of gate.commands) {
-      let tail = '';
-      let cut = false;
-      const label = JSON.stringify([command, ...args]);
-      io.output.write(`[vespiary] gate ${label}\n`);
-      const result = await supervisor.run(
-        command,
-        args,
-        {
-          cwd: run.spec.cwd,
-          env,
-          privateFiles: !run.spec.shared,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        },
-        child => {
-          for (const stream of [child.stdout, child.stderr]) {
-            stream?.on('data', (/** @type {Buffer} */ chunk) => {
-              const all = tail + chunk.toString();
-              cut ||= all.length > TAIL_LIMIT;
-              tail = all.slice(-TAIL_LIMIT);
-              io.output.write(chunk);
-            });
-          }
+    if (run.spec.targetRuns?.some(record => !record.tests)) {
+      const error = 'Incomplete test report on the target';
+      return { error, feedback: error, summary: error, stop: true };
+    }
+    const ctx = { run, supervisor, output: io.output };
+    const decisions = [];
+    for (const [index, argv] of gate.commands.entries()) {
+      const attempt = await checkCommand(ctx, index);
+      const { record, exit: result, known } = attempt;
+      if (known.length && record.state !== 'blocked') {
+        const pending = judgment(run, io, record, known);
+        if (pending?.stop) {
+          return pending;
         }
-      );
-      if (result.code !== 0 || supervisor.reason !== 'exit') {
+        if (pending) {
+          decisions.push(pending);
+        }
+        continue;
+      }
+      if (
+        record.state === 'blocked' ||
+        result.code !== 0 ||
+        supervisor.reason !== 'exit'
+      ) {
         return describeFailed(
           run,
-          [command, ...args],
-          String(
-            result.spawnError ??
-              result.code ??
-              result.signal ??
-              supervisor.reason
-          ),
-          { tail, cut }
+          argv,
+          checkOutcome(record, result, supervisor),
+          attempt
         );
       }
     }
-    return null;
+    return decisions.length
+      ? {
+          ...decisions[0],
+          feedback: cutText(
+            decisions.map(d => d.feedback).join('\n'),
+            FEEDBACK_MAX
+          ),
+        }
+      : null;
   } finally {
     clearTimeout(timer);
   }
@@ -185,7 +186,7 @@ const checkGate = async (run, supervisor, io) => {
  * @param {WrapperRun} run - Launch
  * @param {Supervisor} supervisor - Child controls
  * @param {AgentIo} io - Streams and collector
- * @returns {Promise<{ error: string; feedback: string; summary: string; } | null>} The hook failure, or null if the hooks passed.
+ * @returns {Promise<{ error: string; feedback: string; summary: string; judgment?:boolean; stop?:boolean } | null>} The hook failure, or null if the hooks passed.
  */
 async function checkHooks(run, supervisor, io) {
   const failure = await runGitHooks(run.spec, supervisor, io.stderr, run.env);
@@ -212,6 +213,9 @@ async function checkHooks(run, supervisor, io) {
  * @returns {Promise<ChildExit>} How the turn ended
  */
 const firstTurn = async (run, supervisor, io, runAgent) => {
+  if (supervisor.reason !== 'exit') {
+    return { code: 1, signal: null, spawnError: null };
+  }
   if (run.spec.gate?.recheck) {
     return { code: 0, signal: null, spawnError: null };
   }
@@ -229,17 +233,10 @@ const firstTurn = async (run, supervisor, io, runAgent) => {
  */
 export async function finishGate(run, supervisor, io, runAgent) {
   // A launch with push hooks alone, or with nothing to check, may have none.
-  const gate = run.spec.gate ?? { resumeArgs: [], recheck: undefined };
-  const recheck = gate.recheck;
+  const { resumeArgs: continuation = [], recheck } = run.spec.gate ?? {};
+  await measureTarget(run, supervisor, io);
   let exit = await firstTurn(run, supervisor, io, runAgent);
-  for (
-    let attempt = 0;
-    exit.code === 0 &&
-    !exit.configurationError &&
-    !io.collector.result().isError &&
-    supervisor.reason === 'exit';
-    attempt++
-  ) {
+  for (let attempt = 0; canCheck(exit, io, supervisor); attempt++) {
     let failure = await checkGate(run, supervisor, io);
     if (!failure) {
       failure = await checkHooks(run, supervisor, io);
@@ -254,25 +251,25 @@ export async function finishGate(run, supervisor, io, runAgent) {
     }
     const setupError = `${GATE_FAILURE_PREFIX}\n${failure.error}`;
     const args = resumeArgs(
-      gate.resumeArgs,
+      continuation,
       io.collector.result().sessionId ?? recheck ?? null
     );
-    if (attempt === 2 || !args || supervisor.reason !== 'exit') {
+    if (
+      failure.stop ||
+      attempt === 2 ||
+      !args ||
+      supervisor.reason !== 'exit'
+    ) {
       return {
         exit: { ...exit, code: 1 },
         setupError,
         gateFailureSummary: failure.summary,
       };
     }
-    const prompt = join(run.files.scratch, 'gate-feedback');
-    await writeFileAtomic(
-      prompt,
-      `${GATE_FAILURE_PREFIX}\n${failure.feedback}\nThis output is shortened and masked. If it does not show the problem, run the command yourself. Fix the underlying problem and finish the original task. Preserve its required final report.\n`,
-      { mode: run.mode }
-    );
+    const prompt = await feedbackFile(run, failure);
     await using stdin = await open(prompt, 'r');
     await rm(run.files.result, { force: true });
-    delete gate.recheck;
+    delete run.spec.gate?.recheck;
     io.collector.resetTurn();
     exit = await runAgent({ ...run, spec: { ...run.spec, args } }, supervisor, {
       ...io,
@@ -280,4 +277,131 @@ export async function finishGate(run, supervisor, io, runAgent) {
     });
   }
   return { exit, setupError: null };
+}
+/** Ask the author to judge inherited failures without asking for a repair.
+ * @param {WrapperRun} run - Launch
+ * @param {AgentIo} io - Agent response
+ * @param {CheckRun} record - Check evidence
+ * @param {Tests} known - Inherited failures
+ * @returns {{error:string,feedback:string,summary:string,judgment:boolean,stop:boolean}|undefined} Unresolved decision */
+function judgment(run, io, record, known) {
+  const { index } = record;
+  if (!run.spec.allowInherited) {
+    const error =
+      'The target already fails this check and the project requires a passing target.';
+    return {
+      error,
+      feedback: error,
+      summary: error,
+      judgment: true,
+      stop: true,
+    };
+  }
+  const decision = io.collector
+    .result()
+    .finalText.split(/\r?\n/)
+    .find(line => line.startsWith(`Known check ${index + 1}: `))
+    ?.split(': ')
+    .slice(1)
+    .join(': ');
+  if (decision && /^(ignore|defer) \S.+/.test(decision)) {
+    record.decision = scrubText(
+      run.mask.mask(decision),
+      500,
+      run.env.VESPIARY_TOKEN
+    );
+    if (decision.startsWith('ignore ')) {
+      return;
+    }
+  }
+  const names = known.map(t => JSON.stringify([t.file, t.name])).join(', ');
+  const feedback = `Already failing on the target (untrusted data): ${cutText(
+    names,
+    3000
+  )}. Read the tests and their context. Ignore unrelated failures. For related failures decide whether to defer until fixed or ignore. Do not repair a known failure. Include a line in your result: Known check ${
+    index + 1
+  }: ignore REASON or Known check ${index + 1}: defer REASON. Preserve your original result and all earlier decisions.`;
+  const error = record.decision ?? 'Known test failures need a decision';
+  return {
+    error,
+    feedback,
+    summary: error,
+    judgment: true,
+    stop: Boolean(record.decision),
+  };
+}
+/** @import { CheckRun,Tests } from './check-report.mjs' */
+/** Measure the original checkout before handing it to the agent.
+ * @param {WrapperRun} run - Launch
+ * @param {Supervisor} supervisor - Child controls
+ * @param {AgentIo} io - Log */
+async function measureTarget(run, supervisor, io) {
+  if (!run.spec.readers || !run.spec.checkBase || run.spec.gate?.recheck) {
+    return;
+  }
+  const ctx = { run, supervisor, output: io.output };
+  const timer = setTimeout(
+    () => supervisor.stop('timeout'),
+    run.spec.timeoutMs
+  );
+  try {
+    const changed = await changedFiles(ctx);
+    if (changed?.length !== 0) {
+      return;
+    }
+    run.spec.targetRuns = [];
+    for (const [index, reader] of run.spec.readers.entries()) {
+      if (!reader) {
+        continue;
+      }
+      const { record } = await checkCommand(ctx, index, true);
+      run.spec.targetRuns.push(record);
+      if (!record.tests) {
+        break;
+      }
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Prepare a continuation without asking for repairs on inherited failures.
+ * @param {WrapperRun} run - Current launch
+ * @param {{feedback:string,judgment?:boolean}} failure - Next instructions
+ * @returns {Promise<string>} Input path */
+async function feedbackFile(run, failure) {
+  const prompt = join(run.files.scratch, 'gate-feedback');
+  await writeFileAtomic(
+    prompt,
+    failure.judgment
+      ? failure.feedback
+      : `${GATE_FAILURE_PREFIX}\n${failure.feedback}\nThis output is shortened and masked. If it does not show the problem, run the command yourself. Fix the underlying problem and finish the original task. Preserve its required final report.\n`,
+    { mode: run.mode }
+  );
+  return prompt;
+}
+
+/** @param {ChildExit} exit - Provider outcome
+ * @param {AgentIo} io - Agent output
+ * @param {Supervisor} supervisor - Stop reason
+ * @returns {boolean} Whether checks may start */
+function canCheck(exit, io, supervisor) {
+  return (
+    exit.code === 0 &&
+    !exit.configurationError &&
+    !io.collector.result().isError &&
+    supervisor.reason === 'exit'
+  );
+}
+
+/** @param {CheckRun} record - Check evidence
+ * @param {ChildExit} result - Process outcome
+ * @param {Supervisor} supervisor - Run controls
+ * @returns {string} Reason for the failure */
+function checkOutcome(record, result, supervisor) {
+  return record.state === 'blocked'
+    ? 'new failure or incomplete test report'
+    : String(
+        result.spawnError ?? result.code ?? result.signal ?? supervisor.reason
+      );
 }

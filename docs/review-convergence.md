@@ -240,6 +240,16 @@ names the commands and asks the agent to leave its changes uncommitted, because 
 commits them only after they pass. [Pre-push hooks](git.md#hooks-and-landing) run after the
 checks and share the repair turns.
 
+For [checks with readers](merge-queue.md#compare-individual-tests), a fresh Git job
+also runs the configured test commands after setup before the agent starts. Keep these
+commands independent of other checks and free of changes to the checkout. The job
+compares its final run with that clean starting point. The agent reads the failing tests
+and their context, ignores unrelated failures and decides whether to ignore related ones
+or defer the job. It records `Known check 1: ignore REASON` or `Known check 1: defer REASON`
+in its result, using the command's position. Deferral stops the job. The result and the
+review prompt include the reason and any flaky tests. Job details show the duration,
+exit code and stop reason for each command attempt.
+
 Before a writable job starts, the executor merges any newer target into the checkout,
 keeping the job's edits. It fetches the target again before publishing the branch.
 

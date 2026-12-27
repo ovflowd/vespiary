@@ -464,6 +464,9 @@ candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
   `mergeQueue.checks`, `mergeQueue.allowBaselineFailures`, `mergeQueue.waitForRequiredCI`
   and `mergeQueue.pauseOnRedBase`. The checks hold
   [on satellites](cluster.md#rules-from-the-primary) too.
+- `mergeQueue.checkReaders` optionally pairs an exact `command` argument array with a `reader`
+  (`node` or `junit`) for [test comparisons](merge-queue.md#compare-individual-tests). It adds
+  no commands to either check list. Upgrade all nodes before configuring it.
 - `mergeQueue.jobChecks` (not set by default) is a [shorter list of
   checks](merge-queue.md#run-fewer-checks-in-jobs) for jobs, for example `npm run test:changed` where
   `mergeQueue.checks` has `npm test`. Only jobs whose work can land through the queue alone run it.

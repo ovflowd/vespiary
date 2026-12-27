@@ -261,6 +261,7 @@ export function completionOutcome(row, result) {
     'mergeBranch',
     'landedTip',
     'leftBehindTip',
+    'checkRuns',
     'mergeReport',
     'checkProblems',
     'gateChecks',
@@ -272,6 +273,9 @@ export function completionOutcome(row, result) {
 
   // Only another attempt reads these, and a folder can have hundreds.
   delete metadata.finalCommits?.others;
+  if (row.created_by === 'merge-queue') {
+    delete metadata.comparison;
+  }
 
   if (row.kind === 'review') {
     recordReviewOutcome(row, result, metadata, previous.reviewCommit);

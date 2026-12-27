@@ -4,6 +4,7 @@ import { policyFields } from '#config/sections/git-policy.mjs';
 import { lenientWindowsSchema } from '#services/usage-windows.mjs';
 import { boundResultText } from '#src/review/contract.mjs';
 
+import { checkRunsSchema } from './check-report.mjs';
 import {
   DEFAULT_CANCEL_GRACE_MS,
   GPU_PROBE_OUTPUT_MAX,
@@ -18,6 +19,16 @@ import { AGENT_GROUP } from './job-group.mjs';
  */
 export const launchSpecSchema = z.strictObject({
   version: z.literal(1),
+  readers: z
+    .array(z.enum(['node', 'junit']).nullable())
+    .max(64)
+    .optional(),
+  checkBase: z
+    .string()
+    .regex(/^[a-f0-9]{40,64}$/)
+    .optional(),
+  targetRuns: checkRunsSchema.optional(),
+  allowInherited: z.boolean().optional(),
   queueIntegration: z.boolean().optional(),
   checks: z.array(z.array(z.string()).min(1)).optional(),
   gate: z
@@ -93,6 +104,7 @@ const tokenCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
  * queue stores.
  */
 export const jobStatusSchema = z.object({
+  checkRuns: checkRunsSchema.optional(),
   gatePassed: z.boolean().optional(),
   rechecked: z.boolean().optional(),
   gateFailureSummary: z.string().max(1200).optional(),

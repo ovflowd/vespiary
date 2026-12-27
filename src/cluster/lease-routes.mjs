@@ -1,4 +1,5 @@
 import { validate } from '#api/validation.mjs';
+import { resolveQueue } from '#config/sections/merge-queue.mjs';
 import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
 import { LEASE_REQUESTS } from '#services/constants.mjs';
@@ -196,6 +197,8 @@ const satelliteProject = project => {
   );
   delete providerOverrides.mergeQueue?.jobChecks;
   delete providerOverrides.land?.jobChecks;
+  delete providerOverrides.mergeQueue?.checkReaders;
+  delete providerOverrides.land?.checkReaders;
 
   return { ...project, providerOverrides };
 };
@@ -209,12 +212,23 @@ const satelliteProject = project => {
  */
 const rulesReader = async ({ settings }) => {
   const defaults = await gitRules(settings);
+  const queue = await settings.get('mergeQueue');
   const rules = await rulesToSend(settings);
 
   return project => {
     const ruled = ruledProject(project, defaults);
 
-    return { ...ruled, project: satelliteProject(ruled.project), rules };
+    const { checkReaders, allowBaselineFailures, pauseOnRedBase } =
+      resolveQueue(queue, project.providerOverrides);
+    const comparison = checkReaders?.length
+      ? { checkReaders, allowBaselineFailures, pauseOnRedBase }
+      : undefined;
+    return {
+      ...ruled,
+      project: satelliteProject(ruled.project),
+      comparison,
+      rules,
+    };
   };
 };
 
