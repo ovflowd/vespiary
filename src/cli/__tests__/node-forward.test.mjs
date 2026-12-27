@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import {
   chmod,
   mkdir,
@@ -14,6 +14,7 @@ import { after, before, describe, it, mock } from 'node:test';
 
 import * as constants from '#cluster/constants.mjs';
 import { shellQuote } from '#core/shell.mjs';
+import { packCheckout } from '#test/pack.mjs';
 import {
   freePort,
   requiresSshd,
@@ -181,17 +182,7 @@ describe(
     before(async () => {
       const temp = await tempDirectory('vsp-tarball-');
       const dir = resources.use(temp).path;
-      const packed = execFileSync(
-        'npm',
-        ['pack', '--ignore-scripts', '--json', '--pack-destination', dir],
-        {
-          cwd: ROOT,
-          encoding: 'utf8',
-          env: { ...process.env, npm_config_cache: join(dir, 'cache') },
-          stdio: ['ignore', 'pipe', 'ignore'],
-        }
-      );
-      tarball = join(dir, JSON.parse(packed)[0].filename);
+      tarball = await packCheckout(dir);
       primary = await startTestDaemon({
         modules: [createClusterModule(), createForwardsModule()],
       });

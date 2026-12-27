@@ -7,6 +7,7 @@ import { fork, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
   chmod,
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
@@ -208,6 +209,33 @@ exit $code
   };
 };
 
+/**
+ * Git can set group inheritance on refs during a shared clone. Measure it
+ * independently under the daemon's umask, before any Vespiary operations.
+ * @param {string} source - The fixture repository
+ * @returns {Promise<string>} Exact mode Git gives the branch directory
+ */
+async function sharedHeadsMode(source) {
+  await using control = await tempDirectory('vespiary-shared-');
+  const previous = process.umask(0o007);
+  try {
+    git(control.path, [
+      'clone',
+      '--quiet',
+      '--no-checkout',
+      '--config',
+      'core.sharedRepository=group',
+      '--',
+      `file://${source}`,
+      'control',
+    ]);
+  } finally {
+    process.umask(previous);
+  }
+  const mode = await modeOf(join(control.path, 'control/.git/refs/heads'));
+  return mode;
+}
+
 const skip = await (async () => {
   await using probe = await tempDirectory('vespiary-first-probe-');
   const problem = await sandboxProblem(createPaths(probe.path));
@@ -216,7 +244,8 @@ const skip = await (async () => {
 
 describe('the first clone of a project, with an agent user', { skip }, () => {
   it('lets no job write into clones before they are closed', async t => {
-    const { prepare, paths, ran, planted, got } = await setup(t);
+    const { prepare, paths, ran, planted, got, source } = await setup(t);
+    const headsMode = await sharedHeadsMode(source);
     const both = [{ name: 'demo' }, { name: 'other' }];
     const results = await prepare(both).done;
     const entered = await got();
@@ -231,6 +260,13 @@ describe('the first clone of a project, with an agent user', { skip }, () => {
       assert.ok(!config.includes(planted));
       const left = await readdir(repo);
       assert.deepEqual(left, ['.git', 'fetch-head']);
+      // Check access and ownership directly, then compare the entire mode
+      // (including setgid) against Git's independent clone below.
+      const heads = await lstat(join(repo, '.git/refs/heads'));
+      assert.ok(heads.isDirectory());
+      assert.equal(heads.uid, process.getuid?.());
+      assert.equal(heads.gid, process.getgid?.());
+      assert.equal(heads.mode & 0o5777, 0o770);
       // What jobs need of it, and nothing more.
       for (const [file, mode] of [
         ['.', '750'],
@@ -239,7 +275,7 @@ describe('the first clone of a project, with an agent user', { skip }, () => {
         ['.git/info', '750'],
         ['.git/hooks', '750'],
         ['.git/objects', '770'],
-        ['.git/refs/heads', '770'],
+        ['.git/refs/heads', headsMode],
       ]) {
         const found = await modeOf(join(repo, file));
         assert.equal(found, mode, file);

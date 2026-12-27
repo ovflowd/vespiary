@@ -20,6 +20,7 @@ import { computeBuild, ownBuild } from '#core/build.mjs';
 import { DAY_MS } from '#core/constants.mjs';
 import { runCommand } from '#core/process.mjs';
 import { startTestDaemon } from '#test/daemon.mjs';
+import { packCheckout } from '#test/pack.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -31,7 +32,6 @@ import {
   NODE_ID,
   probeFinds,
   replace,
-  ROOT,
   session,
 } from './fixtures/machine.mjs';
 
@@ -112,17 +112,7 @@ describe('vespiary nodes add --ssh', () => {
   before(async () => {
     const temp = await tempDirectory('vsp-tarball-');
     const dir = resources.use(temp).path;
-    const packed = execFileSync(
-      'npm',
-      ['pack', '--ignore-scripts', '--json', '--pack-destination', dir],
-      {
-        cwd: ROOT,
-        encoding: 'utf8',
-        env: { ...process.env, npm_config_cache: join(dir, 'cache') },
-        stdio: ['ignore', 'pipe', 'ignore'],
-      }
-    );
-    tarball = join(dir, JSON.parse(packed)[0].filename);
+    tarball = await packCheckout(dir);
     primary = await startTestDaemon({ modules: [createClusterModule()] });
     const { token } = await primary.services.tokens.create({
       label: 'me',

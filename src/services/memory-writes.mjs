@@ -298,6 +298,9 @@ const apply = async (deps, p, q) => {
   const id = row ? String(row.id) : newId('mem');
   if (action === 'delete' || action === 'reject') {
     destination(p, q, target);
+    if (row && q.revision) {
+      checkRevision(q, decode(deps, row));
+    }
     await deps.store.run('DELETE FROM memories WHERE id=?', [id]);
   } else {
     const old = row ? decode(deps, row) : undefined;

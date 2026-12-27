@@ -1,7 +1,7 @@
 import { expect, userEvent, within, fn } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
-import { BulkActionBar } from '../bulk-action-bar.mjs';
+import { BulkActionBar, BulkDialog } from '../bulk-action-bar.mjs';
 
 /** @import {Meta,StoryObj} from '@storybook/preact-vite' */
 const park = { label: 'Park', icon: 'pause', run: fn() };
@@ -11,6 +11,7 @@ const clear = fn();
 export default {
   title: 'Data/BulkActionBar',
   component: BulkActionBar,
+  subcomponents: { BulkDialog },
   args: {
     count: 1,
     total: 1714,

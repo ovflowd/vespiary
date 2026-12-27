@@ -27,6 +27,7 @@ const portable = fields.extend({
   projectId: key.nullable().optional(),
   status: status.optional(),
 });
+const reviewed = z.strictObject({ id: key, revision: key });
 export const memoryInput = z.strictObject({
   action: z.enum([
     'list',
@@ -50,7 +51,12 @@ export const memoryInput = z.strictObject({
   jobId: key.optional(),
   version: z.number().int().positive().optional(),
   revision: key.optional(),
-  into: z.object({ id: key, revision: key }).optional(),
+  into: reviewed.optional(),
+  targets: z
+    .array(reviewed.extend({ into: reviewed.optional() }))
+    .min(1)
+    .max(10000)
+    .optional(),
   facets: z.boolean().optional(),
   search: z.string().max(300).optional(),
   offset: z.number().int().nonnegative().optional(),

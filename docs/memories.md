@@ -126,6 +126,19 @@ the card, and the dashboard asks first with that text. It also asks before it
 discards one, which removes it for good. If the job edited it meanwhile, the
 card shows the new text first.
 
+To review several suggestions together, check their cards and open **Actions**.
+**Accept**, **Discard** and **Merge** count only suggestions you can change.
+**Merge** counts those with a “Says nearly the same as” match and shows how
+many records it skips. Choose the selected cards or all matches across all
+pages. Expand a title to read the exact text before you confirm. **Discard**
+permanently deletes the suggestions.
+
+One request covers the batch. If a check fails, no notes change. The dialog
+identifies the problem so you can refresh and review the selection again.
+With the API, send `targets` instead of a single `id` for `approve`, `reject`,
+`merge` or `delete`. Include each note's `id` and `revision`. For `merge`, also
+include `into` with the `id` and `revision` from that suggestion's `repeats`.
+
 At most 10 suggestions of one job wait at a time, and at most 100 in one place.
 Vespiary refuses a suggestion that repeats a note there. With
 `swarm.memoryTokens` at 0, jobs neither receive nor suggest notes.

@@ -1,7 +1,4 @@
-import { useRef } from 'preact/hooks';
-
 import { quoted } from '../lib/actors.mjs';
-import { useBulk } from '../lib/bulk.mjs';
 import { html } from '../lib/html.mjs';
 import { previewLink } from '../lib/job-references.mjs';
 import { scopes } from '../lib/memory-filters.mjs';
@@ -10,6 +7,7 @@ import { authState } from '../lib/session.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { countWords } from './count-label.mjs';
 import { ClampedMarkdown } from './markdown.mjs';
+import { useMemorySelection } from './memory-selection.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { RowAction, RowActions } from './row-actions.mjs';
 import { Snippet } from './snippet.mjs';
@@ -29,7 +27,7 @@ const scopeLabel = scope =>
     ? 'Project'
     : scopes.find(({ value }) => value === scope)?.label;
 
-/** @typedef {{projects?:Project[],items:any[],pages?:Pages<any>,remove?:(items:any[])=>Promise<void>,admin?:boolean,personal?:boolean,edit?:(item:any)=>void,history?:(item:any)=>void,change?:(action:string,item:any)=>unknown,openRouteLinksInNewTab?:boolean}} ListProps */
+/** @typedef {{projects?:Project[],items:any[],pages?:Pages<any>,bulkChange?:(action:string,items:any[])=>Promise<void>,admin?:boolean,personal?:boolean,edit?:(item:any)=>void,history?:(item:any)=>void,change?:(action:string,item:any)=>unknown,openRouteLinksInNewTab?:boolean}} ListProps */
 
 /**
  * @param {{item:any,edit:(item:any)=>void,history?:(item:any)=>void,change:(action:string,item:any)=>unknown}} props - Allowed row operations
@@ -84,7 +82,7 @@ const Actions = ({ item, edit, history, change }) => {
           />`
         : null
     }
-    ${action('delete', 'Delete', 'trash')}
+    ${item.status !== 'pending' && action('delete', 'Delete', 'trash')}
   <//>`;
 };
 
@@ -170,67 +168,6 @@ const Body = ({ item, openRouteLinksInNewTab }) =>
         compact=${true}
       />`;
 
-/**
- * @param {ListProps} props - Writable memories on this page
- * @returns {{ check: (row: any) => any; bar: any }} The row checkbox renderer and bulk controls for memories.
- */
-function useMemorySelection({ items, pages, personal, admin, remove }) {
-  const bulk = useBulk(
-    'memories',
-    pages ?? items,
-    i => i.id,
-    i => i.title
-  );
-  /**
-   * @param {any} item - Memory row
-   * @returns {boolean | undefined} Whether the check passes for memory row.
-   */
-  const writable = item => (item.scope === 'person' ? personal : admin);
-  const allowed = bulk.selected.every(writable);
-  const allAllowed = items.every(writable);
-  const confirmed = useRef(/** @type {any[]} */ ([]));
-  return {
-    check: bulk.check,
-    bar: bulk.bar(
-      [],
-      remove && allowed
-        ? {
-            description:
-              'Permanently remove these memories and their contents.',
-            allReason: allAllowed ? undefined : 'Some memories are read-only.',
-            /**
-             * @param {boolean} all - Include remaining pages
-             * @returns {Promise<{ count: number; expected: string }>} Promise for the length.
-             */
-            preview: async all => {
-              let targets = bulk.selected;
-              if (all) {
-                targets = await bulk.allRows();
-              }
-              if (!targets.every(writable)) {
-                throw new Error('Some memories are read-only.');
-              }
-              confirmed.current = targets;
-              return {
-                count: targets.length,
-                expected: JSON.stringify(targets.map(item => item.id)),
-              };
-            },
-            /** @param {boolean} all - Entire filtered set
-             * @param {string} [expected] - Reviewed ids */
-            run: async (all, expected) => {
-              const targets = all ? confirmed.current : bulk.selected;
-              if (expected !== JSON.stringify(targets.map(item => item.id))) {
-                throw new Error('Review the selection again.');
-              }
-              await remove(targets);
-              bulk.clear();
-            },
-          }
-        : undefined
-    ),
-  };
-}
 /** Show references and their review state.
  * @param {ListProps} props - Visible records and allowed actions
  * @returns {Markup} Markup for the card, or no content when hidden.
@@ -245,9 +182,15 @@ export const MemoryList = ({
   history,
   change,
   openRouteLinksInNewTab,
-  remove,
+  bulkChange,
 }) => {
-  const bulk = useMemorySelection({ items, pages, personal, admin, remove });
+  const bulk = useMemorySelection({
+    items,
+    pages,
+    personal,
+    admin,
+    bulkChange,
+  });
   return html`${bulk.bar}
     <div class="memory-list">
       ${items.map(item => {

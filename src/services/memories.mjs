@@ -15,6 +15,7 @@ import {
   read,
   trackPersonal,
 } from './memory-access.mjs';
+import { writeMany } from './memory-bulk.mjs';
 import { outdated, retire } from './memory-cleanup.mjs';
 import { rankContext, memoryInput, facets } from './memory-content.mjs';
 import { withRepeats } from './memory-duplicates.mjs';
@@ -78,6 +79,9 @@ const importFiles = async (deps, p, q) => {
  */
 const change = async (deps, p, q) => {
   const result = await deps.tx.run(async () => {
+    if (q.targets) {
+      return writeMany(deps, p, q.action, q.targets);
+    }
     const ids = [];
     if (q.action === 'import') {
       if (!q.items) {
@@ -94,7 +98,11 @@ const change = async (deps, p, q) => {
     return { ids };
   }, SERIALIZABLE);
   if (['create', 'update', 'approve', 'restore', 'merge'].includes(q.action)) {
-    const items = await read(deps, p, { action: 'list', id: result.ids[0] });
+    const items = [];
+    for (const id of result.ids) {
+      const found = await read(deps, p, { action: 'list', id });
+      items.push(...found);
+    }
     await similarities(deps, items);
   }
   return result;

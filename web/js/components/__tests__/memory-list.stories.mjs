@@ -14,6 +14,7 @@ import { MemoryPage } from '../../pages/memory.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { DraftProvider } from '../draft-status.mjs';
 import { MemoryList } from '../memory-list.mjs';
+import { changeMemories } from '../memory-selection.mjs';
 import { findRenderedMarkdown } from './markdown-rendered.mjs';
 import { openFilters } from './open-filters.mjs';
 
@@ -1023,5 +1024,142 @@ export const DiscardAsksFirst = {
     );
     await waitFor(() => expect(waiting(canvas)).toBe(3));
     await expect(canvas.queryByText('Tests')).toBeNull();
+  },
+};
+
+const match = {
+  ...suggestion,
+  repeats: { id: 'base', revision: 'original', title: 'Shared controls' },
+};
+const second = {
+  ...suggestion,
+  id: 'other',
+  title: 'Test fixtures',
+  body: 'Create a fresh database for each test.',
+};
+const later = {
+  ...match,
+  id: 'later',
+  title: 'Button styles',
+  revision: 'later-text',
+};
+const visible = [match, second];
+const selection = {
+  items: visible,
+  pages: {
+    items: visible,
+    key: 'pending',
+    total: 3,
+    next: '2',
+    read: async () => ({ items: [later], next: null }),
+  },
+  bulkChange: changeMemories,
+};
+
+/** @param {any} canvas - Story controls */
+async function openSelection(canvas) {
+  for (const box of canvas.getAllByRole('checkbox')) {
+    await userEvent.click(box);
+  }
+  await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+}
+
+/** @type {StoryObj<typeof MemoryList>} */
+export const BulkReview = {
+  args: selection,
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByRole('button', { name: /Delete/ })).toBeNull();
+    await openSelection(canvas);
+    for (const name of ['Accept 2', 'Discard 2', 'Merge 1']) {
+      await expect(canvas.getByRole('menuitem', { name })).toBeVisible();
+    }
+    await expect(canvas.queryByRole('menuitem', { name: /Delete/ })).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof MemoryList>} */
+export const BulkMerge = {
+  args: selection,
+  play: async ({ canvas }) => {
+    await openSelection(canvas);
+    await userEvent.click(canvas.getByRole('menuitem', { name: 'Merge 1' }));
+    const modal = await canvas.findByRole('dialog');
+    const dialog = within(modal);
+    await userEvent.click(
+      dialog.getByRole('button', { name: /All 3 matching/ })
+    );
+    const skipped = await dialog.findByText(/1 record skipped/);
+    await expect(skipped).toBeVisible();
+    const submit = await dialog.findByRole('button', { name: 'Merge 2' });
+    await expect(submit).toBeEnabled();
+  },
+};
+
+/** @type {StoryObj<typeof MemoryList>} */
+export const BulkRequest = {
+  args: selection,
+  beforeEach: () => {
+    const post = spyOn(api, 'post').mockResolvedValue({ ids: ['base'] });
+    return () => post.mockRestore();
+  },
+  play: async ({ canvas }) => {
+    await openSelection(canvas);
+    await userEvent.click(canvas.getByRole('menuitem', { name: 'Merge 1' }));
+    const modal = await canvas.findByRole('dialog');
+    const dialog = within(modal);
+    await userEvent.click(
+      dialog.getByRole('button', { name: /All 3 matching/ })
+    );
+    const submit = await dialog.findByRole('button', { name: 'Merge 2' });
+    await userEvent.click(submit);
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    await expect(api.post).toHaveBeenCalledWith(
+      '/memories',
+      {
+        action: 'merge',
+        targets: [match, later].map(({ id, revision }) => ({
+          id,
+          revision,
+          into: { id: 'base', revision: 'original' },
+        })),
+      },
+      expect.anything()
+    );
+    await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull());
+  },
+};
+
+/** @type {StoryObj<typeof MemoryList>} */
+export const ReadOnlySelection = {
+  args: { ...selection, admin: false },
+  play: async ({ canvas }) => {
+    await openSelection(canvas);
+    await expect(
+      canvas.queryByRole('menuitem', { name: /Accept|Discard|Merge|Delete/ })
+    ).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof MemoryList>} */
+export const BulkConflict = {
+  args: selection,
+  beforeEach: () => {
+    const post = spyOn(api, 'post').mockRejectedValue(
+      Object.assign(
+        new Error('This memory changed. No memories were changed.'),
+        { details: { id: second.id } }
+      )
+    );
+    return () => post.mockRestore();
+  },
+  play: async ({ canvas }) => {
+    await openSelection(canvas);
+    await userEvent.click(canvas.getByRole('menuitem', { name: 'Accept 2' }));
+    const modal = await canvas.findByRole('dialog');
+    const dialog = within(modal);
+    await userEvent.click(dialog.getByRole('button', { name: 'Accept 2' }));
+    const alert = await dialog.findByRole('alert');
+    await expect(alert).toHaveTextContent('“Test fixtures”');
+    await expect(alert).toHaveTextContent('No memories were changed.');
   },
 };

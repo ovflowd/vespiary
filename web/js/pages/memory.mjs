@@ -8,6 +8,7 @@ import { FilterBar } from '../components/list-controls.mjs';
 import { MemoryFiles } from '../components/memory-files.mjs';
 import { MemoryHistory } from '../components/memory-history.mjs';
 import { MemoryList } from '../components/memory-list.mjs';
+import { changeMemories } from '../components/memory-selection.mjs';
 import { PagingFooter, useCursorList } from '../components/paging.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
 import { TagInput } from '../components/tag-input.mjs';
@@ -16,7 +17,6 @@ import { Empty } from '../components/ui/empty.mjs';
 import { ErrorNotice } from '../components/ui/error-notice.mjs';
 import { PageHeader } from '../components/ui/page-header.mjs';
 import { api } from '../lib/api.mjs';
-import { batchOptions } from '../lib/bulk.mjs';
 import { html } from '../lib/html.mjs';
 import {
   activeFilters,
@@ -359,19 +359,12 @@ const Results = ({ page }) => {
     personal=${personal}
     edit=${setEditing}
     history=${page.setHistory}
-    remove=${async (/** @type {any[]} */ items) => {
-      try {
-        const options = batchOptions(items.length);
-        for (const item of items) {
-          await api.post(
-            '/memories',
-            { action: 'delete', id: item.id },
-            options
-          );
-        }
-      } finally {
-        await page.refresh();
-      }
+    bulkChange=${async (
+      /** @type {string} */ action,
+      /** @type {any[]} */ items
+    ) => {
+      await changeMemories(action, items);
+      await page.refresh();
     }}
     change=${page.change}
   />`;

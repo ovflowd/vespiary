@@ -6,6 +6,10 @@ All notable changes to Vespiary are listed here.
 
 ### Changed
 
+- On **Memory**, select suggestions to accept, discard or merge them across
+  pages with one confirmation. **Discard** is the only delete action on a
+  suggestion. Update the daemon serving the dashboard before using bulk review.
+
 - `vespiary doctor` now warns about programs and settings of the daemon's user that belong to another
   user, as the log does at each start, and names their paths.
 - One passkey confirmation now covers every sensitive action for ten minutes in that browser

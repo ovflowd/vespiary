@@ -11,8 +11,8 @@ import { Icon } from './icons.mjs';
 /** @import { RefObject } from 'preact' */
 /** @import { Dispatch, StateUpdater } from 'preact/hooks' */
 /** @typedef {{label:string,icon:string,run:()=>unknown,reason?:string|null,count?:number|null}} BulkAction */
-/** @typedef {{count:number,expected:string}} Preview */
-/** @typedef {{description:string,preview?:(all:boolean)=>Promise<Preview>,run:(all:boolean,expected?:string)=>Promise<void>,selectedReason?:string,allReason?:string}} Removal */
+/** @typedef {{count:number,expected:string,note?:Markup}} Preview */
+/** @typedef {{description:string,label?:string,title?:string,danger?:boolean,preview?:(all:boolean)=>Promise<Preview>,run:(all:boolean,expected?:string)=>Promise<void>,selectedReason?:string,allReason?:string}} Removal */
 /** @typedef {{count:number,total:number,clear:()=>void,selectAll:()=>unknown,actions:BulkAction[],remove?:Removal,busy?:boolean,more?:boolean}} Props */
 
 /**
@@ -32,7 +32,7 @@ export const confirmationText = (all, count) =>
  * @param {Removal} remove - Permitted deletion
  * @param {boolean} all - Entire result
  * @param {number} count - Live size
- * @returns {{ size: number; blocked: string | undefined; note?: undefined; expected?: undefined } | { size: number; blocked: boolean; note: string; expected?: undefined } | { size: number; expected: string; blocked: boolean; note: string }} The count, blocked and count.
+ * @returns {{size:number,blocked?:string|boolean,note?:Markup,expected?:string}} Current scope and its review status.
  */
 function usePreview(remove, all, count) {
   const [result, set] = useState(
@@ -77,30 +77,27 @@ function usePreview(remove, all, count) {
   }
   const { count: size, expected } = snapshot.data;
   const note =
-    size === count
+    snapshot.data.note ??
+    (size === count
       ? ''
-      : `Only ${plural(size, 'job is', 'jobs are')} eligible. Jobs under review are kept.`;
-  return {
-    size,
-    expected,
-    blocked: false,
-    note,
-  };
+      : `Only ${plural(size, 'job is', 'jobs are')} eligible. Jobs under review are kept.`);
+  return { size, expected, blocked: false, note };
 }
 
 /** @param {Removal} remove - Scope restrictions
- * @param {string} [note] - Preview status
+ * @param {Markup} [note] - Preview status
  * @returns {Markup} Markup for the scope notes.
  */
 function scopeNotes(remove, note) {
-  return html`${[remove.allReason, remove.selectedReason, note].filter(Boolean).map(text => html`<p>${text}</p>`)}`;
+  return html`${[remove.allReason, remove.selectedReason, note].filter(Boolean).map(text => html`<div>${text}</div>`)}`;
 }
 
 /**
- * @param {Props & {remove:Removal,close:()=>void}} props - Live scope and deletion command
- * @returns {Markup} Markup for “Delete records?”.
+ * @param {Pick<Props,'count'|'total'> & {remove:Removal,close:()=>void}} props - Live scope and bulk command
+ * @returns {Markup} Confirmation for the selected or filtered records.
  */
-function DeleteDialog({ count, total, remove, close }) {
+export function BulkDialog({ count, total, remove, close }) {
+  const { label = 'Delete' } = remove;
   const [all, setAll] = useState(false);
   const [typed, setTyped] = useState('');
   const [saving, setSaving] = useState(false);
@@ -126,36 +123,28 @@ function DeleteDialog({ count, total, remove, close }) {
   }
   return html`<${Modal}
     open
-    title="Delete records?"
+    title=${remove.title ?? 'Delete records?'}
     busy=${saving}
     onSubmit=${submit}
     onClose=${close}
   >
-    <div class="bulk-scope" role="group" aria-label="Delete scope">
-      ${[false, true].map(
-        value =>
-          html`<button
-            type="button"
-            aria-pressed=${String(value === all)}
-            disabled=${value ? Boolean(remove.allReason) : Boolean(remove.selectedReason)}
-            onClick=${() => {
-              setAll(value);
-              setTyped('');
-              setError('');
-            }}
-          >
-            ${value ? `All ${format(total)} matching the current filters` : `${format(count)} selected`}
-          </button>`
-      )}
-    </div>
+    ${scopeButtons({ count, total, remove, all }, value => {
+      setAll(value);
+      setTyped('');
+      setError('');
+    })}
     ${scopeNotes(remove, note)}
     <p>${remove.description}</p>
     ${required && html`<label>Type ${required} to confirm<input inputmode="numeric" autocomplete="off" value=${typed} onInput=${(/** @type {any} */ e) => setTyped(e.currentTarget.value)} /></label>`}
     ${error && html`<p role="alert">${error}</p>`}
     <div class="row control-row">
       <button type="button" onClick=${close}>Cancel</button
-      ><button type="submit" class="danger" disabled=${Boolean(disabled)}>
-        Delete ${format(size)}
+      ><button
+        type="submit"
+        class=${remove.danger === false ? 'primary' : 'danger'}
+        disabled=${Boolean(disabled)}
+      >
+        ${label} ${format(size)}
       </button>
     </div>
   <//>`;
@@ -413,7 +402,7 @@ function Bar(props) {
     /></span>
     ${(more || total > count) && html`<button type="button" class="ghost small bulk-all" disabled=${disabled} onClick=${selectAll}>${label}</button>`}
     <${Menu} ...${props} ...${{ nav, disabled, lock, confirm }} />
-    ${dialog && remove && html`<${DeleteDialog} ...${props} close=${() => confirm(false)} />`}
+    ${dialog && remove && html`<${BulkDialog} ...${props} close=${() => confirm(false)} />`}
   </div>`;
 }
 
@@ -423,3 +412,28 @@ function Bar(props) {
  */
 export const BulkActionBar = props =>
   props.count ? html`<${Bar} ...${props} />` : null;
+
+/** @param {{count:number,total:number,remove:Removal,all:boolean}} props - Available scopes
+ * @param {(value:boolean)=>void} select - Switch scope
+ * @returns {Markup} Scope controls */
+function scopeButtons({ count, total, remove, all }, select) {
+  return html`
+    <div
+      class="bulk-scope"
+      role="group"
+      aria-label=${`${remove.label ?? 'Delete'} scope`}
+    >
+      ${[false, true].map(
+        value =>
+          html`<button
+            type="button"
+            aria-pressed=${String(value === all)}
+            disabled=${value ? Boolean(remove.allReason) : Boolean(remove.selectedReason)}
+            onClick=${() => select(value)}
+          >
+            ${value ? `All ${format(total)} matching the current filters` : `${format(count)} selected`}
+          </button>`
+      )}
+    </div>
+  `;
+}
