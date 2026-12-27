@@ -4,6 +4,12 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Approved reruns and fixes share one live merge queue entry. Queued reviews of superseded
+  commits are cancelled. **Run again** can supply a fresh review after a loop stops.
+  Approving a new MCP removal applies it immediately. Repeated pending requests share one
+  confirmation. Update the primary first, then the satellites. Confirmations filed by older
+  nodes still need a second call with the reference.
+
 - The dashboard model picker groups aliases under versioned names and shows context windows
   where known. Saved aliases still work. Nodes can update in either order.
 - The dashboard memory legend wraps without a scrollbar and shows extra jobs behind **+N more**.

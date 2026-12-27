@@ -50,8 +50,13 @@ const lineage = async (ctx, work) => {
  * The oldest available ancestor in the discovered chain.
  */
 async function root(ctx, work) {
+  // A rerun has no parent and may start its own loop. The series recorded
+  // at enqueue survives both that and deletion of intermediate fixes.
+  const series = await ctx.services.jobs.workRoot(work.id);
+  if (series !== work.id) {
+    return series;
+  }
   const line = await lineage(ctx, work);
-
   return line.at(-1);
 }
 
@@ -138,6 +143,14 @@ export async function withdraw(ctx, p, { lane, entry: e }, reason) {
   replace(lane, e, next);
 }
 
+/**
+ * An older daemon used the rerun itself as its series. Retired entries
+ * may have outlived their jobs, so leave their recorded links intact.
+ * @param {Entry} entry - Prior entry
+ * @returns {boolean} Whether to resolve its series again */
+const refreshSeries = entry =>
+  !entry.series || (live(entry) && entry.series === entry.id);
+
 /** @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Updated queue
  * @param {Job} job - New head
@@ -151,7 +164,7 @@ export async function supersede(ctx, lane, job, added) {
     if (e.state === 'retired' && !e.series) {
       continue;
     }
-    if (!e.series) {
+    if (refreshSeries(e)) {
       const prior = await ctx.services.jobs.get(e.id);
       e.series = await root(ctx, prior);
     }
@@ -183,7 +196,7 @@ export async function prune(ctx, p, lane) {
   for (const e of entries) {
     try {
       const job = await ctx.services.jobs.get(e.id);
-      if (!e.series) {
+      if (refreshSeries(e)) {
         e.series = await root(ctx, job);
       }
       e.sourceBranch ??= sourceBranch(job);
