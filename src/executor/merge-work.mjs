@@ -99,6 +99,24 @@ export async function loadMerge(context, workspace, commits, auth) {
   await loadFiles(context, repoDir, [tips.trim(), ...shared], auth);
 }
 
+/** Refreshing divergent commits would make a two-parent commit that neither
+ * rebase integration path can replay after another target advance.
+ * @param {WorkspaceContext} context - Git runner
+ * @param {GitOptions} options - Job worktree
+ * @param {{ rebaseQueue?: boolean }} job - Work being prepared or published
+ * @param {string} target - New target
+ * @returns {Promise<boolean>} Whether to retain the tested branch */
+export const keepLinear = async (context, options, job, target) => {
+  if (!job.rebaseQueue) {
+    return false;
+  }
+  const ancestor = await context.probe(
+    ['merge-base', '--is-ancestor', 'HEAD', target],
+    options
+  );
+  return ancestor === null;
+};
+
 /** Compute a merge without moving the branch or touching the index.
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Job worktree

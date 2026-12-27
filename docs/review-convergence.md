@@ -241,6 +241,7 @@ keeping the job's edits. It fetches the target again before publishing the branc
 - **Clean merge.** When a review or the [merge queue](merge-queue.md) checks the result
   later, the executor can publish the updated branch directly. It combines independent
   additions to Markdown lists such as a changelog, keeping the target entries first.
+  A shared indented continuation, even after blank lines, needs manual resolution.
   It runs configured project checks on the merged files and asks the agent for help if
   they fail. Pre-push hooks still run.
 - **Conflict.** The executor asks the same provider session to resolve the conflicts and
@@ -248,6 +249,9 @@ keeping the job's edits. It fetches the target again before publishing the branc
   under its original lease and deadline. If the session is unavailable, for example
   after a daemon restart, the job can go back to the same node with its edits intact.
   Neither path spends a retry attempt. Provider usage still counts.
+- **Rebase queues.** If the job already has commits that the target lacks, the executor
+  keeps the tested branch and records the newer target and any conflicts. This keeps the
+  range linear so the queue can replay it if the target advances again.
 - **No later check.** When neither reviews nor the merge queue cover the target, the agent
   must recheck the merged work even after a clean merge.
 

@@ -34,6 +34,7 @@ const movedTarget = async (runtime, item, target, checkedLater) => {
     target
   );
   if (
+    !(kept && job.rebaseQueue) &&
     conflicts.length &&
     (job.metadata.baseRequeues ?? 0) < MAX_BASE_REQUEUES
   ) {
@@ -210,6 +211,7 @@ export async function checkTarget(runtime, item, session) {
       if (!target) {
         return {};
       }
+      job.rebaseQueue = grant.rebaseQueue;
       return await updateWork(runtime, item, target, {
         auth: transport.env,
         checkedLater: grant.checkedLater,

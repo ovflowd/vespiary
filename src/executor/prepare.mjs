@@ -212,6 +212,7 @@ const gitWorkspace = async (runtime, item, project) => {
   for (const note of grant.notes) {
     runtime.log.warn({ jobId: item.id }, note);
   }
+  item.state.job.rebaseQueue = grant.rebaseQueue;
   item.state.job.checkedLater = grant.checkedLater;
   item.state.job.jobChecks = grant.jobChecks;
 

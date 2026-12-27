@@ -76,6 +76,8 @@ export type ExecJob = LeasedJob & {
   restart?: Pick<Workspace, 'repositoryIdentity'>;
   /** From the grant this run started with. */
   checkedLater?: boolean;
+  /** A merge commit would prevent replay of the reviewed range. */
+  rebaseQueue?: boolean;
   /** From the same grant: what its gate runs instead of the merge queue's checks. */
   jobChecks?: string[][];
 };

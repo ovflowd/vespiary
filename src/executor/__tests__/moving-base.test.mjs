@@ -3,8 +3,8 @@
 /** @import { Workspace } from '../workspace-types.d.ts' */
 
 import assert from 'node:assert/strict';
-import { rm, writeFile, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, rm, writeFile, readFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 
 import { failBody } from '#cluster/schemas.mjs';
@@ -19,7 +19,8 @@ import {
 import { by, changes, head, finish } from '#test/review.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { gitEnv } from '../git.mjs';
+import { git as runGit, gitEnv } from '../git.mjs';
+import { applyApproved, replay } from '../replay.mjs';
 import { createWorkspaceManager } from '../workspace.mjs';
 
 const ended = ['succeeded', 'failed', 'parked'];
@@ -30,6 +31,7 @@ const withoutReview = { review: { enabled: false } };
  * @param {Record<string,string>} files - Content by path */
 const write = async (dir, files) => {
   for (const [path, text] of Object.entries(files)) {
+    await mkdir(dirname(join(dir, path)), { recursive: true });
     await writeFile(join(dir, path), text);
   }
 };
@@ -621,3 +623,108 @@ it('bounds what older satellites send back, on the node holding the worktree and
   assert.equal(moved.state, 'queued');
   assert.equal(moved.metadata.baseRequeues, 1);
 });
+
+for (const suffix of [
+  '\n  - Requires migration.\n',
+  '\n \n\n\n  Wrapped paragraph.\n',
+]) {
+  it(`leaves shared list continuations unresolved (${suffix.trim()})`, async t => {
+    const run = await movedRun(t, {
+      base: { 'CHANGELOG.md': list },
+      work: { 'CHANGELOG.md': `${list}- Job.\n${suffix}` },
+      move: { 'CHANGELOG.md': `${list}- Main.\n${suffix}` },
+    });
+    const end = await run.again();
+    assert.equal(run.h.eventsOf('job.requeued').length, 0);
+    const text = await readFile(join(run.root, 'CHANGELOG.md'), 'utf8');
+    assert.match(text, /<<<<<<<[\s\S]*Job\.[\s\S]*Main\.[\s\S]*>>>>>>>/);
+    const resolved = `${list}- Main.\n${suffix}- Job.\n${suffix}`;
+    await write(run.root, { 'CHANGELOG.md': resolved });
+    const job = await end();
+    assert.equal(job.state, 'succeeded', job.error ?? '');
+    assert.equal(
+      git(run.source, ['show', `vespiary/${run.id}:CHANGELOG.md`]),
+      resolved.trim()
+    );
+  });
+}
+
+for (const path of ['regression.test.mjs', 'example.snap', 'feature.mjs']) {
+  it(`preserves owner escalation across automatic list merges (${path})`, async t => {
+    const log =
+      path === 'example.snap' ? 'docs/Changes here.md' : 'CHANGELOG.md';
+    const run = await movedRun(t, {
+      base: { [log]: list },
+      work: { [log]: `${list}- Job.\n` },
+      move: { earlier: 'main\n' },
+      overrides: { review: { convergence: 'strict' } },
+    });
+    const { h, id } = run;
+    const { metadata } = await run.done();
+    await run.review();
+    await finish(h, changes.replace(head, metadata.commit), {
+      baseCommit: metadata.commit,
+      mergeSource: metadata.mergeSource,
+    });
+    const fix = await run.follow(
+      { [path]: 'repair\n' },
+      { [log]: `${list}- Main.\n` }
+    );
+    assert.equal(fix.state, 'succeeded', fix.error ?? '');
+    await h.store.run('UPDATE job_results SET text = ? WHERE job_id = ?', [
+      'B1 fixed: a test\nChecks: passed',
+      fix.id,
+    ]);
+    await h.services.reviews.tick();
+    const { autopilot } = await h.services.jobs.get(id);
+    const testsOnly = path !== 'feature.mjs';
+    assert.equal(fix.metadata.testsOnlyFix, testsOnly);
+    assert.equal(autopilot?.status, testsOnly ? 'needs owner' : 'reviewing');
+    if (!testsOnly) {
+      const { workspace } = await run.review();
+      assert.deepEqual(workspace.reviewFiles, [path]);
+    }
+  });
+}
+
+for (const repair of [false, true]) {
+  it(`keeps committed work linear through two target advances (repair ${repair})`, async t => {
+    const run = await movedRun(t, {
+      work: { 'README.md': 'job\n' },
+      move: { upstream: 'main\n' },
+      overrides: {
+        mergeQueue: {
+          enabled: true,
+          baseBranches: ['main'],
+          mergeMethod: 'rebase',
+          conflicts: repair,
+        },
+      },
+    });
+    const { root, source, start, tip } = run;
+    git(root, ['add', '.']);
+    git(root, ['commit', '-qm', 'work']);
+    const mergeHead = git(root, ['rev-parse', 'HEAD']);
+    const job = await run.done();
+    assert.equal(job.state, 'succeeded', job.error ?? '');
+    assert.equal(job.metadata.commit, mergeHead);
+    assert.equal(job.metadata.baseCommit, start);
+    assert.equal(job.metadata.targetCommit, tip);
+    git(source, ['commit', '--allow-empty', '-qm', 'later']);
+    const baseCommit = git(source, ['rev-parse', 'HEAD']);
+    const apply = repair ? replay : applyApproved;
+    await apply(
+      /** @type {any} */ ({ run: runGit }),
+      /** @type {any} */ ({
+        workspace: { root: source, baseCommit },
+        job: {
+          metadata: { reviewedBase: start, mergeHead, mergeMethod: 'rebase' },
+        },
+        gitUser: { name: 'Queue', email: 'queue@example.org' },
+      }),
+      { cwd: source, env: { PATH: process.env.PATH ?? '', HOME: source } }
+    );
+    assert.equal(git(source, ['log', '-1', '--format=%P']), baseCommit);
+    assert.equal(git(source, ['show', 'HEAD:README.md']), 'job');
+  });
+}

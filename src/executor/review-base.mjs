@@ -2,7 +2,8 @@ import { openConflicts } from './conflict-hunks.mjs';
 import { STALE_BASE } from './constants.mjs';
 import { PermanentJobError } from './errors.mjs';
 import { named } from './landing-rule.mjs';
-import { identity, loadMerge, mergeTree, objectId } from './merge-work.mjs';
+import { comparisonTree } from './merge-lists.mjs';
+import { identity, loadMerge, objectId } from './merge-work.mjs';
 import { worktreeOptions } from './workspace-context.mjs';
 import { reviewPaths } from './worktree.mjs';
 
@@ -30,7 +31,7 @@ const ownChanges = async (context, options, start, merged) => {
   if (!Number(taken)) {
     return start;
   }
-  const { tree } = await mergeTree(context, options, start, merged);
+  const tree = await comparisonTree(context, options, start, merged);
   const trees = await context.run(
     ['rev-parse', 'HEAD^{tree}', `${merged}^{tree}`],
     options
