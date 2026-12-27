@@ -59,6 +59,11 @@ import { removeAccessOf } from './web-credentials.mjs';
  *
  * @typedef {(person: Person, fields: Record<string, unknown>) => Promise<void> | void} NewcomerCheck
  */
+/**
+ * The same of removing somebody: told the person as they are.
+ *
+ * @typedef {(person: Person) => Promise<void> | void} RemovalCheck
+ */
 
 const platformId = z.string().trim().min(1).max(200);
 const identityList = z.array(platformId).max(16);
@@ -416,8 +421,9 @@ const update = async (deps, idOrName, patch, options = {}) => {
  *
  * @param {ServiceDeps} deps - The store and transactor
  * @param {string} personId - The person's id
- * @param {{ keepLastPasskey?: boolean }} [options] - Refuse to remove the
- * last passkeys
+ * @param {{ keepLastPasskey?: boolean, check?: RemovalCheck }} [options] - To
+ * refuse removing the last passkeys, and what must hold of the person, checked
+ * before anything is written
  * @returns {Promise<{ person: Person, passkeys: number, tokens: number, git: GitGone }>}
  * Who was removed, how many passkeys and API tokens went with them, and what
  * went of their Git accounts
@@ -428,6 +434,7 @@ const remove = (deps, personId, options = {}) =>
 
     const person = await get(deps, personId, { lock: true, idOnly: true });
 
+    await options.check?.(person);
     await assertOwnerLeft(deps, person, []);
 
     const guarded = options.keepLastPasskey ? `removing ${person.name}` : null;

@@ -639,6 +639,12 @@ const cases = () => [
     sentence: 'Make Rita a member',
   },
   {
+    route: 'PUT /api/v1/people/:id/groups',
+    path: `/people/${ids.rita}/groups`,
+    body: { project: null, groups: ['owner'] },
+    sentence: 'Make Rita an owner',
+  },
+  {
     route: 'POST /api/v1/groups',
     body: { name: 'Runners', permissions: ['queue', 'ask', 'ask'] },
     sentence:

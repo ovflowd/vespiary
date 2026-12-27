@@ -55,6 +55,7 @@ export const REQUEST_OPERATIONS = [
     id: 'closeObsoleteRequests',
     tag: 'Requests',
     summary: 'Close open requests from finished jobs',
+    description: 'Also a person who manages every project.',
     roles: ORCHESTRATOR,
     body: cleanupBody,
   },
@@ -100,7 +101,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Requests',
     summary: 'Answer a request',
     description:
-      'With `close: true`, closes it too. Reopen a closed request before replying. An active claim held by another orchestrator returns 409 to orchestrator callers.',
+      'With `close: true`, closes it too. Reopen a closed request before replying. An active claim held by another orchestrator returns 409 to orchestrator callers. Also a person who manages every project, for a request that does not wait for an owner.',
     roles: ORCHESTRATOR,
     errors: [409],
     params: idParams,
@@ -114,7 +115,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Requests',
     summary: 'Close a request',
     description:
-      'Its replies stay readable. An active claim held by another orchestrator returns 409 to orchestrator callers.',
+      'Its replies stay readable. An active claim held by another orchestrator returns 409 to orchestrator callers. Also a person who manages every project, for a request that does not wait for an owner.',
     roles: ORCHESTRATOR,
     errors: [409],
     params: idParams,
@@ -127,7 +128,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Requests',
     summary: 'Reopen a closed request',
     description:
-      'The orchestrator picks it up again. An active claim held by another orchestrator returns 409 to orchestrator callers.',
+      'The orchestrator picks it up again. An active claim held by another orchestrator returns 409 to orchestrator callers. Also a person who manages every project.',
     roles: ORCHESTRATOR,
     errors: [409],
     params: idParams,

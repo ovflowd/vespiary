@@ -16,6 +16,7 @@ import { registerJobChanges } from './job-changes.mjs';
 import { registerJobComments } from './job-comments.mjs';
 import { registerJobRoutes } from './jobs.mjs';
 import { registerLogRoutes } from './logs.mjs';
+import { registerMemberRoutes } from './members.mjs';
 import { registerMemoryRoutes } from './memories.mjs';
 import { registerNodeRoutes } from './nodes.mjs';
 import { registerPeopleRoutes } from './people.mjs';
@@ -57,6 +58,7 @@ const REGISTRARS = [
   registerMemoryRoutes,
   registerApprovalRoutes,
   registerPeopleRoutes,
+  registerMemberRoutes,
   registerGroupRoutes,
   registerUsageRoutes,
   registerNodeRoutes,

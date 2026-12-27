@@ -4,7 +4,7 @@ import { every } from '#core/schedule.mjs';
 import { idCursor } from '#services/input-schemas.mjs';
 
 import { authOf } from '../auth/caller.mjs';
-import { requireAdmin } from '../auth/guard.mjs';
+import { requireEverywhere } from '../auth/guard.mjs';
 import { accessHolds } from '../auth/scope/stream-access.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { openSse } from '../sse.mjs';
@@ -95,19 +95,19 @@ const ROUTES = [
   {
     method: 'GET',
     url: '/audit/stream',
-    preHandler: requireAdmin(),
+    preHandler: requireEverywhere('manage'),
     handler: streamAudit,
   },
   {
     method: 'GET',
     url: '/audit',
-    preHandler: requireAdmin(),
+    preHandler: requireEverywhere('manage'),
     handler: listAudit,
   },
 ];
 
 /**
- * The audit log, for admins.
+ * The audit log, for who manages every project.
  *
  * @param {FastifyInstance} app - The /api/v1 scope
  * @param {RouteContext} ctx - The route context

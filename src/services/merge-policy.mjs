@@ -221,7 +221,7 @@ export const overrideSchema = providerOverrides
     'Invalid project policy'
   )
   .optional();
-const projectSettings = z.looseObject({
+export const projectSettings = z.looseObject({
   clone: z.enum(['full', 'blobless']).optional(),
   ci: ciSettings.nullish(),
   spawn: spawnPolicy.partial().optional(),

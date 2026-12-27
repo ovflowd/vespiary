@@ -1183,7 +1183,7 @@
           "Status"
         ],
         "summary": "Read the audit log",
-        "description": "Roles: `admin`.\n\nAdmin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Set area=integrations to read installation history, which survives audit cleanup. `tokenId` is the API token it was done with. Search actor, action, target or token id. An action counts by its code and by the words the dashboard has for it. Dates are inclusive UTC days. Pass next as before until next is null.",
+        "description": "Roles: `admin`.\n\nAdmin changes, most recently published first. `actorPersonId` identifies the person behind the actor label when recorded. Set area=integrations to read installation history, which survives audit cleanup. `tokenId` is the API token it was done with. Search actor, action, target or token id. An action counts by its code and by the words the dashboard has for it. Dates are inclusive UTC days. Pass next as before until next is null. Also a person who manages every project.",
         "parameters": [
           {
             "name": "area",
@@ -1288,7 +1288,7 @@
           "Status"
         ],
         "summary": "Follow the audit log",
-        "description": "Roles: `admin`.\n\nSends matching audit entries as audit events in commit order. Pass the newest matching ID as after to follow a page, or omit it to replay all matches. If the cursor has expired, replay starts at the oldest retained match. Filters follow the audit list, including inclusive UTC dates.",
+        "description": "Roles: `admin`.\n\nSends matching audit entries as audit events in commit order. Pass the newest matching ID as after to follow a page, or omit it to replay all matches. If the cursor has expired, replay starts at the oldest retained match. Filters follow the audit list, including inclusive UTC dates. Also a person who manages every project.",
         "parameters": [
           {
             "name": "area",
@@ -1394,7 +1394,7 @@
           "Status"
         ],
         "summary": "Read the log",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nEvents and, for an admin, the audit log as one list, newest first, each with its `category` and `level` (`debug`, `info`, `notice`, `warning`, `error`, `critical`). `minLevel` keeps that level and above; `categories` takes a comma-separated list; `subject` is `kind:id`; `project` and `node` take an id or a name; `q` matches the type, actor or data; `since` and `until` take ms, an ISO date or a duration like `24h`. 50 entries by default, at most 200; pass opaque `next` as `before` with the same filters even on empty pages until null. At the scoped scan limit, `exhausted: false` and `scanned` report the number of rows examined alongside the continuation. Audit actors include `personId` when recorded. Logs and recent events share a limit of 20 requests per second per principal. Cursors expire after 15 minutes or a daemon restart. A person limited to some projects reads only the events about them, and never the audit log.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nEvents and, for an admin or a person who manages every project, the audit log as one list, newest first, each with its `category` and `level` (`debug`, `info`, `notice`, `warning`, `error`, `critical`). `minLevel` keeps that level and above; `categories` takes a comma-separated list; `subject` is `kind:id`; `project` and `node` take an id or a name; `q` matches the type, actor or data; `since` and `until` take ms, an ISO date or a duration like `24h`. 50 entries by default, at most 200; pass opaque `next` as `before` with the same filters even on empty pages until null. At the scoped scan limit, `exhausted: false` and `scanned` report the number of rows examined alongside the continuation. Audit actors include `personId` when recorded. Logs and recent events share a limit of 20 requests per second per principal. Cursors expire after 15 minutes or a daemon restart. A person limited to some projects reads only the events about them, and never the audit log.",
         "parameters": [
           {
             "name": "limit",
@@ -5162,7 +5162,7 @@
           "Requests"
         ],
         "summary": "Close open requests from finished jobs",
-        "description": "Roles: `admin`, `orchestrator`.",
+        "description": "Roles: `admin`, `orchestrator`.\n\nAlso a person who manages every project.",
         "requestBody": {
           "required": false,
           "content": {
@@ -5436,7 +5436,7 @@
           "Requests"
         ],
         "summary": "Answer a request",
-        "description": "Roles: `admin`, `orchestrator`.\n\nWith `close: true`, closes it too. Reopen a closed request before replying. An active claim held by another orchestrator returns 409 to orchestrator callers.",
+        "description": "Roles: `admin`, `orchestrator`.\n\nWith `close: true`, closes it too. Reopen a closed request before replying. An active claim held by another orchestrator returns 409 to orchestrator callers. Also a person who manages every project, for a request that does not wait for an owner.",
         "parameters": [
           {
             "name": "id",
@@ -5507,7 +5507,7 @@
           "Requests"
         ],
         "summary": "Close a request",
-        "description": "Roles: `admin`, `orchestrator`.\n\nIts replies stay readable. An active claim held by another orchestrator returns 409 to orchestrator callers.",
+        "description": "Roles: `admin`, `orchestrator`.\n\nIts replies stay readable. An active claim held by another orchestrator returns 409 to orchestrator callers. Also a person who manages every project, for a request that does not wait for an owner.",
         "parameters": [
           {
             "name": "id",
@@ -5549,7 +5549,7 @@
           "Requests"
         ],
         "summary": "Reopen a closed request",
-        "description": "Roles: `admin`, `orchestrator`.\n\nThe orchestrator picks it up again. An active claim held by another orchestrator returns 409 to orchestrator callers.",
+        "description": "Roles: `admin`, `orchestrator`.\n\nThe orchestrator picks it up again. An active claim held by another orchestrator returns 409 to orchestrator callers. Also a person who manages every project.",
         "parameters": [
           {
             "name": "id",
@@ -6571,7 +6571,7 @@
           "Settings"
         ],
         "summary": "Change several sections at once",
-        "description": "Roles: `admin`.\n\nA JSON merge patch per section, keyed by section. All sections are validated together and saved in one transaction. A change that would end live work, such as turning Codex runners off while they run, needs `force=true`.",
+        "description": "Roles: `admin`.\n\nA JSON merge patch per section, keyed by section. All sections are validated together and saved in one transaction. A change that would end live work, such as turning Codex runners off while they run, needs `force=true`. Also a dashboard person who manages every project, for the settings that run no command, name no server and weaken no protection.",
         "parameters": [
           {
             "name": "force",
@@ -6701,7 +6701,7 @@
           "Settings"
         ],
         "summary": "Change a section",
-        "description": "Roles: `admin`.\n\nA JSON merge patch of the section: the keys to change, in the shape `PUT` shows for it and `GET /settings/schema` gives. A change that would end live work, such as turning Codex runners off while they run, needs `force=true`.",
+        "description": "Roles: `admin`.\n\nA JSON merge patch of the section: the keys to change, in the shape `PUT` shows for it and `GET /settings/schema` gives. A change that would end live work, such as turning Codex runners off while they run, needs `force=true`. Also a dashboard person who manages every project, for the settings that run no command, name no server and weaken no protection.",
         "parameters": [
           {
             "name": "section",
@@ -6771,7 +6771,7 @@
           "Settings"
         ],
         "summary": "Replace a section",
-        "description": "Roles: `admin`.\n\nThe body is the whole section, in its shape below, which `GET /settings/schema` gives too. Unreadable chat settings are only replaced without `If-Match`, or by `{}`. A change that would end live work, such as turning Codex runners off while they run, needs `force=true`.",
+        "description": "Roles: `admin`.\n\nThe body is the whole section, in its shape below, which `GET /settings/schema` gives too. Unreadable chat settings are only replaced without `If-Match`, or by `{}`. A change that would end live work, such as turning Codex runners off while they run, needs `force=true`. Also a dashboard person who manages every project, for the settings that run no command, name no server and weaken no protection.",
         "parameters": [
           {
             "name": "section",
@@ -9881,7 +9881,7 @@
           "Projects"
         ],
         "summary": "Add a project",
-        "description": "Roles: `admin`.\n\nFor a Git URL, set `autoPush` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit `pushBranches` takes precedence. On a standalone node, a `path` project's folder must exist. After resolving symlinks, a local folder that overlaps Vespiary's data or config folder is refused. The response includes a `warning` naming any other projects whose folders overlap. A file project names its `remote` and a folder under the remote's root as `source`.",
+        "description": "Roles: `admin`.\n\nFor a Git URL, set `autoPush` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit `pushBranches` takes precedence. On a standalone node, a `path` project's folder must exist. After resolving symlinks, a local folder that overlaps Vespiary's data or config folder is refused. The response includes a `warning` naming any other projects whose folders overlap. A file project names its `remote` and a folder under the remote's root as `source`. Also a dashboard person who manages every project, who may add only a Git project on another host that no project is on, with `autoPush: true` at most and nothing that runs a command or weakens a check.",
         "requestBody": {
           "required": true,
           "content": {
@@ -10719,7 +10719,7 @@
           "Projects"
         ],
         "summary": "Change a project",
-        "description": "Roles: `admin`.\n\nPass the project's `version` as `expectedVersion` to reject a stale edit with 409. A file project's `sync` is replaced whole, and it has no `defaultBranch`.",
+        "description": "Roles: `admin`.\n\nPass the project's `version` as `expectedVersion` to reject a stale edit with 409. A file project's `sync` is replaced whole, and it has no `defaultBranch`. Also a dashboard person who manages the project, who may set only what runs no command and weakens no protection; `labels` and review accounts only if they manage every project.",
         "parameters": [
           {
             "name": "id",
@@ -10922,7 +10922,7 @@
           "Projects"
         ],
         "summary": "Remove a project by ID",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nAlso a dashboard person who owns the project.",
         "parameters": [
           {
             "name": "id",
@@ -10938,6 +10938,44 @@
         "responses": {
           "204": {
             "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/projects/{id}/members": {
+      "get": {
+        "operationId": "listProjectMembers",
+        "tags": [
+          "Projects"
+        ],
+        "summary": "List who is in which group in a project",
+        "description": "Roles: `admin`.\n\nNames only, with the groups each has there, and the `groups` the caller may give. Also a person who manages the project.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -10983,7 +11021,7 @@
           "People"
         ],
         "summary": "Add a person",
-        "description": "Roles: `admin`.\n\nA `member` unless `roles` or `groups` say otherwise. `groups` names each group once, by id or name, with its `projects`, by id or name, or `null` for every project. `roles` are groups for every project: `member` is Triage, `observer` is Read. `permissions` limits their chats and channels; with `actions` it is a list of their own instead of any group, which cannot go with `groups`. Somebody in no group, or in groups that say more than roles can, only takes such a list together with `roles`, and the `roles` they are shown with only together with such a list or with `permissions: null`.",
+        "description": "Roles: `admin`.\n\nA `member` unless `roles` or `groups` say otherwise. `groups` names each group once, by id or name, with its `projects`, by id or name, or `null` for every project. `roles` are groups for every project: `member` is Triage, `observer` is Read. `permissions` limits their chats and channels; with `actions` it is a list of their own instead of any group, which cannot go with `groups`. Somebody in no group, or in groups that say more than roles can, only takes such a list together with `roles`, and the `roles` they are shown with only together with such a list or with `permissions: null`. Also a dashboard person who manages every project, who may send only `name`, `aliases`, `description` and `groups`, and give no more than they hold: never `Owner` or `Admin`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -11459,7 +11497,7 @@
           "People"
         ],
         "summary": "Remove a person",
-        "description": "Roles: `admin`.\n\nRequires the person ID. Names are no longer accepted. With their passkeys, those passkeys' sessions, their open invites, their own Git accounts and their API tokens. A passkey session cannot remove the person who holds the last passkeys (409).",
+        "description": "Roles: `admin`.\n\nRequires the person ID. Names are no longer accepted. With their passkeys, those passkeys' sessions, their open invites, their own Git accounts and their API tokens. A passkey session cannot remove the person who holds the last passkeys (409). Also a dashboard person who manages every project, unless the person is an owner or an admin anywhere, may approve what belongs to no project, or has a list from before groups.",
         "parameters": [
           {
             "name": "id",
@@ -11475,6 +11513,82 @@
         "responses": {
           "204": {
             "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "x-vespiary-roles": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/people/{id}/groups": {
+      "put": {
+        "operationId": "setPersonGroups",
+        "tags": [
+          "People"
+        ],
+        "summary": "Set a person's groups in one project, or in every project",
+        "description": "Roles: `admin`.\n\nThe groups, by id, the person has in `project`, or in every project when it is `null`; everything else stays. By id or exact name. Also a person who manages that place, who may give and take no more than they hold: `Owner` and `Admin` only as an owner of the project.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "project": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "groups": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  }
+                },
+                "required": [
+                  "project",
+                  "groups"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
           },
           "default": {
             "$ref": "#/components/responses/Error"
@@ -15592,7 +15706,7 @@
           "Orchestrators"
         ],
         "summary": "Start the orchestrator session",
-        "description": "Roles: `admin`.\n\nOn the node that runs it.",
+        "description": "Roles: `admin`.\n\nOn the node that runs it. Also a person who operates every project.",
         "responses": {
           "200": {
             "description": "OK",
@@ -15618,7 +15732,7 @@
           "Orchestrators"
         ],
         "summary": "Stop the orchestrator session",
-        "description": "Roles: `admin`.\n\nOn the node that runs it.",
+        "description": "Roles: `admin`.\n\nOn the node that runs it. Also a person who operates every project.",
         "responses": {
           "200": {
             "description": "OK",
@@ -15644,7 +15758,7 @@
           "Orchestrators"
         ],
         "summary": "Restart the orchestrator session",
-        "description": "Roles: `admin`.\n\nOn the node that runs it.",
+        "description": "Roles: `admin`.\n\nOn the node that runs it. Also a person who operates every project.",
         "responses": {
           "200": {
             "description": "OK",
@@ -15670,7 +15784,7 @@
           "Orchestrators"
         ],
         "summary": "Nudge the `main` orchestrator",
-        "description": "Roles: `admin`.\n\nTypes a one-line nudge, or `text`, into its pane; never while a dialog is open.",
+        "description": "Roles: `admin`.\n\nTypes a one-line nudge, or `text`, into its pane; never while a dialog is open. Also a person who operates every project.",
         "requestBody": {
           "required": false,
           "content": {
@@ -16267,7 +16381,7 @@
           "Orchestrators"
         ],
         "summary": "Start an orchestrator session",
-        "description": "Roles: `admin`.\n\nOn the node that runs it.",
+        "description": "Roles: `admin`.\n\nOn the node that runs it. Also a person who operates every project.",
         "parameters": [
           {
             "name": "id",
@@ -16304,7 +16418,7 @@
           "Orchestrators"
         ],
         "summary": "Stop an orchestrator session",
-        "description": "Roles: `admin`.\n\nOn the node that runs it.",
+        "description": "Roles: `admin`.\n\nOn the node that runs it. Also a person who operates every project.",
         "parameters": [
           {
             "name": "id",
@@ -16341,7 +16455,7 @@
           "Orchestrators"
         ],
         "summary": "Restart an orchestrator session",
-        "description": "Roles: `admin`.\n\nOn the node that runs it.",
+        "description": "Roles: `admin`.\n\nOn the node that runs it. Also a person who operates every project.",
         "parameters": [
           {
             "name": "id",
@@ -16378,7 +16492,7 @@
           "Orchestrators"
         ],
         "summary": "Nudge an orchestrator",
-        "description": "Roles: `admin`.\n\nTypes a one-line nudge, or `text`, into its pane; never while a dialog is open.",
+        "description": "Roles: `admin`.\n\nTypes a one-line nudge, or `text`, into its pane; never while a dialog is open. Also a person who operates every project.",
         "parameters": [
           {
             "name": "id",
@@ -20586,7 +20700,7 @@
           "Nodes"
         ],
         "summary": "Drain a node",
-        "description": "Roles: `admin`.\n\nIt finishes its jobs and leases no new ones.",
+        "description": "Roles: `admin`.\n\nIt finishes its jobs and leases no new ones. Also a person who operates every project.",
         "parameters": [
           {
             "name": "id",
@@ -20624,7 +20738,7 @@
           "Nodes"
         ],
         "summary": "Undrain a node",
-        "description": "Roles: `admin`.\n\nA 409 while an update of the node is pending (see the updates guide).",
+        "description": "Roles: `admin`.\n\nA 409 while an update of the node is pending (see the updates guide). Also a person who operates every project.",
         "parameters": [
           {
             "name": "id",
@@ -20922,7 +21036,7 @@
           "Nodes"
         ],
         "summary": "Run the janitor on a node",
-        "description": "Roles: `admin`.\n\nA dry run unless `apply` is true. `full` forces a full pass, which the scheduled runs make only now and then. `node` (an id or a name) runs it on a satellite, over its tunnel; another member runs its own (409). A real pass is audited as `janitor.run`, with its `error` when it failed, since a satellite that did not answer in time may have cleaned up already.",
+        "description": "Roles: `admin`.\n\nA dry run unless `apply` is true. `full` forces a full pass, which the scheduled runs make only now and then. `node` (an id or a name) runs it on a satellite, over its tunnel; another member runs its own (409). A real pass is audited as `janitor.run`, with its `error` when it failed, since a satellite that did not answer in time may have cleaned up already. Also a person who operates every project.",
         "requestBody": {
           "required": false,
           "content": {
@@ -24246,7 +24360,7 @@
           "Runners"
         ],
         "summary": "List runner pools",
-        "description": "Roles: `admin`.\n\nWith their slots, warnings, whether each is on the node that answers (`local`), and the kinds.",
+        "description": "Roles: `admin`.\n\nWith their slots, warnings, whether each is on the node that answers (`local`), and the kinds. Also a person who operates every project.",
         "responses": {
           "200": {
             "description": "OK",
@@ -24386,7 +24500,7 @@
           "Runners"
         ],
         "summary": "Check this node's runner setup",
-        "description": "Roles: `admin`.\n\nIts install, units, secret and health.",
+        "description": "Roles: `admin`.\n\nIts install, units, secret and health. Also a person who operates every project.",
         "responses": {
           "200": {
             "description": "OK",
@@ -24412,7 +24526,7 @@
           "Runners"
         ],
         "summary": "Read a runner pool",
-        "description": "Roles: `admin`.\n\nA GitHub Actions pool also has its last jobs.",
+        "description": "Roles: `admin`.\n\nA GitHub Actions pool also has its last jobs. Also a person who operates every project.",
         "parameters": [
           {
             "name": "pool",
@@ -24639,7 +24753,7 @@
           "Runners"
         ],
         "summary": "Start, stop, restart or drain a pool or one slot",
-        "description": "Roles: `admin`.\n\nAn action that ends live work answers 409 without `force`. A slot runs one session and is never restarted: drain or stop it.",
+        "description": "Roles: `admin`.\n\nAn action that ends live work answers 409 without `force`. A slot runs one session and is never restarted: drain or stop it. Also a person who operates every project.",
         "parameters": [
           {
             "name": "pool",
@@ -24713,7 +24827,7 @@
           "Runners"
         ],
         "summary": "Read the end of a pool's log",
-        "description": "Roles: `admin`.\n\nOn the pool's node, which another node answers with a 409. A GitHub Actions pool has a log per slot and needs `slot`.",
+        "description": "Roles: `admin`.\n\nOn the pool's node, which another node answers with a 409. A GitHub Actions pool has a log per slot and needs `slot`. Also a person who operates every project.",
         "parameters": [
           {
             "name": "pool",
@@ -25042,7 +25156,7 @@
           "Security"
         ],
         "summary": "Read the gate's log",
-        "description": "Roles: `admin`.\n\nIts last `tail` decisions.",
+        "description": "Roles: `admin`.\n\nIts last `tail` decisions. Also a person who manages every project.",
         "parameters": [
           {
             "name": "tail",
@@ -25830,7 +25944,7 @@
           "Sign-in"
         ],
         "summary": "Create an invite",
-        "description": "Roles: `admin`.\n\nA link that adds one passkey for `person`, with its code in `url` and the `idHash` that revokes it: a person by id or name, or `{ name, roles }` to add them (a `member` unless `roles` says otherwise). Their roles decide what the passkey may do: an owner is an admin, anyone else reads and takes only the actions their permissions give. Used, a link that somebody else made for a person removes the Git accounts they connected.",
+        "description": "Roles: `admin`.\n\nA link that adds one passkey for `person`, with its code in `url` and the `idHash` that revokes it: a person by id or name, or `{ name, roles }` to add them (a `member` unless `roles` says otherwise). Their roles decide what the passkey may do: an owner is an admin, anyone else reads and takes only the actions their permissions give. Used, a link that somebody else made for a person removes the Git accounts they connected. Also a dashboard person who manages every project, only to add a new person as `observer` or `member`.",
         "requestBody": {
           "required": true,
           "content": {

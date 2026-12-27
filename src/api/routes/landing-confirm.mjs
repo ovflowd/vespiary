@@ -53,3 +53,12 @@ export const confirmLoosening = (ctx, auth) => async change => {
     sentence,
   });
 };
+
+/** How a caller may loosen a landing approval rule: an owner of the server
+ * with a passkey, anyone else not at all.
+ *
+ * @param {ModuleContext} ctx - Daemon
+ * @param {Auth} auth - Request identity
+ * @returns {ConfirmLoosening | undefined} Asks, or nothing */
+export const ownerLoosening = (ctx, auth) =>
+  auth.role === 'admin' ? confirmLoosening(ctx, auth) : undefined;

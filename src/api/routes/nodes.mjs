@@ -2,7 +2,11 @@ import { capabilityChangeSchema } from '#services/nodes.mjs';
 
 import { audit } from '../audit.mjs';
 import { actorOf } from '../auth/caller.mjs';
-import { requireAdmin, requireRead } from '../auth/guard.mjs';
+import {
+  requireAdmin,
+  requireEverywhere,
+  requireRead,
+} from '../auth/guard.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { samplesQuery } from '../query-schemas.mjs';
 import { idParams, validate } from '../validation.mjs';
@@ -153,13 +157,13 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/nodes/:id/drain',
-    preHandler: requireAdmin(),
+    preHandler: requireEverywhere('operate'),
     handler: setDraining('drain'),
   },
   {
     method: 'POST',
     url: '/nodes/:id/undrain',
-    preHandler: requireAdmin(),
+    preHandler: requireEverywhere('operate'),
     handler: setDraining('undrain'),
   },
   {

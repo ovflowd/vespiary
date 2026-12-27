@@ -406,6 +406,7 @@ The repositories and folders jobs run in, imports from Git accounts, and the sna
 | `GET /projects`                      | read                    | List projects                                            |
 | `GET /projects/:id`                  | read                    | Read a project                                           |
 | `POST /projects`                     | admin                   | Add a project                                            |
+| `GET /projects/:id/members`          | admin                   | List who is in which group in a project                  |
 | `PATCH /projects/:id`                | admin                   | Change a project                                         |
 | `DELETE /projects/:id`               | admin                   | Remove a project by ID                                   |
 | `POST /projects/:id/ci/refresh`      | admin                   | Refresh default branch CI or a published job commit      |
@@ -440,22 +441,23 @@ SFTP, SCP and Samba servers that file projects come from, their pinned host keys
 
 Who Vespiary knows: groups, roles, permissions and chat identities.
 
-| Route                                                 | Who   | What                                     |
-| ----------------------------------------------------- | ----- | ---------------------------------------- |
-| `GET /people`                                         | read  | List people                              |
-| `GET /people/:id`                                     | read  | Read a person                            |
-| `POST /people`                                        | admin | Add a person                             |
-| `PATCH /people/:id`                                   | admin | Change a person                          |
-| `DELETE /people/:id`                                  | admin | Remove a person                          |
-| `DELETE /people/:id/git/:item`                        | admin | Remove a person's own Git account        |
-| `POST /people/:id/identities`                         | admin | Link a chat identity to a person         |
-| `DELETE /people/:id/identities/:platform/:platformId` | admin | Unlink a chat identity by person ID      |
-| `POST /people/:id/link-code`                          | admin | Create a link code                       |
-| `GET /groups`                                         | read  | List groups                              |
-| `POST /groups`                                        | admin | Make a group                             |
-| `PATCH /groups/:id`                                   | admin | Change a group                           |
-| `DELETE /groups/:id`                                  | admin | Delete a group                           |
-| `POST /people/identity-names`                         | admin | Look up the names behind chat identities |
+| Route                                                 | Who   | What                                                      |
+| ----------------------------------------------------- | ----- | --------------------------------------------------------- |
+| `GET /people`                                         | read  | List people                                               |
+| `GET /people/:id`                                     | read  | Read a person                                             |
+| `POST /people`                                        | admin | Add a person                                              |
+| `PATCH /people/:id`                                   | admin | Change a person                                           |
+| `PUT /people/:id/groups`                              | admin | Set a person's groups in one project, or in every project |
+| `DELETE /people/:id`                                  | admin | Remove a person                                           |
+| `DELETE /people/:id/git/:item`                        | admin | Remove a person's own Git account                         |
+| `POST /people/:id/identities`                         | admin | Link a chat identity to a person                          |
+| `DELETE /people/:id/identities/:platform/:platformId` | admin | Unlink a chat identity by person ID                       |
+| `POST /people/:id/link-code`                          | admin | Create a link code                                        |
+| `GET /groups`                                         | read  | List groups                                               |
+| `POST /groups`                                        | admin | Make a group                                              |
+| `PATCH /groups/:id`                                   | admin | Change a group                                            |
+| `DELETE /groups/:id`                                  | admin | Delete a group                                            |
+| `POST /people/identity-names`                         | admin | Look up the names behind chat identities                  |
 
 ### Tokens
 

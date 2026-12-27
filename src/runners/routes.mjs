@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { audit } from '#api/audit.mjs';
-import { requireAdmin } from '#api/auth/guard.mjs';
+import { requireAdmin, requireEverywhere } from '#api/auth/guard.mjs';
 import { MAX_ID_LENGTH, MAX_TAIL_LINES } from '#api/constants.mjs';
 import { mountRoutes } from '#api/mount-routes.mjs';
 import { queryFlag } from '#api/query-schemas.mjs';
@@ -463,13 +463,13 @@ const ROUTES = [
   {
     method: 'GET',
     url: '/runners',
-    preHandler: requireAdmin(),
+    preHandler: requireEverywhere('operate'),
     handler: listPools,
   },
   {
     method: 'GET',
     url: '/runners/doctor',
-    preHandler: requireAdmin(),
+    preHandler: requireEverywhere('operate'),
     handler: doctor,
   },
   {
@@ -482,7 +482,7 @@ const ROUTES = [
   {
     method: 'GET',
     url: '/runners/:pool',
-    preHandler: requireAdmin(),
+    preHandler: requireEverywhere('operate'),
     handler: getPool,
   },
   {
@@ -508,20 +508,21 @@ const ROUTES = [
   {
     method: 'GET',
     url: '/runners/:pool/logs',
-    preHandler: requireAdmin(),
+    preHandler: requireEverywhere('operate'),
     handler: readLogs,
   },
   ...CODEX_ROUTES,
   {
     method: 'POST',
     url: '/runners/:pool/:action',
-    preHandler: requireAdmin(),
+    preHandler: requireEverywhere('operate'),
     handler: act,
   },
 ];
 
 /**
- * The admin API of remote runners, under /api/v1/runners.
+ * The API of remote runners, under /api/v1/runners: who operates reads and
+ * controls the pools, an owner sets them up.
  *
  * @param {FastifyInstance} app - The /api/v1 scope
  * @param {RunnersRouteContext} ctx - The module context and the probe

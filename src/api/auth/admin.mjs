@@ -4,7 +4,7 @@ import { wizardBody } from '#services/web-setup.mjs';
 import { audit } from '../audit.mjs';
 import { validate } from '../validation.mjs';
 import { authOf } from './caller.mjs';
-import { requireAdmin, requireRead } from './guard.mjs';
+import { requireAdmin, requireEverywhere, requireRead } from './guard.mjs';
 import {
   createInvite,
   listInvites,
@@ -197,7 +197,7 @@ export const ADMIN_ROUTES = [
   {
     method: 'POST',
     url: '/auth/invites',
-    preHandler: admin,
+    preHandler: requireEverywhere('manage'),
     sensitive: { lines: ['waysIn'], action: invites },
     handler: createInvite,
   },

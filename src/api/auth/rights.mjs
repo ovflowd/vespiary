@@ -8,7 +8,7 @@ import { OAUTH_SCOPE_PREFIX } from './oauth/constants.mjs';
 
 /** @import { Principal } from '#access/groups.mjs' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
-/** @import { Permission, TokenIdentity, WebSession } from '#services/types.d.ts' */
+/** @import { Permission, Person, Services, TokenIdentity, WebSession } from '#services/types.d.ts' */
 /** @import { Auth, Rights, Role } from '../types.d.ts' */
 
 /** What each permission lets a person do, for refusals and prompts. */
@@ -153,6 +153,24 @@ export const principalOf = auth => ({
   permissions: auth.personPermissions ?? null,
   groups: auth.personGroups,
 });
+
+/**
+ * The person a caller reads notices as: a token's holds what its list leaves,
+ * anyone else's as the directory has them now.
+ *
+ * @param {Pick<Services, 'people'>} services - The people directory
+ * @param {Auth} auth - A caller that acts as a person
+ * @returns {Promise<Person>} The person
+ */
+export const readerOf = async ({ people }, auth) => {
+  const person = await people.get(/** @type {string} */ (auth.personId), {
+    idOnly: true,
+  });
+
+  return isPersonToken(auth)
+    ? { ...person, .../** @type {any} */ (principalOf(auth)) }
+    : person;
+};
 
 /**
  * Whether a caller is a person in no group, who may not even read.

@@ -3,19 +3,20 @@ import { z } from 'zod';
 import { assertConfirmed } from '#access/sensitive.mjs';
 import { primaryRules } from '#cluster/primary-rules.mjs';
 import { SECTION_SCHEMAS, SETTINGS_SECTIONS } from '#config/settings.mjs';
-import { hasErrorCode, invalid } from '#core/errors.mjs';
+import { forbidden, hasErrorCode, invalid } from '#core/errors.mjs';
 import { reviewSettings, withoutTerms } from '#integrations/terms.mjs';
 import { refuseCodexOffWhileLive } from '#runners/codex/settings-guard.mjs';
+import { ownerSettings } from '#services/settings-owners.mjs';
 
 import { audit } from '../audit.mjs';
 import { actorOf, authOf } from '../auth/caller.mjs';
-import { requireAdmin, requireRead } from '../auth/guard.mjs';
+import { requireEverywhere, requireRead } from '../auth/guard.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { queryFlag } from '../query-schemas.mjs';
 import { expectedVersion } from '../revision.mjs';
 import { settingsAction } from '../sensitive-words.mjs';
 import { validate } from '../validation.mjs';
-import { confirmLoosening } from './landing-confirm.mjs';
+import { ownerLoosening } from './landing-confirm.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */
@@ -133,17 +134,39 @@ const getSection = async (ctx, request, reply) => {
 };
 
 /**
+ * Refuses the settings only an owner of the server changes.
+ *
+ * @param {ReturnType<typeof authOf>} auth - The caller
+ * @param {SettingsChange[]} changes - The sections, before and after
+ * @returns {void}
+ */
+const assertMayChange = (auth, changes) => {
+  if (auth.role === 'admin') {
+    return;
+  }
+
+  const beyond = changes.flatMap(({ section, before, after }) =>
+    ownerSettings(section, before, after)
+  );
+
+  if (beyond.length > 0) {
+    throw forbidden(`only an owner may change ${beyond.join(', ')}`);
+  }
+};
+
+/**
  * What a write of settings does that is for owners, before the review of
  * terms that comes with it is used up. The write checks again for itself
  * (`confirmedWrite`).
  *
  * @param {RouteContext} ctx - The route context
+ * @param {ReturnType<typeof authOf>} auth - The caller
  * @param {[string, unknown][]} writes - The sections and their new values
  * @param {{ replace?: boolean }} [mode] - Whether they are replaced
  * @returns {Promise<SensitiveAction | null>} The action; null for one the
  * write will refuse as invalid
  */
-const previewAction = async (ctx, writes, mode) => {
+const previewAction = async (ctx, auth, writes, mode) => {
   const changes = [];
 
   try {
@@ -160,6 +183,9 @@ const previewAction = async (ctx, writes, mode) => {
     throw error;
   }
 
+  // Before any passkey is asked for, or a review of terms is used up.
+  assertMayChange(auth, changes);
+
   return settingsAction(changes);
 };
 
@@ -171,7 +197,11 @@ const previewAction = async (ctx, writes, mode) => {
  * @returns {Promise<SensitiveAction | null>} The action
  */
 const patches = (ctx, request) =>
-  previewAction(ctx, Object.entries(withoutTerms(request.body) ?? {}));
+  previewAction(
+    ctx,
+    authOf(request),
+    Object.entries(withoutTerms(request.body) ?? {})
+  );
 
 /**
  * What a write of one section does that is for owners.
@@ -183,7 +213,12 @@ const patches = (ctx, request) =>
 const writes = mode => (ctx, request) => {
   const { section } = validate(sectionParams, request.params, 'params');
 
-  return previewAction(ctx, [[section, withoutTerms(request.body)]], mode);
+  return previewAction(
+    ctx,
+    authOf(request),
+    [[section, withoutTerms(request.body)]],
+    mode
+  );
 };
 
 /**
@@ -194,8 +229,12 @@ const writes = mode => (ctx, request) => {
  * @param {FastifyRequest} request - The request
  * @returns {(changes: SettingsChange[]) => Promise<void>} The check
  */
-const confirmedWrite = (ctx, request) => changes =>
-  assertConfirmed(ctx, authOf(request), settingsAction(changes));
+const confirmedWrite = (ctx, request) => async changes => {
+  const auth = authOf(request);
+
+  assertMayChange(auth, changes);
+  await assertConfirmed(ctx, auth, settingsAction(changes));
+};
 
 /**
  * @param {RouteContext} ctx - The route context
@@ -243,7 +282,7 @@ const patchSettings = async (ctx, request) => {
     ...actorOf(request),
     versions: expectedVersions(request, sections),
     check: confirmedWrite(ctx, request),
-    confirmLoosening: confirmLoosening(ctx, authOf(request)),
+    confirmLoosening: ownerLoosening(ctx, authOf(request)),
   });
 
   await save();
@@ -282,7 +321,7 @@ const writeSection = ({ replace }) =>
       expectedVersion: expectedVersion(request),
       ...(replace ? { replace: true } : {}),
       check: confirmedWrite(ctx, request),
-      confirmLoosening: confirmLoosening(ctx, authOf(request)),
+      confirmLoosening: ownerLoosening(ctx, authOf(request)),
     });
 
     await save();
@@ -298,7 +337,8 @@ const writeSection = ({ replace }) =>
   };
 
 /**
- * Settings: read by the read roles, changed by admins.
+ * Settings: read by the read roles, changed by who manages every project,
+ * who may not change what is for owners.
  *
  * @param {FastifyInstance} app - The /api/v1 scope
  * @param {RouteContext} ctx - The route context
@@ -336,14 +376,14 @@ export const registerSettingsRoutes = async (app, ctx) => {
     {
       method: 'PATCH',
       url: '/settings',
-      preHandler: requireAdmin(),
+      preHandler: requireEverywhere('manage'),
       sensitive: { lines: ['commands', 'landing'], action: patches },
       handler: patchSettings,
     },
     {
       method: 'PATCH',
       url: '/settings/:section',
-      preHandler: requireAdmin(),
+      preHandler: requireEverywhere('manage'),
       sensitive: {
         lines: ['commands', 'landing'],
         action: writes({ replace: false }),
@@ -353,7 +393,7 @@ export const registerSettingsRoutes = async (app, ctx) => {
     {
       method: 'PUT',
       url: '/settings/:section',
-      preHandler: requireAdmin(),
+      preHandler: requireEverywhere('manage'),
       sensitive: {
         lines: ['commands', 'landing'],
         action: writes({ replace: true }),

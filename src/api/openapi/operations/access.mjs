@@ -49,7 +49,8 @@ const SECURITY = [
     id: 'readGateAudit',
     tag: 'Security',
     summary: "Read the gate's log",
-    description: 'Its last `tail` decisions.',
+    description:
+      'Its last `tail` decisions. Also a person who manages every project.',
     roles: ADMIN,
     query: auditQuery,
   },
@@ -204,7 +205,7 @@ const SIGN_IN = [
     tag: 'Sign-in',
     summary: 'Create an invite',
     description:
-      'A link that adds one passkey for `person`, with its code in `url` and the `idHash` that revokes it: a person by id or name, or `{ name, roles }` to add them (a `member` unless `roles` says otherwise). Their roles decide what the passkey may do: an owner is an admin, anyone else reads and takes only the actions their permissions give. Used, a link that somebody else made for a person removes the Git accounts they connected.',
+      'A link that adds one passkey for `person`, with its code in `url` and the `idHash` that revokes it: a person by id or name, or `{ name, roles }` to add them (a `member` unless `roles` says otherwise). Their roles decide what the passkey may do: an owner is an admin, anyone else reads and takes only the actions their permissions give. Used, a link that somebody else made for a person removes the Git accounts they connected. Also a dashboard person who manages every project, only to add a new person as `observer` or `member`.',
     roles: ADMIN,
     body: inviteBody,
     status: 201,

@@ -3,6 +3,8 @@ import { ADMIN_EVENT_TYPES } from '#services/log-levels.mjs';
 import { canReadAlert } from '#services/notification-posts.mjs';
 import { inboxRecipient } from '#services/notifications.mjs';
 
+import { readerOf } from './rights.mjs';
+
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { Auth } from '../types.d.ts' */
@@ -35,7 +37,7 @@ export const callerFilter = (auth, services, scope) => {
       return auth.via === 'web' ? event : null;
     }
     if (event.type === 'alert' && auth.personId) {
-      const person = await services.people.get(auth.personId, { idOnly: true });
+      const person = await readerOf(services, auth);
       const allowed = await canReadAlert(services, event, person);
       return allowed ? event : null;
     }

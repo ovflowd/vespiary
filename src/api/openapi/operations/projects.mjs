@@ -43,10 +43,21 @@ export const PROJECTS = [
     tag: 'Projects',
     summary: 'Add a project',
     description:
-      "For a Git URL, set `autoPush` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit `pushBranches` takes precedence. On a standalone node, a `path` project's folder must exist. After resolving symlinks, a local folder that overlaps Vespiary's data or config folder is refused. The response includes a `warning` naming any other projects whose folders overlap. A file project names its `remote` and a folder under the remote's root as `source`.",
+      "For a Git URL, set `autoPush` to true to check the host account or daemon credentials, or to an account id to check that account. An explicit `pushBranches` takes precedence. On a standalone node, a `path` project's folder must exist. After resolving symlinks, a local folder that overlaps Vespiary's data or config folder is refused. The response includes a `warning` naming any other projects whose folders overlap. A file project names its `remote` and a folder under the remote's root as `source`. Also a dashboard person who manages every project, who may add only a Git project on another host that no project is on, with `autoPush: true` at most and nothing that runs a command or weakens a check.",
     roles: ADMIN,
     body: projectCreate,
     status: 201,
+  },
+  {
+    method: 'GET',
+    path: `${V1}/projects/:id/members`,
+    id: 'listProjectMembers',
+    tag: 'Projects',
+    summary: 'List who is in which group in a project',
+    description:
+      'Names only, with the groups each has there, and the `groups` the caller may give. Also a person who manages the project.',
+    roles: ADMIN,
+    params: idParams,
   },
   {
     method: 'PATCH',
@@ -55,7 +66,7 @@ export const PROJECTS = [
     tag: 'Projects',
     summary: 'Change a project',
     description:
-      "Pass the project's `version` as `expectedVersion` to reject a stale edit with 409. A file project's `sync` is replaced whole, and it has no `defaultBranch`.",
+      "Pass the project's `version` as `expectedVersion` to reject a stale edit with 409. A file project's `sync` is replaced whole, and it has no `defaultBranch`. Also a dashboard person who manages the project, who may set only what runs no command and weakens no protection; `labels` and review accounts only if they manage every project.",
     roles: ADMIN,
     params: idParams,
     headers: [
@@ -73,6 +84,7 @@ export const PROJECTS = [
     id: 'deleteProject',
     tag: 'Projects',
     summary: 'Remove a project by ID',
+    description: 'Also a dashboard person who owns the project.',
     roles: ADMIN,
     params: idParams,
     status: 204,

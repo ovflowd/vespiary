@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { PROVIDER_IDS } from '#config/constants.mjs';
 import { isPlainObject } from '#config/plain-object.mjs';
+import { parseRemote } from '#git/remote.mjs';
 
 /** @import { SettingsSection } from '#config/types.d.ts' */
 
@@ -89,6 +90,39 @@ const OPEN_PROJECT = [
   'providerOverrides.review.fix',
   ...PROVIDER_IDS.map(provider => `providerOverrides.${provider}`),
 ].map(path => path.split('.'));
+
+/**
+ * What who manages a project, and is no owner of the server, may set of it.
+ * **Anything else is an owner's**, a new field too.
+ */
+const ADMIN_PROJECT = [
+  'reviewInstall',
+  'pushBranches',
+  'sync',
+  'providerOverrides.ci',
+  'providerOverrides.issues',
+  'providerOverrides.spawn',
+  'providerOverrides.rules',
+  'providerOverrides.review.maxRounds',
+  'providerOverrides.review.softLimit',
+  'providerOverrides.review.reviewer',
+  'providerOverrides.review.fix',
+].map(path => path.split('.'));
+
+/**
+ * What only who manages every project may set: labels decide which jobs run
+ * where, and an account is the server's.
+ */
+const EVERY_PROJECT = [
+  'labels',
+  'providerOverrides.review.reviewer.accountId',
+  'providerOverrides.review.reviewer.accountFailover',
+  'providerOverrides.review.fix.accountId',
+  'providerOverrides.review.fix.accountFailover',
+].map(path => path.split('.'));
+
+/** What a project may say of a provider of its own without an owner. */
+const PROVIDER_KEYS = new Set(['model', 'effort']);
 
 /** Options of a chat channel that name no server and do nothing else. */
 const OPEN_CHANNEL_OPTIONS = new Set(['issueBase', 'phone']);
@@ -186,6 +220,36 @@ export const protectedSettings = (section, before, after) => {
 };
 
 /**
+ * What needs no passkey of an owner and is for owners of the server all the
+ * same: joining machines, chat channels, and which orchestrators there are.
+ */
+const OWNERS_SETTINGS = [
+  'cluster',
+  'messaging.channels',
+  'orchestrator.instances',
+].map(path => path.split('.'));
+
+/**
+ * The part of a change of a section that a caller who is no owner of the
+ * server may not make.
+ *
+ * @param {SettingsSection} section - The section
+ * @param {unknown} before - Its value
+ * @param {unknown} after - Its new value
+ * @returns {string[]} The settings, dotted
+ */
+export const ownerSettings = (section, before, after) => {
+  const paths = [
+    ...protectedSettings(section, before, after),
+    ...changedPaths(before, after, [section]).filter(path =>
+      isUnder(path, OWNERS_SETTINGS)
+    ),
+  ];
+
+  return [...new Set(paths.map(path => path.join('.')))];
+};
+
+/**
  * The fields for owners that a change of a project touches.
  *
  * @param {Record<string, unknown> | null} before - The project, or null for a
@@ -217,3 +281,126 @@ export const protectedProjectFields = (before, after) =>
         isUnder(path, OPEN_PROJECT)
       );
     });
+
+/**
+ * @param {unknown} value - A project's override of one provider
+ * @returns {boolean} Whether it names a model and an effort at most
+ */
+const isProviderChoice = value =>
+  !isPlainObject(value) ||
+  Object.keys(value).every(key => PROVIDER_KEYS.has(key));
+
+/**
+ * @param {string[]} path - A project field
+ * @returns {boolean} Whether it is the override of one provider
+ */
+const isProviderOverride = ([name, provider = '', ...rest]) =>
+  name === 'providerOverrides' &&
+  rest.length === 0 &&
+  /** @type {readonly string[]} */ (PROVIDER_IDS).includes(provider);
+
+/**
+ * @param {string[]} path - A project field
+ * @returns {boolean} Whether something under it needs every project
+ */
+const holdsMore = path =>
+  EVERY_PROJECT.some(
+    deeper =>
+      deeper.length > path.length &&
+      path.every((part, index) => part === deeper[index])
+  );
+
+/**
+ * The part of a change of a project that is for owners of the server. Unlike
+ * `changedPaths`, an empty object is not the same as a missing one: a project
+ * that says nothing of a policy inherits it.
+ *
+ * @param {unknown} before - The old value
+ * @param {unknown} after - The new one
+ * @param {{ path: string[], everywhere: boolean }} at - Where they are, and
+ * whether the caller manages every project
+ * @returns {string[][]} The paths
+ */
+const ownersIn = (before, after, { path, everywhere }) => {
+  if (isDeepStrictEqual(before ?? null, after ?? null)) {
+    return [];
+  }
+
+  if (isUnder(path, EVERY_PROJECT)) {
+    return everywhere ? [] : [path];
+  }
+
+  if (isProviderOverride(path)) {
+    return isProviderChoice(after) ? [] : [path];
+  }
+
+  if (isUnder(path, ADMIN_PROJECT) && !holdsMore(path)) {
+    return [];
+  }
+
+  const [old, next] = [before ?? {}, after ?? {}];
+
+  if (!isPlainObject(old) || !isPlainObject(next)) {
+    return [path];
+  }
+
+  const keys = [...new Set([...Object.keys(old), ...Object.keys(next)])];
+
+  return keys.length === 0
+    ? [path]
+    : keys.flatMap(key =>
+        ownersIn(old[key], next[key], { path: [...path, key], everywhere })
+      );
+};
+
+/**
+ * The fields of a change of a project that a caller who is no owner of the
+ * server may not set.
+ *
+ * @param {Record<string, unknown> | null} before - The project, or null for a
+ * new one
+ * @param {Record<string, unknown>} changes - The fields it would have
+ * @param {boolean} everywhere - Whether the caller manages every project
+ * @returns {string[]} The fields, dotted
+ */
+export const ownerProjectFields = (before, changes, everywhere) =>
+  Object.entries(changes)
+    .filter(([key, value]) => key !== 'expectedVersion' && value !== undefined)
+    .flatMap(([key, value]) =>
+      ownersIn(before?.[key], value, { path: [key], everywhere })
+    )
+    .map(path => path.join('.'));
+
+/**
+ * Whether a Git source is on a host of its own, named in full: not a folder or
+ * an address of this server, where another project's work may be.
+ *
+ * @param {string} source - A Git source
+ * @returns {boolean} True when it is
+ */
+const isHosted = source => {
+  const host = parseRemote(source)?.host.replace(/\.?(?::\d+)?$/, '') ?? '';
+
+  return (
+    /\.[a-z][a-z0-9-]*$/.test(host) &&
+    !/\.(?:localhost|localdomain)$/.test(host)
+  );
+};
+
+/**
+ * The fields of a new project that a caller who is no owner of the server may
+ * not set: it may add a Git project on another host, which pushes, if at all,
+ * with the account its host has.
+ *
+ * @param {Record<string, unknown>} fields - The project, as validated
+ * @returns {string[]} The fields, dotted
+ */
+export const ownerNewProjectFields = fields => {
+  const { name: _, sourceKind, source, autoPush, ...rest } = fields;
+
+  return [
+    ...(sourceKind === 'git' && isHosted(String(source)) ? [] : ['source']),
+    ...(autoPush === undefined || autoPush === true ? [] : ['autoPush']),
+    ...ownerProjectFields(null, rest, true),
+  ];
+};

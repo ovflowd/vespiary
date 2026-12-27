@@ -30,7 +30,7 @@ export const RUNNER_OPERATIONS = [
     tag: 'Runners',
     summary: 'List runner pools',
     description:
-      'With their slots, warnings, whether each is on the node that answers (`local`), and the kinds.',
+      'With their slots, warnings, whether each is on the node that answers (`local`), and the kinds. Also a person who operates every project.',
     roles: ADMIN,
   },
   {
@@ -52,7 +52,8 @@ export const RUNNER_OPERATIONS = [
     id: 'getRunnerDoctor',
     tag: 'Runners',
     summary: "Check this node's runner setup",
-    description: 'Its install, units, secret and health.',
+    description:
+      'Its install, units, secret and health. Also a person who operates every project.',
     roles: ADMIN,
   },
   {
@@ -61,7 +62,8 @@ export const RUNNER_OPERATIONS = [
     id: 'getRunnerPool',
     tag: 'Runners',
     summary: 'Read a runner pool',
-    description: 'A GitHub Actions pool also has its last jobs.',
+    description:
+      'A GitHub Actions pool also has its last jobs. Also a person who operates every project.',
     roles: ADMIN,
     params: poolParams,
   },
@@ -108,7 +110,7 @@ export const RUNNER_OPERATIONS = [
     tag: 'Runners',
     summary: 'Start, stop, restart or drain a pool or one slot',
     description:
-      'An action that ends live work answers 409 without `force`. A slot runs one session and is never restarted: drain or stop it.',
+      'An action that ends live work answers 409 without `force`. A slot runs one session and is never restarted: drain or stop it. Also a person who operates every project.',
     roles: ADMIN,
     params: actionParams,
     body: actionBody,
@@ -121,7 +123,7 @@ export const RUNNER_OPERATIONS = [
     tag: 'Runners',
     summary: "Read the end of a pool's log",
     description:
-      "On the pool's node, which another node answers with a 409. A GitHub Actions pool has a log per slot and needs `slot`.",
+      "On the pool's node, which another node answers with a 409. A GitHub Actions pool has a log per slot and needs `slot`. Also a person who operates every project.",
     roles: ADMIN,
     params: poolParams,
     query: logsQuery,

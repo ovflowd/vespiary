@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { inboxOwner } from '#access/principal.mjs';
+import { readerOf } from '#api/auth/rights.mjs';
 import { readScope, requestPosterOf } from '#api/auth/scope/visibility.mjs';
 import { invalid } from '#core/errors.mjs';
 import { ago, parseSince } from '#core/time.mjs';
@@ -35,9 +36,14 @@ export const statusTools = [
     async run(args, call) {
       const { services, auth, ctx } = call;
       const projectIds = await readScope(services, auth);
+      // Which alerts somebody reads goes by what they hold.
+      const person = await (auth.personId
+        ? readerOf(services, auth)
+        : Promise.resolve(undefined));
       const data = await notifications(
         services,
         {
+          person,
           projectIds,
           personId: requestPosterOf(auth),
           owner: inboxOwner(auth),

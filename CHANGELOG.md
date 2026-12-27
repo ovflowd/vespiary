@@ -12,6 +12,20 @@ All notable changes to Vespiary are listed here.
   permissions open something yet
   ([docs/messaging.md](docs/messaging.md#groups)). Tokens can name `steer`, `operate`, `manage`
   and `own`.
+- Administration and operations open to the new groups; machines, secrets, accounts, backups and
+  updates stay with owners, as does every setting or project field that runs a command or weakens a
+  protection. **SRE** and **Admin** drain machines, run runner pools, start, stop and nudge the
+  orchestrator and run the janitor, when they have the group for every project. **Admin** for every
+  project also adds and removes people, invites new ones as read or triage, adds projects from
+  other Git hosts, changes the open settings and reads the audit log. **Admin** for one project
+  changes its open settings and gives and takes its groups, up to **Developer**; only an **Owner**
+  of the project chooses its admins or deletes it. An invite link made by somebody who is no owner
+  stops working once its person holds more than its maker could give
+  ([docs/api.md](docs/api.md)).
+- A custom group named `developer` or `sre`, made before those were built in, is again the one that
+  name means.
+- Alerts about security, terms and chat senders are for owners, and an API token reads only the
+  alerts its own list allows.
 - A decision request with more than two choices, long ones or one that needs a note now lists
   every choice with its consequence, its default marked, beside the note. **Answer in note**
   can no longer be sent without a note, from the dashboard, the CLI or the API.

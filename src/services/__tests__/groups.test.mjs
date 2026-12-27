@@ -390,6 +390,25 @@ for (const driver of DRIVERS) {
       }
     });
 
+    it('take a name of their own before a built-in id', async () => {
+      const { groups, people } = t.services;
+      const made = await groups.create({
+        name: 'Crew',
+        permissions: ['ask'],
+      });
+      // As whoever made it before the name was reserved.
+      await t.store.run('UPDATE access_groups SET name = ? WHERE id = ?', [
+        'sre',
+        made.id,
+      ]);
+      const person = await people.create({
+        name: 'Bob',
+        groups: [{ group: 'sre', projects: null }],
+      });
+
+      assert.equal(person.groups[0]?.group, made.id);
+    });
+
     it('give nobody anything they are not in', async () => {
       const { people } = t.services;
       const bob = await people.create({ name: 'Bob', groups: [] });

@@ -1,14 +1,25 @@
 import { z } from 'zod';
 
 import { assertConfirmed } from '#access/sensitive.mjs';
+import { conflict, forbidden, notFound } from '#core/errors.mjs';
 import { installCommand } from '#git/install-command.mjs';
 import { commitRoot } from '#git/queue/policy.mjs';
+import { repositoryOf } from '#git/remote.mjs';
 import { withCi } from '#services/ci.mjs';
 import { createSchema } from '#services/projects.mjs';
+import {
+  ownerNewProjectFields,
+  ownerProjectFields,
+} from '#services/settings-owners.mjs';
 
 import { audit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
-import { requireAdmin, requireRead } from '../auth/guard.mjs';
+import {
+  requireAction,
+  requireEverywhere,
+  requireRead,
+} from '../auth/guard.mjs';
+import { assertMayIn, holdsEverywhere } from '../auth/rights.mjs';
 import { readScope, visibleProject } from '../auth/scope/visibility.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { checkProjectFolder, registerProject } from '../project-folders.mjs';
@@ -17,7 +28,7 @@ import { expectedVersion } from '../revision.mjs';
 import { projectAction } from '../sensitive-words.mjs';
 import { idParams, validate } from '../validation.mjs';
 import { followupScope } from './followups.mjs';
-import { confirmLoosening } from './landing-confirm.mjs';
+import { confirmLoosening, ownerLoosening } from './landing-confirm.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
 /** @import { SensitiveAction } from '#access/sensitive.mjs' */
@@ -75,14 +86,63 @@ const getProject = async (ctx, request) => {
 };
 
 /**
+ * Refuses fields only an owner of the server sets.
+ *
+ * @param {string[]} fields - The ones the caller sets
+ * @returns {void}
+ */
+const refuseOwnerFields = fields => {
+  if (fields.length > 0) {
+    throw forbidden(`only an owner may set ${fields.join(', ')}`);
+  }
+};
+
+/**
+ * Refuses a new project that a caller who is no owner of the server may not
+ * add. A second project on a repository pushes to the same branches, so that
+ * is for owners too.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {Auth} auth - The caller
+ * @param {ReturnType<typeof createSchema.parse>} project - The project
+ * @returns {Promise<void>}
+ */
+const assertMayAdd = async (ctx, auth, project) => {
+  if (auth.role === 'admin') {
+    return;
+  }
+
+  refuseOwnerFields(ownerNewProjectFields(project));
+
+  const known = await ctx.services.projects.list();
+  const repository = repositoryOf(project.source);
+  const taken = known.some(
+    other =>
+      other.sourceKind === 'git' && repositoryOf(other.source) === repository
+  );
+
+  if (taken) {
+    throw conflict(
+      'a project is on this repository already: only an owner may add another'
+    );
+  }
+};
+
+/**
  * Adding a folder of this server as a project, or one with rules of its own.
  *
- * @param {RouteContext} _ctx - The route context
+ * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
- * @returns {SensitiveAction | null} The action
+ * @returns {Promise<SensitiveAction | null>} The action
  */
-const addsFolder = (_ctx, request) =>
-  projectAction(null, validate(createSchema, request.body, 'project'));
+const addsFolder = async (ctx, request) => {
+  const project = validate(createSchema, request.body, 'project');
+
+  // Before any passkey is asked for.
+  await assertMayAdd(ctx, authOf(request), project);
+
+  return projectAction(null, project);
+};
 
 /**
  * Creates a project; the service validates the body.
@@ -94,9 +154,14 @@ const addsFolder = (_ctx, request) =>
  */
 const createProject = async (ctx, request, reply) => {
   const body = /** @type {any} */ (request.body ?? {});
+  const auth = authOf(request);
+
+  if (auth.role !== 'admin') {
+    await assertMayAdd(ctx, auth, validate(createSchema, body, 'project'));
+  }
 
   const project = await registerProject(ctx, body, {
-    confirmLoosening: confirmLoosening(ctx, authOf(request)),
+    confirmLoosening: ownerLoosening(ctx, auth),
   });
 
   await audit(ctx.services, request, {
@@ -111,6 +176,25 @@ const createProject = async (ctx, request, reply) => {
 };
 
 /**
+ * Refuses a change of a project that a caller who is no owner of the server
+ * may not make.
+ *
+ * @param {Auth} auth - The caller
+ * @param {Project} before - The project as it is
+ * @param {Record<string, unknown>} changes - The fields to change
+ * @returns {void}
+ */
+const assertMayChange = (auth, before, changes) => {
+  if (auth.role !== 'admin') {
+    const everywhere = holdsEverywhere(auth, 'manage');
+
+    refuseOwnerFields(
+      ownerProjectFields(/** @type {any} */ (before), changes, everywhere)
+    );
+  }
+};
+
+/**
  * The check inside a change of a project: what is for owners needs a fresh
  * passkey, compared with the project as it is then.
  *
@@ -119,8 +203,10 @@ const createProject = async (ctx, request, reply) => {
  * @returns {(before: Project, changes: Record<string, unknown>) => Promise<void>}
  * The check
  */
-const confirmedChange = (ctx, auth) => (before, changes) =>
-  assertConfirmed(ctx, auth, projectAction(before, changes));
+const confirmedChange = (ctx, auth) => async (before, changes) => {
+  assertMayChange(auth, before, changes);
+  await assertConfirmed(ctx, auth, projectAction(before, changes));
+};
 
 /**
  * Updates a project; the service validates the body.
@@ -132,7 +218,15 @@ const confirmedChange = (ctx, auth) => (before, changes) =>
 const updateProject = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const body = /** @type {any} */ (request.body ?? {});
-  const current = await ctx.services.projects.get(id);
+  const auth = authOf(request);
+  const current = await visibleProject(ctx.services, auth, id);
+
+  assertMayIn(auth, 'manage', current);
+
+  // What the folder check below says of this server is for who may set it.
+  if (auth.role !== 'admin' && body.source !== undefined) {
+    assertMayChange(auth, current, { source: body.source });
+  }
 
   // A project that already has this folder keeps it.
   if (
@@ -144,10 +238,10 @@ const updateProject = async (ctx, request) => {
   }
 
   const { rules } = /** @type {any} */ (current.providerOverrides);
-  const project = await ctx.services.projects.update(id, body, {
+  const project = await ctx.services.projects.update(current.id, body, {
     revision: expectedVersion(request),
-    check: confirmedChange(ctx, authOf(request)),
-    confirmLoosening: confirmLoosening(ctx, authOf(request)),
+    check: confirmedChange(ctx, auth),
+    confirmLoosening: ownerLoosening(ctx, auth),
   });
 
   await audit(ctx.services, request, {
@@ -163,7 +257,7 @@ const updateProject = async (ctx, request) => {
 };
 
 /**
- * Deletes a project (admin only) and audits it under its name.
+ * Deletes a project, which only its owners may, and audits it under its name.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -172,8 +266,20 @@ const updateProject = async (ctx, request) => {
  */
 const deleteProject = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
+  const auth = authOf(request);
+  const found = await visibleProject(ctx.services, auth, id);
+
+  // By id alone, as ever: a name may be another project's by now.
+  if (found.id !== id) {
+    throw notFound(`project ${id} not found`);
+  }
+
+  assertMayIn(auth, 'own', found);
+
+  // Who also manages every project could add it again under a looser rule.
+  const canAddAgain = auth.role !== 'admin' && holdsEverywhere(auth, 'manage');
   const project = await ctx.services.projects.remove(id, {
-    confirmLoosening: confirmLoosening(ctx, authOf(request)),
+    confirmLoosening: canAddAgain ? undefined : confirmLoosening(ctx, auth),
   });
   await audit(ctx.services, request, {
     action: 'project.delete',
@@ -201,14 +307,14 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/projects',
-    preHandler: requireAdmin(),
+    preHandler: requireEverywhere('manage'),
     sensitive: { lines: ['commands', 'landing'], action: addsFolder },
     handler: createProject,
   },
   {
     method: 'PATCH',
     url: '/projects/:id',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('manage'),
     // Compared with the project as it is, inside the write.
     sensitive: { lines: ['commands', 'landing'] },
     handler: updateProject,
@@ -216,7 +322,7 @@ const ROUTES = [
   {
     method: 'DELETE',
     url: '/projects/:id',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('own'),
     // Only for a project with a landing approval rule of its own.
     sensitive: { lines: ['landing'] },
     handler: deleteProject,

@@ -3,9 +3,16 @@ import { describe, it } from 'node:test';
 
 import { z } from 'zod';
 
+import { PROVIDER_IDS } from '#config/constants.mjs';
 import { SECTION_SCHEMAS } from '#config/settings.mjs';
 
+import { projectSettings } from '../merge-policy.mjs';
+import { createSchema, updateSchema } from '../projects.mjs';
+import { reviewPolicy } from '../review/policy.mjs';
 import {
+  ownerNewProjectFields,
+  ownerProjectFields,
+  ownerSettings,
   protectedChannelOptions,
   protectedProjectFields,
   protectedSettings,
@@ -249,5 +256,323 @@ describe('fields of a project for owners', () => {
         'providerOverrides.brandNew',
       ]
     );
+  });
+});
+
+/** What whoever manages every project changes, a new setting not among them. */
+const OPEN = [
+  'instance.issueBase',
+  'instance.name',
+  'instance.timezone',
+  'landing.countOwnApprovals',
+  'landing.minApprovals',
+  'messaging.approvals.inDm',
+  'messaging.approvals.reactions',
+  'messaging.approvals.timeoutSec',
+  'messaging.attachments.maxBytes',
+  'messaging.attachments.types',
+  'messaging.progress.dailyBrief',
+  'messaging.progress.level',
+  'messaging.rateLimit.perHour',
+  'messaging.web.enabled',
+  'messaging.web.retentionDays',
+  'orchestrator.account',
+  'orchestrator.accountFailover',
+  'orchestrator.console.defaultSize.columns',
+  'orchestrator.console.defaultSize.rows',
+  'orchestrator.console.resizeToFitViewer',
+  'orchestrator.effort',
+  'orchestrator.enabled',
+  'orchestrator.fallbacks',
+  'orchestrator.guard.heartbeatAfterMin',
+  'orchestrator.guard.nudgeAfterIdleSec',
+  'orchestrator.guard.nudgeCooldownSec',
+  'orchestrator.guard.restartAfterIdleSec',
+  'orchestrator.guard.restartMinIntervalSec',
+  'orchestrator.guard.usageLimitAlert',
+  'orchestrator.mode',
+  'orchestrator.model',
+  'orchestrator.provider',
+  'orchestrator.routing',
+  'orchestrator.statusLine',
+  'providers.claude.enabled',
+  'providers.claude.preferredModels',
+  'providers.codex.enabled',
+  'providers.codex.preferredModels',
+  'providers.copilot.enabled',
+  'providers.copilot.model',
+  'providers.copilot.preferredModels',
+  'providers.grok.enabled',
+  'providers.grok.model',
+  'providers.grok.preferredModels',
+  'providers.mlx.enabled',
+  'providers.mlx.maxConcurrentJobs',
+  'providers.mlx.model',
+  'providers.mlx.preferredModels',
+  'providers.ollama.enabled',
+  'providers.ollama.maxConcurrentJobs',
+  'providers.ollama.model',
+  'providers.ollama.preferredModels',
+  'providers.opencode.enabled',
+  'providers.opencode.preferredModels',
+  'providers.perplexity.enabled',
+  'providers.perplexity.model',
+  'providers.perplexity.preferredModels',
+  'requests.standingAnswers',
+  'swarm.account',
+  'swarm.accountFailover',
+  'swarm.effort',
+  'swarm.fallbackEfforts',
+  'swarm.fallbacks',
+  'swarm.jobTimeoutMin',
+  'swarm.maxAttempts',
+  'swarm.maxConcurrentJobs',
+  'swarm.memory.auto',
+  'swarm.memory.loadPerCpu',
+  'swarm.memory.maxTotal',
+  'swarm.memory.pressureAvg10',
+  'swarm.memory.reserveForHost',
+  'swarm.memoryEmbeddingModel',
+  'swarm.memorySuggestionModels',
+  'swarm.memoryTokens',
+  'swarm.model',
+  'swarm.nodeModels',
+  'swarm.provider',
+  'swarm.review.account',
+  'swarm.review.accountFailover',
+  'swarm.review.autoExtend',
+  'swarm.review.autoExtendRounds',
+  'swarm.review.maxRounds',
+  'swarm.review.maxTotalRounds',
+  'swarm.review.provider',
+  'swarm.review.softLimit',
+  'swarm.spawn.enabled',
+  'swarm.spawn.maxDepth',
+  'swarm.spawn.maxPerJob',
+  'swarm.spawn.maxPerProject',
+  'swarm.spawn.parkOnFailure',
+  'swarm.spawn.perMinute',
+  'swarm.spawn.requireApproval',
+];
+
+/**
+ * @param {string[]} path - A field
+ * @returns {[string, Record<string, unknown>]} Its name and a change of it
+ */
+const only = path => [
+  path.join('.'),
+  /** @type {Record<string, unknown>} */ (
+    path.reduceRight(
+      (value, key) => ({ [key]: value }),
+      /** @type {any} */ ('changed')
+    )
+  ),
+];
+
+/**
+ * Every field of a project, as a change that sets only it.
+ *
+ * @returns {[string, Record<string, unknown>][]} Its name and the change
+ */
+const projectFields = () => {
+  const top = new Set(
+    [...createSchema.options, updateSchema].flatMap(schema =>
+      Object.keys(schema.shape)
+    )
+  );
+  const review = /** @type {any} */ (
+    z.toJSONSchema(reviewPolicy, { io: 'input', unrepresentable: 'any' })
+  ).properties;
+  const overrides = [...Object.keys(projectSettings.shape), ...PROVIDER_IDS];
+
+  return [
+    ...[...top]
+      .filter(key => !['providerOverrides', 'expectedVersion'].includes(key))
+      .map(key => only([key])),
+    ...overrides
+      .filter(key => key !== 'review')
+      .map(key => only(['providerOverrides', key])),
+    ...Object.keys(review)
+      .filter(key => !['reviewer', 'fix'].includes(key))
+      .map(key => only(['providerOverrides', 'review', key])),
+    ...['reviewer', 'fix'].flatMap(target =>
+      Object.keys(review[target].properties).map(key =>
+        only(['providerOverrides', 'review', target, key])
+      )
+    ),
+  ];
+};
+
+describe('what somebody who is no owner may set', () => {
+  const git = {
+    sourceKind: 'git',
+    source: 'https://a.example/r.git',
+    providerOverrides: {},
+  };
+  /** Open to who manages the project. */
+  const managed = [
+    'sync',
+    'reviewInstall',
+    'pushBranches',
+    'providerOverrides.ci',
+    'providerOverrides.issues',
+    'providerOverrides.spawn',
+    'providerOverrides.rules',
+    ...PROVIDER_IDS.map(id => `providerOverrides.${id}`),
+    'providerOverrides.review.softLimit',
+    'providerOverrides.review.maxRounds',
+    ...['reviewer', 'fix'].flatMap(target =>
+      ['provider', 'model', 'effort'].map(
+        key => `providerOverrides.review.${target}.${key}`
+      )
+    ),
+  ];
+  /** Open only to who manages every project. */
+  const everywhere = [
+    'labels',
+    ...['reviewer', 'fix'].flatMap(target =>
+      ['accountId', 'accountFailover'].map(
+        key => `providerOverrides.review.${target}.${key}`
+      )
+    ),
+  ];
+  /** For owners of the server. A field in none of the three fails here. */
+  const owners = [
+    'name',
+    'sourceKind',
+    'source',
+    'autoPush',
+    'remote',
+    'defaultBranch',
+    'setupCommand',
+    'providerOverrides.clone',
+    'providerOverrides.stall',
+    'providerOverrides.gitPolicy',
+    'providerOverrides.protectedBranches',
+    'providerOverrides.land',
+    'providerOverrides.mergeQueue',
+    ...[
+      'convergence',
+      'autoShipWhenTriaged',
+      'enabled',
+      'autoFix',
+      'autoQueue',
+      'template',
+      'triage',
+      'checks',
+    ].map(key => `providerOverrides.review.${key}`),
+  ];
+
+  it('is named for every field of a project', () => {
+    const fields = projectFields();
+
+    assert.deepEqual(
+      fields.map(([field]) => field).toSorted(),
+      [...managed, ...everywhere, ...owners].toSorted()
+    );
+
+    for (const [field, change] of fields) {
+      assert.deepEqual(
+        ownerProjectFields(git, change, false),
+        managed.includes(field) ? [] : [field],
+        `project admin: ${field}`
+      );
+      assert.deepEqual(
+        ownerProjectFields(git, change, true),
+        owners.includes(field) ? [field] : [],
+        `global admin: ${field}`
+      );
+    }
+  });
+
+  it('keeps what an owner set from being taken away', () => {
+    const set = {
+      ...git,
+      providerOverrides: {
+        land: {},
+        review: { reviewer: { provider: 'claude', accountId: 'acc' } },
+      },
+    };
+    /**
+     * @param {Record<string, unknown>} providerOverrides - The new ones
+     * @returns {string[]} What is for owners
+     */
+    const refused = providerOverrides =>
+      ownerProjectFields(set, { providerOverrides }, false);
+
+    assert.deepEqual(refused(set.providerOverrides), []);
+    assert.deepEqual(refused({ review: set.providerOverrides.review }), [
+      'providerOverrides.land',
+    ]);
+    assert.deepEqual(refused({ land: {} }), [
+      'providerOverrides.review.reviewer.accountId',
+    ]);
+    // An empty policy is not a missing one, which inherits.
+    assert.deepEqual(
+      ownerProjectFields(git, { providerOverrides: { land: {} } }, true),
+      ['providerOverrides.land']
+    );
+    assert.deepEqual(
+      ownerProjectFields(
+        git,
+        { providerOverrides: { claude: { model: 'opus', account: 'a' } } },
+        true
+      ),
+      ['providerOverrides.claude']
+    );
+  });
+
+  it('adds a Git project on another host and nothing of this server', () => {
+    const fields = {
+      name: 'web',
+      sourceKind: 'git',
+      source: 'git@host.example:org/web.git',
+    };
+    assert.deepEqual(ownerNewProjectFields({ ...fields, autoPush: true }), []);
+    assert.deepEqual(
+      ownerNewProjectFields({
+        ...fields,
+        autoPush: 'account',
+        defaultBranch: 'main',
+        setupCommand: 'npm ci',
+      }),
+      ['autoPush', 'defaultBranch', 'setupCommand']
+    );
+
+    for (const source of [
+      'file:///srv/web.git',
+      'https://localhost/web.git',
+      'https://127.0.0.1/web.git',
+      'ssh://git@[::1]/web.git',
+      'https://build.localhost/web.git',
+      'git@server:web.git',
+    ]) {
+      assert.deepEqual(
+        ownerNewProjectFields({ ...fields, source }),
+        ['source'],
+        source
+      );
+    }
+
+    assert.deepEqual(
+      ownerNewProjectFields({ name: 'web', sourceKind: 'path', source: '/' }),
+      ['source']
+    );
+  });
+
+  it('is named for every setting', () => {
+    const open = all.filter(([section = '', ...rest]) => {
+      const after = rest.reduceRight(
+        (value, key) => ({ [key]: value }),
+        /** @type {any} */ ('changed')
+      );
+
+      return (
+        ownerSettings(/** @type {SettingsSection} */ (section), {}, after)
+          .length === 0
+      );
+    });
+
+    assert.deepEqual(open.map(path => path.join('.')).toSorted(), OPEN);
   });
 });

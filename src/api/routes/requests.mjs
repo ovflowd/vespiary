@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-import { can } from '#access/index.mjs';
 import { askerOf } from '#access/principal.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { notifyMentions } from '#messaging/mentions.mjs';
@@ -20,9 +19,9 @@ import {
   jobFor,
   requireAction,
   requireRead,
-  requireRole,
+  requireEverywhere,
 } from '../auth/guard.mjs';
-import { isPerson, principalOf } from '../auth/rights.mjs';
+import { isPerson } from '../auth/rights.mjs';
 import {
   readScope,
   requestPosterOf,
@@ -148,19 +147,6 @@ const postRequest = async (ctx, request, reply) => {
 };
 
 /**
- * @param {FastifyRequest} request - Authenticated writer
- */
-const ensureCanAnswer = request => {
-  const auth = authOf(request);
-  if (
-    isPerson(auth) &&
-    !can(principalOf(auth), 'request.answer', { scope: 'system' })
-  ) {
-    throw forbidden('You may not answer requests.');
-  }
-};
-
-/**
  * Replies to a request, optionally closing it.
  *
  * @param {RouteContext} ctx - The route context
@@ -169,7 +155,6 @@ const ensureCanAnswer = request => {
  * @returns {Promise<unknown>} The reply (201)
  */
 const replyToRequest = async (ctx, request, reply) => {
-  ensureCanAnswer(request);
   const { id } = validate(idParams, request.params, 'params');
   const body = validate(replyBody, request.body, 'body');
   await assertRequestClaim(ctx.services, ctx.clock, authOf(request), id);
@@ -200,7 +185,6 @@ const replyToRequest = async (ctx, request, reply) => {
  * @returns {Promise<unknown>} The closed request
  */
 const closeRequest = async (ctx, request) => {
-  ensureCanAnswer(request);
   const { id } = validate(idParams, request.params, 'params');
   await assertRequestClaim(ctx.services, ctx.clock, authOf(request), id);
   const closed = await ctx.services.requests.close(id, {
@@ -221,7 +205,6 @@ const closeRequest = async (ctx, request) => {
  * @returns {Promise<unknown>} The reopened request
  */
 const reopenRequest = async (ctx, request) => {
-  ensureCanAnswer(request);
   const { id } = validate(idParams, request.params, 'params');
   await assertRequestClaim(ctx.services, ctx.clock, authOf(request), id);
   const reopened = await ctx.services.requests.reopen(id, actorOf(request));
@@ -253,7 +236,7 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/requests/close-obsolete',
-    preHandler: requireRole('orchestrator'),
+    preHandler: requireEverywhere('manage', 'orchestrator'),
     handler: closeObsolete,
   },
   {
@@ -277,19 +260,19 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/requests/:id/reply',
-    preHandler: requireRole('orchestrator'),
+    preHandler: requireEverywhere('manage', 'orchestrator'),
     handler: replyToRequest,
   },
   {
     method: 'POST',
     url: '/requests/:id/close',
-    preHandler: requireRole('orchestrator'),
+    preHandler: requireEverywhere('manage', 'orchestrator'),
     handler: closeRequest,
   },
   {
     method: 'POST',
     url: '/requests/:id/reopen',
-    preHandler: requireRole('orchestrator'),
+    preHandler: requireEverywhere('manage', 'orchestrator'),
     handler: reopenRequest,
   },
 ];

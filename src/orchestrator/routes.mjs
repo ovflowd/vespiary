@@ -2,7 +2,11 @@ import { z } from 'zod';
 
 import { audit } from '#api/audit.mjs';
 import { actorOf } from '#api/auth/caller.mjs';
-import { requireAdmin, requireWholeRead } from '#api/auth/guard.mjs';
+import {
+  requireAdmin,
+  requireEverywhere,
+  requireWholeRead,
+} from '#api/auth/guard.mjs';
 import { expectedVersion } from '#api/revision.mjs';
 import { validate } from '#api/validation.mjs';
 import { effort } from '#config/effort.mjs';
@@ -248,6 +252,9 @@ const registerStatus = (app, ctx, fleet, { prefix, idOf }) => {
   );
 };
 
+/** Starting, stopping and waking an orchestrator is operations work. */
+const operates = requireEverywhere('operate');
+
 /**
  * Mount the session controls next to the read-only status routes.
  * @param {FastifyInstance} app - API server
@@ -297,29 +304,25 @@ const registerControls = (app, ctx, fleet, mount) => {
   );
 
   for (const action of SESSION_ACTIONS) {
-    app.post(
-      `${prefix}/${action}`,
-      { preHandler: requireAdmin() },
-      async request => {
-        const id = idOf(request);
-        const orchestrator = runningOf(fleet, id);
-        const status = await runSessionAction(
-          orchestrator,
-          action,
-          actorOf(request)
-        );
-        await audit(ctx.services, request, {
-          action: `orchestrator.${action}`,
-          target: ctx.nodeId,
-          data: { orchestrator: id },
-        });
+    app.post(`${prefix}/${action}`, { preHandler: operates }, async request => {
+      const id = idOf(request);
+      const orchestrator = runningOf(fleet, id);
+      const status = await runSessionAction(
+        orchestrator,
+        action,
+        actorOf(request)
+      );
+      await audit(ctx.services, request, {
+        action: `orchestrator.${action}`,
+        target: ctx.nodeId,
+        data: { orchestrator: id },
+      });
 
-        return status;
-      }
-    );
+      return status;
+    });
   }
 
-  app.post(`${prefix}/nudge`, { preHandler: requireAdmin() }, async request => {
+  app.post(`${prefix}/nudge`, { preHandler: operates }, async request => {
     const id = idOf(request);
     const { text } = validate(nudgeBody, request.body, 'body');
     const result = await runningOf(fleet, id).nudge({

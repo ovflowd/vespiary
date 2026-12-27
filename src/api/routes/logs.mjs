@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-import { can } from '#access/index.mjs';
 import { matchNode } from '#core/node-name.mjs';
 import {
   ADMIN_EVENT_TYPES,
@@ -14,6 +13,7 @@ import { canReadAlert } from '#services/notification-posts.mjs';
 
 import { authOf } from '../auth/caller.mjs';
 import { requireRead } from '../auth/guard.mjs';
+import { holdsEverywhere, readerOf } from '../auth/rights.mjs';
 import { eventScope } from '../auth/scope/events.mjs';
 import { visibleProject } from '../auth/scope/visibility.mjs';
 import { RECENT_SCAN_PAGES } from '../constants.mjs';
@@ -156,6 +156,7 @@ const listInScope = async (ctx, query, scope) => {
 
   for (let page = 0; page < RECENT_SCAN_PAGES; page++) {
     const result = await ctx.services.logs.list({
+      includeAudit: query.includeAudit,
       excludeTypes: query.excludeTypes,
       before,
       limit: MAX_LOG_PAGE,
@@ -202,8 +203,8 @@ const logScope = async (ctx, auth) => {
   if (!auth.personId) {
     return scope;
   }
-  const person = await ctx.services.people.get(auth.personId, { idOnly: true });
-  if (can(person, 'notifications.receive:alert', { scope: 'system' })) {
+  const person = await readerOf(ctx.services, auth);
+  if (person.roles.includes('owner')) {
     return scope;
   }
   return {
@@ -224,7 +225,8 @@ const logScope = async (ctx, auth) => {
 };
 
 /**
- * One page of the log, newest first: events, and for an admin the audit log.
+ * One page of the log, newest first: events, and for who manages every
+ * project the audit log.
  * A caller limited to some projects reads only the events about them
  * (`eventScope`).
  *
@@ -256,7 +258,7 @@ const listLogs = async (ctx, request) => {
     q: query.q,
     since: query.since,
     until: query.until,
-    includeAudit: auth.role === 'admin',
+    includeAudit: auth.role === 'admin' || holdsEverywhere(auth, 'manage'),
     excludeTypes: [
       'notification.read',
       'webchat.message',

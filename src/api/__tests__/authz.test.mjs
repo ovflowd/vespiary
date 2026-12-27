@@ -287,6 +287,7 @@ const NOT_SENSITIVE = {
     'GET /api/v1/environment',
     'GET /api/v1/audit',
     'GET /api/v1/audit/stream',
+    'GET /api/v1/projects/:id/members',
     'GET /api/v1/login-sessions/:id',
     'GET /api/v1/security/gate/audit',
     'GET /api/v1/auth/passkeys',

@@ -9,7 +9,7 @@ import {
 
 import { audit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
-import { isPersonToken } from '../auth/rights.mjs';
+import { isPersonToken, readerOf } from '../auth/rights.mjs';
 import { readScope, requestPosterOf } from '../auth/scope/visibility.mjs';
 import { validate } from '../validation.mjs';
 
@@ -50,7 +50,7 @@ export const inbox = async (ctx, request) => {
   const auth = authOf(request);
   const personId = auth.personId;
   const person = await (personId
-    ? ctx.services.people.get(personId, { idOnly: true })
+    ? readerOf(ctx.services, auth)
     : Promise.resolve(undefined));
   const projectIds = await readScope(ctx.services, auth);
   const change = inboxAction(request);

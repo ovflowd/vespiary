@@ -270,9 +270,8 @@ const ownListAfter = (own, given) => {
 };
 
 /**
- * Finds a group by id or name, in any case. A built-in one by its id as it is
- * written, else a group an owner made under that name before there was a
- * built-in one of it.
+ * Finds a group by id or name, in any case. As written, a group an owner made
+ * before there was a built-in one of that name comes before the built-in id.
  *
  * @param {Map<string, Pick<Membership, 'name' | 'permissions'>>} own - The
  * groups owners made
@@ -283,6 +282,7 @@ const findGroup = (own, idOrName) => {
   const key = nameKey(idOrName);
   const builtIn = Object.entries(GROUPS);
   const found = [
+    ...[...own].filter(([, { name }]) => name === idOrName),
     ...builtIn.filter(([id]) => id === idOrName),
     ...own,
     ...builtIn,
