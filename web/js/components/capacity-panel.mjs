@@ -3,8 +3,6 @@ import { useState } from 'preact/hooks';
 import { bytes, duration } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { href, jobPath } from '../lib/router.mjs';
-import { authState } from '../lib/session.mjs';
-import { readPreference, writePreference } from '../lib/storage.mjs';
 import {
   PoolFacts,
   JobUsage,
@@ -12,7 +10,7 @@ import {
   PoolStatus,
   leading,
 } from './capacity-details.mjs';
-import { Disclosure } from './disclosure.mjs';
+import { Modal } from './dialog.mjs';
 import { KeyValues } from './key-values.mjs';
 import { JobTitle } from './truncated-text.mjs';
 import { Badge } from './ui/badge.mjs';
@@ -56,55 +54,56 @@ import { Card } from './ui/card.mjs';
  * @property {CapacityJob[]} jobs - Visible jobs
  */
 
-/** How many jobs show before "View all". */
-const JOBS_SHOWN = 6;
-
 /**
  * Compare each job's memory to the scheduler's estimate.
  * @param {{pool: Pick<CapacityPool,"jobs"|"at">}} props - Latest reading
- * @returns {Markup} The jobs, the first of them until asked for all
+ * @returns {Markup} The scrollable list of running jobs
  */
-const JobMemory = ({ pool }) => {
-  const [all, setAll] = useState(false);
-  const jobs = all ? pool.jobs : pool.jobs.slice(0, JOBS_SHOWN);
-  return html`<ol class="pool-jobs small">
-      ${jobs.map(
-        (job, index) =>
-          html`<li key=${job.id}>
-            <${JobTitle} job=${job} href=${href(jobPath(job.id))} />
-            <span class=${job.nodeName ? 'muted node-name' : 'muted'}>
-              ${job.nodeName ?? (typeof job.startedAt !== 'number' ? 'Starting' : duration((pool.at ?? Date.now()) - job.startedAt))}
-            </span>
-            <${JobUsage} job=${job} index=${index} />
-          </li>`
-      )}
-    </ol>
-    ${pool.jobs.length > JOBS_SHOWN ? html`<button class="small" aria-expanded=${all} onClick=${() => setAll(!all)}>${all ? 'Show less' : `View all ${pool.jobs.length}`}</button>` : null}`;
-};
+const JobMemory = ({ pool }) =>
+  html`<ol
+    class="pool-jobs small"
+    tabindex="0"
+    aria-label="Running jobs"
+    data-tooltip-viewport
+  >
+    ${pool.jobs.map(
+      (job, index) =>
+        html`<li key=${job.id}>
+          <${JobTitle} job=${job} href=${href(jobPath(job.id))} />
+          <span class=${job.nodeName ? 'muted node-name' : 'muted'}>
+            ${job.nodeName ?? (typeof job.startedAt !== 'number' ? 'Starting' : duration((pool.at ?? Date.now()) - job.startedAt))}
+          </span>
+          <${JobUsage} job=${job} index=${index} />
+        </li>`
+    )}
+  </ol>`;
 
 /**
- * What each job uses, folded away because the jobs themselves are listed
- * beside the card. The browser remembers whether the person opened it.
- *
- * @param {{pool: Pick<CapacityPool,"jobs"|"at">, viewer: string}} props - Latest reading and viewer
- * @returns {Markup} The disclosure
+ * Opens the live breakdown without resizing the card.
+ * @param {{pool: Pick<CapacityPool,"jobs"|"at">}} props - Latest reading
+ * @returns {Markup} The button and dialog
  */
-const MemoryByJob = ({ pool, viewer }) => {
-  const key = `vespiary.capacity-facts.${viewer}`;
-  const [open, setOpen] = useState(() => readPreference(key) === 'open');
-  /** @type {(event: Event & { currentTarget: HTMLDetailsElement }) => void} */
-  const onToggle = event => {
-    const next = event.currentTarget.open;
-    setOpen(next);
-    writePreference(key, next ? 'open' : 'closed');
-  };
-  return html`<${Disclosure}
-    open=${open}
-    onToggle=${onToggle}
-    label="Memory by job"
-  >
-    <${JobMemory} pool=${pool} />
-  <//>`;
+const MemoryByJob = ({ pool }) => {
+  const [open, setOpen] = useState(false);
+  return html`<div class="control-row" data-size="small">
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      aria-expanded=${open}
+      onClick=${() => setOpen(true)}
+    >
+      Memory by job
+    </button>
+    <${Modal}
+      open=${open}
+      onClose=${() => setOpen(false)}
+      title="Memory by job"
+      class="pool-memory"
+      wide
+    >
+      ${pool.jobs.length ? html`<${JobMemory} pool=${pool} />` : html`<p class="muted small">No running jobs.</p>`}
+    <//>
+  </div>`;
 };
 
 /** @typedef {{name:string,offline:boolean,draining:boolean,agents:boolean,running:number,limit:number|null,limitReason?:'paused'|'runners'|null,pool:Pick<CapacityPool,'max'|'used'|'free'|'enforcedMax'|'reason'|'pressure'>|null,jobs:CapacityJob[]}} CapacityNode */
@@ -176,10 +175,10 @@ function NodeRow({ node }) {
 }
 
 /**
- * @param {{nodes:CapacityNode[],viewer:string}} props - All schedulers
+ * @param {{nodes:CapacityNode[]}} props - All schedulers
  * @returns {Markup} Markup for “Capacity”, or no content when hidden.
  */
-function ClusterCapacity({ nodes, viewer }) {
+function ClusterCapacity({ nodes }) {
   const reasons = new Set(nodes.map(constraint));
   const ready = reasons.has(null);
   const unknown = !ready && reasons.has('Unknown');
@@ -204,7 +203,7 @@ function ClusterCapacity({ nodes, viewer }) {
     <ul class="node-pools small" tabindex="0" aria-label="Capacity by node">
       ${nodes.map(node => html`<${NodeRow} node=${node} />`)}
     </ul>
-    ${jobs.length ? html`<${MemoryByJob} key=${viewer} viewer=${viewer} pool=${{ jobs }} />` : null}
+    <${MemoryByJob} pool=${{ jobs }} />
   <//>`;
 }
 
@@ -214,9 +213,8 @@ function ClusterCapacity({ nodes, viewer }) {
  * @returns {Markup} Capacity card
  */
 export const CapacityPanel = ({ pool, nodes = [] }) => {
-  const viewer = authState.value?.user?.person?.id ?? 'local';
   if (nodes.length > 1) {
-    return html`<${ClusterCapacity} nodes=${nodes} viewer=${viewer} />`;
+    return html`<${ClusterCapacity} nodes=${nodes} />`;
   }
   return html`<${Card}
     class="capacity"
@@ -236,7 +234,7 @@ export const CapacityPanel = ({ pool, nodes = [] }) => {
             <${KeyValues} class="pool-facts" small
               ><${PoolFacts} pool=${pool}
             /><//>
-            ${pool.jobs.length ? html`<${MemoryByJob} key=${viewer} viewer=${viewer} pool=${pool} />` : null}
+            <${MemoryByJob} pool=${pool} />
           `
         : html`<p class="muted small">
             Capacity measurements are unavailable.

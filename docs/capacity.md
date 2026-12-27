@@ -125,7 +125,10 @@ delegation. Without a verified slice the scheduler continues checking headroom.
 ## Inspect and reset
 
 With one node, the **Capacity** card on Overview shows its pool, host headroom, job reservations and
-what the next job waits for. With more, it shows every node:
+what the next job waits for. Open **Memory by job** for a scrollable list of live readings.
+The chart and dialog use matching job numbers and colours. The legend scrolls when
+its entries fill more than two lines. With more than one node, the card shows
+every node:
 
 - what keeps a job off it, such as **Offline**, **Drained**, **Paused** or **Job limit**;
 - how many jobs it runs, of how many, unless it is offline;

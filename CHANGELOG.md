@@ -4,6 +4,9 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Open **Memory by job** in a scrollable dialog on the Overview. The Capacity card keeps its
+  height as the job list grows, and the memory legend scrolls within the card.
+
 - Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
   commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
   preserves host rejection details during landing. See [push protections](docs/security.md) for
