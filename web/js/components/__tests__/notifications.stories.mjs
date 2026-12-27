@@ -77,7 +77,7 @@ export const Mixed = {
     await userEvent.click(canvas.getByRole('button', { name: 'Mark read' }));
     await expect(args.change).toHaveBeenCalledWith('read', '1');
     await userEvent.click(
-      within(/** @type {HTMLElement} */ (more.closest('li'))).getByRole(
+      within(/** @type {HTMLElement} */ (more.closest('tr'))).getByRole(
         'button',
         { name: 'Dismiss' }
       )
@@ -119,7 +119,7 @@ export const UnreadSeverity = {
       const row = /** @type {HTMLElement} */ (
         canvas.getByText(title).closest('.inbox-row')
       );
-      return getComputedStyle(row).backgroundColor;
+      return row.querySelector('.badge')?.textContent;
     });
     await expect(unread).toBe(read);
     await expect(unread).not.toBe(warning);
@@ -166,10 +166,10 @@ export const AccountFailures = {
       expect(canvas.getByRole('link', { name: 'Sign in' })).toBeVisible()
     );
     await expect(
-      canvas.getByRole('link', { name: 'Sign in' }).closest('li')
+      canvas.getByRole('link', { name: 'Sign in' }).closest('tr')
     ).toHaveTextContent('auth');
     await expect(
-      canvas.getByRole('link', { name: 'Open' }).closest('li')
+      canvas.getByRole('link', { name: 'Open' }).closest('tr')
     ).toHaveTextContent('network');
   },
 };
@@ -557,31 +557,21 @@ const layoutStory = width => ({
     await expect(bounds.width).toBeGreaterThanOrEqual(minimum);
     await expect(lines.size).toBeLessThanOrEqual(2);
     await expect(getComputedStyle(longTitle).webkitLineClamp).toBe('2');
-    await expect(action.getBoundingClientRect().height).toBe(
-      menu.getBoundingClientRect().height
-    );
-    await expect(action.getBoundingClientRect().top).toBeGreaterThanOrEqual(
-      bounds.bottom
-    );
     const project = await canvas.findByRole('link', { name: 'build-service' });
     const job = canvas.getByRole('link', { name: 'Open job' });
-    const projectBounds = project.getBoundingClientRect();
-    const jobBounds = job.getBoundingClientRect();
-    if (width === 'narrow') {
-      await expect(jobBounds.top).toBeGreaterThan(projectBounds.bottom);
-    } else {
-      await expect(jobBounds.top).toBeLessThan(projectBounds.bottom);
-      await expect(jobBounds.bottom).toBeGreaterThan(projectBounds.top);
-      await expect(jobBounds.left).toBeGreaterThanOrEqual(projectBounds.right);
-    }
+    await expect(job.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+      project.getBoundingClientRect().right
+    );
+    await expect(menu.closest('td')).toBe(action.closest('td'));
+    const column = action.closest('td')?.getBoundingClientRect();
     for (const primary of [job, action]) {
-      const card = /** @type {HTMLElement} */ (primary.closest('li'));
-      const dismiss = within(card).getByRole('button', { name: 'Dismiss' });
-      const heading = /** @type {HTMLElement} */ (
-        card.querySelector('.inbox-title')
+      const row = /** @type {HTMLElement} */ (primary.closest('tr'));
+      const dismiss = within(row).getByRole('button', { name: 'Dismiss' });
+      await expect(dismiss.closest('td')?.getBoundingClientRect().left).toBe(
+        column?.left
       );
-      await expect(dismiss.getBoundingClientRect().right).toBe(
-        heading.getBoundingClientRect().right
+      await expect(dismiss.getBoundingClientRect().right).toBeLessThanOrEqual(
+        row.getBoundingClientRect().right
       );
     }
     const ci = canvas.getByRole('button', {
@@ -635,7 +625,7 @@ async function selectSheet(element) {
     canvas.getByRole('checkbox', { name: 'Select Job failed' })
   );
   await canvas.findByText('1 selected');
-  await userEvent.click(canvas.getByRole('button', { name: 'Select all' }));
+  await userEvent.click(canvas.getByLabelText('Select page'));
   await canvas.findByText('3 selected');
   return canvas;
 }
@@ -654,12 +644,10 @@ export const SelectionMode = {
   ...SmallScreen,
   play: async ({ canvasElement }) => {
     const canvas = await selectSheet(canvasElement);
-    const bar = canvas.getByRole('group', { name: 'Selection' });
+    const bar = canvas.getByRole('group', { name: 'Bulk actions' });
     const buttons = within(bar).getAllByRole('button');
-    await expect(buttons).toHaveLength(5);
-    const clear = within(bar).getByRole('button', { name: 'Clear' });
-    await userEvent.click(clear);
-    const count = await within(bar).findByText('0 selected');
+    const clear = within(bar).getByRole('button', { name: 'Clear selection' });
+    const count = await within(bar).findByText('3 selected');
     const bounds = bar.getBoundingClientRect();
     const countBounds = count.getBoundingClientRect();
     const buttonBounds = buttons.map(button => button.getBoundingClientRect());
@@ -669,10 +657,9 @@ export const SelectionMode = {
       await expect(rect.left).toBeGreaterThanOrEqual(bounds.left);
       await expect(rect.right).toBeLessThanOrEqual(bounds.right);
     }
-    await userEvent.click(
-      within(bar).getByRole('button', { name: 'Select all' })
-    );
-    await canvas.findByText('3 selected');
+    await userEvent.click(clear);
+    await expect(canvas.queryByLabelText('Select page')).toBeNull();
+    await expect(canvas.getByRole('button', { name: 'Select' })).toHaveFocus();
   },
 };
 
@@ -693,7 +680,7 @@ export const FilterWithSelection = {
     const kind = canvas.getByLabelText('Kind');
     await expect(kind).toHaveFocus();
     const panel = /** @type {HTMLElement} */ (kind.parentElement);
-    const bar = canvas.getByRole('group', { name: 'Selection' });
+    const bar = canvas.getByRole('group', { name: 'Bulk actions' });
     await expect(panel.getBoundingClientRect().top).toBeGreaterThanOrEqual(
       filter.getBoundingClientRect().bottom
     );

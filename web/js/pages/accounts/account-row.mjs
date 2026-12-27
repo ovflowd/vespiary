@@ -26,6 +26,7 @@ import { toast } from '../../lib/toast.mjs';
 
 /**
  * @typedef {object} AccountRowProps
+ * @property {Markup} [check] - Selection control
  * @property {any} account - An entry of GET /accounts
  * @property {any[]} [windows] - Its usage windows from GET /usage/limits
  * @property {() => void} reload - Reloads the accounts
@@ -156,6 +157,7 @@ const Weight = ({ account, onWeight }) => {
  */
 export const AccountRow = ({
   account,
+  check,
   windows,
   reload,
   onReplace,
@@ -164,7 +166,7 @@ export const AccountRow = ({
 }) =>
   html`<tr class="agent-account">
     <th scope="row">
-      ${account.label}
+      ${check}${account.label}
       <div class="muted small">${accountMethod(account)}</div>
       <${LoginTool} id=${account.provider} />
     </th>

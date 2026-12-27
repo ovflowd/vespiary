@@ -16,7 +16,7 @@ import { Empty } from '../components/ui/empty.mjs';
 import { ErrorNotice } from '../components/ui/error-notice.mjs';
 import { PageHeader } from '../components/ui/page-header.mjs';
 import { api } from '../lib/api.mjs';
-import { batchOptions } from '../lib/bulk.mjs';
+import { batchOptions, runBatch } from '../lib/bulk.mjs';
 import { html } from '../lib/html.mjs';
 import {
   activeFilters,
@@ -358,16 +358,21 @@ const Results = ({ page }) => {
     personal=${personal}
     edit=${setEditing}
     history=${page.setHistory}
-    remove=${async (/** @type {any[]} */ items) => {
+    applyBatch=${async (
+      /** @type {any[]} */ items,
+      /** @type {string} */ action
+    ) => {
       try {
         const options = batchOptions(items.length);
-        for (const item of items) {
-          await api.post(
+        await runBatch(items, item =>
+          api.post(
             '/memories',
-            { action: 'delete', id: item.id },
+            action === 'delete'
+              ? { action, id: item.id }
+              : memoryCommand(action, item),
             options
-          );
-        }
+          )
+        );
       } finally {
         await page.refresh();
       }

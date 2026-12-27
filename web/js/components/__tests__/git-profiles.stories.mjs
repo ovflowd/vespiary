@@ -172,3 +172,39 @@ export const FailedCheck = {
     }
   },
 };
+
+/** @type {StoryObj<typeof ProfilesPanel>} */
+export const SelectedChecks = {
+  play: async ({ canvas }) => {
+    const post = api.post;
+    const calls = /** @type {string[]} */ ([]);
+    try {
+      api.post = async path => {
+        calls.push(path);
+        return calls.length === 1
+          ? { status: 'ok' }
+          : { status: 'fail', detail: 'Signer unavailable' };
+      };
+      await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+      await userEvent.click(canvas.getByLabelText('Select page'));
+      await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+      await userEvent.click(canvas.getByRole('menuitem', { name: /Test 3/ }));
+      await waitFor(() =>
+        expect(toasts.value.at(-1)).toMatchObject({
+          kind: 'danger',
+          text: 'Item 2 of 3 failed. 1 completed. remote — Signer unavailable',
+        })
+      );
+      await expect(calls).toEqual([
+        '/git/profiles/gp_1/check',
+        '/git/profiles/gp_3/check',
+      ]);
+      await expect(
+        canvas.getByRole('button', { name: 'Select' })
+      ).toBeVisible();
+      await expect(canvas.queryByLabelText('Select page')).toBeNull();
+    } finally {
+      api.post = post;
+    }
+  },
+};

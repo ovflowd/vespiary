@@ -127,6 +127,7 @@ export const JobsTable = ({
   const byId = new Map(projects.map(item => [item.id, item]));
   const linked = list.some(job => job.links?.issues.length);
 
+  const order = list.map(row => row.id);
   return html`<${DataTable}
     footer=${footer}
     busy=${busy}
@@ -162,6 +163,7 @@ export const JobsTable = ({
           reload=${reload}
           selected=${selection?.ids.has(job.id) ?? false}
           onSelect=${selection?.pick}
+          order=${order}
         />`
     )}
   <//>`;
@@ -273,7 +275,7 @@ const JobsPanel = ({ query, jobs, projects, selection, children }) => {
         list=${list}
         projects=${projects}
         reload=${jobs.reload}
-        selection=${selection}
+        selection=${selection.active ? selection : undefined}
       />
     <//>
   </div>`;
@@ -364,7 +366,7 @@ const switchView = next =>
 const ClearQueueAction = ({ query, projects, jobs, selection }) => {
   const { state, q } = query;
 
-  if (!isAdmin() || selection.ids.size) {
+  if (!isAdmin() || selection.active) {
     return null;
   }
 

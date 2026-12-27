@@ -46,4 +46,6 @@ export interface RowProps extends TableProps {
   move: (id: string, index: number) => Promise<void>;
   /** Selection for this lane. */
   selection: Selection;
+  /** Eligible entries on the visible page. */
+  order: string[];
 }

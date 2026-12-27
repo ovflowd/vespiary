@@ -126,6 +126,8 @@ export const Empty = { render: () => list([]) };
 /** @type {StoryObj} */
 export const Many = {
   play: async ({ canvas, userEvent }) => {
+    await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
     const selectPage = canvas.getByLabelText('Select page');
     await expect(selectPage).toBeVisible();
     await userEvent.click(canvas.getByLabelText('Select editor.mjs:1'));
@@ -134,10 +136,16 @@ export const Many = {
     await expect(canvas.getByText('25 selected')).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Next' }));
     await expect(canvas.queryByText('25 selected')).toBeNull();
+    await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
     await userEvent.click(canvas.getByLabelText('Select page'));
     await expect(canvas.getByText('3 selected')).toBeVisible();
+    const all = canvas.queryByRole('button', { name: 'Select all matching' });
+    if (!all) {
+      await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+    }
     await userEvent.click(
-      canvas.getByRole('button', { name: 'Select all matching' })
+      all ?? canvas.getByRole('menuitem', { name: 'Select all matching' })
     );
     await expect(canvas.getByText('28 selected')).toBeVisible();
   },
@@ -355,21 +363,30 @@ export const DismissalDrafts = {
         async () => {
           await select(2);
           await click('Clear selection');
+          await click('Select');
           await select(2);
         },
       ],
     ])) {
       const bulk = scenario === 'selection';
       if (bulk) {
+        await click('Select');
         await select(1);
       }
       const open = async () => {
+        if (bulk) {
+          await click('Actions');
+          await userEvent.click(
+            canvas.getByRole('menuitem', { name: /Dismiss/ })
+          );
+          return;
+        }
         const container = bulk
           ? canvas.getByRole('group', { name: 'Bulk actions' })
           : canvas
-              .getByLabelText(
-                `Select editor.mjs:${scenario === 'pagination' ? 2 : 1}`
-              )
+              .getByRole('button', {
+                name: `Dismiss editor.mjs:${scenario === 'pagination' ? 2 : 1}`,
+              })
               .closest('tr');
         await userEvent.click(
           within(/** @type {HTMLElement} */ (container)).getByRole('button', {
@@ -457,6 +474,8 @@ export const Repeated = {
       canvas.getByRole('button', { name: 'Dismiss 2' })
     ).toBeVisible();
     await userEvent.keyboard('{Escape}');
+    await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
     await userEvent.click(canvas.getByLabelText('Select group editor.mjs:12'));
     await expect(canvas.getByText('2 selected')).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: /^Details/ }));
@@ -464,6 +483,8 @@ export const Repeated = {
     await userEvent.type(canvas.getByLabelText('Search'), 'retry');
     await expect(canvas.getByText('Recover changes on retry.')).toBeVisible();
     await expect(canvas.getByText('1 matching')).toBeVisible();
+    await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
     await userEvent.click(canvas.getByLabelText('Select page'));
     await expect(canvas.getByText('1 selected')).toBeVisible();
     await expect(
@@ -732,6 +753,8 @@ export const DecisionDrafts = {
   play: async ({ canvas, userEvent }) => {
     const post = spyOn(api, 'post').mockResolvedValue({ jobId: 'j_clean' });
     try {
+      await canvas.findByRole('button', { name: 'Select' });
+      await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
       const single = canvas.getByLabelText('Select editor.mjs:3');
       const group = canvas.getByLabelText('Select group editor.mjs:12');
       for (const [target, ids] of /** @type {const} */ ([
@@ -740,12 +763,29 @@ export const DecisionDrafts = {
         [null, [item.id, 'second', 'third']],
       ])) {
         const open = async (reopen = false) => {
+          if (!target) {
+            const enter = canvas.queryByRole('button', { name: 'Select' });
+            if (enter) {
+              await userEvent.click(enter);
+            }
+          }
           if (!target && !reopen) {
             await userEvent.click(canvas.getByLabelText('Select page'));
           }
           const container = target
-            ? target.closest('tr')
+            ? canvas
+                .getByLabelText(target.getAttribute('aria-label') ?? '')
+                .closest('tr')
             : canvas.getByRole('group', { name: 'Bulk actions' });
+          if (!target) {
+            await userEvent.click(
+              canvas.getByRole('button', { name: 'Actions' })
+            );
+            await userEvent.click(
+              canvas.getByRole('menuitem', { name: /Fix with an agent/ })
+            );
+            return;
+          }
           const button = within(
             /** @type {HTMLElement} */ (container)
           ).getByRole('button', { name: /^Fix with an agent/ });
@@ -782,6 +822,9 @@ export const DecisionDrafts = {
         });
         await expect(canvas.queryByRole('dialog')).toBeNull();
         post.mockClear();
+        if (target) {
+          await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+        }
         await open();
         await expect(
           canvas.getByLabelText('Your decision (optional)')

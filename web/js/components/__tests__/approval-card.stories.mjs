@@ -667,7 +667,9 @@ export const LongReview = {
       rowHeight(row) + (row.clientWidth > 800 ? 0 : 85)
     );
     await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
-    await expect(canvas.getByText('Review rounds')).not.toBeVisible();
+    await expect(
+      canvas.getByText('Review rounds', { selector: 'strong' })
+    ).not.toBeVisible();
     const primary = canvas.getByRole('button', { name: 'Another round' });
     await expect(primary).toHaveTextContent('Another round');
     const details = canvas.getByRole('button', { name: /^Details/ });

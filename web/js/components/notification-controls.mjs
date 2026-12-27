@@ -43,10 +43,9 @@ export const DeliveryLink = () =>
 
 /**
  * Filter values and controls
- * @returns {{ selecting: boolean; setSelecting: Dispatch<StateUpdater<boolean>>; filters: string; kind: string; setKind: Dispatch<StateUpdater<string>>; severity: string; setSeverity: Dispatch<StateUpdater<string>>; actions: boolean; setActions: Dispatch<StateUpdater<boolean>>; unread: boolean; setUnread: Dispatch<StateUpdater<boolean>>; query: string; search: Dispatch<StateUpdater<string>>; searching: boolean; setSearching: Dispatch<StateUpdater<boolean>> }} The selecting, set selecting, filters and kind.
+ * @returns {{ filters: string; kind: string; setKind: Dispatch<StateUpdater<string>>; severity: string; setSeverity: Dispatch<StateUpdater<string>>; actions: boolean; setActions: Dispatch<StateUpdater<boolean>>; unread: boolean; setUnread: Dispatch<StateUpdater<boolean>>; query: string; search: Dispatch<StateUpdater<string>>; searching: boolean; setSearching: Dispatch<StateUpdater<boolean>> }} The selecting, set selecting, filters and kind.
  */
 export const useFilters = () => {
-  const [selecting, setSelecting] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, search] = useState('');
   const [kind, setKind] = useState('');
@@ -68,8 +67,6 @@ export const useFilters = () => {
     : '';
 
   return {
-    selecting,
-    setSelecting,
     filters,
     kind,
     setKind,
@@ -92,13 +89,6 @@ export const NotificationToolbar = ({ controls, data, change }) => {
   const { query, search, searching, setSearching } = controls;
   return html`
     <div class="inbox-buttons control-row" data-size="small">
-      <button
-        class="small"
-        aria-pressed=${controls.selecting}
-        onClick=${() => controls.setSelecting(!controls.selecting)}
-      >
-        Select
-      </button>
       <button
         class="small ghost"
         disabled=${!data?.unread}

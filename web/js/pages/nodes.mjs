@@ -18,6 +18,7 @@ import { api } from '../lib/api.mjs';
 import { CLUSTER_EVENTS } from '../lib/constants.mjs';
 import { pct } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
+import { useListActions } from '../lib/list-actions.mjs';
 import { cpuScale, loadCluster } from '../lib/node-stats.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href } from '../lib/router.mjs';
@@ -30,7 +31,7 @@ import { AddNodeDialog } from './nodes/add-node.mjs';
 import { NodeCapabilities } from './nodes/capabilities.mjs';
 import { NodeFiles } from './nodes/files.mjs';
 import { Housekeeping } from './nodes/housekeeping.mjs';
-import { NodeActions } from './nodes/node-actions.mjs';
+import { NodeActions, drainAction } from './nodes/node-actions.mjs';
 import { reachBadge } from './nodes/reach.mjs';
 import { NodeTunnel } from './nodes/tunnel.mjs';
 import { NodeInfo, NodeUpdatesPanel } from './nodes/versions.mjs';
@@ -237,7 +238,13 @@ const NodeGrid = ({ nodes, selfId, open, reload }) => {
     [admin]
   );
 
+  const bulk = useListActions(
+    nodes,
+    [drainAction(true), drainAction(false)],
+    reload
+  );
   return html`<h2 class="sr-only">Cluster members</h2>
+    ${bulk.bar}
     <div class="grid node-grid">
       ${nodes.map(
         node =>
@@ -245,7 +252,7 @@ const NodeGrid = ({ nodes, selfId, open, reload }) => {
             reload=${reload}
             key=${node.id}
             node=${node}
-            status=${html`<${ReachBadge} node=${node} selfId=${selfId} />`}
+            status=${html`${bulk.check(node)}<${ReachBadge} node=${node} selfId=${selfId} />`}
           >
             <${CpuHistory} nodeId=${node.id} />
             <${NodeCapabilities} node=${node} reload=${reload} />

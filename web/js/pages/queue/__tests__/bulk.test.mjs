@@ -63,7 +63,8 @@ it('enables commands valid for every selected state', () => {
   assert.deepEqual(enabled('queued', 'failed'), []);
 });
 
-const { collectRows, batchOptions } = await import('../../../lib/bulk.mjs');
+const { collectRows, batchOptions, runBatch } =
+  await import('../../../lib/bulk.mjs');
 
 /**
  * @param {string} id - Example row
@@ -117,4 +118,18 @@ it('correlates audited edits without sending other row ids', () => {
   const first = batchOptions(3).headers['x-vespiary-batch'];
   assert.match(first, /^[0-9a-f-]{36}\/3$/);
   assert.notEqual(batchOptions(3).headers['x-vespiary-batch'], first);
+});
+
+it('reports partial success and stops at the failed row', async () => {
+  const calls = /** @type {string[]} */ ([]);
+  await assert.rejects(
+    runBatch(['first', 'second', 'third'], async id => {
+      calls.push(id);
+      if (id === 'second') {
+        throw new Error('Rejected');
+      }
+    }),
+    /Item 2 of 3 failed. 1 completed. Rejected/
+  );
+  assert.deepEqual(calls, ['first', 'second']);
 });

@@ -477,6 +477,8 @@ const queue = Array.from({ length: 60 }, (_, i) =>
   })
 );
 export const SelectAcrossPages = tab('', queue, async ({ canvas }) => {
+  await canvas.findByRole('button', { name: 'Select' });
+  await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
   await userEvent.click(
     canvas.getByRole('checkbox', { name: 'Select Queued change 1' })
   );

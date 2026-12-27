@@ -3,7 +3,12 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { BulkActionBar } from '../components/bulk-action-bar.mjs';
 import { downloadBlob } from './download.mjs';
 import { html } from './html.mjs';
-import { selectionCheckbox } from './selection-checkbox.mjs';
+import {
+  pageCheckState,
+  toggled,
+  selectionCheckbox,
+  useSelectMode,
+} from './selection-checkbox.mjs';
 import { toastError } from './toast.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -11,8 +16,9 @@ import { toastError } from './toast.mjs';
 
 /** @param {string} name - Download name
  * @param {unknown[]} rows - Public fields of selected rows
+ * @param {()=>void} clear - End selection after download
  * @returns {BulkAction} Local download */
-export function exportAction(name, rows) {
+export function exportAction(name, rows, clear) {
   return {
     label: 'Export',
     icon: 'download',
@@ -22,6 +28,7 @@ export function exportAction(name, rows) {
         type: 'application/json',
       });
       downloadBlob(blob, `${name}.json`);
+      clear();
     },
   };
 }
@@ -136,9 +143,72 @@ function useRows(source, key, ids) {
  * @param {T[]|Pages<T>} source - Filtered results
  * @param {(row:T)=>string} key - Stable key
  * @param {(row:T)=>string} label - Accessible row name
- * @returns {{ bar: (actions?: BulkAction[], remove?: Removal) => Markup; check: (row: T) => Markup; selected: T[]; clear: () => void; selectAll: () => Promise<void>; allRows: () => Promise<T[]> }} The selected records and controls for toggling, clearing, and expanding selection.
+ * @returns {{ active:boolean, bar: (actions?: BulkAction[], remove?: Removal, includeExport?:boolean) => Markup; check: (row: T) => Markup; selected: T[]; clear: () => void; selectAll: () => Promise<void>; allRows: () => Promise<T[]> }} The selected records and controls for toggling, clearing, and expanding selection.
  */
 export function useBulk(name, source, key, label) {
+  const {
+    active,
+    enter,
+    clear,
+    selected,
+    check,
+    allRows,
+    selectAll,
+    busy,
+    more,
+    total,
+    pageCheck,
+  } = useChecks(source, key, label);
+  /** @param {BulkAction[]} [actions] - Additional permitted commands
+   * @param {Removal} [remove] - Optional deletion
+   * @param {boolean} [includeExport] - Offer a local summary
+   * @returns {Markup} The toolbar for acting on selected records.
+   */
+  const bar = (actions = [], remove, includeExport = true) =>
+    (active || total > 0) &&
+    html`<${BulkActionBar}
+      ...${{
+        enter: active ? undefined : enter,
+        page: pageCheck,
+        count: selected.length,
+        total,
+        busy,
+        more,
+        clear,
+        selectAll,
+        actions: [
+          ...actions,
+          ...(includeExport
+            ? [
+                exportAction(
+                  name,
+                  selected.map(row => ({ id: key(row), title: label(row) })),
+                  clear
+                ),
+              ]
+            : []),
+        ],
+        remove,
+      }}
+    />`;
+  return { active, bar, check, selected, clear, selectAll, allRows };
+}
+
+/** Relate independently authorized edits without copying every id into each request.
+ * @param {number} count - Requested operations
+ * @returns {{ headers: { 'x-vespiary-batch': string } }} Request options with a unique batch ID and the expected action count.
+ */
+export function batchOptions(count) {
+  return { headers: { 'x-vespiary-batch': `${crypto.randomUUID()}/${count}` } };
+}
+
+/** @template T
+ * @param {T[]|Pages<T>} source - Visible rows and continuation
+ * @param {(row:T)=>string} key - Identity
+ * @param {(row:T)=>string} label - Accessible name
+ * @param {T[]} [visible] - Local page
+ * @returns {{active:boolean,enter:()=>void,clear:()=>void,selected:T[],check:(row:T)=>Markup,allRows:()=>Promise<T[]>,selectAll:()=>Promise<void>,busy:boolean,more:boolean,total:number,pageCheck:Markup}} Current checks */
+export function useChecks(source, key, label, visible) {
   const [ids, set] = useState(new Set(/** @type {string[]} */ ([])));
   const { rows, allRows, total, more, filter, refreshing } = useRows(
     source,
@@ -148,74 +218,109 @@ export function useBulk(name, source, key, label) {
   const [selecting, lock] = useState(false);
   const busy = selecting || refreshing;
   const selected = rows.filter(row => ids.has(key(row)));
-  /**
-   * Clears the selection.
-   * @returns {void} No return value.
-   */
-  const clear = () => set(new Set());
-  useLayoutEffect(clear, [filter]);
-  /** Resolve the complete filtered set before checking its rows. */
-  async function selectAll() {
-    lock(true);
-    try {
-      const all = await allRows();
-      set(new Set(all.map(key)));
-    } catch (error) {
-      if (/** @type {Error} */ (error).name !== 'AbortError') {
-        toastError(error);
-      }
-    } finally {
-      lock(false);
-    }
+  const { active, clear, enter, range } = useSelectMode(
+    () => set(new Set()),
+    [filter]
+  );
+  const page = (visible ?? (Array.isArray(source) ? source : source.items)).map(
+    key
+  );
+  /** @param {string[]} changed - Current page or range
+   * @param {boolean} on - Select or deselect */
+  function toggle(changed, on) {
+    set(toggled(new Set(selected.map(key)), changed, on));
   }
+  /** @returns {Promise<void>} Load and select the complete result */
+  const selectAll = () => selectMatching(allRows, key, set, lock);
   /**
    * @param {T} row - Visible entry
    * @returns {Markup} The selection checkbox for the visible row.
    */
   const check = row =>
+    active &&
     selectionCheckbox({
       label: `Select ${label(row)}`,
       disabled: busy,
       checked: ids.has(key(row)),
-      /** Toggle this row in the bulk selection. */
-      onChange: () => {
-        const next = new Set(selected.map(key));
-        if (!next.delete(key(row))) {
-          next.add(key(row));
-        }
-        set(next);
+      /** @param {MouseEvent & {currentTarget:HTMLInputElement}} event - Row click */
+      onChange: event => {
+        toggle(
+          range(page, key(row), event.shiftKey),
+          event.currentTarget.checked
+        );
       },
     });
-  /** @param {BulkAction[]} [actions] - Additional permitted commands
-   * @param {Removal} [remove] - Optional deletion
-   * @returns {Markup} The toolbar for acting on selected records.
-   */
-  const bar = (actions = [], remove) =>
-    html`<${BulkActionBar}
-      ...${{
-        count: selected.length,
-        total,
-        busy,
-        more,
-        clear,
-        selectAll,
-        actions: [
-          ...actions,
-          exportAction(
-            name,
-            selected.map(row => ({ id: key(row), title: label(row) }))
-          ),
-        ],
-        remove,
-      }}
-    />`;
-  return { bar, check, selected, clear, selectAll, allRows };
+  const pageCheck = pageControl(page, ids, busy, toggle);
+  return {
+    active,
+    enter,
+    clear,
+    selected,
+    check,
+    allRows,
+    selectAll,
+    busy,
+    more,
+    total,
+    pageCheck,
+  };
 }
 
-/** Relate independently authorized edits without copying every id into each request.
- * @param {number} count - Requested operations
- * @returns {{ headers: { 'x-vespiary-batch': string } }} Request options with a unique batch ID and the expected action count.
- */
-export function batchOptions(count) {
-  return { headers: { 'x-vespiary-batch': `${crypto.randomUUID()}/${count}` } };
+/** @param {string[]} page - Eligible keys
+ * @param {Set<string>} ids - Selected keys
+ * @param {boolean} busy - Loading
+ * @param {(keys:string[],on:boolean)=>void} toggle - Apply checkbox
+ * @returns {Markup} Visible page toggle */
+function pageControl(page, ids, busy, toggle) {
+  return html`<label class="check"
+    >${selectionCheckbox({
+      ...pageCheckState(page.length, page.filter(id => ids.has(id)).length),
+      disabled: busy,
+      /** @param {MouseEvent & {currentTarget:HTMLInputElement}} event - Page click */ onChange:
+        event => {
+          toggle(page, event.currentTarget.checked);
+        },
+    })}
+    Select page</label
+  >`;
+}
+
+/** Stop at the first failure so later rows stay untouched.
+ * @template T
+ * @param {T[]} rows - Confirmed snapshot
+ * @param {(row:T)=>Promise<unknown>} apply - Individually authorized edit
+ * @returns {Promise<void>} Resolves after all edits succeed */
+export async function runBatch(rows, apply) {
+  for (const [index, row] of rows.entries()) {
+    try {
+      await apply(row);
+    } catch (error) {
+      if (rows.length === 1) {
+        throw error;
+      }
+      throw new Error(
+        `Item ${index + 1} of ${rows.length} failed. ${index} completed. ${/** @type {Error} */ (error).message}`,
+        { cause: error }
+      );
+    }
+  }
+}
+
+/** @template T
+ * @param {()=>Promise<T[]>} allRows - All matching records
+ * @param {(row:T)=>string} key - Identity
+ * @param {(ids:Set<string>)=>void} set - Replace selection
+ * @param {(busy:boolean)=>void} lock - Prevent concurrent changes */
+async function selectMatching(allRows, key, set, lock) {
+  lock(true);
+  try {
+    const all = await allRows();
+    set(new Set(all.map(key)));
+  } catch (error) {
+    if (/** @type {Error}  */ (error).name !== 'AbortError') {
+      toastError(error);
+    }
+  } finally {
+    lock(false);
+  }
 }

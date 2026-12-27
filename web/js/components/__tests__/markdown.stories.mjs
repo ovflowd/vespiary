@@ -245,7 +245,7 @@ export const DraftPreviewRouteLinks = {
       }
       const surface = prepare
         ? within(canvas.getByRole('dialog'))
-        : within(canvas.getByRole('listitem'));
+        : within(canvas.getByRole('row', { name: /Work finished/ }));
       const link = await surface.findByRole('link', { name: 'Open queue' });
       await expect(link).toHaveAttribute('href', '#/queue');
       await expect(link).toHaveAttribute('target', '_blank');

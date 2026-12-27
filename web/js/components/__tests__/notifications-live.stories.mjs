@@ -267,8 +267,9 @@ export const GroupedAlerts = {
     await expect(time.getBoundingClientRect().top).toBeGreaterThanOrEqual(
       title.getBoundingClientRect().bottom
     );
-    await expect(menu.getBoundingClientRect().top).toBeLessThan(
-      link.getBoundingClientRect().bottom
+    await expect(menu.closest('td')).toBe(link.closest('td'));
+    await expect(menu.getBoundingClientRect().right).toBeLessThanOrEqual(
+      row.getBoundingClientRect().right
     );
     await expect(row.scrollWidth).toBe(row.clientWidth);
     await userEvent.click(canvas.getByRole('button', { name: 'View alerts' }));
@@ -323,7 +324,7 @@ export const SheetWithCards = {
     if (!row || !card) {
       throw new Error('Expected a line of news and a card');
     }
-    // News is a line on the sheet. Only what needs a person is a card.
+    // Both tables keep quiet news distinct from actionable notices.
     const line = getComputedStyle(row);
     await expect(line.backgroundColor).toBe('rgba(0, 0, 0, 0)');
     await expect(line.boxShadow).toBe('none');
@@ -331,7 +332,7 @@ export const SheetWithCards = {
     await expect(card.querySelector('.button')).toBeVisible();
     // One main button for each card would be many on a page.
     await expect(card.querySelector('.primary')).toBeNull();
-    await expect(getComputedStyle(card).boxShadow).not.toBe('none');
+    await expect(card.closest('table')).toHaveAccessibleName('Needs attention');
   },
 };
 
@@ -379,7 +380,12 @@ const alignment = overflow => ({
     await expect(getComputedStyle(reason).textOverflow).toBe('ellipsis');
     await expect(getComputedStyle(reason).whiteSpace).toBe('nowrap');
     await expect(within(card).getByText('×2')).toBeVisible();
-    await expectSheetAlignment(scroll, card, toolbar, overflow);
+    await expectSheetAlignment(
+      scroll,
+      /** @type {HTMLElement} */ (card.closest('.inbox-list')),
+      toolbar,
+      overflow
+    );
     const { left, right } = toolbar.getBoundingClientRect();
     await expect(heading.getBoundingClientRect().left).toBeCloseTo(left, 0);
     await expect(title.getBoundingClientRect().left).toBeCloseTo(left, 0);

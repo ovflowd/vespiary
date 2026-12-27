@@ -122,8 +122,9 @@ const JobLine = ({ job }) => {
  * @property {boolean} [linked] - Whether any listed job has an issue
  * @property {Project} [project] - The job's project
  * @property {() => void} reload - Reloads the jobs
+ * @property {string[]} [order] - Visible jobs
  * @property {boolean} [selected] - Whether the job is picked (history only)
- * @property {(id: string, on: boolean) => void} [onSelect] - Picks or drops
+ * @property {(id: string, on: boolean,order:string[], shift:boolean) => void} [onSelect] - Picks or drops
  * the job; the row has a checkbox only with it
  */
 
@@ -140,6 +141,7 @@ export const JobRow = ({
   linked,
   project,
   reload,
+  order = [],
   selected,
   onSelect,
 }) =>
@@ -152,10 +154,16 @@ export const JobRow = ({
               checked: selected,
               /**
                * Update selection for this job.
-               * @param {Event & {currentTarget: HTMLInputElement}} event - Native change event
+               * @param {MouseEvent & {currentTarget: HTMLInputElement}} event - Native change event
                * @returns {void} No value
                */
-              onChange: event => onSelect(job.id, event.currentTarget.checked),
+              onChange: event =>
+                onSelect(
+                  job.id,
+                  event.currentTarget.checked,
+                  order,
+                  event.shiftKey
+                ),
             })}
           </td>`
         : null

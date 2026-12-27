@@ -14,9 +14,11 @@ import { FilterChips } from './filter-chips.mjs';
 import { Icon } from './icons.mjs';
 import { FilterBar } from './list-controls.mjs';
 import { NudgeDialog } from './nudge-dialog.mjs';
+import { ActionsCell } from './row-actions.mjs';
 import { TruncatedText, workTitle } from './truncated-text.mjs';
-import { Badge } from './ui/badge.mjs';
+import { Badge, severityTone } from './ui/badge.mjs';
 import { Card } from './ui/card.mjs';
+import { ACTIONS_COLUMN, DataTable } from './ui/data-table.mjs';
 import { Time } from './ui/time.mjs';
 
 /** @import { LiveEvent, Markup } from '../types.d.ts' */
@@ -29,12 +31,11 @@ import { Time } from './ui/time.mjs';
  * @returns {Markup} Markup for the copy button, or no content when hidden.
  */
 const Revision = ({ sha }) =>
-  sha
-    ? html`<span class="alert-revision"
-        ><code>${sha.slice(0, 7)}</code
-        ><${CopyButton} text=${sha} compact name="Copy commit hash"
-      /></span>`
-    : null;
+  sha &&
+  html`<span class="alert-revision"
+    ><code>${sha.slice(0, 7)}</code
+    ><${CopyButton} text=${sha} compact name="Copy commit hash"
+  /></span>`;
 
 /**
  * @param {{event:LiveEvent,names:Names}} props - Named entity
@@ -71,36 +72,25 @@ const Details = ({ event: { data }, names }) => {
   return html`${requested ? html`<p>Configured ${bytes(requested)} · Host ${bytes(hostTotal)}</p>` : null}${resetsAt ? html`<p>Resets ${dateTime(resetsAt)}</p>` : null}${dialog ? html`<p>A dialog is open.</p>` : null}${message ? html`<p>${plain(message)}</p>` : null}
   ${
     rounds?.length
-      ? html`<table>
-          <caption>
-            Review rounds
-          </caption>
-          <thead>
-            <tr>
-              <th>Round</th>
-              <th>Commit</th>
-              <th>Verdict</th>
-              <th>Blockers</th>
-              <th>Minor</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rounds.map(
-              (/** @type {any} */ r, /** @type {number} */ i) =>
-                html`<tr>
-                  <td>
-                    <a href=${href(jobPath(r.reviewId))}
-                      >${i + 1} ${plain(names.get(r.reviewId))}</a
-                    >
-                  </td>
-                  <td><${Revision} sha=${r.head} /></td>
-                  <td>${reviewVerdictLabel(r.verdict)}</td>
-                  <td>${r.blockers}</td>
-                  <td>${r.minors}</td>
-                </tr>`
-            )}
-          </tbody>
-        </table>`
+      ? html`<${DataTable}
+          caption="Review rounds"
+          columns=${['Round', 'Commit', 'Verdict', 'Blockers', 'Minor']}
+        >
+          ${rounds.map(
+            (/** @type {any} */ r, /** @type {number} */ i) =>
+              html`<tr>
+                <td>
+                  <a href=${href(jobPath(r.reviewId))}
+                    >${i + 1} ${plain(names.get(r.reviewId))}</a
+                  >
+                </td>
+                <td><${Revision} sha=${r.head} /></td>
+                <td>${reviewVerdictLabel(r.verdict)}</td>
+                <td>${r.blockers}</td>
+                <td>${r.minors}</td>
+              </tr>`
+          )}
+        <//>`
       : null
   }`;
 };
@@ -175,47 +165,58 @@ const Row = ({ group, names, wake, check }) => {
   const many = events.length > 1;
   const bulk = ready && many;
   const label = groupLabel(group, bulk);
-  return html`<li
-    class=${`alert-item ${severity}${resolved ? ' resolving' : ''}`}
-  >
-    <div class="alert-line">
-      ${check}
-      <${TruncatedText} composite text=${label}
-        ><button
-          class="ghost alert-toggle"
-          aria-expanded=${open}
-          onClick=${() => toggle(!open)}
-        >
-          <${Icon} name=${icons.get(severity) ?? 'alert'} /><span
-            class="sr-only"
-            >${severity}</span
+  return html`<tr class=${resolved ? 'resolving' : ''}>
+      <td>
+        <div class="alert-line">
+          ${check}
+          <${Badge}
+            icon=${icons.get(severity) ?? 'alert'}
+            tone=${severityTone(severity)}
+            >${severity}<//
           >
-          <span class="alert-title truncate">${label}</span>
-          ${many && !bulk ? html`<${Badge}>×${events.length}<//>` : null}${stale && html`<${Badge}>Stale<//>`}<${Icon}
-            name=${open ? 'up' : 'down'}
-          /></button
-      ><//>
-      ${bulk ? null : html`<${Reference} event=${event} names=${names} /><${Revision} sha=${event.data.sha} />`}
-      <span class="small muted alert-time"><${Time} at=${event.at} /></span>
-      <${Action} group=${group} bulk=${bulk} wake=${wake} />
-    </div>
+        </div>
+      </td>
+      <td>
+        <div class="alert-line">
+          <${TruncatedText} composite text=${label}
+            ><button
+              class="ghost alert-toggle"
+              aria-expanded=${open}
+              onClick=${() => toggle(!open)}
+            >
+              <span class="alert-title truncate">${label}</span>
+              ${many && !bulk ? html`<${Badge}>×${events.length}<//>` : null}${stale && html`<${Badge}>Stale<//>`}<${Icon}
+                name=${open ? 'up' : 'down'}
+              /></button
+          ><//>
+          ${bulk ? null : html`<${Reference} event=${event} names=${names} /><${Revision} sha=${event.data.sha} />`}
+        </div>
+      </td>
+      <td class="small muted"><${Time} at=${event.at} /></td>
+      <${ActionsCell}>
+        <${Action} group=${group} bulk=${bulk} wake=${wake} />
+      <//>
+    </tr>
     ${
       open
-        ? html`<div class="alert-details">
-            ${events.map(
-              e =>
-                html`<div>
-                  <div class="alert-occurrence">
-                    ${bulk ? html`<${Reference} event=${e} names=${names} /><${Revision} sha=${e.data.sha} />` : plain(e.data.alertTitle ?? e.data.text)}
-                    <span class="small muted">${dateTime(e.at)}</span>
-                  </div>
-                  <${Details} event=${e} names=${names} />
-                </div>`
-            )}
-          </div>`
+        ? html`<tr>
+            <td colspan="4">
+              <div class="alert-details">
+                ${events.map(
+                  e =>
+                    html`<div>
+                      <div class="alert-occurrence">
+                        ${bulk ? html`<${Reference} event=${e} names=${names} /><${Revision} sha=${e.data.sha} />` : plain(e.data.alertTitle ?? e.data.text)}
+                        <span class="small muted">${dateTime(e.at)}</span>
+                      </div>
+                      <${Details} event=${e} names=${names} />
+                    </div>`
+                )}
+              </div>
+            </td>
+          </tr>`
         : null
-    }
-  </li>`;
+    }`;
 };
 
 /**
@@ -385,12 +386,9 @@ export const Alerts = ({
     title=${full ? undefined : html`<${Title} groups=${groups} />`}
   >
     ${bar}${
-      visible.length
-        ? html`<ul class=${history ? 'alert-list history' : 'alert-list'}>
-            ${full ? visible.map(group => html`<${Row} check=${check(group)} key=${group.key} group=${group} names=${names} wake=${wake} />`) : visible.slice(0, PREVIEWS).map(group => html`<${Preview} key=${group.key} group=${group} names=${names} wake=${wake} />`)}
-          </ul>`
-        : emptyAlerts(filter, query, full ? reset : undefined)
-    }
+      visible.length > 0 &&
+      html`<${Rows} ...${{ visible, full, history, check, names, wake }} />`
+    }${!visible.length && emptyAlerts(filter, query, full ? reset : undefined)}
     ${!full && html`<footer class="card-more"><a href=${href('/alerts')}>View all alerts</a></footer>`}
     ${history && historyFooter} ${dialog}
   <//>`;
@@ -413,3 +411,19 @@ export const Alerts = ({
       </div>`
     : list;
 };
+
+/** @param {{visible:AlertGroup[],full:boolean,history:boolean,check:(group:AlertGroup)=>Markup,names:Names,wake:Wake}} props - Filtered alerts
+ * @returns {Markup} Alerts table or short overview */
+function Rows({ visible, full, history, check, names, wake }) {
+  return full
+    ? html`<${DataTable}
+        class=${history ? 'table-wrap alert-table history' : 'table-wrap alert-table'}
+        caption="Alerts"
+        columns=${['Severity', 'Alert', 'When', ACTIONS_COLUMN]}
+      >
+        ${visible.map(group => html`<${Row} check=${check(group)} key=${group.key} group=${group} names=${names} wake=${wake} />`)}
+      <//>`
+    : html`<ul class="alert-list">
+        ${visible.slice(0, PREVIEWS).map(group => html`<${Preview} key=${group.key} group=${group} names=${names} wake=${wake} />`)}
+      </ul>`;
+}

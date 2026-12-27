@@ -2,7 +2,7 @@ import { expect, fn, spyOn, userEvent, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
-import { PoolCard } from '../../pages/runners/pool-card.mjs';
+import { SelectablePool as PoolCard } from '../../pages/runners/pool-card.mjs';
 import layout from './story-layout.module.css';
 import { expectTableFits } from './table-fits.mjs';
 
@@ -248,5 +248,23 @@ export const CodexElsewhere = {
       canvas.getByText(/run as the instance's user on build-1, so only/)
     ).toBeVisible();
     await expect(canvasElement).not.toHaveTextContent('n_1');
+  },
+};
+
+/** @type {StoryObj<typeof PoolCard>} */
+export const SelectSlots = {
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+    await userEvent.click(canvas.getByLabelText('Select page'));
+    await expect(canvas.getByText('2 selected')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+    await expect(
+      canvas.getByRole('menuitem', { name: /Drain 2/ })
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('menuitem', { name: /End session/ })
+    ).toBeNull();
+    await userEvent.keyboard('{Escape}{Escape}');
+    await expect(canvas.queryByLabelText('Select page')).toBeNull();
   },
 };

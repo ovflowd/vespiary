@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
+import { useShortcuts, useNavigation } from '../lib/bulk-shortcuts.mjs';
 import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { toastError } from '../lib/toast.mjs';
@@ -8,12 +9,10 @@ import { Modal } from './dialog.mjs';
 import { Icon } from './icons.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
-/** @import { RefObject } from 'preact' */
-/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
 /** @typedef {{label:string,icon:string,run:()=>unknown,reason?:string|null,count?:number|null}} BulkAction */
 /** @typedef {{count:number,expected:string}} Preview */
 /** @typedef {{description:string,preview?:(all:boolean)=>Promise<Preview>,run:(all:boolean,expected?:string)=>Promise<void>,selectedReason?:string,allReason?:string}} Removal */
-/** @typedef {{count:number,total:number,clear:()=>void,selectAll:()=>unknown,actions:BulkAction[],remove?:Removal,busy?:boolean,more?:boolean}} Props */
+/** @typedef {{enter?:()=>void,page?:Markup,count:number,total:number,clear:()=>void,selectAll:()=>unknown,actions:BulkAction[],remove?:Removal,busy?:boolean,more?:boolean}} Props */
 
 /**
  * @param {number} count - Number of records
@@ -161,133 +160,6 @@ function DeleteDialog({ count, total, remove, close }) {
   <//>`;
 }
 
-/** @param {KeyboardEvent} event - Page shortcut
- * @param {{current:HTMLElement|null}} root - Active bar
- * @returns {boolean} Whether the check passes for active bar.
- */
-function ignoreShortcut(event, root) {
-  if (
-    !root.current?.isConnected ||
-    event.defaultPrevented ||
-    event.ctrlKey ||
-    event.metaKey ||
-    event.altKey ||
-    document.querySelector('dialog[open]')
-  ) {
-    return true;
-  }
-  const target = /** @type {HTMLElement} */ (event.target);
-  if (
-    target.closest?.(
-      'textarea,select,input:not([type=checkbox]),[contenteditable=true]'
-    )
-  ) {
-    return true;
-  }
-  if (
-    document.querySelectorAll('.bulk-bar').length > 1 &&
-    !root.current?.parentElement?.contains(target)
-  ) {
-    return true;
-  }
-  return false;
-}
-/**
- * Coordinates trigger focus and arrow navigation.
- * @returns {{ root: RefObject<HTMLDivElement | null>; trigger: RefObject<HTMLButtonElement | null>; last: RefObject<boolean>; navigate: (e: KeyboardEvent) => void; open: boolean; show: Dispatch<StateUpdater<boolean>> }} The root, trigger, last and navigate.
- */
-function useNavigation() {
-  const [open, show] = useState(false);
-  const root = useRef(/** @type {HTMLDivElement|null} */ (null));
-  const trigger = useRef(/** @type {HTMLButtonElement|null} */ (null));
-  const last = useRef(false);
-
-  /**
-   * Returns the current menu's keyboard stops.
-   * @returns {HTMLButtonElement[]} Returns the current menu's keyboard stops.
-   */
-  const buttons = () =>
-    Array.from(root.current?.querySelectorAll('button[role=menuitem]') ?? [])
-      .filter(b => b.getClientRects().length)
-      .map(b => /** @type {HTMLButtonElement} */ (b));
-  useLayoutEffect(() => {
-    if (open) {
-      buttons()
-        .at(last.current ? -1 : 0)
-        ?.focus();
-    }
-  }, [open]);
-  /** @param {KeyboardEvent} e - Arrow navigation */
-  function navigate(e) {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
-      return;
-    }
-    e.preventDefault();
-    last.current = ['ArrowUp', 'End'].includes(e.key);
-    if (!open) {
-      show(true);
-      return;
-    }
-    const items = buttons();
-    const i = items.indexOf(
-      /** @type {HTMLButtonElement} */ (document.activeElement)
-    );
-    const edge = e.key === 'Home' ? 0 : -1;
-    const index =
-      e.key === 'Home' || e.key === 'End'
-        ? edge
-        : (i + (last.current ? -1 : 1)) % items.length;
-    items.at(index)?.focus();
-  }
-  return { root, trigger, last, navigate, open, show };
-}
-/** @param {ReturnType<typeof useNavigation>} nav - Menu focus
- * @param {Props} props - Selection
- * @param {boolean} disabled - Action or dialog in progress
- * @param {(value:boolean)=>void} confirm - Open deletion */
-function useShortcuts(
-  { root, trigger, open, show },
-  { clear, remove },
-  disabled,
-  confirm
-) {
-  useLayoutEffect(() => {
-    /** @param {KeyboardEvent} event - Page shortcut */
-    function key(event) {
-      if (disabled || ignoreShortcut(event, root)) {
-        return;
-      }
-      if (event.key === 'Escape') {
-        if (open) {
-          show(false);
-          trigger.current?.focus();
-        } else {
-          clear();
-        }
-      } else if (event.key === 'Delete' && remove) {
-        show(false);
-        confirm(true);
-      } else {
-        return;
-      }
-      event.preventDefault();
-    }
-    /** @param {Event} e - Click or focus leaving the bar */
-    function outside(e) {
-      if (!root.current?.contains(/** @type {Node} */ (e.target))) {
-        show(false);
-      }
-    }
-    document.addEventListener('keydown', key);
-    document.addEventListener('pointerdown', outside);
-    document.addEventListener('focusin', outside);
-    return () => {
-      document.removeEventListener('keydown', key);
-      document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('focusin', outside);
-    };
-  });
-}
 /** @param {BulkAction} action - Menu entry
  * @param {number} count - Selection size
  * @param {(action:BulkAction)=>Promise<void>} invoke - Activate item
@@ -312,24 +184,14 @@ function menuItem(action, count, invoke) {
  * @param {Props & {nav:ReturnType<typeof useNavigation>,disabled:boolean,lock:(value:boolean)=>void,confirm:(value:boolean)=>void}} props - Commands and menu controls
  * @returns {Markup} Markup for “Actions”, or no content when hidden.
  */
-function Menu({
-  count,
-  total,
-  more,
-  actions,
-  remove,
-  selectAll,
-  nav,
-  disabled,
-  lock,
-  confirm,
-}) {
+function Menu(props) {
+  const { count, actions, remove, nav, disabled, lock } = props;
   const { trigger, last, navigate, open, show } = nav;
   /**
    * Opens the scope chooser.
    * @returns {void} No return value.
    */
-  const choose = () => confirm(true);
+  const choose = () => props.confirm(true);
   /** @param {BulkAction} action - Chosen operation */
   async function invoke(action) {
     if (action.reason || disabled) {
@@ -351,8 +213,10 @@ function Menu({
    * @returns {Markup} Markup for the item.
    */
   const item = action => menuItem(action, count, invoke);
+  const primary = actions.find(action => !action.reason) ?? actions[0];
   return html`
     <div class="bulk-trigger" onKeyDown=${navigate}>
+      ${primary && html`<button type="button" class="bulk-primary" disabled=${disabled || Boolean(primary.reason)} aria-description=${primary.reason || undefined} onClick=${() => invoke(primary)}>${primary.label} (${format(primary.count ?? count)})</button>`}
       <button
         type="button"
         ref=${trigger}
@@ -372,9 +236,9 @@ function Menu({
       ${
         open &&
         html`<div role="menu" aria-label="Selection actions" class="bulk-menu">
-          ${(more || total > count) && html`<div class="bulk-mobile">${item({ label: 'Select all matching', icon: 'check', count: more ? null : total, run: selectAll })}</div>`}
+          ${(props.more || props.total > count) && html`<div class="bulk-mobile">${item({ label: 'Select all matching', icon: 'check', count: props.more ? null : props.total, run: props.selectAll })}</div>`}
           ${actions.map(item)}
-          ${remove && html`<div class="bulk-delete">${item({ label: 'Delete…', icon: 'trash', run: choose, count: remove.selectedReason ? total : count })}</div>`}
+          ${remove && html`<div class="bulk-delete">${item({ label: 'Delete…', icon: 'trash', run: choose, count: remove.selectedReason ? props.total : count })}</div>`}
         </div>`
       }
     </div>
@@ -392,12 +256,16 @@ function Bar(props) {
   const nav = useNavigation();
   const { root } = nav;
   const disabled = busy || running;
+  useLayoutEffect(() => {
+    root.current?.querySelector('button')?.focus({ preventScroll: true });
+  }, []);
   const label = more
     ? 'Select all matching'
     : `Select all ${format(total)} matching`;
   useShortcuts(nav, props, Boolean(disabled || dialog), confirm);
   return html`<div
     class="bulk-bar control-row"
+    data-empty=${!count ? 'yes' : undefined}
     data-size="small"
     ref=${root}
     role="group"
@@ -407,12 +275,17 @@ function Bar(props) {
       ><span role="status">${format(count)} selected</span
       ><${IconButton}
         label="Clear selection"
+        consumeEscape=${false}
         icon="close"
         disabled=${disabled}
         onClick=${clear}
     /></span>
     ${(more || total > count) && html`<button type="button" class="ghost small bulk-all" disabled=${disabled} onClick=${selectAll}>${label}</button>`}
-    <${Menu} ...${props} ...${{ nav, disabled, lock, confirm }} />
+    ${props.page}
+    <${Menu}
+      ...${props}
+      ...${{ nav, disabled: disabled || !count, lock, confirm }}
+    />
     ${dialog && remove && html`<${DeleteDialog} ...${props} close=${() => confirm(false)} />`}
   </div>`;
 }
@@ -421,5 +294,26 @@ function Bar(props) {
  * @param {Props} props - Only mount shortcuts while rows are selected.
  * @returns {Markup} Markup for the bar, or no content when hidden.
  */
-export const BulkActionBar = props =>
-  props.count ? html`<${Bar} ...${props} />` : null;
+export function BulkActionBar(props) {
+  const button = useRef(/** @type {HTMLButtonElement|null} */ (null));
+  const idle = Boolean(props.enter);
+  const previous = useRef(idle);
+  useLayoutEffect(() => {
+    if (idle && !previous.current && document.activeElement === document.body) {
+      button.current?.focus({ preventScroll: true });
+    }
+    previous.current = idle;
+  }, [idle]);
+  return idle
+    ? html`<div class="bulk-start">
+        <button
+          ref=${button}
+          type="button"
+          class="small ghost"
+          onClick=${props.enter}
+        >
+          Select
+        </button>
+      </div>`
+    : html`<${Bar} ...${props} />`;
+}

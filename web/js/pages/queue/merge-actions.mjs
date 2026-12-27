@@ -10,6 +10,7 @@ import { mergeEntryName } from './merge-entry-name.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
+/** @import { BulkAction } from '../../components/bulk-action-bar.mjs' */
 /** @import { Selection } from './selection.mjs' */
 /** @import { RowProps, TableProps } from './types.d.ts' */
 
@@ -153,22 +154,9 @@ export function rowActions(props) {
  * @returns {Markup} Selection counts and actions for eligible merge entries
  */
 export function bulkActions(selected, { run, lane }, eligible, selection) {
-  const raise = selected.filter(
-    e => e.state === 'waiting' && e.priority < 1000
-  );
-  /** Clears this lane.
-   * @returns {void} No value
-   */
-  const clear = () => selection.pickAll([...selection.ids], false);
-  /** Raises only waiting entries below the maximum. */
-  async function increase() {
-    await run('raiseSelected', raise);
-    clear();
-    toast('Priority raised.', 'ok', async () => {
-      await run('restorePriority', raise);
-    });
-  }
+  const clear = selection.clear;
   return html`<${BulkActionBar}
+    enter=${selection.active ? undefined : selection.enter}
     count=${selected.length}
     total=${eligible.length}
     clear=${clear}
@@ -177,7 +165,7 @@ export function bulkActions(selected, { run, lane }, eligible, selection) {
         eligible.map(e => e.id),
         true
       )}
-    actions=${[{ icon: 'top', label: 'Raise priority', count: raise.length, reason: raise.length ? null : 'Select waiting entries below maximum priority.', run: increase }]}
+    actions=${commands(selected, run, selection)}
     remove=${{
       description: `Remove entries from the merge queue for ${lane.name} → ${lane.base}. Jobs and branches are kept.`,
       /** @param {boolean} all - Entire lane */
@@ -187,4 +175,74 @@ export function bulkActions(selected, { run, lane }, eligible, selection) {
       },
     }}
   />`;
+}
+
+/** @param {any[]} selected - Removable entries
+ * @param {TableProps['run']} run - Existing lane commands
+ * @param {Selection} selection - Mode and checks
+ * @returns {BulkAction[]} Available operations by state */
+function commands(selected, run, selection) {
+  const waiting = selected.filter(e => e.state === 'waiting');
+  const raise = waiting.filter(e => e.priority < 1000);
+  const lower = waiting.filter(e => e.priority > -1000);
+  const retry = selected.filter(
+    e => e.state === 'failed' && !beingFixed(e) && !e.unchanged
+  );
+  const fix = selected.filter(
+    e => e.state === 'failed' && !e.fix && (!e.unchanged || !beingFixed(e))
+  );
+  /** @param {string} command - Lane operation
+   * @param {any[]} entries - Eligible selection */
+  async function apply(command, entries) {
+    try {
+      await run(command, entries);
+    } finally {
+      clear();
+    }
+  }
+  /** Clears this lane.
+   * @returns {void} No value
+   */
+  const clear = selection.clear;
+  /** Raises only waiting entries below the maximum. */
+  async function increase() {
+    await apply('raiseSelected', raise);
+    toast('Priority raised.', 'ok', async () => {
+      await run('restorePriority', raise);
+    });
+  }
+  return [
+    {
+      icon: 'top',
+      label: 'Raise priority',
+      count: raise.length,
+      reason: raise.length
+        ? null
+        : 'Select waiting entries below maximum priority.',
+      run: increase,
+    },
+    {
+      icon: 'minus',
+      label: 'Lower priority',
+      count: lower.length,
+      reason: lower.length
+        ? null
+        : 'Select waiting entries above minimum priority.',
+      run: apply.bind(null, 'lowerSelected', lower),
+    },
+    {
+      icon: 'rerun',
+      label: 'Retry',
+      count: retry.length,
+      reason: retry.length ? null : 'Select failed entries that can retry.',
+      run: apply.bind(null, 'retrySelected', retry),
+    },
+    {
+      icon: 'wrench',
+      label: 'Queue fix',
+      count: fix.length,
+      reason: fix.length ? null : 'Select failed entries without a fix.',
+      run: apply.bind(null, 'fixSelected', fix),
+    },
+  ];
 }

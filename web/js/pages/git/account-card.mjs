@@ -56,12 +56,7 @@ const Avatar = ({ name }) =>
  * @returns {Markup} The buttons
  */
 const AccountActions = ({ account, onTest, onRemove, onVerify }) => {
-  const inspects =
-    !account.connection &&
-    onVerify &&
-    account.hostType !== 'generic' &&
-    ['token', 'oauth', 'github-app'].includes(account.method);
-
+  const inspects = onVerify && canVerify(account);
   return html`<div class="row control-row end">
     <${ActionButton}
       class="small"
@@ -90,12 +85,13 @@ const AccountActions = ({ account, onTest, onRemove, onVerify }) => {
  * it is its host's default, its last test and expiry, and its buttons.
  *
  * @param
- * {{ account: any, onTest: (account: any) => Promise<void>, onRemove: (account: any) => Promise<void>, onVerify?:()=>Promise<void>, onEdit?:()=>void }}
+ * {{ account: any, onTest: (account: any) => Promise<void>, onRemove: (account: any) => Promise<void>, onVerify?:()=>Promise<void>, check?:Markup,onEdit?:()=>void }}
  * props - The account, and its test and remove actions
  * @returns {Markup} The card
  */
 export const AccountCard = ({
   account,
+  check,
   onTest,
   onRemove,
   onVerify,
@@ -109,7 +105,9 @@ export const AccountCard = ({
       id=${`git-accounts-${account.id}`}
       tabindex="-1"
       class="with-icon"
-      ><${Avatar} name=${login ?? account.label} />${account.label}</span
+      >${check}<${Avatar}
+        name=${login ?? account.label}
+      />${account.label}</span
     >`}
     subtitle=${login ? `@${login}` : undefined}
     aside=${html`<${CheckBadge} connection check=${account.lastCheck} />`}
@@ -137,3 +135,10 @@ export const AccountCard = ({
     />
   <//>`;
 };
+
+/** @param {any} account - Git account
+ * @returns {boolean} Whether the account supports grant verification */
+export const canVerify = account =>
+  !account.connection &&
+  account.hostType !== 'generic' &&
+  ['token', 'oauth', 'github-app'].includes(account.method);

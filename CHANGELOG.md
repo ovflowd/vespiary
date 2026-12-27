@@ -4,6 +4,10 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Choose **Select** to reveal dashboard checkboxes, select ranges with Shift-click and use
+  **Actions** for bulk changes. Escape clears the selection. Alerts, notifications, review
+  loops and live activity now use the queue table layout. See [list actions](docs/dashboard.md#select-items).
+
 - Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
   commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
   preserves host rejection details during landing. See [push protections](docs/security.md) for

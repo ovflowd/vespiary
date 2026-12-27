@@ -16,12 +16,17 @@ import { plural } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, location, setQuery } from '../lib/router.mjs';
+import {
+  selectionCheckbox,
+  useSelectMode,
+} from '../lib/selection-checkbox.mjs';
 import { useDebounced } from '../lib/use-poll.mjs';
 import { useResource } from '../lib/use-resource.mjs';
+import { FindingActions } from './followups/actions.mjs';
 import { CleanUps } from './followups/cleanup.mjs';
 import { defaults, filterFindings } from './followups/filters.mjs';
 import { FindingGroup, occurrences } from './followups/finding-row.mjs';
-import { FindingFilters, SelectionToolbar } from './followups/toolbar.mjs';
+import { FindingFilters } from './followups/toolbar.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** @import { FindingSelection } from './followups/finding-row.mjs' */
@@ -281,7 +286,7 @@ export function FollowupsList({
  * @returns {{
  * toolbar: Markup;
  * selection: (members: FindingSelection[]) => {checked: boolean; partial:
- * boolean; toggle: (() => void) | null};
+ * boolean; toggle: ((event:MouseEvent) => void) | null};
  * selectable: boolean;
  * finish: () => void
  * }} The selection toolbar and controls for marking or clearing findings
@@ -299,10 +304,12 @@ function useSelection(props) {
    */
   const choose = (next, every = false) =>
     setSelection({ selected: next, complete: every });
-  const selectable = admin && !detail && filters.status === 'Open';
+  const { active, enter, clear, range } = useSelectMode(() => choose([]), []);
+  const permitted = admin && !detail && filters.status === 'Open';
+  const selectable = permitted && active;
   /** Clear a snapshot once its actions have run. */
   const finish = () => {
-    choose([]);
+    clear();
     refresh();
   };
   /** Select past this page. */
@@ -317,34 +324,42 @@ function useSelection(props) {
    * @returns {{
    * checked: boolean;
    * partial: boolean;
-   * toggle: (() => void) | null
+   * toggle: ((event:MouseEvent) => void) | null
    * }} Full or partial selection state and the available toggle
    */
   function selection(members) {
     const count = members.filter(i => checked.has(i.id)).length;
-    const ids = new Set(members.map(i => i.id));
+
     const full = count === members.length;
     return {
       checked: full,
       partial: count > 0 && !full,
       toggle: selectable
-        ? () =>
+        ? event => {
+            const order = matching.map(i => i.id);
+            const span = range(order, members[0]?.id, event.shiftKey);
+            const ids = new Set([...span, ...members.map(i => i.id)]);
+            const targets =
+              span.length > 1 ? matching.filter(i => ids.has(i.id)) : members;
             choose([
               ...selected.filter(i => !ids.has(i.id)),
-              ...(full ? [] : members),
-            ])
+              ...(full ? [] : targets),
+            ]);
+          }
         : null,
     };
   }
   const scope = selection(matching);
+  const page = html`<label class="check"
+    >${selectionCheckbox({ checked: scope.checked, indeterminate: scope.partial, onChange: scope.toggle })}Select
+    page</label
+  >`;
   const toolbar =
-    selectable &&
-    html`<${SelectionToolbar}
-      scope=${scope}
-      selected=${selected}
-      everything=${total > size && !complete ? everything : undefined}
-      clear=${() => choose([])}
-      finish=${finish}
+    permitted &&
+    html`<${FindingActions}
+      items=${selected}
+      refresh=${finish}
+      bulk=${{ page, enter: active ? undefined : enter, clear, everything: total > size && !complete ? everything : undefined }}
     />`;
   return { toolbar, selection, selectable, finish };
 }

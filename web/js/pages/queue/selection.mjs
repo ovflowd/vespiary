@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
+import { useSelectMode, toggled } from '../../lib/selection-checkbox.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { matchingIds } from './jobs.mjs';
 
@@ -7,32 +8,14 @@ import { matchingIds } from './jobs.mjs';
 
 /**
  * @typedef {object} Selection
+ * @property {boolean} active - Selection mode
+ * @property {()=>void} enter - Begin selecting
+ * @property {()=>void} clear - End selection
  * @property {Set<string>} ids - The picked jobs
- * @property {(id: string, on: boolean) => void} pick - Picks or drops one
+ * @property {(id: string, on: boolean, order?:string[], shift?:boolean) => void} pick - Picks or drops one
  * @property {(ids: string[], on: boolean) => void} pickAll - Picks or drops
  * the jobs of a page
  */
-
-/**
- * A copy of a set with ids added or removed.
- *
- * @param {Set<string>} ids - The set
- * @param {string[]} changed - The ids to add or remove
- * @param {boolean} on - Add them, else remove them
- * @returns {Set<string>} The new set
- */
-export const toggled = (ids, changed, on) => {
-  const next = new Set(ids);
-  for (const id of changed) {
-    if (on) {
-      next.add(id);
-    } else {
-      next.delete(id);
-    }
-  }
-
-  return next;
-};
 
 /**
  * The picked jobs of the history, dropped whenever the filters
@@ -43,18 +26,27 @@ export const toggled = (ids, changed, on) => {
  */
 export const useSelection = deps => {
   const [ids, setIds] = useState(() => new Set(/** @type {string[]} */ ([])));
-  useLayoutEffect(() => setIds(new Set()), deps);
+  const { active, enter, clear, range } = useSelectMode(
+    () => setIds(new Set()),
+    deps
+  );
 
   return {
+    active,
+    enter,
+    clear,
     ids,
     /**
      * Picks or drops one job.
      *
      * @param {string} id - The job
      * @param {boolean} on - Pick it, else drop it
+     * @param {string[]} [order] - Eligible rows on this page
+     * @param {boolean} [shift] - Extend a range
      * @returns {void}
      */
-    pick: (id, on) => setIds(current => toggled(current, [id], on)),
+    pick: (id, on, order = [], shift) =>
+      setIds(current => toggled(current, range(order, id, shift), on)),
     /**
      * Picks or drops several jobs.
      *

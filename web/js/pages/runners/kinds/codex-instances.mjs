@@ -282,7 +282,8 @@ const RemoteCodexNote = ({ pool, node }) =>
  * a reload
  * @returns {Markup} The table and its dialog
  */
-export const CodexInstances = ({ pool, run, reload }) => {
+export const CodexInstances = props => {
+  const { pool, run, reload } = props;
   const [dialog, setDialog] = useState(
     /** @type {{ pool: any, slot: number, what: 'pair' | 'login' } | null} */ (
       null
@@ -296,7 +297,11 @@ export const CodexInstances = ({ pool, run, reload }) => {
       ${(pool.slots ?? []).map(
         (/** @type {any} */ slot) =>
           html`<tr>
-            <${UnitCell} unit="instance" n=${slot.n} />
+            <${UnitCell}
+              check=${props.check?.(slot)}
+              unit="instance"
+              n=${slot.n}
+            />
             <td class="row-state">
               <${StateBadge} state=${slot.status?.state} />
             </td>

@@ -20,8 +20,10 @@ import { PagingFooter } from './paging.mjs';
 import { SideSheet } from './side-sheet.mjs';
 import { SkeletonRow } from './skeleton.mjs';
 import { pendingReviews } from './terms.mjs';
+import { ACTIONS_COLUMN, DataTable } from './ui/data-table.mjs';
 import { ErrorNotice } from './ui/error-notice.mjs';
 
+/** @import { Pages } from '../lib/bulk.mjs' */
 /** @import { Target } from './ci.mjs' */
 /** @import {Markup} from '../types.d.ts' */
 /** @typedef {{key:string,title:string,detail:string,at:number,path:string}} Line */
@@ -82,14 +84,13 @@ const day = at => {
   return date.toDateString() === today.toDateString() ? 'Yesterday' : 'Earlier';
 };
 
-/** @param {{items:Entry[],change:Change,count?:number,selecting?:boolean}} props - Visible rows and priority total
+/** @param {{items:Entry[],change:Change,count?:number,pages?:Pages<Entry>}} props - Visible rows and priority total
  * @returns {Markup} Priority notices and recent activity */
-export const Inbox = ({ items, change, count, selecting = false }) => {
+export const Inbox = ({ items, change, count, pages }) => {
   const bulk = useInboxSelection(
-    items,
+    pages ?? items.filter(row => !row.review),
     change,
-    row => alertSummary(row) ?? row.title,
-    selecting
+    row => alertSummary(row) ?? row.title
   );
   const byId = useInboxProjects(items);
   const attention = items.filter(row => row.actionable);
@@ -97,6 +98,17 @@ export const Inbox = ({ items, change, count, selecting = false }) => {
     items.filter(row => !row.actionable),
     row => day(row.at)
   );
+  /** @param {Entry[]} rows - Notices in one section
+   * @param {string} caption - Section name
+   * @returns {Markup} Notification table */
+  const table = (rows, caption) =>
+    html`<${DataTable}
+      class="card flush table-wrap inbox-list"
+      caption=${caption}
+      columns=${['Status', 'Notification', ACTIONS_COLUMN]}
+    >
+      ${rows.map(row => html`<${Row} check=${bulk.check(row)} key=${row.key} row=${row} project=${row.projectId && byId.get(row.projectId)} change=${change} />`)}
+    <//>`;
   return html`${bulk.bar}
     <section class="inbox-section inbox-attention" aria-label="Needs attention">
       <h3 tabindex="-1">
@@ -107,9 +119,7 @@ export const Inbox = ({ items, change, count, selecting = false }) => {
       </h3>
       ${
         attention.length
-          ? html`<ul class="inbox-list" role="list">
-              ${attention.map(row => html`<${Row} check=${bulk.check(row)} key=${row.key} row=${row} project=${row.projectId && byId.get(row.projectId)} change=${change} />`)}
-            </ul>`
+          ? table(attention, 'Needs attention')
           : html`<p class="muted inbox-empty">Nothing needs your attention.</p>`
       }
     </section>
@@ -121,9 +131,7 @@ export const Inbox = ({ items, change, count, selecting = false }) => {
               ([label, rows]) =>
                 html`<div key=${label}>
                   <h4 class="inbox-day">${label}</h4>
-                  <ul class="inbox-list" role="list">
-                    ${rows.map(row => html`<${Row} check=${bulk.check(row)} key=${row.key} row=${row} project=${row.projectId && byId.get(row.projectId)} change=${change} />`)}
-                  </ul>
+                  ${table(rows, label)}
                 </div>`
             )
           : html`<p class="muted inbox-empty">No recent activity.</p>`
@@ -227,12 +235,7 @@ export const Notifications = () => {
   const list = useRef(/** @type {HTMLDivElement|null} */ (null));
   const mounted = useDockTransition(visible, narrow, slot);
   const controls = useFilters();
-  useLayoutEffect(() => {
-    if (!visible) {
-      controls.setSelecting(false);
-    }
-  }, [visible]);
-  const { data, error, reload, items, paging, change } = useFeed(
+  const { data, error, reload, items, paging, change, pages } = useFeed(
     controls.filters
   );
   const announcement = useAnnouncements(data, list);
@@ -252,7 +255,7 @@ export const Notifications = () => {
     />
     <div class="inbox-scroll" ref=${list}>
       <${ErrorNotice} error=${error} retry=${reload} />
-      ${data ? html`<${Inbox} selecting=${visible && controls.selecting} items=${items} change=${change} count=${data.count} />${paging.next && html`<${PagingFooter} paging=${paging} />`}` : !error && html`<${SkeletonRow} label="Loading notifications" />`}
+      ${data ? html`<${Inbox} key=${String(visible) + controls.filters} pages=${pages} items=${items} change=${change} count=${data.count} />${paging.next && html`<${PagingFooter} paging=${paging} />`}` : !error && html`<${SkeletonRow} label="Loading notifications" />`}
     </div>
   </div>`;
   return html`${live}<${SideSheet}

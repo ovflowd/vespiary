@@ -158,7 +158,7 @@ describe('queue job row', () => {
     const cell = selectable.find(item => item.props.class === 'select-cell');
     const box = [cell?.props.children].flat().find(Boolean);
     assert.equal(box?.props.checked, true);
-    box?.props.onChange({ currentTarget: { checked: false } });
+    box?.props.onClick({ currentTarget: { checked: false }, shiftKey: false });
     assert.deepEqual(picked, [['j_1', false]]);
   });
 

@@ -9,6 +9,6 @@ export interface CheckboxProps {
   disabled?: boolean;
   /** Handles native checkbox changes. */
   onChange:
-    | ((event: Event & { currentTarget: HTMLInputElement }) => void)
+    | ((event: MouseEvent & { currentTarget: HTMLInputElement }) => void)
     | null;
 }

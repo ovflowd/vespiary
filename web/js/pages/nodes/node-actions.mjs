@@ -145,3 +145,25 @@ export const NodeActions = ({
     ${node.tunnel ? html`<${CardAction} label=${`Tunnel of ${node.name}`} text="Tunnel" icon="network" onClick=${() => open('tunnel')} />` : null}
   <//>`;
 };
+
+/** @import {Command} from '../../lib/list-actions.mjs' */
+/** @param {boolean} drain - Whether to stop assigning jobs
+ * @returns {Command} Node state change */
+export function drainAction(drain) {
+  return {
+    label: drain ? 'Drain' : 'Resume',
+    icon: drain ? 'pause' : 'play',
+    confirm: drain
+      ? 'Selected nodes finish running jobs and take no new ones until you choose Resume.'
+      : undefined,
+    /** @param {any} node - Cluster member
+     * @returns {boolean} Whether the command matches the row */
+    eligible: node => Boolean(node.draining) !== drain,
+    /** @param {any} node - Cluster member
+     * @returns {Promise<unknown>} Update the node */
+    apply: node =>
+      drain
+        ? api.post(`/nodes/${encodeURIComponent(node.id)}/drain`, {})
+        : api.post(`/nodes/${encodeURIComponent(node.id)}/undrain`, {}),
+  };
+}

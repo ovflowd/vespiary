@@ -2,11 +2,14 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { useOlderPages } from '../components/paging.mjs';
 import { api } from './api.mjs';
+import { runBatch } from './bulk.mjs';
 import { inboxOpen as open } from './chat/state.mjs';
 import { subscribe } from './live.mjs';
 import { toastError } from './toast.mjs';
 import { useResource } from './use-resource.mjs';
 
+/** @import { Pages } from './bulk.mjs' */
+/** @import {Dispatch, StateUpdater} from 'preact/hooks' */
 /** @import {Entry} from '../components/notifications.mjs' */
 /** @typedef {{action:string,key?:string,revision?:number}} Decision */
 
@@ -105,15 +108,17 @@ const feedOptions = {
 
 /** Feed data and paging controls.
  * @param {string} filters - Query parameters
- * @returns {{ error: Error | null; reload: () => Promise<void>; paging: { busy: boolean; failed: boolean; reload: boolean; message: string; next: string | null; load: (manual?: boolean) => Promise<void>; paused: boolean; empty: number; paged: boolean } & { count: number }; change: (action: string, key?: string | string[], desired?: boolean) => Promise<void>; data: any; items: Entry[] }} Visible notices, pagination state, and the command for updating a notice.
+ * @returns {{ pages:Pages<Entry>, error: Error | null; reload: () => Promise<void>; paging: { busy: boolean; failed: boolean; reload: boolean; message: string; next: string | null; load: (manual?: boolean) => Promise<void>; paused: boolean; empty: number; paged: boolean } & { count: number }; change: (action: string, key?: string | string[], desired?: boolean) => Promise<void>; data: any; items: Entry[] }} Visible notices, pagination state, and the command for updating a notice.
  */
 export const useFeed = filters => {
   const visible = open.value;
-  const queue = useRef(/** @type {Promise<unknown>} */ (Promise.resolve()));
-  const sequence = useRef(0);
   const committed = useRef(0);
   const [pending, setPending] = useState(/** @type {Decision[]} */ ([]));
-  const { data, error, reload } = useResource(
+  const {
+    data: response,
+    error,
+    reload,
+  } = useResource(
     async signal => {
       const revision = committed.current;
       const snapshot = await read(filters, '', signal);
@@ -122,17 +127,94 @@ export const useFeed = filters => {
           current.filter(item => !item.revision || item.revision > revision)
         );
       }
-      return snapshot;
+      return { snapshot, visible, filters };
     },
     [visible, filters],
     feedOptions
   );
+  const data =
+    response?.visible === visible && response.filters === filters
+      ? response.snapshot
+      : undefined;
   useReadEvents(reload);
   const { items, paging } = useOlderPages(
     data ?? filters,
     data,
     (cursor, signal) => read(filters, cursor, signal)
   );
+  const change = useWriter(committed, setPending, reload);
+  const view = optimisticFeed(data, items, pending, filters);
+  return {
+    ...view,
+    pages: noticePages(view.items, filters, data, paging.next),
+    error,
+    reload,
+    paging,
+    change,
+  };
+};
+
+/** @param {Entry[]} items - Loaded notices
+ * @param {string} filters - Server view
+ * @param {object|undefined} snapshot - Base response
+ * @param {string|null} next - Older page
+ * @returns {Pages<Entry>} Selectable notices only */
+function noticePages(items, filters, snapshot, next) {
+  return {
+    items: items.filter(row => !row.review),
+    key: filters,
+    snapshot,
+    next,
+    /** @param {string} cursor - Older page
+     * @param {AbortSignal} signal - Cancel on navigation
+     * @returns {Promise<{items:Entry[],next:string|null}>} Older notices */
+    async read(cursor, signal) {
+      const page = await read(filters, cursor, signal);
+      return { items: page.items.filter(row => !row.review), next: page.next };
+    },
+  };
+}
+
+/** @param {()=>Promise<void>} reload - Refresh the feed */
+function useReadEvents(reload) {
+  useEffect(() => {
+    const stop = subscribe('notification.read', () => void reload());
+    return () => {
+      stop();
+    };
+  }, [reload]);
+}
+
+/** Retire each optimistic change only with a snapshot that started after
+ * its write succeeded, even if a live refresh interrupts the final reload.
+ * @param {string} action - Personal change
+ * @param {(Decision & {revision:number})[]} decisions - Ordered changes
+ * @param {{current:number}} committed - Latest confirmed write
+ * @param {boolean} [desired] - Selected read state */
+async function postChanges(action, decisions, committed, desired) {
+  if (action === 'readSelected') {
+    const keys = decisions.map(item => item.key);
+    await api.post('/notifications', { action, keys, read: desired });
+    return;
+  }
+  await runBatch(decisions, async ({ key, revision }) => {
+    await api.post(
+      '/notifications',
+      action === 'mute' || action === 'unmute'
+        ? { action, kind: key }
+        : { action, key }
+    );
+    committed.current = revision;
+  });
+}
+
+/** @param {{current:number}} committed - Latest confirmed write
+ * @param {Dispatch<StateUpdater<Decision[]>>} setPending - Pending decisions
+ * @param {()=>Promise<void>} reload - Refresh after writing
+ * @returns {(action:string,key?:string|string[],desired?:boolean)=>Promise<void>} Serialized notification writer */
+function useWriter(committed, setPending, reload) {
+  const queue = useRef(/** @type {Promise<unknown>} */ (Promise.resolve()));
+  const sequence = useRef(0);
   /** @param {string} action - Personal change
    * @param {string|string[]} [key] - Notice, selection or kind
    * @param {boolean} [desired] - Desired read state
@@ -171,39 +253,5 @@ export const useFeed = filters => {
     queue.current = Promise.allSettled([result]);
     return result;
   };
-  const view = optimisticFeed(data, items, pending, filters);
-  return { ...view, error, reload, paging, change };
-};
-
-/** @param {()=>Promise<void>} reload - Refresh the feed */
-function useReadEvents(reload) {
-  useEffect(() => {
-    const stop = subscribe('notification.read', () => void reload());
-    return () => {
-      stop();
-    };
-  }, [reload]);
-}
-
-/** Retire each optimistic change only with a snapshot that started after
- * its write succeeded, even if a live refresh interrupts the final reload.
- * @param {string} action - Personal change
- * @param {(Decision & {revision:number})[]} decisions - Ordered changes
- * @param {{current:number}} committed - Latest confirmed write
- * @param {boolean} [desired] - Selected read state */
-async function postChanges(action, decisions, committed, desired) {
-  if (action === 'readSelected') {
-    const keys = decisions.map(item => item.key);
-    await api.post('/notifications', { action, keys, read: desired });
-    return;
-  }
-  for (const { key, revision } of decisions) {
-    await api.post(
-      '/notifications',
-      action === 'mute' || action === 'unmute'
-        ? { action, kind: key }
-        : { action, key }
-    );
-    committed.current = revision;
-  }
+  return change;
 }

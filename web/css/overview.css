@@ -59,8 +59,8 @@
   grid-area: feed;
   --activity-min-rows: 5;
 }
-.overview-panels .activity-body .timeline {
-  max-height: calc(var(--activity-min-rows) * var(--activity-row));
+.overview-panels .activity-body .activity-space {
+  max-height: calc((var(--activity-min-rows) + 1) * var(--activity-row));
 }
 .overview-panels > .card > header {
   flex-wrap: wrap;
@@ -203,23 +203,42 @@
 }
 
 .activity-body {
-  --activity-row: 2.25rem;
+  --activity-row: 2.5rem;
+  --timeline-marker: 1.5rem;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1 0 auto;
   display: grid;
 }
-.activity-body .timeline {
+.activity-body .activity-space {
   grid-area: 1 / 1;
   display: grid;
   grid-auto-rows: var(--activity-row);
+  grid-template-rows: minmax(0, 1fr);
   /* Room for a few rows, but none for events that do not exist. */
   min-height: calc(
-    min(var(--activity-min-rows, 8), var(--activity-events, 8)) *
+    (min(var(--activity-min-rows, 8), var(--activity-events, 8)) + 1) *
       var(--activity-row)
   );
   contain: size;
 }
-.activity-body .timeline.full {
-  align-content: space-between;
+.activity-table table {
+  table-layout: fixed;
+  width: 100%;
+}
+.activity-table th:last-child {
+  width: 9rem;
+}
+.activity-table :is(td, th) {
+  height: var(--activity-row);
+  padding-block: 0.2rem;
+}
+.activity-table td:last-child {
+  text-align: end;
+}
+.activity-table .timeline-entry {
+  display: grid;
+  gap: 0.4rem;
 }
 .activity-body a {
   text-decoration: none;
@@ -229,7 +248,7 @@
 }
 .activity-body .timeline-entry {
   color: inherit;
-  grid-template-columns: var(--timeline-marker) minmax(0, 1fr) auto;
+  grid-template-columns: var(--timeline-marker) minmax(0, 1fr);
   align-items: center;
   height: 100%;
   padding: 0;
@@ -489,4 +508,12 @@
     grid-area: 3 / 1 / 4 / -1;
     text-align: left;
   }
+}
+.activity-space .activity-table.table-wrap {
+  padding: 0;
+}
+.activity-table time {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

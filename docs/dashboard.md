@@ -126,8 +126,51 @@ eyebrows, using the `.eyebrow` and `.setup-eyebrow` styles.
 Use numbered pages for records you compare or return to, including Queue history, the merge
 queue, open and closed requests, tokens, people, accounts, runner pools, passkeys, sessions and
 model catalogue results. Choose 10, 25, 50 or 100 rows per page. The address remembers the page
-and size, so links and Back work. In Queue history, the header checkbox selects the current page.
-**Select all** includes every matching job across pages. Changing the filters clears the selection.
+and size, so links and Back work. Alerts, notifications, review loops and live activity use the
+same table layout as the queue. Open a grouped alert to see its occurrences and details.
+
+### Select items
+
+Choose **Select** above a list to show checkboxes. Shift-click another checkbox to extend a
+range on the current page. Use the header checkbox or **Select page** for the page and
+**Select all matching** for the filtered result across pages. On a narrow screen, look under
+**Actions** after selecting a row. The count on a command shows how many items it can act on.
+
+Choose the main button for the first available command or open **Actions** for all commands.
+Use the arrow keys to move through the menu and Escape to close it. Escape again or the ×
+beside the count leaves selection mode. Completing a command also clears the selection.
+When a list runs individual requests in order, a failure stops the batch. Check the error
+and the number completed before retrying. Completed changes remain in effect.
+
+| List                                    | Selection actions                                                                 |
+| --------------------------------------- | --------------------------------------------------------------------------------- |
+| Active jobs and history                 | Park, change priority, cancel, re-run, export and delete where eligible           |
+| Merge queue                             | Raise or lower priority, retry, queue a fix and remove                            |
+| Memory records                          | Pin, unpin, archive, restore, export and delete                                   |
+| Follow-ups                              | Fix with an agent, export as an issue and dismiss                                 |
+| Alerts                                  | Dismiss for everyone or export                                                    |
+| Review loops                            | Dismiss                                                                           |
+| Notifications                           | Mark read or unread, snooze or dismiss                                            |
+| Pending approvals                       | Approve, reject, withdraw, choose an option, decide review loops or export        |
+| Accounts                                | Test, enable or disable                                                           |
+| Git accounts, profiles and mappings     | Test connections, verify grants or return mappings to defaults                    |
+| File remotes, projects and integrations | Test connections or pull file projects                                            |
+| Nodes, runner pools and slots           | Drain or resume nodes, start, drain, restart or stop pools, drain or enable slots |
+
+Available commands depend on permissions and current item state. Selection keeps the existing
+passkey prompts, deletion checks and confirmations for live work. Review Memory suggestions,
+accept terms, change credentials and edit configuration individually.
+
+The **Mark all read** shortcut applies to the whole inbox. To limit a change to the current
+filters, use **Select** instead. Queue-wide commands also keep their own scope.
+
+Read-only activity, logs, audit records, transcripts and decision history have no selection
+commands. Open details, copy a value, move an entry in an ordered queue or follow a link
+one row at a time. People, tokens, sessions and passkeys keep individual access changes and
+revocations. Pushes, merge approvals and reconciliation still require checking the specific
+job or revision. Ending a live slot's work directly stays on that slot.
+
+### Loading and navigation
 
 Chronological streams load ahead as you scroll, with skeleton rows while you wait. This includes
 logs, audit, job events and transcripts, approval history and request replies.

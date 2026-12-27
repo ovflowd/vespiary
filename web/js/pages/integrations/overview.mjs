@@ -10,11 +10,12 @@ import { useWindowsByAccount } from '../../components/usage-windows.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { byName } from '../../lib/integration-kinds.mjs';
+import { useListActions, testCommand } from '../../lib/list-actions.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
 import { SignIn } from '../accounts/sign-in/dialog.mjs';
 import { ConnectionForm } from '../git/connection-form.mjs';
 import { DeviceSignIn } from '../git/device-sign-in.mjs';
-import { IntegrationItem } from './card.mjs';
+import { IntegrationItem, needsReview, testIntegration } from './card.mjs';
 
 /** @import { Markup, Resource, UsageWindow } from '../../types.d.ts' */
 
@@ -81,18 +82,27 @@ export const useIntegrations = group =>
  * the sign-in and the pairing
  * @returns {Markup} The cards
  */
-const GroupCards = ({ items, windows, ...actions }) =>
-  html`<div class="integration-grid">
-    ${byName(items).map(
-      item =>
-        html`<${IntegrationItem}
-          key=${`${item.kind}:${item.ref}`}
-          item=${item}
-          windows=${windows?.get(item.ref)}
-          ...${actions}
-        />`
-    )}
-  </div>`;
+const GroupCards = ({ items, windows, ...actions }) => {
+  const sorted = byName(items);
+  const bulk = useListActions(
+    sorted.filter(item => !needsReview(item)),
+    [testCommand(testIntegration)],
+    actions.reload
+  );
+  return html`${bulk.bar}
+    <div class="integration-grid">
+      ${sorted.map(
+        item =>
+          html`<${IntegrationItem}
+            key=${`${item.kind}:${item.ref}`}
+            check=${!needsReview(item) && bulk.check(item)}
+            item=${item}
+            windows=${windows?.get(item.ref)}
+            ...${actions}
+          />`
+      )}
+    </div>`;
+};
 
 /**
  * The agent integrations as cards with their usage windows, which the

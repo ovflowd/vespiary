@@ -200,10 +200,7 @@ export const SignInButton = ({ account, onLogin }) =>
 export const TestButton = ({ account, reload }) => {
   /** Report the provider response before refreshing the list. */
   const test = async () => {
-    const result = await api.post(
-      `/accounts/${encodeURIComponent(account.id)}/test`,
-      {}
-    );
+    const result = await testCredential(account.id);
     toast(
       result.detail ??
         (result.ok ? 'The credential works.' : 'The test failed.'),
@@ -315,3 +312,8 @@ export function RepeatAccount({ job, choice }) {
     }}
   />`;
 }
+
+/** @param {string} id - Account
+ * @returns {Promise<any>} Provider response */
+export const testCredential = id =>
+  api.post(`/accounts/${encodeURIComponent(id)}/test`, {});

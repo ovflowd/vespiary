@@ -69,7 +69,7 @@ export const Empty = {
 export const SteadyStream = {
   play: async ({ canvas }) => {
     await canvas.findByText(/Update invoice 30 /);
-    const body = canvas.getByRole('list', { name: 'Latest events' });
+    const body = canvas.getByRole('table', { name: 'Latest events' });
     const height = body.clientHeight;
     await expect(body.scrollHeight).toBe(height);
     await expect(body.scrollWidth).toBe(body.clientWidth);
@@ -77,11 +77,11 @@ export const SteadyStream = {
       emit(id);
       if (id % 500 === 30) {
         await canvas.findByText(new RegExp(`Update invoice ${id} `));
-        await expect(canvas.getAllByRole('listitem')).toHaveLength(8);
+        await expect(canvas.getAllByRole('row').slice(1)).toHaveLength(8);
       }
     }
     await expect(body.clientHeight).toBe(height);
-    await expect(canvas.getAllByRole('listitem').at(-1)).toHaveTextContent(
+    await expect(canvas.getAllByRole('row').slice(1).at(-1)).toHaveTextContent(
       'Update invoice 5023 '
     );
     await expect(canvas.getByText('View all activity')).toHaveAttribute(
@@ -133,7 +133,7 @@ export const RowLink = {
     const title = await canvas.findByText(/Update invoice 30 /);
     const link = title.closest('a');
     await expect(link).toHaveAttribute('href', '#/jobs/30');
-    await expect(link?.querySelector('time')).toBeTruthy();
+    await expect(link?.closest('tr')?.querySelector('time')).toBeTruthy();
     if (link) {
       await expect(getComputedStyle(link).textDecorationLine).toBe('none');
       link.focus();
@@ -151,7 +151,7 @@ export const Burst = {
   },
   play: async ({ canvas }) => {
     await canvas.findByText(/Update invoice 30 /);
-    await expect(canvas.getAllByRole('listitem')).toHaveLength(8);
+    await expect(canvas.getAllByRole('row').slice(1)).toHaveLength(8);
   },
 };
 
@@ -200,10 +200,10 @@ export const Reconnected = {
   },
   play: async ({ canvas }) => {
     await canvas.findByText(/Update invoice 30 /);
-    await expect(canvas.getAllByRole('listitem')).toHaveLength(8);
+    await expect(canvas.getAllByRole('row').slice(1)).toHaveLength(8);
     connection.value = 'open';
     await canvas.findByText(/Update invoice 31 /);
-    const rows = canvas.getAllByRole('listitem');
+    const rows = canvas.getAllByRole('row').slice(1);
     await expect(rows).toHaveLength(3);
     await expect(rows[0]).toHaveTextContent('Update invoice 33 ');
     await expect(rows[1]).toHaveTextContent('Update invoice 32 ');

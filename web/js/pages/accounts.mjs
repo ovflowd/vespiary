@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { testCredential } from '../components/account-status.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { AccountForm } from '../components/forms/account-form.mjs';
 import { Icon } from '../components/icons.mjs';
@@ -15,6 +16,7 @@ import { useWindowsByAccount } from '../components/usage-windows.mjs';
 import { api } from '../lib/api.mjs';
 import { PROVIDERS } from '../lib/constants.mjs';
 import { html } from '../lib/html.mjs';
+import { useListActions, testCommand } from '../lib/list-actions.mjs';
 import { canSignIn } from '../lib/login.mjs';
 import { useRecords } from '../lib/use-pagination.mjs';
 import { useResource } from '../lib/use-resource.mjs';
@@ -136,11 +138,10 @@ export const AccountsPanel = () => {
   );
   /** @type {any[]} */
   const list = accounts.data?.accounts ?? [];
-  const sorted = PROVIDERS.flatMap(provider =>
-    list.filter(account => account.provider === provider.id)
-  );
+  const sorted = byProvider(list);
   const { items, anchor, footer } = useRecords(sorted, '', accounts.loading);
 
+  const bulk = useListActions(sorted, commands, accounts.reload, items);
   return html`<div class="stack">
     <${SectionHeader}
       description="Credentials the agents run with. When a provider has several, automatic runs are divided by weight and by the usage each has left. Work moves off an account that is close to its limit, and waits for the reset when none has room."
@@ -158,7 +159,7 @@ export const AccountsPanel = () => {
       empty=${!accounts.loading && sorted.length === 0}
       fallback=${html`<${Card}><${Empty} title="No accounts yet">Add an API key or an OAuth token, or sign in on the node.<//><//>`}
     >
-      ${anchor}<${RowCards}
+      ${anchor}${bulk.bar}<${RowCards}
         busy=${accounts.loading}
         card=${true}
         footer=${footer}
@@ -168,6 +169,7 @@ export const AccountsPanel = () => {
         ${items.map(
           account =>
             html`<${AccountRow}
+              check=${bulk.check(account)}
               account=${account}
               windows=${windows.get(account.id)}
               reload=${accounts.reload}
@@ -189,3 +191,33 @@ export const AccountsPanel = () => {
     />
   </div>`;
 };
+
+/** @import {Command} from '../lib/list-actions.mjs' */
+/** @param {boolean} enabled - Desired state
+ * @returns {Command} Existing account patch */
+function enabledAction(enabled) {
+  return {
+    label: enabled ? 'Enable' : 'Disable',
+    icon: enabled ? 'play' : 'pause',
+    /** @param {any} row - Account
+     * @returns {boolean} Whether it will change */
+    eligible: row => Boolean(row.enabled) !== enabled,
+    /** @param {any} row - Account
+     * @returns {Promise<unknown>} Update the selected account */
+    apply: row =>
+      api.patch(`/accounts/${encodeURIComponent(row.id)}`, { enabled }),
+  };
+}
+
+const commands = [
+  testCommand(testCredential),
+  enabledAction(true),
+  enabledAction(false),
+];
+
+/** @param {any[]} list - All accounts
+ * @returns {any[]} Provider order */
+const byProvider = list =>
+  PROVIDERS.flatMap(provider =>
+    list.filter(account => account.provider === provider.id)
+  );

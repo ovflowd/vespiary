@@ -9,9 +9,10 @@ import { Loaded } from '../../components/ui/loaded.mjs';
 import { SectionHeader } from '../../components/ui/section-header.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { useListActions, testCommand } from '../../lib/list-actions.mjs';
 import { location, setQuery } from '../../lib/router.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
-import { AccountCard } from './account-card.mjs';
+import { AccountCard, canVerify } from './account-card.mjs';
 import { AccountForm } from './account-form.mjs';
 import { ConnectionForm } from './connection-form.mjs';
 import { runAccountTest } from './shared.mjs';
@@ -83,6 +84,7 @@ export const AccountsPanel = ({ data, loading, reload }) => {
   const [dialog, setDialog] = useState(/** @type {string | null} */ (null));
   /** @type {any[]} */
   const accounts = data?.accounts ?? [];
+  const bulk = useListActions(accounts, accountCommands, reload);
   const reauthorize = location.value.query.get('reauthorize');
   const editing = accounts.find(
     account => account.connection && account.id === (dialog ?? reauthorize)
@@ -93,13 +95,6 @@ export const AccountsPanel = ({ data, loading, reload }) => {
     setQuery({ reauthorize: null });
     void reload();
   };
-  /**
-   * @param {any} account - The account to remove, once confirmed
-   * @returns {Promise<void>} A promise that settles after removal and reload
-   * finish
-   */
-  const remove = account => removeAndReload(account, reload);
-
   return html`<div class="stack">
     <${SectionHeader} description="How Vespiary signs in to each git host.">
       <button
@@ -116,18 +111,18 @@ export const AccountsPanel = ({ data, loading, reload }) => {
       empty=${accounts.length === 0}
       fallback=${html`<${Card}><${Empty} title="No git accounts yet">Without one, jobs use the daemon user's own git credentials. With a GitHub App, the daemon mints a short-lived token for the repository it accesses.<//><//>`}
     >
+      ${bulk.bar}
       <div class="grid wide">
         ${accounts.map(
           account =>
             html`<${AccountCard}
               key=${account.id}
               account=${account}
+              check=${bulk.check(account)}
               onTest=${testAccount}
-              onRemove=${remove}
+              onRemove=${() => removeAndReload(account, reload)}
               onVerify=${async () => {
-                await api.post(
-                  `/git/accounts/${encodeURIComponent(account.id)}/verify-grants`
-                );
+                await verifyGrants(account);
                 await reload();
               }}
               onEdit=${() => setDialog(account.id)}
@@ -147,3 +142,18 @@ export const AccountsPanel = ({ data, loading, reload }) => {
     <//>
   </div>`;
 };
+
+/** @param {any} account - Git account
+ * @returns {Promise<unknown>} Refresh the verified access */
+const verifyGrants = account =>
+  api.post(`/git/accounts/${encodeURIComponent(account.id)}/verify-grants`);
+
+const accountCommands = [
+  testCommand(runAccountTest),
+  {
+    label: 'Verify grants',
+    icon: 'check',
+    eligible: canVerify,
+    apply: verifyGrants,
+  },
+];

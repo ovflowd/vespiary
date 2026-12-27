@@ -1025,3 +1025,30 @@ export const DiscardAsksFirst = {
     await expect(canvas.queryByText('Tests')).toBeNull();
   },
 };
+
+/** @type {StoryObj<typeof MemoryList>} */
+export const RangeSelection = {
+  args: {
+    items: [note, shared, { ...note, id: 'four', title: 'Last note' }],
+    applyBatch: fn(async () => {}),
+  },
+  play: async ({ canvas, args, userEvent: user }) => {
+    const start = canvas.getByRole('button', { name: 'Select' });
+    await expect(canvas.queryByRole('checkbox')).toBeNull();
+    await user.click(start);
+    await expect(canvas.getByText('0 selected')).toBeVisible();
+    await user.click(canvas.getByLabelText('Select Running tests'));
+    await user.keyboard('{Shift>}');
+    await user.click(canvas.getByLabelText('Select Last note'));
+    await user.keyboard('{/Shift}');
+    await expect(canvas.getByText('3 selected')).toBeVisible();
+    await user.keyboard('{Escape}');
+    await expect(canvas.getByRole('button', { name: 'Select' })).toHaveFocus();
+    await user.click(canvas.getByRole('button', { name: 'Select' }));
+    await user.click(canvas.getByLabelText('Select page'));
+    await user.click(canvas.getByRole('button', { name: 'Actions' }));
+    await user.click(canvas.getByRole('menuitem', { name: /^Pin 1/ }));
+    await expect(args.applyBatch).toHaveBeenCalledWith([shared], 'pin');
+    await expect(canvas.queryByRole('checkbox')).toBeNull();
+  },
+};

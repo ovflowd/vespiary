@@ -95,13 +95,6 @@
   padding-inline-start: 0.6rem;
   border-inline-start: 3px solid var(--border);
 }
-table.approval-rounds {
-  width: auto;
-}
-.approval-rounds :is(th, td) {
-  padding: 0.3rem 1rem 0.3rem 0;
-}
-
 .approval-history {
   container-type: inline-size;
 }

@@ -1,46 +1,14 @@
-import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { SelectField } from '../../components/fields/select-field.mjs';
 import { TextField } from '../../components/fields/text-field.mjs';
 import { FilterChips } from '../../components/filter-chips.mjs';
 import { FilterBar } from '../../components/list-controls.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
-import { selectionCheckbox } from '../../lib/selection-checkbox.mjs';
-import { FindingActions } from './actions.mjs';
 import { classLabel, statuses, statusLabel } from './filters.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
 /** @import { defaults } from './filters.mjs' */
-
-/**
- * @param {{scope:{checked:boolean,partial:boolean,toggle:(()=>void)|null},selected:any[],everything?:()=>Promise<void>,clear:()=>void,finish:()=>void}} props - The page's checkbox, what is selected and what it can do
- * @returns {Markup} Selection counts and available bulk actions
- */
-export const SelectionToolbar = ({
-  scope,
-  selected,
-  everything,
-  clear,
-  finish,
-}) => html`
-  <div class="row control-row" role="group" aria-label="Bulk actions">
-    <label class="check"
-      >${selectionCheckbox({
-        checked: scope.checked,
-        indeterminate: scope.partial,
-        onChange: scope.toggle,
-      })}Select
-      page</label
-    >
-    <span role="status"
-      >${selected.length > 0 && `${selected.length} selected`}</span
-    >
-    ${selected.length > 0 && html`<button class="small ghost" type="button" onClick=${clear}>Clear selection</button>`}
-    ${everything && html`<${ActionButton} class="small" onClick=${everything}>Select all matching<//>`}
-    ${selected.length > 0 && html`<${FindingActions} items=${selected} bulk refresh=${finish} />`}
-  </div>
-`;
 
 /**
  * @param {{facets?:Record<string,string[]>, filters:typeof defaults,counts:Record<string,number>,apply:(changes:Partial<typeof defaults>)=>void}} props - Registry facets

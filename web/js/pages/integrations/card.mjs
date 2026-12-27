@@ -40,9 +40,7 @@ import {
  */
 const runTest = async (item, reload) => {
   try {
-    const outcome = await api.post(
-      `/integrations/${encodeURIComponent(item.id)}/test`
-    );
+    const outcome = await testIntegration(item.id);
     toast(`${item.name}: ${outcome.detail}`, outcome.ok ? 'ok' : 'danger');
   } catch (error) {
     toastError(error);
@@ -211,6 +209,7 @@ export const needsReview = item =>
 
 /**
  * @typedef {object} ItemProps
+ * @property {Markup} [check] - Selection control
  * @property {any} item - The integration
  * @property {UsageWindow[]} [windows] - An agent account's usage windows
  * @property {() => void} reload - Reloads the list
@@ -264,6 +263,7 @@ const Manage = ({ item, onSignIn, reload }) => {
  */
 export const IntegrationItem = ({
   item,
+  check,
   windows,
   reload,
   onSignIn,
@@ -279,7 +279,7 @@ export const IntegrationItem = ({
     kind=${item.kind}
     group=${item.group}
     name=${item.name}
-    description=${html`<${InlineCode} text=${describeIntegration(item)} />`}
+    description=${html`${check}<${InlineCode} text=${describeIntegration(item)} />`}
     status=${blocked && item.status !== 'disabled' ? { label: 'Needs terms review', tone: 'warn', icon: 'alert' } : integrationStatus(item.status)}
   >
     ${windows?.length ? html`<${UsageWindows} windows=${windows} />` : null}
@@ -313,3 +313,8 @@ export const IntegrationItem = ({
     <//>
   <//>`;
 };
+
+/** @param {string} id - Integration
+ * @returns {Promise<any>} Connection result */
+export const testIntegration = id =>
+  api.post(`/integrations/${encodeURIComponent(id)}/test`);

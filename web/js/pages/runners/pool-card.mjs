@@ -12,6 +12,7 @@ import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { removePool, runAction } from './actions.mjs';
 import { kindView } from './kinds/index.mjs';
+import { useSlotActions } from './selection.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 /** @import { KindView, RunnerKind } from './types.d.ts' */
@@ -123,12 +124,20 @@ const PoolActions = ({ pool, kind, run, remove, configure }) => {
  * One pool, whatever its kind: its state, facts, actions, slots and what
  * its kind adds below them.
  *
- * @param {{ pool: any, node?: string, kind: RunnerKind, reload: () =>
+ * @param {{ pool: any, check?:Markup,slots?:ReturnType<typeof useSlotActions>,node?: string, kind: RunnerKind, reload: () =>
  * Promise<void>, configure: (pool: any) => void }} props - The pool, its node's
  * name, its kind, a reload and how to open its form
  * @returns {Markup} The card
  */
-export const PoolCard = ({ pool, node, kind, reload, configure }) => {
+export const PoolCard = ({
+  pool,
+  check,
+  slots,
+  node,
+  kind,
+  reload,
+  configure,
+}) => {
   const view = kindView(pool.kind);
 
   /**
@@ -157,7 +166,7 @@ export const PoolCard = ({ pool, node, kind, reload, configure }) => {
 
   return html`<${Card}
     class="stack pool-card"
-    title=${`${pool.name} (${view.label})`}
+    title=${html`${check}${pool.name} (${view.label})`}
     actions=${html`<${StateBadge} state=${pool.status?.state} />`}
   >
     ${view.Note ? html`<${view.Note} pool=${pool} node=${node} />` : null}
@@ -173,7 +182,14 @@ export const PoolCard = ({ pool, node, kind, reload, configure }) => {
       remove=${remove}
       configure=${() => configure(pool)}
     />
-    ${pool.slots?.length > 0 && html`<${view.Units} pool=${pool} kind=${kind} run=${run} reload=${reload} />`}
+    ${pool.slots?.length > 0 && html`${slots?.bar}<${view.Units} check=${slots?.check} pool=${pool} kind=${kind} run=${run} reload=${reload} />`}
     ${view.Extra ? html`<${view.Extra} pool=${pool} />` : null}
   <//>`;
 };
+
+/** @param {Parameters<typeof PoolCard>[0]} props - Pool and its controls
+ * @returns {Markup} Pool with independent slot selection across all runner kinds */
+export function SelectablePool(props) {
+  const slots = useSlotActions(props);
+  return html`<${PoolCard} ...${props} slots=${slots} />`;
+}

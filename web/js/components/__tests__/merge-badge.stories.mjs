@@ -334,6 +334,8 @@ export const Selection = {
   render: () => panel(lane),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
     await userEvent.click(
       canvas.getByLabelText('Select all entries on this page')
     );

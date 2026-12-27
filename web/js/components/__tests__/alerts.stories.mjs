@@ -88,7 +88,9 @@ export const Repeated = {
 export const LongDetails = {
   play: async ({ canvas }) => {
     await userEvent.click(canvas.getByRole('button', { name: /Review stuck/ }));
-    await expect(canvas.getByRole('table')).toBeVisible();
+    await expect(
+      canvas.getByRole('table', { name: 'Review rounds' })
+    ).toBeVisible();
   },
 };
 
@@ -149,7 +151,7 @@ export const NeedsAction = {
 export const Stale = {
   args: { events: mixed },
   play: async ({ canvas }) => {
-    const rows = canvas.getAllByRole('listitem');
+    const rows = canvas.getAllByRole('row').slice(1);
     await expect(rows).toHaveLength(4);
     await expect(rows.at(-1)).toHaveTextContent(/Cleanup failed.*Stale/);
     await userEvent.click(canvas.getByRole('button', { name: 'Info' }));
@@ -158,7 +160,7 @@ export const Stale = {
     await userEvent.click(
       canvas.getByRole('button', { name: 'Needs action 1' })
     );
-    await expect(canvas.getAllByRole('listitem')).toHaveLength(1);
+    await expect(canvas.getAllByRole('row').slice(1)).toHaveLength(1);
   },
 };
 
@@ -176,6 +178,8 @@ export const Dismiss = {
   args: { dismiss: fn(async () => {}) },
   render: args => html`<${Alerts} ...${args} /><${ConfirmHost} />`,
   play: async ({ args, canvas }) => {
+    await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
     await userEvent.click(
       canvas.getByRole('checkbox', { name: 'Select Review failed' })
     );
@@ -285,11 +289,16 @@ export const SelectMatching = {
     const search = canvas.getByRole('searchbox');
     await userEvent.type(search, 'Review failed');
     await waitFor(() =>
-      expect(canvas.getAllByRole('checkbox')).toHaveLength(1)
+      expect(canvas.queryByText('3 ready to land')).toBeNull()
     );
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Select all matching' })
+    await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+    await waitFor(() =>
+      expect(
+        canvas.getAllByRole('checkbox', { name: /Select Review/ })
+      ).toHaveLength(1)
     );
+    await userEvent.click(canvas.getByLabelText('Select page'));
     const selected = await canvas.findByText('1 selected');
     await expect(selected).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
@@ -307,8 +316,8 @@ export const SelectMatching = {
     );
     await waitFor(() =>
       expect(
-        canvas.getByRole('checkbox', { name: 'Select Review failed' })
-      ).not.toBeChecked()
+        canvas.queryByRole('checkbox', { name: 'Select Review failed' })
+      ).toBeNull()
     );
   },
 };
@@ -337,8 +346,10 @@ export const DismissWhileHistoryIsUnavailable = {
   },
   render: () => html`<${AlertFeed} full /><${ConfirmHost} />`,
   play: async ({ canvas }) => {
-    const selectAll = await canvas.findByRole('button', {
-      name: 'Select all matching',
+    await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+    const selectAll = await canvas.findByRole('checkbox', {
+      name: 'Select page',
     });
     await userEvent.click(selectAll);
     await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));

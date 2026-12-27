@@ -41,7 +41,7 @@ function SelectPage({ page, selection }) {
     ...pageCheckState(page.length, picked),
     /**
      * Pick or clear the eligible entries on this page.
-     * @param {Event & {currentTarget: HTMLInputElement}} event - Native change event
+     * @param {MouseEvent & {currentTarget: HTMLInputElement}} event - Native change event
      * @returns {void} No value
      */
     onChange: event =>
@@ -60,7 +60,7 @@ export function MergeTable(props) {
   const { entries, history, lane, run, prefix, target } = props;
   const loading = Boolean(props.loading);
   const name = `${lane.name} → ${lane.base}`;
-  const selection = useSelection([lane.key]);
+  const selection = useSelection([lane.key, history]);
   const drag = useRef('');
   const { items, anchor, footer } = useRecords(
     entries,
@@ -76,19 +76,20 @@ export function MergeTable(props) {
   const row = {
     ...props,
     selection,
+    order: items.filter(removable).map(e => e.id),
     drag,
     move: mover(waiting, run),
     count: waiting.length,
     byId: new Map(lane.entries.map((/** @type {any} */ e) => [e.id, e])),
   };
-  return html`${anchor}${bulkActions(selected, { run, lane }, eligible, selection)}
+  return html`${anchor}${!history && eligible.length > 0 && bulkActions(selected, { run, lane }, eligible, selection)}
     <${DataTable}
       class="table-wrap merge-table"
       caption=${`${history ? 'History' : 'Merge queue'} for ${name}`}
       busy=${loading}
       footer=${footer}
       columns=${[
-        !history
+        !history && selection.active
           ? {
               label: html`<${SelectPage}
                 page=${items.filter(removable)}
@@ -147,6 +148,7 @@ function MergeRow(props) {
   >
     ${
       !history &&
+      selection.active &&
       html`<td class="select-cell">
         ${
           removable(e) &&
@@ -155,11 +157,16 @@ function MergeRow(props) {
             checked: selection.ids.has(e.id),
             /**
              * Update selection for this queue entry.
-             * @param {Event & {currentTarget: HTMLInputElement}} event - Native change event
+             * @param {MouseEvent & {currentTarget: HTMLInputElement}} event - Native change event
              * @returns {void} No value
              */
             onChange: event =>
-              selection.pick(e.id, event.currentTarget.checked),
+              selection.pick(
+                e.id,
+                event.currentTarget.checked,
+                props.order,
+                event.shiftKey
+              ),
           })
         }
       </td>`
