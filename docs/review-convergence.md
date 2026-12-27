@@ -14,6 +14,7 @@ findings and effective verdict.
 
 On the job page, rounds scroll inside the **Review loop** card. Each round shows up to four
 findings, with blockers first. Choose **Show more** on a round to open its remaining findings.
+Closing and reopening the dialog keeps your follow-up drafts while you stay on the job page.
 
 Converge is the default. Use `vespiary config set swarm.review.convergence strict`
 to apply the [strict verdict and blocker rules](review-prompt.md) to new work items. Set

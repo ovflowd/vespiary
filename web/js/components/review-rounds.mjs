@@ -130,22 +130,24 @@ const Findings = ({ rows, ...context }) =>
  * @returns {Markup} The button and dialog for the remaining findings.
  */
 function MoreFindings({ label, ...findings }) {
-  const [showMore, setShowMore] = useState(false);
+  // Mount on first use, then keep each finding's follow-up draft on close.
+  const [dialog, setDialog] = useState('unopened');
   return html`<div>
     <button
       type="button"
       class="ghost small"
       aria-haspopup="dialog"
-      onClick=${() => setShowMore(true)}
+      onClick=${() => setDialog('open')}
     >
       Show ${findings.rows.length} more
     </button>
     <${Modal}
-      open=${showMore}
+      open=${dialog === 'open'}
+      keepMounted=${dialog !== 'unopened'}
       title=${`More findings in ${label.toLowerCase()}`}
-      onClose=${() => setShowMore(false)}
+      onClose=${() => setDialog('closed')}
     >
-      ${showMore && html`<div><${Findings} ...${findings} /></div>`}
+      <div><${Findings} ...${findings} /></div>
     <//>
   </div>`;
 }

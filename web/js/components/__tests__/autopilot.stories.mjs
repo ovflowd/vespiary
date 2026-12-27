@@ -528,6 +528,59 @@ export const ManyFindingsDialog = {
 };
 
 /** @type {StoryObj} */
+export const FollowUpDraftsSurviveClosingBothDialogs = {
+  render: ManyFindings.render,
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({ accounts: [] });
+    return () => get.mockRestore();
+  },
+  play: async ({ canvas }) => {
+    const firstRound = within(
+      canvas.getByRole('region', { name: 'Review round 1' })
+    );
+    const more = firstRound.getByRole('button', { name: 'Show 6 more' });
+    const action = 'Create follow-up job';
+    for (const edit of [true, false]) {
+      for (const heading of [
+        'Explain the empty state',
+        'Clarify the label for filter 1',
+      ]) {
+        await userEvent.click(more);
+        const outer = canvas.getByRole('dialog', {
+          name: 'More findings in round 1',
+        });
+        const summary = within(outer).getByText(heading);
+        const details = summary.closest('details');
+        if (!details) {
+          throw new Error('Missing finding disclosure');
+        }
+        if (!details.open) {
+          await userEvent.click(summary);
+        }
+        await userEvent.click(
+          within(details).getByRole('button', { name: action })
+        );
+        const editor = canvas.getByRole('dialog', { name: action });
+        for (const label of ['Title', 'Prompt']) {
+          const field = within(editor).getByLabelText(label);
+          const draft = `Edited ${label} for ${heading}`;
+          if (edit) {
+            await userEvent.clear(field);
+            await userEvent.type(field, draft);
+          } else {
+            await expect(field).toHaveValue(draft);
+          }
+        }
+        for (const dialog of [editor, outer]) {
+          dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+          await waitFor(() => expect(dialog).not.toBeVisible());
+        }
+      }
+    }
+  },
+};
+
+/** @type {StoryObj} */
 export const Converging = {
   render: () =>
     loop('reviewing', {
