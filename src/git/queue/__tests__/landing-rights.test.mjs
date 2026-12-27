@@ -170,7 +170,7 @@ const losses = /** @type {[string,(t:TestServices)=>Promise<unknown>][]} */ ([
 /** A GitHub repository whose branch rule and check results a test sets, read by
  * the real reader. The queue's own remote stays a folder.
  * @param {Lab} repo - Fixture
- * @returns {Promise<{ answer: { total: number | undefined; status: number; checks: { context: string; app_id: null; }[]; conclusion: string | null | undefined; }; asked: () => string[]; }>}
+ * @returns {Promise<{ answer: { total: number | undefined; status: number; message: string; rules: unknown[]; checks: { context: string; app_id: null; }[]; conclusion: string | null | undefined; }; asked: () => string[]; }>}
  */
 const github = async repo => {
   const { projects, git } = repo.t.services;
@@ -192,6 +192,9 @@ const github = async repo => {
     /** @type {number|undefined} */
     total: undefined,
     status: 200,
+    message: 'Branch not protected',
+    /** @type {unknown[]} */
+    rules: [],
     checks: [{ context: 'test', app_id: null }],
     /** @type {string|null|undefined} */
     conclusion: 'success',
@@ -210,9 +213,9 @@ const github = async repo => {
       body:
         answer.status === 200
           ? { checks: answer.checks }
-          : { message: 'Branch not protected' },
+          : { message: answer.message },
     }),
-    [`${base}/rules/branches/main`]: () => ({ body: [] }),
+    [`${base}/rules/branches/main`]: () => ({ body: answer.rules }),
     [`${base}/commits/SHA/check-runs`]: () => ({
       body: {
         total_count: answer.total,
@@ -429,6 +432,51 @@ for (const driver of DRIVERS) {
         const after = await main(repo);
         assert.equal(after, before);
       });
+    }
+
+    for (const approvalMode of /** @type {const} */ ([
+      'standing',
+      'per-entry',
+    ])) {
+      for (const required of [true, false]) {
+        it(`honors mandatory CI when classic checks are disabled (${approvalMode}, ${required ? 'passing ruleset' : 'no ruleset'})`, async () => {
+          await using t = await createTestServices({ driver });
+          const repo = await queued(t, ['one'], {
+            approvalMode,
+            waitForRequiredCI: true,
+          });
+          const { answer, asked } = await github(repo);
+          answer.status = 404;
+          answer.message = 'Required status checks not enabled';
+          if (required) {
+            answer.rules.push({
+              type: 'required_status_checks',
+              parameters: {
+                required_status_checks: [
+                  { context: 'test', integration_id: 1 },
+                ],
+              },
+            });
+          }
+          const before = await main(repo);
+          await passes(repo);
+          if (!required) {
+            const stopped = await entry(repo);
+            assert.match(String(stopped.reason), /main.*waitForRequiredCI/);
+            const after = await main(repo);
+            assert.equal(after, before);
+            assert.deepEqual(asked(), []);
+            return;
+          }
+          if (approvalMode === 'per-entry') {
+            await approve(repo, ADA);
+            await passes(repo);
+          }
+          const done = await entry(repo);
+          assert.equal(done.state, 'landed');
+          assert.equal(asked().at(-1), done.candidate);
+        });
+      }
     }
 
     it('asks after missing protection but keeps mandatory CI even for a person', async () => {

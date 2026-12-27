@@ -116,12 +116,12 @@ const observeLimit = async (ctx, id, response) => {
   await checkLimit(ctx, id);
 };
 
-/** Only this reply proves absence. A generic 404 can hide denied access.
+/** A generic 404 can hide denied access. Only explicit replies prove absence.
  * @param {Awaited<ReturnType<typeof hostRequest>>} response - GitHub reply
  * @param {string} suffix - Repository endpoint
  * @param {string} method - HTTP verb
  * @param {boolean} ci - Reading required checks
- * @returns {any} The accepted body, or undefined for absent classic protection
+ * @returns {any} The accepted body, or undefined for absent classic checks
  */
 function repositoryBody(response, suffix, method, ci) {
   if (
@@ -129,7 +129,8 @@ function repositoryBody(response, suffix, method, ci) {
     method === 'GET' &&
     /^\/branches\/[^/]+\/protection\/required_status_checks$/.test(suffix) &&
     response.status === 404 &&
-    response.body?.message === 'Branch not protected'
+    (response.body?.message === 'Branch not protected' ||
+      response.body?.message === 'Required status checks not enabled')
   ) {
     return undefined;
   }

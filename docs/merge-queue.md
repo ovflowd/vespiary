@@ -212,7 +212,7 @@ The queue combines required status checks from classic branch protection and all
 that apply to the base branch. If a rule specifies a GitHub App, that app must report the check.
 If either source cannot be read, the queue cannot confirm that CI passed.
 
-If the base has no classic protection and no ruleset names a check, add a required status check
+If classic checks are disabled and no ruleset names a check, add a required status check
 to a ruleset or classic protection for that branch. To allow a person to land without required CI,
 turn off `waitForRequiredCI`. A standing approval always needs at least one required check.
 
