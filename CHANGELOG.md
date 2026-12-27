@@ -48,7 +48,8 @@ All notable changes to Vespiary are listed here.
 
 - Listing and importing memories after a large import could stall the daemon
   long enough to lose leadership. Each node now reuses checks on unchanged
-  text and rebuilds its in-memory index in small groups. No migration or
+  text and rebuilds its in-memory index in small groups. Markdown preview
+  and import let SQLite renew the leader lease between groups. No migration or
   cluster update order is required.
 
 - Removing or moving a passkey now also ends the confirmations it gave in the last ten minutes, in

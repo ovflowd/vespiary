@@ -1,12 +1,14 @@
 import { setImmediate } from 'node:timers/promises';
 
 import {
+  conflict,
   forbidden,
   hasErrorCode,
   invalid,
   isVespiaryError,
 } from '#core/errors.mjs';
 import { bindOperations } from '#core/operations.mjs';
+import { toBuffer } from '#store/columns.mjs';
 
 import { SERIALIZABLE } from './constants.mjs';
 import {
@@ -49,35 +51,54 @@ const importFiles = async (deps, p, q) => {
     throw forbidden('Only people can import files');
   }
   const { kind, project } = destination(p, q, undefined);
-  return deps.tx.run(async () => {
-    const rows = await selection(deps, p, {
-      action: 'list',
-      scope: kind,
-      projectId: project,
-    });
+  const target = {
+    action: /** @type {const} */ ('list'),
+    scope: kind,
+    projectId: project,
+  };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    // SQLite holds its mutex across awaits. Open cold rows and parse files
+    // before taking it so the leader can renew between groups.
+    const rows = await selection(deps, p, target);
+    const seals = new Map(rows.map(({ row, entry }) => [row.id, entry.seal]));
     const plans = await preview(
       q,
       new Set(rows.map(({ entry }) => entry.bodyKey))
     );
-    if (q.action === 'preview') {
-      return fileResult(plans, q.perFile);
-    }
-    const ids = [];
-    for (const section of plans.flatMap(plan => plan.sections)) {
-      if (ids.length && ids.length % 16 === 0) {
-        await setImmediate();
+    const result = await deps.tx.run(async () => {
+      // The same authorized IDs and seals imply the same duplicate keys,
+      // even if the index has since evicted some of the prepared entries.
+      const current = await visibleRows(deps, p, target, { summary: true });
+      if (
+        current.length !== seals.size ||
+        current.some(row => !seals.get(row.id)?.equals(toBuffer(row.tag)))
+      ) {
+        return null;
       }
-      const id = await write(deps, p, {
-        ...section,
-        action: 'import',
-        status: 'pending',
-        scope: kind,
-        projectId: project,
-      });
-      ids.push(id);
+      if (q.action === 'preview') {
+        return fileResult(plans, q.perFile);
+      }
+      const ids = [];
+      for (const section of plans.flatMap(plan => plan.sections)) {
+        if (ids.length && ids.length % 16 === 0) {
+          await setImmediate();
+        }
+        const id = await write(deps, p, {
+          ...section,
+          action: 'import',
+          status: 'pending',
+          scope: kind,
+          projectId: project,
+        });
+        ids.push(id);
+      }
+      return fileResult(plans, q.perFile, ids);
+    }, SERIALIZABLE);
+    if (result) {
+      return result;
     }
-    return fileResult(plans, q.perFile, ids);
-  }, SERIALIZABLE);
+  }
+  throw conflict('Memories changed while checking duplicates. Try again.');
 };
 
 /** Apply one change or a structured import, then index the new text.

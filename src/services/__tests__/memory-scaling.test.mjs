@@ -162,3 +162,77 @@ for (const driver of DRIVERS) {
     assert.ok(final.items.every(item => item.status === 'active'));
   });
 }
+
+it('renews the SQLite lease during cold memory preview and import', async t => {
+  for (const action of ['preview', 'import']) {
+    await t.test(action, async sub => {
+      await using fixture = await createTestServices({ driver: 'sqlite' });
+      const { services, store } = fixture;
+      const { leases } = services;
+      const { lease } = await leases.acquire('leader', 'local', 20000);
+      assert.ok(lease);
+      const secrets = createSecrets(TEST_KEY);
+      const saved = await memoryCommand(services, admin, {
+        action: 'import',
+        items: [{ ...pending, body: 'Original' }],
+      });
+      assert.ok('ids' in saved);
+      const [id] = saved.ids;
+      /** Force a cold read without changing the note's timestamp.
+       * @param {string} body - Replacement text
+       * @returns {Promise<void>} Completion
+       */
+      const reseal = async body => {
+        const sealed = secrets.seal(
+          JSON.stringify({ title: 'Build', body, tags: [] }),
+          `memory:${id}`
+        );
+        await store.run(
+          'UPDATE memories SET nonce=?,ciphertext=?,tag=? WHERE id=?',
+          [sealed.nonce, sealed.ciphertext, sealed.tag, id]
+        );
+      };
+      await reseal('Cold');
+      const opened = Promise.withResolvers();
+      const resume = Promise.withResolvers();
+      const all = store.all.bind(store);
+      sub.mock.method(
+        store,
+        'all',
+        async (/** @type {Parameters<typeof all>} */ ...args) => {
+          const rows = await all(...args);
+          if (rows.some(row => row.id === id && row.ciphertext)) {
+            // A renewal from this callback would inherit the transaction.
+            assert.equal(store.inTx(), false);
+            opened.resolve(true);
+            await resume.promise;
+          }
+          return rows;
+        }
+      );
+      const command = memoryCommand(services, admin, {
+        action,
+        scope: 'shared',
+        files: [{ name: 'test.md', text: 'Plain input' }],
+      });
+      const cold = await Promise.race([opened.promise, command]);
+      assert.equal(cold, true);
+      try {
+        const renewed = await leases.renew(
+          'leader',
+          'local',
+          lease.epoch,
+          20000
+        );
+        assert.ok(renewed);
+        await reseal('Plain input');
+      } finally {
+        resume.resolve(true);
+      }
+      const result = await command;
+      assert.ok('duplicates' in result);
+      assert.equal(result.duplicates, 1);
+      assert.deepEqual('ids' in result ? result.ids : result.sections, []);
+    });
+  }
+});
