@@ -221,7 +221,7 @@ const liveFields = runtime => {
  *
  * @param {ChannelConfig} config - Channel settings
  * @returns
- * {Pick<ChannelView, 'id' | 'platform' | 'label' | 'enabled' | 'group' | 'progress' | 'commands' | 'dm'>}
+ * {Pick<ChannelView, 'id' | 'platform' | 'label' | 'enabled' | 'group' | 'groupMessages' | 'progress' | 'commands' | 'dm'>}
  * The configured fields
  */
 export const configView = config => ({
@@ -230,6 +230,7 @@ export const configView = config => ({
   label: config.label,
   enabled: config.enabled,
   group: config.group,
+  groupMessages: config.groupMessages,
   progress: config.progress,
   commands: config.commands,
   dm: config.dm,

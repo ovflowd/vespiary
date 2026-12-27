@@ -3,6 +3,7 @@ import { listensTo } from '#services/permissions.mjs';
 
 import { DELIVERY_RETRY_MS } from './constants.mjs';
 import { dmOn, guardDispatch, verifiedDestination } from './direct-message.mjs';
+import { postNotice, postsToGroup } from './group-notices.mjs';
 import { identityOn } from './model.mjs';
 import { currentAudience } from './notification-audience.mjs';
 import { retryAt, takeBudget } from './notification-budget.mjs';
@@ -197,8 +198,8 @@ const deliverPrivately = async (deps, delivery) => {
 };
 
 /**
- * Deliver scoped notifications over private routes. Group membership on a
- * chat platform cannot establish a Vespiary permission.
+ * Send public summaries to opted-in groups. Only private routes may carry
+ * the complete, scoped message.
  *
  * @param {HubDeps} deps - Notifier dependencies
  * @returns
@@ -230,11 +231,18 @@ export const createNotifier = deps => ({
     const delivery = {
       message,
       done,
-      runtimes,
+      runtimes: [],
       people,
       result: { pending: false, retryAt: null, sent: 0 },
     };
 
+    for (const runtime of runtimes) {
+      if (!postsToGroup(message, runtime)) {
+        delivery.runtimes.push(runtime);
+      } else if (people.length) {
+        await postNotice(deps, runtime, delivery);
+      }
+    }
     await deliverPrivately(deps, delivery);
     return delivery.result;
   },

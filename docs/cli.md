@@ -188,7 +188,9 @@ The rest are groups of subcommands:
   them first, `--ttl`, `--label`)
 - `messaging`, chat channels ([messaging.md](messaging.md)): `ls`, `show`, `add`, `rm`, `enable`,
   `disable`, `set`, `use-group`, `status`, `test`, `notify`, `platforms`, `pair`, `qr`, `groups`,
-  `members`, `connect`, `disconnect`, `logout`, `brief`, `progress`, `approvals`, `voice`
+  `members`, `connect`, `disconnect`, `logout`, `brief`, `progress`, `approvals`, `voice`.
+  Use `messaging set <id> groupMessages approvals,progress,alerts,brief` with any of those kinds.
+  Everyone in the group will see the selected summaries. Use `none` to return to private delivery.
 - `nodes`, cluster nodes: `ls`, `show`, `live` (ask a node over its tunnel), `samples`, `add`
   (a `node` token and the command that joins a machine, printed once:
   `nodes add [name] [--capabilities agents,files] [--ttl 30d] [--join-url <url>]`),

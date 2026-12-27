@@ -4,6 +4,10 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Owners can send approval references, progress, alerts and daily brief summaries to a channel’s
+  group from Integrations, the CLI or `groupMessages` in config. Everyone in the group sees them.
+  Delivery stays private by default and approval permissions are unchanged. In a cluster, update
+  the leader first and all other nodes before saving the new field.
 - Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
   commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
   preserves host rejection details during landing. See [push protections](docs/security.md) for

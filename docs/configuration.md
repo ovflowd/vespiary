@@ -346,12 +346,17 @@ A channel looks like this. [messaging.md](messaging.md) has the setup for each p
   enabled: true
   label: Team
   group: "-1001234567890" # the group or channel for commands and mentions
+  groupMessages: [] # private by default. Choose from approvals, progress, alerts, brief
   progress: true # send job progress through this channel
   commands: true # answer /commands
   dm: true # read direct messages from known people, and send them
   secrets: { botToken: secret:s_... } # telegram, discord: botToken; slack: botToken and appToken
   options: {} # issueBase; apiRoot (telegram); phone (whatsapp)
 ```
+
+Everyone in the group will see the [summaries](messaging.md#what-vespiary-sends) selected in
+`groupMessages`, even without project access. For example, `[alerts, brief]` shares alerts and
+the daily brief on this channel.
 
 ### dashboard
 

@@ -501,9 +501,11 @@ write back to a [file remote](#file-remotes), and every
 `admin` MCP client (cancelling, clearing or deleting jobs, changing what a node does, ending a
 runner's live work) asks the person at the client, or files an approval when the client cannot ask
 ([confirmations](mcp.md#confirmations)); the client is believed when it says its person confirmed
-([MCP clients](#mcp-clients)). Each approval has a short reference and goes to the dashboard, and by
-private message to the people who may answer it. It expires after `messaging.approvals.timeoutSec`,
-or the timeout the agent asked for, and expired means no.
+([MCP clients](#mcp-clients)). Each approval has a short reference and goes to the dashboard.
+By default, the people who may answer it also get a private message. Owners can
+[share the reference with a group](messaging.md#what-vespiary-sends) instead. Everyone in the
+group can read the reference. It grants no permission to answer. The approval expires after
+`messaging.approvals.timeoutSec` or the timeout the agent asked for, and expired means no.
 
 Only people answer approvals: someone with the `approve` permission for the approval's project
 (an `owner` or `approver`, or a person given it of their own) in a chat group or in a direct

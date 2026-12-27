@@ -108,7 +108,7 @@ const BEHAVIOURS = [
   { key: 'enabled', label: 'Enabled' },
   { key: 'progress', label: 'Send progress and the daily brief' },
   { key: 'commands', label: 'Accept commands (/status, /queue, …)' },
-  { key: 'dm', label: 'Direct messages and approvals' },
+  { key: 'dm', label: 'Direct messages' },
 ];
 
 /**
@@ -127,6 +127,31 @@ const BehaviourFields = ({ values, onChange }) =>
           label=${item.label}
           checked=${values[item.key]}
           onChange=${(/** @type {boolean} */ on) => onChange({ ...values, [item.key]: on })}
+        />`
+    )}
+  <//>`;
+
+/**
+ * @param {{values:string[],onChange:(selected:string[])=>void}} props - Selected group summaries
+ * @returns {Markup} Per-kind delivery choices
+ */
+const GroupFields = ({ values, onChange }) =>
+  html`<${Fieldset} legend="Send to the group instead of privately">
+    <p class="muted small">
+      Everyone in the group will see these summaries, even people without
+      Vespiary access. Pick a group to start sharing.
+    </p>
+    ${Object.entries({
+      approvals: 'Approval requests',
+      progress: 'Job progress',
+      alerts: 'Alerts',
+      brief: 'Daily brief',
+    }).map(
+      ([key, label]) =>
+        html`<${CheckField}
+          label=${label}
+          checked=${values.includes(key)}
+          onChange=${(/** @type {boolean} */ on) => onChange(on ? [...values, key] : values.filter(item => item !== key))}
         />`
     )}
   <//>`;
@@ -275,6 +300,10 @@ export const ChannelForm = ({
       values=${behaviour}
       onChange=${edits.set('behaviour')}
     />
+    <${GroupFields}
+      values=${edits.values.groupMessages}
+      onChange=${edits.set('groupMessages')}
+    />
     <${DraftStatus} form=${edits} />
     <${FormFooter}
       busy=${form.busy}
@@ -296,6 +325,7 @@ function useChannelDraft(channel, initialPlatform) {
     id: '',
     secrets: {},
     behaviour: behaviourOf(channel),
+    groupMessages: channel?.groupMessages ?? [],
   };
   return useDraftForm({
     key: channel ? 'messaging-channel' : 'messaging-channel-create',
@@ -322,7 +352,11 @@ function useChannelSubmit(
           platform: values.platform,
           id: values.id || suggestedId,
           existingIds,
-          common: { label: values.label.trim(), ...values.behaviour },
+          common: {
+            label: values.label.trim(),
+            ...values.behaviour,
+            groupMessages: values.groupMessages,
+          },
           secrets: secretsToSend(info, values.secrets, channel),
         });
         if (!channel) {

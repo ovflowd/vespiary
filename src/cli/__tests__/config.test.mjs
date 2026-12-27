@@ -442,6 +442,13 @@ describe('messaging', () => {
     assert.match(channel.secrets.botToken, /^secret:/);
     await ok(['messaging', 'set', 'telegram', 'label', 'Team chat']);
     await ok(['messaging', 'set', 'telegram', 'progress', 'off']);
+    await ok([
+      'messaging',
+      'set',
+      'telegram',
+      'groupMessages',
+      'approvals,alerts',
+    ]);
     await ok(['messaging', 'use-group', 'telegram', '-1009876543210']);
     const stored = await setting('messaging.channels.telegram');
     assert.equal(stored.label, 'Team chat');
@@ -449,6 +456,10 @@ describe('messaging', () => {
     assert.equal(stored.group, '-1009876543210');
     const shown = await json(['messaging', 'show', 'telegram']);
     assert.equal(shown.id, 'telegram');
+    assert.deepEqual(shown.groupMessages, ['approvals', 'alerts']);
+    await ok(['messaging', 'set', 'telegram', 'groupMessages', 'none']);
+    const cleared = await setting('messaging.channels.telegram.groupMessages');
+    assert.deepEqual(cleared, []);
     const status = await json(['messaging', 'status', 'telegram']);
     assert.equal(status.status, 'disabled');
     const list = await json(['messaging', 'ls']);

@@ -7956,6 +7956,19 @@
                                 }
                               ]
                             },
+                            "groupMessages": {
+                              "maxItems": 4,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "approvals",
+                                  "progress",
+                                  "alerts",
+                                  "brief"
+                                ]
+                              }
+                            },
                             "progress": {
                               "default": true,
                               "type": "boolean"
@@ -15916,6 +15929,19 @@
                       }
                     ]
                   },
+                  "groupMessages": {
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "approvals",
+                        "progress",
+                        "alerts",
+                        "brief"
+                      ]
+                    }
+                  },
                   "progress": {
                     "default": true,
                     "type": "boolean"
@@ -16078,6 +16104,19 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "groupMessages": {
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "approvals",
+                        "progress",
+                        "alerts",
+                        "brief"
+                      ]
+                    }
                   },
                   "progress": {
                     "type": "boolean"

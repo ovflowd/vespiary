@@ -69,11 +69,15 @@ export const CreateAndEdit = {
     await userEvent.click(
       canvas.getByRole('button', { name: 'Edit existing bot' })
     );
+    await expect(canvas.getByText(/Everyone in the group/)).toBeVisible();
+    await expect(canvas.getByLabelText('Approval requests')).not.toBeChecked();
+    await userEvent.click(canvas.getByLabelText('Alerts'));
     await userEvent.type(canvas.getByLabelText('Label'), ' renamed');
     await userEvent.click(canvas.getByRole('button', { name: 'Save channel' }));
     await waitFor(() =>
       expect(patch).toHaveBeenCalledExactlyOnceWith({
         label: 'Existing bot renamed',
+        groupMessages: ['alerts'],
         enabled: true,
         progress: true,
         commands: true,

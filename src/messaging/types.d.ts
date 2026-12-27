@@ -284,6 +284,7 @@ export type OutboundMessage = z.output<typeof internalNotifySchema>;
 export type OutboundInput = z.input<typeof internalNotifySchema>;
 
 export interface OutboxEntry {
+  groupText?: string;
   message: OutboundMessage;
   createdAt: number;
   /** Targets already delivered (`group:<channel>`, `dm:<person>`). */
@@ -345,6 +346,7 @@ export interface ChannelView {
   label: string;
   enabled: boolean;
   group: string | null;
+  groupMessages?: ChannelConfig['groupMessages'];
   progress: boolean;
   commands: boolean;
   dm: boolean;

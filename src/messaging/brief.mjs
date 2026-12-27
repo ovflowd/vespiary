@@ -60,7 +60,7 @@ export const localTime = (at, timezone) => {
  * @param {Services} services - Jobs, requests, approvals, usage and the event
  * log
  * @param {number} now - Current time
- * @returns {Promise<{ orchestrator: string, lines: string[] }>} The
+ * @returns {Promise<{ orchestrator: string, lines: string[], groupLines: string[] }>} The
  * orchestrator state and the lines
  */
 export const statusLines = async (services, now) => {
@@ -73,12 +73,16 @@ export const statusLines = async (services, now) => {
     typeof state?.data.state === 'string' ? state.data.state : 'unknown';
   const cost = usage.costUsd > 0 ? ` · $${usage.costUsd.toFixed(2)}` : '';
 
+  const groupLines = [
+    `⚙️ **Jobs** ${counts.running + counts.leased} running, ${counts.queued} queued, ${counts.parked} parked`,
+    `\u{1F4E8} **Requests** ${requests} open · \u{1F510} **Approvals** ${approvals} pending`,
+  ];
   return {
     orchestrator,
+    groupLines,
     lines: [
       `\u{1F9E0} **Orchestrator** ${orchestrator}`,
-      `⚙️ **Jobs** ${counts.running + counts.leased} running, ${counts.queued} queued, ${counts.parked} parked`,
-      `\u{1F4E8} **Requests** ${requests} open · \u{1F510} **Approvals** ${approvals} pending`,
+      ...groupLines,
       `\u{1FA99} **Tokens (24 h)** ${compact(usage.inputTokens)} in, ${compact(usage.outputTokens)} out${cost}`,
     ],
   };
@@ -209,9 +213,9 @@ const boardSection = async services => {
  * @param {Services} services - Every service the brief reads
  * @param {{ now: number, timezone: string }} options - Current time and the
  * instance time zone
- * @returns {Promise<string>} The brief as Markdown
+ * @returns {Promise<{text:string,groupText:string}>} The private brief and public counts
  */
-export const buildBrief = async (services, { now, timezone }) => {
+export const briefMessages = async (services, { now, timezone }) => {
   const since = now - DAY_MS;
   const status = await statusLines(services, now);
   const finished = await finishedLine(services, since);
@@ -221,8 +225,9 @@ export const buildBrief = async (services, { now, timezone }) => {
   const board = await boardSection(services);
   const { orchestrator } = status;
   const draining = nodes.filter(node => node.draining).length;
+  const date = `**${localTime(now, timezone).label}**`;
   const lines = [
-    `**${localTime(now, timezone).label}**`,
+    date,
     ...status.lines,
     finished,
     `\u{1F5A5}️ **Nodes** ${nodes.length}${draining ? ` (${draining} draining)` : ''}`,
@@ -241,7 +246,10 @@ export const buildBrief = async (services, { now, timezone }) => {
     );
   }
 
-  return cutText([...lines, ...board].join('\n'), NOTIFICATION_CHARS);
+  return {
+    text: cutText([...lines, ...board].join('\n'), NOTIFICATION_CHARS),
+    groupText: [date, ...status.groupLines, finished].join('\n'),
+  };
 };
 
 /**
@@ -295,9 +303,10 @@ export const sendDueBrief = async (services, { now, timezone, dailyBrief }) => {
     return false;
   }
 
-  let text = '';
+  /** @type {Awaited<ReturnType<typeof briefMessages>> | undefined} */
+  let brief;
   if (decision.due) {
-    text = await buildBrief(services, { now, timezone });
+    brief = await briefMessages(services, { now, timezone });
   }
   // Commit the day and the outbox entry together, even across leader changes.
   return services.kv.transaction(async () => {
@@ -307,10 +316,20 @@ export const sendDueBrief = async (services, { now, timezone, dailyBrief }) => {
       stored,
       decision.date
     );
-    if (!claimed || !text) {
+    if (!claimed || !brief) {
       return false;
     }
-    await enqueueInternal(services, { kind: 'brief', text }, now);
+    await enqueueInternal(services, { kind: 'brief', ...brief }, now);
     return true;
   });
+};
+
+/**
+ * @param {Services} services - Brief data
+ * @param {{now:number, timezone:string}} options - Current time and zone
+ * @returns {Promise<string>} The full private brief
+ */
+export const buildBrief = async (services, options) => {
+  const brief = await briefMessages(services, options);
+  return brief.text;
 };

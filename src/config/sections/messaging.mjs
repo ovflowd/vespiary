@@ -27,6 +27,10 @@ export const channelSchema = z.strictObject({
   enabled: z.boolean().default(true),
   label: z.string().max(120).default(''),
   group: z.string().min(1).nullable().default(null),
+  groupMessages: z
+    .array(z.enum(['approvals', 'progress', 'alerts', 'brief']))
+    .max(4)
+    .optional(),
   progress: z.boolean().default(true),
   commands: z.boolean().default(true),
   dm: z.boolean().default(true),

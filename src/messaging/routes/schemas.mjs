@@ -17,6 +17,7 @@ export const patchBody = z.strictObject({
   label: z.string().max(120).optional(),
   enabled: z.boolean().optional(),
   group: z.string().min(1).nullable().optional(),
+  groupMessages: channelSchema.shape.groupMessages,
   progress: z.boolean().optional(),
   commands: z.boolean().optional(),
   dm: z.boolean().optional(),
