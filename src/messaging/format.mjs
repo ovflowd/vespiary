@@ -138,9 +138,10 @@ const body = (text, budget) =>
  *
  * @param {PlatformName} platform - Where the message goes
  * @param {FormatOptions} options - What the message says and how
+ * @param {()=>void} [onCut] - Report a shortened body to digest batching
  * @returns {string} The message, within the platform's size limit
  */
-export const formatMessage = (platform, options) => {
+export const formatMessage = (platform, options, onCut) => {
   const limit = MESSAGE_LIMITS[platform] ?? MESSAGE_LIMITS.memory;
   /** @type {number} */
   let budget = BODY_LIMITS[platform] ?? BODY_LIMITS.memory;
@@ -154,5 +155,8 @@ export const formatMessage = (platform, options) => {
     message = compose(platform, options, body(options.text, budget));
   }
 
+  if (options.text.length > budget) {
+    onCut?.();
+  }
   return message;
 };

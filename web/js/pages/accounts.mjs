@@ -7,7 +7,7 @@ import { Icon } from '../components/icons.mjs';
 import { ProviderStatus } from '../components/providers.mjs';
 import { RowCards } from '../components/row-cards.mjs';
 import { Card } from '../components/ui/card.mjs';
-import { ACTIONS_COLUMN } from '../components/ui/data-table.mjs';
+import { ACTIONS_COLUMN, SELECT_COLUMN } from '../components/ui/data-table.mjs';
 import { Empty } from '../components/ui/empty.mjs';
 import { ErrorNotice } from '../components/ui/error-notice.mjs';
 import { Loaded } from '../components/ui/loaded.mjs';
@@ -165,12 +165,12 @@ export const AccountsPanel = ({ reviews } = {}) => {
         card=${true}
         footer=${footer}
         caption="Accounts"
-        columns=${ACCOUNT_COLUMNS}
+        columns=${[bulk.active ? SELECT_COLUMN : null, ...ACCOUNT_COLUMNS]}
       >
         ${items.map(
           account =>
             html`<${AccountRow}
-              check=${bulk.check(account)}
+              ...${{ active: bulk.active, check: bulk.check(account) }}
               account=${account}
               onReview=${reviews?.has(account.id) ? reviews.get(account.id) : null}
               windows=${windows.get(account.id)}

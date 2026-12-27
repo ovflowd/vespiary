@@ -1,10 +1,9 @@
-import { accessFor, can, projectResource } from '#access/index.mjs';
+import { accessFor, projectResource } from '#access/index.mjs';
 import { actorName } from '#core/actors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { cutMark, cutText } from '#core/text.mjs';
-import { isForOwners } from '#services/approval-decision.mjs';
 import { SOURCE_WRITE_KIND } from '#services/constants.mjs';
-import { isDecision, mayChoose } from '#services/decision-input.mjs';
+import { isDecision } from '#services/decision-input.mjs';
 import { changeNotice } from '#services/landing-notice.mjs';
 import { senderById } from '#web/lib/actors.mjs';
 import { changeOf } from '#web/lib/landing-change.mjs';
@@ -17,6 +16,7 @@ import {
   THUMBS_UP,
 } from './constants.mjs';
 import { stamp } from './format.mjs';
+import { mayReceiveApproval } from './notification-audience.mjs';
 import { enqueueInternal } from './outbox.mjs';
 import { short } from './progress-lines.mjs';
 
@@ -216,8 +216,7 @@ const approvers = async (services, approval) => {
     projectResource(project)
   );
   return people
-    .filter(person => !isDecision(approval) || mayChoose(person))
-    .filter(person => !isForOwners(approval) || can(person, 'instance.owner'))
+    .filter(person => mayReceiveApproval(approval, person))
     .map(person => person.id);
 };
 

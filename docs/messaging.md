@@ -230,10 +230,13 @@ share a digest, checked each minute. Daily items go out at `messaging.progress.d
 (11:00 by default), even if the full overview is off. Set the time to `null` to disable daily
 delivery. The overview is generated once a day. Choosing an interval for it delays that copy.
 The overview has its own setting and includes job counts and alert summaries.
+Long digests arrive in several messages. If a private delivery fails, Vespiary tries the
+next eligible channel on that channel’s schedule.
 
 Quiet hours use `instance.timezone` and can cross midnight. From the start until the end,
 **all scheduled notices wait, including approvals and errors**. Equal times turn quiet hours
-off. A delayed approval can expire before delivery. Digests direct you to Approvals for review.
+off. Daily items due during quiet hours wait until quiet hours end, even across midnight.
+A delayed approval can expire before delivery. Digests direct you to Approvals for review.
 The same decision cannot remind the same destination within `reminderMinutes` of its last
 delivery. A longer digest interval delays reminders too. Delayed items expire after three days.
 

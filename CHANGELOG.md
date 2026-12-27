@@ -7,12 +7,18 @@ All notable changes to Vespiary are listed here.
 - The dashboard model picker groups aliases under versioned names and shows context windows
   where known. Saved aliases still work. Nodes can update in either order.
 - The dashboard memory legend wraps without a scrollbar and shows extra jobs behind **+N more**.
+- Alerts explains empty results for each filter. Select mode uses a dedicated checkbox column
+  on desktop and phone layouts.
+- The merge queue now checks GitHub rulesets even when classic checks are disabled and explains
+  how to configure a base branch with no required checks. Update the primary first.
 - **Settings → Messaging → Notifications** controls chat delivery by category, channel and
   destination. Choose immediate delivery, timed digests, daily delivery or silence. Quiet hours
   follow the instance time zone. New configurations send only notices needing attention.
   Existing presets keep their previous coverage. Run `vespiary messaging progress attention`
   to switch. Update the primary and all potential leaders before saving new schedules so an
-  older leader cannot send delayed notices early.
+  older leader cannot send delayed notices early. Long digests split across messages, and
+  delayed DMs can use another eligible channel. Daily items stay due across quiet hours.
+  Held approvals recheck owner and decision permissions before delivery.
 
 ## 0.1.1 (2026-12-27)
 

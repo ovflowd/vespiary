@@ -33,6 +33,13 @@ const ColumnHeader = ({ column }) => {
 /** The header of a table's last column, which holds row actions. */
 export const ACTIONS_COLUMN = { label: 'Actions', hidden: true };
 
+/** The table column reserved for row selection controls. */
+export const SELECT_COLUMN = {
+  label: 'Select',
+  hidden: true,
+  class: 'select-cell',
+};
+
 /**
  * @param {Markup} caption - The table's accessible name
  * @returns {string} A spoken status even for rich captions

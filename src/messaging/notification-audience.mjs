@@ -1,22 +1,34 @@
 import {
+  can,
   matchesRoles,
   projectResource,
   recipientsFor,
 } from '#access/index.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
+import { isForOwners } from '#services/approval-decision.mjs';
+import { isDecision, mayChoose } from '#services/decision-input.mjs';
 import { readableProjects, sharesProject } from '#services/read-scope.mjs';
 
 /** @import { Resource } from '../access/types.d.ts' */
-/** @import { Person } from '#services/types.d.ts' */
+/** @import { Approval, Person } from '#services/types.d.ts' */
 /** @import { HubDeps, OutboundMessage } from './types.d.ts' */
 /** @import { AccessEvent } from '#access/index.mjs' */
+
+/** Additional restrictions beyond project approval access.
+ * @param {Approval} approval - Current approval
+ * @param {Person} person - Current candidate
+ * @returns {boolean} Whether the person may receive this kind
+ */
+export const mayReceiveApproval = (approval, person) =>
+  (!isDecision(approval) || mayChoose(person)) &&
+  (!isForOwners(approval) || can(person, 'instance.owner'));
 
 /**
  * Resolve the live approval and its project before reading the people directory.
  * @param {HubDeps} deps - Current resources
  * @param {OutboundMessage} message - Stored delivery
  * @returns
- * {Promise<{ approvalId: string; projectId: string | undefined; resource: Resource; } | null>}
+ * {Promise<{ approval: Approval; projectId: string | undefined; resource: Resource; } | null>}
  * The access resource and its associated approval and project IDs.
  */
 const approvalAccess = async ({ services, clock }, message) => {
@@ -35,7 +47,7 @@ const approvalAccess = async ({ services, clock }, message) => {
       return null;
     }
     return {
-      approvalId: approval.id,
+      approval,
       projectId: project?.id,
       resource: projectResource(project),
     };
@@ -50,7 +62,7 @@ const approvalAccess = async ({ services, clock }, message) => {
 /**
  * @param {HubDeps} deps - Current resources
  * @param {OutboundMessage} input - Stored delivery
- * @returns {Promise<{message:OutboundMessage,event:AccessEvent|null}|null>} Scope and message
+ * @returns {Promise<{message:OutboundMessage,event:AccessEvent|null,approval?:Approval}|null>} Scope and message
  */
 const accessOf = async (deps, input) => {
   if (input.kind === 'approval' || input.approvalId) {
@@ -58,9 +70,10 @@ const accessOf = async (deps, input) => {
     if (!access) {
       return null;
     }
-    const { approvalId, projectId, resource } = access;
+    const { approval, projectId, resource } = access;
     return {
-      message: { ...input, approvalId, projectId },
+      approval,
+      message: { ...input, approvalId: approval.id, projectId },
       event: { permission: 'notifications.receive:approval', resource },
     };
   }
@@ -111,14 +124,15 @@ export const currentAudience = async (deps, input, personId) => {
   if (!scoped) {
     return null;
   }
-  const { event, message } = scoped;
+  const { event, message, approval } = scoped;
   const everyone = await deps.services.people.list();
   const candidates = everyone.filter(person => {
     const roles = message.recipientRoles?.[person.id];
     return (
       (!personId || person.id === personId) &&
       (!message.recipientIds || message.recipientIds.includes(person.id)) &&
-      (!roles || matchesRoles(person, roles))
+      (!roles || matchesRoles(person, roles)) &&
+      (!approval || mayReceiveApproval(approval, person))
     );
   });
   const eligible = event

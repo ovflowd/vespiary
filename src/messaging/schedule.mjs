@@ -1,4 +1,4 @@
-import { MINUTE_MS } from '#core/constants.mjs';
+import { DAY_MS, MINUTE_MS } from '#core/constants.mjs';
 
 import { localTime } from './brief.mjs';
 import { quiet } from './notification-delivery.mjs';
@@ -6,7 +6,7 @@ import { quiet } from './notification-delivery.mjs';
 /** @import { HubDeps, OutboundMessage, MessagingSettings, ChannelRuntime, DeliveryResult } from './types.d.ts' */
 /** @import { Person } from '#services/types.d.ts' */
 
-/** @typedef {{runtime:ChannelRuntime, person?:Person, message:OutboundMessage, done:Set<string>, result:DeliveryResult, createdAt:number, frequency:string, target:string}} Pending */
+/** @typedef {{runtime:ChannelRuntime, alternatives?:ChannelRuntime[], person?:Person, message:OutboundMessage, done:Set<string>, result:DeliveryResult, createdAt:number, frequency:string, target:string}} Pending */
 
 /** @typedef {{items:Pending[],createdAt:number,held?:boolean}} Batch */
 
@@ -78,10 +78,14 @@ export const due = ({ clock, hub }, { frequency, createdAt, message }) => {
     const then = localTime(createdAt, hub.timezone());
     const today = localTime(now, hub.timezone());
     const target = minutes(at);
+    // Advance the calendar date, independent of the length of a local day.
+    const deadline =
+      then.minutes < target
+        ? then.date
+        : new Date(Date.parse(then.date) + DAY_MS).toISOString().slice(0, 10);
     return (
-      (then.date < today.date && then.minutes < target) ||
-      (today.minutes >= target &&
-        (then.date < today.date || then.minutes < target))
+      today.date > deadline ||
+      (today.date === deadline && today.minutes >= target)
     );
   }
   return now - createdAt >= Number.parseInt(frequency, 10) * MINUTE_MS;

@@ -106,7 +106,11 @@ export const sendOutboxDm = (
       }
       const fresh = await currentAudience(deps, originals[0], person.id);
       const allowed = fresh?.people[0];
-      if (!allowed || fresh?.message.projectId !== message.projectId) {
+      if (
+        !allowed ||
+        fresh?.message.projectId !== message.projectId ||
+        !originals.every(item => allowedRoutes(item, allowed, [runtime]).length)
+      ) {
         return;
       }
       if (message.kind === 'test') {
@@ -145,7 +149,7 @@ const dmPerson = async (
   const routes = allowedRoutes(message, person, runtimes);
   let failed = false;
 
-  for (const runtime of routes) {
+  for (const [index, runtime] of routes.entries()) {
     const current = await currentAudience(deps, message, person.id);
     if (!current) {
       result.obsolete = true;
@@ -163,6 +167,7 @@ const dmPerson = async (
     const target = `dm:${person.id}`;
     const action = await schedule(deps, batch, {
       runtime,
+      alternatives: routes.slice(index + 1),
       person: latest,
       message: current.message,
       target,

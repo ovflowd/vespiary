@@ -208,24 +208,25 @@ export class Hub {
    * @param {ChannelRuntime} runtime - The channel
    * @param {FormatRequest} message - Kind, text and optional ref, title and
    * header
+   * @param {()=>void} [onCut] - Report a shortened body
    * @returns {string} The finished message
    */
-  format(runtime, message) {
+  format(runtime, message, onCut) {
     const { issueBase } = runtime.config.options;
 
-    return formatMessage(runtime.config.platform, {
-      kind: message.kind,
-      text: message.text,
-      ref: message.ref ?? null,
-      title: message.title ?? null,
-      header: message.header,
-      at: this.#ctx.clock.now(),
-      timezone: this.#instance.timezone,
-      issueBase:
-        typeof issueBase === 'string' && issueBase !== ''
-          ? issueBase
-          : this.#instance.issueBase,
-    });
+    return formatMessage(
+      runtime.config.platform,
+      {
+        ...message,
+        at: this.#ctx.clock.now(),
+        timezone: this.#instance.timezone,
+        issueBase:
+          typeof issueBase === 'string' && issueBase !== ''
+            ? issueBase
+            : this.#instance.issueBase,
+      },
+      onCut
+    );
   }
 
   /**
