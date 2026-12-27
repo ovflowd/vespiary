@@ -122,7 +122,7 @@ describe('vespiary nodes add --ssh', () => {
         stdio: ['ignore', 'pipe', 'ignore'],
       }
     );
-    tarball = join(dir, JSON.parse(packed)[0].filename);
+    tarball = join(dir, Object.values(JSON.parse(packed))[0].filename);
     primary = await startTestDaemon({ modules: [createClusterModule()] });
     const { token } = await primary.services.tokens.create({
       label: 'me',
