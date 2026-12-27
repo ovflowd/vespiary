@@ -27,7 +27,10 @@ import { effectivePolicy } from './policy.mjs';
  * @returns {Capability} Capability
  */
 const capabilityOf = suffix => {
-  if (/\/(?:check-runs|status|protection)(?:\b|\?)/.test(suffix)) {
+  if (
+    suffix.startsWith('/rules/branches/') ||
+    /\/(?:check-runs|status|protection)(?:\b|\?)/.test(suffix)
+  ) {
     return 'ci';
   }
   if (suffix.startsWith('/pulls')) {
@@ -113,6 +116,26 @@ const observeLimit = async (ctx, id, response) => {
   await checkLimit(ctx, id);
 };
 
+/** Only this reply proves absence. A generic 404 can hide denied access.
+ * @param {Awaited<ReturnType<typeof hostRequest>>} response - GitHub reply
+ * @param {string} suffix - Repository endpoint
+ * @param {string} method - HTTP verb
+ * @param {boolean} ci - Reading required checks
+ * @returns {any} The accepted body, or undefined for absent classic protection
+ */
+function repositoryBody(response, suffix, method, ci) {
+  if (
+    ci &&
+    method === 'GET' &&
+    /^\/branches\/[^/]+\/protection\/required_status_checks$/.test(suffix) &&
+    response.status === 404 &&
+    response.body?.message === 'Branch not protected'
+  ) {
+    return undefined;
+  }
+  return expectOk(response, 'GitHub request').body;
+}
+
 /**
  * Open only the configured GitHub repository.
  * @param {Context} ctx - Primary
@@ -178,7 +201,7 @@ export const githubRepository = async (ctx, project, pulls = false) => {
         maxMinutes: policy.ownershipMaxAgeMinutes,
       });
     }
-    return expectOk(response, 'GitHub request').body;
+    return repositoryBody(response, suffix, method, pulls === 'ci');
   };
   const auth = { account, token, expiresAt };
 

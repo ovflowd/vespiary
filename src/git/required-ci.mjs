@@ -1,12 +1,68 @@
 import { z } from 'zod';
 
-import { conflict } from '#core/errors.mjs';
+import { conflict, VespiaryError } from '#core/errors.mjs';
 
+import { pages } from './github-pages.mjs';
+
+const context = z.string().regex(/\S/);
+const app = z.union([z.int().positive(), z.literal(-1)]).nullable();
 const requirements = z.object({
-  checks: z.array(
-    z.object({ context: z.string(), app_id: z.number().nullable() })
+  checks: z.array(z.object({ context, app_id: app })),
+});
+const branchRule = z.object({
+  type: z.string().regex(/^[a-z][a-z0-9_]*$/),
+  parameters: z.unknown().optional(),
+});
+const parameters = z.object({
+  required_status_checks: z.array(
+    z.object({ context, integration_id: app.optional() })
   ),
 });
+
+/** A person may be asked, but missing protection cannot satisfy mandatory CI. */
+export class NoRequiredChecks extends VespiaryError {
+  /** @param {string} base - Target branch */
+  constructor(base) {
+    super(
+      'E_CONFLICT',
+      `The protection of ${base} names no required check. Add a required status check in a GitHub ruleset or classic branch protection, or turn off waitForRequiredCI for personal approvals.`
+    );
+  }
+}
+
+/** Collect every binding, even when two apps report the same context.
+ * @param {(path:string)=>Promise<any>} get - Bound repository API
+ * @param {string} base - Target branch
+ * @param {boolean} named - Whether a standing approval needs a named check
+ * @returns {Promise<z.infer<typeof requirements>>} All required checks
+ */
+async function requiredChecks(get, base, named) {
+  const branch = encodeURIComponent(base);
+  const classic = await get(
+    `branches/${branch}/protection/required_status_checks`
+  );
+  const checks =
+    classic === undefined ? [] : requirements.parse(classic).checks;
+  const active = await pages(get, `rules/branches/${branch}?`, branchRule);
+  for (const rule of active) {
+    if (rule.type !== 'required_status_checks') {
+      continue;
+    }
+    const required = parameters.parse(rule.parameters);
+    for (const check of required.required_status_checks) {
+      checks.push({
+        context: check.context,
+        app_id: check.integration_id ?? null,
+      });
+    }
+  }
+  // An explicitly empty classic rule has always allowed personal approval.
+  if (!checks.length && (named || classic === undefined)) {
+    throw new NoRequiredChecks(base);
+  }
+  return { checks };
+}
+
 const runs = z.object({
   total_count: z.number().optional(),
   check_runs: z.array(
@@ -69,15 +125,9 @@ export function passed(required, results, legacy) {
  * @returns {Promise<boolean>} Whether each required check passed
  */
 export async function requiredContexts(get, base, sha, named = false) {
-  const required = await get(
-    `branches/${encodeURIComponent(base)}/protection/required_status_checks`
-  );
+  const rule = await requiredChecks(get, base, named);
   const checks = await get(`commits/${sha}/check-runs?per_page=100`);
   const status = await get(`commits/${sha}/status?per_page=100`);
-  const rule = requirements.parse(required);
-  if (named && !rule.checks.length) {
-    throw conflict(`The protection of ${base} names no required check`);
-  }
   const latest = runs.parse(checks);
   const legacy = statuses.parse(status);
   const unread =

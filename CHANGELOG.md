@@ -4,6 +4,9 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- The merge queue now checks GitHub rulesets alongside classic branch protection and explains
+  how to configure a base branch with no required checks. Update the primary first.
+
 ## 0.1.1 (2026-12-27)
 
 Fixes for security, data safety and reliability, and a round of dashboard work.

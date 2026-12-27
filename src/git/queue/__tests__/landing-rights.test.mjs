@@ -212,6 +212,7 @@ const github = async repo => {
           ? { checks: answer.checks }
           : { message: 'Branch not protected' },
     }),
+    [`${base}/rules/branches/main`]: () => ({ body: [] }),
     [`${base}/commits/SHA/check-runs`]: () => ({
       body: {
         total_count: answer.total,
@@ -400,7 +401,11 @@ for (const driver of DRIVERS) {
     });
 
     for (const [what, change, why] of /** @type {const} */ ([
-      ['the branch is not protected', { status: 404 }, /HTTP 404/],
+      [
+        'the branch is not protected',
+        { status: 404 },
+        /main.*names no required check.*waitForRequiredCI/,
+      ],
       ['the rule names no check', { checks: [] }, /names no required check/],
       ['a check failed', { conclusion: 'failure' }, /Required CI failed/],
     ])) {
@@ -425,6 +430,23 @@ for (const driver of DRIVERS) {
         assert.equal(after, before);
       });
     }
+
+    it('asks after missing protection but keeps mandatory CI even for a person', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await queued(t, ['one'], { waitForRequiredCI: true });
+      const { answer } = await github(repo);
+      answer.status = 404;
+      const before = await main(repo);
+      await passes(repo);
+      const stopped = await entry(repo);
+      assert.match(String(stopped.reason), /main.*waitForRequiredCI/);
+      const requests = await open(repo);
+      assert.equal(requests, 1);
+      await approve(repo, ADA);
+      await passes(repo);
+      const after = await main(repo);
+      assert.equal(after, before);
+    });
 
     for (const [what, change, reason] of /** @type {const} */ ([
       ['has not reported', { conclusion: undefined }, WAITS],

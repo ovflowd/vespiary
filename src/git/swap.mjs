@@ -104,6 +104,8 @@ function hostToken(transport, host) {
 }
 /** A fast-forward pins the old tip only with a single parent and a host
  * policy that forbids both rewinds and deletion, including by admins.
+ * Active branch rules omit bypass actors. Without classic protection we
+ * cannot verify administrator enforcement, so keep the explicit Git lease.
  * @param {FetchLike} request - Host client
  * @param {{host:string,path:string,base:string,method?:string,token:string}} repo - Verified remote
  * @returns {Promise<boolean>}
