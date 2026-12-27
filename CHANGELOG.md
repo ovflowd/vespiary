@@ -15,21 +15,26 @@ All notable changes to Vespiary are listed here.
   needed** (1 to 5) and **Approvals of people who had a part count**. An upgraded installation
   starts with 1 and off, which is what it did before; a new one starts with it on. Only owners
   change them. Loosening one asks for a passkey, and so does giving a project a value of its own
-  other than 5 approvals or No.
+  other than 5 approvals or No, removing one that equals the default, deleting a project with such
+  a value or a stricter one, and putting a project with a looser rule on its repository.
 - Approving, then losing the right or the passkey, takes the approval back, also a standing one.
   A standing approval also ends when one of these settings changes.
 - A request to land that somebody answers with anything but yes now holds the job against every
   approval, until that person approves it or an owner selects **Withdraw rejection**. Before, it
-  only stopped standing approvals.
-- Releases up to 0.1.0 ignore the two settings. Set **Approvals needed** back to 1 before you go
-  back to one, and update all cluster members before you raise it.
+  only stopped standing approvals. An owner who had a part in the work can withdraw another
+  person's only where they could approve it.
+- Releases up to 0.1.0 ignore the two settings. So do the 0.3.0 release candidates, which are older
+  than 0.1.0 because the version numbers started again. Set **Approvals needed** back to 1 before
+  you go back to one of these, and update all cluster members before you raise it. A member on one
+  that joins later raises an alert.
 - Work that waits for a person no longer holds up its branch. It steps aside, the rest lands, and
   only work that depends on it waits. It is not rebuilt or checked again until it is approved.
   Work that an agent repaired still holds up its branch.
 - An approval now counts for the reviewed commit, not for one tested candidate. When the target
   moves, the queue builds the work again, runs the checks again and lands it without asking again,
   unless an agent or a command had to change something to make it fit, a merge driver such as
-  `union` was needed to avoid a conflict, or the target was rewritten.
+  `union` was needed to avoid a conflict, or the target was rewritten. A project with no checks
+  that does not wait for required CI is asked again.
 - In a batch, approved work no longer waits for members that are not approved. It leaves the batch
   and is tested without them.
 - A return to 0.1.0 counts only approvals given for exactly the commit an entry has, so work that

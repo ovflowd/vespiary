@@ -51,6 +51,8 @@ export interface Auth {
   /** When a passkey last signed this session in or confirmed in it. */
   authenticatedAt?: number;
   credentialId?: string | null;
+  /** The passkey that last confirmed in the session. An approval keeps it. */
+  confirmedWith?: string | null;
   /** The person whose passkey started a web session. */
   personId?: string | null;
   personName?: string | null;

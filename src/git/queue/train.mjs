@@ -18,10 +18,13 @@ export function restack(lane) {
       continue;
     }
     const previous = byId.get(e.stackedOn);
-    if (
-      !['waiting', 'rebasing', 'checking'].includes(e.state) ||
-      (previous?.state === 'landed' && previous.candidate === e.base)
-    ) {
+    const landedBelow =
+      previous?.state === 'landed' && previous.candidate === e.base;
+    if (landedBelow) {
+      // What it is built on is the target now, so approvals need that commit.
+      e.under = e.base;
+    }
+    if (!['waiting', 'rebasing', 'checking'].includes(e.state) || landedBelow) {
       delete e.stackedOn;
       delete e.deferred;
       continue;

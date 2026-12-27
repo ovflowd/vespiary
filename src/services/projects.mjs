@@ -14,7 +14,7 @@ import { forUpdate } from '#store/sql.mjs';
 
 import { raiseOnce } from './alert-lifecycle.mjs';
 import { SERIALIZABLE, SOURCE_WRITE_KIND } from './constants.mjs';
-import { assertProjectRules } from './landing-rules.mjs';
+import { assertProjectRemoval, assertProjectRules } from './landing-rules.mjs';
 import {
   serializeOverrides,
   overrideSchema,
@@ -459,11 +459,12 @@ const closeWrites = async ({ store, tx, clock }, projectId) => {
  * jobs keep their project id for history, and its pending writes back are
  * closed.
  *
- * @param {ServiceDeps} deps - The store and transactor
+ * @param {ProjectDeps} deps - Project services
  * @param {string} id - The project id
+ * @param {{ confirmLoosening?: ConfirmLoosening }} [options] - As of `update`
  * @returns {Promise<Project>} The removed project
  */
-const remove = (deps, id) =>
+const remove = (deps, id, { confirmLoosening } = {}) =>
   deps.tx.run(async () => {
     const project = await get(deps, id, { idOnly: true });
     const active = await deps.store.get(
@@ -477,6 +478,7 @@ const remove = (deps, id) =>
       );
     }
 
+    await assertProjectRemoval(deps, project, confirmLoosening);
     await deps.store.run('DELETE FROM projects WHERE id = ?', [project.id]);
     // A mapping names the project by id; left behind, it would keep its git
     // account in use.

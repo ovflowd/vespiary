@@ -68,7 +68,7 @@ export async function integrate(ctx, p, work, source) {
   }
   await git(['init', '--bare', '--quiet'], options);
   await git(['fetch', '--no-tags', '--', p.source, base, e.head], options);
-  const approvals = await carriedApprovals(options, base, e);
+  const approvals = await carriedApprovals(options, base, e, policy);
   e.approvals = approvals;
   e.repairs = await heldRepairs(ctx, options, lane, { entry: e, source });
   // A fast-forward lands every commit above the target, so the reviewed diff

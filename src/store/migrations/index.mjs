@@ -80,6 +80,7 @@ import * as accessGroups from './081_access_groups.mjs';
 import * as personTokens from './082_person_tokens.mjs';
 import * as personGit from './083_person_git.mjs';
 import * as landingRules from './084_landing_rules.mjs';
+import * as confirmingPasskey from './085_confirming_passkey.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -167,4 +168,5 @@ export const MIGRATIONS = [
   personTokens,
   personGit,
   landingRules,
+  confirmingPasskey,
 ];

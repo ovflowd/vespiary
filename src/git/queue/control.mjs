@@ -1,11 +1,19 @@
 import { z } from 'zod';
 
+import { listed } from '#access/sensitive.mjs';
 import { baseBranch } from '#config/sections/merge-queue.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 
 import { contributors } from '../contributors.mjs';
 import { saveControl } from './adoption.mjs';
-import { holdsRight, NEEDS_OWNER, settle, turnedDownBy } from './approvals.mjs';
+import {
+  holdsRight,
+  landingRight,
+  namesOf,
+  NEEDS_OWNER,
+  settle,
+  turnedDownBy,
+} from './approvals.mjs';
 import { settleBatches } from './batch.mjs';
 import {
   assertIdle,
@@ -163,7 +171,8 @@ const configure = async (ctx, p, lane, { input, actor, passkey }) => {
 /** An owner takes back every rejection of an entry, so it can be approved.
  * What those who said no had approved before, standing or not, stays gone. An
  * older round cannot speak for a newer one, so only work that waits for a
- * decision takes this.
+ * decision takes this. Another person's rejection is taken back only by someone
+ * who may approve the work.
  * @param {ModuleContext} ctx - Daemon
  * @param {Lane} lane - Project queue
  * @param {string} id - Turned down work
@@ -180,6 +189,14 @@ async function withdrawRejection(ctx, lane, id, actor) {
     );
   }
   const { vetoes } = await turnedDownBy(ctx, lane, entry);
+  const others = vetoes.filter(by => by !== actor);
+  if (others.length) {
+    const { denied } = await landingRight(ctx, lane, entry, actor);
+    if (denied) {
+      const names = await namesOf(ctx, others);
+      throw forbidden(`${listed(names)} turned this down. ${denied}`);
+    }
+  }
   const rounds = lane.entries.filter(
     row => row === entry || (row.series && row.series === entry.series)
   );

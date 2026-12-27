@@ -777,12 +777,23 @@ and an owner's session can each create another sign-in for an owner, and that on
 now, keep such a token as you would keep an owner's passkey, and set up the
 [agent user](#agent-user), so that jobs cannot open the socket.
 
-Two limits of the [landing approval rule](merge-queue.md#authorize-landing) are accepted:
+An approval or grant is tied to the passkey that last confirmed in its owner's session, so removing
+that passkey ends it.
 
-- Removing a project and adding it again drops the stricter rule it had, without a passkey. The
-  rule for all projects applies again.
-- An approval is tied to the passkey its owner's session signed in with, also where another of
-  their passkeys confirmed it. Removing the first one ends the approval, removing the other does not.
+A project's own [landing approval rule](merge-queue.md#authorize-landing) cannot be left behind by
+way of the project or its repository. These need the same passkey confirmation on the dashboard as
+loosening the rule:
+
+- deleting a project that has a value of its own, equal to or stricter than the one for all
+  projects,
+- changing the source of such a project to another repository,
+- adding a project, or changing a project's source, on a repository where another project has a
+  stricter rule than it would have.
+
+Two sources are the same repository when they differ only in transport, login, port, letter case,
+a trailing slash or `.git`. This does **not** cover another host name or SSH alias for the same
+server, a mirror, a fork, or the old address of a renamed repository. Nor does it change projects
+that already share a repository: each keeps its own rule, so set the rule on all of them.
 
 The reserved `land` decision records the tested base and candidate or a time-limited grant.
 Every landing approval links to the change on the Git host, or says that Vespiary has no link. The

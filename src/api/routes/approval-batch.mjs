@@ -234,7 +234,7 @@ export async function answerDecision(ctx, auth, pending, { now, ...answer }) {
       `Land the tested work of the decision ${pending.ref}`,
       now
     );
-    const passkey = auth.credentialId;
+    const passkey = auth.confirmedWith;
     await notePasskey(ctx, pending, { by: actor, passkey });
   }
   // The route asked before. What is vouched for below is checked here, in case

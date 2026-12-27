@@ -69,6 +69,7 @@ const session = (t, id) => ({
   via: 'web',
   authenticatedAt: t.clock.now(),
   credentialId: `key-${id}`,
+  confirmedWith: `key-${id}`,
   personId: id,
   personRoles: ['owner'],
   personPermissions: null,

@@ -3,6 +3,7 @@ import { decisionDetail } from '#services/decisions.mjs';
 
 import { approver, landingRight, mayApprove, settle } from './approvals.mjs';
 import { batchBinding, landingRange, leaderOf } from './batch.mjs';
+import { checkedAgain } from './carried-approvals.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { addApproval, boundTo } from './entry-approvals.mjs';
 import { comparison, digest, policyFor, projectPage } from './policy.mjs';
@@ -22,7 +23,9 @@ const PASSKEYS = 'landing.passkey';
  * @param {Approval} approval - Request about to be answered
  * @param {{by:string,passkey?:string|null}} given - Who answers, and with what */
 export const notePasskey = async (ctx, approval, { by, passkey }) => {
-  await ctx.services.kv.set(PASSKEYS, approval.id, { by, passkey });
+  // Two people can answer one request at once: the one who loses the race
+  // must not replace the other's.
+  await ctx.services.kv.set(PASSKEYS, `${approval.id}:${by}`, { passkey });
 };
 
 /** @param {Lane} lane - Current settings and target
@@ -53,11 +56,15 @@ const takeAnswer = async (ctx, lane, entry, { approval, by }) => {
   if (denied) {
     return false;
   }
-  const noted = await ctx.services.kv.get(PASSKEYS, approval.id);
+  const noted = await ctx.services.kv.get(PASSKEYS, `${approval.id}:${by}`);
+  // Without one, nothing could ever take the approval back.
+  if (!noted?.passkey) {
+    return false;
+  }
   addApproval(entry, {
     by,
     at: Number(approval.decidedAt),
-    passkey: noted?.by === by ? (noted.passkey ?? undefined) : undefined,
+    passkey: noted.passkey,
     ...boundTo(lane, entry),
   });
   const project = await ctx.services.projects.get(lane.project);
@@ -133,6 +140,21 @@ const landingFacts = async (ctx, lane, entry, key) => {
   return { key, base: lane.base, commits, change: comparison(page, commits) };
 };
 
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - Tested candidate
+ * @returns {Promise<string|undefined>} Why an approval of it does not carry over to a rebuilt commit */
+const boundToCommit = async (ctx, lane, entry) => {
+  if (entry.repair) {
+    return 'An agent changed this work to make it fit';
+  }
+  const project = await ctx.services.projects.get(lane.project);
+  const policy = await policyFor(ctx, project);
+  return checkedAgain(policy)
+    ? undefined
+    : 'Nothing checks this work again once it is rebuilt';
+};
+
 /** The stored decision, or a new one if nobody answered it in time. One that
  * waits since before decisions named the page of the change is asked again.
  * @param {ModuleContext} ctx - Daemon
@@ -160,8 +182,9 @@ const approvalFor = async (ctx, lane, entry, key) => {
     ? ' The standing approval waits for required checks that have not passed. It still lands this if they pass before anybody answers. Any answer but yes stops it.'
     : '';
 
-  const scope = entry.repair
-    ? 'An agent changed this work to make it fit, so the approval is for this commit only.'
+  const bound = await boundToCommit(ctx, lane, entry);
+  const scope = bound
+    ? `${bound}, so the approval is for this commit only.`
     : 'The approval is for the reviewed change: if the target moves first, the queue builds it again and runs the checks again.';
 
   return ctx.services.approvals.createDecision(
@@ -171,7 +194,7 @@ const approvalFor = async (ctx, lane, entry, key) => {
       options: [
         {
           label: LAND,
-          consequence: entry.repair
+          consequence: bound
             ? 'Authorize this tested candidate only.'
             : 'Authorize this reviewed change.',
           action: {

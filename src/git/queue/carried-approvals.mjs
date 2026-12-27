@@ -30,24 +30,37 @@ async function onSameHistory(options, base, approvals) {
   return kept;
 }
 
-/** An approval from an earlier target also needs a change that Git still merges
- * without a merge driver. Else lines land together that nobody saw together.
+/** @param {{checks:string[][],waitForRequiredCI:boolean}} policy - Queue settings
+ * @returns {boolean} Whether anything checks work again once it is rebuilt */
+export const checkedAgain = ({ checks, waitForRequiredCI }) =>
+  checks.length > 0 || waitForRequiredCI;
+
+/** An approval from an earlier target needs a check on the new one, and a change
+ * that Git still merges without a merge driver. Else lines land together that
+ * nobody saw or tested together.
  * @param {GitOptions} options - Private repo with the target and the change
  * @param {string} base - Where the candidate is built
  * @param {Entry} e - Reviewed work
+ * @param {Parameters<typeof checkedAgain>[0]} policy - Queue settings
  * @returns {Promise<Entry['approvals']>} Those that carry over to this target */
-export async function carriedApprovals(options, base, e) {
+export async function carriedApprovals(options, base, e, policy) {
   if (!e.approvals) {
     return;
   }
   const kept = await onSameHistory(options, base, e.approvals);
-  const earlier = kept.some(approval => approval.base !== base);
-  if (!earlier || !e.reviewedBase) {
+  const here = kept.filter(approval => approval.base === base);
+  if (here.length === kept.length) {
+    return kept;
+  }
+  if (!checkedAgain(policy)) {
+    return here;
+  }
+  if (!e.reviewedBase) {
     return kept;
   }
   /** @type {Run} */
   const run = (args, input) => git(args, { ...options, input });
   const range = { base, head: String(e.head), fork: e.reviewedBase };
   const unaided = await mergesUnaided(run, range);
-  return unaided ? kept : kept.filter(approval => approval.base === base);
+  return unaided ? kept : here;
 }

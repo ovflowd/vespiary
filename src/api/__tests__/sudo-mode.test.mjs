@@ -388,6 +388,12 @@ const seed = async () => {
     ],
   });
   await mkdir(join(d.home, 'folder'));
+  const pinned = await projects.create({
+    name: 'pinned',
+    sourceKind: 'git',
+    source: 'https://github.com/example/pinned.git',
+    providerOverrides: { rules: { countOwnApprovals: false } },
+  });
   const local = await projects.create({
     name: 'local',
     sourceKind: 'path',
@@ -508,6 +514,7 @@ const seed = async () => {
     rita: rita.id,
     reviewers: reviewers.id,
     web: web.id,
+    pinned: pinned.id,
     local: local.id,
     account: account.id,
     own: own.id,
@@ -987,6 +994,12 @@ const cases = () => [
     sentence: 'Change Default branch in the project web',
     token: true,
   },
+  {
+    route: 'DELETE /api/v1/projects/:id',
+    path: `/projects/${ids.pinned}`,
+    sentence:
+      'Delete the project pinned, which has a landing approval rule of its own',
+  },
   // It runs right before the checks, so it can switch one off.
   {
     route: 'PATCH /api/v1/projects/:id',
@@ -1241,14 +1254,15 @@ const inBrowser = target => async (method, path, body) => {
 };
 
 /**
- * Whether a case is a landing itself or adds checks, which even the CLI on
- * the server may not approve.
+ * Whether a case is a landing itself, takes a project's landing rule away or
+ * adds checks, which even the CLI on the server may not do.
  *
  * @param {Case} item - The case
  * @returns {boolean} True for one
  */
 const lands = item =>
   item.route === 'POST /api/v1/merge-queue' ||
+  item.route === 'DELETE /api/v1/projects/:id' ||
   [LAND, ADD].includes(/** @type {any} */ (item.body)?.option);
 
 /**

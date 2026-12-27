@@ -134,6 +134,7 @@ const choose = async (repo, id, option, name = 'one') => {
       via: 'web',
       authenticatedAt: t.clock.now(),
       credentialId: signedIn,
+      confirmedWith: signedIn,
       personId: id,
       personRoles: roles,
       personPermissions: null,
@@ -334,15 +335,7 @@ for (const driver of DRIVERS) {
       const repo = await queued(t, ['one'], { approvalMode: 'per-entry' });
       await passes(repo);
       const { decisionRef } = await entry(repo);
-      const request = await t.services.approvals.get(String(decisionRef));
-      await t.services.approvals.decide(request.id, {
-        approve: true,
-        option: 'Land tested commit',
-        passkeyConfirmed: true,
-        by: ADA,
-        via: 'web',
-        roles: ['owner'],
-      });
+      await choose(repo, 'ada', LAND);
       await t.services.people.remove('ada');
       const before = await main(repo);
       await passes(repo);
@@ -516,21 +509,12 @@ for (const driver of DRIVERS) {
       const { ctx, p } = repo;
       await control(ctx, { action: 'revoke', id: p.id }, ADA, true);
       await passes(repo);
-      const { decisionRef } = await entry(repo);
-      const request = await t.services.approvals.get(String(decisionRef));
       repo.hooks.required = async () => false;
       await control(ctx, { action: 'grant', id: p.id }, ADA, true);
       await passes(repo);
       const waiting = await entry(repo);
       assert.match(String(waiting.reason), WAITS);
-      await t.services.approvals.decide(request.id, {
-        approve: true,
-        option: 'Land tested commit',
-        passkeyConfirmed: true,
-        by: ADA,
-        via: 'web',
-        roles: ['owner'],
-      });
+      await choose(repo, 'ada', LAND);
       await passes(repo);
       const done = await entry(repo);
       assert.equal(done.state, 'landed');

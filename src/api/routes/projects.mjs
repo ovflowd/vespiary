@@ -172,7 +172,9 @@ const updateProject = async (ctx, request) => {
  */
 const deleteProject = async (ctx, request, reply) => {
   const { id } = validate(idParams, request.params, 'params');
-  const project = await ctx.services.projects.remove(id);
+  const project = await ctx.services.projects.remove(id, {
+    confirmLoosening: confirmLoosening(ctx, authOf(request)),
+  });
   await audit(ctx.services, request, {
     action: 'project.delete',
     target: project.id,
@@ -215,6 +217,8 @@ const ROUTES = [
     method: 'DELETE',
     url: '/projects/:id',
     preHandler: requireAdmin(),
+    // Only for a project with a landing approval rule of its own.
+    sensitive: { lines: ['landing'] },
     handler: deleteProject,
   },
 ];

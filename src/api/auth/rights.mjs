@@ -45,6 +45,7 @@ export const authOfSession = session => ({
   principal: session.personId ?? undefined,
   authenticatedAt: session.createdAt,
   credentialId: session.credentialId,
+  confirmedWith: session.confirmedWith,
   personId: session.personId,
   personName: session.personName,
   personRoles: session.personRoles,

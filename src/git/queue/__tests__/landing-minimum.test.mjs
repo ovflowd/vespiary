@@ -10,6 +10,7 @@ import { DRIVERS } from '#test/stores.mjs';
 import { turnedDownBy } from '../approvals.mjs';
 import { control } from '../control.mjs';
 import { addApproval, approvalsOf } from '../entry-approvals.mjs';
+import { notePasskey } from '../landing-decision.mjs';
 import { processProject } from '../processor.mjs';
 import { readLane, saveLane } from '../state.mjs';
 import { entriesOf, lab, submitAll } from './queue-lab.mjs';
@@ -122,6 +123,21 @@ const tested = async (
 
   return { ...repo, ids, passes, entry, approve, grant, held };
 };
+
+/** Choose to land, as the decision stores it once a passkey confirmed.
+ * @param {TestServices} t - Services
+ * @param {string} ref - Request
+ * @param {string} by - Who
+ * @returns {Promise<unknown>} The answered request */
+const choose = (t, ref, by) =>
+  t.services.approvals.decide(ref, {
+    approve: true,
+    option: 'Land tested commit',
+    passkeyConfirmed: true,
+    by,
+    via: 'web',
+    roles: ['owner'],
+  });
 
 /** Answer the open request with Keep parked.
  * @param {TestServices} t - Services
@@ -263,8 +279,9 @@ for (const driver of DRIVERS) {
 
     it('needs the full number for every job of a batch', async () => {
       await using t = await createTestServices({ driver });
+      // With a check, so approvals stay when the job left behind is rebuilt.
       const repo = await tested(t, {
-        policy: { batchSize: 2 },
+        policy: { batchSize: 2, checks: [['npm', 'test']] },
         names: ['one', 'two'],
       });
       await repo.approve(ADA);
@@ -356,6 +373,35 @@ for (const driver of DRIVERS) {
         await repo.held();
       });
     }
+
+    it('keeps each answer its own passkey when two people answer at once', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await tested(t);
+      const { decisionRef } = await repo.entry();
+      const request = await t.services.approvals.get(String(decisionRef));
+      await notePasskey(repo.ctx, request, { by: ADA, passkey: 'key-ada' });
+      // The one who loses the race noted theirs first all the same.
+      await notePasskey(repo.ctx, request, { by: BEA, passkey: 'key-bea' });
+      await choose(t, request.id, ADA);
+      await repo.passes();
+      const { approvals } = await repo.entry();
+      assert.deepEqual(
+        approvals?.map(given => [given.by, given.passkey]),
+        [[ADA, 'key-ada']]
+      );
+    });
+
+    it('does not count an answer that no passkey is known for', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await tested(t, { rules: { minApprovals: 1 } });
+      const { decisionRef } = await repo.entry();
+      await choose(t, String(decisionRef), ADA);
+      await repo.passes();
+      await repo.held();
+      const asked = await repo.entry();
+      assert.deepEqual(approvalsOf(asked), []);
+      assert.notEqual(asked.decisionRef, decisionRef);
+    });
 
     it('lets a rejection hold work against every approval until it is withdrawn', async () => {
       await using t = await createTestServices({ driver });
@@ -491,6 +537,67 @@ for (const driver of DRIVERS) {
       await repo.passes();
       await repo.held();
     });
+
+    it('takes no withdrawal of another rejection from the author while somebody else can approve', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await tested(t, {
+        rules: { minApprovals: 1, countOwnApprovals: false },
+        policy: { approvalMode: 'standing' },
+      });
+      await addOwner(t, 'cy');
+      await passkey(t, 'cy');
+      await park(t, repo, BEA);
+      await repo.grant();
+      t.clock.advance(1);
+      await nextRound(repo, repo.ids.one);
+      await repo.passes(2);
+      const lane = await readLane(repo.ctx, repo.p);
+      const next = structuredClone(lane);
+      for (const e of next.entries) {
+        e.people = ['person:cy'];
+      }
+      await saveLane(repo.ctx, lane, next);
+      await repo.passes(3);
+      await assert.rejects(withdrawOn(repo, 'two', 'person:cy'), {
+        code: 'E_FORBIDDEN',
+        message:
+          'bea turned this down. This continues work you queued or wrote, so another person has to approve it.',
+      });
+      await repo.passes();
+      await repo.held();
+      await withdrawOn(repo, 'two');
+    });
+
+    for (const how of /** @type {const} */ ([
+      'nobody else can approve',
+      'own approvals count',
+    ])) {
+      it(`lets the author withdraw another rejection when ${how}`, async () => {
+        await using t = await createTestServices({ driver });
+        const countOwnApprovals = how === 'own approvals count';
+        const repo = await tested(t, {
+          rules: { minApprovals: 1, countOwnApprovals },
+        });
+        const lane = await readLane(repo.ctx, repo.p);
+        const next = structuredClone(lane);
+        next.entries[0].people = [ADA];
+        await saveLane(repo.ctx, lane, next);
+        await park(t, repo, BEA);
+        if (!countOwnApprovals) {
+          await t.services.people.update('bea', { roles: ['member'] });
+          // For a day Bea still counts as somebody who could.
+          await assert.rejects(withdrawOn(repo, 'one'), {
+            code: 'E_FORBIDDEN',
+          });
+          t.clock.advance(25 * 3_600_000);
+        }
+        await withdrawOn(repo, 'one');
+        await repo.approve(ADA);
+        await repo.passes();
+        const done = await repo.entry();
+        assert.equal(done.state, 'landed', done.reason);
+      });
+    }
 
     it('takes back nothing said about a newer round on an older one', async () => {
       await using t = await createTestServices({ driver });
@@ -730,6 +837,17 @@ for (const driver of DRIVERS) {
         code: 'E_INVALID',
         message: /^old runs Vespiary 0\.0\.1/,
       });
+      // Numbered before the numbering started again.
+      await t.services.nodes.register({
+        id: 'old',
+        name: 'old',
+        role: 'standalone',
+        version: '0.3.0-rc.11',
+      });
+      await assert.rejects(set(t, { minApprovals: 2 }), {
+        code: 'E_INVALID',
+        message: /^old runs Vespiary 0\.3\.0-rc\.11/,
+      });
       await t.services.nodes.register({
         id: 'old',
         name: 'old',
@@ -775,7 +893,8 @@ for (const driver of DRIVERS) {
       await assert.rejects(write({ minApprovals: 1 }), forbidden);
       await assert.rejects(write({ minApprovals: 5 }), { code: 'E_INVALID' });
       await write({ countOwnApprovals: false });
-      await write(undefined);
+      // Like the default today, and it would stay when that gets looser.
+      await assert.rejects(write(undefined), forbidden);
       // Stricter than the default today, and it would stay when that goes up.
       for (const id of ['ada', 'bea']) {
         await addOwner(t, id);

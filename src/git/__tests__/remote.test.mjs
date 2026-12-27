@@ -3,12 +3,32 @@ import { describe, it } from 'node:test';
 
 import {
   parseRemote,
+  repositoryOf,
   repoWebUrl,
   rewriteConfig,
   safeRemote,
 } from '#git/remote.mjs';
 
 describe('git remotes', () => {
+  it('names one repository the same however its address is written', () => {
+    for (const source of [
+      'https://git.example.com/Team/Repo.git',
+      'http://git.example.com:8080//team/repo/',
+      'git@git.example.com:team/repo',
+      'ssh://git@git.example.com.:2222/team/repo.git',
+    ]) {
+      assert.equal(repositoryOf(source), 'git.example.com/team/repo', source);
+    }
+    assert.equal(
+      repositoryOf('file:///srv/repo.git/'),
+      repositoryOf('file:///srv/repo')
+    );
+    assert.notEqual(
+      repositoryOf('https://git.example.com/team/repo'),
+      repositoryOf('https://mirror.example.com/team/repo')
+    );
+  });
+
   it('finds the host and path of every source form', () => {
     assert.deepEqual(parseRemote('git@github.com:acme/web.git'), {
       host: 'github.com',
