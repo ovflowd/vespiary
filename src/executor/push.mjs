@@ -185,14 +185,16 @@ const isLimited = ({ body }) =>
  * @returns {Error} Refuse ambiguous answers without including host data.
  */
 const unknownProtection = (branch, response) => {
+  // Keep the cause first. A branch containing "key" followed by a colon
+  // looks like a credential assignment and redaction consumes the next word.
   const reason = `cannot verify branch protection for ${branch}`;
   if (response && isLimited(response)) {
-    return unavailable(`${reason}: the Git host limits requests`);
+    return unavailable(`the Git host limits requests: ${reason}`);
   }
   return response &&
     (response.status === 401 ||
       canAskAgain(new HostHttpError(response, reason)))
-    ? unavailable(`${reason}: HTTP ${response.status}`)
+    ? unavailable(`HTTP ${response.status}: ${reason}`)
     : conflict(`push refused: ${reason}`);
 };
 
@@ -204,7 +206,7 @@ const unknownProtection = (branch, response) => {
 const noAnswer = branch => error => {
   throw canAskAgain(error)
     ? unavailable(
-        `cannot verify branch protection for ${branch}: the Git host did not answer`,
+        `the Git host did not answer: cannot verify branch protection for ${branch}`,
         error
       )
     : unknownProtection(branch);

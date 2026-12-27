@@ -210,7 +210,7 @@ export async function publishFinalCommit(input, enabled) {
   throw conflict('Publication retries exhausted');
 }
 
-/** @typedef {{branch:string,landedTip?:string}} Published - The branch that holds the commit, and where a landed branch was that it left */
+/** @typedef {{branch:string,landedTip?:string,leftBehindTip?:string}} Published - Published branch and evidence about the branch left behind */
 
 /**
  * Leaves the branch of a series alone when its work landed. The fix goes to a
@@ -237,9 +237,8 @@ export async function publishRound(input, jobId, { retry, moved } = {}) {
       /** @type {Error & {details?:{tip?:string,unverifiedTip?:string}}} */ (
         error
       );
-    const unverified = Boolean(
-      details?.unverifiedTip && details.unverifiedTip === input.start
-    );
+    const leftBehindTip = details?.unverifiedTip;
+    const unverified = Boolean(leftBehindTip && leftBehindTip === input.start);
     const leaves =
       unverified || message === SHARED_TIP || (moved && message === DIVERGED);
     if (!leaves || first || branch === fresh) {
@@ -254,7 +253,9 @@ export async function publishRound(input, jobId, { retry, moved } = {}) {
       },
       retry === true
     );
-    return { branch: fresh, landedTip: details?.tip };
+    return unverified
+      ? { branch: fresh, leftBehindTip }
+      : { branch: fresh, landedTip: details?.tip };
   }
 }
 

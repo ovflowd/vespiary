@@ -611,7 +611,9 @@ nonempty set of compatible rules, a matching leased tip and a current creation r
 GitHub.com activity. A satellite without that record cannot advance such a branch. A tip change
 invalidates the creation record. If the protected tip still matches the reviewed commit but the
 primary cannot verify ownership, a review fix can publish to its own new branch after the usual
-creation checks. It leaves the reviewed branch untouched. Archive restores still refuse any rule. The merge queue's separate
+creation checks. It leaves the reviewed branch untouched. Refreshing that branch at the same commit
+keeps the review active. This does not count as a merge or allow deletion without dismissing the review.
+Archive restores still refuse any rule. The merge queue's separate
 authorization and checks for updating the base are unchanged.
 
 **Hosts must enforce server-side branch protection**, including creation of missing bases.

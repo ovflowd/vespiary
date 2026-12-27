@@ -67,6 +67,13 @@ it('skips npm by default and for all file snapshots even with opt-in', async t =
     reviewInstall: true,
   });
   assert.equal(enabled.reviewInstall, true);
+  const explicit = await setupSpec(runtime, {
+    job,
+    project: { ...enabled, setupCommand: 'pnpm install --frozen-lockfile' },
+    workspace,
+  });
+  assert.equal(explicit?.command, 'pnpm install --frozen-lockfile');
+  assert.equal(explicit?.reviewInstall, false);
   for (const sourceKind of /** @type {const} */ (['scp', 'sftp', 'smb'])) {
     const result = await setupSpec(runtime, {
       job,

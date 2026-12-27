@@ -7,8 +7,11 @@ import { it } from 'node:test';
 
 import { createLogger } from '#core/logger.mjs';
 import { watchPush } from '#git/branches/ownership.mjs';
+import { refreshPulls } from '#git/delivery.mjs';
+import { hostDeps } from '#git/host-deps.mjs';
 import { createSourceRepo, git } from '#test/executor.mjs';
 import { createFakeHost } from '#test/fake-git-host.mjs';
+import { by, changes, finding, finish, head, report } from '#test/review.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { finalizeWorkspace } from '../finalize.mjs';
@@ -157,8 +160,13 @@ it('publishes the fix of landed work to a branch of its own, where the next roun
   assert.equal(tip(own), second.commit);
 });
 
-it('publishes consecutive protected review fixes and retries on a fresh branch', async t => {
-  for (const retry of [false, true]) {
+it('keeps consecutive protected fixes under review across refresh after publication or retry', async t => {
+  for (const [retry, owner] of [
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ]) {
     await using services = await createTestServices();
     const api = 'https://api.github.com';
     const url = 'https://github.com/acme/demo.git';
@@ -166,6 +174,10 @@ it('publishes consecutive protected review fixes and retries on a fresh branch',
       name: 'demo',
       sourceKind: 'git',
       source: url,
+      defaultBranch: 'main',
+      providerOverrides: {
+        review: { convergence: owner ? 'converge' : 'strict' },
+      },
     });
     const protection = { type: /** @type {const} */ ('github'), api };
     const account = {
@@ -208,10 +220,51 @@ it('publishes consecutive protected review fixes and retries on a fresh branch',
     };
     const { fixOf, tip, env, project: local } = await setup(t, services, probe);
     const initial = tip(branch);
-    const fresh = 'vespiary/j_0000000000000000000002-r1';
+    const { queue, reviews, jobs, kv, git: accounts } = services.services;
+    await accounts.createAccount({
+      label: 'gh',
+      host: 'github.com',
+      hostType: 'github',
+      method: 'token',
+      secret: 'fake',
+      isDefault: true,
+    });
+    const work = await queue.enqueue(
+      { project: project.id, title: 'work', prompt: 'edit', branch },
+      by
+    );
+    await finish(services, 'work', {
+      commit: initial,
+      pushed: true,
+      pullRequest: { number: 12, state: 'open' },
+    });
+    await kv.set('git-pulls', work.id, {
+      source: url,
+      project: project.id,
+      branch,
+      number: 12,
+    });
+    /** @param {string} commit - Head being reviewed
+     * @returns {Promise<string>} Queued fix ID */
+    const requestFix = async commit => {
+      await reviews.tick();
+      const verdict = owner
+        ? report(commit, [finding()])
+        : changes.replace(head, commit);
+      await finish(services, verdict, {
+        baseCommit: commit,
+      });
+      await reviews.tick();
+      const [fix] = await queue.list();
+      assert.equal(fix.metadata.fixCommit, commit);
+      return fix.id;
+    };
+    const firstId = await requestFix(initial);
+    const first = await fixOf(firstId, branch);
     const repo = `${api}/repos/acme/demo`;
     const rules = [{ type: 'required_signatures' }];
-    const host = createFakeHost({
+    /** @type {Parameters<typeof createFakeHost>[0]} */
+    const routes = {
       [`GET ${repo}/activity`]: {
         body: [
           {
@@ -229,8 +282,14 @@ it('publishes consecutive protected review fixes and retries on a fresh branch',
       [`GET ${repo}/rules/branches/${encodeURIComponent(branch)}`]: {
         body: rules,
       },
-      [`GET ${repo}/rules/branches/${encodeURIComponent(fresh)}`]: () => ({
-        body: blocked ? [{ type: 'creation' }] : rules,
+      [`GET ${repo}/pulls/12`]: () => ({
+        body: {
+          number: 12,
+          state: 'open',
+          merged_at: null,
+          head: { sha: tip(branch), ref: branch },
+          base: { ref: 'main' },
+        },
       }),
       [`POST ${api}/graphql`]: {
         body: {
@@ -244,18 +303,37 @@ it('publishes consecutive protected review fixes and retries on a fresh branch',
           },
         },
       },
-    });
+    };
+    const host = createFakeHost(routes);
     const mock = t.mock.method(globalThis, 'fetch', host.fetch);
     let blocked = retry;
     await observe(branch, initial, Date.now() - 1000);
-    const first = await fixOf('j_0000000000000000000001', branch);
+
     const one = await first.push();
     assert.equal(one.pushed, true, one.error ?? '');
     assert.equal(tip(branch), one.commit);
-    const id = 'j_0000000000000000000002';
+    assert.ok(one.commit);
+    await finish(services, 'B1 fixed: first', {
+      commit: one.commit,
+      pushed: true,
+    });
+    const id = await requestFix(one.commit);
+    const fresh = `vespiary/${id}-r1`;
+    routes[`GET ${repo}/rules/branches/${encodeURIComponent(fresh)}`] = () => ({
+      body: blocked ? [{ type: 'creation' }] : rules,
+    });
     const second = await fixOf(id, branch);
     const two = await second.push();
     assert.ok(two.commit);
+    const saved = await finish(
+      services,
+      'B1 fixed: second\nSweep site: src/feature.mjs#save',
+      {
+        ...two,
+        mergeBranch: two.branch,
+        gitError: two.error,
+      }
+    );
     if (retry) {
       assert.match(two.error ?? '', /creation/);
       blocked = false;
@@ -276,6 +354,7 @@ it('publishes consecutive protected review fixes and retries on a fresh branch',
         { moved: true }
       );
       assert.equal(result.branch, fresh);
+      await jobs.recordPush(saved, null, result);
     } else {
       assert.equal(two.pushed, true, two.error ?? '');
       assert.equal(two.branch, fresh);
@@ -283,6 +362,54 @@ it('publishes consecutive protected review fixes and retries on a fresh branch',
     assert.equal(tip(fresh), two.commit);
     assert.equal(tip(branch), one.commit);
     mock.mock.restore();
+    const ctx = /** @type {Parameters<typeof refreshPulls>[0]} */ (
+      /** @type {unknown} */ ({
+        ...services,
+        host: hostDeps(services, host),
+        isLeader: () => true,
+      })
+    );
+    /** @param {string} expected - Review state */
+    const checkStatus = async expected => {
+      const current = await jobs.get(work.id);
+      assert.equal(current.autopilot?.status, expected);
+    };
+    const published = await jobs.get(id);
+    assert.equal(published.branch, fresh);
+    assert.equal(published.metadata.leftBehindTip, one.commit);
+    assert.equal(published.metadata.landedTip, undefined);
+    await reviews.tick();
+    await checkStatus('reviewing');
+    host.calls.length = 0;
+    await refreshPulls(ctx);
+    assert.ok(
+      host.calls.some(call =>
+        call.url.endsWith(`/branches/${encodeURIComponent(branch)}`)
+      )
+    );
+    await checkStatus('reviewing');
+    const verdict = owner
+      ? report(two.commit, [finding()])
+      : `VERDICT: APPROVED ${two.commit}`;
+    await finish(services, verdict, {
+      baseCommit: two.commit,
+    });
+    await reviews.tick();
+    const expected = owner ? 'needs owner' : 'approved';
+    await checkStatus(expected);
+    const before = await jobs.get(work.id);
+    await refreshPulls(ctx);
+    await checkStatus(expected);
+    if (owner) {
+      const after = await jobs.get(work.id);
+      assert.ok(before.autopilot?.approvalId);
+      assert.equal(after.autopilot?.approvalId, before.autopilot.approvalId);
+    }
+    routes[`GET ${repo}/branches/${encodeURIComponent(branch)}`] = retry
+      ? { status: 404 }
+      : { body: { name: branch, commit: { sha: initial } } };
+    await refreshPulls(ctx);
+    await checkStatus('superseded');
   }
 });
 

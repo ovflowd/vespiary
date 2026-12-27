@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat as fileStat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -101,6 +101,61 @@ read -r _ _ _ _ group _ < /proc/self/stat; echo "$group"`;
     assert.deepEqual(left, []);
     // Without it, the check above only passes when the kernel is quick.
     assert.ok(args.includes('--as-pid-1'));
+  });
+
+  it('gives each review setup private package-manager paths despite inherited XDG paths', async () => {
+    await using dir = await tempDirectory('vespiary-setup-');
+    const cwd = join(dir.path, 'export');
+    await mkdir(cwd);
+    const shared = {
+      XDG_CONFIG_HOME: join(dir.path, 'shared-config'),
+      XDG_DATA_HOME: join(dir.path, 'shared-data'),
+      XDG_CACHE_HOME: join(dir.path, 'shared-cache'),
+      XDG_STATE_HOME: join(dir.path, 'shared-state'),
+      XDG_RUNTIME_DIR: join(dir.path, 'shared-runtime'),
+    };
+    const run = /** @type {WrapperRun} */ (
+      /** @type {unknown} */ ({
+        files: { scratch: dir.path },
+        hidden: [],
+        env: { ...shared, PATH: dir.path },
+        spec: { cwd, review: {} },
+      })
+    );
+    const setup = {
+      command: 'pnpm install --frozen-lockfile',
+      reviewInstall: false,
+      env: ['PATH', ...Object.keys(shared)],
+      timeoutMs: 10_000,
+    };
+    const first = await setupInvocation(run, setup);
+    const second = await setupInvocation(run, setup);
+    assert.notEqual(first.env.HOME, second.env.HOME);
+    for (const { args, env } of [first, second]) {
+      const { HOME: home } = env;
+      assert.equal(env.XDG_CONFIG_HOME, join(home, '.config'));
+      assert.equal(env.XDG_DATA_HOME, join(home, '.local', 'share'));
+      assert.equal(env.XDG_CACHE_HOME, join(home, '.cache'));
+      assert.equal(env.XDG_STATE_HOME, join(home, '.local', 'state'));
+      assert.equal(env.XDG_RUNTIME_DIR, join(home, 'run'));
+      const runtime = await fileStat(env.XDG_RUNTIME_DIR);
+      assert.ok(runtime.isDirectory());
+      if (process.platform !== 'win32') {
+        assert.equal(runtime.mode & 0o777, 0o700);
+      }
+      assert.equal(env.npm_config_store_dir, join(home, '.pnpm-store'));
+      assert.equal(env.pnpm_config_store_dir, env.npm_config_store_dir);
+      assert.deepEqual(
+        args.flatMap((arg, index) =>
+          arg === '--bind' ? [args[index + 1]] : []
+        ),
+        [cwd, home]
+      );
+      assert.deepEqual(args.slice(-3), ['/bin/sh', '-c', setup.command]);
+    }
+    for (const [name, path] of Object.entries(shared)) {
+      assert.equal(run.env[name], path);
+    }
   });
 
   it('leaves a command alone when no sandbox is wanted', async () => {

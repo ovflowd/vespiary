@@ -115,6 +115,8 @@ export interface FinalizeResult {
   branch?: string;
   /** The tip of a landed branch that the commit could not go to. */
   landedTip?: string;
+  /** Reviewed tip left on a protected branch without proof of ownership. */
+  leftBehindTip?: string;
   securityAlert?: boolean;
   /** What failed, if it was not the work. */
   failureKind?: FailureKind;

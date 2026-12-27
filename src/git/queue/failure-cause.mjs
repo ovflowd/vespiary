@@ -13,14 +13,19 @@ const asking = /^git (?:init|fetch|clone) failed: /;
 /** What a node without a working GitHub login says. */
 export const login = /gh could not refresh the login on ([^,\n]+)/i;
 
-// A worker reports only text. Its protection check adds the cause after a colon
-// if the host may still answer, or if the login stopped working (401).
+// Older workers put the cause after the branch. New workers report it first.
+// A protection check reports HTTP 403 only for a temporary limit, and 401
+// still requires a person to restore the login.
+const protectionPause =
+  /(?:HTTP (?:403|408)|the Git host limits requests): cannot verify branch protection for /i;
+
 const network =
   /git transport failed: (?:network error|certificate not trusted)|cannot verify branch protection for \S+: (?!HTTP 401)|did not answer|HTTP (?:429|5\d\d)|git fetch failed:.*?(?:failed to connect|hung up|timed out|returned error: 5\d\d)|ECONNRESET|ETIMEDOUT|temporarily unavailable|could not resolve host|connection timed out|connection reset|landing lease lost|base moved during reconciliation|integration checkout mismatch/is;
 
 /** @param {string} text - Failure
  * @returns {boolean} Whether a login or a host may answer later */
-export const passing = text => login.test(text) || network.test(text);
+export const passing = text =>
+  login.test(text) || protectionPause.test(text) || network.test(text);
 
 /** @param {string} text - Failure
  * @returns {boolean} Whether a commit could not be signed */

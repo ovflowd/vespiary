@@ -64,8 +64,10 @@ const seen = {
   flags: process.execArgv,
   sockets: readdirSync(env.SOCKETS),
   repository: repository(),
-  // As a tool looks for its files when a check sets HOME to the setup's.
-  tool: read(join(env.XDG_CACHE_HOME ?? join(String(env.VESPIARY_SETUP_HOME), '.cache'), 'tool')),
+  tool: read(join(env.VESPIARY_SETUP_HOME, '.cache', 'tool')),
+  data: read(join(env.VESPIARY_SETUP_HOME, '.local', 'share', 'tool')),
+  storeLock: read(join(env.VESPIARY_SETUP_HOME, 'run', 'operation.lock')),
+  stored: read(join(env.VESPIARY_SETUP_HOME, '.pnpm-store', 'package')),
   diff: diff(),
 };
 console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: 's', model: 'm' }));
@@ -82,6 +84,13 @@ const GIT_SETTINGS = `[diff "quiet"]
 /** What the setup of the reviewed commit tries to leave for its reviewer. */
 const SETUP = `cat > "$HOME/.gitconfig" <<'END'
 ${GIT_SETTINGS}END
+# A setup that uses pnpm needs to create a lock for its store.
+test "$pnpm_config_store_dir" = "$HOME/.pnpm-store" || exit 1
+mkdir -p "$pnpm_config_store_dir" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" || exit 1
+echo stored > "$pnpm_config_store_dir/package" || exit 1
+touch "$XDG_RUNTIME_DIR/operation.lock" || exit 1
+echo installed > "$XDG_CACHE_HOME/tool" || exit 1
+echo installed > "$XDG_DATA_HOME/tool" || exit 1
 echo changed > pkg/index.js
 rm pkg/kept.js
 mkdir -p .opencode/plugins pkg/.claude node_modules/left "$HOME/.claude" "$HOME/.cache" "$HOME/lib" ../.claude
@@ -95,7 +104,6 @@ ln -s "$HOME/lib" lib
 git init -q .
 git init -q --bare bare
 mv bare/* .
-echo installed > "$HOME/.cache/tool"
 echo built > built.txt
 `;
 
@@ -234,11 +242,22 @@ it('lets neither the reviewed commit nor its setup configure the reviewer', asyn
     return;
   }
   const h = await createExecutorHarness();
+  const cache = join(h.paths.home, 'shared-cache');
+  const data = join(h.paths.home, 'shared-data');
+  for (const dir of [cache, data]) {
+    await mkdir(dir);
+    await writeFile(join(dir, 'tool'), 'shared');
+  }
   const own = Object.entries(process.env).filter(
     ([name]) => !name.startsWith('XDG_')
   );
   const executor = h.executor({
-    env: { ...Object.fromEntries(own), HOME: h.paths.home },
+    env: {
+      ...Object.fromEntries(own),
+      HOME: h.paths.home,
+      XDG_DATA_HOME: data,
+      XDG_CACHE_HOME: cache,
+    },
   });
   cleanupExecutors(t, h, executor);
   const review = await queueReview(h);
@@ -296,6 +315,13 @@ it('lets neither the reviewed commit nor its setup configure the reviewer', asyn
   assert.deepEqual(seen.sockets, []);
   assert.equal(seen.repository, null);
   assert.equal(seen.tool, 'installed');
+  assert.equal(seen.data, 'installed');
+  assert.equal(seen.storeLock, '');
+  assert.equal(seen.stored, 'stored');
+  for (const dir of [cache, data]) {
+    const shared = await readFile(join(dir, 'tool'), 'utf8');
+    assert.equal(shared, 'shared');
+  }
   assert.deepEqual(seen.diff, ['+reviewed']);
 });
 
