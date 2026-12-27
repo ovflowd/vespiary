@@ -107,7 +107,9 @@ export const GithubRunnerTable = ({ pool, run }) =>
 
       return html`<tr>
         <${UnitCell} unit="slot" n=${slot.n} />
-        <td class="row-state"><${StateBadge} state=${status.state} /></td>
+        <td class="row-state">
+          <${StateBadge} state=${status.state} startedAt=${status.startedAt} />
+        </td>
         <td data-label="Runner">
           ${status.runnerName ? html`<code>${status.runnerName}</code>` : DASH}
         </td>

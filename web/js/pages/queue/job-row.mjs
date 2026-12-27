@@ -166,7 +166,7 @@ export const JobRow = ({
       <${ProjectLink} project=${project} fallback=${job.projectId} />
     </td>
     <td class="job-state nowrap">
-      <${StateBadge} state=${job.state} />
+      <${StateBadge} state=${job.state} startedAt=${job.startedAt} />
       <div class="job-notes">
         <${MergeBadge} job=${job} /><${CiChip} ci=${job.ci} />
         ${job.reviewStopped ? html`<div class="muted small">Review series stopped by owner</div>` : null}

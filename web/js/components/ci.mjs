@@ -33,6 +33,10 @@ const tones = {
   unknown: 'neutral',
 };
 
+/** @param {string} state - Observed CI state
+ * @returns {string} Badge label */
+const ciLabel = state => (state === 'none' ? 'No CI checks' : `CI ${state}`);
+
 /**
  * @param {{ci?:Chip}} props - Observed commit
  * @returns {Markup} Markup for the tooltip, or no content when hidden.
@@ -41,7 +45,9 @@ export function CiChip({ ci }) {
   if (!ci) {
     return null;
   }
-  const badge = html`<${Badge} tone=${tones[ci.state]}>CI ${ci.state}<//>`;
+  const badge = html`<${Badge} tone=${tones[ci.state]}
+    >${ciLabel(ci.state)}<//
+  >`;
   if (!ci.url) {
     return badge;
   }
@@ -88,10 +94,10 @@ export function BranchCi({ project, onOpen }) {
     ><button
       type="button"
       class=${`badge ${tones[state]}`}
-      aria-label=${`CI ${state}, show the runs of ${name}`}
+      aria-label=${`${ciLabel(state)}, show the runs of ${name}`}
       onClick=${onOpen}
     >
-      CI ${state}
+      ${ciLabel(state)}
     </button><//
   >`;
 }
@@ -279,16 +285,19 @@ export function KnownChecks({ project }) {
 }
 
 /**
- * @param {{entry:{head:string,base?:string,ci?:Chip}}} props - Reviewed merge queue commit
- * @returns {Markup} Markup for “Copy reviewed SHA”.
+ * @param {{ sha:string, base?:string, url?:string, label:string }} props - Commit, rebase context and optional history link
+ * @returns {Markup} The abbreviated commit with a full-value tooltip and copy control
  */
-export function ReviewedCommit({ entry: e }) {
-  return html`<${Tooltip}
-      content=${e.head + (e.base ? ` · rebased onto ${e.base.slice(0, 7)} (${e.base})` : '')}
-      ><code tabindex="0">${e.head.slice(0, 7)}</code><//
-    ><${CopyButton}
-      compact
-      text=${e.head}
-      label="Copy reviewed SHA"
-    /><${CiChip} ci=${e.ci} />`;
+export function CommitHash({ sha, base, url, label }) {
+  const short = html`<code>${sha.slice(0, 7)}</code>`;
+  return html`<span class="commit-hash">
+    <${Tooltip}
+      content=${sha + (base ? ` · rebased onto ${base.slice(0, 7)} (${base})` : '')}
+      focusable
+      toggleOnClick=${!url}
+    >
+      ${url ? html`<a href=${url}>${short}</a>` : html`<code tabindex="0">${sha.slice(0, 7)}</code>`}
+    <//>
+    <${CopyButton} compact text=${sha} label=${label} />
+  </span>`;
 }

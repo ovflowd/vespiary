@@ -298,7 +298,10 @@ export const CodexInstances = ({ pool, run, reload }) => {
           html`<tr>
             <${UnitCell} unit="instance" n=${slot.n} />
             <td class="row-state">
-              <${StateBadge} state=${slot.status?.state} />
+              <${StateBadge}
+                state=${slot.status?.state}
+                startedAt=${slot.status?.startedAt}
+              />
             </td>
             <td data-label="Login"><${SignedIn} slot=${slot} /></td>
             <td data-label="Desired">${sentenceCase(slot.desired ?? DASH)}</td>

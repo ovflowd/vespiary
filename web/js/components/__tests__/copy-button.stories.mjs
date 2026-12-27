@@ -8,6 +8,7 @@ import { CopyIconButton } from '../buttons/copy-icon-button.mjs';
 import { CopyValue } from '../buttons/copy-value.mjs';
 import { SecretOnce } from '../buttons/secret-once.mjs';
 import { LongValue } from '../long-value.mjs';
+import { Badge } from '../ui/badge.mjs';
 import layout from './story-layout.module.css';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -154,5 +155,29 @@ export const RepeatedCopy = {
       schedule.mockRestore();
       write.mockRestore();
     }
+  },
+};
+
+/** @type {StoryObj<typeof CopyButton>} */
+export const BesideBadges = {
+  render: () =>
+    html`<div>
+      <${Badge} plain>Before<//>
+      <${CopyButton} compact text="example" />
+      <${Badge} plain>After<//>
+    </div>`,
+  play: async ({ canvas }) => {
+    const button = canvas.getByRole('button', { name: 'Copy' });
+    await userEvent.tab();
+    await expect(button).toHaveFocus();
+    const box = button.getBoundingClientRect();
+    const before = canvas.getByText('Before').getBoundingClientRect();
+    const after = canvas.getByText('After').getBoundingClientRect();
+    const style = getComputedStyle(button);
+    const outline =
+      Number.parseFloat(style.outlineWidth) +
+      Number.parseFloat(style.outlineOffset);
+    await expect(box.left - before.right).toBeGreaterThan(outline);
+    await expect(after.left - box.right).toBeGreaterThan(outline);
   },
 };

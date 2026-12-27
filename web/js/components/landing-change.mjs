@@ -14,12 +14,12 @@ import {
 /**
  * The link to a change on its Git host.
  *
- * @param {{ change: Change }} props - The host and the page
+ * @param {{ change: Change, compact?: boolean }} props - The host and page, and whether space is tight
  * @returns {Markup} The link, which opens in a new tab
  */
-export const ChangeLink = ({ change }) =>
+export const ChangeLink = ({ change, compact }) =>
   html`<a href=${change.url} target="_blank" rel="noopener noreferrer"
-    >${seeChange(change)}</a
+    >${compact ? `View on ${change.host}` : seeChange(change)}</a
   >`;
 
 /**

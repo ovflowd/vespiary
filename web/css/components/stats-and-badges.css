@@ -231,6 +231,20 @@ button.badge.neutral:hover {
 .branch-state > button.badge {
   cursor: pointer;
 }
+.running-badge {
+  cursor: help;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .running-badge::before {
+    animation: running-dot 2s ease-in-out infinite alternate;
+  }
+}
+@keyframes running-dot {
+  to {
+    opacity: 0.4;
+    transform: scale(0.8);
+  }
+}
 .live-badge::before {
   display: none;
 }

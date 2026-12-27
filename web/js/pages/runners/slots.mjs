@@ -74,7 +74,10 @@ export const SlotTable = ({ pool, kind, run }) =>
         html`<tr>
           <${UnitCell} unit=${kind.unit} n=${slot.n} />
           <td class="row-state">
-            <${StateBadge} state=${slot.status?.state} />
+            <${StateBadge}
+              state=${slot.status?.state}
+              startedAt=${slot.status?.startedAt}
+            />
           </td>
           <td data-label="Desired">${sentenceCase(slot.desired ?? DASH)}</td>
           <td data-label="Runner">

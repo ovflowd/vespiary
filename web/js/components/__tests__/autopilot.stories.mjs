@@ -157,7 +157,7 @@ export const Done = {
       name: 'Blockers found in each review round: 2, 1, 0',
     });
     await expect(canvas.getByText('Fewer blockers')).toBeVisible();
-    await expect(getComputedStyle(line).borderTopWidth).toBe('0px');
+    await expect(getComputedStyle(line).borderTopWidth).toBe('1px');
     await userEvent.hover(line);
     const tip = await canvas.findByRole('tooltip');
     await expect(tip).toHaveTextContent(/each review round: 2, 1, 0$/);
@@ -559,6 +559,13 @@ export const TrendLine = {
     </div>`,
   play: async ({ canvas }) => {
     const [line, short] = canvas.getAllByRole('button');
+    await expect(getComputedStyle(line).borderTopWidth).toBe('1px');
+    const chart = line.getBoundingClientRect();
+    const badge = canvas
+      .getAllByText('Fewer blockers')[0]
+      .getBoundingClientRect();
+    await expect(chart.height).toBeCloseTo(badge.height);
+    await expect(chart.top).toBeCloseTo(badge.top);
     await userEvent.tab();
     await expect(line).toHaveFocus();
     const tip = await canvas.findByRole('tooltip');

@@ -3,7 +3,7 @@ import { Icon } from '../../components/icons.mjs';
 import { ActionsCell, RowAction } from '../../components/row-actions.mjs';
 import { Toggletip, Tooltip } from '../../components/tooltip.mjs';
 import { html } from '../../lib/html.mjs';
-import { beingFixed } from '../../lib/merge-reasons.mjs';
+import { beingFixed, isReviewRefusal } from '../../lib/merge-reasons.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { mergeEntryName } from './merge-entry-name.mjs';
@@ -65,15 +65,20 @@ const commander =
     /** @type {string} */ icon,
     /** @type {string} */ label,
     /** @type {object} */ extra = {}
-  ) =>
-    html`<${RowAction}
-      labelled=${labelled}
+  ) => {
+    const primary = action === 'approve';
+    return html`<${RowAction}
+      labelled=${labelled || primary || (action === 'fix' && isReviewRefusal(e.reason))}
+      primary=${primary}
+      opensDialog=${primary}
       label=${labelled ? label : `${label} ${mergeEntryName(e)}`}
-      title=${label}
+      title=${primary ? 'Approve landing this change' : label}
+      text=${label}
       icon=${icon}
       danger=${action === 'remove'}
       onClick=${() => run(action, [e], extra)}
     />`;
+  };
 
 /**
  * @param {RowProps} props - Waiting entry and its place among all of them
@@ -103,17 +108,43 @@ function failedStep(props) {
   return !e.fix && commander(props)('fix', 'wrench', 'Queue fix');
 }
 
-/**
- * @param {RowProps} props - Failed entry and lane commands
- * @returns {Markup} The fix action when the entry can be repaired
- */
-function fixItem(props) {
+/** @param {RowProps} props - Failed entry and lane commands
+ * @param {boolean} reviewFix - Whether the visible action is already Queue fix
+ * @returns {Markup} Another recovery action available in the menu */
+function recoveryItem(props, reviewFix) {
   const { e } = props;
-  return (
-    !e.fix &&
-    !e.unchanged &&
-    commander(props, true)('fix', 'wrench', 'Queue fix')
-  );
+  if (e.unchanged) {
+    return null;
+  }
+  const item = commander(props, true);
+  return reviewFix
+    ? item('retry', 'rerun', 'Retry')
+    : !e.fix && item('fix', 'wrench', 'Queue fix');
+}
+
+/** @param {RowProps} props - The queue entry and its commands
+ * @param {boolean} reviewFix - Whether a new fix is the visible recovery action
+ * @returns {Markup} The action that advances the entry */
+function nextAction(props, reviewFix) {
+  const { e } = props;
+  const button = commander(props);
+  if (reviewFix) {
+    return button('fix', 'wrench', 'Queue fix');
+  }
+  if (e.state === 'failed') {
+    return failedStep(props);
+  }
+  if (needsReconciliation(e)) {
+    return button('reconcile', 'refresh', 'Check remote history', {
+      candidate: e.candidate,
+    });
+  }
+  return e.state === 'needs decision' && !e.landingDenied
+    ? button('approve', 'check', 'Approve Land', {
+        candidate: e.candidate,
+        expected: e.base,
+      })
+    : null;
 }
 
 /** The next step stays visible. Everything else sits in the menu.
@@ -124,11 +155,13 @@ export function rowActions(props) {
   const { e, index } = props;
   const button = commander(props);
   const failed = e.state === 'failed';
+  const reviewFix =
+    failed && !beingFixed(e) && !e.fix && isReviewRefusal(e.reason);
   return html`<${ActionsCell}>
-    ${failed && failedStep(props)}
-    ${needsReconciliation(e) && button('reconcile', 'refresh', 'Check remote history', { candidate: e.candidate })}
-    ${e.state === 'needs decision' && !e.landingDenied && button('approve', 'check', 'Approve Land', { candidate: e.candidate, expected: e.base })}
-    ${removable(e) && button('remove', 'trash', 'Remove')}
+    <span class="merge-next">${nextAction(props, reviewFix)}</span>
+    <span class="merge-remove"
+      >${removable(e) && button('remove', 'trash', 'Remove')}</span
+    >
     <${Toggletip}
       label=${`Actions for ${mergeEntryName(e)}`}
       icon=${html`<${Icon} name="more" />`}
@@ -136,7 +169,8 @@ export function rowActions(props) {
       closeOnSelect
       alignEnd
     >
-      ${index >= 0 && orderItems(props)} ${failed && fixItem(props)}
+      ${index >= 0 && orderItems(props)}
+      ${failed && recoveryItem(props, reviewFix)}
       ${jobLink(e.review, 'search', 'View review')}
       ${e.integration && jobLink(e.integration, 'logs', 'Integration log')}
       ${e.checks?.map((/** @type {string} */ id, /** @type {number} */ i) => jobLink(id, 'terminal', i === e.checks.length - 1 ? 'Candidate log' : 'Baseline log'))}

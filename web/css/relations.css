@@ -67,12 +67,24 @@
 .stack-step.followUpOf::after {
   border-left-style: dashed;
 }
-.stack-step[aria-current] {
+.stack-step[data-current='true'] {
   border-color: var(--info);
   background: var(--info-soft);
 }
-a.stack-step:hover {
+.stack-step:has(.stack-link:hover) {
   background: var(--surface-2);
+}
+.stack-link {
+  color: inherit;
+  text-decoration: none;
+}
+.stack-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.stack-step .running-badge {
+  position: relative;
 }
 .stack-step > :first-child {
   flex: none;

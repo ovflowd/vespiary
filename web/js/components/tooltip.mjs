@@ -84,6 +84,15 @@ const repeatsName = (description, own) => {
   return Boolean(said) && name.toLowerCase().startsWith(said.toLowerCase());
 };
 
+/** @param {Record<string, any>} own - Trigger props
+ * @param {Markup} body - Tooltip text
+ * @param {string} id - Tooltip element ID
+ * @returns {string|undefined} Accessible descriptions of the trigger */
+const describedBy = (own, body, id) =>
+  [own['aria-describedby'], body && !repeatsName(body, own) && id]
+    .filter(Boolean)
+    .join(' ') || undefined;
+
 /**
  * A short text about an element, shown next to it while the pointer is over
  * it or the keyboard moves to it. A tap can toggle it on touch screens unless
@@ -93,9 +102,9 @@ const repeatsName = (description, own) => {
  * the top layer, out of the page's flow, so it never moves the layout, and
  * stays inside the viewport.
  *
- * @param {{ content: Markup, children: Markup, toggleOnClick?: boolean, consumeEscape?: boolean, preferBelow?: boolean, description?: Markup, focusable?: boolean }}
+ * @param {{ content: Markup, children: Markup, toggleOnClick?: boolean, consumeEscape?: boolean, preferBelow?: boolean, description?: Markup, focusable?: boolean, selectable?: boolean }}
  * props - The text, optional closed description, click behavior, whether
- * text keeps its Tab stop, and the one element it is about
+ * text keeps its Tab stop or can be selected in the tooltip, and its trigger
  * @returns {Markup} The element and its tooltip
  */
 export const Tooltip = ({
@@ -106,6 +115,7 @@ export const Tooltip = ({
   description = content,
   preferBelow,
   focusable,
+  selectable,
 }) => {
   const id = `tip-${useId()}`;
   const anchor = useRef(/** @type {HTMLElement | null} */ (null));
@@ -121,12 +131,13 @@ export const Tooltip = ({
 
   const own = /** @type {Record<string, any>} */ (element.props);
   const body = state.open ? content : description;
-  const described = [
-    own['aria-describedby'],
-    body && !repeatsName(body, own) && id,
-  ]
-    .filter(Boolean)
-    .join(' ');
+  /** @param {FocusEvent} event - Focus leaving the trigger or selectable text */
+  const leaveFocus = event => {
+    const next = /** @type {Node | null} */ (event.relatedTarget);
+    if (!tip.current?.contains(next) && !anchor.current?.contains(next)) {
+      state.close();
+    }
+  };
 
   const bubble = html`<span
     ref=${tip}
@@ -134,6 +145,8 @@ export const Tooltip = ({
     role="tooltip"
     data-placement=${preferBelow ? 'below' : undefined}
     class="tooltip"
+    tabindex=${selectable ? -1 : undefined}
+    onFocusOut=${selectable ? leaveFocus : undefined}
     popover="manual"
     hidden=${!state.open}
     onPointerEnter=${state.enterTip}
@@ -142,9 +155,10 @@ export const Tooltip = ({
   >`;
   // Trees and listboxes only permit items as direct children.
   const inside = own.role === 'treeitem' || own.role === 'option';
+  const handlers = triggerHandlers(state, toggleOnClick);
   const trigger = cloneElement(element, {
-    ...chain(own, triggerHandlers(state, toggleOnClick)),
-    'aria-describedby': described || undefined,
+    ...chain(own, selectable ? { ...handlers, onBlur: leaveFocus } : handlers),
+    'aria-describedby': describedBy(own, body, id),
     ...tabStop(element, focusable),
     ...(inside && { children: [own.children, bubble] }),
   });

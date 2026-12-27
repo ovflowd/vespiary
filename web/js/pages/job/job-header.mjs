@@ -46,7 +46,7 @@ export const JobHeader = ({
     <${HeaderParents} key=${job.id} job=${job} />
     <div class="job-header-actions control-row" data-size="small">
       <${JobModelButton} key=${job.id} job=${job} reload=${reload} />
-      <${StateBadge} state=${job.state} />
+      <${StateBadge} state=${job.state} startedAt=${job.startedAt} />
       <${PushBadge} job=${job} />
       <${MergeBadge} job=${job} />
       <${CiChip} ci=${job.ci} />

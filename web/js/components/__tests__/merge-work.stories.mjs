@@ -221,7 +221,9 @@ export const Fixes = {
     ).toHaveAttribute('href', expect.stringContaining('/jobs/j_fix'));
     await expect(running.getByText('Try 2 of 4')).toBeVisible();
     await expect(
-      running.getByText('Conflicts with the target branch in CHANGELOG.md.')
+      running.getByText('Conflicts with the target branch in CHANGELOG.md.', {
+        selector: '.merge-reason',
+      })
     ).toBeVisible();
     // The server refuses it while the fix may still land.
     await expect(running.queryByRole('button', { name: /^Retry/ })).toBeNull();
@@ -229,7 +231,9 @@ export const Fixes = {
     await expect(
       waiting.getByRole('link', { name: 'Fix waiting for a node' })
     ).toBeVisible();
-    await expect(waiting.getByText(lost)).toBeVisible();
+    await expect(
+      waiting.getByText(lost, { selector: '.merge-reason' })
+    ).toBeVisible();
     await expect(canvas.queryByText(/Queue a fix/)).toBeNull();
     const failed = row(canvas, 'Remember the last tab');
     await expect(
@@ -251,15 +255,41 @@ export const Fixes = {
 export const NeedsPerson = {
   parameters: { entries: stuck, query: '&state=failed' },
   play: async ({ canvas, canvasElement }) => {
-    for (const text of [
-      'oxfmt is not installed in the check job. Add an install step before it, then retry.',
-      'Check 1 already fails on the target branch. Fix it there, then retry.',
-      'build-1 lost its connection. Check the node, then retry.',
-      `${died}. The node may have restarted or run out of memory. Check it, then retry.`,
-      'git fetch failed: fatal: the remote end hung up unexpectedly. Retry when the Git host answers again.',
+    for (const [summary, full] of [
+      [
+        'oxfmt is not installed in the check job',
+        'oxfmt is not installed in the check job. Add an install step before it, then retry.',
+      ],
+      [
+        'Check 1 already fails on the target branch',
+        'Check 1 already fails on the target branch. Fix it there, then retry.',
+      ],
+      [
+        'build-1 lost its connection',
+        'build-1 lost its connection. Check the node, then retry.',
+      ],
+      [
+        died,
+        `${died}. The node may have restarted or run out of memory. Check it, then retry.`,
+      ],
+      [
+        'git fetch failed: fatal: the remote end hung up unexpectedly',
+        'git fetch failed: fatal: the remote end hung up unexpectedly. Retry when the Git host answers again.',
+      ],
     ]) {
-      await expect(canvas.getByText(text)).toBeVisible();
+      const reason = canvas.getByText(summary, { selector: '.merge-reason' });
+      await expect(reason).toBeVisible();
+      reason.scrollIntoView({ block: 'center', behavior: 'instant' });
+      await userEvent.hover(reason);
+      const tip = await canvas.findByRole('tooltip');
+      await expect(tip).toHaveTextContent(full);
+      await userEvent.keyboard('{Escape}');
     }
+    await expect(
+      row(canvas, 'Sort the nodes by name').getByRole('link', {
+        name: 'Check nodes',
+      })
+    ).toHaveAttribute('href', '#/nodes');
     await expect(canvas.queryByText(/Queue a fix|Open its log/)).toBeNull();
     await expect(
       canvas.getAllByRole('button', { name: /^Retry (?!all)/ })
@@ -280,8 +310,18 @@ export const Moving = {
     await expect(
       canvas.getAllByText(/^Try 2 of 3 · next in \d+ s$/)
     ).toHaveLength(2);
-    await expect(canvas.getByText(lost)).toBeVisible();
-    await expect(canvas.getByText(`${died}. Retrying.`)).toBeVisible();
+    await expect(
+      canvas.getByText('build-1 lost its connection', {
+        selector: '.merge-reason',
+      })
+    ).toBeVisible();
+    const reason = canvas.getByText(died, { selector: '.merge-reason' });
+    await expect(reason).toBeVisible();
+    reason.scrollIntoView({ block: 'center', behavior: 'instant' });
+    await userEvent.hover(reason);
+    const tip = await canvas.findByRole('tooltip');
+    await expect(tip).toHaveTextContent(`${died}. Retrying.`);
+    await userEvent.keyboard('{Escape}');
     await expectNoOverflow(canvasElement);
   },
 };

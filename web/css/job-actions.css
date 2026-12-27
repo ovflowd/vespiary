@@ -1,4 +1,4 @@
-.row-actions > button.icon.destructive {
+:is(.row-actions, .merge-remove) > button.icon.destructive {
   color: var(--danger);
 }
 .row-actions
@@ -23,7 +23,7 @@
   border-start-start-radius: 0;
   border-end-start-radius: 0;
 }
-.row-actions
+:is(.row-actions, .merge-remove)
   > button.icon.destructive:is(:hover, :focus-visible):not(
     [aria-disabled],
     :disabled

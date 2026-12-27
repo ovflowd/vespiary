@@ -11,7 +11,7 @@ import {
   KnownChecks,
   KnownProblems as ProblemsBadge,
   RefreshCi,
-  ReviewedCommit,
+  CommitHash,
 } from '../ci.mjs';
 
 /** @import { VNode } from 'preact' */
@@ -51,7 +51,7 @@ export default {
     BranchCi,
     KnownChecks,
     KnownProblems: ProblemsBadge,
-    ReviewedCommit,
+    CommitHash,
     RefreshCi,
   },
 };
@@ -161,7 +161,8 @@ export const BranchBadges = {
 
 /** @type {StoryObj} */
 export const Reviewed = {
-  render: () => html`<${ReviewedCommit} entry=${{ head: current.sha }} />`,
+  render: () =>
+    html`<${CommitHash} sha=${current.sha} label="Copy reviewed SHA" />`,
   play: async ({ canvas }) => {
     await expect(canvas.getByText(current.sha.slice(0, 7))).toBeVisible();
     await expect(

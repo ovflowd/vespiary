@@ -100,6 +100,20 @@ button.icon.copy-compact {
   background: transparent;
   vertical-align: middle;
 }
+/* Keep the icon's interactive area clear of adjacent inline content. */
+:is(code, a:has(> code), .badge, .chip, .id-chip, .long-value)
+  + button.icon.copy-compact,
+:is(code, .badge, .chip, .id-chip, .long-value)
+  + .tooltip
+  + button.icon.copy-compact {
+  margin-inline-start: 0.375rem;
+}
+button.icon.copy-compact:has(+ :is(.badge, .chip, .id-chip, .long-value)),
+button.icon.copy-compact:has(
+    + .tooltip + :is(.badge, .chip, .id-chip, .long-value)
+  ) {
+  margin-inline-end: 0.375rem;
+}
 button.icon.copy-compact:hover {
   background: color-mix(in srgb, var(--text) 8%, transparent);
 }

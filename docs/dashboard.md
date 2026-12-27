@@ -184,6 +184,13 @@ The Active tab lists running, queued and parked jobs. History lists finished job
 Both tabs search titles, prompts, job ids and branches. The address keeps the filters and search.
 Clear the search before clearing the queue, since that action affects all waiting jobs in scope.
 
+Hover, focus or tap a **Running** badge to see when the job started and how long it has been
+running. The dot stays still when your system asks for reduced motion.
+
+In the merge queue, use the copy icon to copy the full commit hash. Long status reasons fit on
+one line. Hover, focus or tap the summary to read and select the full text. Use **Approve Land**
+when a row is waiting for your approval.
+
 When waiting jobs cannot start, a notice on Overview and Queue says why. For a job that waits for
 one node it names both, with the step that helps: **Run on another node** when one could take it
 (`vespiary queue node <id> any`), or the commands that sign the agent in there. A job whose work

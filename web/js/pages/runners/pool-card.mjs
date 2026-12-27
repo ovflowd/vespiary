@@ -158,7 +158,7 @@ export const PoolCard = ({ pool, node, kind, reload, configure }) => {
   return html`<${Card}
     class="stack pool-card"
     title=${`${pool.name} (${view.label})`}
-    actions=${html`<${StateBadge} state=${pool.status?.state} />`}
+    actions=${html`<${StateBadge} state=${pool.status?.state} startedAt=${pool.status?.startedAt} />`}
   >
     ${view.Note ? html`<${view.Note} pool=${pool} node=${node} />` : null}
     <${TermsStatus}

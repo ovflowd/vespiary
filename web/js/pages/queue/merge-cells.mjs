@@ -1,9 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-
-import { CiChip, ReviewedCommit } from '../../components/ci.mjs';
+import { CiChip, CommitHash } from '../../components/ci.mjs';
 import { IntegrationIcon } from '../../components/integration-icon.mjs';
 import { ChangeLink } from '../../components/landing-change.mjs';
-import { Tooltip } from '../../components/tooltip.mjs';
+import { Tooltip, useTruncated } from '../../components/tooltip.mjs';
 import { JobTitle, TruncatedText } from '../../components/truncated-text.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
 import { Time } from '../../components/ui/time.mjs';
@@ -22,6 +20,7 @@ import {
 import {
   bareReason,
   plainReason,
+  reasonSummary,
   retirement,
   statusReason,
 } from '../../lib/merge-reasons.mjs';
@@ -112,42 +111,60 @@ function Work({ work }) {
   useTick();
   return html`<div class="merge-job small" data-failed=${work.failed}>
     <a href=${href(jobPath(work.job))}>${workText(work, Date.now())}</a>
-    ${work.note && html`<span class="muted">${work.note}</span>`}
+    ${work.note && html`<${Reason} text=${work.note} />`}
   </div>`;
 }
 
-/** Long reasons end after three lines and continue in a tooltip, but not what a
- * person has to do.
- * @param {{text:string,whole?:boolean}} props - Plain reason
- * @returns {Markup} The reason text with a tooltip when clipped
+/** Keeps the status compact and gives the full text room to be read and selected.
+ * @param {{text:string,summary?:string}} props - Full reason and optional brief wording
+ * @returns {Markup} The reason and its tooltip
  */
-function Reason({ text, whole }) {
-  const box = useRef(/** @type {HTMLDivElement|null} */ (null));
-  const [cut, setCut] = useState(false);
-  useLayoutEffect(() => {
-    const node = box.current;
-    if (!node) {
-      return undefined;
-    }
-    /** Recheck after a resize or a live update.
-     * @returns {void} No value
-     */
-    const measure = () => setCut(node.scrollHeight > node.clientHeight + 1);
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    measure();
-    return () => observer.disconnect();
-  }, [text]);
-  return html`<${Tooltip} content=${cut && text}
-    ><div
-      ref=${box}
-      class="merge-reason small"
-      data-whole=${whole}
-      tabindex=${cut ? 0 : undefined}
-    >
-      ${text}
-    </div><//
+function Reason({ text, summary = text }) {
+  const [ref, cut] = useTruncated(summary);
+  const explained = cut || summary !== text;
+  return html`<${Tooltip} content=${explained && text} focusable selectable
+    ><span
+      ref=${ref}
+      class="merge-reason small truncate"
+      data-explained=${explained}
+      tabindex=${explained ? 0 : undefined}
+      >${summary}</span
+    ><//
   >`;
+}
+
+/** @param {any} entry - Failed or blocked queue entry
+ * @returns {Markup} Direct links for next steps mentioned by the status */
+function reasonLink(entry) {
+  const { state, checks, integration, reason, gate } = entry;
+  if (state === 'repairing' && !entry.work && gate?.review) {
+    return html`<a href=${href(jobPath(gate.review))}>Repair review</a>`;
+  }
+  if (state !== 'failed') {
+    return null;
+  }
+  const text = bareReason(reason);
+  if (text.startsWith('Automatic reintegration disabled')) {
+    return html`<a href=${href('/settings/mergeQueue')}
+      >Merge queue settings</a
+    >`;
+  }
+  if (
+    /lost its connection|lease expired|Git cannot run in its sandbox|No space left on device|ENOSPC|process of the job on .+ ended without a result|commit made on .+ does not have the signature/u.test(
+      text
+    )
+  ) {
+    return html`<a href=${href('/nodes')}>Check nodes</a>`;
+  }
+  if (entry.work) {
+    return null;
+  }
+  if (checks?.length) {
+    return html`<a href=${href(jobPath(checks.at(-1)))}>Candidate log</a>`;
+  }
+  return integration
+    ? html`<a href=${href(jobPath(integration))}>Integration log</a>`
+    : null;
 }
 
 const tones = /** @type {Record<string,string>} */ ({
@@ -168,6 +185,7 @@ export function statusCell({ e, active, byId }) {
   const visible = queued(e) ? 'waiting' : e.state;
   const status = blocked ? 'blocked' : visible;
   const reason = statusReason(e, byId);
+  const link = reasonLink(e);
   const tries = triesText(e, Date.now());
   const notes = [mostlyLanded(e), company(e)].filter(Boolean);
   return html`<td class="merge-state">
@@ -179,7 +197,8 @@ export function statusCell({ e, active, byId }) {
       >
       ${tries && html`<span>${tries}</span>`}
     </div>
-    ${reason && html`<${Reason} text=${reason} whole=${Boolean(e.needsPerson || e.landingDenied)} />`}
+    ${reason && html`<${Reason} text=${reason} summary=${reasonSummary(reason)} />`}
+    ${link && html`<div class="small">${link}</div>`}
     ${e.work && html`<${Work} work=${e.work} />`}
     ${notes.map(note => html`<div class="small muted">${note}</div>`)}
   </td>`;
@@ -223,10 +242,21 @@ export function retiredCell(props) {
       ${at ? html`<${Time} at=${at} />` : recorded && missing}
     </div>
     <div class="merge-line merge-meta small">
-      ${(!removed || record) && html`<span class="merge-why">${why}</span>`}
-      ${by} ${e.state === 'superseded' && e.supersededBy && replacement(props)}
+      ${(!removed || record) && html`<${Reason} text=${why} />`} ${by}
+      ${e.state === 'superseded' && e.supersededBy && replacement(props)}
     </div>
   </td>`;
+}
+
+/** @param {any} entry - Reviewed work
+ * @returns {Markup} The review job and its verdict */
+function reviewBadge({ review, verdict }) {
+  const tone = verdict ? 'warn' : 'neutral';
+  return html`<a href=${href(jobPath(review))}
+    ><${Badge} plain tone=${verdict === 'APPROVED' ? 'ok' : tone}
+      >${verdict ? `Review: ${format.reviewVerdictLabel(verdict)}` : 'Review'}<//
+    ></a
+  >`;
 }
 
 /**
@@ -234,31 +264,23 @@ export function retiredCell(props) {
  * @returns {Markup} The landing commit and any linked history
  */
 export function commitCell({ e, lane, history }) {
-  const landed = history && e.state.startsWith('landed') && e.candidate;
-  const short = e.candidate?.slice(0, 7);
-  const tone = e.verdict ? 'warn' : 'neutral';
-  const decision = approval(e, lane);
+  const landed =
+    history && e.state.startsWith('landed') ? e.candidate : undefined;
+  const decision = history ? '' : approval(e, lane);
   return html`<td class="merge-commit">
-    <div class="merge-line">
-      ${
-        landed
-          ? html`<code
-                >${e.commitRoot ? html`<a href=${e.commitRoot + e.candidate}>${short}</a>` : short}</code
-              ><${CiChip} ci=${e.ci} />`
-          : html`<${ReviewedCommit} entry=${e} />`
-      }
+    <div class="merge-line merge-commit-head small">
+      <${CommitHash}
+        sha=${landed ? e.candidate : e.head}
+        base=${landed ? undefined : e.base}
+        url=${landed && e.commitRoot ? e.commitRoot + e.candidate : undefined}
+        label=${landed ? 'Copy landed SHA' : 'Copy reviewed SHA'}
+      />
+      ${e.change && html`<${ChangeLink} change=${e.change} compact />`}
     </div>
-    ${
-      !history &&
-      html`<div class="merge-line small">
-        <a href=${href(jobPath(e.review))}
-          ><${Badge} plain tone=${e.verdict === 'APPROVED' ? 'ok' : tone}
-            >${e.verdict ? `Review: ${format.reviewVerdictLabel(e.verdict)}` : 'Review'}<//
-          ></a
-        >
-        ${decision && html`<span>${decision}</span>`}
-      </div>`
-    }
-    ${e.change && html`<div class="small"><${ChangeLink} change=${e.change} /></div>`}
+    <div class="merge-line merge-checks">
+      ${!history && reviewBadge(e)}
+      <${CiChip} ci=${e.ci} />
+    </div>
+    ${decision && html`<div class="small muted">${decision}</div>`}
   </td>`;
 }

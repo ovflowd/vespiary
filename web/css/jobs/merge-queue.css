@@ -40,13 +40,13 @@
   min-height: 0;
 }
 .merge-table th.merge-state {
-  width: 30%;
+  width: 29%;
 }
 .merge-table th.merge-commit {
-  width: clamp(12rem, 20cqi, 14rem);
+  width: 16.25rem;
 }
 .merge-table th:last-child {
-  width: 7.75rem;
+  width: 11.5rem;
 }
 .merge-line {
   display: flex;
@@ -54,7 +54,7 @@
   gap: 0.35rem;
   min-width: 0;
 }
-.merge-commit .merge-line,
+.merge-commit-head,
 .merge-meta {
   flex-wrap: wrap;
 }
@@ -67,16 +67,39 @@
 .merge-work .merge-line > .single-value {
   flex: 0 1 auto;
 }
-.merge-why,
 .merge-reason {
-  overflow-wrap: anywhere;
+  display: block;
+  max-width: 100%;
 }
-.merge-reason {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
+.merge-reason[data-explained='true'] {
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+}
+.merge-commit-head {
+  column-gap: 0.6rem;
+}
+.commit-hash {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.merge-checks {
+  flex-wrap: wrap;
+}
+.merge-checks .badge {
+  margin-inline-end: 0;
+}
+.merge-table .row-actions {
+  gap: 0.3rem;
+}
+.merge-next {
+  display: flex;
+  justify-content: flex-end;
+}
+.merge-remove {
+  display: flex;
+  min-width: var(--control-sm);
 }
 .merge-work details > pre {
   position: relative;
@@ -112,11 +135,11 @@
   }
   .merge-table tr {
     display: grid;
-    grid-template-columns: [body] minmax(0, 1fr) [side] auto [end];
+    grid-template-columns: [body] minmax(0, 1fr) [end];
     border-bottom: 1px solid var(--border);
   }
   .merge-table tr:has(> .select-cell) {
-    grid-template-columns: 2.25rem [body] minmax(0, 1fr) [side] auto [end];
+    grid-template-columns: 2.25rem [body] minmax(0, 1fr) [end];
   }
   .merge-table tbody tr {
     padding-block: 0.35rem;
@@ -145,12 +168,8 @@
     content: 'Select all';
     margin-inline-start: 0.6rem;
   }
-  .merge-table td.merge-commit {
-    grid-column: body / side;
-  }
   .merge-table td.actions-cell {
-    grid-column: side / end;
-    align-self: end;
+    grid-column: body / end;
     width: auto;
   }
   .merge-table thead th:not(.select-cell) {

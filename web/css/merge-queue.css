@@ -76,17 +76,16 @@
   color: var(--text);
 }
 
-.merge-lane .merge-reason[data-whole='true'] {
-  -webkit-line-clamp: none;
-  line-clamp: none;
-}
-
 /* The job behind an entry. */
 .merge-job {
   display: flex;
   flex-wrap: wrap;
   column-gap: 0.5rem;
   overflow-wrap: anywhere;
+}
+.merge-job > .merge-reason {
+  min-width: 0;
+  color: var(--muted);
 }
 .merge-job > a {
   font-weight: 500;

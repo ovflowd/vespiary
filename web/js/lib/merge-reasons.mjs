@@ -214,12 +214,22 @@ const adviceOn = (e, text) => {
     : ' Open its log, then retry or remove it.';
 };
 
+const reviewRefusal =
+  /^(?:Repair attempts exhausted\. )?(?:The lightweight review rejected|What would land differs from the reviewed change)/u;
+
+/** @param {string} [reason] - Stored reason
+ * @returns {boolean} Whether a new review or a fix is required */
+export const isReviewRefusal = reason => reviewRefusal.test(bareReason(reason));
+
 /** Unknown failures get a next step too. Once there is a fix, its state says what
  * to do.
  * @param {any} e - Failed entry
  * @returns {string} What went wrong and one thing to do */
 const failedReason = e => {
   const text = bareReason(e.reason) || 'It failed without a reason';
+  if (reviewRefusal.test(text)) {
+    return text;
+  }
   const known = translate(failures, text);
   if (['fix', 'fixReview'].includes(e.work?.kind)) {
     return known?.split(/(?<=\.) (?=[A-Z])/)[0] ?? text;
@@ -299,6 +309,16 @@ export const statusReason = (e, entries = new Map()) => {
     stepReason(e) ?? (e.reason ? plainReason(e.reason) : waitReason(e, entries))
   );
 };
+/** @param {string} text - Plain reason shown in full in the tooltip
+ * @returns {string} One line describing the state */
+export const reasonSummary = text =>
+  text
+    .replace(
+      /^(?:Repair attempts exhausted\. )?The lightweight review rejected the result in /u,
+      'Lightweight review rejected '
+    )
+    .split(/\. (?=[A-Z])/u, 1)[0];
+
 /** Audit actions that retire an entry, by the state they leave.
  * @type {Record<string,string>} */
 export const retiringActions = {
