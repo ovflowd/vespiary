@@ -4,6 +4,10 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Review autopilot requires concrete blocker answers. Converge reviews block wrong results and
+  violations of recorded decisions on the first pass, and leave missing tests for existing base
+  defects in the report. Update the primary first so it recognizes the new finding classes.
+
 - The dashboard model picker groups aliases under versioned names and shows context windows
   where known. Saved aliases still work. Nodes can update in either order.
 - The dashboard memory legend wraps without a scrollbar and shows extra jobs behind **+N more**.
