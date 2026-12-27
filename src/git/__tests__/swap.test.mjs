@@ -83,6 +83,25 @@ for (const name of ['github.com', 'gitlab.com']) {
   });
 }
 
+it('shows a masked GitHub refusal without treating it as a safe retry', async () => {
+  const host = createFakeHost({
+    ...protection,
+    'PATCH https://api.github.com/repos/org/repo/git/refs/heads/main': {
+      status: 422,
+      body: {
+        message: 'GH013: verified signatures required\nghp_examplecredential',
+      },
+    },
+  });
+  const pair = target('github.com');
+  pair.transport.password = 'example-transport-password';
+  const result = await swap({ env: {} }, pair, host.fetch);
+  assert.match(result.status, /GH013: verified signatures required/);
+  assert.doesNotMatch(result.status, /example|\n/);
+  assert.equal(result.refused, false);
+  assert.equal(result.confirmed, false);
+});
+
 const refusal = 'Update is not a fast forward';
 const moved = 'c'.repeat(40);
 for (const [status, message] of [

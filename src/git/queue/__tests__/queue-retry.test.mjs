@@ -7,7 +7,9 @@ import {
   unavailable,
   VespiaryError,
 } from '#core/errors.mjs';
+import { scrubError } from '#core/scrub.mjs';
 import { checkProtection } from '#executor/push.mjs';
+import { pushCause } from '#web/lib/push-outcome.mjs';
 
 import { HostHttpError } from '../../http.mjs';
 import { forPerson, needsPerson } from '../failure-cause.mjs';
@@ -103,17 +105,51 @@ for (const [name, error, expected] of /** @type {const} */ ([
   });
 }
 
-for (const [name, answer, expected] of /** @type {const} */ ([
-  ['does not answer', () => Promise.reject(new Error('timeout')), true],
-  ['answers 502', async () => new Response(null, { status: 502 }), true],
+for (const [name, answer, expected, cause] of /** @type {const} */ ([
+  [
+    'does not answer',
+    () => Promise.reject(new Error('timeout')),
+    true,
+    'network',
+  ],
+  [
+    'answers 408',
+    async () => new Response(null, { status: 408 }),
+    true,
+    'other',
+  ],
+  [
+    'answers 502',
+    async () => new Response(null, { status: 502 }),
+    true,
+    'network',
+  ],
   [
     'limits requests',
     async () =>
       new Response(null, { status: 403, headers: { 'retry-after': '60' } }),
     true,
+    'login',
   ],
-  ['refuses the login', async () => new Response(null, { status: 401 }), false],
-  ['refuses access', async () => new Response(null, { status: 403 }), false],
+  [
+    'limits GraphQL requests',
+    async () =>
+      Response.json({ errors: [{ type: 'RATE_LIMITED' }] }, { status: 403 }),
+    true,
+    'network',
+  ],
+  [
+    'refuses the login',
+    async () => new Response(null, { status: 401 }),
+    false,
+    'login',
+  ],
+  [
+    'refuses access',
+    async () => new Response(null, { status: 403 }),
+    false,
+    'rejected',
+  ],
 ])) {
   /** Check the worker message and how the queue classifies it.
    * @param {Error} error - Protection failure
@@ -123,6 +159,9 @@ for (const [name, answer, expected] of /** @type {const} */ ([
     assert.match(error.message, /cannot verify branch protection/);
     // The queue sees only the text that the worker stored.
     assert.equal(transient(conflict(error.message)), expected);
+    const stored = scrubError(error);
+    assert.equal(pushCause(stored), cause, stored);
+    assert.equal(transient(conflict(stored)), expected);
     return true;
   };
 
@@ -131,7 +170,8 @@ for (const [name, answer, expected] of /** @type {const} */ ([
       checkProtection(
         {
           url: 'https://github.com/acme/demo.git',
-          branch: 'vespiary/j',
+          // A generated ID containing 'key' can look like a credential name.
+          branch: 'vespiary/j_01ma0000000000key00000',
           exists: true,
           protection: { api: 'https://api.github.com', type: 'github' },
           account: {

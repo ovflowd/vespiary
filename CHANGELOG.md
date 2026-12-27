@@ -8,6 +8,15 @@ All notable changes to Vespiary are listed here.
   after a previous successful check or a network error. The dashboard identifies the node
   handling sign-in and explains how to sign in elsewhere. Update the dashboard node first.
 
+- Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
+  commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
+  preserves host rejection details during landing. See [push protections](docs/security.md) for
+  existing branch ownership requirements. Later review fixes can publish to a new job branch
+  when a previous push invalidated the creation record. Refreshing an unchanged original branch
+  keeps the review active. Job IDs containing `key` no longer hide the login or network error
+  during a branch protection check. Update the primary first so it recognizes the new messages
+  and the tip reported by updated executors. Retry saved pushes on the primary with
+  `vespiary jobs push <id>` or rerun affected satellite jobs.
 - Give automatic reviews a private pnpm store and private XDG directories during setup
   so installs can run without writing to shared caches. Update the nodes that run reviews.
 

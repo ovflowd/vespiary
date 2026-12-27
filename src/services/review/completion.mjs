@@ -313,23 +313,27 @@ async function startWork(deps, row, result) {
   }
 }
 
-/** A branch whose work landed stops to matter once a fix left it, unless
- * somebody adds commits to it. Hosts also delete the branch of a merged pull
- * request, which only the round that opened it may have on record.
+/** A fix can leave a protected branch at its reviewed tip. Only a landed
+ * branch can also disappear without invalidating the review.
  * @param {ServiceDeps} deps - Transaction
  * @param {Row} root - Series
  * @param {string} branch - Ref that moved or disappeared
  * @param {string|null} head - Its commit, or null once it is deleted
- * @returns {Promise<boolean>} Whether nothing on it is missing from the target */
-async function hasLanded({ store }, root, branch, head) {
+ * @returns {Promise<boolean>} Whether this observation is expected */
+async function expectedObservation({ store }, root, branch, head) {
   const rounds = await store.all(
     "SELECT branch, metadata FROM jobs WHERE (id=? OR review_root=?) AND mode='rw'",
     [root.id, root.id]
   );
   const deleted = head === null && root.review_status === 'approved';
   return rounds.some(row => {
-    const { fixBranch, landedTip, pullRequest } = fromJson(row.metadata, {});
+    const { fixBranch, fixCommit, leftBehindTip, landedTip, pullRequest } =
+      fromJson(row.metadata, {});
     return (
+      (leftBehindTip &&
+        fixBranch === branch &&
+        leftBehindTip === fixCommit &&
+        head === leftBehindTip) ||
       (deleted && row.branch === branch && pullRequest?.state === 'merged') ||
       (landedTip && fixBranch === branch && [null, landedTip].includes(head))
     );
@@ -359,8 +363,8 @@ export async function dismiss(deps, project, branch, head) {
     if (metadata.pushed !== true && !data.approvedSha) {
       continue;
     }
-    const landed = await hasLanded(deps, row, branch, head);
-    if (!landed && (data.approvedSha ?? metadata.commit) !== head) {
+    const expected = await expectedObservation(deps, row, branch, head);
+    if (!expected && (data.approvedSha ?? metadata.commit) !== head) {
       await withdrawOwnerRequest(deps, data);
       delete data.approvedSha;
       delete data.ownerDecision;

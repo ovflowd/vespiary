@@ -146,7 +146,7 @@ const pushFailure = (diagnostic, own) => {
  * @returns {string}
  * A bounded, single-line explanation suitable for logs and job results.
  */
-const refusal = (stdout, stderr, password) => {
+export const refusal = (stdout, stderr, password) => {
   const status = /^!\t[^\n\t]+\t(.+)$/m.exec(
     scrubText(stdout, Infinity, password)
   )?.[1];

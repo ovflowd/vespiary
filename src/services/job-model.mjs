@@ -221,6 +221,7 @@ export function completionOutcome(row, result) {
     'mergeSource',
     'mergeBranch',
     'landedTip',
+    'leftBehindTip',
     'mergeReport',
     'checkProblems',
     'gateChecks',
