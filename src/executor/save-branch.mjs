@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
 import { watchPush } from '#git/branches/ownership.mjs';
+import { needsCredential } from '#git/credential-wait.mjs';
 import { deliver, SHORT_CHECKS_ONLY } from '#git/delivery.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { prepareTransport } from '#git/transport.mjs';
@@ -24,6 +25,13 @@ import { pushAccess, savedNotice, uncommittedNotice } from './unpushed.mjs';
 /** @import {GitGrant} from '#git/types.d.ts' */
 /** @import {Failure, ExecutorSettings, ExecutorRuntime, TrackedJob, Workspace, FinalizeInput, FinalizeResult} from './types.d.ts' */
 /** @typedef {Pick<FinalizeInput,'signing'|'seal'> & {access?:Awaited<ReturnType<typeof commitAccess>>}} CommitSetup */
+
+const PUSH_CREDENTIAL_RETRIES = 4;
+
+/** Only a pinned commit can delay completion for a credential. */
+export class PendingPush extends Error {}
+
+/** @typedef {{reason:string,credential:boolean}} Offline */
 /**
  * Raises an alert about a job on the events log.
  *
@@ -56,8 +64,8 @@ export const alert = async (runtime, jobId, text, kind = 'job') => {
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
- * @param {string} [unasked] - Why the host could not be asked before
- * @returns {Promise<Awaited<ReturnType<typeof pushAccess>> & { offline?: string }>}
+ * @param {Offline} [unasked] - Why the host could not be asked before
+ * @returns {Promise<(Awaited<ReturnType<typeof pushAccess>> & { offline?: Offline }) | {saved: FinalizeResult}>}
  * The grant, its credential and why there is none
  */
 const finalAccess = async (runtime, item, unasked) => {
@@ -70,12 +78,59 @@ const finalAccess = async (runtime, item, unasked) => {
       );
       return access;
     } catch (error) {
-      offline = scrubError(error, 1000);
+      offline = {
+        reason: scrubError(error, 1000),
+        credential: needsCredential(error),
+      };
     }
+  }
+  const { pendingPush } = item.state;
+  if (pendingPush) {
+    return {
+      saved: publicationResult(runtime, item, { ...pendingPush }, offline),
+    };
   }
   const grant = await runtime.git.grant(item, 'commit');
   const transport = await prepareTransport(home, null);
   return { grant, transport, offline };
+};
+
+/** Wait for a credential only after Git has pinned work to publish.
+ * @param {ExecutorRuntime} runtime - The executor
+ * @param {TrackedJob} item - Finished job
+ * @param {FinalizeResult} result - What Git saved
+ * @param {Offline} [offline] - Why publication could not start
+ * @returns {FinalizeResult} Outcome for the queue
+ */
+const publicationResult = (runtime, item, result, offline) => {
+  const { job, push } = item.state;
+  if (
+    !push ||
+    !result.commit ||
+    !result.commits ||
+    result.pushed ||
+    result.securityAlert
+  ) {
+    return result;
+  }
+  const retries = item.state.pushCredentialRetries ?? 0;
+  if (
+    offline?.credential &&
+    !result.error &&
+    retries < PUSH_CREDENTIAL_RETRIES
+  ) {
+    item.state.pushCredentialRetries = retries + 1;
+    item.state.pendingPush = result;
+    throw new PendingPush(offline.reason);
+  }
+  const reason = [offline?.reason, result.error].filter(Boolean).join('. ');
+  if (reason) {
+    // The queue reads the bare reason to decide on another integration.
+    result.error = isIntegration(job)
+      ? reason
+      : savedNotice(runtime.ctx, reason);
+  }
+  return result;
 };
 
 /**
@@ -127,16 +182,16 @@ const commitSetup = async (runtime, item, grant, { legacy, fetched }) => {
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
  * @param {ExecutorSettings} settings - The `executor` settings
- * @param {string} [unasked] - Why the target could not be checked
+ * @param {Offline} [unasked] - Why the target could not be checked
  * @returns {Promise<FinalizeResult>} What was committed and pushed
  */
 const commitAndPush = async (runtime, item, settings, unasked) => {
-  const { workspace, job, push } = item.state;
-  const { transport, offline, ...final } = await finalAccess(
-    runtime,
-    item,
-    unasked
-  );
+  const { workspace, job, push, pendingPush } = item.state;
+  const final = await finalAccess(runtime, item, unasked);
+  if ('saved' in final) {
+    return final.saved;
+  }
+  const { transport, offline } = final;
   /** @type {CommitSetup | undefined} */
   let setup;
   try {
@@ -156,6 +211,7 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
       job,
       push: push && !offline,
       pin: push,
+      pendingPush,
       retryPush: runtime.ctx.config.cluster.mode === 'satellite',
       branchRules: grant.branchRules,
       messagePath: join(runtime.paths.job(item.id).scratch, 'commit-message'),
@@ -168,16 +224,7 @@ const commitAndPush = async (runtime, item, settings, unasked) => {
       pushEnv: { ...runtime.gitEnvironment, ...transport.env },
     });
 
-    const reason = [offline, result.error].filter(Boolean).join('. ');
-    const saved = push && result.commit && result.commits > 0 && reason;
-    // A push that changed a protected ref fails the job with its own words.
-    if (saved && !result.pushed && !result.securityAlert) {
-      // The queue reads the bare reason to decide on another integration.
-      result.error = isIntegration(job)
-        ? reason
-        : savedNotice(runtime.ctx, reason);
-    }
-    return result;
+    return publicationResult(runtime, item, result, offline);
   } finally {
     // Cleanup must never mask a protected-ref change reported by finalize.
     await bestEffort(
@@ -223,7 +270,7 @@ const reportBranchError = async (runtime, item, gitError, security) => {
  * @param {ExecutorRuntime} runtime - The executor runtime
  * @param {TrackedJob} item - The job
  * @param {Workspace} workspace - Its checkout
- * @param {string} [unasked] - Why the target could not be checked
+ * @param {Offline} [unasked] - Why the target could not be checked
  * @returns {Promise<FinalizeResult>} The outcome, also when Git never ran
  */
 const finalize = async (runtime, item, workspace, unasked) => {
@@ -243,6 +290,9 @@ const finalize = async (runtime, item, workspace, unasked) => {
     });
     return checked;
   } catch (error) {
+    if (error instanceof PendingPush) {
+      throw error;
+    }
     return {
       commit: null,
       commits: 0,
@@ -289,7 +339,7 @@ const branchMetadata = ({ state }, git) => ({
  * @param {TrackedJob} item - The job
  * @param {Record<string, unknown>} metadata - The job's result metadata,
  * changed in place
- * @param {string} [unasked] - Why the target could not be checked
+ * @param {Offline} [unasked] - Why the target could not be checked
  * @returns {Promise<Failure | undefined>} Why the job cannot succeed: its work
  * has no commit, or its push changed a protected ref
  */

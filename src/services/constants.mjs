@@ -15,7 +15,8 @@ export const ACTIVE_STATES = /** @type {const} */ (['leased', 'running']);
  * `connection` the node went away or restarted, `process` the job's process
  * ended without a result, `pressure` the node stayed short of memory, `disk`
  * its disk was full, `sandbox` Git cannot run in its sandbox there, `git` a Git
- * command got no answer, `start` the job could not be prepared and `refused` it
+ * command got no answer, `git-credentials` its grant needs a login,
+ * `start` the job could not be prepared and `refused` it
  * never can.
  * `memory`, `tasks` and `timeout` are limits of the job, and `setup` is the
  * project's setup command. `stalled` is a job that was stopped because it
@@ -29,6 +30,7 @@ export const FAILURE_KINDS = /** @type {const} */ ([
   'disk',
   'sandbox',
   'git',
+  'git-credentials',
   'start',
   'refused',
   'tasks',

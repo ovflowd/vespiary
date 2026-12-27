@@ -1,5 +1,6 @@
 import { conflict, hasErrorCode, unavailable } from '#core/errors.mjs';
 import { scrubError } from '#core/scrub.mjs';
+import { needsCredential } from '#git/credential-wait.mjs';
 import { canAskAgain } from '#git/http.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { savedText } from '#web/lib/push-outcome.mjs';
@@ -35,6 +36,9 @@ export const pushAccess = async (home, ask) => {
     const transport = await prepareTransport(home, grant.transport);
     return { grant, transport };
   } catch (error) {
+    if (needsCredential(error)) {
+      throw error;
+    }
     const reason = scrubError(error, 1000);
     throw canAskAgain(error)
       ? unavailable(reason, error)
@@ -109,6 +113,9 @@ export const uncommittedNotice = ({ config }, reason, ref) =>
 export const retain = async (context, input, options, result) => {
   const { job, push, pin = push, workspace } = input;
   if (result.commit) {
+    if (result.pushed && input.pendingPush) {
+      await recoveryRef(options, job.id, result.commit, true);
+    }
     if (result.commits > 0 && !result.pushed && pin) {
       const ref = await recoveryRef(options, job.id, result.commit);
       if (ref === null) {

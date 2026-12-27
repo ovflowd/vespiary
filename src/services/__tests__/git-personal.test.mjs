@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdir, readdir } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { exportSeed } from '#cli/settings-export.mjs';
 import { sweepCliLogins } from '#git/cli-login.mjs';
@@ -1362,16 +1363,19 @@ it('keeps the gh logins of people, and renews them', async () => {
   const kept = await readdir(logins);
   assert.deepEqual(kept, [dir]);
 
-  // No gh here: that it was tried at all is recorded in the login.
+  await mkdir(join(logins, dir, 'gh'));
+  await writeFile(join(logins, dir, 'gh', 'token'), 'gho_new_token');
   await refreshCliAccounts({
     services: t.services,
     host: {
-      fetch: async () => Response.json({}),
+      fetch: async () => Response.json({ login: 'alice' }),
       now: () => t.clock.now(),
       home,
-      gh: '/nonexistent/gh',
+      gh: fileURLToPath(import.meta.resolve('#test/fake-git-cli.mjs')),
     },
   });
   const secret = await t.services.secrets.resolve(account.secretRef);
-  assert.equal(JSON.parse(String(secret)).failed, true);
+  const renewed = JSON.parse(String(secret));
+  assert.equal(renewed.accessToken, 'gho_new_token');
+  assert.equal(renewed.refreshedAt, t.clock.now());
 });

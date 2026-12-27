@@ -1,4 +1,5 @@
 import { scrubError } from '#core/scrub.mjs';
+import { needsCredential } from '#git/credential-wait.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { MAX_BASE_REQUEUES } from '#services/constants.mjs';
 
@@ -63,7 +64,7 @@ const sentBack = (target, task) => ({
 /** Recheck the target after the agent and its checks have stopped.
  * @param {ExecutorRuntime} runtime - Executor
  * @param {TrackedJob} item - Job holding the worktree
- * @returns {Promise<{failure?:Failure,unasked?:string,moved?:Moved}>} Why the
+ * @returns {Promise<{failure?:Failure,unasked?:{reason:string,credential:boolean},moved?:Moved}>} Why the
  * agent has to run again, why nobody could say, or where the target is now */
 export async function checkTarget(runtime, item) {
   const { workspace, job } = item.state;
@@ -112,6 +113,6 @@ export async function checkTarget(runtime, item) {
       return { failure: { error: reason, retryable: true } };
     }
     runtime.log.warn({ jobId: item.id, reason }, 'could not check the target');
-    return { unasked: reason };
+    return { unasked: { reason, credential: needsCredential(error) } };
   }
 }

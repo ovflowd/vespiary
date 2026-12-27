@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { invalid, unavailable } from '#core/errors.mjs';
+import { invalid } from '#core/errors.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 import { parseInput } from '#core/validation.mjs';
 
@@ -10,6 +10,7 @@ import {
   HTTPS_USERNAMES,
   REFRESH_BEFORE_MS,
 } from './constants.mjs';
+import { credentialWait } from './credential-wait.mjs';
 import {
   apiBase,
   installationBase,
@@ -89,7 +90,7 @@ const SIGNED_OUT = new Set([
  */
 const refreshedTokens = response => {
   if (SIGNED_OUT.has(response.body?.error)) {
-    throw unavailable('the OAuth login expired, sign in again');
+    throw credentialWait('the OAuth login expired, sign in again');
   }
   expectOk(response, 'refresh the OAuth token');
   const body = response.body ?? {};

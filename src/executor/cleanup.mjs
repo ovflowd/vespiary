@@ -1,6 +1,8 @@
 import { rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { needsCredential } from '#git/credential-wait.mjs';
+
 import { collectCalls } from './catalog.mjs';
 import { ACCOUNT_DIR } from './constants.mjs';
 import { AccountHoldError, PermanentJobError } from './errors.mjs';
@@ -162,7 +164,9 @@ export const failPreparation = async (runtime, item, error, kind) => {
   try {
     await runtime.queue.fail(item.id, item.token, {
       error: message,
-      kind: kind ?? errorKind(error) ?? (permanent ? 'refused' : 'start'),
+      kind: needsCredential(error)
+        ? 'git-credentials'
+        : (kind ?? errorKind(error) ?? (permanent ? 'refused' : 'start')),
       retryable: !permanent,
       ...((waits || error instanceof AccountHoldError) && {
         usageLimited: { availableAt: runtime.ctx.clock.now() },

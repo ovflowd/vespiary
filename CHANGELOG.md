@@ -46,6 +46,12 @@ All notable changes to Vespiary are listed here.
   sessions that another passkey opened.
 - On Linux and macOS, a command of the daemon that runs into its time limit no longer leaves behind
   what it had started itself.
+- Temporary gh, glab and Git host failures now retry with backoff. Vespiary keeps using the
+  last verified token while it is valid. Jobs waiting for credentials keep their attempts,
+  and jobs with no changes finish immediately. If a credential is still unavailable after
+  four retries, Vespiary keeps the commit on the node, alerts the owner and frees the job slot.
+  Update the primary first, then the workers.
+  For CLI logins that depend on a desktop session, see [Git accounts](docs/cli.md).
 - Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
   commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
   preserves host rejection details during landing. See [push protections](docs/security.md) for
@@ -57,6 +63,9 @@ All notable changes to Vespiary are listed here.
   `vespiary jobs push <id>` or rerun affected satellite jobs.
 - Give automatic reviews a private pnpm store and private XDG directories during setup
   so installs can run without writing to shared caches. Update the nodes that run reviews.
+- Owners can sign in to agent accounts directly on both **Agents** and **Installed**, even
+  after a previous successful check or a network error. The dashboard identifies the node
+  handling sign-in and explains how to sign in elsewhere. Update the dashboard node first.
 
 ## 0.1.0 (2026-12-26)
 

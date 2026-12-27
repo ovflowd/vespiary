@@ -112,22 +112,28 @@ const AccountDialogs = ({
 };
 
 /**
+ * @param {any[]} list - Entries of GET /accounts
+ * @returns {any[]} The same, one provider's after the other's
+ */
+const byProvider = list =>
+  PROVIDERS.flatMap(provider =>
+    list.filter(account => account.provider === provider.id)
+  );
+
+/**
  * Credentials the agents run with, grouped by provider, and the CLIs installed
  * on this node: the Agents section of the Integrations page.
  *
+ * @param {{reviews?: Map<string, (() => Promise<boolean>) | undefined>}} props - Known accounts and any outstanding terms
  * @returns {Markup} The panel
  */
-export const AccountsPanel = () => {
+export const AccountsPanel = ({ reviews } = {}) => {
   const accounts = useAccounts();
   const windows = useWindowsByAccount();
   const [dialog, setDialog] = useState(
     /** @type {{ adding?: boolean, replacing?: any, loggingIn?: any, weighing?: any }} */ ({})
   );
-  /** @type {any[]} */
-  const list = accounts.data?.accounts ?? [];
-  const sorted = PROVIDERS.flatMap(provider =>
-    list.filter(account => account.provider === provider.id)
-  );
+  const sorted = byProvider(accounts.data?.accounts ?? []);
   const { items, anchor, footer } = useRecords(sorted, '', accounts.loading);
 
   return html`<div class="stack">
@@ -159,6 +165,7 @@ export const AccountsPanel = () => {
             html`<${AccountRow}
               key=${account.id}
               account=${account}
+              onReview=${reviews?.has(account.id) ? reviews.get(account.id) : null}
               windows=${windows.get(account.id)}
               reload=${accounts.reload}
               onReplace=${(/** @type {any} */ replacing) => setDialog({ replacing })}

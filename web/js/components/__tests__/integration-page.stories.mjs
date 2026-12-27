@@ -12,6 +12,7 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { connectLive, disconnectLive } from '../../lib/live.mjs';
 import { location, match, navigate } from '../../lib/router.mjs';
+import { status } from '../../lib/status.mjs';
 import { toasts } from '../../lib/toast.mjs';
 import { AccountsPanel } from '../../pages/accounts.mjs';
 import { AccountsPanel as GitAccountsPanel } from '../../pages/git/accounts-panel.mjs';
@@ -660,6 +661,31 @@ export const Agent = {
     await waitFor(() =>
       expect(location.value.path).toBe('/integrations/agents')
     );
+  },
+};
+
+/**
+ * With other nodes around, the page says which one its sign-in runs on.
+ *
+ * @type {StoryObj<typeof IntegrationPage>}
+ */
+export const AgentInCluster = {
+  args: { section: 'agents', id: 'ac_1' },
+  beforeEach: () => {
+    const previous = status.value;
+    status.value = /** @type {any} */ ({
+      node: LAPTOP,
+      nodes: { total: 2, list: [LAPTOP] },
+    });
+    return () => {
+      status.value = previous;
+    };
+  },
+  play: async ({ canvas }) => {
+    await canvas.findByRole('button', { name: 'Sign in again' });
+    await expect(
+      canvas.getByText(/CLI sign-in runs on the node serving this dashboard/)
+    ).toBeVisible();
   },
 };
 

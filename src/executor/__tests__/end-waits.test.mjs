@@ -22,14 +22,18 @@ const { writeFile } = files;
 const { createExecutorHarness } = await import('#test/executor.mjs');
 const { END_TRIES, JAIL_RETRY_MS } = await import('../constants.mjs');
 const { errorKind } = await import('../failure-kind.mjs');
+const { credentialWait } = await import('#git/credential-wait.mjs');
+const { failPreparation } = await import('../cleanup.mjs');
 const { finish } = await import('../finish.mjs');
+const { release } = await import('../leasing.mjs');
+const { loadState } = await import('../state.mjs');
 const { jailBroke } = await import('../jail-health.mjs');
 const { dropJail, JailError, useJail } = await import('../git-jail/index.mjs');
 const { createRuntime } = await import('../runtime.mjs');
 const { exitedJob, queueEdit } = await import('./fixtures/exited-job.mjs');
 
 /** @import { TestContext } from 'node:test' */
-/** @import { FinalizeResult } from '../types.d.ts' */
+/** @import { FinalizeInput, FinalizeResult } from '../types.d.ts' */
 
 /** What Git says when a write finds no room, which names no errno. */
 const GIT_FULL =
@@ -268,4 +272,142 @@ it('asks once whether the sandbox works when the target cannot be checked', asyn
   const done = await s.job();
   assert.equal(done.state, 'succeeded', done.error ?? '');
   assert.equal(done.attempts, 0);
+});
+
+it('waits for Git credentials before launch without charging an attempt', async t => {
+  const s = await ended(t);
+  const { queue } = s.h.services;
+  await failPreparation(s.runtime, s.item, credentialWait('waiting for Git'));
+  const waiting = await s.job();
+  assert.equal(waiting.state, 'queued');
+  assert.equal(waiting.attempts, 0);
+  assert.equal(waiting.error, 'waiting for Git');
+  assert.equal(waiting.failureKind, 'git-credentials');
+  const early = await queue.lease({ nodeId: s.h.nodeId });
+  assert.equal(early, null);
+  s.h.clock.advance(30_000);
+  const resumed = await queue.lease({ nodeId: s.h.nodeId });
+  assert.ok(resumed);
+  const running = await queue.markRunning(resumed.id, resumed.leaseToken);
+  assert.equal(running.error, null);
+  assert.equal(resumed.attempts, 0);
+  const failed = await queue.fail(resumed.id, resumed.leaseToken, {
+    kind: 'start',
+    error: 'waiting for Git',
+  });
+  assert.equal(failed.attempts, 1);
+});
+
+for (const stage of ['job', 'push']) {
+  it(`keeps finished work while the ${stage} grant lacks a credential`, async t => {
+    const s = await ended(t);
+    s.item.state.push = true;
+    const { grant } = s.runtime.git;
+    let blocked = true;
+    s.runtime.git.grant = async (item, purpose) => {
+      if (blocked && purpose === stage) {
+        throw credentialWait('waiting for Git');
+      }
+      return grant(item, purpose);
+    };
+    s.next.finalize.push({ pushed: false }, { pushed: true });
+    await finish(s.runtime, s.item);
+    const waiting = await s.job();
+    assert.equal(waiting.state, 'leased');
+    assert.equal(s.item.waitsForGit, true);
+    assert.equal(s.next.finalize.length, 1);
+    assert.equal(s.item.state.pendingPush?.commit, saved.commit);
+    blocked = false;
+    s.h.clock.advance(30_000);
+    await finish(s.runtime, s.item);
+    const done = await s.job();
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    assert.equal(done.metadata.pushed, true);
+    assert.equal(done.attempts, 0);
+  });
+}
+
+it('releases the only slot after saving finished work without Git credentials', async t => {
+  for (const stage of ['job', 'push']) {
+    for (const commits of [0, 1]) {
+      await t.test(
+        `${stage} grant refused with ${commits} commits`,
+        async sub => {
+          const s = await ended(sub);
+          const { item, runtime, h } = s;
+          const { queue } = h.services;
+          await queue.markRunning(item.id, item.token);
+          item.state.push = true;
+          const { grant } = runtime.git;
+          runtime.git.grant = async (job, purpose) => {
+            if (purpose === stage) {
+              throw credentialWait('git credential expired');
+            }
+            return grant(job, purpose);
+          };
+          runtime.release = job => {
+            runtime.flags.running = false;
+            release(runtime, job);
+          };
+          const other = await queue.enqueue(
+            {
+              project: 'demo',
+              title: 'Next',
+              prompt: 'Go.',
+              provider: 'claude',
+            },
+            { by: 'test' }
+          );
+          const node = { nodeId: h.nodeId, capacity: 1 };
+          const blocked = await queue.lease(node);
+          assert.equal(blocked, null);
+          const local = sub.mock.method(
+            runtime.workspaces,
+            'finalize',
+            /** @param {FinalizeInput} input - Local commit request
+             * @returns {Promise<FinalizeResult>} Local result */
+            async input => {
+              assert.equal(input.push, false);
+              assert.equal(input.pin, true);
+              return {
+                ...unsaved,
+                ...saved,
+                commits,
+                committed: Boolean(commits),
+              };
+            }
+          );
+          await finish(runtime, item);
+          assert.equal(local.mock.callCount(), 1);
+          const retries = commits ? 4 : 0;
+          for (let retry = 1; retry <= retries; retry++) {
+            const state = await loadState(h.paths, item.id);
+            assert.equal(state?.pendingPush?.commit, saved.commit);
+            assert.equal(state?.pushCredentialRetries, retry);
+            await queue.heartbeat(item.id, item.token);
+            h.clock.advance(30_000);
+            await finish(runtime, item);
+          }
+          const done = await s.job();
+          assert.equal(done.state, 'succeeded', done.error ?? '');
+          assert.equal(done.attempts, 0);
+          assert.equal(done.metadata.commits, commits);
+          assert.equal(local.mock.callCount(), 1);
+          assert.equal(h.eventsOf('alert').length, commits);
+          if (commits) {
+            assert.equal(done.metadata.commit, saved.commit);
+            assert.match(
+              done.pushError ?? '',
+              /credential expired.*Push again/
+            );
+          } else {
+            assert.equal(done.pushError, null);
+          }
+          assert.equal(runtime.tracked.size, 0);
+          const next = await queue.lease(node);
+          assert.equal(next?.id, other.id);
+        }
+      );
+    }
+  }
 });

@@ -1,5 +1,6 @@
 import { conflict } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
+import { CREDENTIAL_RETRY_MS } from '#git/credential-wait.mjs';
 import { MODEL_REJECTION } from '#providers/limits.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 import { GATE_FAILURE_PREFIX } from '#web/lib/gate-failure.mjs';
@@ -27,6 +28,7 @@ import { jobSubject } from './rows.mjs';
  * @property {boolean} [baseMoved] - The agent has to work on a newer target.
  * Older satellites send it whenever the target moved
  * @property {boolean} [modelRejected] - Confirmed by the agent
+ * @property {boolean} [credentialWait] - Git could not supply a credential
  * @property {boolean} [connectionLost] - Its node went away or restarted
  * @property {boolean} [memoryRetry] - A free retry after OOM
  * @property {boolean} [memoryFailure] - A confirmed OOM
@@ -60,10 +62,13 @@ import { jobSubject } from './rows.mjs';
  */
 const failureOutcome = (
   row,
-  { retryable, usageLimited, memoryRetry },
+  { retryable, usageLimited, memoryRetry, credentialWait },
   attempts,
   stopped
 ) => {
+  if (credentialWait && retryable && !stopped) {
+    return 'requeued';
+  }
   if (row.created_by === 'merge-queue' && schedulingMetadata(row).hunkOnly) {
     return 'failed';
   }
@@ -102,7 +107,7 @@ const requeueReason = reason => {
  * @param {QueueDeps} deps - The clock and backoff
  * @param {Row} row - The job's row
  * @param
- * {{ outcome: FailureOutcome, common: SqlValue[], baseRetry:boolean, connectionLosses:number, modelRejected:boolean, parkReason:string, memoryRetry?:boolean, attempts: number, usageLimited?: JobFailure['usageLimited'] }}
+ * {{ outcome: FailureOutcome, common: SqlValue[], credentialWait?:boolean, baseRetry:boolean, connectionLosses:number, modelRejected:boolean, parkReason:string, memoryRetry?:boolean, attempts: number, usageLimited?: JobFailure['usageLimited'] }}
  * failure - The outcome, the leading parameters every outcome sets
  * (attempts, error, exit code), the attempt count and the usage limit, if any
  * @returns {FailureChange} The change
@@ -136,11 +141,12 @@ const failureChange = ({ clock, backoffMs }, row, failure) => {
     };
   }
 
-  const availableAt =
-    usageLimited?.availableAt ??
-    (failure.baseRetry || failure.modelRejected || failure.memoryRetry
-      ? now
-      : now + backoffMs(attempts + connectionLosses));
+  const availableAt = failure.credentialWait
+    ? now + CREDENTIAL_RETRY_MS
+    : (usageLimited?.availableAt ??
+      (failure.baseRetry || failure.modelRejected || failure.memoryRetry
+        ? now
+        : now + backoffMs(attempts + connectionLosses)));
   const metadata = retryMetadata(row, failure.baseRetry, usageLimited, {
     availableAt,
     now,
@@ -252,7 +258,7 @@ const rejectedModel = (failure, usageLimited) =>
  * @returns {boolean} Whether this failure counts against the attempts.
  */
 const spendsAttempt = (failure, usageLimited) =>
-  !usageLimited && !failure.memoryRetry;
+  !usageLimited && !failure.memoryRetry && !failure.credentialWait;
 
 /**
  * Count the lost connections of a job that gets a free retry for this one. The
@@ -379,6 +385,7 @@ export const applyFailure = async (deps, row, failure) => {
     modelRejected,
     baseRetry,
     connectionLosses,
+    credentialWait: failure.credentialWait,
     memoryRetry: failure.memoryRetry,
     parkReason,
     common: [attempts, error, failure.exitCode ?? null],

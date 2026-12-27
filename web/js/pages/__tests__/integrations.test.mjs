@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 import { INTEGRATION_GROUPS } from '#integrations/constants.mjs';
 
 import { stubWindow } from '../../__tests__/window.mjs';
+import { authState } from '../../lib/session.mjs';
 import {
   GROUP_TITLES,
   integrationPath,
@@ -167,8 +168,10 @@ const texts = node => {
 const componentTexts = node => {
   switch (node.type?.name) {
     case 'RemoveAction':
+    case 'SignInButton':
     case 'NextStep':
     case 'ItemActions':
+    case 'PageActions':
     case 'SignInAction':
       return texts(node.type(node.props));
     case 'Manage':
@@ -184,9 +187,10 @@ const componentTexts = node => {
  * A card's text, for an integration as the server lists it.
  *
  * @param {Record<string, unknown>} fields - What differs from an account
+ * @param {Record<string, unknown>} [props] - What differs from a card in a list
  * @returns {string[]} The text pieces
  */
-const card = fields =>
+const card = (fields, props) =>
   texts(
     IntegrationItem({
       item: {
@@ -208,6 +212,7 @@ const card = fields =>
       reload: () => {},
       onSignIn: () => {},
       onPair: () => {},
+      ...props,
     })
   );
 
@@ -223,7 +228,38 @@ const UNPAIRED = {
 };
 
 describe('integration card', () => {
-  it('offers guided recovery only when needed', () => {
+  it('hides agent sign-in without admin rights', t => {
+    const previous = authState.value;
+    t.after(() => {
+      authState.value = previous;
+    });
+    authState.value = null;
+    assert.ok(!card({ signIn: true, status: 'untested' }).includes('Sign in'));
+    assert.ok(!card({ signIn: true }).includes('Sign in again'));
+  });
+
+  it('keeps guided renewal visible outside Manage for owners', t => {
+    const previous = authState.value;
+    t.after(() => {
+      authState.value = previous;
+    });
+    authState.value = /** @type {any} */ ({
+      user: { rights: { admin: true } },
+    });
+    for (const fields of [
+      {},
+      { status: 'failing', lastErrorClass: 'network' },
+      { status: 'disabled' },
+      { cooldownUntil: Date.now() + 60000 },
+    ]) {
+      assert.ok(card({ signIn: true, ...fields }).includes('Sign in again'));
+    }
+    for (const fields of [
+      { signIn: false },
+      { signIn: true, acceptance: null },
+    ]) {
+      assert.ok(!card(fields).some(text => text.startsWith('Sign in')));
+    }
     assert.ok(!card({ signIn: true }).includes('Sign in'));
     assert.ok(card({ signIn: true, status: 'untested' }).includes('Sign in'));
     assert.ok(
@@ -257,6 +293,29 @@ describe('integration card', () => {
       }).includes('Sign in')
     );
     assert.ok(!card({ signIn: false, status: 'untested' }).includes('Sign in'));
+  });
+
+  it('offers an owner the same sign-in on an agent’s own page', t => {
+    const previous = authState.value;
+    t.after(() => {
+      authState.value = previous;
+    });
+    const page = { onRemoved: () => {} };
+    authState.value = null;
+    assert.ok(!card({ signIn: true }, page).includes('Sign in again'));
+    authState.value = /** @type {any} */ ({
+      user: { rights: { admin: true } },
+    });
+    for (const fields of [{}, { status: 'disabled' }]) {
+      assert.ok(
+        card({ signIn: true, ...fields }, page).includes('Sign in again')
+      );
+    }
+    assert.ok(
+      !card({ signIn: true, acceptance: null }, page).some(text =>
+        text.startsWith('Sign in')
+      )
+    );
   });
 
   it('keeps removal and runtime settings behind Manage', () => {

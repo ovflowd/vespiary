@@ -623,9 +623,16 @@ The daemon runs `gh auth login --web` or `glab auth login --device` there with a
 `$VESPIARY_HOME/git/cli-logins/<name>/` (0700), so the daemon user's own gh and glab logins and
 the desktop keyring are never read or changed.
 
+If your CLI login depends on a desktop session, ending that session or locking its keyring
+stops refreshes. For unattended jobs use a GitHub App or a stored access token instead.
+
 The member that completed sign-in owns the login. It reads the token from gh or glab on every
 use, at startup and every 30 minutes. Other members, including a satellite's primary, can use
-the encrypted copy until its expiry. If the owner misses a refresh, `vespiary doctor` and
+the encrypted copy until one minute before expiry. On a temporary CLI or network failure,
+host outage or rate limit, the owner can also use this copy. It retries after 30 seconds,
+doubling the delay up to five minutes. A missing or refused login needs a new sign-in.
+Jobs waiting for credentials keep their attempts. If the agent has finished, only publication
+waits. If the owner misses a refresh, `vespiary doctor` and
 `git accounts test` report the problem. After expiry, the error names the owner and its last
 successful refresh. Restart that member or sign the same label in again on another member to
 move ownership. Removing the account deletes its local login.

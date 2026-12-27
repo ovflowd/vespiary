@@ -93,7 +93,7 @@ export const markRunning = async (deps, id, token, info = {}) => {
     const now = clock.now();
 
     await store.run(
-      `UPDATE jobs SET state = 'running', metadata=?, pid = ?, branch = COALESCE(?, branch), started_at = COALESCE(started_at, ?),
+      `UPDATE jobs SET state = 'running', error = NULL, metadata=?, pid = ?, branch = COALESCE(?, branch), started_at = COALESCE(started_at, ?),
          lease_expires_at = ?, updated_at = ?
        WHERE id = ? AND lease_token = ?`,
       [
@@ -315,6 +315,7 @@ export const fail = async (deps, id, token, failure) => {
       gateFailureSummary: failure.gateFailureSummary,
       memoryRetry: retry !== undefined,
       memoryFailure: failure.memory?.oom,
+      credentialWait: kind === 'git-credentials' && row.state === 'leased',
       connectionLost: kind === 'connection',
       retryable: failure.retryable ?? true,
       exitCode: failure.exitCode,

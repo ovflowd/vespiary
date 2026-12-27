@@ -2,12 +2,14 @@ import { expect, fn, spyOn, userEvent, waitFor, within } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { status } from '../../lib/status.mjs';
 import { ACCOUNT_COLUMNS } from '../../pages/accounts.mjs';
 import {
   ChangeWeight,
   ReplaceSecret,
 } from '../../pages/accounts/account-dialogs.mjs';
 import { AccountRow } from '../../pages/accounts/account-row.mjs';
+import { IntegrationsPage, LoginScope } from '../../pages/integrations.mjs';
 import { RowCards } from '../row-cards.mjs';
 import layout from './story-layout.module.css';
 
@@ -85,9 +87,8 @@ export const SignedIn = {
     await userEvent.hover(meter);
     const tip = await canvas.findByRole('tooltip');
     await expect(tip).toHaveTextContent(/As of .+ · Reset .+/);
-    await userEvent.click(more(canvas));
     await userEvent.click(
-      canvas.getByRole('button', { name: 'Sign in again' })
+      canvas.getByRole('button', { name: 'Sign in again to Work' })
     );
     await expect(args.onLogin).toHaveBeenCalledWith(account);
   },
@@ -123,7 +124,7 @@ export const NeedsSignIn = {
   args: { account: { ...account, lastVerifiedAt: null } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText('Sign in')).toBeVisible();
+    await expect(canvas.getByText('Sign in')).toHaveClass('primary');
     await expect(canvas.queryByText('Sign in again')).toBeNull();
     await fits(canvasElement);
   },
@@ -201,6 +202,7 @@ export const Failing = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('Error')).toBeVisible();
+    await expect(canvas.queryByText(/^Sign in/)).toBeNull();
     await fits(canvasElement);
     await userEvent.click(more(canvas));
     await userEvent.click(canvas.getByRole('button', { name: 'Replace key' }));
@@ -305,5 +307,138 @@ export const UsageLimited = {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('Limit reached')).toBeVisible();
     await expect(canvas.getByText('0% of runs')).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof AccountRow>} */
+export const NetworkFailure = {
+  args: {
+    account: {
+      ...account,
+      lastErrorClass: 'network',
+      lastError: 'Connection interrupted',
+    },
+  },
+  play: async ({ canvas, args }) => {
+    const button = canvas.getByText('Sign in again');
+    await expect(button).not.toHaveClass('primary');
+    await userEvent.click(button);
+    await expect(args.onLogin).toHaveBeenCalledWith(args.account);
+  },
+};
+
+/** @type {StoryObj<typeof AccountRow>} */
+export const PendingReview = {
+  args: { onReview: fn().mockResolvedValue(true) },
+  play: async ({ canvas, args }) => {
+    await userEvent.click(canvas.getByText('Review terms'));
+    await expect(args.onReview).toHaveBeenCalled();
+    await expect(canvas.queryByText(/^Sign in/)).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof AccountRow>} */
+export const Reader = {
+  parameters: { rights: { admin: false, actions: [], projects: null } },
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByText(/^Sign in/)).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof AccountRow>} */
+export const ClusterLogin = {
+  beforeEach: () => {
+    const previous = status.value;
+    const node = { id: 'one', name: 'Primary' };
+    const worker = { id: 'two', name: 'Builder' };
+    status.value = /** @type {any} */ ({
+      node,
+      nodes: { total: 2, list: [node, worker] },
+      orchestrator: {
+        state: 'needs_login',
+        provider: 'codex',
+        nodeId: node.id,
+        accountId: account.id,
+      },
+      held: {
+        waiting: [{ node: worker, provider: 'claude', signedOut: true }],
+      },
+    });
+    return () => {
+      status.value = previous;
+    };
+  },
+  render: args =>
+    html`<div class="stack">
+      <${LoginScope} /><${RowCards}
+        card
+        caption="Accounts"
+        columns=${ACCOUNT_COLUMNS}
+        ><${AccountRow} ...${args}
+      /><//>
+    </div>`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText(/orchestrator on Primary/)).toBeVisible();
+    await expect(canvas.getByText(/signed out on Builder/)).toBeVisible();
+    await expect(
+      canvas.getByText('vespiary accounts login claude/default')
+    ).toBeVisible();
+    await expect(
+      canvas.getByText('vespiary accounts add claude --cli-login --login')
+    ).toBeVisible();
+    await expect(canvas.getByText('Sign in')).toHaveClass('primary');
+  },
+};
+
+let inventory = Promise.withResolvers();
+
+/** @type {StoryObj<typeof AccountRow>} */
+export const InventoryRetry = {
+  beforeEach: () => {
+    inventory = Promise.withResolvers();
+    const key = 'vespiary.integrations.view';
+    const previous = localStorage.getItem(key);
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === '/integrations'
+        ? inventory.promise
+        : {
+            accounts: [account, { ...account, id: 'a2', label: 'Personal' }],
+            tools: [],
+            nodes: [],
+            limits: [],
+            providers: [],
+          }
+    );
+    return () => {
+      get.mockRestore();
+      if (previous === null) {
+        localStorage.removeItem(key);
+      } else {
+        localStorage.setItem(key, previous);
+      }
+    };
+  },
+  render: () => html`<${IntegrationsPage} section="agents" />`,
+  play: async ({ canvas }) => {
+    await canvas.findByRole('button', { name: 'More actions for Work' });
+    await expect(canvas.queryByText(/^Sign in/)).toBeNull();
+    inventory.reject(new Error('Inventory unavailable'));
+    await canvas.findByText('Inventory unavailable');
+    await expect(canvas.queryByText(/^Sign in/)).toBeNull();
+    inventory = Promise.withResolvers();
+    inventory.resolve({
+      integrations: [
+        { group: 'agent', kind: 'codex', ref: account.id },
+        { group: 'agent', kind: 'codex', ref: 'a2', acceptance: true },
+      ],
+    });
+    await userEvent.click(canvas.getByRole('button', { name: 'Try again' }));
+    await canvas.findByText('Review terms');
+    await expect(
+      canvas.queryByRole('button', { name: /Sign in.* to Work/ })
+    ).toBeNull();
+    await expect(
+      canvas.getByRole('button', { name: 'Sign in again to Personal' })
+    ).toBeVisible();
   },
 };

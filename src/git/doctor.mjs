@@ -2,7 +2,7 @@ import { serialWarning } from '#config/sections/merge-queue.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { DEFAULT_GIT_EMAIL } from '#executor/constants.mjs';
 
-import { cliHealth } from './cli-tokens.mjs';
+import { CLI_SESSION_HINT, cliHealth } from './cli-tokens.mjs';
 import { EXPIRY_WARNING_MS } from './constants.mjs';
 import { signInExpiry } from './credentials.mjs';
 import { keySource } from './key-check.mjs';
@@ -178,6 +178,9 @@ export const doctorChecks = async (services, now) => {
     } else if (problem) {
       check.status = 'warn';
       check.detail = problem;
+    }
+    if (!check.detail.includes(CLI_SESSION_HINT)) {
+      check.detail += `. ${CLI_SESSION_HINT}`;
     }
   }
 

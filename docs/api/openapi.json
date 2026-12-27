@@ -22661,6 +22661,7 @@
                       "disk",
                       "sandbox",
                       "git",
+                      "git-credentials",
                       "start",
                       "refused",
                       "tasks",

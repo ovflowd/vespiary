@@ -61,6 +61,12 @@ export const Connected = {
     await expect(
       canvas.queryByRole('button', { name: 'Disconnect' })
     ).toBeNull();
+    const renew = canvas.getByRole('button', { name: 'Sign in again' });
+    await expect(renew).not.toHaveClass('primary');
+    await userEvent.click(renew);
+    await expect(onSignIn).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Work' })
+    );
     const manage = canvas.getByRole('button', { name: 'Manage Work' });
     for (const name of ['Test']) {
       await expect(canvas.getByRole('button', { name }).offsetTop).toBe(
@@ -69,7 +75,7 @@ export const Connected = {
     }
     await userEvent.click(manage);
     const menu = canvas.getByRole('dialog', { name: 'Manage Work' });
-    const entries = ['Open Work', 'Sign in again', 'Disconnect'];
+    const entries = ['Open Work', 'Disconnect'];
     await expect(
       [...menu.querySelectorAll('a, button')]
         .map(entry => entry.textContent?.trim() ?? '')
@@ -78,8 +84,8 @@ export const Connected = {
     await expect(
       within(menu).getByRole('link', { name: 'Open Work' })
     ).toHaveAttribute('href', '#/integrations/agents/ac_1');
-    await userEvent.click(within(menu).getByText('Sign in again'));
-    await expect(onSignIn).toHaveBeenCalled();
+    await expect(within(menu).queryByText('Sign in again')).toBeNull();
+    await userEvent.keyboard('{Escape}');
     await expect(canvas.queryByRole('dialog')).toBeNull();
     await expect(manage).toHaveFocus();
 
@@ -119,7 +125,7 @@ export const Failing = {
   play: async ({ canvasElement }) => {
     await expect(
       within(canvasElement).getByRole('button', { name: 'Sign in' })
-    ).toBeVisible();
+    ).toHaveClass('primary');
   },
 };
 

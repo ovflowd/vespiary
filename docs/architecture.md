@@ -174,6 +174,13 @@ For each job, the executor:
    is unreachable, it retries the result for up to about a minute and a half while it holds the
    lease.
 
+A job waiting for a Git credential before starting goes back to the queue for 30 seconds
+without spending an attempt. After the agent finishes, a job with no changes completes
+immediately. If a push needs a credential, the executor commits the work locally, keeps a
+recovery ref and retries the grant up to four times at 30-second intervals. If the credential
+is still unavailable, the job completes with a push alert and frees its slot. On the primary, use **Push again**
+on the job page once the credential works.
+
 Jobs are not children of the daemon, so they keep running when it stops, and it resumes watching
 them when it starts. A job that died in between finishes from its `status.json`, or fails as
 retryable without one. With an agent user, a job finishes only when

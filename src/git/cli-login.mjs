@@ -8,12 +8,18 @@ import { z } from 'zod';
 import { which } from '#cli/system.mjs';
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { EXIT_CANNOT_START } from '#core/constants.mjs';
-import { invalid, isVespiaryError, unavailable } from '#core/errors.mjs';
+import {
+  invalid,
+  isVespiaryError,
+  unavailable,
+  VespiaryError,
+} from '#core/errors.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { readLoginOutput } from '#providers/login-output.mjs';
 import { startPipeTerminal } from '#providers/login-terminal.mjs';
 
+import { cliFor, cliLoginFlow } from './cli-flows.mjs';
 import {
   CLI_LOGIN_CODE_WAIT_MS,
   CLI_LOGINS_DIR,
@@ -46,107 +52,6 @@ const TOKEN_PATTERN = /^[\x21-\x7e]{8,4096}$/;
 
 /** Polling the CLI for its code while a sign-in starts. */
 const CODE_POLL_MS = 100;
-
-/**
- * gh's device sign-in: `--web` without a terminal prints the code and the
- * link instead of opening a browser.
- *
- * @param {string} host - The host
- * @param {string | null} _apiHost - Not needed by gh
- * @param {boolean} emails - Whether to ask for the user's addresses too
- * @returns {string[]} The arguments
- */
-const ghLoginArgs = (host, _apiHost, emails) => [
-  'auth',
-  'login',
-  '--hostname',
-  host,
-  '--web',
-  '--git-protocol',
-  'https',
-  '--insecure-storage',
-  '--skip-ssh-key',
-  ...(emails ? ['--scopes', 'user:email'] : []),
-];
-
-/**
- * glab's device sign-in (GitLab 17.9 or later).
- *
- * @param {string} host - The host
- * @param {string | null} apiHost - The API's host, when not the host
- * @returns {string[]} The arguments
- */
-const glabLoginArgs = (host, apiHost) => [
-  'auth',
-  'login',
-  '--hostname',
-  host,
-  ...(apiHost ? ['--api-host', apiHost] : []),
-  '--device',
-  '--git-protocol',
-  'https',
-  '--insecure-storage',
-];
-
-/**
- * The host (and port) of an account's API, when it is not the host itself.
- *
- * @param {string} host - The host
- * @param {string | null | undefined} apiUrl - The API, when not the default
- * @returns {string | null} The API's host, or null
- */
-const apiHostOf = (host, apiUrl) => {
-  const apiHost = apiUrl ? URL.parse(apiUrl)?.host : null;
-
-  return apiHost && apiHost !== host ? apiHost : null;
-};
-
-/**
- * Each host type's CLI and its device sign-in. Credentials go to the
- * config file, never the desktop keyring, which the sign-in cannot reach.
- */
-const CLIS = Object.freeze({
-  github: { cli: /** @type {GitCli} */ ('gh'), args: ghLoginArgs },
-  gitlab: { cli: /** @type {GitCli} */ ('glab'), args: glabLoginArgs },
-});
-
-/**
- * The CLI that signs in on a host type.
- *
- * @param {'github' | 'gitlab'} hostType - The host type
- * @returns {GitCli} gh or glab
- */
-const cliFor = hostType => CLIS[hostType].cli;
-
-/**
- * How the sign-in's output is read: the link on the host, the code after
- * "one-time code", nothing else.
- *
- * @param {'github' | 'gitlab'} hostType - The host type
- * @param {string} host - The host
- * @param {string | null} [apiUrl] - The API, when not the default
- * @param {boolean} [emails] - Whether to ask for the user's addresses too
- * @returns {LoginFlow} The flow
- */
-export const cliLoginFlow = (
-  hostType,
-  host,
-  apiUrl = null,
-  emails = false
-) => ({
-  method: CLIS[hostType].cli,
-  label: `${CLIS[hostType].cli} auth login`,
-  args: CLIS[hostType].args(host, apiHostOf(host, apiUrl), emails),
-  kind: 'device',
-  authKind: 'cli_login',
-  tty: false,
-  urlHosts: [new URL(`https://${host}`).host],
-  exactHost: true,
-  userCodeAfter: /one-time code/i,
-  userCode: /\b[A-Z0-9]{4,12}(?:-[A-Z0-9]{4,12})?\b/,
-  success: /Authentication complete|Logged in/i,
-  failures: [],
-});
 
 /**
  * Where a sign-in's login lives.
@@ -221,6 +126,17 @@ export const exists = async path => {
 };
 
 /**
+ * Only positive evidence that a login is missing or refused invalidates
+ * the shared credential.
+ */
+export class LoginRefused extends VespiaryError {
+  /** @param {string} message - Safe sign-in instructions */
+  constructor(message) {
+    super('E_INVALID', message);
+  }
+}
+
+/**
  * Keep spawn and missing-helper errors distinct from an absent token.
  * @param {GitCli} cli - Tool name
  * @param {string} bin - Actual executable
@@ -230,6 +146,16 @@ export const exists = async path => {
 const checkTokenCommand = (cli, bin, env, result) => {
   if (cliMissing(result, bin, env)) {
     throw unavailable(missingCliMessage(cli));
+  }
+  if (
+    result.code === 1 &&
+    /^\s*(?:-\s*)?(?:no oauth token found(?: for .+)?|you are not logged (?:into|in to) .+|no token found for .+|the token in .+ is invalid|invalid_grant)[.!]?\s*$/im.test(
+      result.stderr.trim()
+    )
+  ) {
+    throw new LoginRefused(
+      `${cli} has no token for this sign-in, sign in again`
+    );
   }
   if (
     result.code === null ||
@@ -263,6 +189,9 @@ const glabToken = async (bin, host, env) => {
     return password;
   }
 
+  if (helper.code !== 0) {
+    throw unavailable('glab has no token available right now, retry later');
+  }
   return '';
 };
 
@@ -281,8 +210,10 @@ const ghToken = async (bin, host, env) => {
     timeoutMs: CLI_TOKEN_TIMEOUT_MS,
   });
   checkTokenCommand('gh', bin, env, status);
-  if (status.code !== 0) {
-    return '';
+  // A silent failure is ambiguous. Ask for the token to distinguish an
+  // explicit missing login, but never accept it after a failed status.
+  if (status.code !== 0 && status.stderr.trim()) {
+    throw unavailable('gh could not check the login, retry later');
   }
 
   const result = await runCommand(bin, ['auth', 'token', '--hostname', host], {
@@ -291,7 +222,10 @@ const ghToken = async (bin, host, env) => {
   });
 
   checkTokenCommand('gh', bin, env, result);
-  return result.code === 0 ? result.stdout.trim() : '';
+  if (status.code !== 0 || result.code !== 0) {
+    throw unavailable('gh has no token available right now, retry later');
+  }
+  return result.stdout.trim();
 };
 
 /**
@@ -307,8 +241,11 @@ export const readCliToken = async ({ cli, host, dir, bin, env }) => {
   const cliEnvironment = cliEnv(dir, env);
   const read = cli === 'gh' ? ghToken : glabToken;
   const token = await read(bin ?? cli, host, cliEnvironment);
-  if (!TOKEN_PATTERN.test(token)) {
-    throw invalid(
+  if (token && !TOKEN_PATTERN.test(token)) {
+    throw unavailable(`${cli} returned an unreadable token, retry later`);
+  }
+  if (!token) {
+    throw new LoginRefused(
       `${cli} has no token for ${host} in this sign-in: sign the account in again`
     );
   }

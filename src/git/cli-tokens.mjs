@@ -1,21 +1,33 @@
-import { unavailable } from '#core/errors.mjs';
+import { unavailable, VespiaryError } from '#core/errors.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
 
 import {
   cliLoginDir,
   exists,
+  LoginRefused,
   parseCliSecret,
   readCliToken,
 } from './cli-login.mjs';
 import { CLI_MARGIN_MS } from './constants.mjs';
+import { CREDENTIAL_RETRY_MS, credentialWait } from './credential-wait.mjs';
 import { checkedLogin, githubExpiry, requireApi, webBase } from './hosts.mjs';
-import { hostRequest } from './http.mjs';
+import { canAskAgain, hostRequest, HostHttpError } from './http.mjs';
 
 /** @import { Services } from '#services/types.d.ts' */
 /** @import { GitAccountRecord, HostDeps } from './types.d.ts' */
 /** @typedef {{ services: Pick<Services,'git'|'secrets'>, host: HostDeps }} Deps */
 /** @typedef {ReturnType<typeof parseCliSecret>} Login */
 
+export const CLI_SESSION_HINT =
+  'If the CLI needs a desktop keyring, refresh stops when that session ends. For unattended jobs use a GitHub App or a stored access token.';
+
+/** @typedef {{dir:string,at:number,delay:number}} Retry */
+/**
+ * By the secrets service: a person's accounts come with a Git service of their
+ * own, made for every request.
+ * @type {WeakMap<Services['secrets'], Map<string,Retry>>}
+ */
+const retries = new WeakMap();
 const passes = new WeakSet();
 const logins = createKeyedLocks();
 export const CLI_REFRESH_MS = 30 * 60_000;
@@ -38,6 +50,15 @@ const gitlabDeadline = (body, now) => {
   return now + seconds * 1000;
 };
 
+/** The host shortened a previously verified sharing deadline. */
+class ShortLifetime extends VespiaryError {
+  /** @param {number} expiry - The issuer's shorter deadline */
+  constructor(expiry) {
+    super('E_UNAVAILABLE', 'the CLI token needs refreshing, retry later');
+    this.expiry = expiry;
+  }
+}
+
 /**
  * Check the actual token with its issuer. Bound sharing even for a gh
  * login with no advertised expiry.
@@ -53,15 +74,32 @@ export const cliExpiry = async (host, account, token) => {
     ? `${requireApi(account)}/user`
     : `${webBase(account)}/oauth/token/info`;
   const now = host.now();
+  let response;
   try {
-    const response = await hostRequest(host.fetch, url, {
+    response = await hostRequest(host.fetch, url, {
       token,
       verifyEndpoint: true,
     });
+  } catch {
+    throw unavailable('the Git host did not answer, retry later');
+  }
+  if (
+    response.status === 401 ||
+    (response.status === 403 &&
+      !canAskAgain(new HostHttpError(response, 'verify login')))
+  ) {
+    throw new LoginRefused('the Git host refused the CLI login, sign in again');
+  }
+  if (response.status !== 200) {
+    throw unavailable(
+      'the Git host could not verify the CLI login, retry later'
+    );
+  }
+  let expiry;
+  try {
     const header = response.headers.get(
       'github-authentication-token-expiration'
     );
-    let expiry;
     if (github) {
       checkedLogin(response.body?.login, token, 'github');
       expiry =
@@ -71,20 +109,17 @@ export const cliExpiry = async (host, account, token) => {
     } else {
       expiry = gitlabDeadline(response.body, now);
     }
-    if (
-      response.status === 200 &&
-      expiry &&
-      Number.isSafeInteger(expiry) &&
-      expiry > host.now() + CLI_MARGIN_MS
-    ) {
-      return expiry;
-    }
   } catch {
-    // Host errors may echo credentials.
+    // Never propagate a diagnostic from an untrusted response.
+    throw unavailable('cannot verify the CLI token, retry later');
   }
-  throw unavailable(
-    'cannot verify the CLI token or its expiry, try signing in again'
-  );
+  if (!expiry || !Number.isSafeInteger(expiry)) {
+    throw unavailable('cannot verify the CLI token expiry, retry later');
+  }
+  if (expiry <= host.now() + CLI_MARGIN_MS) {
+    throw new ShortLifetime(expiry);
+  }
+  return expiry;
 };
 
 /**
@@ -96,16 +131,16 @@ export const cliExpiry = async (host, account, token) => {
  */
 const refreshProblem = (login, now) => {
   if (!login.owner || login.refreshedAt === undefined || !login.expiresAt) {
-    return 'the login has no recorded owner or expiry, refresh on the original node or sign in again';
+    return 'the login has no recorded owner or expiry, waiting for refresh on the original node';
   }
   if (now - login.refreshedAt > CLI_REFRESH_MS + 5 * 60_000) {
-    return `the account's login lives on ${login.owner}, which hasn't refreshed it since ${new Date(login.refreshedAt).toISOString()}`;
-  }
-  if (now + CLI_MARGIN_MS >= login.expiresAt) {
-    return `the login on ${login.owner} is expired or expiring soon despite a recent refresh, sign in again`;
+    return `the account's login lives on ${login.owner}, which hasn't refreshed it since ${new Date(login.refreshedAt).toISOString()}${login.failed ? ', check the CLI or sign in again' : ''}`;
   }
   if (login.failed) {
     return `${login.cli} could not refresh the login on ${login.owner}, check the CLI or sign in again`;
+  }
+  if (now + CLI_MARGIN_MS >= login.expiresAt) {
+    return `the login on ${login.owner} is expired or expiring soon, waiting for refresh`;
   }
   return null;
 };
@@ -133,12 +168,15 @@ const owns = async (host, login) => {
  */
 const sharedToken = (login, now) => {
   if (
+    login.failed ||
     !login.owner ||
     login.refreshedAt === undefined ||
     !login.expiresAt ||
     login.expiresAt <= now + CLI_MARGIN_MS
   ) {
-    throw unavailable(refreshProblem(login, now) ?? 'login expired');
+    throw credentialWait(
+      refreshProblem(login, now) ?? 'waiting for login refresh'
+    );
   }
   return {
     refreshDetail: `login lives on ${login.owner}, last refreshed ${new Date(login.refreshedAt).toISOString()}`,
@@ -174,6 +212,71 @@ const guardedAccess = ({ services, host }, account, dir) => {
 };
 
 /**
+ * Record only verified changes. A temporary outage leaves the last token
+ * and its deadline intact unless the issuer shortened that deadline.
+ * @param {Deps} deps - Services and guarded host access
+ * @param {GitAccountRecord} account - Local CLI account
+ * @param {{value:string,login:Login}} state - Current generation
+ * @returns {Promise<Login>} Latest snapshot
+ */
+const refresh = async ({ services, host }, account, { value, login }) => {
+  const owner = host.nodeId ?? 'local';
+  if (!host.home) {
+    throw credentialWait('missing login directory');
+  }
+  let token;
+  let expiresAt;
+  try {
+    token = await readCliToken({
+      cli: login.cli,
+      dir: cliLoginDir(host.home, login.dir),
+      host: account.host,
+      bin: host[login.cli],
+    });
+    expiresAt = await cliExpiry(host, account, token);
+  } catch (error) {
+    if (error instanceof LoginRefused) {
+      await services.git.refreshCliSecret(account, value, {
+        next: JSON.stringify({ ...login, owner, failed: true }),
+        expiresAt: login.expiresAt ?? null,
+      });
+      throw credentialWait(
+        `${login.cli} could not refresh the login on ${owner}, check the CLI or sign in again`
+      );
+    }
+    // Recheck the generation after a slow CLI, even on a network failure.
+    const current = await services.git.secretSnapshot(account);
+    if (current !== value) {
+      throw credentialWait('the git login changed, retry');
+    }
+    if (
+      error instanceof ShortLifetime &&
+      token === login.accessToken &&
+      login.expiresAt &&
+      error.expiry < login.expiresAt
+    ) {
+      login.expiresAt = error.expiry;
+      await services.git.refreshCliSecret(account, value, {
+        next: JSON.stringify(login),
+        expiresAt: error.expiry,
+      });
+    }
+    return login;
+  }
+  const refreshed = {
+    ...login,
+    owner,
+    accessToken: token,
+    expiresAt,
+    refreshedAt: host.now(),
+    failed: false,
+  };
+  const next = JSON.stringify(refreshed);
+  await services.git.refreshCliSecret(account, value, { next, expiresAt });
+  return refreshed;
+};
+
+/**
  * Read the CLI on the owner, or a time-limited snapshot on a peer.
  *
  * @param {Deps} deps - Services and node
@@ -187,66 +290,68 @@ export const cliAccountToken = ({ services, host }, account) =>
     const access = guardedAccess({ services, host }, account, login.dir);
     const local = await owns(host, login);
     if (!local) {
+      retries.get(services.secrets)?.delete(account.id);
       return { ...sharedToken(login, host.now()), ...access };
     }
 
-    const owner = host.nodeId ?? 'local';
-    if (!host.home) {
-      throw unavailable('missing login directory');
-    }
     await access.checkCurrent();
-    let token;
-    let expiresAt;
-    try {
-      token = await readCliToken({
-        cli: login.cli,
-        dir: cliLoginDir(host.home, login.dir),
-        host: account.host,
-        bin: host[login.cli],
-      });
-      expiresAt = await cliExpiry(access.apiHost, account, token);
-    } catch {
-      const failed = { ...login, owner, failed: true };
-      await services.git.refreshCliSecret(account, value, {
-        next: JSON.stringify(failed),
-        expiresAt: login.expiresAt ?? null,
-      });
-      const last =
-        login.refreshedAt === undefined
-          ? 'no recorded refresh'
-          : `last refreshed ${new Date(login.refreshedAt).toISOString()}`;
-      throw unavailable(
-        `${login.cli} could not refresh the login on ${owner}, ${last}, check the CLI or sign in again`
-      );
+    const pending = retries.get(services.secrets) ?? new Map();
+    retries.set(services.secrets, pending);
+    const previous = pending.get(account.id);
+    const retry = previous?.dir === login.dir ? previous : undefined;
+    if (retry && host.now() < retry.at) {
+      return { ...sharedToken(login, host.now()), ...access };
     }
-
-    const refreshed = {
-      ...login,
-      owner,
-      accessToken: token,
-      expiresAt,
-      refreshedAt: host.now(),
-      failed: false,
-    };
-    const next = JSON.stringify(refreshed);
-    await services.git.refreshCliSecret(account, value, { next, expiresAt });
-    return { ...sharedToken(refreshed, host.now()), ...access };
+    pending.delete(account.id);
+    const updated = await refresh({ services, host: access.apiHost }, account, {
+      value,
+      login,
+    });
+    if (updated === login) {
+      const delay = retry
+        ? Math.min(retry.delay * 2, 5 * 60_000)
+        : CREDENTIAL_RETRY_MS;
+      pending.set(account.id, {
+        dir: login.dir,
+        delay,
+        at: host.now() + delay,
+      });
+    }
+    return { ...sharedToken(updated, host.now()), ...access };
   });
 
 /**
  * Refresh each local login independently so one broken login cannot block others.
  *
  * @param {Deps} deps - Services and node
+ * @param {boolean} [retryOnly] - Only retry missed refreshes whose backoff ended
  * @returns {Promise<void>}
  */
-export const refreshCliAccounts = async deps => {
+export const refreshCliAccounts = async (deps, retryOnly = false) => {
+  const pending = retries.get(deps.services.secrets);
+  if (retryOnly && !pending?.size) {
+    return;
+  }
   if (passes.has(deps.services.git)) {
     return;
   }
   passes.add(deps.services.git);
   try {
     const list = await deps.services.git.listAllAccounts();
-    const accounts = list.values();
+    const accounts = list
+      .filter(
+        account =>
+          !retryOnly ||
+          (pending?.get(account.id)?.at ?? Infinity) <= deps.host.now()
+      )
+      .values();
+    for (const id of pending?.keys() ?? []) {
+      if (
+        !list.some(account => account.id === id && account.method === 'cli')
+      ) {
+        pending?.delete(id);
+      }
+    }
     /** Share one iterator across at most four workers. */
     const worker = async () => {
       for (const account of accounts) {

@@ -14,8 +14,8 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { testAccount } from '#git/checks.mjs';
+import { cliLoginFlow } from '#git/cli-flows.mjs';
 import {
-  cliLoginFlow,
   cliLoginDir,
   readCliToken,
   startCliLogin,
@@ -23,6 +23,7 @@ import {
 } from '#git/cli-login.mjs';
 import { checkCliLogin } from '#git/cli-sessions.mjs';
 import { refreshCliAccounts } from '#git/cli-tokens.mjs';
+import { needsCredential } from '#git/credential-wait.mjs';
 import { apiCredential, httpsToken, signInExpiry } from '#git/credentials.mjs';
 import { createDeviceFlows } from '#git/device.mjs';
 import { doctorChecks } from '#git/doctor.mjs';
@@ -1137,4 +1138,167 @@ it('stops account probes between requests when the same endpoint gets a new logi
     devices.stop();
     await rm(home, { recursive: true, force: true });
   }
+});
+
+it('backs off after keyring, network, timeout, host and throttle errors without extending the snapshot', async t => {
+  await using test = await createTestServices();
+  const { services } = test;
+  const home = await makeHome();
+  const devices = flows(services, home);
+  t.after(async () => {
+    devices.stop();
+    await rm(home, { recursive: true, force: true });
+  });
+  const start = await devices.start('admin', signIn);
+  await settle(devices, start.id);
+  const account = await services.git.getAccount(signIn.label);
+  const login = await secretOf(services, account);
+  const bin = join(home, 'locked');
+  await writeFile(
+    bin,
+    `#!${process.execPath}\nconsole.error('keyring locked rawFakeSecret');process.exit(1)`,
+    { mode: 0o700 }
+  );
+  let now = NOW;
+  let calls = 0;
+  let status = 503;
+  const host = {
+    home,
+    nodeId: 'alpha',
+    now: () => now,
+    gh: bin,
+    fetch: async () => {
+      calls++;
+      if (status === 0) {
+        throw new Error('network rawFakeSecret');
+      }
+      if (status === 408) {
+        throw new DOMException('rawFakeSecret', 'TimeoutError');
+      }
+      return Response.json(
+        { login: 'alice', message: 'rawFakeSecret' },
+        {
+          status,
+          headers: status === 403 ? { 'retry-after': '60' } : {},
+        }
+      );
+    },
+  };
+  const deps = { services, host };
+  // A person's accounts come with a Git service made for each request.
+  const anew = () => ({
+    services: { ...services, git: { ...services.git } },
+    host,
+  });
+  const cached = await httpsToken(deps, account);
+  assert.equal(cached.token, login.accessToken);
+  host.gh = FAKE_CLI;
+  await writeFile(
+    join(cliLoginDir(home, login.dir), 'gh', 'token'),
+    'replacementFakeSecret'
+  );
+  let delay = 30_000;
+  for (const code of [503, 0, 408, 429, 403]) {
+    status = code;
+    const before = calls;
+    now += delay - 1;
+    await httpsToken(anew(), account);
+    assert.equal(calls, before);
+    now++;
+    const shared = await httpsToken(deps, account);
+    assert.equal(calls, before + 1);
+    assert.equal(shared.token, login.accessToken);
+    assert.equal(shared.expiresAt, login.expiresAt);
+    const kept = await secretOf(services, account);
+    assert.deepEqual(kept, login);
+    delay = Math.min(300_000, delay * 2);
+  }
+  now = login.expiresAt - 60_000;
+  await assert.rejects(httpsToken(deps, account), error => {
+    assert.doesNotMatch(
+      String(error),
+      /sign in|rawFakeSecret|replacementFakeSecret/
+    );
+    return needsCredential(error);
+  });
+  status = 200;
+  now += delay;
+  await refreshCliAccounts(deps, true);
+  const recovered = await secretOf(services, account);
+  assert.equal(recovered.accessToken, 'replacementFakeSecret');
+  assert.equal(recovered.refreshedAt, now);
+  const check = await testAccount({ ...deps, home }, account.id);
+  assert.match(check.detail, /desktop keyring.*GitHub App/);
+});
+
+for (const status of [401, 403]) {
+  it(`blocks the old token on owner and peers after HTTP ${status}`, async t => {
+    await using test = await createTestServices();
+    const { services } = test;
+    const home = await makeHome();
+    const devices = flows(services, home);
+    t.after(async () => {
+      devices.stop();
+      await rm(home, { recursive: true, force: true });
+    });
+    const start = await devices.start('admin', signIn);
+    await settle(devices, start.id);
+    const account = await services.git.getAccount(signIn.label);
+    for (const nodeId of ['alpha', 'beta']) {
+      const host = {
+        home,
+        nodeId,
+        gh: FAKE_CLI,
+        now: () => NOW,
+        fetch: async () =>
+          Response.json({ message: 'rawFakeSecret' }, { status }),
+      };
+      await assert.rejects(httpsToken({ services, host }, account), error => {
+        assert.match(String(error), /sign in again/);
+        assert.doesNotMatch(String(error), /rawFakeSecret/);
+        return needsCredential(error);
+      });
+    }
+    const kept = await secretOf(services, account);
+    assert.equal(kept.failed, true);
+  });
+}
+
+it('honours a shorter issuer deadline even during refresh backoff', async t => {
+  await using test = await createTestServices();
+  const { services } = test;
+  const home = await makeHome();
+  const devices = flows(services, home);
+  t.after(async () => {
+    devices.stop();
+    await rm(home, { recursive: true, force: true });
+  });
+  const start = await devices.start('admin', signIn);
+  await settle(devices, start.id);
+  const account = await services.git.getAccount(signIn.label);
+  for (const nodeId of ['alpha', 'alpha', 'beta']) {
+    const host = {
+      home,
+      nodeId,
+      gh: FAKE_CLI,
+      now: () => NOW,
+      fetch: async () =>
+        Response.json(
+          { login: 'alice' },
+          {
+            headers: {
+              'github-authentication-token-expiration':
+                '2026-12-18 12:00:30 UTC',
+            },
+          }
+        ),
+    };
+    await assert.rejects(
+      httpsToken({ services, host }, account),
+      needsCredential
+    );
+  }
+  const login = await secretOf(services, account);
+  assert.equal(login.expiresAt, NOW + 30_000);
+  assert.ok(!login.failed);
 });

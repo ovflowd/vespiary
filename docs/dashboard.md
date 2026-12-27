@@ -448,7 +448,17 @@ connection are listed under **Not connected yet**. Choose **Connect** there to b
 for that kind. When no installations match your filters, **Reset filters** restores the full
 inventory.
 Choose **Installation** for shared connections and pins. The gear on a card opens a menu
-that opens the integration's own page, signs in again and disconnects.
+that opens the integration's own page and disconnects it. Except for an agent account, it also signs
+in again.
+
+On **Agents**, **Installed** and an agent account's own page, choose **Sign in** or **Sign in again**
+for the agent account. Review the current terms first if prompted. A **Connected** account may have
+passed a check on another machine. CLI sign-in runs on the node answering the dashboard request. On
+the primary, the account's page also signs a CLI login in on a
+[satellite](providers.md#signing-in-on-a-satellite), under **Other nodes**. Otherwise, run
+`vespiary accounts ls` on the other node and use its provider and label, for example
+`vespiary accounts login codex/default`. [Satellites](cluster.md#satellites) have their own
+accounts.
 
 Owners can open **Activity** to follow installation and removal events, failures, version changes
 and returns to previous pins. Activity survives audit cleanup. Scroll or choose **Load older
@@ -542,8 +552,9 @@ record to disconnect and no page: the gear's menu also leads to Settings → Age
 The status is **Connected**, **Error**, **Needs pairing**, **Needs setup**, **Not tested** or
 **Disabled** (`ok`, `failing`, `needs_pairing`, `needs_setup`, `untested` and `disabled` in the API
 and `integrations ls`), each with an icon of its own. The buttons are **Test**, **Sign in** (an
-agent's login, or a git account's device code, by gh or glab or with its host and client id
-filled in) and the gear's menu, which opens the integration's page and has **Disconnect**.
+agent's login, offered as **Sign in again** while it works, or a git account's device code, by gh or
+glab or with its host and client id filled in) and the gear's menu, which opens the integration's
+page and has **Disconnect**.
 
 Needs pairing and needs setup are steps left to do, not errors. A WhatsApp channel with no phone
 linked yet has **Pair**, which shows its QR code in a dialog right there; the others have **Set

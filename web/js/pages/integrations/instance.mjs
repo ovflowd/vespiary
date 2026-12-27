@@ -15,6 +15,7 @@ import { integrationStatus } from '../../lib/integration-kinds.mjs';
 import { signsInOnNodes } from '../../lib/login.mjs';
 import { useNodes } from '../../lib/provider-hosts.mjs';
 import { useAccounts } from '../../lib/resources.mjs';
+import { isAdmin } from '../../lib/rights.mjs';
 import { href, location, navigate } from '../../lib/router.mjs';
 import { SECTION_DESCRIPTIONS } from '../../lib/settings-labels.mjs';
 import { settingsPath } from '../../lib/settings-search.mjs';
@@ -31,6 +32,7 @@ import {
   testAccount,
   verifyGrants,
 } from '../git/accounts-panel.mjs';
+import { LoginScope } from '../integrations.mjs';
 import { useChannels } from '../messaging.mjs';
 import { RemoteSettings } from '../projects/remote-form.mjs';
 import { PinAction, useRemotes } from '../projects/remotes-panel.mjs';
@@ -123,7 +125,8 @@ const AgentInstance = ({ id, leave }) => {
     found=${Boolean(item && account)}
   >
     ${() =>
-      html`<${WithSettings}
+      html`${isAdmin() && item.signIn ? html`<${LoginScope} />` : null}
+        <${WithSettings}
           card=${html`<${IntegrationItem}
             item=${item}
             windows=${windows.get(id)}

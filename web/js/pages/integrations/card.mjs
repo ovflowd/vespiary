@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 
-import { needsSignIn } from '../../components/account-status.mjs';
+import { needsSignIn, SignInButton } from '../../components/account-status.mjs';
 import { ActionMenu } from '../../components/action-menu.mjs';
 import {
   AgentDefault,
@@ -253,19 +253,27 @@ export const offersSignIn = item =>
 
 /**
  * Signs an integration in, or in again, once its current terms are accepted.
+ * Only an owner signs an agent account in, also one that is disabled, as the
+ * Agents table does.
  *
  * @param {{ item: any, onSignIn: (item: any) => void }} props - The
  * integration and what opens its sign-in
  * @returns {Markup} The button, or nothing where there is no sign-in
  */
-export const SignInAction = ({ item, onSignIn }) =>
-  offersSignIn(item)
-    ? html`<button type="button" class="small" onClick=${() => onSignIn(item)}>
-        <${Icon}
-          name="login"
-        />${needsSignIn(item) ? 'Sign in' : 'Sign in again'}
-      </button>`
+export const SignInAction = ({ item, onSignIn }) => {
+  const offered =
+    item.group === 'agent'
+      ? isAdmin() && item.signIn && !needsReview(item)
+      : offersSignIn(item);
+
+  return offered
+    ? html`<${SignInButton}
+        account=${item}
+        again=${!needsSignIn(item)}
+        onLogin=${onSignIn}
+      />`
     : null;
+};
 
 /**
  * Opens the preferred models of an agent account's provider.
@@ -318,7 +326,10 @@ const Manage = ({ item, onSignIn, reload }) => {
       ><${Icon} name="link" />Open ${target}</a
     >
     ${
-      item.signIn && !needsSignIn(item) && item.status !== 'disabled'
+      item.group !== 'agent' &&
+      item.signIn &&
+      !needsSignIn(item) &&
+      item.status !== 'disabled'
         ? html`<button
             type="button"
             class="small ghost"
@@ -341,7 +352,8 @@ const Manage = ({ item, onSignIn, reload }) => {
 };
 
 /**
- * An integration's actions in a list, the step it has left first.
+ * An integration's actions in a list, the step it has left first. An agent
+ * account's sign-in stays in view, another kind's only while it is needed.
  *
  * @param {Omit<ItemProps, 'windows'>} props - The integration and its actions
  * @returns {Markup} The action row
@@ -354,7 +366,7 @@ const ItemActions = ({ item, reload, onSignIn, onPair }) => {
       reason
         ? null
         : html`<${NextStep} item=${item} onPair=${onPair} />
-            ${needsSignIn(item) ? html`<${SignInAction} item=${item} onSignIn=${onSignIn} />` : null}`
+            ${item.group === 'agent' || needsSignIn(item) ? html`<${SignInAction} item=${item} onSignIn=${onSignIn} />` : null}`
     }
   >
     ${reason ? html`<${CardAction} label="Manage" icon="settings" denied=${reason} />` : html`<${Manage} item=${item} onSignIn=${onSignIn} reload=${reload} />`}
