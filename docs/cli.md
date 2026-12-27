@@ -5,6 +5,33 @@ does, the CLI does too. `vespiary <command> --help` lists every subcommand and f
 
 ## Merge queue
 
+Set the cadence and checks on the project. For a time window use `"approvalMode":"standing"`
+and `"approvalHours":8`. Use `"per-entry"` for individual approval.
+
+```sh
+vespiary merge-queue settings --project demo '{"approvalMode":"automatic","requiredChecks":["build","test"]}'
+vespiary merge-queue ls --json
+```
+
+Check the branch, rules and waiting work before granting. Supply the branch's `scope` from that
+listing. To cover earlier reviews too, pass `--include-waiting` and use its `waitingScope` instead.
+Each authorization needs its own fresh owner dashboard session. Read the session from standard
+input with `--session -`, or use `@file` or `env:NAME`. Use HTTPS for a remote dashboard and no token.
+
+```sh
+vespiary merge-queue grant demo --base main --scope "$scope" --url https://dashboard.example --session -
+vespiary merge-queue revoke demo --base main
+```
+
+To approve several individual landings, use the listed `decisionRef` values.
+
+```sh
+vespiary approvals bulk-decide land ABCD EFGH --url https://dashboard.example --session -
+```
+
+`merge-queue automatic` controls enrollment only. See [standing approvals](merge-queue.md#standing-approvals)
+before choosing an empty check list.
+
 Run `vespiary merge-queue ls` to see which job is landing, how many jobs are ahead of
 each waiting entry and why work is blocked. It also shows which entries land together and
 how many retries and repairs they used. Add `--json` for lock details and retired entries.

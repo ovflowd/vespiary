@@ -25,6 +25,7 @@ import { digest, laneFor, policyFor } from './policy.mjs';
 import { assertPolicy, retryRepair, verifyRepair } from './repair.mjs';
 import { requeue, retryTransient, settledWith, transient } from './retry.mjs';
 import { landingMethod } from './reviewed-range.mjs';
+import { saveStopped } from './revocation.mjs';
 import { approver, ciReady, holdGranted } from './standing-grant.mjs';
 import { readLane, reviewed, saveLane, saveTerms } from './state.mjs';
 import { failureText } from './summary.mjs';
@@ -255,7 +256,7 @@ async function processLane(ctx, p, { base, id }) {
     const again = await startsOver(ctx, p, { lane, entry }, error);
     if (again) {
       restack(lane);
-      await saveLane(ctx, old, lane);
+      await saveStopped(ctx, p, { old, lane, entry }, error);
       await announce(ctx, p, lane, stopped);
       return;
     }

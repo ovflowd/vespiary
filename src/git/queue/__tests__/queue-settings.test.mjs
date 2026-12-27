@@ -522,3 +522,114 @@ it('withdraws a landing request that no queue knows', async () => {
   const { state } = await approvals.get(asked.ref);
   assert.equal(state, 'cancelled');
 });
+
+for (const approvalMode of ['standing', 'automatic']) {
+  it(`covers exactly the waiting reviews confirmed for ${approvalMode} landing`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, perEntry);
+    const { ctx, p } = repo;
+    await configure(repo, { approvalMode, checks: [], requiredChecks: [] });
+    const [empty] = await lanes(ctx);
+    const { one } = await submitAll(repo, ['one']);
+    t.clock.advance(1000);
+    const owner = 'person:operator';
+    const grant = /** @type {const} */ ({ action: 'grant', id: p.id });
+    await assert.rejects(control(ctx, grant, owner, true), /Refresh/);
+    await assert.rejects(
+      control(
+        ctx,
+        { ...grant, includeWaiting: true, scope: empty.waitingScope },
+        owner,
+        true
+      ),
+      /Refresh/
+    );
+    await control(ctx, { ...grant, scope: empty.scope }, owner, true);
+    await reach(repo, one, 'needs decision');
+    const [lane] = await lanes(ctx);
+    assert.match(String(lane.entries[0].grantReason), /Reviewed before/);
+    await control(
+      ctx,
+      { ...grant, includeWaiting: true, scope: lane.waitingScope },
+      owner,
+      true
+    );
+    if (approvalMode === 'automatic') {
+      t.clock.advance(169 * 3600000);
+    }
+    let hostRead = false;
+    repo.hooks.required = async () => {
+      hostRead = true;
+      return false;
+    };
+    await settle(repo);
+    const landed = await entryOf(repo, one);
+    assert.equal(landed.state, 'landed', landed.reason);
+    assert.equal(hostRead, false);
+    await control(ctx, { action: 'revoke', id: p.id }, owner, true);
+    const after = await readLane(ctx, p);
+    assert.equal(after.grant, undefined);
+  });
+}
+it('checks the selected names again before a push and stops on revocation', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, perEntry);
+  const { ctx, p } = repo;
+  await configure(repo, {
+    approvalMode: 'automatic',
+    requiredChecks: ['test'],
+  });
+  const [initial] = await lanes(ctx);
+  await control(
+    ctx,
+    { action: 'grant', id: p.id, scope: initial.scope },
+    'person:operator',
+    true
+  );
+  const { one } = await submitAll(repo, ['one']);
+  let green = true;
+  ctx.requiredChecks = async () => async (sha, named, selected) => {
+    assert.equal(named, true);
+    assert.deepEqual(selected, ['test']);
+    assert.match(sha, /^[a-f0-9]{40}$/);
+    return green;
+  };
+  await reach(repo, one, 'landing');
+  green = false;
+  await processProject(ctx, p);
+  const held = await entryOf(repo, one);
+  assert.equal(held.state, 'needs decision');
+  await control(ctx, { action: 'revoke', id: p.id }, 'person:operator', true);
+  green = true;
+  await processProject(ctx, p);
+  const waiting = await entryOf(repo, one);
+  assert.equal(waiting.state, 'needs decision');
+  const tips = await subjects(repo);
+  assert.deepEqual(tips, ['base', 'target']);
+});
+
+it('stops a selected automatic landing when revoked during final verification', async () => {
+  await using t = await createTestServices();
+  const repo = await lab(t, perEntry);
+  const { ctx, p } = repo;
+  await configure(repo, { approvalMode: 'automatic', requiredChecks: [] });
+  const [visible] = await lanes(ctx);
+  await control(
+    ctx,
+    { action: 'grant', id: p.id, scope: visible.scope },
+    'person:operator',
+    true
+  );
+  const { one } = await submitAll(repo, ['one']);
+  await reach(repo, one, 'landing');
+  repo.hooks.authorize = async () => {
+    await control(ctx, { action: 'revoke', id: p.id }, 'person:operator', true);
+  };
+  await processProject(ctx, p);
+  const lane = await readLane(ctx, p);
+  assert.equal(lane.grant, undefined);
+  assert.equal(lane.entries[0].state, 'needs decision');
+  assert.equal(lane.entries[0].inFlight, undefined);
+  const tips = await subjects(repo);
+  assert.deepEqual(tips, ['base', 'target']);
+});

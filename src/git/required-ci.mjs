@@ -63,25 +63,53 @@ export function passed(required, results, legacy) {
  * @param {(path:string)=>Promise<any>} get - Bound repository API
  * @param {string} base - Protected branch
  * @param {string} sha - Candidate commit
- * @param {boolean} [named] - For a standing approval: refuse a rule that names
- * no check, because nothing would have passed, and count results the host did
- * not all list as not passed
+ * @param {boolean|string[]} [named] - Require positive proof from branch protection or these exact names
  * @returns {Promise<boolean>} Whether each required check passed
  */
 export async function requiredContexts(get, base, sha, named = false) {
-  const required = await get(
-    `branches/${encodeURIComponent(base)}/protection/required_status_checks`
-  );
+  let rule;
+  if (!Array.isArray(named)) {
+    const required = await get(
+      `branches/${encodeURIComponent(base)}/protection/required_status_checks`
+    );
+    rule = requirements.parse(required);
+    if (named && !rule.checks.length) {
+      throw conflict(`The protection of ${base} names no required check`);
+    }
+  }
   const checks = await get(`commits/${sha}/check-runs?per_page=100`);
   const status = await get(`commits/${sha}/status?per_page=100`);
-  const rule = requirements.parse(required);
-  if (named && !rule.checks.length) {
-    throw conflict(`The protection of ${base} names no required check`);
-  }
   const latest = runs.parse(checks);
   const legacy = statuses.parse(status);
   const unread =
     Number(latest.total_count) > latest.check_runs.length ||
     Number(legacy.total_count) > legacy.statuses.length;
-  return passed(rule, latest, legacy) && !(named && unread);
+  if (Array.isArray(named)) {
+    return selectedPassed(named, latest, legacy);
+  }
+  return Boolean(rule && passed(rule, latest, legacy) && !(named && unread));
+}
+
+/** @param {string[]} names - Explicit selection
+ * @param {z.infer<typeof runs>} latest - Check runs
+ * @param {z.infer<typeof statuses>} legacy - Commit statuses
+ * @returns {boolean} All matching producers succeeded and none are missing */
+function selectedPassed(names, latest, legacy) {
+  if (
+    latest.total_count !== latest.check_runs.length ||
+    legacy.total_count !== legacy.statuses.length
+  ) {
+    return false;
+  }
+  return names.every(name => {
+    const reports = [
+      ...latest.check_runs
+        .filter(run => run.name === name)
+        .map(run => run.conclusion),
+      ...legacy.statuses
+        .filter(item => item.context === name)
+        .map(item => item.state),
+    ];
+    return reports.length > 0 && reports.every(result => result === 'success');
+  });
 }

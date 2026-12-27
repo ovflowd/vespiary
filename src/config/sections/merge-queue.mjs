@@ -59,7 +59,21 @@ export const landPolicy = z.strictObject({
   enabled: z.boolean().default(false),
   baseBranches: z.array(baseBranch).max(32).default([]),
   queueReviewedWork: z.boolean().default(false),
-  approvalMode: z.enum(['per-entry', 'standing']).default('per-entry'),
+  approvalMode: z
+    .enum(['per-entry', 'standing', 'automatic'])
+    .default('per-entry'),
+  // Omitted uses branch protection. Only an explicit empty array opts out.
+  requiredChecks: z
+    .array(
+      z
+        .string()
+        .min(1)
+        .max(255)
+        .regex(/^\S(?:.*\S)?$/)
+        .refine(name => !/[\p{Cc}]/u.test(name))
+    )
+    .max(100)
+    .optional(),
   approvalHours: z.int().min(1).max(168).default(1),
   requireSignature: z.boolean().default(true),
   checks: checks.default([]),

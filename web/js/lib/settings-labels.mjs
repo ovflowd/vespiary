@@ -15,7 +15,9 @@ export const HINTS = /** @type {Record<string, string>} */ ({
   'mergeQueue.baseBranches':
     'Leave empty for the project’s default branch. Reviewed work goes to the first one.',
   'mergeQueue.approvalMode':
-    'Standing: an owner allows landing for some hours on the Approvals page.',
+    'Approve every landing, once per window (Standing), or until revoked (Automatic). Save first, then activate with an owner passkey.',
+  'mergeQueue.requiredChecks':
+    'Enter exact GitHub check or status names, one at a time. An empty list requires no GitHub checks. With no queue commands, review alone may let work land.',
   'mergeQueue.batchSize':
     'Entries that share one run of the checks and land together. 1 turns batches off.',
   'mergeQueue.batchWaitSeconds':

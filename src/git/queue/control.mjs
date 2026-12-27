@@ -18,6 +18,7 @@ import { rejectDuplicate } from './equivalence.mjs';
 import { changeFailed, coversFailed } from './failed-entries.mjs';
 import { assertApprover, ownApproval } from './landing-approval.mjs';
 import { resolveOutcome } from './reconcile.mjs';
+import { revoke } from './revocation.mjs';
 import { grantStanding } from './standing-grant.mjs';
 import { readLane, reviewed } from './state.mjs';
 
@@ -62,6 +63,11 @@ export const controls = z.strictObject({
   base: baseBranch.optional(),
   priority: z.number().int().min(-1000).max(1000).optional(),
   depends: z.array(z.string().min(1).max(100)).max(50).optional(),
+  scope: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  includeWaiting: z.boolean().optional(),
   hours: z.number().int().min(1).max(168).optional(),
   expected: z
     .string()
@@ -96,9 +102,12 @@ const resolveWork = async (ctx, { action, id, enrollment }) => {
 const configure = async (ctx, p, lane, { input, actor }) => {
   const { action } = input;
   if (action === 'grant') {
-    await grantStanding(ctx, p, lane, { actor, hours: input.hours });
-  } else if (action === 'revoke') {
-    delete lane.grant;
+    await grantStanding(ctx, p, lane, {
+      actor,
+      hours: input.hours,
+      scope: input.scope,
+      includeWaiting: input.includeWaiting,
+    });
   } else if (action === 'automatic' || action === 'manual') {
     lane.automatic = action === 'automatic';
   } else {
@@ -151,8 +160,10 @@ export async function control(ctx, input, actor, owner) {
   const p = await projects.get(job?.projectId ?? id);
   const old = await readLane(ctx, p, input.base, input.enrollment);
   authorize(old, input, id, owner);
+  if (action === 'revoke') {
+    return revoke(ctx, p, old, { input, actor });
+  }
   assertIdle(old.entries);
-
   if (action === 'reconcile' || action === 'inspect') {
     return resolveOutcome(ctx, p, old, { input, actor });
   }
@@ -186,14 +197,20 @@ export async function control(ctx, input, actor, owner) {
   }
   settleBatches(lane);
   sortEntries(entries);
-  await recordLand(ctx, lane, input, { actor, alone });
-  await saveControl(ctx, p, { old, lane, action });
-  await audit.record({
-    actor,
-    via: 'merge-queue',
-    action: `merge.${action}`,
-    target: id,
-    data: { ...input, ...ownApproval(alone) },
+  await ctx.services.kv.transaction(async () => {
+    await recordLand(ctx, lane, input, { actor, alone });
+    await saveControl(ctx, p, { old, lane, action });
+    await audit.record({
+      actor,
+      via: 'merge-queue',
+      action: `merge.${action}`,
+      target: id,
+      data: {
+        ...input,
+        ...ownApproval(alone),
+        ...(action === 'grant' && { grant: lane.grant }),
+      },
+    });
   });
 }
 
