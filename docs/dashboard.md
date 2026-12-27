@@ -407,7 +407,14 @@ connection are listed under **Not connected yet**. Choose **Connect** there to b
 for that kind. When no installations match your filters, **Reset filters** restores the full
 inventory.
 Choose **Installation** for shared connections and pins. The gear on a card opens a menu
-that leads to the kind's section, signs in again and disconnects.
+that leads to the kind's section and disconnects the integration.
+
+On **Agents** and **Installed**, choose **Sign in** or **Sign in again** beside the agent
+account. Review the current terms first if prompted. A **Connected** account may have passed
+a check on another machine. CLI sign-in runs on the node answering the dashboard request.
+For another node, run `vespiary accounts ls` there and use its provider and label, for example
+`vespiary accounts login codex/default`. [Satellites](cluster.md#satellites) have their own
+accounts.
 
 Owners can open **Activity** to follow installation and removal events, failures, version changes
 and returns to previous pins. Activity survives audit cleanup. Scroll or choose **Load older

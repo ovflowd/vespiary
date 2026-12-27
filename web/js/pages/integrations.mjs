@@ -1,11 +1,17 @@
 import { CliCommands } from '../components/cli-commands.mjs';
 import { Icon } from '../components/icons.mjs';
+import { Notice } from '../components/notice.mjs';
 import { TabPanel, Tabs } from '../components/tabs.mjs';
+import { reviewExisting } from '../components/terms.mjs';
 import { PageHeader } from '../components/ui/page-header.mjs';
+import { providerLabel } from '../lib/format.mjs';
 import { html } from '../lib/html.mjs';
+import { isAdmin } from '../lib/rights.mjs';
 import { navigate } from '../lib/router.mjs';
+import { status } from '../lib/status.mjs';
 import { AccountsPanel } from './accounts.mjs';
 import { GitPanel } from './git.mjs';
+import { needsReview } from './integrations/card.mjs';
 import { ModelsPanel } from './integrations/models.mjs';
 import {
   attentionCounts,
@@ -17,10 +23,9 @@ import { ChannelsPanel } from './messaging.mjs';
 import { RemotesPanel } from './projects/remotes-panel.mjs';
 import { RunnersPanel } from './runners.mjs';
 
-/** @import { Markup } from '../types.d.ts' */
+/** @import { Markup, Status, WaitingJob } from '../types.d.ts' */
 
 const PANELS = /** @type {Record<string,(props:{name?:string})=>Markup>} */ ({
-  agents: AccountsPanel,
   models: ModelsPanel,
   git: GitPanel,
   files: RemotesPanel,
@@ -39,13 +44,24 @@ export const IntegrationsPage = ({ section }) => {
   const { tab, select } = useIntegrationView(section);
   const Panel = PANELS[tab];
 
-  const content = Panel
-    ? html`<${Panel} />`
-    : html`<${Store}
-        list=${list}
-        reports=${reports}
-        marketplace=${tab === 'marketplace'}
-      />`;
+  let content;
+  if (tab === 'agents') {
+    const reviews = new Map();
+    for (const item of items) {
+      if (item.group === 'agent' && needsReview(item)) {
+        reviews.set(item.ref, () => reviewExisting([item], list.reload));
+      }
+    }
+    content = html`<${AccountsPanel} reviews=${reviews} />`;
+  } else if (Panel) {
+    content = html`<${Panel} />`;
+  } else {
+    content = html`<${Store}
+      list=${list}
+      reports=${reports}
+      marketplace=${tab === 'marketplace'}
+    />`;
+  }
   return html`<${PageHeader}
       title="Integrations"
       description="Manage connections and local models or discover tools for your jobs."
@@ -62,6 +78,7 @@ export const IntegrationsPage = ({ section }) => {
       }}
     />
     <${TabPanel} id=${tab} class="stack">
+      ${isAdmin() && ['agents', 'installed'].includes(tab) && html`<${LoginScope} />`}
       ${tab === 'installed' && html`<${InstalledActions} />`} ${content}
     <//>`;
 };
@@ -83,3 +100,76 @@ function InstalledActions() {
     </button>
   </div>`;
 }
+
+/**
+ * @param {Status} current - Last status from the dashboard node
+ * @returns {Markup} Where the orchestrator is waiting for a login
+ */
+const orchestratorLogin = ({ node, nodes, orchestrator }) => {
+  const host =
+    orchestrator.nodeId === node.id
+      ? node
+      : nodes?.list.find(entry => entry.id === orchestrator.nodeId);
+  const remote = host && host.id !== node.id;
+  return html`<p>
+    The orchestrator${host ? ` on ${host.name}` : ''} needs to sign
+    in${orchestrator.provider ? ` to ${providerLabel(orchestrator.provider)}` : ''}.
+    ${remote && orchestrator.accountId && html` For a CLI account, run <code>vespiary accounts login ${orchestrator.accountId}</code> on ${host.name}.`}
+    ${host && !orchestrator.accountId && html` Run <code>vespiary orchestrator attach</code> on ${host.name} to sign in there.`}
+  </p>`;
+};
+
+/**
+ * CLI logins belong to the answering node. A remote hold identifies the
+ * provider but cannot tell us which accounts exist in a satellite's store.
+ * @returns {Markup} Where to sign in and how to reach another node
+ */
+export const LoginScope = () => {
+  const current = status.value;
+  if (!current?.node) {
+    return null;
+  }
+  const { node, nodes, orchestrator, held } = current;
+  const waiting = signedOutProviders(held);
+  const login = orchestrator?.state === 'needs_login';
+  const cluster =
+    nodes?.total > 1 || ['member', 'satellite'].includes(node.mode);
+  if (!cluster && !login && !waiting.size) {
+    return null;
+  }
+  return html`<${Notice} tone=${login || waiting.size ? 'warn' : 'info'}>
+    <p>
+      CLI sign-in runs on the node serving this dashboard (currently
+      ${node.name}).
+    </p>
+    ${login && orchestratorLogin(current)}
+    ${[...waiting.values()].map(job => signedOut(job, node.id))}
+    ${cluster && html`<p>You can’t select another node here. On that node, run <code>vespiary accounts ls</code> to check its account labels, then <code>vespiary accounts login provider/label</code>.</p>`}
+  <//>`;
+};
+
+/**
+ * @param {WaitingJob} job - One hold for this node and provider
+ * @param {string} local - Dashboard node
+ * @returns {Markup} Where the provider needs a login
+ */
+const signedOut = ({ provider, node }, local) =>
+  html`<p>
+    ${providerLabel(provider)} is signed out on ${node.name}.
+    ${node.id !== local && html` For the default account, run <code>vespiary accounts login ${provider}/default</code> there. If there’s no account, run <code>vespiary accounts add ${provider} --cli-login --login</code>.`}
+  </p>`;
+
+/**
+ * @param {Status['held']} held - Queue holds
+ * @returns {Map<string, WaitingJob>} One job per signed-out provider and node
+ */
+const signedOutProviders = held => {
+  /** @type {Map<string, WaitingJob>} */
+  const waiting = new Map();
+  for (const job of held?.waiting ?? []) {
+    if (job.signedOut) {
+      waiting.set(`${job.node.id}:${job.provider}`, job);
+    }
+  }
+  return waiting;
+};

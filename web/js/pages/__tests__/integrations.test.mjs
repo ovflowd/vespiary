@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import { INTEGRATION_GROUPS } from '#integrations/constants.mjs';
 
 import { stubWindow } from '../../__tests__/window.mjs';
+import { authState } from '../../lib/session.mjs';
 import {
   GROUP_TITLES,
   integrationView,
@@ -150,6 +151,7 @@ const texts = node => {
 const componentTexts = node => {
   switch (node.type?.name) {
     case 'RemoveAction':
+    case 'SignInButton':
     case 'NextStep':
       return texts(node.type(node.props));
     case 'Manage':
@@ -204,7 +206,38 @@ const UNPAIRED = {
 };
 
 describe('integration card', () => {
-  it('offers guided recovery only when needed', () => {
+  it('hides agent sign-in without admin rights', t => {
+    const previous = authState.value;
+    t.after(() => {
+      authState.value = previous;
+    });
+    authState.value = null;
+    assert.ok(!card({ signIn: true, status: 'untested' }).includes('Sign in'));
+    assert.ok(!card({ signIn: true }).includes('Sign in again'));
+  });
+
+  it('keeps guided renewal visible outside Manage for owners', t => {
+    const previous = authState.value;
+    t.after(() => {
+      authState.value = previous;
+    });
+    authState.value = /** @type {any} */ ({
+      user: { rights: { admin: true } },
+    });
+    for (const fields of [
+      {},
+      { status: 'failing', lastErrorClass: 'network' },
+      { status: 'disabled' },
+      { cooldownUntil: Date.now() + 60000 },
+    ]) {
+      assert.ok(card({ signIn: true, ...fields }).includes('Sign in again'));
+    }
+    for (const fields of [
+      { signIn: false },
+      { signIn: true, acceptance: null },
+    ]) {
+      assert.ok(!card(fields).some(text => text.startsWith('Sign in')));
+    }
     assert.ok(!card({ signIn: true }).includes('Sign in'));
     assert.ok(card({ signIn: true, status: 'untested' }).includes('Sign in'));
     assert.ok(

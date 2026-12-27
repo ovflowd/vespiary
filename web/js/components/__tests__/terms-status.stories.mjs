@@ -71,12 +71,14 @@ export const Card = {
           status: 'ok',
           removable: true,
           acceptance: null,
+          signIn: true,
         }}
         reload=${fn()}
       />
     </div>`,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(canvas.queryByText(/^Sign in/)).toBeNull();
     await expect(canvas.getByText('Needs terms review')).toBeVisible();
     await expect(
       canvas.getByRole('button', { name: 'Review terms' })
