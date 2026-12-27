@@ -9,8 +9,10 @@ import { useTick } from '../lib/use-poll.mjs';
 import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
 import { ApprovalRow } from './approval-card.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
+import { Icon } from './icons.mjs';
 import { QuotedText } from './landing-change.mjs';
 import { ClampedMarkdown, Markdown } from './markdown.mjs';
+import { Toggletip } from './tooltip.mjs';
 import { Badge } from './ui/badge.mjs';
 
 /** @import { OpenOne } from '../lib/use-approval-detail.mjs' */
@@ -85,14 +87,14 @@ const stateLabels = new Map([
  */
 const Outcome = ({ state, detail }) => {
   if (state === 'pending') {
-    return html`<p class="small">
+    return html`<p class="small decision-text">
       On expiry,
       ${detail.default ? html`<strong>${detail.default}</strong> is selected.` : 'the decision closes without a selection.'}
     </p>`;
   }
   const unanswered =
     state === 'expired' ? 'Expired without a selection.' : 'Withdrawn.';
-  return html`<p>
+  return html`<p class="decision-text">
       <strong
         >${detail.choice ? `Selected: ${detail.choice}` : unanswered}</strong
       >
@@ -143,9 +145,47 @@ const Options = ({
   if (!options.length) {
     return null;
   }
-  return html`<div class="row approval-actions control-row" data-size="small">
+  const labels = options.map(option => optionLabel(option, quoted));
+  const menu =
+    labels.length > 3 ||
+    labels.some(label => label.length > 24) ||
+    labels.reduce((total, label) => total + label.length, 0) > 40;
+  const buttons = options.map(
+    (option, index) =>
+      html`<${ActionButton}
+        key=${option.label}
+        onClick=${() => choose?.(option)}
+        disabled=${disabled}
+        denied=${denied}
+        class=${
+          !menu && main && detail.recommendation === option.label
+            ? 'decision-option small primary'
+            : 'decision-option small'
+        }
+        opensDialog
+        title=${option.consequence}
+        ><span>${labels[index]}</span><//
+      >`
+  );
+  return html`<div
+    class="row approval-actions decision-actions control-row"
+    data-size="small"
+  >
     ${hasNote && html`<span class="small">Note attached</span>`}
-    ${options.map(option => html`<${ActionButton} key=${option.label} onClick=${() => choose?.(option)} disabled=${disabled} denied=${denied} class=${main && detail.recommendation === option.label ? 'small primary' : 'small'} opensDialog title=${option.consequence}>${optionLabel(option, quoted)}<//>`)}
+    ${
+      menu
+        ? html`<${Toggletip}
+            label="Options"
+            icon=${html`Options <${Icon} name="down" />`}
+            triggerClass="small"
+            class="decision-menu"
+            tooltip=${false}
+            closeOnSelect
+            alignEnd
+            >${buttons}<//
+          >`
+        : buttons
+    }
   </div>`;
 };
 
@@ -156,7 +196,7 @@ const Options = ({
 const Consequences = ({ detail, quoted }) =>
   html`<div>
     ${quoted && html`<p class="eyebrow">${FROM_ORCHESTRATOR}</p>`}
-    <ul class="stack">
+    <ul class="stack decision-text">
       ${detail.options.map(
         option =>
           html`<li key=${option.label}>

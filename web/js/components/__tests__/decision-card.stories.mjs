@@ -38,6 +38,41 @@ const base = {
   expiresAt: Date.now() + 3_600_000,
 };
 
+const reviewLabel = 'I approved the review loop for ae7e5f3';
+const longChoice = {
+  label: reviewLabel,
+  consequence: 'Record approval of the review loop for the tested commit.',
+};
+const longDecision = {
+  ...base,
+  summary:
+    'Approve the review loop so ae7e5f3 (CI branch policy) can enter the merge queue',
+  detail: {
+    context: 'The CI branch policy change is waiting to enter the merge queue.',
+    options: [
+      longChoice,
+      {
+        label:
+          'Fix the reviewer setup first, then rerun the loop against the tested commit',
+        consequence: 'Keep the change parked while the reviewer is fixed.',
+      },
+      { label: 'Hold', consequence: 'Leave the change parked.' },
+    ],
+  },
+};
+
+const manyChoices = [
+  { label: 'Continue', consequence: 'Proceed with the tested change.' },
+  {
+    label: 'Run CI again',
+    consequence: 'Run the checks again before proceeding.',
+  },
+  { label: 'Ask for review', consequence: 'Send the change back to review.' },
+  { label: 'Keep parked', consequence: 'Leave the change in the queue.' },
+  { label: 'Fix setup', consequence: 'Repair the reviewer setup first.' },
+  { label: 'Close', consequence: 'Close the request.' },
+];
+
 /** @type {Meta<typeof DecisionCard>} */
 export default {
   title: 'Data/DecisionCard',
@@ -67,6 +102,104 @@ export const Pending = {
       detail.options[0],
       'Please proceed.'
     );
+  },
+};
+
+/** @type {StoryObj<typeof DecisionCard>} */
+export const LongLabels = {
+  args: { approval: longDecision },
+  render: ({ approval }) =>
+    html`<${ChooseDecision}
+        approval=${approval}
+        check=${html`<input type="checkbox" aria-label="Select approval" />`}
+        onDone=${async () => {}}
+      /><${ConfirmHost} />`,
+  play: async ({ canvas, canvasElement }) => {
+    const trigger = canvas.getByRole('button', { name: 'Options' });
+    await expect(
+      canvas.queryByRole('button', { name: reviewLabel })
+    ).toBeNull();
+    const heading = canvas.getByRole('heading');
+    const width = heading.getBoundingClientRect().width;
+    await userEvent.click(trigger);
+    const panel = canvas.getByRole('group', { name: 'Options' });
+    const choice = within(panel).getByRole('button', { name: reviewLabel });
+    const wrapped = within(panel).getByRole('button', {
+      name: longDecision.detail.options[1].label,
+    });
+    await expect(choice).toBeVisible();
+    await expect(wrapped.getBoundingClientRect().height).toBeGreaterThan(
+      choice.getBoundingClientRect().height
+    );
+    await expect(heading.getBoundingClientRect().width).toBe(width);
+    await expect(panel.getBoundingClientRect().right).toBeLessThanOrEqual(
+      canvasElement.ownerDocument.documentElement.clientWidth
+    );
+    await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    const dialog = await canvas.findByRole('dialog', { name: reviewLabel });
+    await expect(dialog).toHaveTextContent(longChoice.consequence);
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Cancel' })
+    );
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  },
+};
+
+/** @type {StoryObj<typeof DecisionCard>} */
+export const ManyOptions = {
+  args: {
+    approval: {
+      ...base,
+      summary: 'Choose the next step for the CI branch policy change',
+      detail: {
+        ...detail,
+        options: manyChoices,
+        recommendation: 'Continue',
+        default: 'Keep parked',
+      },
+    },
+    onChoose: fn(async () => true),
+    startOpen: true,
+  },
+  play: async ({ canvas, args }) => {
+    const trigger = canvas.getByRole('button', { name: 'Options' });
+    await userEvent.click(trigger);
+    const panel = canvas.getByRole('group', { name: 'Options' });
+    await expect(within(panel).getAllByRole('button')).toHaveLength(
+      manyChoices.length
+    );
+    await userEvent.keyboard('{End}{Escape}');
+    await expect(trigger).toHaveFocus();
+    await userEvent.click(trigger);
+    await userEvent.keyboard('{End}{Enter}');
+    await expect(args.onChoose).toHaveBeenCalledWith(manyChoices.at(-1), '');
+  },
+};
+
+/** @type {StoryObj<typeof DecisionCard>} */
+export const LongLabelReadOnly = {
+  args: {
+    approval: {
+      ...longDecision,
+      detail: {
+        ...longDecision.detail,
+        options: [{ ...longChoice, label: 'ae7e5f3'.repeat(17) }],
+      },
+    },
+    denied: 'Only owners and admins can answer decisions.',
+    onChoose: fn(async () => true),
+  },
+  play: async ({ canvas, args }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Options' }));
+    const panel = canvas.getByRole('group', { name: 'Options' });
+    const choice = within(panel).getByRole('button', {
+      name: args.approval.detail.options[0].label,
+    });
+    await expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+    await expect(choice).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(choice);
+    await expect(args.onChoose).not.toHaveBeenCalled();
   },
 };
 

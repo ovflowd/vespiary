@@ -46,6 +46,8 @@ button.bulk-all {
   top: calc(100% + 0.35rem);
   padding: 0.3rem;
   min-width: min(16rem, 80vw);
+  width: max-content;
+  max-width: min(24rem, 80vw);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -53,9 +55,17 @@ button.bulk-all {
 }
 .bulk-menu button {
   width: 100%;
+  height: auto;
+  min-height: var(--control-sm);
   justify-content: flex-start;
+  text-align: start;
+  white-space: normal;
 }
-.bulk-menu button span {
+.bulk-action-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bulk-action-count {
   margin-left: auto;
   color: var(--muted);
 }

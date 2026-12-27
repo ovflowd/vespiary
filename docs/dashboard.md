@@ -269,6 +269,9 @@ closes the one before, and only the open one shows its main answer in colour. A 
 requester gave a kind but no title quotes the first line of its summary, marked as the requester's
 words.
 
+Short decision choices appear as buttons. **Options** opens a menu with the full labels
+when the choices are long or numerous.
+
 History loads 50 decisions at a time as you scroll. The decision filter and text search stay
 in the address and cover the whole history, including the displayed name of the approval kind.
 Vespiary's own kinds read as words. A kind the requester chose shows exactly as typed, pending

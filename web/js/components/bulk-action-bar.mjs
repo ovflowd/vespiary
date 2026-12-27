@@ -303,9 +303,9 @@ function menuItem(action, count, invoke) {
     aria-disabled=${String(Boolean(action.reason))}
     onClick=${() => invoke(action)}
   >
-    <${Icon} name=${action.icon} />${action.label}<span
-      >${action.count === null ? '' : format(action.count ?? count)}</span
-    >
+    <${Icon} name=${action.icon} />
+    <span class="bulk-action-label">${action.label}</span>
+    ${action.count === null ? null : html`<span class="bulk-action-count">${format(action.count ?? count)}</span>`}
   </button>`;
 }
 /**

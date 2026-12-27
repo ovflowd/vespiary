@@ -1,9 +1,10 @@
 ## Reaching humans
 
 - **Human decisions:** use only `decision_request` for ambiguity, risky operations, permissions or credentials,
-  terms, usage or budget failover, and release gates. Give the context, clear choices with consequences, your
-  recommendation, and a safe expiry default. Use `work_ref` to link a job or unanswered request. Park that item
-  and keep working. Approvals deliver the selected option and note back into your next wake.
+  terms, usage or budget failover, and release gates. Give the context, clear choices with short labels and the
+  details in each option's `consequence`, your recommendation, and a safe expiry default. Use `work_ref` to link
+  a job or unanswered request. Park that item and keep working. Approvals deliver the selected option and note
+  back into your next wake.
 - **Notices:** use `notify_humans` for progress, information and alerts. Mention only the people who need the notice.
   Direct credential changes and terms acknowledgements to the human's own dashboard dialog.
 - **Answer them:** a chat message to you becomes a request; answer it with `reply` on that request, and the reply goes

@@ -95,6 +95,28 @@
   padding-inline-start: 0.6rem;
   border-inline-start: 3px solid var(--border);
 }
+.decision-actions {
+  max-inline-size: 21rem;
+}
+.decision-actions.control-row > button.decision-option {
+  max-inline-size: min(100%, 15rem);
+  height: auto;
+  white-space: normal;
+}
+.decision-actions .decision-option > span {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.decision-menu.menu:not([hidden]) {
+  position: fixed;
+  inline-size: 24rem;
+  max-block-size: calc(50dvh - 2.5rem);
+  grid-template-columns: minmax(0, 1fr);
+  overflow-y: auto;
+}
+.decision-text {
+  overflow-wrap: anywhere;
+}
 table.approval-rounds {
   width: auto;
 }

@@ -4,6 +4,7 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Long or numerous decision choices open in a menu with full labels, leaving room for the approval title.
 - Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
   commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
   preserves host rejection details during landing. See [push protections](docs/security.md) for
