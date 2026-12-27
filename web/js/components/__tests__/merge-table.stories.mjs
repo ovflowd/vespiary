@@ -72,6 +72,7 @@ const wide = [
         { target: 'codex:mini', status: 'rejected', tokens: 610, duration: 90 },
       ],
       report: {
+        diff: 'diff --git a/file b/file\n@@ -1 +1 @@\n-before\n+after\n',
         hunks: [
           {
             path: 'CHANGELOG.md',
@@ -571,6 +572,11 @@ export const LongText = tab('', wide, async ({ canvas, canvasElement }) => {
   await open(canvas, 'Failed');
   await userEvent.click(canvas.getByRole('button', { name: /^Conflict in/ }));
   await expect(canvas.getByText(/610 tokens/)).toBeVisible();
+  const patch = canvas.getByRole('table', { name: 'Changes to file' });
+  await expect(patch).toHaveStyle({ display: 'table', tableLayout: 'auto' });
+  await expect(patch.querySelector('tr.add')).toHaveStyle({
+    display: 'table-row',
+  });
   await expectNoOverflow(canvasElement);
 });
 

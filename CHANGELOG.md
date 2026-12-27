@@ -4,6 +4,8 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- The merge queue now shows the resolution status, highlights lines from each side of a
+  conflict and displays the resulting changes with the job page’s diff viewer.
 - Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
   commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
   preserves host rejection details during landing. See [push protections](docs/security.md) for

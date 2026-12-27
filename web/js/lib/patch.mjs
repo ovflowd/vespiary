@@ -21,7 +21,10 @@ export const parsePatch = patch => {
   const lines = [];
   let old = 0;
   let next = 0;
-  let inHunk = false;
+  // A standalone patch fragment has signs but no file or line numbers.
+  const fragment =
+    /^[+-]/u.test(patch) && !/^(?:--- |\+\+\+ |@@ )/mu.test(patch);
+  let inHunk = fragment;
   const raw = patch.endsWith('\n') ? patch.slice(0, -1) : patch;
 
   for (const line of raw ? raw.split('\n') : []) {
@@ -43,15 +46,25 @@ export const parsePatch = patch => {
     const text = line.slice(1);
 
     if (sign === '+') {
-      lines.push({ kind: 'add', old: null, new: next, text });
+      lines.push({ kind: 'add', old: null, new: fragment ? null : next, text });
       next += 1;
     } else if (sign === '-') {
-      lines.push({ kind: 'delete', old, new: null, text });
+      lines.push({
+        kind: 'delete',
+        old: fragment ? null : old,
+        new: null,
+        text,
+      });
       old += 1;
     } else if (sign === '\\') {
       lines.push({ kind: 'note', old: null, new: null, text: line });
     } else {
-      lines.push({ kind: 'context', old, new: next, text });
+      lines.push({
+        kind: 'context',
+        old: fragment ? null : old,
+        new: fragment ? null : next,
+        text,
+      });
       old += 1;
       next += 1;
     }
@@ -82,3 +95,39 @@ export const noLinesReason = patch => {
 
   return 'No line changes.';
 };
+
+/**
+ * A replay may include the log of several commits, even for one path.
+ * Only unprefixed Git headers separate files, never text inside a hunk.
+ * @param {string} diff - Stored replay output
+ * @returns {{commit:string,path:string,patch:string,binary:boolean}[]} File patches in order
+ */
+export function replayPatches(diff) {
+  const files = [];
+  let commit = '';
+  for (const patch of diff.split(/^(?=diff --git |commit [0-9a-f]+ )/mu)) {
+    if (patch.startsWith('commit ')) {
+      commit = patch.slice(7).trimEnd();
+      continue;
+    }
+    if (!patch.trim()) {
+      continue;
+    }
+    const header = patch.split('\n@@ ', 1)[0];
+    const path =
+      /^\+\+\+ b\/(.+)/mu.exec(header)?.[1] ??
+      /^--- a\/(.+)/mu.exec(header)?.[1] ??
+      /^rename to (.+)/mu.exec(header)?.[1] ??
+      /^diff --git a\/.*? b\/(.+)/mu.exec(header)?.[1] ??
+      /^diff --git (.+)/mu.exec(header)?.[1] ??
+      'Changes';
+    files.push({
+      commit,
+      path: path.trimEnd(),
+      patch,
+      binary: /^(?:Binary files |GIT binary patch)/mu.test(header),
+    });
+    commit = '';
+  }
+  return files;
+}

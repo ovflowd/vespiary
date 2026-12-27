@@ -26,10 +26,11 @@
 .merge-lane {
   container: merge / inline-size;
 }
-.merge-table table {
+/* The conflict dialog inside the work cell has its own patch table. */
+.merge-table table:not(:where(dialog *)) {
   table-layout: fixed;
 }
-.merge-table :is(td, th) {
+.merge-table :is(td, th):not(:where(dialog *)) {
   padding: 0.45rem 0.5rem;
 }
 .merge-table th.select-cell {
@@ -45,7 +46,7 @@
 .merge-table th.merge-commit {
   width: clamp(12rem, 20cqi, 14rem);
 }
-.merge-table th:last-child {
+.merge-table th:last-child:not(:where(dialog *)) {
   width: 7.75rem;
 }
 .merge-line {
@@ -107,10 +108,10 @@
   color: var(--muted);
 }
 @container merge (width < 46rem) {
-  .merge-table :is(table, thead, tbody, caption) {
+  .merge-table :is(table, thead, tbody, caption):not(:where(dialog *)) {
     display: block;
   }
-  .merge-table tr {
+  .merge-table tr:not(:where(dialog *)) {
     display: grid;
     grid-template-columns: [body] minmax(0, 1fr) [side] auto [end];
     border-bottom: 1px solid var(--border);
@@ -118,18 +119,18 @@
   .merge-table tr:has(> .select-cell) {
     grid-template-columns: 2.25rem [body] minmax(0, 1fr) [side] auto [end];
   }
-  .merge-table tbody tr {
+  .merge-table tbody tr:not(:where(dialog *)) {
     padding-block: 0.35rem;
   }
-  .merge-table tbody tr:last-child {
+  .merge-table tbody tr:last-child:not(:where(dialog *)) {
     border-bottom: 0;
   }
-  .merge-table :is(td, th) {
+  .merge-table :is(td, th):not(:where(dialog *)) {
     display: block;
     grid-column: body / end;
     border: 0;
   }
-  .merge-table td {
+  .merge-table td:not(:where(dialog *)) {
     padding-block: 0.15rem;
   }
   .merge-table .select-cell {
@@ -153,7 +154,7 @@
     align-self: end;
     width: auto;
   }
-  .merge-table thead th:not(.select-cell) {
+  .merge-table thead th:not(.select-cell):not(:where(dialog *)) {
     position: absolute;
     width: 1px;
     height: 1px;

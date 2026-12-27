@@ -116,3 +116,113 @@
     display: none;
   }
 }
+
+.conflict-dialog {
+  overflow-wrap: anywhere;
+}
+.conflict-file > .disclosure-body {
+  padding: 0;
+  background: none;
+}
+.conflict-file .disclosure-label {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+/* One scroll area for all versions, only when the hunk is very tall. */
+.conflict-sides {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  max-height: 65dvh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--border);
+  gap: 1px;
+}
+.conflict-side {
+  min-width: 0;
+  background: var(--surface);
+}
+.conflict-side h4 {
+  position: sticky;
+  top: 0;
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  background: var(--surface-2);
+  font-size: 0.85rem;
+}
+.conflict-side p {
+  margin: 0.6rem 0.75rem;
+}
+.conflict-run {
+  border-inline-start: 3px solid transparent;
+  padding: 0.35rem 0.65rem;
+}
+.conflict-run pre {
+  font: 0.82rem/1.55 var(--mono);
+  color: var(--text);
+}
+.conflict-run strong {
+  display: block;
+  margin-bottom: 0.2rem;
+  font-size: 0.75rem;
+}
+.conflict-run[data-source='Target'] {
+  color: var(--info);
+  background: var(--info-soft);
+  border-color: currentColor;
+}
+.conflict-run[data-source='Work'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: currentColor;
+}
+.conflict-run[data-source='New'] {
+  color: var(--ok);
+  background: var(--ok-soft);
+  border-color: currentColor;
+}
+.conflict-run[data-source='Removed'] {
+  background: var(--danger-soft);
+  border-color: var(--danger);
+}
+.conflict-result {
+  gap: 0.6rem;
+}
+.conflict-result h3 {
+  margin: 0.5rem 0 0;
+}
+.conflict-result .diff-path {
+  align-self: flex-start;
+}
+.conflict-result .diff-body {
+  flex: auto;
+}
+.conflict-result .patch :is(td.text, tr.hunk td, tr.note td) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .conflict-sides {
+    grid-auto-flow: row;
+    max-height: none;
+    overflow: clip;
+  }
+}
+@media (max-width: 600px) {
+  dialog.conflict-dialog.wide.full {
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    border-radius: 0;
+  }
+  .conflict-dialog > .dialog-body {
+    padding: 1rem;
+  }
+  .conflict-result .patch {
+    --number-width: 2.5rem;
+  }
+}

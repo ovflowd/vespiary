@@ -392,6 +392,12 @@ leave out only commits that the target already contains or that change nothing t
 
 ### Resolve conflicts
 
+Open **Conflict in N files** in the dashboard’s merge queue to inspect the repair and its
+review status. Expand a file to compare each conflict. Blue marks target lines and amber marks
+lines from the incoming work. In the resolution, **Target** and **Work** label matching lines,
+**New** marks lines found on neither side and shared lines stay unmarked. The resulting diff
+below shows what changes on the target.
+
 The queue resolves some conflicts by rule. If every conflict is one of those, it needs no
 checks. The exact result gets the lightweight review and lands. This covers both sides adding
 entries to the same Markdown list, such as a changelog. The entries of the target come first.

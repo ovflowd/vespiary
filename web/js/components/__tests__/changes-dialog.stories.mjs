@@ -7,7 +7,7 @@ import {
   ChangesDialog,
   WriteChanges,
 } from '../changes-dialog.mjs';
-import { DiffView, PatchTable } from '../diff-view.mjs';
+import { DiffContent, DiffView, PatchTable } from '../diff-view.mjs';
 import { StatusMark, TreeView } from '../tree-view.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
@@ -171,6 +171,7 @@ export default {
     ChangeCounts,
     TreeView,
     StatusMark,
+    DiffContent,
     DiffView,
     PatchTable,
   },
