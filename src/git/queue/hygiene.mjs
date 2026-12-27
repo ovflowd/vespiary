@@ -84,6 +84,7 @@ export function retire(e, reason) {
   e.state = 'retired';
   e.reason = reason;
   unapprove(e);
+  delete e.ready;
   delete e.retryAt;
 }
 

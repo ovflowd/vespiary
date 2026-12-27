@@ -322,7 +322,6 @@ const NOT_SENSITIVE = {
     'DELETE /api/v1/accounts/:id',
     'DELETE /api/v1/accounts/:id/login',
     'DELETE /api/v1/login-sessions/:id',
-    'DELETE /api/v1/projects/:id',
     'DELETE /api/v1/standing-approvals/:ref',
     'POST /api/v1/approvals/:ref/cancel',
     'DELETE /api/v1/people/:id',

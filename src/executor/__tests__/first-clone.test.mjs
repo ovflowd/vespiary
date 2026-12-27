@@ -13,6 +13,7 @@ import {
   readdir,
   readFile,
   rm,
+  stat,
   symlink,
   writeFile,
 } from 'node:fs/promises';
@@ -217,6 +218,7 @@ exit $code
  */
 async function sharedHeadsMode(source) {
   await using control = await tempDirectory('vespiary-shared-');
+  await chmod(control.path, 0o700);
   const previous = process.umask(0o007);
   try {
     git(control.path, [
@@ -266,6 +268,8 @@ describe('the first clone of a project, with an agent user', { skip }, () => {
       assert.ok(heads.isDirectory());
       assert.equal(heads.uid, process.getuid?.());
       assert.equal(heads.gid, process.getgid?.());
+      const common = await stat(join(repo, '.git'));
+      assert.equal(heads.gid, common.gid);
       assert.equal(heads.mode & 0o5777, 0o770);
       // What jobs need of it, and nothing more.
       for (const [file, mode] of [

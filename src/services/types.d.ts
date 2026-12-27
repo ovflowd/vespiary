@@ -176,6 +176,8 @@ export type WebSessionsService = ReturnType<typeof createWebSessionsService>;
 export interface WebSession {
   idHash: string;
   credentialId: string | null;
+  /** The passkey that last confirmed in it: at first the one signed in with. */
+  confirmedWith: string | null;
   userLabel: string | null;
   /** The person whose passkey started the session. */
   personId: string | null;

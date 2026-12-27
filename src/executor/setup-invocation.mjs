@@ -1,3 +1,4 @@
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { checkEnvironment } from './check-environment.mjs';
@@ -45,13 +46,6 @@ export const setupInvocation = async (run, setup) => {
   let home = run.files.scratch;
   if (run.spec.review) {
     home = await setupHome(run);
-    Object.assign(invocation.env, {
-      HOME: home,
-      TMPDIR: home,
-      TMP: home,
-      TEMP: home,
-    });
-    delete invocation.env.XDG_RUNTIME_DIR;
   }
   if (setup.reviewInstall) {
     invocation = await reviewInvocation(
@@ -60,8 +54,26 @@ export const setupInvocation = async (run, setup) => {
       run.env.PATH ?? '',
       Boolean(run.spec.review)
     );
+  } else if (run.spec.review) {
+    const store = join(home, '.pnpm-store');
+    const runtime = join(home, 'run');
+    await mkdir(runtime, { mode: 0o700 });
+    Object.assign(invocation.env, {
+      HOME: home,
+      TMPDIR: home,
+      TMP: home,
+      TEMP: home,
+      XDG_CONFIG_HOME: join(home, '.config'),
+      XDG_DATA_HOME: join(home, '.local', 'share'),
+      XDG_CACHE_HOME: join(home, '.cache'),
+      XDG_STATE_HOME: join(home, '.local', 'state'),
+      XDG_RUNTIME_DIR: runtime,
+      // pnpm 10 and earlier use npm_config_; newer versions use pnpm_config_.
+      // Pin the store even if the project config selects a shared path.
+      npm_config_store_dir: store,
+      pnpm_config_store_dir: store,
+    });
   }
-
   Object.assign(
     invocation.env,
     gitConfigEnv(workspaceConfig(run.spec.workspaceRoot))

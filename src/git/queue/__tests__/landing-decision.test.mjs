@@ -3,7 +3,11 @@ import { it } from 'node:test';
 
 import { addOwner, createUpgradedServices } from '#test/services.mjs';
 
-import { checkLandingChoice, landingDecision } from '../landing-decision.mjs';
+import {
+  checkLandingChoice,
+  landingDecision,
+  notePasskey,
+} from '../landing-decision.mjs';
 import { readLane, saveLane } from '../state.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -88,6 +92,13 @@ it('binds a landing choice to the checked candidate and requires a distinct owne
   await assert.rejects(approvals.decide(approval.ref, decision), {
     code: 'E_FORBIDDEN',
   });
+  await t.services.webSessions.addCredential({
+    id: 'key-owner',
+    userLabel: 'Desk',
+    personId: 'owner',
+    publicKey: Buffer.from('key'),
+  });
+  await notePasskey(ctx, approval, { by: decision.by, passkey: 'key-owner' });
   await approvals.decide(approval.ref, { ...decision, passkeyConfirmed: true });
   const moved = { ...entry, base: 'd'.repeat(40) };
   await landingDecision(ctx, lane, moved);

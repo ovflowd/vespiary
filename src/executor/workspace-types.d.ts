@@ -135,6 +135,8 @@ export interface FinalizeResult {
   branch?: string;
   /** The tip of a landed branch that the commit could not go to. */
   landedTip?: string;
+  /** Reviewed tip left on a protected branch without proof of ownership. */
+  leftBehindTip?: string;
   securityAlert?: boolean;
   /** What failed, if it was not the work. */
   failureKind?: FailureKind;
@@ -287,8 +289,8 @@ export interface WorkspaceContext {
 export interface SavedCommit {
   /** Exact object to publish. */
   commit: string;
-  /** Refuse to update a branch that already exists. */
-  createOnly?: boolean;
+  /** Require a new branch or allow recovery of an earlier attempt. */
+  createOnly?: 'absent' | 'recover';
   /** Starting revision supplied by the job, before validation. */
   start?: unknown;
 }
@@ -327,6 +329,10 @@ export interface ProtectionTarget {
   branch: string;
   /** Whether the branch was advertised. */
   exists: boolean;
+  /** Tip pinned by the executor's lease. */
+  expected?: string;
+  /** Keep archive restoration closed to all rules. */
+  restore?: boolean;
   /** Observe requests to the host. */
   observe?: Observer;
   /** Project-specific protection policy. */

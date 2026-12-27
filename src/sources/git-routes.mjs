@@ -1,10 +1,12 @@
 import { z } from 'zod';
 
 import { audit } from '#api/audit.mjs';
+import { authOf } from '#api/auth/caller.mjs';
 import { requireAdmin } from '#api/auth/guard.mjs';
 import { MAX_ID_LENGTH } from '#api/constants.mjs';
 import { mountRoutes } from '#api/mount-routes.mjs';
 import { queryFlag } from '#api/query-schemas.mjs';
+import { confirmLoosening } from '#api/routes/landing-confirm.mjs';
 import { projectAction } from '#api/sensitive-words.mjs';
 import { validate } from '#api/validation.mjs';
 
@@ -109,7 +111,8 @@ const importsCommand = (_ctx, request) => {
 const importProject = async (ctx, request, reply) => {
   const project = await importGitProject(
     ctx.gitImport(),
-    /** @type {any} */ (request.body ?? {})
+    /** @type {any} */ (request.body ?? {}),
+    { confirmLoosening: confirmLoosening(ctx, authOf(request)) }
   );
 
   await audit(ctx.services, request, {

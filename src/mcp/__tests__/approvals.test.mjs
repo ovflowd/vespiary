@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { landingDecision } from '#git/queue/landing-decision.mjs';
+import { landingDecision, notePasskey } from '#git/queue/landing-decision.mjs';
 import { readLane } from '#git/queue/state.mjs';
 import { approve, startTestDaemon } from '#test/daemon.mjs';
 import { call, connect, ok } from '#test/mcp-client.mjs';
@@ -153,9 +153,18 @@ describe('MCP server', () => {
       name: 'Owner',
       roles: ['owner'],
     });
+    await isolated.services.webSessions.addCredential({
+      id: 'key-owner',
+      userLabel: 'Desk',
+      personId: owner.id,
+      publicKey: Buffer.from('key'),
+    });
+    const request = await approvals.get(approval.ref);
+    const by = `person:${owner.id}`;
+    await notePasskey(ctx, request, { by, passkey: 'key-owner' });
     await approvals.decide(approval.ref, {
       roles: ['owner'],
-      by: `person:${owner.id}`,
+      by,
       via: 'web',
       approve: true,
       option: 'Land',

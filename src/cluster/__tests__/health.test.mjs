@@ -3,7 +3,11 @@ import { describe, it } from 'node:test';
 
 import { ownBuild } from '#core/build.mjs';
 import { createLogger } from '#core/logger.mjs';
-import { createProject, createTestServices } from '#test/services.mjs';
+import {
+  addOwner,
+  createProject,
+  createTestServices,
+} from '#test/services.mjs';
 
 import { STALE_AFTER_MS } from '../constants.mjs';
 import { noteState } from '../forward-state.mjs';
@@ -49,6 +53,50 @@ describe('node health', () => {
     assert.equal(nodeHealth(laptop, 1_000 + STALE_AFTER_MS), 'online');
     assert.equal(nodeHealth(laptop, 1_001 + STALE_AFTER_MS), 'asleep');
     assert.equal(nodeHealth(runnerBox, 1_001 + STALE_AFTER_MS), 'stale');
+  });
+
+  it('says when a member that lands on one approval joins or comes back, leading or not', async () => {
+    await using t = await createTestServices();
+    const ctx = contextFor(t, { leader: false });
+    const { nodes, settings } = t.services;
+    const alerts = () => t.eventsOf('alert').map(event => event.data);
+    for (const id of ['ada', 'bea']) {
+      await addOwner(t, id);
+      await t.services.webSessions.addCredential({
+        id: `key-${id}`,
+        userLabel: 'Laptop',
+        personId: id,
+        publicKey: Buffer.from('key'),
+      });
+    }
+    await settings.update('landing', { minApprovals: 2 });
+    const monitor = createNodeMonitor(ctx);
+    const old = {
+      id: 'n_old',
+      name: 'old',
+      role: /** @type {const} */ ('member'),
+      version: '0.3.0-rc.11',
+    };
+    await nodes.register({
+      ...old,
+      id: 'n_sat',
+      name: 'sat',
+      role: 'satellite',
+    });
+    await monitor.check();
+    assert.deepEqual(alerts(), []);
+    await nodes.register(old);
+    await monitor.check();
+    await monitor.check();
+    assert.deepEqual(
+      alerts().map(({ kind }) => kind),
+      ['merge.older_member']
+    );
+    assert.match(String(alerts()[0].text), /^old runs Vespiary 0\.3\.0-rc\.11/);
+    t.clock.advance(1000);
+    await nodes.register(old);
+    await monitor.check();
+    assert.equal(alerts().length, 2);
   });
 
   it('says once that no jobs start on a satellite, again after its restart, and when they do', async () => {

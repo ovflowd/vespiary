@@ -108,6 +108,15 @@ export async function lanes(ctx) {
   }
   return out;
 }
+/** The states of work that the queue has started on. */
+const working = new Set([
+  'checking',
+  'rebasing',
+  'landing',
+  'approved',
+  'needs decision',
+]);
+
 /**
  * @param {Lane} lane - Current queue
  * @returns {QueueEntry | undefined}
@@ -117,19 +126,18 @@ export function nextEntry(lane) {
   if (lane.paused || lane.entries.some(needsReconciliation)) {
     return;
   }
+  // Repaired work counts only on the target it was made for, so approved work
+  // that stood aside does not land past it.
+  const held = lane.entries.some(e => e.repair && working.has(e.state));
+
   return (
     lane.entries.find(e => e.inFlight) ??
     lane.entries.find(
       e =>
         !e.stackedOn &&
         !isAside(e) &&
-        [
-          'checking',
-          'rebasing',
-          'landing',
-          'approved',
-          'needs decision',
-        ].includes(e.state)
+        !(held && e.aside) &&
+        working.has(e.state)
     ) ??
     lane.entries.find(
       e =>

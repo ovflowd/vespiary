@@ -7,6 +7,7 @@ import { MINUTE_MS } from '#core/constants.mjs';
 import { every, stopTimers } from '#core/schedule.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { viewedJobCapacity } from '#executor/capacity.mjs';
+import { olderMembers, resolveRules } from '#services/landing-rules.mjs';
 
 import {
   KV_NAMESPACE,
@@ -290,6 +291,63 @@ const checkNodes = async (ctx, staleAfterMs) => {
 };
 
 /**
+ * A member on a release without the landing approval rule lands on one
+ * approval once it leads. It writes its own row, so nothing keeps it from
+ * joining or coming back: say so, once for each of its starts. Every member
+ * checks, because the older one may be leading.
+ *
+ * @param {ModuleContext} ctx - The module context
+ * @returns {Promise<void>}
+ */
+const checkOlderMembers = async ctx => {
+  const { kv, nodes, settings, projects, eventsLog } = ctx.services;
+  const defaults = await settings.get('landing');
+  const known = await projects.list();
+  const several = [
+    defaults,
+    ...known.map(p => resolveRules(defaults, p.providerOverrides)),
+  ].some(({ minApprovals }) => minApprovals > 1);
+  const all = await nodes.list();
+  const behind = several ? olderMembers(all) : [];
+  const old = new Map(
+    behind.map(node => [`${node.id}:${node.startedAt}`, node])
+  );
+  const key = 'older-members';
+  const previous = await kv.get(KV_NAMESPACE, key);
+  const told = new Set(previous ?? []);
+  const next = [...old.keys()].toSorted();
+  if (next.join(',') === [...told].join(',')) {
+    return;
+  }
+  await kv.transaction(async () => {
+    const changed = await kv.compareAndSet(
+      KV_NAMESPACE,
+      key,
+      previous,
+      next.length ? next : undefined
+    );
+    if (!changed) {
+      return;
+    }
+    for (const [start, node] of old) {
+      if (told.has(start)) {
+        continue;
+      }
+      await eventsLog.append('alert', {
+        subject: { kind: 'node', id: node.id },
+        data: {
+          level: 'error',
+          kind: 'merge.older_member',
+          nodeId: node.id,
+          subjectTitle: node.name,
+          text: `${node.name} runs Vespiary ${node.version}, which lands on one approval. Update or remove it: while it leads, work that needs more lands on one`,
+        },
+      });
+    }
+  });
+};
+
+/**
  * Leader-side watcher: raises an `alert` event when a node stops
  * heartbeating and another when it comes back. The set of stale nodes lives
  * in `kv`, so a new leader after failover does not repeat alerts the old one
@@ -322,6 +380,7 @@ export const createNodeMonitor = (ctx, options = {}) => {
     busy = true;
 
     try {
+      await checkOlderMembers(ctx);
       await checkNodes(ctx, staleAfterMs);
     } catch (error) {
       log.warn({ err: error }, 'node health check failed');

@@ -90,6 +90,9 @@ export async function writeMany(deps, p, action, targets) {
     ordered = await mergeOrder(deps, p, targets);
   }
   const changed = new Set(/** @type {string[]} */ ([]));
+  // A merge can change only metadata first. Track actual text replacements
+  // separately from the destinations whose revisions we re-read.
+  const batch = { ...deps, versioned: new Set(/** @type {string[]} */ ([])) };
   for (const target of ordered) {
     const { id, into } = target;
     try {
@@ -99,7 +102,7 @@ export async function writeMany(deps, p, action, targets) {
         const next = await current(deps, p, changed, into);
         command.into = { id: into.id, revision: next };
       }
-      const result = await write(deps, p, command);
+      const result = await write(batch, p, command);
       changed.add(result);
     } catch (error) {
       if (!isVespiaryError(error)) {

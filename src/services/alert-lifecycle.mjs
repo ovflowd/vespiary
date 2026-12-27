@@ -240,6 +240,7 @@ const subjectOutcome = ({ at, kind, ref, data }, subjects) => {
         'home',
         'hooks',
         'master_key',
+        'merge.older_member',
       ].includes(data.kind) && Number(row.started_at) > at
         ? 'Checked again at start'
         : null;

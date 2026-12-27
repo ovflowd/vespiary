@@ -72,6 +72,7 @@ const toSession = async ({ store }, row) => {
   return {
     idHash: row.id_hash,
     credentialId: row.credential_id ?? null,
+    confirmedWith: row.confirmed_with ?? row.credential_id ?? null,
     userLabel: row.user_label ?? null,
     personId: row.person_id ?? null,
     personName: row.person_name ?? null,
@@ -140,22 +141,32 @@ const create = async ({ store, clock }, input) => {
  *
  * @param {ServiceDeps} deps - The store, clock and event bus
  * @param {string} sessionId - The raw session id
- * @param {{ personId: string, ttlMs: number }} confirmed - Whose passkey it
- * was, and the session's lifetime
+ * @param {{ personId: string, credentialId?: string, ttlMs: number }} confirmed
+ * Whose passkey it was, which one, and the session's lifetime
  * @returns {Promise<{ sessionId: string, expiresAt: number } | null>} Its new
  * raw id and expiry, or null when it ended or is somebody else's
  */
-const confirm = async (deps, sessionId, { personId, ttlMs }) => {
+const confirm = async (deps, sessionId, confirmed) => {
+  const { personId, credentialId, ttlMs } = confirmed;
   const { store, clock, events } = deps;
   const idHash = hash('sha256', sessionId);
   const renewedId = `${keyOf(sessionId)}.${randomToken(SESSION_ID_BYTES)}`;
   const now = clock.now();
   const expiresAt = now + Math.min(ttlMs, SESSION_MAX_AGE_MS);
   const renewed = await store.run(
-    `UPDATE web_sessions SET id_hash = ?, created_at = ?, last_seen_at = ?, expires_at = ?
+    `UPDATE web_sessions SET id_hash = ?, created_at = ?, last_seen_at = ?, expires_at = ?, confirmed_with = ?
      WHERE id_hash = ? AND expires_at > ?
        AND credential_id IN (SELECT id FROM webauthn_credentials WHERE person_id = ?)`,
-    [hash('sha256', renewedId), now, now, expiresAt, idHash, now, personId]
+    [
+      hash('sha256', renewedId),
+      now,
+      now,
+      expiresAt,
+      credentialId ?? null,
+      idHash,
+      now,
+      personId,
+    ]
   );
 
   if (renewed.changes === 0) {

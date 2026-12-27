@@ -94,6 +94,9 @@ export const ownApproval = own => (own ? { selfApproved: true } : {});
 
 const open = new Set(['needs decision', 'approved', 'landing', 'checking']);
 
+/** No candidate is there to land yet, but approvals carry over to the next. */
+const unbuilt = new Set(['waiting', 'rebasing', 'repairing']);
+
 /** Stop a landing. One push carries a whole batch, so all of it waits again.
  * @param {Lane} lane - Current queue
  * @param {Entry} entry - Work that may not land as it stands */
@@ -154,6 +157,20 @@ const endGrant = async (ctx, lane) => {
   }
 };
 
+/** Which version the approvals of unbuilt work are about is not known yet, so
+ * only those go that their giver lost.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Queue of the entry
+ * @param {Entry} entry - Work without a candidate to land */
+const dropLost = async (ctx, lane, entry) => {
+  const held = approvalsOf(entry);
+  const { kept, lost } = await countedApprovals(ctx, lane, entry, held);
+  if (kept.length < held.length) {
+    entry.approvals = kept;
+    note(entry, lost ? approvalLost : ended);
+  }
+};
+
 /** Take back what no longer allows a landing: a standing approval, and every
  * approval that stopped counting, which is gone for good. The rest of a batch
  * keeps its own.
@@ -167,7 +184,13 @@ export const withdrawEnded = async (ctx, lane) => {
   await nameContributors(ctx, lane);
   await endGrant(ctx, lane);
   for (const entry of lane.entries) {
-    if (!open.has(entry.state) || !approvalsOf(entry).length) {
+    if (!approvalsOf(entry).length) {
+      continue;
+    }
+    if (unbuilt.has(entry.state)) {
+      await dropLost(ctx, lane, entry);
+    }
+    if (!open.has(entry.state)) {
       continue;
     }
     const { kept, lost } = await countedApprovals(ctx, lane, entry);

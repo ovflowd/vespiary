@@ -777,12 +777,23 @@ and an owner's session can each create another sign-in for an owner, and that on
 now, keep such a token as you would keep an owner's passkey, and set up the
 [agent user](#agent-user), so that jobs cannot open the socket.
 
-Two limits of the [landing approval rule](merge-queue.md#authorize-landing) are accepted:
+An approval or grant is tied to the passkey that last confirmed in its owner's session, so removing
+that passkey ends it.
 
-- Removing a project and adding it again drops the stricter rule it had, without a passkey. The
-  rule for all projects applies again.
-- An approval is tied to the passkey its owner's session signed in with, also where another of
-  their passkeys confirmed it. Removing the first one ends the approval, removing the other does not.
+A project's own [landing approval rule](merge-queue.md#authorize-landing) cannot be left behind by
+way of the project or its repository. These need the same passkey confirmation on the dashboard as
+loosening the rule:
+
+- deleting a project that has a value of its own, equal to or stricter than the one for all
+  projects,
+- changing the source of such a project to another repository,
+- adding a project, or changing a project's source, on a repository where another project has a
+  stricter rule than it would have.
+
+Two sources are the same repository when they differ only in transport, login, port, letter case,
+a trailing slash or `.git`. This does **not** cover another host name or SSH alias for the same
+server, a mirror, a fork, or the old address of a renamed repository. Nor does it change projects
+that already share a repository: each keeps its own rule, so set the rule on all of them.
 
 The reserved `land` decision records the tested base and candidate or a time-limited grant.
 Every landing approval links to the change on the Git host, or says that Vespiary has no link. The
@@ -827,6 +838,26 @@ bases, must remain unchanged.
 A failed verification triggers an owner alert and fails the job without automatic retry or
 rollback. Inspect the remote before taking further action. Concurrent base updates can also
 trigger this alert.
+
+For GitHub job and integration branches, Vespiary checks the
+[active rules](https://docs.github.com/en/rest/repos/rules#get-rules-for-a-branch) and classic
+branch protection before creating the branch. A creation restriction blocks creation and an update
+restriction blocks a fast-forward. Deletion and force-push restrictions do not block either operation.
+GitHub decides whether signatures, linear history, names, commit metadata and files comply when it
+receives the push. Use a signing identity GitHub verifies on every executor and give the push account
+no ruleset bypass rights. The job reports the host's reason if GitHub rejects the push.
+
+Classic protection, required reviews, merge queues, deployments, unknown rules and incomplete answers
+still stop publication. Required status checks stop it too unless GitHub explicitly exempts creation
+and the branch is new. For an existing branch GitHub marks protected, Vespiary also requires a
+nonempty set of compatible rules, a matching leased tip and a current creation record verified against
+GitHub.com activity. A satellite without that record cannot advance such a branch. A tip change
+invalidates the creation record. If the protected tip still matches the reviewed commit but the
+primary cannot verify ownership, a review fix can publish to its own new branch after the usual
+creation checks. It leaves the reviewed branch untouched. Refreshing that branch at the same commit
+keeps the review active. This does not count as a merge or allow deletion without dismissing the review.
+Archive restores still refuse any rule. The merge queue's separate
+authorization and checks for updating the base are unchanged.
 
 **Hosts must enforce server-side branch protection**, including creation of missing bases.
 A server can omit a dangling symbolic branch from the advertisement and then follow it

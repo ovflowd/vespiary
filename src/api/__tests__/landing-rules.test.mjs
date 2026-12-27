@@ -25,9 +25,9 @@ let host = 0;
 
 /**
  * @param {Record<string, string>} headers - Who asks
- * @param {'GET'|'PATCH'|'PUT'|'POST'} method - How
+ * @param {'GET'|'PATCH'|'PUT'|'POST'|'DELETE'} method - How
  * @param {string} url - Where
- * @param {unknown} body - What
+ * @param {unknown} [body] - What
  * @returns {Promise<{ status: number, body: any }>} The answer
  */
 const send = async (headers, method, url, body) => {
@@ -35,11 +35,18 @@ const send = async (headers, method, url, body) => {
     method,
     url,
     remoteAddress: `198.51.100.${++host % 250}`,
-    headers: { ...headers, 'content-type': 'application/json' },
-    payload: JSON.stringify(body),
+    ...(body === undefined
+      ? { headers }
+      : {
+          headers: { ...headers, 'content-type': 'application/json' },
+          payload: JSON.stringify(body),
+        }),
   });
 
-  return { status: response.statusCode, body: JSON.parse(response.body) };
+  return {
+    status: response.statusCode,
+    body: response.body ? JSON.parse(response.body) : undefined,
+  };
 };
 
 const rule = () => d.services.settings.get('landing');
@@ -176,6 +183,85 @@ describe('who may loosen the landing approval rule', () => {
     });
     assert.equal(asked.body.error?.code, 'E_CONFIRM', asked.body.name);
     assert.equal(asked.body.error.details.line, 'landing');
+  });
+
+  it('asks an owner before a project loses its own value, also one like the default', async () => {
+    const { id } = await d.services.projects.create({
+      name: 'pinned',
+      sourceKind: 'path',
+      source: '/srv/pinned',
+      providerOverrides: { rules: STRICTER },
+    });
+    const url = `/api/v1/projects/${id}`;
+    const refused = await send(token, 'PATCH', url, { providerOverrides: {} });
+    assert.equal(refused.status, 403, JSON.stringify(refused.body));
+    const gone = await send(token, 'DELETE', url);
+    assert.equal(gone.status, 403, JSON.stringify(gone.body));
+    const kept = await d.services.projects.get(id);
+    assert.deepEqual(kept.providerOverrides.rules, STRICTER);
+  });
+
+  it('does not let a stricter rule be left behind by way of the repository', async () => {
+    const source = 'https://git.example.test/Acme/app.git';
+    const same = 'git@git.example.test:acme/app';
+    const elsewhere = 'https://git.example.test/acme/other.git';
+    const git = { sourceKind: 'git' };
+    const strict = await d.services.projects.create(
+      {
+        name: 'strict',
+        sourceKind: 'git',
+        source,
+        providerOverrides: { rules: { minApprovals: 2 } },
+      },
+      { confirmLoosening: async () => {} }
+    );
+    const url = `/api/v1/projects/${strict.id}`;
+    const spare = await send(token, 'POST', '/api/v1/projects', {
+      ...git,
+      name: 'spare',
+      source: elsewhere,
+    });
+    assert.equal(spare.status, 201, JSON.stringify(spare.body));
+    const around = /** @type {const} */ ([
+      ['DELETE', url, undefined],
+      ['POST', '/api/v1/projects', { ...git, name: 'twin', source: same }],
+      ['PATCH', `/api/v1/projects/${spare.body.id}`, { source: same }],
+      ['PATCH', url, { source: 'https://git.example.test/acme/away.git' }],
+    ]);
+    for (const [method, path, body] of around) {
+      const refused = await send(token, method, path, body);
+      assert.equal(refused.status, 403, `${method} ${JSON.stringify(body)}`);
+    }
+    const names = await d.services.projects.list();
+    assert.equal(
+      names.some(({ name }) => name === 'twin'),
+      false
+    );
+    const respelled = await send(token, 'PATCH', url, { source: same });
+    assert.equal(respelled.status, 200, JSON.stringify(respelled.body));
+    // Sharing a repository with no stricter project needs nothing.
+    const pair = await send(token, 'POST', '/api/v1/projects', {
+      ...git,
+      name: 'pair',
+      source: elsewhere,
+    });
+    assert.equal(pair.status, 201, JSON.stringify(pair.body));
+
+    await ageSessions(d, 11 * 60_000);
+    const asked = await send(owner, 'DELETE', url);
+    assert.equal(asked.body.error.code, 'E_CONFIRM', asked.body.error.message);
+    assert.equal(
+      asked.body.error.message,
+      'Delete the project strict, which has a landing approval rule of its own'
+    );
+    const [{ id: personId }] = await d.services.people.list();
+    const { cookie } = await testSession(d.services, {
+      credentialId: 'cred-olga-3',
+      personId,
+      userLabel: 'Tablet',
+    });
+    const confirmed = await send({ cookie, origin: ORIGIN }, 'DELETE', url);
+    assert.equal(confirmed.status, 204, JSON.stringify(confirmed.body));
   });
 
   it('takes back a rejection only with a confirmed passkey', async () => {

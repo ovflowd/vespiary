@@ -127,7 +127,7 @@ export const MERGE_ROUTES = [
         ctx,
         {
           ...input,
-          passkey: auth.credentialId ?? undefined,
+          passkey: auth.confirmedWith ?? undefined,
           batch: batchAudit(request),
           behind: { actorPersonId: auth.personId, tokenId: auth.tokenId },
         },

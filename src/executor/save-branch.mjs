@@ -267,6 +267,7 @@ const branchMetadata = ({ state }, git) => ({
   commit: git.commit,
   mergeBranch: git.branch ?? state.workspace?.branch,
   landedTip: git.landedTip,
+  leftBehindTip: git.leftBehindTip,
   subjectBody: git.subjectBody,
   issueText: git.issueText,
   commits: git.commits,

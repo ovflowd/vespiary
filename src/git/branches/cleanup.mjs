@@ -332,6 +332,7 @@ export async function cleanup(ctx, { behind, ...input }, actor, fixture) {
         url: gitUrl,
         branch,
         exists: false,
+        restore: true,
         account: credential,
         protection: {
           type: 'github',

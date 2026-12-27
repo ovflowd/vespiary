@@ -1057,11 +1057,28 @@ const selection = {
 };
 
 /** @param {any} canvas - Story controls */
-async function openSelection(canvas) {
+async function selectVisible(canvas) {
   for (const box of canvas.getAllByRole('checkbox')) {
     await userEvent.click(box);
   }
+}
+
+/** @param {any} canvas - Story controls */
+async function openSelection(canvas) {
+  await selectVisible(canvas);
   await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+}
+
+/**
+ * The dialog can show the final count while its preview is still loading.
+ * @param {ReturnType<typeof within>} dialog - Open confirmation
+ * @param {string} name - Action and eligible count
+ * @returns {Promise<HTMLElement>} Enabled submit button
+ */
+async function readySubmit(dialog, name) {
+  const button = await dialog.findByRole('button', { name });
+  await waitFor(() => expect(button).toBeEnabled());
+  return button;
 }
 
 /** @type {StoryObj<typeof MemoryList>} */
@@ -1090,8 +1107,7 @@ export const BulkMerge = {
     );
     const skipped = await dialog.findByText(/1 record skipped/);
     await expect(skipped).toBeVisible();
-    const submit = await dialog.findByRole('button', { name: 'Merge 2' });
-    await expect(submit).toBeEnabled();
+    await readySubmit(dialog, 'Merge 2');
   },
 };
 
@@ -1110,7 +1126,7 @@ export const BulkRequest = {
     await userEvent.click(
       dialog.getByRole('button', { name: /All 3 matching/ })
     );
-    const submit = await dialog.findByRole('button', { name: 'Merge 2' });
+    const submit = await readySubmit(dialog, 'Merge 2');
     await userEvent.click(submit);
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
     await expect(api.post).toHaveBeenCalledWith(
@@ -1153,13 +1169,33 @@ export const BulkConflict = {
     return () => post.mockRestore();
   },
   play: async ({ canvas }) => {
-    await openSelection(canvas);
-    await userEvent.click(canvas.getByRole('menuitem', { name: 'Accept 2' }));
-    const modal = await canvas.findByRole('dialog');
-    const dialog = within(modal);
-    await userEvent.click(dialog.getByRole('button', { name: 'Accept 2' }));
-    const alert = await dialog.findByRole('alert');
-    await expect(alert).toHaveTextContent('“Test fixtures”');
-    await expect(alert).toHaveTextContent('No memories were changed.');
+    await selectVisible(canvas);
+    for (const [name, action] of [
+      ['Accept 2', 'approve'],
+      ['Discard 2', 'reject'],
+    ]) {
+      await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+      await userEvent.click(canvas.getByRole('menuitem', { name }));
+      const modal = await canvas.findByRole('dialog');
+      const dialog = within(modal);
+      const submit = await readySubmit(dialog, name);
+      await userEvent.click(submit);
+      await waitFor(() =>
+        expect(api.post).toHaveBeenLastCalledWith(
+          '/memories',
+          {
+            action,
+            targets: visible.map(({ id, revision }) => ({ id, revision })),
+          },
+          expect.anything()
+        )
+      );
+      const alert = await dialog.findByRole('alert');
+      await expect(alert).toHaveTextContent('“Test fixtures”');
+      await expect(alert).toHaveTextContent('No memories were changed.');
+      await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(canvas.queryByRole('dialog')).toBeNull());
+    }
+    await expect(api.post).toHaveBeenCalledTimes(2);
   },
 };

@@ -204,12 +204,18 @@ export const mayApprove = async (ctx, lane, entry, actor) => {
  * @param {ModuleContext} ctx - Daemon
  * @param {Owned} lane - Queue of the entry
  * @param {Entry} entry - Tested work
+ * @param {Approval[]} [held] - Which of its approvals to judge
  * @returns {Promise<{kept:Approval[],lost:boolean}>} Those that count, and whether one stopped because its giver lost the right or the passkey */
-export const countedApprovals = async (ctx, lane, entry) => {
+export const countedApprovals = async (
+  ctx,
+  lane,
+  entry,
+  held = ofThisVersion(entry)
+) => {
   /** @type {Approval[]} */
   const kept = [];
   let lost = false;
-  for (const approval of ofThisVersion(entry)) {
+  for (const approval of held) {
     const right = await landingRight(ctx, lane, entry, approval.by);
     const keyed = await passkeyStands(ctx, approval);
     if (!right.denied && keyed) {

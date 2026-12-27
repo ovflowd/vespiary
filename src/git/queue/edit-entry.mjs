@@ -100,6 +100,7 @@ export function edit(entries, input, caller) {
     addApproval(entry, caller);
   } else if (action === 'remove') {
     entry.state = 'removed';
+    delete entry.ready;
   } else if (action === 'retry' && entry.state === 'failed') {
     entries[index] = retryEntry(entry);
   } else {

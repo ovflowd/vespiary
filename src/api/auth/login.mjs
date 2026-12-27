@@ -350,13 +350,15 @@ const verifyAssertion = async (request, { ceremony, stored, response }) => {
  * @param {AuthContext} ctx - The auth route context
  * @param {FastifyRequest} request - The request
  * @param {FastifyReply} reply - The reply, which gets the new session cookie
+ * @param {string} credentialId - The passkey that confirmed
  * @returns {Promise<number>} When the session expires
  */
-const renewSession = async (ctx, request, reply) => {
+const renewSession = async (ctx, request, reply, credentialId) => {
   const { sessionId, personId } = confirmingSession(request);
   const ttlMs = await ctx.sessionTtlMs();
   const renewed = await ctx.services.webSessions.confirm(sessionId, {
     personId,
+    credentialId,
     ttlMs,
   });
 
@@ -460,7 +462,7 @@ const loginVerify = async (ctx, request, reply) => {
   );
 
   const expiresAt = await (body.confirm
-    ? renewSession(ctx, request, reply)
+    ? renewSession(ctx, request, reply, stored.id)
     : ctx.startSession(request, reply, stored.id));
 
   await ctx.services.audit.record({

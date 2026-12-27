@@ -60,6 +60,24 @@ export const parseRemote = source => {
 };
 
 /**
+ * One name for a repository, however its address is written: whatever the
+ * transport, login, port, letter case, trailing slash or `.git`. Another host
+ * name for the same server, a mirror or a redirect gives another name.
+ *
+ * @param {string} source - A project's git source
+ * @returns {string} The name, to compare with that of another source
+ */
+export const repositoryOf = source => {
+  const text = source.toLowerCase();
+  const remote = parseRemote(text);
+  const address = remote
+    ? `${remote.host.replace(/\.?(?::\d+)?$/, '')}/${remote.path.replaceAll(/\/{2,}/g, '/')}`
+    : text.replace(/^file:\/\//, '');
+
+  return address.replace(/(?:\/|\.git)+$/, '');
+};
+
+/**
  * git config that makes URLs of the other transport use the account's, for
  * the one command it is passed to: an HTTPS token cannot open
  * `git@host:org/repo`, nor an SSH key `https://host/org/repo`.

@@ -3,9 +3,10 @@ import { approvalsOf, ofThisVersion } from '#git/queue/entry-approvals.mjs';
 import { lanes } from '#git/queue/merge.mjs';
 
 /** @import { ConfirmLoosening, LandingChange } from '#services/settings-types.d.ts' */
-/** @import { Auth, RouteContext } from '../types.d.ts' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Auth } from '../types.d.ts' */
 
-/** @param {RouteContext} ctx - Daemon
+/** @param {ModuleContext} ctx - Daemon
  * @param {LandingChange} change - A lower minimum
  * @returns {Promise<number>} Waiting work whose approvals become enough with it */
 const unblocked = async (ctx, { before, after, project }) => {
@@ -34,7 +35,7 @@ const unblocked = async (ctx, { before, after, project }) => {
 /** How a request from the dashboard loosens the landing approval rule: an
  * owner confirms it with a passkey. Tokens and the CLI socket are refused.
  *
- * @param {RouteContext} ctx - Daemon
+ * @param {ModuleContext} ctx - Daemon
  * @param {Auth} auth - Request identity
  * @returns {ConfirmLoosening} Asks */
 export const confirmLoosening = (ctx, auth) => async change => {

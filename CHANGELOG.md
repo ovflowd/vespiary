@@ -8,7 +8,8 @@ All notable changes to Vespiary are listed here.
 
 - On **Memory**, select suggestions to accept, discard or merge them across
   pages with one confirmation. **Discard** is the only delete action on a
-  suggestion. Update the daemon serving the dashboard before using bulk review.
+  suggestion. A bulk merge saves one earlier version per note whose text
+  changes. Update the daemon serving the dashboard before using bulk review.
 
 - `vespiary doctor` now warns about programs and settings of the daemon's user that belong to another
   user, as the log does at each start, and names their paths.
@@ -19,21 +20,26 @@ All notable changes to Vespiary are listed here.
   needed** (1 to 5) and **Approvals of people who had a part count**. An upgraded installation
   starts with 1 and off, which is what it did before; a new one starts with it on. Only owners
   change them. Loosening one asks for a passkey, and so does giving a project a value of its own
-  other than 5 approvals or No.
+  other than 5 approvals or No, removing one that equals the default, deleting a project with such
+  a value or a stricter one, and putting a project with a looser rule on its repository.
 - Approving, then losing the right or the passkey, takes the approval back, also a standing one.
   A standing approval also ends when one of these settings changes.
 - A request to land that somebody answers with anything but yes now holds the job against every
   approval, until that person approves it or an owner selects **Withdraw rejection**. Before, it
-  only stopped standing approvals.
-- Releases up to 0.1.0 ignore the two settings. Set **Approvals needed** back to 1 before you go
-  back to one, and update all cluster members before you raise it.
+  only stopped standing approvals. An owner who had a part in the work can withdraw another
+  person's only where they could approve it.
+- Releases up to 0.1.0 ignore the two settings. So do the 0.3.0 release candidates, which are older
+  than 0.1.0 because the version numbers started again. Set **Approvals needed** back to 1 before
+  you go back to one of these, and update all cluster members before you raise it. A member on one
+  that joins later raises an alert.
 - Work that waits for a person no longer holds up its branch. It steps aside, the rest lands, and
   only work that depends on it waits. It is not rebuilt or checked again until it is approved.
   Work that an agent repaired still holds up its branch.
 - An approval now counts for the reviewed commit, not for one tested candidate. When the target
   moves, the queue builds the work again, runs the checks again and lands it without asking again,
   unless an agent or a command had to change something to make it fit, a merge driver such as
-  `union` was needed to avoid a conflict, or the target was rewritten.
+  `union` was needed to avoid a conflict, or the target was rewritten. A project with no checks
+  that does not wait for required CI is asked again.
 - In a batch, approved work no longer waits for members that are not approved. It leaves the batch
   and is tested without them.
 - A return to 0.1.0 counts only approvals given for exactly the commit an entry has, so work that
@@ -45,6 +51,17 @@ All notable changes to Vespiary are listed here.
   sessions that another passkey opened.
 - On Linux and macOS, a command of the daemon that runs into its time limit no longer leaves behind
   what it had started itself.
+- Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
+  commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
+  preserves host rejection details during landing. See [push protections](docs/security.md) for
+  existing branch ownership requirements. Later review fixes can publish to a new job branch
+  when a previous push invalidated the creation record. Refreshing an unchanged original branch
+  keeps the review active. Job IDs containing `key` no longer hide the login or network error
+  during a branch protection check. Update the primary first so it recognizes the new messages
+  and the tip reported by updated executors. Retry saved pushes on the primary with
+  `vespiary jobs push <id>` or rerun affected satellite jobs.
+- Give automatic reviews a private pnpm store and private XDG directories during setup
+  so installs can run without writing to shared caches. Update the nodes that run reviews.
 
 ## 0.1.0 (2026-12-26)
 

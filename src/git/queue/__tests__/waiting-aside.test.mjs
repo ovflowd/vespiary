@@ -8,8 +8,11 @@ import { DRIVERS } from '#test/stores.mjs';
 
 import { stepOut, takeNext } from '../aside.mjs';
 import { control } from '../control.mjs';
-import { edit } from '../edit-entry.mjs';
+import { edit, waitingEntry } from '../edit-entry.mjs';
 import { approvalsOf, givenOn, ofThisVersion } from '../entry-approvals.mjs';
+import { retire } from '../hygiene.mjs';
+import { withdrawEnded } from '../landing-approval.mjs';
+import { notePasskey } from '../landing-decision.mjs';
 import { processProject } from '../processor.mjs';
 import { readLane, saveLane } from '../state.mjs';
 import { summary } from '../summary.mjs';
@@ -428,6 +431,15 @@ for (const driver of DRIVERS) {
       const idle = await repo.jobsFor('one');
       assert.deepEqual(idle, started, 'not rebuilt or checked while it waited');
 
+      await t.services.webSessions.addCredential({
+        id: 'key-operator',
+        userLabel: 'Desk',
+        personId: 'operator',
+        publicKey: Buffer.from('key'),
+      });
+      const passkey = 'key-operator';
+      const request = await approvals.get(open[0].id);
+      await notePasskey(repo.ctx, request, { by: OPERATOR, passkey });
       await approvals.decide(open[0].id, {
         approve: true,
         option: 'Land tested commit',
@@ -675,6 +687,186 @@ for (const driver of DRIVERS) {
       await repo.lands('one');
       const landed = await repo.entry();
       assert.equal(landed.state, 'landed', landed.reason);
+    });
+
+    it('lands nothing from aside past repaired work that holds the branch', async () => {
+      await using t = await createTestServices({ driver });
+      await twoOwners(t);
+      const repo = await queued(t, ['one'], { ...repairs, checks });
+      await repo.work('fetch', '-q', 'origin');
+      const start = await repo.run('rev-parse', 'main');
+      await repo.move('two', 'somebody else\n');
+      await repo.asked('one');
+      // Work from the old target, which conflicts with what arrived.
+      await repo.work('switch', '-qC', 'two', start);
+      await repo.commit('two\n\nVespiary-Job: two', { two: 'two\n' });
+      const item = await repo.submit(start);
+      await repo.review(item);
+      repo.ids.two = item.id;
+      for (let i = 0; i < 20; i++) {
+        await processProject(repo.ctx, repo.p);
+        await repo.serve(async job => {
+          if (job.title.startsWith('Lightweight review')) {
+            return 'APPROVED';
+          }
+          return job.metadata.hunkOnly
+            ? JSON.stringify(['somebody else\ntwo\n'])
+            : undefined;
+        });
+      }
+      await repo.approve('two', ADA);
+      await repo.passes(2);
+      const held = await repo.entry('two');
+      assert.ok(held.repair, 'an agent wrote part of it');
+      await repo.approve('one', ADA);
+      await repo.approve('one', BEA);
+      await repo.passes(3);
+      t.clock.advance(120_000);
+      await repo.passes(2);
+
+      const before = await subjects(repo);
+      assert.equal(before.at(-1), 'two');
+      const still = await repo.entry('two');
+      assert.equal(still.candidate, held.candidate);
+      assert.equal(approvalsOf(still).length, 1);
+      await repo.approve('two', BEA);
+      await repo.lands('two', 'one');
+    });
+
+    for (const checked of [false, true]) {
+      it(`${checked ? 'keeps' : 'drops'} an approval on a moved target ${checked ? 'when required CI is waited for' : 'that nothing checks'}`, async () => {
+        await using t = await createTestServices({ driver });
+        const policy = { checks: [], waitForRequiredCI: checked };
+        const repo = await queued(t, ['one'], policy);
+        await repo.asked('one');
+        const [first] = await repo.pending();
+        const { detail } = await t.services.approvals.get(first.id);
+        assert.match(
+          String(detail?.context),
+          checked
+            ? /builds it again and runs the checks again/
+            : /Nothing checks this work again once it is rebuilt, so the approval is for this commit only/
+        );
+        await repo.approve();
+        await repo.move('x');
+        await repo.passes();
+
+        const now = await repo.entry();
+        if (checked) {
+          assert.equal(now.state, 'landed', now.reason);
+          return;
+        }
+        assert.equal(now.state, 'needs decision', now.reason);
+        assert.deepEqual(approvalsOf(now), []);
+        const main = await subjects(repo);
+        assert.equal(main.at(-1), 'x');
+        await repo.approve();
+        await repo.lands('one');
+      });
+    }
+
+    it('drops an approval of work in line once its giver loses the right', async () => {
+      await using t = await createTestServices({ driver });
+      await twoOwners(t);
+      const repo = await queued(t);
+      await repo.asked('one');
+      await repo.approve('one', ADA);
+      await t.services.people.update('ada', { roles: ['member'] });
+      for (const state of ['waiting', 'rebasing', 'repairing']) {
+        const lane = await readLane(repo.ctx, repo.p);
+        const next = structuredClone(lane);
+        Object.assign(next.entries[0], { state });
+        delete next.entries[0].candidate;
+        await withdrawEnded(repo.ctx, next);
+        assert.deepEqual(approvalsOf(next.entries[0]), [], state);
+        assert.equal(next.entries[0].state, state);
+      }
+      // And for good, although the right returns before it is built again.
+      const lane = await readLane(repo.ctx, repo.p);
+      const next = structuredClone(lane);
+      next.entries[0] = {
+        ...waitingEntry(next.entries[0]),
+        retryAt: t.clock.now() + 60_000,
+      };
+      await saveLane(repo.ctx, lane, next);
+      await repo.passes(2);
+      await t.services.people.update('ada', { roles: ['owner'] });
+      t.clock.advance(120_000);
+      await repo.passes(6);
+
+      const now = await repo.entry();
+      assert.equal(now.state, 'needs decision', now.reason);
+      assert.deepEqual(approvalsOf(now), []);
+    });
+
+    for (const gone of /** @type {const} */ (['removed', 'retired'])) {
+      it(`does not read rebuilt work that was ${gone} as approved`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await queued(t);
+        await repo.asked('one');
+        await repo.approve();
+        await repo.move('x');
+        await untilRebuilt(repo);
+        if (gone === 'removed') {
+          const removal = /** @type {const} */ ({ action: 'remove' });
+          const input = { ...removal, id: repo.ids.one };
+          await control(repo.ctx, input, OPERATOR, true);
+        } else {
+          const lane = await readLane(repo.ctx, repo.p);
+          const next = structuredClone(lane);
+          retire(next.entries[0], 'Gone');
+          await saveLane(repo.ctx, lane, next);
+        }
+
+        const lane = await readLane(repo.ctx, repo.p);
+        const [shown] = summary(lane, t.clock.now());
+        assert.equal(shown.state, gone);
+        assert.equal(shown.category, 'Retired');
+        assert.equal(lane.entries[0].ready, undefined);
+      });
+    }
+
+    it('asks again when a rewritten target drops what promoted work was built on', async () => {
+      await using t = await createTestServices({ driver });
+      const repo = await queued(t, ['one'], { preparationConcurrency: 2 });
+      await repo.asked('one');
+      await repo.approve();
+      await repo.move('x');
+      // Queued while the first is rebuilt, so it is built on top of it.
+      await repo.work('switch', '-qC', 'two', 'origin/main');
+      await repo.commit('two', { two: 'two\n' });
+      const reviewedFrom = await repo.run('rev-parse', 'HEAD~1');
+      const item = await repo.submit(reviewedFrom);
+      await repo.review(item);
+      repo.ids.two = item.id;
+      /** @type {string[]} */
+      const stacked = [];
+      await settle(repo, async () => {
+        const two = await repo.entry('two');
+        if (two.stackedOn) {
+          stacked.push(two.stackedOn);
+        }
+        return two.state === 'needs decision';
+      });
+      assert.ok(stacked.length, 'built on the first');
+      const first = await repo.entry('one');
+      assert.equal(first.state, 'landed', first.reason);
+      const promoted = await repo.entry('two');
+      assert.equal(promoted.under, first.candidate);
+
+      await repo.approve('two');
+      // What it was built on is gone from the branch.
+      await repo.work('fetch', '-q', 'origin');
+      await repo.work('switch', '-qC', 'rewritten', `${first.candidate}~1`);
+      await repo.commit('rewritten', { rewritten: 'rewritten\n' });
+      await repo.publish('HEAD');
+      await repo.passes();
+
+      const now = await repo.entry('two');
+      assert.equal(now.state, 'needs decision', now.reason);
+      assert.deepEqual(approvalsOf(now), []);
+      const main = await subjects(repo);
+      assert.equal(main.at(-1), 'rewritten');
     });
 
     it('asks for a job that left a batch although only the tip passed CI', async () => {

@@ -210,13 +210,14 @@ export async function publishFinalCommit(input, enabled) {
   throw conflict('Publication retries exhausted');
 }
 
-/** @typedef {{branch:string,landedTip?:string}} Published - The branch that holds the commit, and where a landed branch was that it left */
+/** @typedef {{branch:string,landedTip?:string,leftBehindTip?:string}} Published - Published branch and evidence about the branch left behind */
 
 /**
  * Leaves the branch of a series alone when its work landed. The fix goes to a
  * new branch of its own then, with the same checks. A branch that somebody
  * else moved holds commits the fix lacks, so the end of a job reports that and
- * only a later push leaves such a branch.
+ * only a later push leaves such a branch. If the protected tip still matches
+ * the reviewed commit but ownership expired, only create a new ref.
  *
  * @param {Parameters<typeof publish>[0]} input - Verified publication inputs
  * @param {string} jobId - Job that made the commit
@@ -233,16 +234,28 @@ export async function publishRound(input, jobId, { retry, moved } = {}) {
   } catch (error) {
     const first = input.id === jobId && !/-r[1-9]\d*$/.test(branch);
     const { message, details } =
-      /** @type {Error & {details?:{tip?:string}}} */ (error);
-    const leaves = message === SHARED_TIP || (moved && message === DIVERGED);
+      /** @type {Error & {details?:{tip?:string,unverifiedTip?:string}}} */ (
+        error
+      );
+    const leftBehindTip = details?.unverifiedTip;
+    const unverified = Boolean(leftBehindTip && leftBehindTip === input.start);
+    const leaves =
+      unverified || message === SHARED_TIP || (moved && message === DIVERGED);
     if (!leaves || first || branch === fresh) {
       throw error;
     }
     await publishFinalCommit(
-      { ...input, branch: fresh, recordedBranch: fresh, createOnly: true },
+      {
+        ...input,
+        branch: fresh,
+        recordedBranch: fresh,
+        createOnly: unverified ? 'absent' : 'recover',
+      },
       retry === true
     );
-    return { branch: fresh, landedTip: details?.tip };
+    return unverified
+      ? { branch: fresh, leftBehindTip }
+      : { branch: fresh, landedTip: details?.tip };
   }
 }
 
@@ -376,6 +389,7 @@ const updateRemote = async (transport, target) => {
   await checkProtection({
     ...target.destination,
     exists: Boolean(old),
+    expected: old,
     observe: target.observe,
   });
   const since = Date.now();
@@ -418,7 +432,10 @@ const checkAncestor = async (transport, args, old, target) => {
   if (old.length !== commit.length || !/^[a-f0-9]+$/.test(old)) {
     throw conflict('push refused: invalid remote object');
   }
-  if (createOnly) {
+  if (createOnly === 'absent') {
+    throw conflict('push refused: recovery branch already exists');
+  }
+  if (createOnly === 'recover') {
     // Only an earlier attempt of the same job can have left one of these.
     const made = await gitTry(
       [...args, 'rev-list', '--first-parent', commit, `^${start}`],

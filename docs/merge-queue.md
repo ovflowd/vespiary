@@ -507,7 +507,8 @@ appears once the target, the settings or a new attempt could change the outcome.
 Inspect the two SHAs, review, integration log and check results. Select **Approve Land**
 and verify with an owner passkey, unless you confirmed with it in this browser in the last ten
 minutes. The decision covers the reviewed change: the reviewed commit and its review, under the
-queue's settings. The CLI, agent tools, chat and bearer tokens cannot grant approval themselves;
+queue's settings, for as long as something [checks it again](#while-work-waits) on a moved target.
+The CLI, agent tools, chat and bearer tokens cannot grant approval themselves;
 [Job pushes and experimental Land](security.md#job-pushes-and-experimental-land) says what that does
 not cover yet. If nobody answers the request within 24 hours, the queue asks again.
 
@@ -529,10 +530,16 @@ Only owners change these settings. Making one stricter for all projects needs no
 one looser needs a passkey confirmation on the dashboard: the CLI, tokens, agents and `vespiary`
 seeding refuse it, and the prompt says how many waiting jobs a lower number lets land. A project's
 own value stays when the value for all projects gets stricter later, so setting one needs the same
-confirmation, except 5 approvals and **No**. A number above the number of people
-who can approve is refused, and so is raising it while a cluster member runs an older release.
-Releases before this one ignore both settings and land on one approval of another person, so set the
-number back to 1 before you return to one.
+confirmation, except 5 approvals and **No**. So does removing one that equals the value for all
+projects, and [leaving a rule behind](security.md#job-pushes-and-experimental-land) by way of a
+project or its repository. A number above the number of people who can approve is refused, and so is
+raising it while a cluster member runs an older release.
+
+Releases up to 0.1.0 ignore both settings and land on one approval of another person. So do the
+0.3.0 release candidates, which are older than 0.1.0 because the version numbers started again. Set
+the number back to 1 before you return to one of these. A member on such a release that joins or
+comes back later is not kept out: the other members raise an alert, and while it leads, work that
+needs more approvals lands on one.
 
 With approvals of people who had a part off, the request tells them so instead of offering it. The
 one exception is an owner who is the only person able to approve landings. Another owner counts as
@@ -558,7 +565,9 @@ answered once, so the queue files the next one for the next person.
 An answer to a request that is not **Land tested commit**, such as **Keep parked**, holds the job:
 no approval counts, also after the queue rebuilds it, until the person who gave that answer
 approves it or an owner selects **Withdraw rejection** on the newest round, while it waits for a
-decision. Withdrawing does not bring back what that person approved before, and ends a standing
+decision. An owner who had a part in the work can withdraw another person's answer only where they
+could approve the work, so with approvals of people who had a part off only if nobody else can.
+Withdrawing does not bring back what that person approved before, and ends a standing
 approval they gave. A later round of the same work is held too, even if the answered one was
 removed: the queue keeps such an entry in its [history](#old-failures-and-history) until the
 rejection is taken back.
@@ -595,13 +604,17 @@ queue files the next one when that expires after 24 hours. A job that leaves a b
 about once more, by itself.
 
 Work that an agent repaired does not step aside. What it wrote counts only on the target it was
-written for, so the entry holds up its branch until someone decides.
+written for, so the entry holds up its branch until someone decides. Work that stepped aside does
+not land past it either, also once it is approved.
 
 Once enough people approve it, it goes back in line. If the target moved, the queue first builds it
 again on the new target and runs the checks again, and then lands it without asking again.
 Approvals given before and after the target moved count together. They stay only while the work is
 what they were given for:
 
+- Something checks the new candidate: the project has a command in `checks`, or
+  `waitForRequiredCI` is on. With neither, an approval holds only on the target it was given on, and
+  the queue asks again.
 - Git applied the reviewed change on its own. If an agent or a regenerate command had to write any
   part of the new candidate, or an agent repaired a failed check, the approvals are gone and the
   queue asks about the new commit. An approval of such a commit holds for that commit only.

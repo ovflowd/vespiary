@@ -79,9 +79,10 @@ export function summary(lane, now) {
   const places = new Map();
   return lane.entries.map(stored => {
     // Rebuilt approved work is stored as undecided for the pass before its push.
-    const e = leaderOf(lane, stored).ready
-      ? { ...stored, state: 'approved', ready: true }
-      : stored;
+    const e =
+      stored.state === 'needs decision' && leaderOf(lane, stored).ready
+        ? { ...stored, state: 'approved', ready: true }
+        : stored;
     const category = group(e);
     const missing = e.depends.filter(id => !landed.has(id));
     const together = leaderOf(lane, e).batch?.ids ?? [];

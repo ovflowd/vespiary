@@ -9,7 +9,7 @@ import { parseRemote } from '../remote.mjs';
 /** @import { Services, Project } from '#services/types.d.ts' */
 /** @typedef {Pick<Project,'id'|'source'>} Repository */
 /** @typedef {(suffix:string)=>Promise<any>} Reader */
-/** @typedef {(branch:string,sha:string|null,createdSince?:number)=>Promise<void>} Observer */
+/** @typedef {(branch:string,sha:string|null,createdSince?:number,verify?:boolean)=>Promise<void|boolean>} Observer */
 
 /**
  * Pin the newest activity, including deletions, to the actual receive-pack
@@ -117,16 +117,41 @@ export const watchPush = (
   const { source } = pushProject;
   const repo = parseRemote(source);
 
-  return async (branch, sha, since) => {
+  const github =
+    repo?.host === 'github.com' &&
+    transport?.kind === 'https' &&
+    transport.host === repo.host &&
+    pushProject.protection?.api === GITHUB_API;
+
+  /**
+   * @param {string} suffix - Repository endpoint
+   * @returns {Promise<any>}
+   * The host payload, or null on a non-success response.
+   */
+  const get = async suffix => {
+    if (!github) {
+      return null;
+    }
+    const response = await hostRequest(
+      fetch,
+      `${GITHUB_API}/repos/${repo.path}${suffix}`,
+      { token: transport.password, verifyEndpoint: true }
+    );
+
+    return response.status === 200 ? response.body : null;
+  };
+
+  return async (branch, sha, since, verify) => {
     if (since === undefined || !sha) {
       const project = await services.projects.get(projectId);
       const defaults = await services.settings.get('gitPolicy');
       const policy = effectivePolicy(defaults, project.providerOverrides);
-      await observe(services, { id: projectId, source }, branch, {
+      const saved = await observe(services, { id: projectId, source }, branch, {
         sha,
         maxMinutes: policy.ownershipMaxAgeMinutes,
+        get: verify && github ? get : undefined,
       });
-      return;
+      return saved?.verified === true;
     }
     const key = JSON.stringify([projectId, source, branch]);
     const pending = {
@@ -139,33 +164,12 @@ export const watchPush = (
       creationId: null,
     };
     await services.kv.set('git-created', key, pending);
-    if (
-      repo?.host === 'github.com' &&
-      transport?.kind === 'https' &&
-      transport.host === repo.host &&
-      pushProject.protection?.api === GITHUB_API
-    ) {
-      /**
-       * @param {string} suffix - Repository endpoint
-       * @returns {Promise<any>}
-       * The host payload, or null on a non-success response.
-       */
-      const get = async suffix => {
-        const response = await hostRequest(
-          fetch,
-          `${GITHUB_API}/repos/${repo.path}${suffix}`,
-          { token: transport.password, verifyEndpoint: true }
-        );
-
-        return response.status === 200 ? response.body : null;
-      };
-      const id = await creationId(get, branch, sha, since);
-      if (id) {
-        await services.kv.compareAndSet('git-created', key, pending, {
-          ...pending,
-          creationId: id,
-        });
-      }
+    const id = await creationId(get, branch, sha, since);
+    if (id) {
+      await services.kv.compareAndSet('git-created', key, pending, {
+        ...pending,
+        creationId: id,
+      });
     }
   };
 };

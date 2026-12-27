@@ -583,15 +583,18 @@ for (const driver of DRIVERS) {
     assert.equal(discardedD, undefined);
   });
 
-  it(`merges two pending suggestions into one reviewed target (${driver})`, async () => {
+  it(`keeps one pre-batch version when merging 21 suggestions (${driver})`, async () => {
     await using t = await createTestServices({ driver });
     const { services } = t;
     const body = 'Use a separate database for each integration test';
-    const id = await create(t, admin, { body });
+    const id = await create(t, admin);
+    await memoryCommand(services, admin, { action: 'update', id, body });
+    const [previous] = await versionsOf(t, id);
+    const titles = Array.from({ length: 21 }, (_, i) => `Build ${i}`);
     const { revision } = await show(t, id);
     const made = await memoryCommand(services, admin, {
       action: 'import',
-      items: ['Alpha', 'Beta'].map(title => ({
+      items: titles.map(title => ({
         title,
         body,
         scope: 'shared',
@@ -621,8 +624,27 @@ for (const driver of DRIVERS) {
     assert.equal(original.body, body);
     await memoryCommand(services, admin, { action: 'merge', targets });
     const result = await show(t, id);
-    assert.match(result.body, /Alpha/);
-    assert.match(result.body, /Beta/);
+    for (const title of titles) {
+      assert.ok(result.body.split('\n').includes(title));
+    }
+    const history = await versionsOf(t, id);
+    assert.deepEqual(
+      history.map(v => v.body),
+      [body, previous.body]
+    );
+    assert.equal(history[1].version, previous.version);
+    const audits = await t.store.all(
+      "SELECT target FROM audit WHERE action='memory.merge' AND target=?",
+      [id]
+    );
+    assert.equal(audits.length, made.ids.length);
+    await memoryCommand(services, admin, {
+      action: 'restore',
+      id,
+      version: previous.version,
+    });
+    const restored = await show(t, id);
+    assert.equal(restored.body, previous.body);
     for (const source of made.ids) {
       const archived = await show(t, source);
       assert.equal(archived.status, 'archived');

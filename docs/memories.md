@@ -152,6 +152,8 @@ twice. It keeps the later expiry date, or none if either note had none.
 
 The merged note goes to **Archived**, also if it was still a suggestion. To
 undo a merge, restore it there and restore the earlier text from **History**.
+When several suggestions change the same note in one batch, **History** saves
+the text from before the batch once.
 
 A job can receive its requester's notes from **Mine**, and its suggestions may
 repeat them. If you are an owner, only you see those suggestions until you
