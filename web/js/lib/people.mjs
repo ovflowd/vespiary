@@ -76,6 +76,11 @@ const ACTION_WORDS = /** @type {Record<string, string>} */ ({
   request: 'request work',
   approve: 'decide approvals',
   queue: 'steer the queue',
+  steer: 'answer jobs',
+  operate: 'run machines and queues',
+  manage: 'manage projects and people',
+  own: 'choose admins and delete projects',
+  land: 'approve landings',
 });
 
 const listFormat = new Intl.ListFormat('en-GB', { type: 'conjunction' });

@@ -9,7 +9,6 @@ import { parseInput } from '#core/validation.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
 import {
-  PERSON_ACTIONS,
   PERSON_TOKEN_TTL_MS,
   TOKEN_PERMISSIONS,
   TOKEN_PREFIX,
@@ -17,7 +16,7 @@ import {
 } from './constants.mjs';
 import { lockPeople } from './people-checks.mjs';
 import { personById } from './people-read.mjs';
-import { effectivePermissions } from './permissions.mjs';
+import { heldPermissions } from './permissions.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /**
@@ -128,7 +127,7 @@ export const createFor = (deps, input) => {
     }
 
     const owner = person.roles.includes('owner');
-    const { actions } = effectivePermissions(person);
+    const actions = heldPermissions(person);
     const missing = data.permissions.filter(permission =>
       permission === 'owner' ? !owner : !actions.includes(permission)
     );
@@ -142,7 +141,9 @@ export const createFor = (deps, input) => {
     /** @type {TokenPermission[]} */
     const permissions = data.permissions.includes('owner')
       ? ['owner']
-      : PERSON_ACTIONS.filter(action => data.permissions.includes(action));
+      : TOKEN_PERMISSIONS.filter(
+          action => action !== 'owner' && data.permissions.includes(action)
+        );
     const created = await insertToken(deps, {
       ...data,
       personId,
@@ -186,7 +187,7 @@ export const limitTo = (person, permissions) => {
     groups: person.groups.map(group => ({
       ...group,
       permissions: group.permissions.filter(action =>
-        permissions.includes(action)
+        permissions.some(permission => permission === action)
       ),
     })),
   };

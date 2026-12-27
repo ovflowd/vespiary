@@ -18,6 +18,7 @@ import {
   authOfSession,
   authOfToken,
   hasAction,
+  holdsEverywhere,
   isInNoGroup,
   isPerson,
   isPersonToken,
@@ -28,7 +29,7 @@ import { isProjectLimited } from './scope/visibility.mjs';
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { Services } from '#services/types.d.ts' */
-/** @import { PersonAction } from '#services/types.d.ts' */
+/** @import { Permission } from '#services/types.d.ts' */
 /** @import { Auth, Role } from '../types.d.ts' */
 
 /** @import { AuthDeps, PreHandler } from './types.d.ts' */
@@ -272,21 +273,46 @@ export const requireRole = (...roles) => {
  * Fastify preHandler allowing the listed roles, as `requireRole` does, and
  * whoever acts as a person who may take `action`: what their roles or own
  * permissions allow in chat, they may do on the dashboard, and a token of
- * theirs that has it. A route that changes something of one project checks
- * that project with `assertMayIn`.
+ * theirs that has it. They have it somewhere, so a route that changes
+ * something of one project checks that project with `assertMayIn`.
  *
- * @param {PersonAction} action - The person action that lets somebody in
+ * @param {Permission | Permission[]} action - The permission that lets somebody
+ * in, or several of which one is enough
  * @param {...Role} roles - The roles to allow besides admin
  * @returns {PreHandler} The preHandler
  */
 export const requireAction = (action, ...roles) => {
   const allowed = new Set([...roles, 'admin']);
+  const wanted = [action].flat();
 
   return async request => {
     const auth = authOf(request);
 
-    if (!allowed.has(auth.role) && !hasAction(auth, action)) {
-      throw forbidden(refusal(auth, action));
+    if (
+      !allowed.has(auth.role) &&
+      !wanted.some(permission => hasAction(auth, permission))
+    ) {
+      throw forbidden(refusal(auth, /** @type {Permission} */ (wanted[0])));
+    }
+  };
+};
+
+/**
+ * Fastify preHandler for what belongs to no project: the listed roles, and
+ * whoever acts as a person with the permission for every project.
+ *
+ * @param {Permission} permission - The permission that lets somebody in
+ * @param {...Role} roles - The roles to allow besides admin
+ * @returns {PreHandler} The preHandler
+ */
+export const requireEverywhere = (permission, ...roles) => {
+  const allowed = new Set([...roles, 'admin']);
+
+  return async request => {
+    const auth = authOf(request);
+
+    if (!allowed.has(auth.role) && !holdsEverywhere(auth, permission)) {
+      throw forbidden(refusal(auth, permission));
     }
   };
 };

@@ -11774,7 +11774,7 @@
                   },
                   "permissions": {
                     "description": "What it may do of what its person may; with none it only reads. `owner` is everything an owner can do.",
-                    "maxItems": 5,
+                    "maxItems": 9,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -11783,6 +11783,10 @@
                         "request",
                         "approve",
                         "queue",
+                        "steer",
+                        "operate",
+                        "manage",
+                        "own",
                         "owner"
                       ]
                     }

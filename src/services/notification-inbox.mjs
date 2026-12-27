@@ -261,8 +261,13 @@ const otherSources = async (s, scope, now, rows) => {
         await gitHostNotices(s, now, rows);
       }
     }
-    await fleet(s, now, rows);
-    await accountNotices(s, now, rows);
+    /** @type {Item[]} */
+    const machines = [];
+    await fleet(s, now, machines);
+    rows.push(...machines.filter(({ kind }) => allows(scope, kind)));
+    if (allows(scope, 'account')) {
+      await accountNotices(s, now, rows);
+    }
     await storeNotices(s, scope, now, rows);
     if (scope.person && can(scope.person, 'instance.owner')) {
       await approvalsInDmNotice(s, now, rows);

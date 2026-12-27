@@ -166,9 +166,7 @@ const canReveal = async ({ services }, { person }, approval) => {
 const approvalReply = async (services, person, approval) => {
   const project = await services.approvals.projectOf(approval);
   const elsewhere =
-    project &&
-    mayApprove(person) &&
-    !can(person, 'job.approve', projectResource(project));
+    mayApprove(person) && !can(person, 'job.approve', projectResource(project));
   return {
     visibility: {
       requiredPermission: elsewhere ? 'job.view' : 'job.approve',

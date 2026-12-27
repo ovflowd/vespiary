@@ -8,6 +8,8 @@ import {
   GROUPS,
   grantsOf,
   isBeyondRoles,
+  isGranted,
+  isGrantedEverywhere,
 } from '#access/groups.mjs';
 import { invalid } from '#core/errors.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
@@ -168,7 +170,7 @@ export const limitsOf = permissions =>
 /**
  * What versions before groups may be told of some groups: one list of
  * actions for one list of projects, so only the actions that hold in all of
- * them.
+ * them. For every project, `approve` also answers what belongs to none there.
  *
  * @param {readonly Membership[]} groups - The memberships
  * @returns {Pick<PersonPermissions, 'actions' | 'projects'>} That list
@@ -184,12 +186,12 @@ const heldThroughout = groups => {
       action =>
         places.length > 0 &&
         places.every(place =>
-          groups.some(
-            ({ permissions, projects }) =>
-              permissions.includes(action) &&
-              (projects === null ||
-                (place !== null && projects.includes(place)))
-          )
+          place === null
+            ? isGrantedEverywhere({ roles: [], groups }, action)
+            : isGranted({ roles: [], groups }, action, {
+                id: place,
+                name: place,
+              })
         )
     ),
     projects: everywhere ? null : named,
@@ -268,7 +270,9 @@ const ownListAfter = (own, given) => {
 };
 
 /**
- * Finds a group by id or name, in any case.
+ * Finds a group by id or name, in any case. A built-in one by its id as it is
+ * written, else a group an owner made under that name before there was a
+ * built-in one of it.
  *
  * @param {Map<string, Pick<Membership, 'name' | 'permissions'>>} own - The
  * groups owners made
@@ -277,9 +281,12 @@ const ownListAfter = (own, given) => {
  */
 const findGroup = (own, idOrName) => {
   const key = nameKey(idOrName);
-  const found = [...Object.entries(GROUPS), ...own].find(
-    ([id, { name }]) => id === key || nameKey(String(name)) === key
-  );
+  const builtIn = Object.entries(GROUPS);
+  const found = [
+    ...builtIn.filter(([id]) => id === idOrName),
+    ...own,
+    ...builtIn,
+  ].find(([id, { name }]) => id === key || nameKey(String(name)) === key);
 
   if (!found) {
     throw invalid(`unknown group ${idOrName}`);
@@ -336,12 +343,7 @@ const findMemberships = async ({ store }, input, held) => {
   const found = input.map(({ group: idOrName, projects: names }) => {
     const group = findGroup(own, idOrName);
 
-    if (group.group === 'owner' && names) {
-      throw invalid('an owner is one for every project');
-    }
-
-    // It is there for whoever was an approver before groups, and Write will
-    // take its place.
+    // It is there for whoever was an approver before groups.
     if (
       group.group === 'approver' &&
       !held.some(({ group: current }) => current === 'approver')

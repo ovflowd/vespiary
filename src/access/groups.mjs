@@ -3,8 +3,8 @@ import { PERSON_ACTIONS } from '#services/constants.mjs';
 /**
  * @import {
  *   Membership,
+ *   Permission,
  *   PermissionScope,
- *   PersonAction,
  *   PersonRole,
  * } from '#services/types.d.ts'
  */
@@ -16,17 +16,46 @@ import { PERSON_ACTIONS } from '#services/constants.mjs';
  * The groups that always exist. Each list is written out: a new permission
  * must reach nobody through an update.
  *
- * @type {Readonly<Record<string, { name: string, permissions: readonly PersonAction[] }>>}
+ * @type {Readonly<Record<string, { name: string, permissions: readonly Permission[] }>>}
  */
 export const GROUPS = Object.freeze({
   owner: {
     name: 'Owner',
-    permissions: ['ask', 'request', 'approve', 'queue'],
+    permissions: [
+      'ask',
+      'request',
+      'approve',
+      'queue',
+      'steer',
+      'operate',
+      'manage',
+      'own',
+      'land',
+    ],
   },
   approver: {
     name: 'Approver (older)',
     permissions: ['ask', 'request', 'approve', 'queue'],
   },
+  admin: {
+    name: 'Admin',
+    permissions: [
+      'ask',
+      'request',
+      'approve',
+      'queue',
+      'steer',
+      'operate',
+      'manage',
+      'land',
+    ],
+  },
+  developer: {
+    name: 'Developer',
+    permissions: ['ask', 'request', 'approve', 'queue', 'steer', 'land'],
+  },
+  write: { name: 'Write', permissions: ['ask', 'request', 'queue', 'steer'] },
+  sre: { name: 'SRE', permissions: ['ask', 'operate'] },
   triage: { name: 'Triage', permissions: ['ask', 'request'] },
   read: { name: 'Read', permissions: ['ask'] },
 });
@@ -134,7 +163,7 @@ const covers = ({ projects }, project) =>
  * permission and the project have to come from the same group.
  *
  * @param {Principal} person - The person
- * @param {PersonAction} permission - The permission
+ * @param {Permission} permission - The permission
  * @param {PermissionScope['project']} [project] - Where; null for what belongs
  * to no project, undefined for anywhere
  * @returns {boolean} True when one does
@@ -145,10 +174,39 @@ export const isGranted = (person, permission, project) =>
   );
 
 /**
+ * Whether a membership lets somebody approve what belongs to no project, which
+ * can change the server: a system upgrade, a file on a machine. Of the
+ * built-in groups only `Owner` and `Approver (older)` do, which are from before
+ * the other built-in roles.
+ *
+ * @param {Membership} grant - The membership
+ * @returns {boolean} True when it does
+ */
+export const approvesForServer = ({ group, permissions, projects }) =>
+  projects === null &&
+  permissions.includes('approve') &&
+  (group === 'owner' ||
+    group === 'approver' ||
+    !Object.hasOwn(GROUPS, String(group)));
+
+/**
+ * Whether somebody has a permission for what belongs to no project. Not every
+ * `approve` held everywhere counts (`approvesForServer`).
+ *
+ * @param {Principal} person - The person
+ * @param {Permission} permission - The permission
+ * @returns {boolean} True when they do
+ */
+export const isGrantedEverywhere = (person, permission) =>
+  permission === 'approve'
+    ? grantsOf(person).some(approvesForServer)
+    : isGranted(person, permission, null);
+
+/**
  * The projects a permission is granted in.
  *
  * @param {Principal} person - The person
- * @param {PersonAction} permission - The permission
+ * @param {Permission} permission - The permission
  * @returns {string[] | null} The projects, by id or name; null for all
  */
 export const grantedIn = (person, permission) => {

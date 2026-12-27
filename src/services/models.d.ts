@@ -6,6 +6,7 @@ import type {
   CHAT_KINDS,
   FAILURE_KINDS,
   JOB_STATES,
+  PERMISSIONS,
   PERSON_ACTIONS,
   PERSON_ROLES,
   QUEUE_MOVES,
@@ -147,6 +148,7 @@ export type PersonRole = (typeof PERSON_ROLES)[number];
 export type Identities = Partial<Record<Platform, string[]>>;
 
 export type PersonAction = (typeof PERSON_ACTIONS)[number];
+export type Permission = (typeof PERMISSIONS)[number];
 export type ChatKind = (typeof CHAT_KINDS)[number];
 
 /** A person's own permissions; `null` scopes mean everywhere. */

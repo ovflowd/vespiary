@@ -2,10 +2,10 @@ import { z } from 'zod';
 
 import { grantsOf, isGranted } from '#access/groups.mjs';
 
-import { CHAT_KINDS, PERSON_ACTIONS } from './constants.mjs';
+import { CHAT_KINDS, PERMISSIONS, PERSON_ACTIONS } from './constants.mjs';
 
 /** @import { Principal } from '#access/groups.mjs' */
-/** @import { PersonAction, PersonPermissions, PermissionScope } from './types.d.ts' */
+/** @import { Permission, PersonAction, PersonPermissions, PermissionScope } from './types.d.ts' */
 
 const scopeName = z.string().trim().min(1).max(100);
 
@@ -34,7 +34,7 @@ export const permissionsSchema = z
   });
 
 /**
- * What a person may do, their groups added up. `actions` and `projects` are
+ * What a person may do of the person actions, their groups added up. `actions` and `projects` are
  * all of them, which does not mean every action in every project: ask `may`
  * for that. An owner always everything, anywhere, so nobody locks themselves
  * out.
@@ -61,12 +61,22 @@ export const effectivePermissions = person => {
 };
 
 /**
+ * Every permission somebody has somewhere, those only built-in groups hold
+ * included.
+ *
+ * @param {Principal} person - The person
+ * @returns {Permission[]} The permissions
+ */
+export const heldPermissions = person =>
+  PERMISSIONS.filter(permission => isGranted(person, permission));
+
+/**
  * Tells whether a person may take an action in a scope. Each scope key is
  * checked only when given; a `project` of `null` is something that belongs to
  * no project, which only a person allowed every project may touch.
  *
  * @param {Principal} person - The person
- * @param {PersonAction} action - What they want to do
+ * @param {Permission} action - What they want to do
  * @param {PermissionScope} [scope] - Where
  * @returns {boolean} True when allowed
  */
@@ -103,7 +113,7 @@ export const listensTo = (person, where) => {
 /**
  * Actions and where they count, in words.
  *
- * @param {readonly PersonAction[]} actions - The actions
+ * @param {readonly Permission[]} actions - The actions
  * @param {string[] | null} projects - The projects, or null for all
  * @returns {string} Such as "ask, request; projects web, api"
  */

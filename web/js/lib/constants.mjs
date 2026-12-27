@@ -31,7 +31,14 @@ export const ROLE_ACTIONS = /** @type {Record<string, string[]>} */ ({
   observer: ['ask'],
 });
 /** What a person's token may be allowed; `owner` is everything one can do. */
-export const TOKEN_PERMISSIONS = [...PERSON_ACTIONS, 'owner'];
+export const TOKEN_PERMISSIONS = [
+  ...PERSON_ACTIONS,
+  'steer',
+  'operate',
+  'manage',
+  'own',
+  'owner',
+];
 export const AUTH_KINDS = ['api_key', 'oauth_token', 'cli_login'];
 export const USAGE_GROUPS = [
   'provider',

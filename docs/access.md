@@ -44,6 +44,15 @@ The rules:
 - Somebody in no group gets nothing, not even reading.
 - `operations` in `src/access/index.mjs` names the permission an operation needs. What is not in
   it is for owners only.
+- What belongs to no project needs the permission for every project: ask `isGrantedEverywhere`, or
+  `can` with a `system` resource. For `approve` that means `approvesForServer`: `Owner`,
+  `Approver (older)`, an owner's own group or a list from before groups, never a newer built-in
+  group.
+- `PERSON_ACTIONS` are what an owner's own group and a list from before groups can hold, and what
+  older versions are told. `PERMISSIONS` adds what only built-in groups hold.
+  `effectivePermissions` and `rights.actions` add up the former only; `heldPermissions` gives all.
+- On a route, `requireAction` lets in whoever has a permission somewhere, so the handler must call
+  `assertMayIn` for the project. `requireEverywhere` is for what belongs to no project.
 - A change that gives somebody more needs a fresh passkey
   ([Sensitive actions](security.md#sensitive-actions)). `gainsRights` in `src/access/sensitive.mjs`
   compares every permission with the projects it holds in, never the added-up lists, inside the

@@ -1,4 +1,4 @@
-import { grantedIn, isGranted } from '#access/groups.mjs';
+import { grantedIn, isGranted, isGrantedEverywhere } from '#access/groups.mjs';
 import { can, historyGrants, projectResource } from '#access/index.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
@@ -218,7 +218,12 @@ const restrictReplyPermissions = async (deps, person, query) => {
   for (const [need, permission] of REPLY_NEEDS) {
     const projects = grantedIn(person, permission);
     if (projects === null) {
-      allowed.push(`required_permission = '${need}'`);
+      // Not every `approve` answers what belongs to no project.
+      allowed.push(
+        isGrantedEverywhere(person, permission)
+          ? `required_permission = '${need}'`
+          : `(required_permission = '${need}' AND project_id IS NOT NULL)`
+      );
     } else if (isGranted(person, permission)) {
       const own = projectList(projects, deps.store.driver);
       allowed.push(
@@ -249,6 +254,8 @@ const restrictApprovals = ({ store }, person, { conditions, params }) => {
     const own = projectList(projects, store.driver);
     conditions.push(`(kind <> 'approval' OR project_id IN (${own.allowed}))`);
     params.push(...own.params);
+  } else if (!isGrantedEverywhere(person, 'approve')) {
+    conditions.push("(kind <> 'approval' OR project_id IS NOT NULL)");
   }
 };
 

@@ -138,7 +138,7 @@ export interface Rights {
    * The groups those two add up. An action counts in the projects of its own
    * group. A server from before groups does not send them.
    */
-  groups?: { permissions: Rights['actions']; projects: string[] | null }[];
+  groups?: { permissions: string[]; projects: string[] | null }[];
 }
 
 /** What a control needs: an admin, or a person action. */

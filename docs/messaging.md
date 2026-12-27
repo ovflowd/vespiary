@@ -89,7 +89,8 @@ nobody locks themselves out. Vespiary enforces them itself, whatever the orchest
 - Without `ask` or `request`, a message to the bot gets a short reply and does not reach the
   orchestrator.
 - An approval answer needs `approve` for the approval's project; an approval tied to no job needs
-  every project. Everyone who may answer gets the approval message.
+  `approve` for every project, which not every [group](#groups) with it gives. Everyone who may
+  answer gets the approval message.
 - `/cancel` and friends need `queue` for the job's project. `/status`, `/queue`, `/jobs` and
   `/job` need `ask` or any [group](#groups), and list only jobs of the projects the person may
   reach.
@@ -111,17 +112,28 @@ A group is a name for some of these permissions. Somebody can be in several, eac
 or only for some, and the permissions add up. So "reads everywhere, runs the queue in `web`" is two
 groups. Each permission counts only in the projects of its own group.
 
-| Group              | Permissions                             | The role it matches |
-| ------------------ | --------------------------------------- | ------------------- |
-| `Owner`            | Everything                              | `owner`             |
-| `Triage`           | `ask`, `request`                        | `member`            |
-| `Read`             | `ask`                                   | `observer`          |
-| `Approver (older)` | `ask`, `request`, `approve` and `queue` | `approver`          |
+| Group              | Permissions                                                                   | The role it matches |
+| ------------------ | ----------------------------------------------------------------------------- | ------------------- |
+| `Owner`            | Everything                                                                    | `owner`             |
+| `Admin`            | `ask`, `request`, `approve`, `queue`, `steer`, `operate`, `manage` and `land` | none                |
+| `Developer`        | `ask`, `request`, `approve`, `queue`, `steer` and `land`                      | none                |
+| `Write`            | `ask`, `request`, `queue` and `steer`                                         | none                |
+| `SRE`              | `ask` and `operate`                                                           | none                |
+| `Triage`           | `ask`, `request`                                                              | `member`            |
+| `Read`             | `ask`                                                                         | `observer`          |
+| `Approver (older)` | `ask`, `request`, `approve` and `queue`                                       | `approver`          |
 
-These always exist and cannot be changed. `Approver (older)` is what the role `approver` gives.
-Nobody else can be put in it. Groups of your own hold any of the four permissions, or none for
-somebody who may only look. Their names cannot be `Write`, `Admin` or those of the groups and roles
-above. For now they are managed over the [API](api.md#people), by an owner:
+These always exist and cannot be changed. `steer`, `operate`, `manage`, `own` (only `Owner` has
+it) and `land` open nothing on the dashboard or in chat yet, but whoever holds `operate` or `manage`
+is told of alerts and machines. `approve` of `Admin` and `Developer` answers only the approvals of a
+job, in the job's project. What belongs to no job, such as a system upgrade or a file on a machine,
+stays with owners, `Approver (older)` and your own groups with `approve` for every project.
+
+`Owner` for some projects only does not make somebody an owner of Vespiary. `Approver (older)` is
+what the role `approver` gives. Nobody else can be put in it. Groups of your own hold any of `ask`,
+`request`, `approve` and `queue`, or none for somebody who may only look. Their names cannot be
+those of the groups and roles above. For now they are managed over the [API](api.md#people), by an
+owner:
 
 ```sh
 socket="$VESPIARY_HOME/run/vespiary.sock"

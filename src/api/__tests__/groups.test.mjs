@@ -138,7 +138,17 @@ describe('groups over the API', () => {
     const listed = await send(max, 'GET', '/groups');
     assert.deepEqual(
       listed.body.groups.map((/** @type {any} */ group) => group.name),
-      ['Owner', 'Approver (older)', 'Triage', 'Read', 'Night shift']
+      [
+        'Owner',
+        'Approver (older)',
+        'Admin',
+        'Developer',
+        'Write',
+        'SRE',
+        'Triage',
+        'Read',
+        'Night shift',
+      ]
     );
 
     for (const [method, path, body] of /** @type {const} */ ([

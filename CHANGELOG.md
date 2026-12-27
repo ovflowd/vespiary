@@ -6,6 +6,12 @@ All notable changes to Vespiary are listed here.
 
 ### Changed
 
+- New built-in groups: **Admin**, **Developer**, **Write** and **SRE**, and **Owner** can now be
+  held for some projects only. Nobody is moved into them, and nobody's rights change. Their
+  `approve` never answers what belongs to no job, such as a system upgrade. Not all of their
+  permissions open something yet
+  ([docs/messaging.md](docs/messaging.md#groups)). Tokens can name `steer`, `operate`, `manage`
+  and `own`.
 - A decision request with more than two choices, long ones or one that needs a note now lists
   every choice with its consequence, its default marked, beside the note. **Answer in note**
   can no longer be sent without a note, from the dashboard, the CLI or the API.

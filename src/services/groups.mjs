@@ -26,15 +26,13 @@ import { toPeople } from './people-read.mjs';
  */
 
 /**
- * Names nobody can give: those of the groups that exist or will, and of the
- * older roles, which would say something else than they mean.
+ * Names nobody can give: those of the built-in groups, and of the older roles,
+ * which would say something else than they mean.
  */
 const RESERVED = new Set([
   ...Object.keys(GROUPS),
   ...Object.values(GROUPS).map(({ name }) => nameKey(name)),
   ...PERSON_ROLES,
-  'write',
-  'admin',
 ]);
 
 const fields = {
@@ -115,7 +113,8 @@ const ownGroup = async (deps, id) => {
 };
 
 /**
- * Refuses a name that another group has, in any case, or that is reserved.
+ * Refuses a name that another group has, in any case, or that is reserved. A
+ * group keeps its own, though a built-in one has taken it since.
  *
  * @param {ServiceDeps} deps - The store
  * @param {string} name - The name
@@ -123,11 +122,16 @@ const ownGroup = async (deps, id) => {
  * @returns {Promise<void>}
  */
 const assertNameFree = async (deps, name, selfId) => {
+  const groups = await list(deps);
+  const own = groups.find(item => item.id === selfId);
+
+  if (own && nameKey(own.name) === nameKey(name)) {
+    return;
+  }
+
   if (RESERVED.has(nameKey(name))) {
     throw invalid(`${name} is reserved: choose another name`);
   }
-
-  const groups = await list(deps);
 
   if (
     groups.some(

@@ -4,14 +4,14 @@ import { collapseWhitespace, truncate } from '#core/text.mjs';
 import {
   GATE_OWNER_KIND,
   OWNER_APPROVAL_KINDS,
-  PERSON_ACTIONS,
+  PERMISSIONS,
   PERSON_ROLES,
   SYSTEM_UPDATE_KIND,
   TRUSTED_ROLES,
 } from '#services/constants.mjs';
 import { effectivePermissions } from '#services/permissions.mjs';
 
-import { grantsOf } from './groups.mjs';
+import { approvesForServer, grantsOf } from './groups.mjs';
 import { matchesRoles } from './index.mjs';
 
 /** @import { Principal } from './groups.mjs' */
@@ -173,14 +173,16 @@ const placesOf = grants =>
 
 /**
  * What a membership can give: reading on the dashboard, being shown a project
- * in chat (as `isShown`), and every permission.
+ * in chat (as `isShown`), every permission, and approving what belongs to no
+ * project.
  *
  * @type {((grant: Membership) => boolean)[]}
  */
 const GIVES = [
   () => true,
   ({ group, permissions }) => group !== null || permissions.includes('ask'),
-  ...PERSON_ACTIONS.map(
+  approvesForServer,
+  ...PERMISSIONS.map(
     action =>
       /**
        * @param {Membership} grant - The membership

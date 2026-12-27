@@ -1,4 +1,4 @@
-import { grantsOf } from '#access/groups.mjs';
+import { grantsOf, isGrantedEverywhere } from '#access/groups.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { PERSON_ACTIONS } from '#services/constants.mjs';
 import { effectivePermissions, may } from '#services/permissions.mjs';
@@ -8,15 +8,20 @@ import { OAUTH_SCOPE_PREFIX } from './oauth/constants.mjs';
 
 /** @import { Principal } from '#access/groups.mjs' */
 /** @import { VespiaryError } from '#core/errors.mjs' */
-/** @import { PersonAction, TokenIdentity, WebSession } from '#services/types.d.ts' */
+/** @import { Permission, TokenIdentity, WebSession } from '#services/types.d.ts' */
 /** @import { Auth, Rights, Role } from '../types.d.ts' */
 
-/** What each action lets a person do, for refusals and prompts. */
+/** What each permission lets a person do, for refusals and prompts. */
 export const ACTION_TEXT = /** @type {const} */ ({
   ask: 'talk to the orchestrator',
   request: 'post requests',
   queue: 'change the queue',
   approve: 'decide approvals',
+  steer: 'answer jobs',
+  operate: 'run machines and queues',
+  manage: 'manage projects and people',
+  own: 'choose admins and delete projects',
+  land: 'approve landings',
 });
 
 /**
@@ -186,21 +191,38 @@ export const rightsOf = auth => {
 };
 
 /**
- * Whether a caller may take a person action at all, wherever.
+ * Whether a caller has a permission at all, wherever.
  *
  * @param {Auth} auth - The caller
- * @param {PersonAction} action - The action
- * @returns {boolean} True when its rights include it
+ * @param {Permission} permission - The permission
+ * @returns {boolean} True for an admin, or when one of its groups has it
  */
-export const hasAction = (auth, action) =>
-  rightsOf(auth).actions.includes(action);
+export const hasAction = (auth, permission) => {
+  const { admin, groups } = rightsOf(auth);
+
+  return (
+    admin || groups.some(({ permissions }) => permissions.includes(permission))
+  );
+};
+
+/**
+ * Whether the person a caller acts as has a permission for what belongs to no
+ * project.
+ *
+ * @param {Auth} auth - The caller
+ * @param {Permission} permission - The permission
+ * @returns {boolean} False also for a caller that is no person
+ */
+export const holdsEverywhere = (auth, permission) =>
+  isPerson(auth) && isGrantedEverywhere(principalOf(auth), permission);
 
 /**
  * Throws unless the person a caller acts as may take an action in a project,
  * as their permissions limit it; anyone else passed the route's guard already.
  *
  * @param {Auth} auth - The caller
- * @param {PersonAction} action - The action
+ * @param {Permission | Permission[]} action - The permission, or several of
+ * which one is enough
  * @param {{ id: string, name: string }} project - Where
  * @returns {void}
  * @throws {VespiaryError} `E_FORBIDDEN` outside the person's projects
@@ -210,9 +232,12 @@ export const assertMayIn = (auth, action, project) => {
     return;
   }
 
-  if (!may(principalOf(auth), action, { project })) {
+  const wanted = [action].flat();
+  const person = principalOf(auth);
+
+  if (!wanted.some(permission => may(person, permission, { project }))) {
     throw forbidden(
-      `${auth.personName ?? 'this person'} may not ${ACTION_TEXT[action]} in ${project.name}`
+      `${auth.personName ?? 'this person'} may not ${ACTION_TEXT[/** @type {Permission} */ (wanted[0])]} in ${project.name}`
     );
   }
 };
@@ -221,7 +246,7 @@ export const assertMayIn = (auth, action, project) => {
  * Why a caller was refused an action, for the 403.
  *
  * @param {Auth} auth - The caller
- * @param {PersonAction} action - The action
+ * @param {Permission} action - The permission
  * @returns {string} The message
  */
 export const refusal = (auth, action) => {

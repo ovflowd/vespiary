@@ -18,6 +18,7 @@ import { TERMS } from '#web/lib/terms.mjs';
 import { feedOf } from '../notification-groups.mjs';
 import {
   deliverySchema,
+  inboxOf,
   notificationChange,
   notifications,
 } from '../notifications.mjs';
@@ -221,6 +222,16 @@ it('resolves tunnel, account and usage conditions without exposing errors', asyn
   const notice = data.items.find(row => row.kind === 'account');
   assert.equal(notice?.account?.lastErrorClass, 'other');
   assert.equal(notice?.account?.authKind, 'api_key');
+  // Whoever operates is told of machines, not of accounts.
+  const sre = await s.people.create({
+    name: 'Sam',
+    groups: [{ group: 'sre', projects: null }],
+  });
+  const operated = await inboxOf(s, sre, now);
+  assert.deepEqual(
+    operated.items.map(r => r.kind),
+    ['node']
+  );
   await s.accounts.setError(account.id, null);
   await s.eventsLog.append('node.tunnel', { subject, data: { state: 'up' } });
   const cleared = await notifications(s, all, now + 2000, page);

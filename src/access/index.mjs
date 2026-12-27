@@ -1,7 +1,13 @@
 import { PERSON_ROLES } from '#services/constants.mjs';
 import { effectivePermissions, may } from '#services/permissions.mjs';
 
-import { approvesByGroup, grantsOf, isGranted, isShown } from './groups.mjs';
+import {
+  approvesByGroup,
+  grantsOf,
+  isGranted,
+  isGrantedEverywhere,
+  isShown,
+} from './groups.mjs';
 
 /**
  * @import {
@@ -44,6 +50,20 @@ const projectOf = resource => {
   return resource?.scope === 'system' ? null : undefined;
 };
 
+/** The notices about what whoever operates or manages runs. */
+const RUN_KINDS = new Set(['alert', 'node']);
+
+/**
+ * @param {Principal} person - Current identity
+ * @param {Resource} [resource] - Scope of a notice
+ * @returns {boolean} Whether they operate or manage there: in that project, or
+ * in every one for what belongs to none
+ */
+const runs = (person, resource) =>
+  (resource?.scope === 'project' || resource?.scope === 'system') &&
+  (isGranted(person, 'operate', projectOf(resource)) ||
+    isGranted(person, 'manage', projectOf(resource)));
+
 /**
  * @param {Principal} person - Current identity
  * @param {string} kind - Notification category
@@ -52,7 +72,10 @@ const projectOf = resource => {
  * Whether this person may receive notices about the resource.
  */
 const receives = (person, kind, resource) => {
-  if (resource?.scope === 'person') {
+  if (
+    resource?.scope === 'person' ||
+    (RUN_KINDS.has(kind) && runs(person, resource))
+  ) {
     return true;
   }
   const feature = writes.get(kind);
@@ -121,8 +144,11 @@ export const can = (person, permission, resource) => {
     return false;
   }
   const project = projectOf(resource);
-  return needed === null
-    ? isShown(person, project)
+  if (needed === null) {
+    return isShown(person, project);
+  }
+  return project === null
+    ? isGrantedEverywhere(person, needed)
     : isGranted(person, needed, project);
 };
 

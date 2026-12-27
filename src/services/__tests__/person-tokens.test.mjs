@@ -65,7 +65,9 @@ for (const driver of DRIVERS) {
       return (
         verified &&
         (verified.person?.groups ?? []).map(group =>
-          group.permissions.filter(item => verified.permissions?.includes(item))
+          group.permissions.filter(item =>
+            verified.permissions?.some(one => one === item)
+          )
         )
       );
     };

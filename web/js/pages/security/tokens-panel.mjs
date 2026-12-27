@@ -72,6 +72,10 @@ const PERMISSION_TEXT = /** @type {Record<string, string>} */ ({
   request: 'ask for work',
   queue: 'run the queue',
   approve: 'decide approvals',
+  steer: 'answer jobs',
+  operate: 'run machines and queues',
+  manage: 'manage projects and people',
+  own: 'choose admins and delete projects',
   owner: 'everything an owner can do',
 });
 

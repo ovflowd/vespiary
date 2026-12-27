@@ -111,7 +111,17 @@ describe('dashboard rights', () => {
         {
           group: 'owner',
           name: 'Owner',
-          permissions: ['ask', 'request', 'approve', 'queue'],
+          permissions: [
+            'ask',
+            'request',
+            'approve',
+            'queue',
+            'steer',
+            'operate',
+            'manage',
+            'own',
+            'land',
+          ],
           projects: null,
         },
       ],

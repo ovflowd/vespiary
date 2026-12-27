@@ -27,8 +27,16 @@ it('pins what each built-in group allows, so an update gives nobody more', () =>
       permissions.join(' '),
     ]),
     [
-      ['owner', 'Owner', 'ask request approve queue'],
+      [
+        'owner',
+        'Owner',
+        'ask request approve queue steer operate manage own land',
+      ],
       ['approver', 'Approver (older)', 'ask request approve queue'],
+      ['admin', 'Admin', 'ask request approve queue steer operate manage land'],
+      ['developer', 'Developer', 'ask request approve queue steer land'],
+      ['write', 'Write', 'ask request queue steer'],
+      ['sre', 'SRE', 'ask operate'],
       ['triage', 'Triage', 'ask request'],
       ['read', 'Read', 'ask'],
     ]
@@ -86,7 +94,11 @@ for (const driver of DRIVERS) {
       const all = await groups.list();
       assert.deepEqual(
         all.map(({ name }) => name),
-        ['Owner', 'Approver (older)', 'Triage', 'Read', 'Guests', 'Reviewers']
+        [
+          ...Object.values(GROUPS).map(group => group.name),
+          'Guests',
+          'Reviewers',
+        ]
       );
       const renamed = await groups.update(made.id, { name: 'reviewers' });
       assert.equal(renamed.name, 'reviewers');
@@ -98,7 +110,15 @@ for (const driver of DRIVERS) {
         });
       }
 
-      for (const name of ['read', 'Write', 'ADMIN', 'member', 'Approver']) {
+      for (const name of [
+        'read',
+        'Write',
+        'ADMIN',
+        'Developer',
+        'sre',
+        'member',
+        'Approver',
+      ]) {
         await assert.rejects(groups.create({ name, permissions: [] }), {
           code: 'E_INVALID',
           message: /is reserved: choose another name/,
@@ -120,7 +140,7 @@ for (const driver of DRIVERS) {
       await groups.remove(looking.id);
       await groups.remove(made.id);
       const left = await groups.list();
-      assert.equal(left.length, 4);
+      assert.equal(left.length, Object.keys(GROUPS).length);
     });
 
     it('lets one of two concurrent creates have a name', async () => {
@@ -191,7 +211,6 @@ for (const driver of DRIVERS) {
         // Leaving the projects out must not mean every one of them.
         [{ groups: [{ group: 'read' }] }, /projects/],
         [{ groups: [{ group: 'read', projects: [] }] }, /projects/],
-        [{ groups: [{ group: 'owner', projects: ['web'] }] }, /every project/],
         [{ groups: [{ group: 'approver', projects: null }] }, /already/],
         [
           {
@@ -291,6 +310,84 @@ for (const driver of DRIVERS) {
       await people.remove(cleo.id);
       await people.update('Bob', { roles: ['member'] });
       await groups.remove(ops.id);
+    });
+
+    it('tell older releases no new word, and no approval of the server', async () => {
+      const { people } = t.services;
+      /** @type {(group: string, projects: string[] | null) => Promise<any>} */
+      const stored = async (group, projects) => {
+        const { id } = await people.create({
+          name: `${group} ${projects}`,
+          groups: [{ group, projects }],
+        });
+        const { roles, permissions } = await columns(id);
+
+        return [roles.join(), permissions?.actions.join(' ') ?? null];
+      };
+
+      for (const [group, everywhere, inWeb] of /** @type {const} */ ([
+        ['admin', 'ask request queue', 'ask request approve queue'],
+        ['developer', 'ask request queue', 'ask request approve queue'],
+        ['write', 'ask request queue', 'ask request queue'],
+        ['sre', 'ask', 'ask'],
+        ['owner', null, 'ask request approve queue'],
+      ])) {
+        const all = await stored(group, null);
+        const some = await stored(group, ['web']);
+        assert.deepEqual(
+          [all, some],
+          [
+            [group === 'owner' ? 'owner' : 'observer', everywhere],
+            ['observer', inWeb],
+          ],
+          group
+        );
+      }
+    });
+
+    it('make somebody the owner of some projects only', async () => {
+      const { people } = t.services;
+      const bob = await people.create({
+        name: 'Bob',
+        groups: [{ group: 'Owner', projects: ['web'] }],
+      });
+      assert.deepEqual(memberships(bob), [
+        { group: 'owner', projects: [ids.web] },
+      ]);
+      assert.deepEqual(bob.roles, ['observer']);
+      assert.ok(may(bob, 'own', { project: { id: ids.web, name: 'web' } }));
+      assert.ok(!may(bob, 'own', { project: { id: ids.api, name: 'api' } }));
+      assert.ok(!may(bob, 'own', { project: null }));
+    });
+
+    it('keep a name of their own that a built-in one took since', async () => {
+      const { groups, people } = t.services;
+      const made = await groups.create({
+        name: 'Crew',
+        permissions: ['queue'],
+      });
+      // As whoever made it before there was a built-in group of that name.
+      await t.store.run('UPDATE access_groups SET name = ? WHERE id = ?', [
+        'Developer',
+        made.id,
+      ]);
+      const renamed = await groups.update(made.id, {
+        name: 'Developer',
+        permissions: ['ask'],
+      });
+      assert.deepEqual(renamed.permissions, ['ask']);
+
+      for (const [name, group, found] of /** @type {const} */ ([
+        ['Bob', 'Developer', made.id],
+        ['Ada', 'developer', 'developer'],
+        ['Max', made.id, made.id],
+      ])) {
+        const person = await people.create({
+          name,
+          groups: [{ group, projects: null }],
+        });
+        assert.equal(person.groups[0]?.group, found, group);
+      }
     });
 
     it('give nobody anything they are not in', async () => {

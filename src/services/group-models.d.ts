@@ -1,11 +1,11 @@
-import type { PersonAction } from './models.d.ts';
+import type { Permission, PersonAction } from './models.d.ts';
 
 /** One group somebody is in, and for which projects. */
 export interface Membership {
   /** The group's id; null for a list of actions from before groups. */
   group: string | null;
   name: string | null;
-  permissions: PersonAction[];
+  permissions: Permission[];
   /** By id; those from before groups by id or name. Null for every project. */
   projects: string[] | null;
   /**
@@ -21,7 +21,8 @@ export interface Group {
   name: string;
   /** Always there, the same everywhere, and not to be changed. */
   builtIn: boolean;
-  permissions: PersonAction[];
+  /** A group an owner made holds person actions only. */
+  permissions: Permission[];
   createdAt: number | null;
   updatedAt: number | null;
 }

@@ -108,16 +108,34 @@ export const PERSON_ACTIONS = /** @type {const} */ ([
   'approve',
   'queue',
 ]);
+/**
+ * Every permission. Those after the person actions only built-in groups hold:
+ * `steer` answers jobs, `operate` runs machines and queues, `manage`
+ * administers, `own` chooses a project's admins and `land` approves landings.
+ */
+export const PERMISSIONS = /** @type {const} */ ([
+  ...PERSON_ACTIONS,
+  'steer',
+  'operate',
+  'manage',
+  'own',
+  'land',
+]);
 export const CHAT_KINDS = /** @type {const} */ (['dm', 'group']);
 export const MAX_PERSON_ALIASES = 8;
 export const PERSON_DESCRIPTION_MAX = 1000;
 
 /**
  * What a person's token may be allowed: their permissions, or with `owner`
- * everything an owner can do.
+ * everything an owner can do. Not `land`: landing needs a passkey, which no
+ * token has.
  */
 export const TOKEN_PERMISSIONS = /** @type {const} */ ([
   ...PERSON_ACTIONS,
+  'steer',
+  'operate',
+  'manage',
+  'own',
   'owner',
 ]);
 /** How long a person's token lives unless they say otherwise. */
