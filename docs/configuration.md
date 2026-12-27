@@ -451,6 +451,13 @@ base.
 Set `mergeQueue.preparationConcurrency` from 1 to 16 (default 2) to control how many
 candidates can prepare together. Leave `mergeQueue.speculativeGroupSize` at 1.
 
+- `mergeQueue.approvalMode` accepts `per-entry` (default), `standing` for a window of
+  `approvalHours` (1–168, default 1), or `automatic` until revoked. Only a fresh owner passkey
+  can activate a grant per project branch. A configuration change alone cannot do it.
+- `mergeQueue.requiredChecks` lists up to 100 exact GitHub check or status names.
+  Omit it for classic branch protection on grants. Set `[]` to require no additional GitHub
+  checks. Without queue commands or `waitForRequiredCI`, review alone can then allow landing.
+  See [standing approvals](merge-queue.md#standing-approvals).
 - Enrollment and authorization include `mergeQueue.enabled`, `mergeQueue.queueReviewedWork`,
   `mergeQueue.approvalMode`, `mergeQueue.approvalHours` and `mergeQueue.requireSignature`.
 - Integration and checks include `mergeQueue.mergeMethod`, `mergeQueue.speculativeGroupSize`,

@@ -2,6 +2,7 @@ import { accessFor, projectResource } from '#access/index.mjs';
 import { HOUR_MS } from '#core/constants.mjs';
 import { forbidden, VespiaryError } from '#core/errors.mjs';
 import { lostApprovers } from '#services/landing-approvers.mjs';
+import { authorityRevision } from '#services/landing-revisions.mjs';
 
 import { contributors, nameContributors, ownPart } from '../contributors.mjs';
 import { landingUnits, leaderOf } from './batch.mjs';
@@ -45,6 +46,21 @@ export const holdsRight = async ({ services }, { project, name }, actor) => {
 
   return allowed.some(({ id }) => actor === `person:${id}`);
 };
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Lane} lane - Current grant and project
+ * @param {string} actor - Grant giver
+ * @returns {Promise<boolean>} Whether the same authority still holds */
+async function grantStands(ctx, lane, actor) {
+  if (lane.grant?.actor !== actor) {
+    return false;
+  }
+  const revision = await authorityRevision(ctx.services.kv, actor);
+  return (
+    revision === (lane.grant.authorityRevision ?? 0) &&
+    holdsRight(ctx, lane, actor)
+  );
+}
 
 /** Another person who can approve landings, or may in a moment.
  * @param {ModuleContext} ctx - Daemon
@@ -151,7 +167,7 @@ export async function assertApprover(ctx, lane, id, actor) {
 export const assertStands = async (ctx, lane, entry) => {
   const actor = entry.actor ?? '';
   if (entry.approved !== actor) {
-    const held = await holdsRight(ctx, lane, actor);
+    const held = await grantStands(ctx, lane, actor);
     if (!held) {
       throw new ApprovalEnded();
     }
@@ -198,12 +214,12 @@ const note = (entry, why) => {
 /** A standing approval ends for good once its giver loses the right.
  * @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Queue without a push under way */
-const endGrant = async (ctx, lane) => {
+export const endGrant = async (ctx, lane) => {
   const { grant } = lane;
   if (!grant) {
     return;
   }
-  const held = await holdsRight(ctx, lane, grant.actor);
+  const held = await grantStands(ctx, lane, grant.actor);
   if (held) {
     return;
   }

@@ -134,6 +134,9 @@ function itemText(item) {
  * @returns {Markup} Summary
  */
 function summary(path, value, schema) {
+  if (path === 'mergeQueue.requiredChecks' && value === undefined) {
+    return 'Branch protection for unattended landing';
+  }
   if (path === 'mergeQueue.jobChecks' && !value?.length) {
     return 'Same as the queue';
   }

@@ -19,6 +19,7 @@ import { useMergeQueue } from '../../lib/queue-resource.mjs';
 import { href, jobPath, location, setQuery } from '../../lib/router.mjs';
 import { signIn } from '../../lib/session.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
+import { ApproveWaiting } from './grant-controls.mjs';
 import { needsReconciliation } from './merge-actions.mjs';
 import {
   confirmFailed,
@@ -53,6 +54,7 @@ export function MergeQueue({ approvals = false }) {
 export function MergeList({ resource, projects = [], approvals = false }) {
   return html`<div class="stack">
     <${ErrorNotice} error=${resource.error} />
+    ${resource.data?.length > 0 && html`<${ApproveWaiting} lanes=${resource.data} reload=${resource.reload} />`}
     <${Loaded}
       loading=${resource.loading}
       skeleton=${html`<${SkeletonCard} shape="table" columns=${5} label="Loading merge queue" />`}
@@ -151,7 +153,7 @@ function MergeLane({ lane, project, prefix, approvals, reload }) {
     label=${`${lane.name} → ${lane.base}`}
   >
     <${MergeHead}
-      ...${{ lane, project, paused, landing, blocked, approvals, run }}
+      ...${{ lane, project, paused, landing, blocked, approvals, run, reload }}
     />
     ${
       !approvals &&
@@ -219,7 +221,7 @@ async function applyCommand(action, id, extra, options) {
       return false;
     }
   }
-  if (['approve', 'grant', 'reconcile'].includes(action)) {
+  if (['approve', 'reconcile'].includes(action)) {
     await signIn();
   }
   await api.post('/merge-queue', { action, id, ...extra, outcome }, options);

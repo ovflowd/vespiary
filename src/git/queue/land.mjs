@@ -23,6 +23,7 @@ import { assertApprovals } from './range-approval.mjs';
 import { assertOrigins, origins } from './repair-origin.mjs';
 import { assertPolicy } from './repair.mjs';
 import { candidateOf, landingMethod } from './reviewed-range.mjs';
+import { checkRevocation } from './revocation.mjs';
 import { approver, holdGranted } from './standing-grant.mjs';
 import { readLane, reviewed } from './state.mjs';
 import { SettingsChanged, settingsChanged } from './terms.mjs';
@@ -92,6 +93,7 @@ async function authorize(ctx, project, lane, { entry, options }) {
   if (state.terms !== lane.terms) {
     throw new SettingsChanged();
   }
+  checkRevocation({ lane, entry }, state, ctx.clock.now());
   const saved = state.entries.find(e => e.id === entry.id);
   if (
     !leader ||
@@ -122,6 +124,10 @@ async function authorize(ctx, project, lane, { entry, options }) {
   }
   for (const item of landingUnits(lane, entry)) {
     await assertStands(ctx, lane, item);
+  }
+  if (lane.grant) {
+    const latest = await readLane(ctx, fresh, lane.base);
+    checkRevocation({ lane, entry }, latest, ctx.clock.now());
   }
 }
 /** The reviewed work branch: the job's own, else the name the executor chose.

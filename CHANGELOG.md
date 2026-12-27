@@ -9,6 +9,11 @@ All notable changes to Vespiary are listed here.
 - Review autopilot requires concrete blocker answers. Converge reviews block wrong results and
   violations of recorded decisions on the first pass, and leave missing tests for existing base
   defects in the report. Update the primary first so it recognizes the new finding classes.
+- Project merge queues can require a passkey per landing, once per window or once until
+  revoked. Restoring inherited landing rules or an owner's role no longer revives an
+  automatic grant. Owners can select GitHub checks, include waiting reviews and approve pending
+  landings together. Existing settings keep their behavior. Upgrade satellites and then
+  the primary before saving `automatic` or `requiredChecks`. Older nodes reject these settings.
 
 - The dashboard model picker groups aliases under versioned names and shows context windows
   where known. Saved aliases still work. Nodes can update in either order.

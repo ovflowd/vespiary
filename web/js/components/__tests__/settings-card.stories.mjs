@@ -296,3 +296,19 @@ function unfinishedRow(name) {
 export const CheckDraftMoves = unfinishedRow('checks');
 export const HookDraftMoves = unfinishedRow('prePush');
 export const ReviewerDraftMoves = unfinishedRow('requiredReviewers');
+
+/** @type {StoryObj<typeof SettingsCard>} */
+export const LandingCadence = {
+  render: () =>
+    html`<${Queue}
+      initial=${{ approvalMode: 'automatic', requiredChecks: ['build', 'test'] }}
+    />`,
+  play: async ({ canvas }) => {
+    await expect(
+      canvas.getByRole('button', { name: 'Automatic' })
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      canvas.getByRole('button', { name: 'Remove build' })
+    ).toBeVisible();
+  },
+};

@@ -6,6 +6,7 @@ import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { transient } from '../queue/retry.mjs';
+import { requiredContexts } from '../required-ci.mjs';
 import { requiredCheckReader } from '../required-reader.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -140,4 +141,36 @@ it('reads the required checks with a GitHub App that has no connection', async (
     assert.match(String(error), /GitHub request failed: HTTP 502/);
     return transient(error);
   });
+});
+
+it('requires every named check on the exact tip without reading branch protection', async () => {
+  const selected = ['test', 'build'];
+  const run = { name: 'test', app: { id: 7 }, conclusion: 'success' };
+  const checks = { total_count: 1, check_runs: [run] };
+  const legacy = {
+    total_count: 1,
+    statuses: [{ context: 'build', state: 'success' }],
+  };
+  /** @param {string} path - Exact candidate endpoints
+   * @returns {Promise<object>} Fake host response */
+  const get = async path => {
+    assert.ok(path.startsWith(`commits/${sha}/`));
+    return path.endsWith('/status?per_page=100') ? legacy : checks;
+  };
+  const ready = () => requiredContexts(get, 'main', sha, selected);
+  const green = await ready();
+  assert.equal(green, true);
+  for (const result of ['skipped', 'neutral', 'failure', 'cancelled']) {
+    run.conclusion = result;
+    const passed = await ready();
+    assert.equal(passed, false);
+  }
+  run.conclusion = 'success';
+  checks.total_count = 2;
+  const incomplete = await ready();
+  assert.equal(incomplete, false);
+  checks.total_count = 1;
+  selected.push('missing');
+  const missing = await ready();
+  assert.equal(missing, false);
 });

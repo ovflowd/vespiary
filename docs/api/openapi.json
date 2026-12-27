@@ -3576,7 +3576,7 @@
           "Jobs"
         ],
         "summary": "Manage reviewed work and landing grants",
-        "description": "Roles: `admin`.\n\nUse the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change every failed entry in one request. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant, approve or reconcile. Owners can inspect a candidate SHA to get the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.",
+        "description": "Roles: `admin`.\n\nUse the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change every failed entry in one request. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant, approve or reconcile. To grant, send scope from the queue, or waitingScope as scope with includeWaiting true. Automatic enrollment alone does not grant landing. Owners can inspect a candidate SHA to get the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3638,6 +3638,13 @@
                       "minLength": 1,
                       "maxLength": 100
                     }
+                  },
+                  "scope": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "includeWaiting": {
+                    "type": "boolean"
                   },
                   "hours": {
                     "type": "integer",
@@ -5734,13 +5741,37 @@
           "Approvals"
         ],
         "summary": "Reject, withdraw, dismiss or decide selected approvals",
-        "description": "Roles: `admin`, or a dashboard session whose person may `approve`.\n\nReturns decided references and skipped IDs with reasons. Choosing options and withdrawing require admin access. Landing a tested candidate requires a fresh dashboard passkey.",
+        "description": "Roles: `admin`, or a dashboard session whose person may `approve`.\n\nReturns decided references and skipped IDs with reasons. Choosing options and withdrawing require admin access. The land action selects only verified landing options and requires one fresh owner passkey for the batch.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ids": {
+                        "minItems": 1,
+                        "maxItems": 10000,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        }
+                      },
+                      "action": {
+                        "type": "string",
+                        "const": "land"
+                      }
+                    },
+                    "required": [
+                      "ids",
+                      "action"
+                    ],
+                    "additionalProperties": false
+                  },
                   {
                     "type": "object",
                     "properties": {
@@ -8675,14 +8706,6 @@
                               "pattern": "^(?!-)(?!.*\\.\\.)(?!.*\\.lock(?:\\/|$))[\\w-][\\w.-]*(?:\\/[\\w-][\\w.-]*)*(?<!\\.)$"
                             }
                           },
-                          "approvalMode": {
-                            "default": "per-entry",
-                            "type": "string",
-                            "enum": [
-                              "per-entry",
-                              "standing"
-                            ]
-                          },
                           "approvalHours": {
                             "default": 1,
                             "type": "integer",
@@ -8718,6 +8741,14 @@
                             "type": "integer",
                             "minimum": 0,
                             "maximum": 100
+                          },
+                          "approvalMode": {
+                            "default": "per-entry",
+                            "type": "string",
+                            "enum": [
+                              "per-entry",
+                              "standing"
+                            ]
                           },
                           "mergeMethod": {
                             "default": "squash",
@@ -8924,8 +8955,19 @@
                         "type": "string",
                         "enum": [
                           "per-entry",
-                          "standing"
+                          "standing",
+                          "automatic"
                         ]
+                      },
+                      "requiredChecks": {
+                        "maxItems": 100,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255,
+                          "pattern": "^\\S(?:.*\\S)?$"
+                        }
                       },
                       "approvalHours": {
                         "default": 1,

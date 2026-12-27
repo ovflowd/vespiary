@@ -595,6 +595,23 @@ change of the model, the effort, the fallbacks or the accounts a review runs wit
 are set, or of a provider's own settings, such as its command or whether it is enabled: revoke it
 before changing those. Restrict who can change checks, signing and repository configuration.
 
+Automatic landing extends that trust indefinitely. A malicious job can try to influence a
+reviewer or arrange for a workflow it controls to report success. The daemon accepts a grant
+only from a fresh, single-use owner passkey session. It binds the confirmation to the saved
+project, remote, branch and landing rules, including the selected checks. Including older work
+also binds the exact jobs, heads and reviews. A configuration edit, bearer token, MCP call,
+job output or prompt cannot issue the grant or expand its scope. The audit log records
+`merge.grant` and `merge.revoke`. The queue checks the grant, its owner's rights and the
+reviewed commits again before pushing. Revocation cannot recall a push already sent.
+
+Names alone trust every producer allowed to publish a matching GitHub status or check run.
+Protect workflow definitions and limit who can publish results. Keep branch protection with
+app bindings where the producer matters. An empty `requiredChecks` list deliberately removes
+the grant's host evidence requirement. With no queue commands or other required CI, a mistaken
+or manipulated review can then lead directly to a landing. Keep individual approval for
+projects where reviewers, check producers or people able to queue work are untrusted.
+See [standing approvals](merge-queue.md#standing-approvals).
+
 Jobs may run a [shorter list of checks](merge-queue.md#run-fewer-checks-in-jobs) than the queue, if an
 admin sets one. Only work that can land through an enabled queue with checks gets it, and the queue
 still runs all of them. Work on a branch with a pull request that Vespiary opened does not get it, and

@@ -111,7 +111,14 @@ export type Lane = {
   pauseReason?: string;
   automatic?: boolean;
   entries: Entry[];
-  grant?: { actor: string; until: number; since: number };
+  grant?: {
+    actor: string;
+    until: number;
+    since: number;
+    automatic?: boolean;
+    authorityRevision?: number;
+    covered?: string[];
+  };
   digest?: Digest;
 };
 

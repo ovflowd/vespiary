@@ -114,17 +114,36 @@ function reviewValues(swarm, own) {
  * @param {z.output<typeof landPolicy>} policy - Queue settings in force
  * @param {Settings['swarm']} swarm - Instance settings for repairs and reviews
  * @param {unknown} review - Review settings of the project
+ * @param {Record<string,number>} [revisions] - Last changes to inherited rules for automatic approval
  * @returns {Values[]} One record of what counts, or nothing */
-export function standingTerms(policy, swarm, review) {
+export function standingTerms(policy, swarm, review, revisions) {
   const own = /** @type {ProjectReview} */ (
     isPlainObject(review) ? review : {}
   );
   const instanceRepairModels = policy.repairModels.length
     ? []
     : (swarm.mergeQueue?.repair.models ?? []);
-  const reviewed = counted(reviewValues(swarm, own), reviews);
+  const effective = reviewValues(swarm, own);
+  const reviewed = counted(effective, reviews);
+  const inherited = Object.entries(revisions ?? {}).filter(([key]) => {
+    if (key === 'repairModels') {
+      return policy.autoLandAfterRepair && !policy.repairModels.length;
+    }
+    if (key === 'provider') {
+      return !own.reviewer?.provider;
+    }
+    if (
+      (key === 'maxRounds' || key === 'softLimit') &&
+      !effective.autoShipWhenTriaged
+    ) {
+      return false;
+    }
+    return own[/** @type {keyof ProjectReview} */ (key)] === undefined;
+  });
+  const revision = Math.max(0, ...inherited.map(([, version]) => version));
   const entries = [
     ...counted(policy, repairs),
+    ...(revision ? [['swarmRevision', revision]] : []),
     ...(policy.autoLandAfterRepair
       ? counted({ ...policy, instanceRepairModels }, conflictRepairs)
       : []),
