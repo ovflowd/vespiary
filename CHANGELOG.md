@@ -4,6 +4,8 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- The dashboard shows reasoning effort on a separate line in the model tooltip.
+
 ## 0.1.1 (2026-12-27)
 
 Fixes for security, data safety and reliability, and a round of dashboard work.
