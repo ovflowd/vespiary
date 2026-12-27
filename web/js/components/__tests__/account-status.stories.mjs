@@ -75,7 +75,7 @@ export const InTable = {
         reload=${fn()}
         onLogin=${fn()}
         onReplace=${fn()}
-        onWeight=${fn()}
+        onSettings=${fn()}
       />
     <//>`,
   play: async ({ canvasElement }) => {

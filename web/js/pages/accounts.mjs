@@ -18,7 +18,7 @@ import { html } from '../lib/html.mjs';
 import { canSignIn } from '../lib/login.mjs';
 import { useRecords } from '../lib/use-pagination.mjs';
 import { useResource } from '../lib/use-resource.mjs';
-import { ChangeWeight, ReplaceSecret } from './accounts/account-dialogs.mjs';
+import { AccountSettings, ReplaceSecret } from './accounts/account-dialogs.mjs';
 import { AccountRow } from './accounts/account-row.mjs';
 import { SignIn } from './accounts/sign-in/dialog.mjs';
 
@@ -38,15 +38,15 @@ export const ACCOUNT_COLUMNS = [
  * @property {boolean} adding - Whether the add dialog is open
  * @property {any} replacing - The account whose credential is replaced
  * @property {any} loggingIn - The account being signed in
- * @property {any} weighing - The account whose weight changes
+ * @property {any} editing - The account whose settings change
  * @property
- * {(dialog: { adding?: boolean, replacing?: any, loggingIn?: any, weighing?: any }) => void}
+ * {(dialog: { adding?: boolean, replacing?: any, loggingIn?: any, editing?: any }) => void}
  * open - Opens a dialog, or closes them all with `{}`
  * @property {() => Promise<void>} reload - Reloads the accounts
  */
 
 /**
- * The add, replace-credential, sign-in and weight dialogs.
+ * The add, replace-credential, sign-in and account settings dialogs.
  *
  * @param {AccountDialogsProps} props - Which dialog is open and with what, an
  * opener and a reload
@@ -56,7 +56,7 @@ const AccountDialogs = ({
   adding,
   replacing,
   loggingIn,
-  weighing,
+  editing,
   open,
   reload,
 }) => {
@@ -95,11 +95,11 @@ const AccountDialogs = ({
       ${replacing ? html`<${ReplaceSecret} account=${replacing} onDone=${changed} onCancel=${close} />` : null}
     <//>
     <${Modal}
-      open=${Boolean(weighing)}
-      title=${`Weight of ${weighing?.label ?? ''}`}
+      open=${Boolean(editing)}
+      title=${`Account settings for ${editing?.label ?? ''}`}
       onClose=${close}
     >
-      ${weighing ? html`<${ChangeWeight} account=${weighing} onDone=${changed} onCancel=${close} />` : null}
+      ${editing ? html`<${AccountSettings} account=${editing} onDone=${changed} onCancel=${close} />` : null}
     <//>
     <${Modal}
       open=${Boolean(loggingIn)}
@@ -132,7 +132,7 @@ export const AccountsPanel = () => {
   const accounts = useAccounts();
   const windows = useWindowsByAccount();
   const [dialog, setDialog] = useState(
-    /** @type {{ adding?: boolean, replacing?: any, loggingIn?: any, weighing?: any }} */ ({})
+    /** @type {{ adding?: boolean, replacing?: any, loggingIn?: any, editing?: any }} */ ({})
   );
   /** @type {any[]} */
   const list = accounts.data?.accounts ?? [];
@@ -173,7 +173,7 @@ export const AccountsPanel = () => {
               reload=${accounts.reload}
               onReplace=${(/** @type {any} */ replacing) => setDialog({ replacing })}
               onLogin=${(/** @type {any} */ loggingIn) => setDialog({ loggingIn })}
-              onWeight=${(/** @type {any} */ weighing) => setDialog({ weighing })}
+              onSettings=${(/** @type {any} */ editing) => setDialog({ editing })}
             />`
         )}
       <//>
@@ -183,7 +183,7 @@ export const AccountsPanel = () => {
       adding=${Boolean(dialog.adding)}
       replacing=${dialog.replacing}
       loggingIn=${dialog.loggingIn}
-      weighing=${dialog.weighing}
+      editing=${dialog.editing}
       open=${setDialog}
       reload=${accounts.reload}
     />

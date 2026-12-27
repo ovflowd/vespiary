@@ -39,7 +39,9 @@ export const CardAction = ({
     onClick=${onClick ?? (() => {})}
   >
     <${Icon} name=${icon} />
-    <span class="card-action-label">${words}</span>
+    <span class=${classes('card-action-label', !menu && 'sr-only')}
+      >${words}</span
+    >
     ${count ? html`<span class="count" aria-hidden="true">${count}</span>` : null}
   <//>`;
 };

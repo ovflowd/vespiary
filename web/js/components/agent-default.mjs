@@ -6,8 +6,10 @@ import { html } from '../lib/html.mjs';
 import { display, modelRow, prettyModelName } from '../lib/model-choices.mjs';
 import { savedDefault } from '../lib/provider-default.mjs';
 import { useProviderModels } from '../lib/provider-models.mjs';
+import { navigate } from '../lib/router.mjs';
+import { settingsPath } from '../lib/settings-search.mjs';
 import { loadSection, patchSection } from '../lib/settings.mjs';
-import { ActionButton } from './buttons/action-button.mjs';
+import { CardAction } from './card-actions.mjs';
 import { levelName } from './effort-scale.mjs';
 import { Icon } from './icons.mjs';
 import { ModelPicker } from './model-popover.mjs';
@@ -79,16 +81,12 @@ export const AgentDefault = ({ provider }) => {
 };
 
 /**
- * @param {{provider:string,label:string,enabled?:boolean,reload:()=>void,children?:Markup}} props - Provider settings and other gear actions
- * @returns {Markup} Markup for the model picker.
+ * @param {{provider:string,reload:()=>void,denied?:string|null}} props - Provider and refresh after saving
+ * @returns {Markup} The provider's model and effort chooser
  */
-export const AgentSettings = ({
-  provider,
-  label,
-  enabled,
-  reload,
-  children,
-}) => {
+export const AgentModels = ({ provider, reload, denied }) => {
+  const name = providerLabel(provider);
+  const label = `Models for ${name}`;
   const [draft, select] = useState(
     /** @type {Selection} */ ({ model: null, effort: null })
   );
@@ -97,22 +95,13 @@ export const AgentSettings = ({
    * @returns {void} No return value.
    */
   const reset = () => select({ model: null, effort: null });
-  /** Change only the runtime switch, keeping the model and server. */
-  const toggle = async () => {
-    const { version } = await loadSection('providers');
-    await patchSection(
-      'providers',
-      { [provider]: { enabled: !enabled } },
-      version
-    );
-    reload();
-  };
   return html`<${ModelPicker}
     provider=${provider}
     label=${label}
-    detail=${label}
-    triggerClass="small icon ghost"
-    triggerContent=${html`<${Icon} name="settings" />`}
+    detail=${denied || label}
+    denied=${denied}
+    triggerClass="small icon ghost card-action-icon"
+    triggerContent=${html`<${Icon} name="sparkles" /><span class="sr-only">${label}</span>`}
     value=${draft.model ?? ''}
     effort=${draft.effort}
     defaults=${orchestratorDefaults}
@@ -123,14 +112,37 @@ export const AgentSettings = ({
       reload();
     }}
   >
-    ${
-      enabled !== undefined &&
-      html`<${ActionButton} class="small ghost" onClick=${toggle}>
-        <${Icon}
-          name=${enabled ? 'pause' : 'play'}
-        />${enabled ? 'Disable' : 'Enable'}
-      <//>`
-    }
-    ${children}
+    <small>Changes apply to all ${name} accounts.</small>
   <//>`;
+};
+
+/**
+ * Keep each trigger separate so the card can move it into More.
+ * @param {{provider:string,reload:()=>void,denied?:string|null,enabled?:boolean}} props - Provider and optional local runtime switch
+ * @returns {Markup} Provider-wide actions
+ */
+export const providerActions = ({ provider, reload, denied, enabled }) => {
+  const name = providerLabel(provider);
+  /** Change only the runtime switch, keeping the model and server. */
+  const toggle = async () => {
+    const { version } = await loadSection('providers');
+    await patchSection(
+      'providers',
+      { [provider]: { enabled: !enabled } },
+      version
+    );
+    reload();
+  };
+  return html`<${AgentModels}
+      provider=${provider}
+      reload=${reload}
+      denied=${denied}
+    />
+    <${CardAction}
+      label=${`Provider settings for all ${name} accounts`}
+      icon="wrench"
+      denied=${denied}
+      onClick=${() => navigate(settingsPath('providers', provider))}
+    />
+    ${enabled !== undefined && html`<${CardAction} label=${`${enabled ? 'Disable' : 'Enable'} ${name}`} icon=${enabled ? 'pause' : 'play'} denied=${denied} onClick=${toggle} />`}`;
 };

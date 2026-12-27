@@ -406,8 +406,9 @@ Agent programs and models have one card each, with the nodes that have them. Kin
 connection are listed under **Not connected yet**. Choose **Connect** there to browse Marketplace
 for that kind. When no installations match your filters, **Reset filters** restores the full
 inventory.
-Choose **Installation** for shared connections and pins. The gear on a card opens a menu
-that leads to the kind's section, signs in again and disconnects.
+Choose **Installation** for shared connections and pins. Use the icons on a connection card to
+test it, sign in again or disconnect. When space is tight, **More** shows the remaining actions.
+The trash button stays separate.
 
 Owners can open **Activity** to follow installation and removal events, failures, version changes
 and returns to previous pins. Activity survives audit cleanup. Scroll or choose **Load older
@@ -449,15 +450,19 @@ The **Installed** section shows each integration as a box: its kind's icon, its 
 kind, then its credential or host, with any command in it as code), its status, what uses it, and an
 agent account's usage windows. Each group lists its boxes by name, so a box never moves when its
 status changes, and on a wider screen every box of a group is as tall as the tallest, its buttons
-lined up. Use Marketplace to add a connection. Open the gear on an agent card or in the **Agents** table
-to change the default model and effort. For Ollama and MLX the gear also offers **Enable** or
-**Disable**. Turning a runtime off keeps its model and server settings.
+lined up. Use Marketplace to add a connection.
+
+On an agent card or in the **Agents** table, the gear opens **Account settings** for that
+account's label and weight. **Enable** or **Disable** changes only that account. The wrench opens
+**Provider settings** for all accounts of that provider. **Models** (sparkles) sets or clears
+their shared default model and effort. Ollama and MLX have no account settings. Turning a
+runtime off keeps its model and server settings.
 
 The status is **Connected**, **Error**, **Needs pairing**, **Needs setup**, **Not tested** or
 **Disabled** (`ok`, `failing`, `needs_pairing`, `needs_setup`, `untested` and `disabled` in the API
 and `integrations ls`), each with an icon of its own. The buttons are **Test**, **Sign in** (an
 agent's login, or a git account's device code, by gh or glab or with its host and client id
-filled in) and the gear's menu with **Disconnect**.
+filled in) and **Disconnect** for removable integrations.
 
 Needs pairing and needs setup are steps left to do, not errors. A WhatsApp channel with no phone
 linked yet has **Pair**, which shows its QR code in a dialog right there; the others have **Set

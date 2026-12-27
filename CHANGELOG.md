@@ -4,6 +4,10 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Agent cards now show separate icons for account settings, provider settings, models and
+  account actions. The gear edits the account label and weight. **Models** sets or clears
+  the default for all accounts of that provider. Removal stays separate.
+
 - Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
   commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
   preserves host rejection details during landing. See [push protections](docs/security.md) for

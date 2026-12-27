@@ -69,6 +69,7 @@ export const defaultControl = (props, picker) =>
   Boolean(props.defaults) &&
   html`<${ProviderDefault}
     provider=${providerOf(props, picker)}
+    editingDefault=${Boolean(props.onProviderDefaultSaved)}
     known=${picker.listing.list}
     value=${props.value}
     effort=${isEditable(props) ? (props.effort ?? '') : ''}

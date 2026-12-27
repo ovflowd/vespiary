@@ -7,7 +7,7 @@ import { html } from '../lib/html.mjs';
 import { hostsSuffix, useNodes } from '../lib/provider-hosts.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { useResource } from '../lib/use-resource.mjs';
-import { AgentSettings } from './agent-default.mjs';
+import { providerActions } from './agent-default.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { CopyCommand } from './buttons/copy-command.mjs';
 import { countWords } from './count-label.mjs';
@@ -243,12 +243,13 @@ const ProviderRow = ({ provider, opencodeMissing, where, reload }) => {
     <${ActionsCell}>
       ${
         isAdmin() &&
-        html`<${AgentSettings}
-          label=${`Manage ${provider.label ?? providerLabel(provider.id)}`}
-          provider=${provider.id}
-          enabled=${['mlx', 'ollama'].includes(provider.id) ? provider.enabled : undefined}
-          reload=${reload}
-        />`
+        providerActions({
+          provider: provider.id,
+          enabled: ['mlx', 'ollama'].includes(provider.id)
+            ? provider.enabled
+            : undefined,
+          reload,
+        })
       }
       ${
         provider.id === 'grok' && isAdmin()

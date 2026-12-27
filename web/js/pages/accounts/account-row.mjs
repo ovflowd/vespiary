@@ -6,8 +6,9 @@ import {
   SignInButton,
   TestButton,
 } from '../../components/account-status.mjs';
-import { ActionMenu } from '../../components/action-menu.mjs';
+import { providerActions } from '../../components/agent-default.mjs';
 import { ActionButton } from '../../components/buttons/action-button.mjs';
+import { CardAction, CardActions } from '../../components/card-actions.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { Icon } from '../../components/icons.mjs';
 import { LoginTool } from '../../components/login-tool.mjs';
@@ -21,6 +22,7 @@ import { html } from '../../lib/html.mjs';
 import { canSignIn } from '../../lib/login.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { toast } from '../../lib/toast.mjs';
+import { AccountToggle } from './account-dialogs.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
@@ -32,7 +34,7 @@ import { toast } from '../../lib/toast.mjs';
  * @property {(account: any) => void} onReplace - Opens the replace-credential
  * dialog
  * @property {(account: any) => void} onLogin - Opens the sign-in dialog
- * @property {(account: any) => void} onWeight - Opens the weight dialog
+ * @property {(account: any) => void} onSettings - Opens the account settings dialog
  */
 
 /**
@@ -59,22 +61,18 @@ const removeAccount = async account => {
 };
 
 /**
- * A sign-in while the account needs one and its test as buttons, everything
- * else in its menu.
- *
- * @param {Omit<AccountRowProps, 'onWeight'>} props - The account, a reload, and
- * the dialog openers
- * @returns {Markup} The buttons
+ * @param {AccountRowProps} props - Account and dialog openers
+ * @returns {Markup} Account and provider controls with removal last
  */
-const AccountControls = ({ account, reload, onReplace, onLogin }) => {
-  const id = encodeURIComponent(account.id);
+const AccountControls = ({
+  account,
+  reload,
+  onReplace,
+  onLogin,
+  onSettings,
+}) => {
   const state = useAccountState(account);
   const signIn = needsSignIn(account, state) && canSignIn(account);
-  /** Enables or disables the account. */
-  const toggle = async () => {
-    await api.patch(`/accounts/${id}`, { enabled: !account.enabled });
-    reload();
-  };
   /** Removes the account, unless the user backs out. */
   const remove = async () => {
     const removed = await removeAccount(account);
@@ -82,51 +80,42 @@ const AccountControls = ({ account, reload, onReplace, onLogin }) => {
       reload();
     }
   };
-  return html`${signIn && html`<${SignInButton} account=${account} onLogin=${onLogin} />`}
-    <${TestButton} account=${account} reload=${reload} />
-    <${ActionMenu} label=${`More actions for ${account.label}`}>
-      ${
-        state.text === 'ok' && canSignIn(account)
-          ? html`<button
-              type="button"
-              class="small ghost"
-              onClick=${() => onLogin(account)}
-            >
-              <${Icon} name="login" />Sign in again
-            </button>`
-          : null
-      }
-      ${
-        account.authKind === 'cli_login'
-          ? null
-          : html`<button
-              type="button"
-              class="small ghost"
-              onClick=${() => onReplace(account)}
-            >
-              <${Icon} name="key" />Replace key
-            </button>`
-      }
-      <${ActionButton} class="small ghost" onClick=${toggle}
-        ><${Icon}
-          name=${account.enabled ? 'pause' : 'play'}
-        />${account.enabled ? 'Disable' : 'Enable'}<//
-      >
-      <${ActionButton} class="small ghost danger" onClick=${remove}
-        ><${Icon} name="trash" />Remove<//
-      >
-    <//>`;
+  return html`<${CardActions}
+    leading=${signIn && html`<${SignInButton} account=${account} onLogin=${onLogin} />`}
+    remove=${html`<${ActionButton}
+      class="small icon danger"
+      label=${`Remove ${account.label}`}
+      opensDialog
+      onClick=${remove}
+      ><${Icon} name="trash"
+    /><//>`}
+  >
+    ${
+      isAdmin() &&
+      html`${providerActions({ provider: account.provider, reload })}
+        <${CardAction}
+          label=${`Account settings for ${account.label}`}
+          icon="settings"
+          opensDialog
+          onClick=${() => onSettings(account)}
+        />
+        <${AccountToggle} ...${account} reload=${reload} />`
+    }
+    ${state.text === 'ok' && canSignIn(account) && html`<${CardAction} label=${`Sign in again to ${account.label}`} icon="login" opensDialog onClick=${() => onLogin(account)} />`}
+    ${account.authKind !== 'cli_login' && html`<${CardAction} label=${`Replace key for ${account.label}`} icon="key" opensDialog onClick=${() => onReplace(account)} />`}
+    <${TestButton} account=${account} reload=${reload} icon />
+  <//>`;
 };
 
 /**
  * An account's weight, which admins can change, and its part of the next
  * automatic runs.
  *
- * @param {Pick<AccountRowProps, 'account' | 'onWeight'>} props - The account and
+ * @param {Pick<AccountRowProps, 'account' | 'onSettings'>} props - The account and
  * the dialog opener
  * @returns {Markup} The weight and the share it gives now
  */
-const Weight = ({ account, onWeight }) => {
+const Weight = ({ account, onSettings }) => {
   const { label, weight, share } = account;
   const part = weight === 0 ? 'pinned only' : `${Math.round(share)}% of runs`;
 
@@ -136,7 +125,7 @@ const Weight = ({ account, onWeight }) => {
         ? html`<button
             type="button"
             class="small"
-            onClick=${() => onWeight(account)}
+            onClick=${() => onSettings(account)}
             aria-label=${`Weight of ${label}: ${weight}`}
           >
             ${weight}
@@ -160,7 +149,7 @@ export const AccountRow = ({
   reload,
   onReplace,
   onLogin,
-  onWeight,
+  onSettings,
 }) =>
   html`<tr class="agent-account">
     <th scope="row">
@@ -172,7 +161,7 @@ export const AccountRow = ({
       <${AccountStatus} account=${account} />
     </td>
     <td data-label="Weight">
-      <${Weight} account=${account} onWeight=${onWeight} />
+      <${Weight} account=${account} onSettings=${onSettings} />
     </td>
     <td data-label="Usage limits">
       <${UsageWindows}
@@ -187,6 +176,7 @@ export const AccountRow = ({
       <${AccountControls}
         account=${account}
         reload=${reload}
+        onSettings=${onSettings}
         onReplace=${onReplace}
         onLogin=${onLogin}
       />

@@ -142,7 +142,7 @@ export const LinuxCluster = {
     await expect(canvas.getByRole('rowheader', { name: 'MLX' })).toBeVisible();
     await expect(canvas.getByText('Disabled')).toBeVisible();
     await expect(
-      canvas.getByRole('button', { name: 'Manage MLX' })
+      canvas.getByRole('button', { name: 'Enable MLX (local)' })
     ).toBeVisible();
     await expect(
       canvas.getByRole('rowheader', { name: 'Ollama' })

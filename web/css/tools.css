@@ -33,7 +33,23 @@
 .row-state .badge:is(:last-child, :has(+ .tooltip:last-child)) {
   margin-inline-end: 0;
 }
-@container row-cards (width < 40rem) {
+/* Give the action strip space to measure in a shrink-to-fit cell. */
+.agent-account .card-actions {
+  width: 16.25rem;
+}
+@container row-cards (width < 21rem) {
+  .agent-account .usage-lines {
+    grid-template-columns: max-content minmax(0, 1fr) 5ch;
+  }
+}
+/* Account rows need room for usage windows and a separate action strip. */
+.row-cards:has(.agent-account) {
+  --account-rows: 1;
+}
+@container row-cards (width < 40rem) or (style(--account-rows: 1) and (width < 61rem)) {
+  .agent-account .card-actions {
+    width: 100%;
+  }
   .row-cards :is(.table-wrap, .page-scroll) {
     overflow: visible;
   }
