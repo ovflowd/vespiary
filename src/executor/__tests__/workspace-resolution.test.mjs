@@ -535,3 +535,32 @@ for (const attrs of ['', '-diff', 'conflict-marker-size=11']) {
     assert.equal(git(root, ['show', 'HEAD:heading.md']), heading.trim());
   });
 }
+
+for (const append of [true, false]) {
+  it(`prepares a moved changelog before launch (independent additions ${append})`, async t => {
+    const { source, manager } = await setup(t);
+    const task = job('j_log', { metadata: {} });
+    const repo = project(source);
+    const path = 'CHANGELOG.md';
+    const prefix = '## Unreleased\n\n';
+    const original = `${prefix}- Original.\n`;
+    await writeFile(join(source, path), original);
+    git(source, ['add', path]);
+    git(source, ['commit', '-m', 'changelog']);
+    const { root } = await manager.prepare(task, repo);
+    const start = append ? original : prefix;
+    await writeFile(join(root, path), `${start}- Job.\n  More detail.\n`);
+    await writeFile(join(source, path), `${start}- Main.\n`);
+    git(source, ['commit', '-am', 'update']);
+    const updated = await manager.prepare(task, repo);
+    const text = await readFile(join(root, path), 'utf8');
+    assert.equal(updated.baseCommit, git(source, ['rev-parse', 'HEAD']));
+    if (append) {
+      assert.equal(text, `${original}- Main.\n- Job.\n  More detail.\n`);
+      assert.equal(git(root, ['ls-files', '-u']), '');
+    } else {
+      assert.equal(updated.pendingMerge, updated.baseCommit);
+      assert.match(text, /<<<<<<<[\s\S]*Job[\s\S]*Main/);
+    }
+  });
+}

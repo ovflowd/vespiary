@@ -212,6 +212,7 @@ const gitWorkspace = async (runtime, item, project) => {
   for (const note of grant.notes) {
     runtime.log.warn({ jobId: item.id }, note);
   }
+  item.state.job.rebaseQueue = grant.rebaseQueue;
   item.state.job.checkedLater = grant.checkedLater;
   item.state.job.jobChecks = grant.jobChecks;
 
@@ -323,7 +324,7 @@ const agentSigning = async (runtime, item, grant, all) => {
  * @param {TrackedJob} item - Job to check
  * @param {ResolvedJob} resolved - Checkout and project
  * @param {Settings} all - Instance settings
- * @returns {Promise<{ gpu: GpuGrant | null | undefined; scratch: string; reviewExport: boolean; endpoint: AgentEndpoint | null; gate: string[] | null; invocation: Invocation; completionGate: { commands: string[][]; root: string; resumeArgs: string[]; env: string[]; } | undefined; }>}
+ * @returns {Promise<{ gpu: GpuGrant | null | undefined; scratch: string; reviewExport: boolean; endpoint: AgentEndpoint | null; gate: string[] | null; invocation: Invocation; resume: string[]; completionGate: { commands: string[][]; root: string; resumeArgs: string[]; env: string[]; } | undefined; }>}
  * Launch inputs including the selected endpoint and any check or review setup.
  */
 const prepareInvocation = async (runtime, item, resolved, all) => {
@@ -343,9 +344,9 @@ const prepareInvocation = async (runtime, item, resolved, all) => {
   const gate = await gateCommand(runtime, endpoint, job.provider);
 
   const files = runtime.paths.job(job.id);
-  const { commands, permissions } = await invocationChecks(job, resolved, all);
+  const checks = await invocationChecks(job, resolved, all);
   const options = {
-    ...permissions,
+    ...checks.permissions,
     reviewExport,
     instructionFiles: handedInstructions(workspace),
     cwd: reviewExport ? reviewCwd(workspace, scratch) : workspace.cwd,
@@ -365,14 +366,13 @@ const prepareInvocation = async (runtime, item, resolved, all) => {
     detected,
   };
   const invocation = adapter.buildExec(options);
-  const completionGate = commands.length
-    ? gateSpec(
-        commands,
-        adapter.buildExec({ ...options, sessionId: 'VESPIARY_RESUME_SESSION' })
-          .args,
-        runtime.baseEnv,
-        workspace.root
-      )
+  const resume =
+    checks.commands.length || checks.continueWork
+      ? adapter.buildExec({ ...options, sessionId: 'VESPIARY_RESUME_SESSION' })
+          .args
+      : [];
+  const completionGate = checks.commands.length
+    ? gateSpec(checks.commands, resume, runtime.baseEnv, workspace.root)
     : undefined;
   return {
     gpu,
@@ -381,6 +381,7 @@ const prepareInvocation = async (runtime, item, resolved, all) => {
     endpoint,
     gate,
     invocation,
+    resume,
     completionGate,
   };
 };
@@ -408,6 +409,7 @@ export const prepare = async (runtime, item) => {
     endpoint,
     gate,
     invocation,
+    resume,
     completionGate,
   } = await prepareInvocation(runtime, item, resolved, all);
   const signing = await agentSigning(runtime, item, grant, all);
@@ -428,7 +430,7 @@ export const prepare = async (runtime, item) => {
     setup = await setupSpec(runtime, { job, project, workspace });
   }
   item.state.guard = await runtime.workspaces.snapshot(workspace.commonDir);
-  await writeLaunchSpec(runtime, item, {
+  const spec = await writeLaunchSpec(runtime, item, {
     invocation,
     gate: completionGate,
     workspace,
@@ -447,7 +449,11 @@ export const prepare = async (runtime, item) => {
     invocation,
   });
 
-  return { env: { ...env, ...gpuEnv(gpu) }, account, workspace };
+  const launchEnv = { ...env, ...gpuEnv(gpu) };
+  if (resume.length) {
+    item.continuation = { env: launchEnv, spec, args: resume };
+  }
+  return { env: launchEnv, account, workspace };
 };
 
 /** @param {ExecutorRuntime} runtime - Worker

@@ -66,6 +66,22 @@ export const failureKind = ({ failure_kind: stored }) => {
   return kind ? { failureKind: kind } : {};
 };
 
+/** Older nodes keep the last base retry on the active row.
+ * @param {Row} row - Current job
+ * @returns {string|null} Current diagnosis
+ */
+export const visibleError = row => {
+  if (
+    ['queued', 'leased', 'running'].includes(row.state) &&
+    row.error?.startsWith('blocked: stale base')
+  ) {
+    return null;
+  }
+  return row.error
+    ? scrubText(jobError(row.error), Infinity)
+    : (row.error ?? null);
+};
+
 /**
  * Older cancellations kept the recorded actor, which masking would hide.
  * @param {string} error - Stored error
@@ -155,9 +171,7 @@ export const toJob = row => ({
   leaseNode: row.lease_node ?? null,
   leaseExpiresAt: num(row.lease_expires_at),
   exitCode: num(row.exit_code),
-  error: row.error
-    ? scrubText(jobError(row.error), Infinity)
-    : (row.error ?? null),
+  error: visibleError(row),
   resultSummary: row.result_summary ?? null,
   pid: num(row.pid),
   ...memoryOutcome(row),

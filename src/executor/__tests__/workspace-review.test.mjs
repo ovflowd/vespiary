@@ -212,7 +212,7 @@ it('names the newest target an agent merged itself as the base of its work', asy
   git(source, ['commit', '--allow-empty', '-m', 'rewritten']);
   const rewritten = git(source, ['rev-parse', 'HEAD']);
   const kept = await manager.compareTarget(workspace, task, rewritten);
-  assert.deepEqual(kept, { tested: start, conflicts: [] });
+  assert.deepEqual(kept, { tested: start, conflicts: [], kept: true });
 });
 
 for (const conflict of [false, true]) {

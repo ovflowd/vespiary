@@ -48,7 +48,7 @@ export function resumeArgs(args, session) {
  * shorter list of checks if it may run that
  * @param {ResolvedJob} resolved - Checkout and backend
  * @param {Settings} all - Instance defaults
- * @returns {Promise<{ commands: string[][]; permissions: { instructionCwd: string; review: boolean; checkCommands: string[] | undefined; }; }>}
+ * @returns {Promise<{ commands: string[][]; continueWork:boolean; permissions: { instructionCwd: string; review: boolean; checkCommands: string[] | undefined; }; }>}
  * Commands and the launch permissions needed to rerun them.
  */
 export async function invocationChecks(
@@ -83,6 +83,7 @@ export async function invocationChecks(
   }
   return {
     commands,
+    continueWork: gate && workspace.isGit,
     permissions: {
       instructionCwd: workspace.cwd,
       review: job.kind === 'review',

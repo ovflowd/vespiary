@@ -167,6 +167,8 @@ export interface GitGrant {
   notes: string[];
   /** For `job` grants: a review or the merge queue checks the finished work before it lands. */
   checkedLater?: boolean;
+  /** A merge commit would prevent replay of the reviewed range. */
+  rebaseQueue?: boolean;
   /** For `job` grants: the shorter list of checks, when only the merge queue can land the work. */
   jobChecks?: string[][];
 }

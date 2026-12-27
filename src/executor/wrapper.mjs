@@ -40,7 +40,11 @@ import { sandboxedCommand, socketFolders } from './sandbox-probe.mjs';
 import { launchSpecSchema } from './schemas.mjs';
 import { setupInvocation } from './setup-invocation.mjs';
 import { createSupervisor } from './supervisor.mjs';
-import { collectJobOutput, describeExit } from './wrapper-usage.mjs';
+import {
+  collectJobOutput,
+  describeExit,
+  recordGate,
+} from './wrapper-usage.mjs';
 
 /** @import { ChildProcess } from 'node:child_process' */
 /** @import { FileHandle } from 'node:fs/promises' */
@@ -502,14 +506,7 @@ export const runExecWrapper = async options => {
   }
 
   const outcome = describeExit(run, ended, output);
-  if (run.spec.gate) {
-    outcome.gatePassed =
-      ended.exit.code === 0 &&
-      ended.reason === 'exit' &&
-      !ended.setupError &&
-      !ended.exit.configurationError &&
-      !output.isError;
-  }
+  recordGate(run, ended, output, outcome);
   if (run.mergeReport) {
     outcome.mergeReport = run.mergeReport;
     outcome.checkProblems = run.checkProblems;
