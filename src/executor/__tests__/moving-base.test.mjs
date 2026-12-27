@@ -1,3 +1,4 @@
+/** @import { Entry } from '#git/queue/types.d.ts' */
 /** @import { ExecutorHarness } from '#test/types.d.ts' */
 /** @import { Project, Job as JobType } from '#services/models.d.ts' */
 /** @import { Workspace } from '../workspace-types.d.ts' */
@@ -9,6 +10,8 @@ import { it } from 'node:test';
 
 import { failBody } from '#cluster/schemas.mjs';
 import { pathExists } from '#core/file-entry.mjs';
+import { contiguous } from '#git/queue/range-approval.mjs';
+import { assertRange } from '#git/queue/reviewed-range.mjs';
 import {
   cleanupExecutors,
   createExecutorHarness,
@@ -40,7 +43,7 @@ const write = async (dir, files) => {
  * A job that pushes its branch and whose target moves while its agent runs.
  * @param {TestContext} t - Cleanup scope
  * @param {{base?:Record<string,string>,work:Record<string,string>,move:Record<string,string>,overrides?:Record<string,{[key:string]:unknown}>,noSession?:boolean,baseRequeues?:number}} change - Files before the job, of the job and of the target
- * @returns {Promise<{ h: ExecutorHarness; id: string; project: Project; root: string; source: string; start: string; tip: string; done(): ReturnType<typeof waitForState>; again(): Promise<() => ReturnType<typeof waitForState>>; next(metadata?: Record<string, unknown>): Promise<string>; follow(files: Record<string, string>, target?: Record<string, string>, metadata?: Record<string, unknown>): Promise<JobType>; review(): Promise<{ job: JobType & { position?: number; reviewStopped?: true; }; workspace: Workspace; }>; }>}
+ * @returns {Promise<{ h: ExecutorHarness; id: string; project: Project; root: string; source: string; start: string; tip: string; hold(): Promise<string>; commit(files: Record<string,string>): Promise<string>; done(): ReturnType<typeof waitForState>; again(): Promise<() => ReturnType<typeof waitForState>>; next(metadata?: Record<string, unknown>): Promise<string>; follow(files: Record<string, string>, target?: Record<string, string>, metadata?: Record<string, unknown>): Promise<JobType>; review(commit?: string): Promise<{ job: JobType & { position?: number; reviewStopped?: true; }; workspace: Workspace; }>; }>}
  */
 async function movedRun(
   t,
@@ -125,6 +128,8 @@ async function movedRun(
     source,
     start,
     tip,
+    hold,
+    commit,
     /** @returns {ReturnType<typeof waitForState>} The settled job */
     async done() {
       await rm(first);
@@ -181,12 +186,17 @@ async function movedRun(
     },
     /**
      * Check out the review that follows.
+     * @param {string} [revision] - Select the review of this commit
      * @returns {Promise<{ job: JobType & { position?: number; reviewStopped?: true; }; workspace: Workspace; }>}
      */
-    async review() {
+    async review(revision) {
       await h.services.reviews.tick();
       const jobs = await h.services.queue.list();
-      const job = jobs.find(item => item.kind === 'review');
+      const job = jobs.find(
+        item =>
+          item.kind === 'review' &&
+          (!revision || item.metadata.reviewCommit === revision)
+      );
       assert.ok(job);
       const manager = createWorkspaceManager({
         paths: h.paths,
@@ -726,5 +736,71 @@ for (const repair of [false, true]) {
     );
     assert.equal(git(source, ['log', '-1', '--format=%P']), baseCommit);
     assert.equal(git(source, ['show', 'HEAD:README.md']), 'job');
+  });
+}
+
+for (const timing of ['before', 'during']) {
+  it(`reviews the shared base when main advances ${timing} a rebase continuation`, async t => {
+    const run = await movedRun(t, {
+      work: { 'feature.mjs': 'first\n' },
+      move: { upstream: 'main\n' },
+      overrides: {
+        review: { convergence: 'strict' },
+        mergeQueue: {
+          enabled: true,
+          baseBranches: ['main'],
+          mergeMethod: 'rebase',
+        },
+      },
+    });
+    const { h, source, project } = run;
+    const parent = await run.done();
+    assert.equal(parent.state, 'succeeded', parent.error ?? '');
+    const move = { newfile: 'target only\n' };
+    if (timing === 'before') {
+      await run.commit(move);
+    }
+    const pause = await run.hold();
+    const { id } = await h.services.queue.enqueue(
+      {
+        project: project.id,
+        parentId: parent.id,
+        title: 'Continue',
+        prompt: 'Continue.',
+        provider: 'claude',
+      },
+      by
+    );
+    await waitUntil(() => pathExists(join(h.paths.home, 'pid')));
+    await write(h.paths.worktree('demo', id), { 'feature.mjs': 'second\n' });
+    if (timing === 'during') {
+      await run.commit(move);
+    }
+    await rm(pause);
+    const work = await waitForState(h.services, id, ended);
+    assert.equal(work.state, 'succeeded', work.error ?? '');
+    const revision = String(work.metadata.commit);
+    const target = git(source, ['rev-parse', 'main']);
+    const shared = git(source, ['merge-base', target, revision]);
+    assert.equal(shared, run.tip);
+    assert.equal(work.metadata.baseCommit, shared);
+    assert.equal(work.metadata.targetCommit, target);
+    const { workspace } = await run.review(revision);
+    assert.deepEqual(workspace.reviewFiles, ['feature.mjs']);
+    const entry = /** @type {Entry} */ ({
+      id,
+      head: revision,
+    });
+    const { bases } = await contiguous(h.ctx, project, entry, []);
+    assert.deepEqual(bases, [shared]);
+    await assertRange(
+      {
+        cwd: source,
+        env: gitEnv({ PATH: process.env.PATH ?? '', HOME: source }),
+      },
+      { head: revision, reviewedBase: bases[0] },
+      target,
+      'rebase'
+    );
   });
 }

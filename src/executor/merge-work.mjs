@@ -104,17 +104,28 @@ export async function loadMerge(context, workspace, commits, auth) {
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Job worktree
  * @param {{ rebaseQueue?: boolean }} job - Work being prepared or published
- * @param {string} target - New target
- * @returns {Promise<boolean>} Whether to retain the tested branch */
-export const keepLinear = async (context, options, job, target) => {
+ * @param {{target:string,work?:string}} range - New target and snapshot including any pending merge parent
+ * @returns {Promise<string|null>} Shared base for retained work, or null to allow integration */
+export const keepLinear = async (
+  context,
+  options,
+  job,
+  { target, work = 'HEAD' }
+) => {
   if (!job.rebaseQueue) {
-    return false;
+    return null;
   }
   const ancestor = await context.probe(
     ['merge-base', '--is-ancestor', 'HEAD', target],
     options
   );
-  return ancestor === null;
+  if (ancestor !== null) {
+    return null;
+  }
+  // A continuation can start on a parent's branch with the newer target
+  // recorded as its base even though that target is absent from the branch.
+  const shared = await context.run(['merge-base', target, work], options);
+  return shared.trim();
 };
 
 /** Compute a merge without moving the branch or touching the index.

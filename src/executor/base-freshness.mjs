@@ -155,6 +155,11 @@ export async function compareTarget(context, workspace, job, target) {
     target,
     work
   );
+  const range = { target, work };
+  const shared = await keepLinear(context, options, job, range);
+  if (shared) {
+    return { tested: shared, conflicts, kept: true };
+  }
   const { baseCommit } = workspace;
   const base = await context.run(['merge-base', target, work], options);
   const tested = base.trim();
@@ -165,12 +170,11 @@ export async function compareTarget(context, workspace, job, target) {
     options
   );
   const landed = await alreadyThere(context, options, tested, work);
-  const linear = await keepLinear(context, options, job, target);
   const kept = newer === null || landed;
   return {
     tested: kept ? baseCommit : tested,
     conflicts,
-    ...((kept || linear) && { kept: true }),
+    ...(kept && { kept: true }),
   };
 }
 
@@ -213,9 +217,11 @@ export async function integrateBase(context, workspace, job, remote = {}) {
   }
   await loadMerge(context, workspace, [base, 'HEAD'], auth);
   const options = worktreeOptions(context, workspace);
-  const linear = await keepLinear(context, options, job, base);
-  if (linear) {
-    return workspace;
+  const shared = await keepLinear(context, options, job, {
+    target: base,
+  });
+  if (shared) {
+    return { ...workspace, baseCommit: shared };
   }
   const { conflicts, target } = await prepareMerge(context, options, {
     jobId: job.id,
