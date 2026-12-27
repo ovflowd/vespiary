@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { isVespiaryError } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
-import { CREDENTIAL_RETRY_MS, needsCredential } from '#git/credential-wait.mjs';
+import { CREDENTIAL_RETRY_MS } from '#git/credential-wait.mjs';
 import { mainModel } from '#providers/usage.mjs';
 import { RESULT_SUMMARY_CHARS } from '#web/lib/constants.mjs';
 
@@ -18,7 +18,12 @@ import { named } from './landing-rule.mjs';
 import { stopLeft } from './leftovers.mjs';
 import { checkTarget } from './moved-target.mjs';
 import { bestEffort } from './runtime.mjs';
-import { alert, deliverBranch, saveBranch } from './save-branch.mjs';
+import {
+  alert,
+  deliverBranch,
+  PendingPush,
+  saveBranch,
+} from './save-branch.mjs';
 import { settle } from './settle.mjs';
 import { proposeSourceWrite } from './sources.mjs';
 import { saveState } from './state.mjs';
@@ -348,6 +353,13 @@ const putOff = async (runtime, item) => {
       }
     );
   }
+  if (item.state.pendingPush) {
+    await bestEffort(
+      runtime,
+      { what: 'save pending push', jobId: item.id },
+      () => saveState(runtime.paths, item)
+    );
+  }
   item.waitsForGit = true;
   item.finishing = false;
 };
@@ -376,7 +388,8 @@ export const finish = async (runtime, item) => {
     return;
   }
 
-  if (runtime.ctx.clock.now() < (item.nextEndAt ?? 0)) {
+  const started = runtime.ctx.clock.now();
+  if (started < (item.nextEndAt ?? 0)) {
     item.finishing = false;
 
     return;
@@ -412,8 +425,8 @@ export const finish = async (runtime, item) => {
 
     recorded = await conclude(runtime, item, { status, metadata });
   } catch (error) {
-    if (needsCredential(error)) {
-      item.nextEndAt = runtime.ctx.clock.now() + CREDENTIAL_RETRY_MS;
+    if (error instanceof PendingPush) {
+      item.nextEndAt = started + CREDENTIAL_RETRY_MS;
       waits = true;
     } else {
       waits = await endWaits(runtime, item, error);

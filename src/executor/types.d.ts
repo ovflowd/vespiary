@@ -23,6 +23,7 @@ import type { poolGroup } from './pool/cgroup.mjs';
 import type { sampleSlice, sampleCapacityHost } from './pool/index.mjs';
 import type { Declaration } from './tool-policy.mjs';
 import type {
+  FinalizeResult,
   GitConfigPair,
   GuardSnapshot,
   Workspace,
@@ -121,6 +122,9 @@ export interface JobState {
   workspace: Workspace | null;
   guard: GuardSnapshot | null;
   push: boolean;
+  /** Already committed and pinned while waiting for a push credential. */
+  pendingPush?: FinalizeResult;
+  pushCredentialRetries?: number;
   localBranches?: boolean;
   tokenId: string | null;
   /** Written with credentials (MCP config): removed at the end. */

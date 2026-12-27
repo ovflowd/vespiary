@@ -286,15 +286,15 @@ export const finalizeWorkspace = async (context, input) => {
     if (input.branchRules) {
       assertJobBranch(workspace.branch, input.branchRules);
     }
-    await saveIntegration(context, input, options, result);
-    await recordFix(context, input, options, result);
-    if (input.push && result.commit && result.commits > 0) {
-      const published = await publishWorkspaceCommit(
-        context,
-        input,
-        result.commit,
-        options
-      );
+    if (input.pendingPush) {
+      Object.assign(result, input.pendingPush);
+    } else {
+      await saveIntegration(context, input, options, result);
+      await recordFix(context, input, options, result);
+    }
+    const { commit, commits } = result;
+    if (input.push && commit && commits > 0) {
+      const published = await publishCommit(context, input, commit, options);
       Object.assign(result, published, { pushed: true });
     }
   } catch (error) {
@@ -318,7 +318,7 @@ export const finalizeWorkspace = async (context, input) => {
  * @returns {Promise<Published>}
  * The final publication result, including any transport failure.
  */
-const publishWorkspaceCommit = (context, input, commit, options) => {
+const publishCommit = (context, input, commit, options) => {
   const { workspace } = input;
   if (!input.project || !input.branchRules) {
     throw conflict('missing project or branch rules for push');

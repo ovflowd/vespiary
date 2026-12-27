@@ -113,6 +113,9 @@ export const uncommittedNotice = ({ config }, reason, ref) =>
 export const retain = async (context, input, options, result) => {
   const { job, push, pin = push, workspace } = input;
   if (result.commit) {
+    if (result.pushed && input.pendingPush) {
+      await recoveryRef(options, job.id, result.commit, true);
+    }
     if (result.commits > 0 && !result.pushed && pin) {
       const ref = await recoveryRef(options, job.id, result.commit);
       if (ref === null) {

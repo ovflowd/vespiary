@@ -98,6 +98,8 @@ export interface FinalizeInput {
   push: boolean;
   /** Keep the commit reachable for a push that cannot happen now. */
   pin?: boolean;
+  /** Publish this saved result without redoing the commit or integration. */
+  pendingPush?: FinalizeResult;
   retryPush?: boolean;
   gitUser: { name: string; email: string | null };
   /** git config pairs that sign commits, or null. */

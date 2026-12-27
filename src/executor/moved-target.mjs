@@ -64,7 +64,7 @@ const sentBack = (target, task) => ({
 /** Recheck the target after the agent and its checks have stopped.
  * @param {ExecutorRuntime} runtime - Executor
  * @param {TrackedJob} item - Job holding the worktree
- * @returns {Promise<{failure?:Failure,unasked?:string,moved?:Moved}>} Why the
+ * @returns {Promise<{failure?:Failure,unasked?:{reason:string,credential:boolean},moved?:Moved}>} Why the
  * agent has to run again, why nobody could say, or where the target is now */
 export async function checkTarget(runtime, item) {
   const { workspace, job } = item.state;
@@ -101,9 +101,6 @@ export async function checkTarget(runtime, item) {
     const result = await movedTarget(runtime, item, target, grant.checkedLater);
     return result;
   } catch (error) {
-    if (item.state.push && needsCredential(error)) {
-      throw error;
-    }
     const waits = await jailBroke(runtime, error);
     if (waits) {
       // Decided here: who catches this does not try the jail a second time.
@@ -116,6 +113,6 @@ export async function checkTarget(runtime, item) {
       return { failure: { error: reason, retryable: true } };
     }
     runtime.log.warn({ jobId: item.id, reason }, 'could not check the target');
-    return { unasked: reason };
+    return { unasked: { reason, credential: needsCredential(error) } };
   }
 }

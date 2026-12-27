@@ -120,12 +120,14 @@ const scenario = async ({ expireAt, hostDown, integration, outcome }) => {
     h.clock.advance(120_000);
   }
   await finish(runtime, item);
-  if (expireAt) {
+  if (expireAt && outcome?.commits !== 0) {
     const waiting = await h.services.jobs.get(leased.id);
     assert.equal(waiting.state, 'leased');
     assert.equal(waiting.attempts, 0);
     assert.equal(item.waitsForGit, true);
-    assert.equal(inputs.length, 0);
+    assert.equal(inputs.length, 1);
+    assert.equal(inputs[0].push, false);
+    assert.equal(inputs[0].pin, true);
     await h.services.git.updateAccount('demo', { secret: 'new-fake-token' });
     h.clock.advance(30_000);
     await finish(runtime, item);
@@ -164,7 +166,9 @@ for (const expireAt of /** @type {const} */ (['during-run', 'after-refresh'])) {
     assert.equal(done.metadata.committed, true);
     assert.equal(done.metadata.pushed, true);
     assert.equal(done.pushError, null);
-    assert.equal(inputs.length, 1);
+    assert.equal(inputs.length, 2);
+    assert.equal(inputs[1].pendingPush?.commit, commit);
+    assert.equal(inputs[1].push, true);
     assert.equal(inputs[0].gitUser.name, 'Ada');
     assert.deepEqual(inputs[0].branchRules, []);
     assert.equal(alerts.length, 0);
@@ -258,11 +262,14 @@ it('keeps a push for later when nobody judged the branch, and not one the host r
 });
 
 it('says nothing about a push when nothing changed', async () => {
-  const { done } = await scenario({
+  const { done, alerts, inputs } = await scenario({
     expireAt: 'during-run',
     outcome: { commits: 0, committed: false },
   });
   assert.equal(done.state, 'succeeded', done.error ?? '');
+  assert.equal(inputs.length, 1);
+  assert.equal(inputs[0].push, false);
+  assert.equal(alerts.length, 0);
   assert.equal(done.metadata.commits, 0);
   assert.equal(done.pushError, null);
 });
