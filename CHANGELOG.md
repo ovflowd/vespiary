@@ -23,12 +23,25 @@ All notable changes to Vespiary are listed here.
   only stopped standing approvals.
 - Releases up to 0.1.0 ignore the two settings. Set **Approvals needed** back to 1 before you go
   back to one, and update all cluster members before you raise it.
+- Work that waits for a person no longer holds up its branch. It steps aside, the rest lands, and
+  only work that depends on it waits. It is not rebuilt or checked again until it is approved.
+  Work that an agent repaired still holds up its branch.
+- An approval now counts for the reviewed commit, not for one tested candidate. When the target
+  moves, the queue builds the work again, runs the checks again and lands it without asking again,
+  unless an agent or a command had to change something to make it fit, a merge driver such as
+  `union` was needed to avoid a conflict, or the target was rewritten.
+- In a batch, approved work no longer waits for members that are not approved. It leaves the batch
+  and is tested without them.
+- A return to 0.1.0 counts only approvals given for exactly the commit an entry has, so work that
+  was rebuilt after its approval is asked about again there.
 
 ### Fixed
 
 - Jobs that replay or merge branches can now read intermediate file versions in private Git
   projects. Set [`providerOverrides.clone`](docs/configuration.md#full-git-clones) to `full` to
-  have the daemon fill in existing clones and keep them full. The default stays blobless.
+  have the daemon fill in existing clones and keep them full. This also restores project history
+  after a shallow fetch and preserves shallow history from other repositories. The default stays
+  blobless.
   Update all nodes in any order before enabling this option. Older executors ignore it.
 
 - Removing or moving a passkey now also ends the confirmations it gave in the last ten minutes, in

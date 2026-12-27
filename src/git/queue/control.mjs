@@ -14,7 +14,7 @@ import {
   sortEntries,
 } from './edit-entry.mjs';
 import { addReviewed, forgetRemoval } from './enrollment-commands.mjs';
-import { forgetApprovals } from './entry-approvals.mjs';
+import { boundTo, forgetApprovals } from './entry-approvals.mjs';
 import { rejectDuplicate } from './equivalence.mjs';
 import { changeFailed, coversFailed } from './failed-entries.mjs';
 import {
@@ -108,10 +108,11 @@ async function add(ctx, p, lane, { job, input, actor, owner, behind }) {
  * @returns {Promise<boolean>} Whether they had a part in the work */
 async function approve(ctx, lane, input, caller) {
   const own = await assertApprover(ctx, lane, input.id, caller.by);
-  edit(lane.entries, input, caller);
   const entry = /** @type {Entry} */ (
     lane.entries.find(e => e.id === input.id)
   );
+  const bound = entry ? boundTo(lane, entry) : {};
+  edit(lane.entries, input, { ...caller, ...bound });
   const enough = await settle(ctx, lane, entry);
   if (enough) {
     entry.state = 'approved';

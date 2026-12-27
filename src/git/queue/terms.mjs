@@ -1,6 +1,7 @@
 import { VespiaryError, isVespiaryError } from '#core/errors.mjs';
 
 import { needsReconciliation, resetEntry } from './edit-entry.mjs';
+import { unapprove } from './entry-approvals.mjs';
 import { laneFor } from './policy.mjs';
 import { group } from './summary.mjs';
 
@@ -30,10 +31,24 @@ export function pushed({ entries }) {
 
 /** @param {Entry} e - Work with a candidate, checks or an approval
  * @returns {Entry} The same work without them */
-export const restart = e => ({
-  ...resetEntry(e),
-  history: [...(e.history ?? []), restarted].slice(-20),
-});
+export const restart = e => {
+  const next = {
+    ...resetEntry(e),
+    history: [...(e.history ?? []), restarted].slice(-20),
+  };
+  unapprove(next);
+  return next;
+};
+
+/** Waiting work keeps its approvals over a rebuild, but not over other
+ * settings: an earlier release can have changed them and left the approvals.
+ * @param {Entry} e - Queued work
+ * @param {string} terms - Digest of the current settings
+ * @returns {Entry} It without approvals given under other ones */
+const underOwnTerms = (e, terms) => {
+  const kept = e.approvals?.filter(a => !a.terms || a.terms === terms);
+  return kept?.length === e.approvals?.length ? e : { ...e, approvals: kept };
+};
 
 /** The queue outlives a change of its settings. What the old ones allowed does
  * not: no approval, grant, check result or candidate from before counts.
@@ -41,16 +56,17 @@ export const restart = e => ({
  * @param {string} terms - Digest of the current settings
  * @returns {Lane} The same queue if they did not change */
 export function underTerms(lane, terms) {
+  const entries = lane.entries.map(e => underOwnTerms(e, terms));
   if (lane.terms === terms) {
-    return lane;
+    return { ...lane, entries };
   }
-  const busy = pushed(lane);
+  const busy = pushed({ ...lane, entries });
 
   return {
     ...lane,
     terms,
     grant: undefined,
-    entries: lane.entries.map(e =>
+    entries: entries.map(e =>
       e.state === 'waiting' ||
       busy.has(e) ||
       ['Failed', 'Retired'].includes(group(e))

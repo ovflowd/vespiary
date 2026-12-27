@@ -1,5 +1,5 @@
 import { settleBatches } from './batch.mjs';
-import { resetEntry } from './edit-entry.mjs';
+import { isAside, resetEntry } from './edit-entry.mjs';
 import { check, integrate } from './integration.mjs';
 import { transient } from './retry.mjs';
 
@@ -26,8 +26,10 @@ export function restack(lane) {
       delete e.deferred;
       continue;
     }
+    // Nothing is built on work that waits for a person.
     if (
       previous &&
+      !isAside(previous) &&
       previous.candidate === e.base &&
       ['checking', 'needs decision', 'approved', 'landing'].includes(
         previous.state
@@ -106,6 +108,7 @@ export async function prepare(
     ...structuredClone(e),
     stackedOn: parent.id,
     base: parent.candidate,
+    under: parent.under ?? parent.base,
     leader,
   };
   const work = { lane, entry: prepared, cleanup };

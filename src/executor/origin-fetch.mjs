@@ -2,8 +2,7 @@ import { chmod, mkdir, mkdtemp, rename, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { unavailable } from '#core/errors.mjs';
-import { pathExists } from '#core/file-entry.mjs';
-import { readTextFile } from '#core/fs.mjs';
+import { lstatOrNull, readTextFile } from '#core/fs.mjs';
 
 import { GIT_TIMEOUTS, HARDENED_GIT } from './constants.mjs';
 import { chmodNoFollow } from './files.mjs';
@@ -166,6 +165,81 @@ export const readShallow = async gitDir => {
   }
 };
 
+// Quiet, or a line for each of very many refs would be more than we read.
+const BRANCHES = ['--quiet', '--prune', 'origin'];
+
+/**
+ * Git removes the link when it restores all history, or replaces it with a
+ * regular file if only some boundaries remain. Keep that file for other
+ * repositories a job fetched. A job may have cut history again meanwhile.
+ *
+ * @param {OwnRepository} own - The daemon's fetch repository
+ * @param {string} gitDir - The shared git dir
+ * @param {string} shallow - The original boundaries
+ * @returns {Promise<void>}
+ */
+const restoreHistory = async ({ dir, fetch }, gitDir, shallow) => {
+  const file = join(gitDir, 'shallow');
+  const link = join(dir, 'shallow');
+  await symlink(file, link);
+  await fetch(['--unshallow', ...BRANCHES], {
+    timeoutMs: GIT_TIMEOUTS.unshallow,
+  });
+  const left = await lstatOrNull(link);
+  const now = await readShallow(gitDir);
+  if (now === shallow) {
+    if (!left) {
+      await rm(file);
+    } else if (left.isFile()) {
+      await rename(link, file);
+    }
+  }
+};
+
+/**
+ * Check only the branches the host just advertised. A shallow boundary on
+ * one of them appears as a root, hiding its parents from the object walk.
+ *
+ * @param {WorkspaceContext} context - The workspace context
+ * @param {GitOptions} options - The daemon's fetch repository
+ * @param {string} gitDir - The shared git dir
+ * @returns {Promise<void>}
+ */
+const verifyHistory = async (context, options, gitDir) => {
+  const at = { ...options, timeoutMs: GIT_TIMEOUTS.clone };
+  const walk = ['rev-list', '--remotes=origin'];
+  const file = await lstatOrNull(join(gitDir, 'shallow'));
+  if (file) {
+    const shallow = await readShallow(gitDir);
+    if (shallow === null || Buffer.byteLength(shallow) !== file.size) {
+      throw unavailable(
+        'Cannot read the shallow history. Retry the job to download its history.'
+      );
+    }
+    const roots = await context.run([...walk, '--max-parents=0'], at);
+    const boundaries = new Set(shallow.trim().split('\n'));
+    if (
+      roots
+        .trim()
+        .split('\n')
+        .some(id => boundaries.has(id))
+    ) {
+      throw unavailable(
+        'The clone is still shallow. Retry the job to download its history.'
+      );
+    }
+  }
+  const missing = await context.run(
+    [...walk, '--objects', '--quiet', '--missing=print'],
+    at
+  );
+  if (missing.trim()) {
+    throw unavailable(
+      'The clone is missing branch objects. Retry the job to download its history.'
+    );
+  }
+};
+
 /**
  * Asks the host for the project's branches, keeps its answer for the daemon and
  * puts it into the shared clone, without the ones the host no longer has. Also
@@ -186,45 +260,35 @@ export const fetchBranches = async (
 ) => {
   const gitDir = join(repoDir, '.git');
   const shallow = await readShallow(gitDir);
+  // Unshallowing and refetching together can leave intermediate blobs
+  // missing. Start the unfiltered fetch with no refs, even after repair.
+  if (convert && shallow !== null) {
+    await withOwnRepository(context, repoDir, auth, own =>
+      restoreHistory(own, gitDir, shallow)
+    );
+  }
   await withOwnRepository(context, repoDir, auth, async own => {
     const { dir, fetch } = own;
-    // Even --refetch can skip unchanged branches with seeded refs.
     const had = await seedRefs(context, repoDir, convert ? undefined : dir);
-    await symlink(join(gitDir, 'shallow'), join(dir, 'shallow'));
-
-    // Quiet, or a line for each of very many refs would be more than we read.
-    const branches = ['--quiet', '--prune', 'origin'];
-    if (convert) {
-      // Without --refetch Git assumes we have every file of known commits.
-      branches.unshift('--refetch', '--no-filter');
-    }
-    if (shallow === null) {
-      await fetch(branches, convert ? { timeoutMs: GIT_TIMEOUTS.clone } : {});
+    if (convert || shallow === null) {
+      await symlink(join(gitDir, 'shallow'), join(dir, 'shallow'));
+      if (convert) {
+        await fetch(['--refetch', '--no-filter', ...BRANCHES], {
+          timeoutMs: GIT_TIMEOUTS.clone,
+        });
+        await verifyHistory(context, own.options, gitDir);
+      } else {
+        await fetch(BRANCHES);
+      }
     } else {
       try {
-        const timeoutMs = GIT_TIMEOUTS.unshallow;
-        await fetch(['--unshallow', ...branches], { timeoutMs });
-        // Once every commit has its history, git removes the link and not the
-        // file. A job can have cut the history again meanwhile.
-        const left = await pathExists(join(dir, 'shallow'));
-        const now = await readShallow(gitDir);
-        if (!left && now === shallow) {
-          await rm(join(gitDir, 'shallow'));
-        }
-        if (convert && (left || now !== shallow)) {
-          throw unavailable(
-            'The clone is still shallow. Retry the job to download its history.'
-          );
-        }
+        await restoreHistory(own, gitDir, shallow);
       } catch (error) {
-        if (convert) {
-          throw error;
-        }
         context.log.warn(
           { repoDir, err: error },
           'could not fetch the full history'
         );
-        await fetch(branches);
+        await fetch(BRANCHES);
       }
     }
 

@@ -52,8 +52,9 @@ questions offer a written answer or deferral. Use the tool to supply precise cho
   `cancel_review`. `review_allowance` shows the cap for the work item, including approved
   extensions. File minor review findings as follow-ups before landing reviewed work.
 - The merge queue files a decision when the checked candidate needs approval. An explicit
-  `land` option must reference the same tested candidate and project policy. When the base or
-  candidate changes, a new approval is required.
+  `land` option must reference the same tested candidate and project policy. The approval it gives
+  counts for the reviewed commit and review, so a moved target alone does not need a new one
+  ([While work waits](merge-queue.md#while-work-waits)).
 - Use `reauthorize` with an account ID or `accept_terms` with an integration review ID to open
   the owner's credential or acknowledgement workflow. Enter credentials only in the provider
   flow or account credential form. Vespiary verifies the owner's receipt for that target

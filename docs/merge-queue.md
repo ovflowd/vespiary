@@ -285,9 +285,10 @@ Every member keeps its own candidate, built on the member before it. The checks 
 on the last candidate, which contains all members, and once on the base if that fails. One push then
 lands all of them, so each member adds its own commits, with its message, author and job
 trailer. Before the push the leader repeats the review, approval, range and signature
-checks for every member, and compares what each one adds with its reviewed change. With
-per-entry approval, the batch waits until each member is approved. One decision never
-covers another member.
+checks for every member, and compares what each one adds with its reviewed change. One
+decision never covers another member. Work that needs a person and work that does not never
+share a batch, and a batch lands only when each member is approved. If only some are, they leave
+it and are tested again without the ones that [still wait](#while-work-waits).
 
 If the checks fail, or cannot run on the tested commit although the target can run them, the
 queue tests shorter parts of the batch until it finds the first member that breaks them. The
@@ -505,8 +506,8 @@ appears once the target, the settings or a new attempt could change the outcome.
 
 Inspect the two SHAs, review, integration log and check results. Select **Approve Land**
 and verify with an owner passkey, unless you confirmed with it in this browser in the last ten
-minutes. The decision covers only that candidate and base. The CLI, agent tools, chat and bearer tokens cannot grant
-approval themselves;
+minutes. The decision covers the reviewed change: the reviewed commit and its review, under the
+queue's settings. The CLI, agent tools, chat and bearer tokens cannot grant approval themselves;
 [Job pushes and experimental Land](security.md#job-pushes-and-experimental-land) says what that does
 not cover yet. If nobody answers the request within 24 hours, the queue asks again.
 
@@ -514,7 +515,7 @@ Two settings decide how many approvals a landing takes and whose count, under
 **Settings → Git → Landing approvals** for all projects and on a project for its own:
 
 - **Approvals needed** (`landing.minApprovals`), 1 to 5. That many different people have to approve
-  the same candidate on the same base. One person counts once, whatever they approve with.
+  the same reviewed change. One person counts once, whatever they approve with.
 - **Approvals of people who had a part count** (`landing.countOwnApprovals`). This covers everyone
   the records name: whoever wrote, queued or ran again the work itself, an earlier round of it, or
   the failed work it fixes, also through their token or the orchestrator. Someone who only selects
@@ -544,12 +545,12 @@ able to approve while they
 A passkey that belongs to nobody in **People** counts too. The request names what stands in the way.
 
 An approval ends when the person who gave it loses the right (they are removed or are no longer an
-owner), when the passkey it was confirmed with is removed, and with the candidate it was given for.
-Every approval is checked again each time they are counted and right before the push. If the rest
-is no longer enough, nothing lands and the queue asks again. A raised number holds waiting work at
-once. A [standing approval](#standing-approvals) counts as one approval, of its giver, and ends for
-good with its giver's right, its passkey or a change of either setting. The audit log marks an
-approval of your own work with `selfApproved`.
+owner), when the passkey it was confirmed with is removed, and with what
+[changes the work](#while-work-waits). Every approval is checked again each time they are counted
+and right before the push. If the rest is no longer enough, nothing lands and the queue asks again.
+A raised number holds waiting work at once. A [standing approval](#standing-approvals) counts as one
+approval, of its giver, and ends for good with its giver's right, its passkey or a change of either
+setting. The audit log marks an approval of your own work with `selfApproved`.
 
 The queue page shows how far a landing is, such as `1 of 2 approvals (Ada, 10:42)`. Each request is
 answered once, so the queue files the next one for the next person.
@@ -582,7 +583,47 @@ request names the two commits and the `git diff` command that compares them. Run
 your own, not in the project's folder or in Vespiary's clone
 ([why](security.md#your-own-commands-where-jobs-write)).
 
-If the candidate changes, the queue withdraws the request and asks again for the new one.
+If the queue builds a new candidate before enough people approved, it withdraws the request and
+asks again for the new one.
+
+### While work waits
+
+A tested entry that needs a person steps aside. The entries behind it are tested and land, also in
+batches, and only those that depend on it wait. It keeps the state `needs decision`. While it waits
+it is not rebuilt or checked again, so it has one open request however often the target moves. The
+queue files the next one when that expires after 24 hours. A job that leaves a batch is asked
+about once more, by itself.
+
+Work that an agent repaired does not step aside. What it wrote counts only on the target it was
+written for, so the entry holds up its branch until someone decides.
+
+Once enough people approve it, it goes back in line. If the target moved, the queue first builds it
+again on the new target and runs the checks again, and then lands it without asking again.
+Approvals given before and after the target moved count together. They stay only while the work is
+what they were given for:
+
+- Git applied the reviewed change on its own. If an agent or a regenerate command had to write any
+  part of the new candidate, or an agent repaired a failed check, the approvals are gone and the
+  queue asks about the new commit. An approval of such a commit holds for that commit only.
+- No merge driver of the target was needed. If `.gitattributes` names one such as `union`, and
+  the change would conflict without it, lines would land together that nobody saw together, so the
+  queue asks again.
+- The reviewed commit, its review and the settings are the same. A new commit, a new review,
+  another target branch or project source, or a
+  [changed setting](#change-the-settings) drops them.
+- The target only moved on. If it was rewritten, so that the commit below the approved candidate
+  is gone from it, the queue asks again.
+
+What is pushed still has to show exactly the reviewed change ([What may land](#what-may-land)),
+and its checks have to pass.
+
+When the queue tries an entry again on its own, for example after a lost worker or a batch that
+broke up, its approvals stay. **Retry**, a parked or failed entry and a push that turned out not to
+have landed drop them.
+
+Releases up to 0.1.0 still find waiting work as `needs decision`, but hold up the branch for it
+again. After a return to one, only an approval given for exactly the commit an entry has counts.
+An approval that was carried to a rebuilt commit does not, so it asks for that one again.
 
 ### Standing approvals
 
@@ -613,8 +654,8 @@ yes holds the job, as [above](#authorize-landing).
 
 Where there is no proof to be had, such as on another host, an unprotected branch, a rule without a
 required check or a failed check, the standing approval does not apply to that candidate: the queue
-asks you to approve it, and the row says why. It stays your decision until the queue builds a new
-candidate.
+asks you to approve it, and the row says why. The entry [steps aside](#while-work-waits) and stays
+your decision.
 
 ### Change the settings
 

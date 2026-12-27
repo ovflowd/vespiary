@@ -302,6 +302,8 @@ function undecide(e) {
   e.checks = [];
   delete e.actor;
   unapprove(e);
+  delete e.aside;
+  delete e.ready;
   delete e.decisionRef;
   // The batch gets another tip, which has checks of its own.
   delete e.unproven;

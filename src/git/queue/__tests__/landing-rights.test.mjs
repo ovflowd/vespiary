@@ -854,22 +854,19 @@ for (const driver of DRIVERS) {
       const parked = await entry(repo);
       assert.equal(parked.state, 'needs decision');
       assert.match(String(parked.reason), ASKS);
+      // The other job lands, and the one turned down waits as it was.
       const behind = await entry(repo, 'two');
-      assert.equal(behind.state, 'waiting');
+      assert.equal(behind.state, 'landed', behind.reason);
       const after = await main(repo);
-      assert.equal(after, before);
-      const none = await openRequests(repo);
-      assert.equal(none.length, 0);
-      // Built again on a moved target, the answer is still theirs.
+      assert.notEqual(after, before);
       await moveTarget(repo);
-      const rebuilt = await entry(repo);
-      assert.match(String(rebuilt.candidate), /^[a-f0-9]{40}$/);
-      assert.notEqual(rebuilt.candidate, first.candidate);
-      assert.equal(rebuilt.state, 'needs decision');
+      const still = await entry(repo);
+      assert.equal(still.candidate, first.candidate);
+      assert.equal(still.state, 'needs decision');
       const held = await repo.run('log', '--format=%s', '-1', 'main');
       assert.equal(held, 'moved');
-      const again = await openRequests(repo);
-      assert.equal(again.length, 1);
+      const none = await openRequests(repo);
+      assert.equal(none.length, 0);
       await assert.rejects(approve(repo, ADA), { message: /turned this down/ });
       const { id } = await entry(repo);
       const withdraw = /** @type {const} */ ('withdraw-rejection');

@@ -7,7 +7,7 @@ import { policyFor as reviewPolicyFor } from '#services/review/policy.mjs';
 /** @import { Coverage } from './containment.mjs' */
 
 import { landingRange } from './batch.mjs';
-import { needsReconciliation } from './edit-entry.mjs';
+import { isAside, needsReconciliation } from './edit-entry.mjs';
 import { effortsOf } from './entry-work.mjs';
 import { leaseKey } from './lease.mjs';
 import {
@@ -118,9 +118,11 @@ export function nextEntry(lane) {
     return;
   }
   return (
+    lane.entries.find(e => e.inFlight) ??
     lane.entries.find(
       e =>
         !e.stackedOn &&
+        !isAside(e) &&
         [
           'checking',
           'rebasing',

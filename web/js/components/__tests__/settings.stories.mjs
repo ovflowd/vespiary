@@ -65,6 +65,7 @@ const schemas = {
   gitPolicy: gitPolicySchema,
   instance: instanceSchema,
   janitor: janitorSchema,
+  landing: landingSchema,
   mergeQueue: mergeQueueSchema,
   security: securitySchema,
   messaging: messagingSchema,
@@ -130,7 +131,7 @@ export default {
         return Response.json({ value: { limits: { memoryMax: null } } });
       }
       // The merge queue page shows a project's landing approvals too.
-      if (url.pathname.endsWith('/settings/landing')) {
+      if (section !== 'landing' && url.pathname.endsWith('/settings/landing')) {
         return Response.json({ value: landingSchema.parse(undefined) });
       }
       if (url.pathname.endsWith(`/settings/${section}`)) {
@@ -777,6 +778,13 @@ export const GitPolicySpacing = sectionSpacing('gitPolicy', 1);
 export const GitPolicyInactive = {
   args: { section: 'gitPolicy', tab: 'general' },
   play: async ({ canvas }) => {
+    await canvas.findByRole('tab', { name: 'General' });
+    // Its own group keeps its name, and a narrow window lists it under More.
+    const groups = [
+      ...canvas.queryAllByRole('tab'),
+      ...canvas.queryAllByRole('option'),
+    ].map(item => item.textContent);
+    await expect(groups).toContain('Landing');
     const delivery = await canvas.findByRole('combobox', {
       name: 'Deliver work as',
     });
@@ -788,6 +796,24 @@ export const GitPolicyInactive = {
         /Saved for later\. Vespiary does not run these yet\./
       );
     }
+  },
+};
+
+/** The two settings of who approves a landing, under the section's name.
+ *
+ * @type {StoryObj<typeof SettingsPage>}
+ */
+export const LandingApprovals = {
+  args: { section: 'landing', tab: '' },
+  play: async ({ canvas }) => {
+    const needed = await canvas.findByLabelText('Approvals needed');
+    await expect(needed).toHaveValue(1);
+    await expect(
+      canvas.getByLabelText('Approvals of people who had a part count')
+    ).not.toBeChecked();
+    await expect(
+      canvas.getByRole('heading', { name: 'Landing approvals' })
+    ).toBeVisible();
   },
 };
 

@@ -279,6 +279,36 @@ export const Approvals = tab(
   }
 );
 
+/** It stepped aside: the work behind it goes on, and nothing queues up behind
+ * it. */
+export const WaitingAside = tab(
+  '',
+  [
+    entry('j_1', 'needs decision', {
+      candidate: '26dab488'.repeat(5),
+      aside: true,
+      counted: [{ name: 'Ada', at: approvedAt }],
+      needed: 2,
+    }),
+    // As the queue's summary sends rebuilt work that only waits for its push.
+    entry('j_2', 'approved', {
+      candidate: '26dab488'.repeat(5),
+      ready: true,
+    }),
+    entry('j_3', 'checking'),
+  ],
+  async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByText(/^1 of 2 approvals \(Ada, /)).toBeVisible();
+    await expect(canvas.getByText('Approved, about to land')).toBeVisible();
+    await expect(canvas.queryAllByText('Blocked')).toHaveLength(1);
+    await expect(
+      canvas.getAllByRole('button', { name: /^Approve Land/ })
+    ).toHaveLength(1);
+    await expect(canvas.queryByText(/^Behind /)).toBeNull();
+    await expectNoOverflow(canvasElement);
+  }
+);
+
 /** One request and one confirmation cover the whole group.
  * @param {string} name - Button
  * @param {string} title - Dialog title

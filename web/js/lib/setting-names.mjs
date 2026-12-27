@@ -119,6 +119,8 @@ const NAMES = /** @type {Record<string, string>} */ ({
   'dashboard.paneStreamsPerPrincipal': 'Live consoles per person',
   'dashboard.paneStreamsTotal': 'Live consoles in total',
   'dashboard.sessionTtlHours': 'Sign out when unused for (hours)',
+  // Git policy's own group, not the section of the same key.
+  'gitPolicy.landing': 'Landing',
   'gitPolicy.landing.baseBranches': 'Protected branches',
   'executor.launcher': 'Start jobs with',
   'executor.limits.memoryMax': 'Memory per job',

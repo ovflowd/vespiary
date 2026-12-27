@@ -1,4 +1,5 @@
 import { approver } from './approvals.mjs';
+import { allowLanding, askFor, stepOut } from './aside.mjs';
 import {
   candidateFor,
   dissolve,
@@ -14,7 +15,6 @@ import { beyondBatch } from './failure-cause.mjs';
 import { enqueueChecks } from './integration.mjs';
 import { UnknownSwap } from './land.mjs';
 import { ApprovalEnded } from './landing-approval.mjs';
-import { requestLanding } from './landing-decision.mjs';
 import { transient } from './retry.mjs';
 import { ciReady, holdGranted } from './standing-grant.mjs';
 import { failureText } from './summary.mjs';
@@ -112,7 +112,7 @@ export function failBatch({ lane, entry: e }, policy, error) {
  * @param {Policy} policy - Batch limits */
 async function collect(ctx, p, { lane, entry: e, cleanup, batch }, policy) {
   const now = ctx.clock.now();
-  const ungranted = await needingDecisions(ctx, lane, { leader: e, policy });
+  const apart = await unlikeLeader(ctx, lane, { leader: e, policy });
   /** Work that needs its own decision must not hold back work that does not.
    * @param {Entry} item - Waiting work
    * @returns {boolean}
@@ -121,7 +121,7 @@ async function collect(ctx, p, { lane, entry: e, cleanup, batch }, policy) {
   const fits = item =>
     !batch.skipped?.includes(item.id) &&
     (item.retryAt ?? 0) <= now &&
-    !ungranted.has(item);
+    !apart.has(item);
   for (;;) {
     const units = landingUnits(lane, e);
     const last = /** @type {Entry} */ (units.at(-1));
@@ -167,15 +167,16 @@ async function collect(ctx, p, { lane, entry: e, cleanup, batch }, policy) {
 /** @param {ModuleContext} ctx - Leader
  * @param {Lane} lane - Current queue
  * @param {{leader:Entry,policy:Policy}} batch - Its first member and limits
- * @returns {Promise<Set<Entry>>} Waiting work that would hold up a leader which is approved already */
-async function needingDecisions(ctx, lane, { leader, policy }) {
+ * @returns {Promise<Set<Entry>>} Waiting work that needs a person where the
+ * leader does not, or the other way round */
+async function unlikeLeader(ctx, lane, { leader, policy }) {
   /** @type {Set<Entry>} */
   const found = new Set();
   const approved = await approver(ctx, lane, leader, policy);
-  for (const item of approved ? lane.entries : []) {
+  for (const item of lane.entries) {
     if (item.state === 'waiting') {
       const who = await approver(ctx, lane, item, policy);
-      if (!who) {
+      if (Boolean(who) !== Boolean(approved)) {
         found.add(item);
       }
     }
@@ -319,20 +320,12 @@ async function accept(ctx, { lane, entry: e, batch }, { policy, sourceHash }) {
 async function decide(ctx, p, { lane, entry: e }, policy) {
   const units = landingUnits(lane, e);
   const held = await holdGranted(ctx, p, { lane, entry: e }, policy);
-  /** @type {(string|undefined)[]} */
-  const actors = [];
-  for (const entry of units) {
-    // The required CI of the tested commit already passed.
-    const rules = { ...policy, waitForRequiredCI: false };
-    await requestLanding(ctx, p, { lane, entry, held }, rules);
-    const who = await approver(ctx, lane, entry, policy);
-    actors.push(who);
-  }
-  if (held || !actors.every(Boolean)) {
+  const actors = await askFor(ctx, p, { lane, units, held }, policy);
+  if (!actors.every(Boolean)) {
+    stepOut(lane, units, actors);
     return;
   }
-  for (const [index, item] of units.entries()) {
-    item.actor = actors[index];
-    item.state = 'landing';
+  if (!held) {
+    allowLanding(e, units, /** @type {string[]} */ (actors));
   }
 }

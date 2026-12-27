@@ -216,7 +216,26 @@ const skip = await (async () => {
 
 describe('the first clone of a project, with an agent user', { skip }, () => {
   it('lets no job write into clones before they are closed', async t => {
-    const { prepare, paths, ran, planted, got } = await setup(t);
+    const { prepare, paths, ran, planted, got, user, source } = await setup(t);
+    // Some Git versions set setgid on refs/heads in a group clone. Require
+    // the same inheritance as Git itself under the daemon's umask.
+    const control = join(user, 'control');
+    const previous = process.umask(0o007);
+    try {
+      git(user, [
+        'clone',
+        '--quiet',
+        '--no-checkout',
+        '--config',
+        'core.sharedRepository=group',
+        `file://${source}`,
+        control,
+      ]);
+    } finally {
+      process.umask(previous);
+    }
+    const heads = await modeOf(join(control, '.git/refs/heads'));
+    assert.equal(Number.parseInt(heads, 8) & ~0o2000, 0o770);
     const both = [{ name: 'demo' }, { name: 'other' }];
     const results = await prepare(both).done;
     const entered = await got();
@@ -239,7 +258,7 @@ describe('the first clone of a project, with an agent user', { skip }, () => {
         ['.git/info', '750'],
         ['.git/hooks', '750'],
         ['.git/objects', '770'],
-        ['.git/refs/heads', '770'],
+        ['.git/refs/heads', heads],
       ]) {
         const found = await modeOf(join(repo, file));
         assert.equal(found, mode, file);

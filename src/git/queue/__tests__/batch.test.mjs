@@ -468,7 +468,7 @@ it('asks about a change the target took back without holding up its batch', asyn
 it('tests the rest again after a member leaves', async () => {
   await using t = await createTestServices();
   const repo = await lab(t, { ...policy, approvalMode: 'per-entry' });
-  const { ctx, p } = repo;
+  const { ctx } = repo;
   const ids = await submitAll(repo, ['a', 'b', 'c']);
   await settle(repo, async () => {
     const entries = await entriesOf(repo);
@@ -485,7 +485,6 @@ it('tests the rest again after a member leaves', async () => {
     'person:operator',
     true
   );
-  await processProject(ctx, p);
   const waiting = await entriesOf(repo);
   assert.equal(waiting.get(ids.a)?.state, 'approved');
   await control(ctx, { action: 'remove', id: ids.b }, 'operator', true);
@@ -499,37 +498,34 @@ it('tests the rest again after a member leaves', async () => {
   assert.equal(main.at(-1), 'target');
 });
 
-it('lands a batch only after every member is approved', async () => {
+it('lands the approved member of a batch without the one that waits', async () => {
   await using t = await createTestServices();
   const repo = await lab(t, { ...policy, approvalMode: 'per-entry' });
-  const { ctx, p } = repo;
+  const { ctx } = repo;
   const ids = await submitAll(repo, ['a', 'b']);
   await settle(repo, async () => {
     const entries = await entriesOf(repo);
     return Boolean(entries.get(ids.b)?.decisionRef);
   });
-  for (const [name, state] of /** @type {const} */ ([
-    ['a', 'approved'],
-    ['b', 'landing'],
-  ])) {
+  const tested = await entriesOf(repo);
+  const a = tested.get(ids.a);
+  assert.ok(a);
+  const approval = await t.services.approvals.get(String(a.decisionRef));
+  assert.match(JSON.stringify(approval), /lands together with/);
+  await control(
+    ctx,
+    { action: 'approve', id: a.id, expected: a.base, candidate: a.candidate },
+    'person:operator',
+    true
+  );
+  await settle(repo, async () => {
     const entries = await entriesOf(repo);
-    const e = entries.get(ids[name]);
-    assert.ok(e);
-    const approval = await t.services.approvals.get(String(e.decisionRef));
-    assert.match(JSON.stringify(approval), /lands together with/);
-    await control(
-      ctx,
-      { action: 'approve', id: e.id, expected: e.base, candidate: e.candidate },
-      'person:operator',
-      true
-    );
-    await processProject(ctx, p);
-    const next = await entriesOf(repo);
-    assert.equal(next.get(ids.a)?.state, state);
-  }
-  await processProject(ctx, p);
+    return entries.get(ids.a)?.state === 'landed';
+  });
   const main = await subjects(repo);
-  assert.deepEqual(main.slice(-2), ['a', 'b']);
+  assert.equal(main.at(-1), 'a');
+  const left = await entriesOf(repo);
+  assert.equal(left.get(ids.b)?.state, 'needs decision');
 });
 
 it('drops only the member whose branch moved right before the push', async () => {
