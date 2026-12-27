@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { isVespiaryError } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
 import { watchPush } from '#git/branches/ownership.mjs';
+import { needsCredential } from '#git/credential-wait.mjs';
 import { deliver, SHORT_CHECKS_ONLY } from '#git/delivery.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { prepareTransport } from '#git/transport.mjs';
@@ -61,6 +62,9 @@ const finalAccess = async (runtime, item, unasked) => {
       );
       return access;
     } catch (error) {
+      if (item.state.push && needsCredential(error)) {
+        throw error;
+      }
       offline = scrubError(error, 1000);
     }
   }
@@ -190,6 +194,9 @@ const finalize = async (runtime, item, workspace, unasked) => {
     });
     return checked;
   } catch (error) {
+    if (needsCredential(error)) {
+      throw error;
+    }
     return {
       commit: null,
       commits: 0,

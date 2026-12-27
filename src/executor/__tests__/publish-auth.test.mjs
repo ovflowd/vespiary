@@ -23,6 +23,7 @@ import { pathToFileURL } from 'node:url';
 import { pathExists } from '#core/file-entry.mjs';
 import { isAccessible } from '#core/fs.mjs';
 import { shellJoin } from '#core/shell.mjs';
+import { CREDENTIAL_RETRY_MS } from '#git/credential-wait.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { appKey } from '#test/app-key.mjs';
 import {
@@ -43,6 +44,7 @@ import { pushJob } from '../push-job.mjs';
 import { createWorkspaceManager } from '../workspace.mjs';
 import { backend } from './fixtures/git-backend.mjs';
 
+/** @import { ExecutorHarness } from '#test/types.d.ts' */
 /** @import {Workspace} from '../types.d.ts' */
 /** @import {Server as HttpsServer} from 'node:https' */
 /** @import {RequestListener, ServerResponse, IncomingMessage} from 'node:http' */
@@ -507,6 +509,39 @@ it('contacts HTTPS for an SSH origin with a prepared HTTPS account', async t => 
 /** @typedef {{fault?:Fault,expiresAt?:number}} Breakage */
 
 /**
+ * Watch the executor ask again for its grant with the same job still running.
+ * @param {ExecutorHarness} h - Test harness
+ * @param {ReturnType<typeof h.executor>} executor - Lease holder
+ * @param {string} id - Job
+ */
+const restoreLogin = async (h, executor, id) => {
+  // The initial clone has one grant. Each subsequent base check asks again.
+  for (let round = 1; round <= 4; round++) {
+    await waitUntil(
+      async () => {
+        const grants = await h.services.audit.list({
+          action: 'git.grant',
+          actor: `job:${id}`,
+        });
+        return grants.length > round;
+      },
+      { what: 'another request for a Git credential' }
+    );
+    const waiting = await h.services.jobs.get(id);
+    assert.equal(waiting.state, 'running');
+    assert.equal(waiting.attempts, 0);
+    if (round === 4) {
+      await h.services.git.updateAccount('demo', {
+        secret: 'secret',
+        expiresAt: null,
+      });
+    }
+    await executor.beat();
+    h.clock.advance(CREDENTIAL_RETRY_MS);
+  }
+};
+
+/**
  * Finish a job on a Git host that starts to fail while its agent works.
  * @param {TestContext} t - Cleanup scope
  * @param {Breakage} breakage - What stops working
@@ -563,6 +598,9 @@ const brokenRun = async (t, { fault, expiresAt }) => {
   broken = true;
   await accounts.updateAccount(account.id, { expiresAt });
   await rm(pause);
+  if (expiresAt) {
+    await restoreLogin(h, executor, id);
+  }
   const done = await waitForState(h.services, id, [
     'succeeded',
     'failed',
@@ -570,7 +608,7 @@ const brokenRun = async (t, { fault, expiresAt }) => {
   ]);
   assert.equal(done.state, 'succeeded', done.error ?? '');
   assert.equal(done.attempts, 0);
-  assert.equal(done.metadata.pushed, false);
+  assert.equal(done.metadata.pushed, Boolean(expiresAt));
   return {
     done,
     /**
@@ -603,8 +641,13 @@ const brokenRun = async (t, { fault, expiresAt }) => {
 const unauthorized = res =>
   res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Git"' }).end();
 
+it('waits for an expired credential and pushes without running the agent again', async t => {
+  const run = await brokenRun(t, { expiresAt: 1 });
+  assert.equal(run.done.pushError, null);
+  assert.equal(run.tip(), run.done.metadata.commit);
+});
+
 for (const [name, breakage] of /** @type {[string,Breakage][]} */ ([
-  ['login that expired', { expiresAt: 1 }],
   ['revoked login', { fault: (_req, res) => unauthorized(res) }],
   [
     'revoked login of a public repository',

@@ -42,9 +42,6 @@ const PUSH_AGAIN = String.raw`use Push again on the job's page \(CLI: vespiary j
  */
 const saved = next =>
   new RegExp(`^The work is saved on node \\S+ but not pushed: .+\\. ${next}$`);
-const signIn = saved(
-  `Sign in to the Git host again with an account that may push to this repository, then ${PUSH_AGAIN}\\.`
-);
 const hostAway = saved(`Once the Git host answers, ${PUSH_AGAIN}\\.`);
 
 /**
@@ -123,6 +120,16 @@ const scenario = async ({ expireAt, hostDown, integration, outcome }) => {
     h.clock.advance(120_000);
   }
   await finish(runtime, item);
+  if (expireAt) {
+    const waiting = await h.services.jobs.get(leased.id);
+    assert.equal(waiting.state, 'leased');
+    assert.equal(waiting.attempts, 0);
+    assert.equal(item.waitsForGit, true);
+    assert.equal(inputs.length, 0);
+    await h.services.git.updateAccount('demo', { secret: 'new-fake-token' });
+    h.clock.advance(30_000);
+    await finish(runtime, item);
+  }
   const done = await h.services.jobs.get(leased.id);
   return {
     done,
@@ -148,41 +155,43 @@ it('records the branch that a push had to use instead', async () => {
   assert.equal(done.metadata.landedTip, commit);
 });
 
-for (const [name, options, step] of /** @type {const} */ ([
-  [
-    'the login expires while the agent runs',
-    { expireAt: 'during-run' },
-    signIn,
-  ],
-  [
-    'the login expires after the base check',
-    { expireAt: 'after-refresh' },
-    signIn,
-  ],
-  ['the host is down at the end', { hostDown: true }, hostAway],
-])) {
-  it(`commits finished work and explains the missing push when ${name}`, async () => {
-    const { done, inputs, alerts } = await scenario(options);
+for (const expireAt of /** @type {const} */ (['during-run', 'after-refresh'])) {
+  it(`waits for a replacement credential and pushes once (expiry ${expireAt})`, async () => {
+    const { done, inputs, alerts } = await scenario({ expireAt });
     assert.equal(done.state, 'succeeded', done.error ?? '');
     assert.equal(done.attempts, 0);
     assert.equal(done.metadata.commit, commit);
     assert.equal(done.metadata.committed, true);
-    assert.equal(done.metadata.pushed, false);
-    assert.match(done.pushError ?? '', step);
-    const [input, ...others] = inputs;
-    assert.equal(others.length, 0);
-    assert.equal(input.push, false);
-    assert.equal(input.pin, true);
-    assert.equal(input.account, null);
-    assert.equal(input.gitUser.name, 'Ada');
-    assert.deepEqual(input.branchRules, []);
-    assert.ok(
-      alerts.some(({ data }) =>
-        String(data.text).startsWith('The work is saved on node ')
-      )
-    );
+    assert.equal(done.metadata.pushed, true);
+    assert.equal(done.pushError, null);
+    assert.equal(inputs.length, 1);
+    assert.equal(inputs[0].gitUser.name, 'Ada');
+    assert.deepEqual(inputs[0].branchRules, []);
+    assert.equal(alerts.length, 0);
   });
 }
+
+it('commits finished work and explains the missing push when the host is down', async () => {
+  const { done, inputs, alerts } = await scenario({ hostDown: true });
+  assert.equal(done.state, 'succeeded', done.error ?? '');
+  assert.equal(done.attempts, 0);
+  assert.equal(done.metadata.commit, commit);
+  assert.equal(done.metadata.committed, true);
+  assert.equal(done.metadata.pushed, false);
+  assert.match(done.pushError ?? '', hostAway);
+  const [input, ...others] = inputs;
+  assert.equal(others.length, 0);
+  assert.equal(input.push, false);
+  assert.equal(input.pin, true);
+  assert.equal(input.account, null);
+  assert.equal(input.gitUser.name, 'Ada');
+  assert.deepEqual(input.branchRules, []);
+  assert.ok(
+    alerts.some(({ data }) =>
+      String(data.text).startsWith('The work is saved on node ')
+    )
+  );
+});
 
 for (const [name, error, step] of /** @type {const} */ ([
   [
@@ -261,12 +270,12 @@ it('says nothing about a push when nothing changed', async () => {
 it('gives the merge queue the bare reason for an integration that was not pushed', async () => {
   const { done } = await scenario({
     integration: true,
-    expireAt: 'during-run',
+    outcome: { pushed: false, error: 'git transport failed: network error' },
   });
   assert.equal(done.state, 'succeeded', done.error ?? '');
   assert.equal(done.metadata.commit, commit);
   assert.equal(done.metadata.pushed, false);
-  assert.match(done.pushError ?? '', /^git credential expired/);
+  assert.equal(done.pushError, 'git transport failed: network error');
 });
 
 for (const integration of [false, true]) {

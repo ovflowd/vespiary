@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 
 import { CLI_REFRESH_MS } from '#git/cli-tokens.mjs';
+import { CREDENTIAL_RETRY_MS } from '#git/credential-wait.mjs';
 import { doctorChecks } from '#git/doctor.mjs';
 import { buildGrant } from '#git/grant.mjs';
 import { createGitModule } from '#git/index.mjs';
@@ -32,7 +33,16 @@ it('starts one landing worker even with a stored automatic grant', async test =>
   try {
     assert.deepEqual(
       timer.mock.calls.map(call => call.arguments[1]),
-      [5000, CLI_REFRESH_MS, 5000, 30000, 60000, 15000, 5000]
+      [
+        5000,
+        CLI_REFRESH_MS,
+        CREDENTIAL_RETRY_MS,
+        5000,
+        30000,
+        60000,
+        15000,
+        5000,
+      ]
     );
   } finally {
     await git.stop?.();

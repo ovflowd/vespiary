@@ -3,7 +3,7 @@ import { commandFailure, minimalEnv, runCommand } from '#core/process.mjs';
 import { scrubError, scrubRecord, scrubText } from '#core/scrub.mjs';
 import { shownGit } from '#executor/git-said.mjs';
 
-import { cliHealth } from './cli-tokens.mjs';
+import { CLI_SESSION_HINT, cliHealth } from './cli-tokens.mjs';
 import {
   EXPIRY_WARNING_MS,
   PROBE_TIMEOUT_MS,
@@ -388,6 +388,9 @@ export const testAccount = async (deps, idOrLabel) => {
     };
   }
 
+  if (account.method === 'cli') {
+    check.detail += `. ${CLI_SESSION_HINT}`;
+  }
   return deps.services.git.recordAccountCheck(account.id, {
     check,
     expiresAt,

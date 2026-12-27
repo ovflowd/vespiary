@@ -8,7 +8,12 @@ import { z } from 'zod';
 import { which } from '#cli/system.mjs';
 import { cliMissing, missingCliMessage } from '#core/cli-missing.mjs';
 import { EXIT_CANNOT_START } from '#core/constants.mjs';
-import { invalid, isVespiaryError, unavailable } from '#core/errors.mjs';
+import {
+  invalid,
+  isVespiaryError,
+  unavailable,
+  VespiaryError,
+} from '#core/errors.mjs';
 import { minimalEnv, runCommand } from '#core/process.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { readLoginOutput } from '#providers/login-output.mjs';
@@ -212,6 +217,17 @@ export const exists = async path => {
 };
 
 /**
+ * Only positive evidence that a login is missing or refused invalidates
+ * the shared credential.
+ */
+export class LoginRefused extends VespiaryError {
+  /** @param {string} message - Safe sign-in instructions */
+  constructor(message) {
+    super('E_INVALID', message);
+  }
+}
+
+/**
  * Keep spawn and missing-helper errors distinct from an absent token.
  * @param {GitCli} cli - Tool name
  * @param {string} bin - Actual executable
@@ -221,6 +237,16 @@ export const exists = async path => {
 const checkTokenCommand = (cli, bin, env, result) => {
   if (cliMissing(result, bin, env)) {
     throw unavailable(missingCliMessage(cli));
+  }
+  if (
+    result.code === 1 &&
+    /^\s*(?:-\s*)?(?:no oauth token found(?: for .+)?|you are not logged (?:into|in to) .+|no token found for .+|the token in .+ is invalid|invalid_grant)[.!]?\s*$/im.test(
+      result.stderr.trim()
+    )
+  ) {
+    throw new LoginRefused(
+      `${cli} has no token for this sign-in, sign in again`
+    );
   }
   if (
     result.code === null ||
@@ -254,6 +280,9 @@ const glabToken = async (bin, host, env) => {
     return password;
   }
 
+  if (helper.code !== 0) {
+    throw unavailable('glab has no token available right now, retry later');
+  }
   return '';
 };
 
@@ -272,8 +301,10 @@ const ghToken = async (bin, host, env) => {
     timeoutMs: CLI_TOKEN_TIMEOUT_MS,
   });
   checkTokenCommand('gh', bin, env, status);
-  if (status.code !== 0) {
-    return '';
+  // A silent failure is ambiguous. Ask for the token to distinguish an
+  // explicit missing login, but never accept it after a failed status.
+  if (status.code !== 0 && status.stderr.trim()) {
+    throw unavailable('gh could not check the login, retry later');
   }
 
   const result = await runCommand(bin, ['auth', 'token', '--hostname', host], {
@@ -282,7 +313,10 @@ const ghToken = async (bin, host, env) => {
   });
 
   checkTokenCommand('gh', bin, env, result);
-  return result.code === 0 ? result.stdout.trim() : '';
+  if (status.code !== 0 || result.code !== 0) {
+    throw unavailable('gh has no token available right now, retry later');
+  }
+  return result.stdout.trim();
 };
 
 /**
@@ -298,8 +332,11 @@ export const readCliToken = async ({ cli, host, dir, bin, env }) => {
   const cliEnvironment = cliEnv(dir, env);
   const read = cli === 'gh' ? ghToken : glabToken;
   const token = await read(bin ?? cli, host, cliEnvironment);
-  if (!TOKEN_PATTERN.test(token)) {
-    throw invalid(
+  if (token && !TOKEN_PATTERN.test(token)) {
+    throw unavailable(`${cli} returned an unreadable token, retry later`);
+  }
+  if (!token) {
+    throw new LoginRefused(
       `${cli} has no token for ${host} in this sign-in: sign the account in again`
     );
   }

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import { isVespiaryError } from '#core/errors.mjs';
 import { scrubError, scrubText } from '#core/scrub.mjs';
+import { CREDENTIAL_RETRY_MS, needsCredential } from '#git/credential-wait.mjs';
 import { mainModel } from '#providers/usage.mjs';
 import { RESULT_SUMMARY_CHARS } from '#web/lib/constants.mjs';
 
@@ -411,7 +412,12 @@ export const finish = async (runtime, item) => {
 
     recorded = await conclude(runtime, item, { status, metadata });
   } catch (error) {
-    waits = await endWaits(runtime, item, error);
+    if (needsCredential(error)) {
+      item.nextEndAt = runtime.ctx.clock.now() + CREDENTIAL_RETRY_MS;
+      waits = true;
+    } else {
+      waits = await endWaits(runtime, item, error);
+    }
     if (!waits) {
       await finishFailed(runtime, item, { error, metadata });
     }

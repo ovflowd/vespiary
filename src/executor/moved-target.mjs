@@ -1,4 +1,5 @@
 import { scrubError } from '#core/scrub.mjs';
+import { needsCredential } from '#git/credential-wait.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { MAX_BASE_REQUEUES } from '#services/constants.mjs';
 
@@ -100,6 +101,9 @@ export async function checkTarget(runtime, item) {
     const result = await movedTarget(runtime, item, target, grant.checkedLater);
     return result;
   } catch (error) {
+    if (item.state.push && needsCredential(error)) {
+      throw error;
+    }
     const waits = await jailBroke(runtime, error);
     if (waits) {
       // Decided here: who catches this does not try the jail a second time.

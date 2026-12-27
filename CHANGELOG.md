@@ -4,6 +4,11 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Temporary gh, glab and Git host failures now retry with backoff. Vespiary keeps using the
+  last verified token while it is valid. Jobs waiting for credentials keep their attempts,
+  and finished work waits for publication. Update the primary first, then the workers.
+  For CLI logins that depend on a desktop session, see [Git accounts](docs/cli.md).
+
 - Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
   commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
   preserves host rejection details during landing. See [push protections](docs/security.md) for

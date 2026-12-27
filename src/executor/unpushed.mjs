@@ -1,5 +1,6 @@
 import { conflict, hasErrorCode, unavailable } from '#core/errors.mjs';
 import { scrubError } from '#core/scrub.mjs';
+import { needsCredential } from '#git/credential-wait.mjs';
 import { canAskAgain } from '#git/http.mjs';
 import { prepareTransport } from '#git/transport.mjs';
 import { savedText } from '#web/lib/push-outcome.mjs';
@@ -35,6 +36,9 @@ export const pushAccess = async (home, ask) => {
     const transport = await prepareTransport(home, grant.transport);
     return { grant, transport };
   } catch (error) {
+    if (needsCredential(error)) {
+      throw error;
+    }
     const reason = scrubError(error, 1000);
     throw canAskAgain(error)
       ? unavailable(reason, error)

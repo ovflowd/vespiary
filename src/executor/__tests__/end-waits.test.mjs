@@ -22,6 +22,8 @@ const { writeFile } = files;
 const { createExecutorHarness } = await import('#test/executor.mjs');
 const { END_TRIES, JAIL_RETRY_MS } = await import('../constants.mjs');
 const { errorKind } = await import('../failure-kind.mjs');
+const { credentialWait } = await import('#git/credential-wait.mjs');
+const { failPreparation } = await import('../cleanup.mjs');
 const { finish } = await import('../finish.mjs');
 const { jailBroke } = await import('../jail-health.mjs');
 const { dropJail, JailError, useJail } = await import('../git-jail/index.mjs');
@@ -269,3 +271,55 @@ it('asks once whether the sandbox works when the target cannot be checked', asyn
   assert.equal(done.state, 'succeeded', done.error ?? '');
   assert.equal(done.attempts, 0);
 });
+
+it('waits for Git credentials before launch without charging an attempt', async t => {
+  const s = await ended(t);
+  const { queue } = s.h.services;
+  await failPreparation(s.runtime, s.item, credentialWait('waiting for Git'));
+  const waiting = await s.job();
+  assert.equal(waiting.state, 'queued');
+  assert.equal(waiting.attempts, 0);
+  assert.equal(waiting.error, 'waiting for Git');
+  assert.equal(waiting.failureKind, 'git-credentials');
+  const early = await queue.lease({ nodeId: s.h.nodeId });
+  assert.equal(early, null);
+  s.h.clock.advance(30_000);
+  const resumed = await queue.lease({ nodeId: s.h.nodeId });
+  assert.ok(resumed);
+  const running = await queue.markRunning(resumed.id, resumed.leaseToken);
+  assert.equal(running.error, null);
+  assert.equal(resumed.attempts, 0);
+  const failed = await queue.fail(resumed.id, resumed.leaseToken, {
+    kind: 'start',
+    error: 'waiting for Git',
+  });
+  assert.equal(failed.attempts, 1);
+});
+
+for (const stage of ['job', 'push']) {
+  it(`keeps finished work while the ${stage} grant lacks a credential`, async t => {
+    const s = await ended(t);
+    s.item.state.push = true;
+    const { grant } = s.runtime.git;
+    let blocked = true;
+    s.runtime.git.grant = async (item, purpose) => {
+      if (blocked && purpose === stage) {
+        throw credentialWait('waiting for Git');
+      }
+      return grant(item, purpose);
+    };
+    s.next.finalize.push({ pushed: true });
+    await finish(s.runtime, s.item);
+    const waiting = await s.job();
+    assert.equal(waiting.state, 'leased');
+    assert.equal(s.item.waitsForGit, true);
+    assert.equal(s.next.finalize.length, 1);
+    blocked = false;
+    s.h.clock.advance(30_000);
+    await finish(s.runtime, s.item);
+    const done = await s.job();
+    assert.equal(done.state, 'succeeded', done.error ?? '');
+    assert.equal(done.metadata.pushed, true);
+    assert.equal(done.attempts, 0);
+  });
+}

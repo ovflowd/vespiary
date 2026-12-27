@@ -159,6 +159,10 @@ For each job, the executor:
    succeeds with `pushError` saying which node has the work, why and what to do, and an alert. If the queue is unreachable, it retries the
    result for up to about a minute and a half while it holds the lease.
 
+A job waiting for a Git credential before starting goes back to the queue for 30 seconds
+without spending an attempt. When the agent has already finished and its branch needs a push,
+the executor keeps its lease and retries the grant so the agent does not run again.
+
 Jobs are not children of the daemon, so they keep running when it stops, and it resumes watching
 them when it starts. A job that died in between finishes from its `status.json`, or fails as
 retryable without one. With an agent user, a job finishes only when

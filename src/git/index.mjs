@@ -7,6 +7,7 @@ import { startObserver } from './ci/observer.mjs';
 import { sweepCliLogins } from './cli-login.mjs';
 import { CLI_REFRESH_MS, refreshCliAccounts } from './cli-tokens.mjs';
 import { MIGRATED_KEY } from './constants.mjs';
+import { CREDENTIAL_RETRY_MS } from './credential-wait.mjs';
 import { refreshPulls } from './delivery.mjs';
 import { createDeviceFlows } from './device.mjs';
 import { inspectPlaces } from './followup-places.mjs';
@@ -160,6 +161,7 @@ const startTimers = (ctx, deps, signal) => {
   void resume();
   return [
     observer,
+    every(CREDENTIAL_RETRY_MS, () => refreshCliAccounts(deps, true), warn),
     refresh,
     pollReviews(ctx),
     pollFollowups(ctx),

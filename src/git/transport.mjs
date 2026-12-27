@@ -2,7 +2,6 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { writeFileAtomic } from '#core/atomic-write.mjs';
-import { unavailable } from '#core/errors.mjs';
 import { shellJoin } from '#core/shell.mjs';
 import { gitConfigEnv } from '#executor/git.mjs';
 
@@ -12,6 +11,7 @@ import {
   CLI_MARGIN_MS,
   GIT_DIR,
 } from './constants.mjs';
+import { credentialWait } from './credential-wait.mjs';
 import { rewriteConfig } from './remote.mjs';
 
 /** @import { Transport, TransportConnection } from './types.d.ts' */
@@ -64,7 +64,7 @@ export const checkTransportExpiry = (transport, now) => {
       transport.expiresAt <=
         now + (transport.refreshDetail ? CLI_MARGIN_MS : 0))
   ) {
-    throw unavailable(
+    throw credentialWait(
       `git credential expired or too close to expiry${transport.refreshDetail ? `, ${transport.refreshDetail}` : ''}`
     );
   }
