@@ -1,4 +1,5 @@
 /** @import { ReplayReport } from '../conflict-hunks.mjs' */
+/** @import { WorkspaceContext } from '../types.d.ts' */
 /** @import { FinalizeResult } from '../workspace-types.d.ts' */
 
 import assert from 'node:assert/strict';
@@ -24,6 +25,8 @@ import { createSourceRepo, git } from '#test/executor.mjs';
 import { resolveHunks, rewrite } from '../conflict-hunks.mjs';
 import { finalizeWorkspace } from '../finalize.mjs';
 import { git as run, gitTry } from '../git.mjs';
+import { comparisonTree, mergeLists } from '../merge-lists.mjs';
+import { mergeTree } from '../merge-work.mjs';
 import { replay } from '../replay.mjs';
 
 /** @import {TestContext} from 'node:test' */
@@ -200,8 +203,9 @@ it('combines entries with wrapped lines, nested items and blank lines', async ()
     ['- A\n', '- C', '- A\n- C\n'],
     ['', '- C', '- C'],
   ]) {
-    const out = await resolveHunks(marked(main, incoming), 'plan.md', [], []);
-    assert.equal(out, `${combined}\nkept=1\n`);
+    const text = marked(main, incoming).replace('kept=1', '- kept');
+    const out = await resolveHunks(text, 'plan.md', [], []);
+    assert.equal(out, `${combined}\n- kept\n`);
   }
 });
 
@@ -358,10 +362,55 @@ it('leaves edited or deleted list items to the repair model', async () => {
     await resolveHunks(text, 'a.md', hunks, []);
     assert.equal(hunks[0].resolution, undefined);
   }
-  const repeated = marked('- x\n- x', '- x\n- y');
+  const repeated = marked('- x\n- x', '- x\n- y').replace('kept=1', '\nkept=1');
   const out = await resolveHunks(repeated, 'a.md', [], []);
-  assert.equal(out, '- x\n- x\n- y\nkept=1\n');
+  assert.equal(out, '- x\n- x\n- y\n\nkept=1\n');
 });
+
+for (const suffix of ['owner approval.', 'kept=1', '  owner approval.']) {
+  it(`keeps shared Markdown continuations unresolved across merges and replay (${suffix})`, async t => {
+    const { apply, command, root } = await fixture(t);
+    const path = 'README.md';
+    const file = join(root, path);
+    const heading = '# Instructions\n\n';
+    await writeFile(file, heading);
+    command('commit', '-qam', 'instructions');
+    const reviewedBase = command('rev-parse', 'HEAD');
+    command('switch', '-qc', 'job');
+    await writeFile(file, `${heading}- Send notifications after\n${suffix}\n`);
+    command('commit', '-qam', 'job');
+    const mergeHead = command('rev-parse', 'HEAD');
+    command('switch', '-q', 'main');
+    const target = `${heading}- Delete records only after\n${suffix}\n`;
+    await writeFile(file, target);
+    command('commit', '-qam', 'target');
+    const base = command('rev-parse', 'HEAD');
+
+    const context = /** @type {WorkspaceContext} */ ({
+      run,
+    });
+    const options = {
+      cwd: root,
+      env: { PATH: process.env.PATH ?? '', HOME: root },
+    };
+    const merge = await mergeTree(context, options, mergeHead, base);
+    const text = await run(
+      ['cat-file', 'blob', `${merge.tree}:${path}`],
+      options
+    );
+    assert.ok(text.endsWith(`>>>>>>> ${base}\n${suffix}\n`));
+    await writeFile(file, text);
+    const pending = await mergeLists(root, { ...merge, base });
+    const actual = await readFile(file, 'utf8');
+    const tree = await comparisonTree(context, options, mergeHead, base);
+    await writeFile(file, target);
+    const report = await apply({ reviewedBase, mergeHead });
+    assert.deepEqual(
+      { pending, actual, tree, resolution: report.hunks[0].resolution },
+      { pending: true, actual: text, tree: merge.tree, resolution: undefined }
+    );
+  });
+}
 
 it('combines replayed list additions but not edits', async t => {
   const { apply, command, root } = await fixture(t);

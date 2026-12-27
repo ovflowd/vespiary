@@ -88,7 +88,13 @@ export const combined = ({ path, main, incoming, after }) => {
   }
   // Git leaves out what both sides end with, which can be the rest of an entry.
   const first = after.search(/\S/);
-  if (!/\.md$/i.test(path) || (first > 0 && after[first - 1] !== '\n')) {
+  // Adjacent prose can continue a bullet even without indentation. Only
+  // accept a clear new bullet or heading when there is no blank line.
+  if (
+    !/\.md$/i.test(path) ||
+    (first === 0 && !/^(?:[-*+]|#{1,6})[ \t]+\S/.test(after)) ||
+    (first > 0 && after[first - 1] !== '\n')
+  ) {
     return;
   }
   const left = listEntries(main);

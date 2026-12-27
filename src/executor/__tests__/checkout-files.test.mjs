@@ -241,13 +241,16 @@ it('refuses anything but a file of the checkout itself', links, async t => {
 
 it('keeps the mode, line endings and byte order mark of a resolved file', async t => {
   const { root, file } = await places(t);
-  const windows = `\uFEFF# List\r\n${CONFLICT.replaceAll('\n', '\r\n')}last`;
+  const windows = `\uFEFF# List\r\n${CONFLICT.replaceAll('\n', '\r\n')}## last`;
   for (const mode of [0o644, 0o664, 0o775, 0o600]) {
     await writeFile(file, windows);
     await chmod(file, mode);
     await resolve(root);
     const bytes = await readFile(file);
-    assert.deepEqual(bytes, Buffer.from('\uFEFF# List\r\n- a\r\n- b\r\nlast'));
+    assert.deepEqual(
+      bytes,
+      Buffer.from('\uFEFF# List\r\n- a\r\n- b\r\n## last')
+    );
     const info = await stat(file);
     if (process.platform !== 'win32') {
       assert.equal(info.mode & 0o7777, mode);
