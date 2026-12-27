@@ -15,7 +15,7 @@ import {
   PROGRESS_TEXT_MAX,
   UNACKED_SCAN_LIMIT,
 } from './constants.mjs';
-import { failureKind, toJob } from './job-model.mjs';
+import { failureKind, toJob, visibleError } from './job-model.mjs';
 import { hasPull, recordPullState, recordPush } from './job-push.mjs';
 import {
   get,
@@ -104,7 +104,7 @@ async function mergeLabels({ store }, ids) {
         verdict: typeof verdict === 'string' ? verdict : undefined,
         state: String(row.state),
         startedAt: row.started_at === null ? null : Number(row.started_at),
-        error: row.error === null ? null : String(row.error),
+        error: visibleError(row),
         ...failureKind(row),
         node: row.node === null ? undefined : String(row.node),
         parkReason,
