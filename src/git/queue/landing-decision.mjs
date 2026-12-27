@@ -2,6 +2,7 @@ import { conflict, forbidden, hasErrorCode } from '#core/errors.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
+import { NoRequiredChecks } from '../required-ci.mjs';
 import {
   batchBinding,
   landingRange,
@@ -11,7 +12,13 @@ import {
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { landingRight } from './landing-approval.mjs';
 import { comparison, digest, policyFor, projectPage } from './policy.mjs';
-import { approver, waitedLong, waitsForChecks } from './standing-grant.mjs';
+import {
+  approver,
+  ciReady,
+  holdGranted,
+  waitedLong,
+  waitsForChecks,
+} from './standing-grant.mjs';
 import { readLane, saveLane } from './state.mjs';
 
 /** @import { DecisionInput, DecisionOrigin } from '#services/decision-types.d.ts' */
@@ -398,3 +405,37 @@ export const requestLanding = async (ctx, { lane, entry, held }, policy) => {
   }
   await landingDecision(ctx, lane, entry);
 };
+
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} p - Git project
+ * @param {QueuePosition} work - Checked entry
+ * @param {Awaited<ReturnType<typeof policyFor>>} policy - Queue policy
+ * @returns {Promise<string|undefined>} Who authorizes a single entry once CI allows it */
+export async function readyApprover(ctx, p, work, policy) {
+  const { lane, entry } = work;
+  const held = await holdGranted(ctx, p, work, policy);
+  if (policy.waitForRequiredCI) {
+    try {
+      const ready = await ciReady(ctx, p, lane, entry);
+      if (!ready) {
+        entry.state = 'checking';
+        return;
+      }
+    } catch (error) {
+      // A refused standing approval can fall back to a person. Mandatory
+      // checks still apply before landing with that person's approval.
+      if (
+        !(error instanceof NoRequiredChecks) ||
+        entry.approved ||
+        !entry.unproven ||
+        entry.unproven !== entry.candidate
+      ) {
+        throw error;
+      }
+      await landingDecision(ctx, lane, entry);
+      return;
+    }
+  }
+  await requestLanding(ctx, { ...work, held }, policy);
+  return held ? undefined : approver(lane, entry, ctx.clock.now(), policy);
+}

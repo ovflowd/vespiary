@@ -6,6 +6,7 @@ import { createFakeHost } from '#test/fake-git-host.mjs';
 import { createTestServices } from '#test/services.mjs';
 
 import { transient } from '../queue/retry.mjs';
+import { requiredContexts } from '../required-ci.mjs';
 import { requiredCheckReader } from '../required-reader.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -32,6 +33,11 @@ it('reads the required checks with a GitHub App that has no connection', async (
     isDefault: true,
   });
   let status = 200;
+  /** @type {unknown} */
+  let classic = { checks: [{ context: 'test', app_id: null }] };
+  /** @type {unknown} */
+  let rules = [];
+  let rulesStatus = 200;
   const host = createFakeHost({
     [`GET ${repo}/installation`]: { body: { id: 7 } },
     [`POST ${api}/app/installations/7/access_tokens`]: call => ({
@@ -45,8 +51,15 @@ it('reads the required checks with a GitHub App that has no connection', async (
     }),
     [`GET ${repo}/branches/main/protection/required_status_checks`]: call => ({
       status: call.headers.authorization === 'Bearer ghs_checks' ? status : 403,
-      body: { checks: [{ context: 'test', app_id: null }] },
+      body: classic,
     }),
+    [`GET ${repo}/rules/branches/main`]: call => {
+      const page = Number(new URL(call.url).searchParams.get('page') ?? 1);
+      const body = Array.isArray(rules)
+        ? rules.slice((page - 1) * 100, page * 100)
+        : rules;
+      return { status: rulesStatus, body };
+    },
     [`GET ${repo}/commits/${sha}/check-runs`]: {
       body: {
         check_runs: [{ name: 'test', app: { id: 1 }, conclusion: 'success' }],
@@ -62,9 +75,124 @@ it('reads the required checks with a GitHub App that has no connection', async (
   const green = await ready(sha);
   assert.equal(green, true);
 
+  const rule = {
+    type: 'required_status_checks',
+    parameters: {
+      required_status_checks: [{ context: 'test', integration_id: 1 }],
+    },
+  };
+  status = 404;
+  classic = { message: 'Branch not protected' };
+  rules = [rule];
+  const onlyRules = await ready(sha, true);
+  assert.equal(onlyRules, true);
+  rules = [];
+  for (const named of [false, true]) {
+    await assert.rejects(
+      ready(sha, named),
+      /main.*required check.*waitForRequiredCI/
+    );
+  }
+  rules = [rule];
+  classic = { message: 'Not Found' };
+  await assert.rejects(ready(sha), /HTTP 404: Not Found/);
+  status = 200;
+  classic = { checks: [{ context: 'other', app_id: null }] };
+  const missingClassic = await ready(sha);
+  assert.equal(missingClassic, false);
+  classic = { checks: [{ context: 'test', app_id: 1 }] };
+  rules = [
+    ...Array.from({ length: 100 }, () => ({ type: 'deletion' })),
+    {
+      ...rule,
+      parameters: {
+        required_status_checks: [{ context: 'test', integration_id: 2 }],
+      },
+    },
+  ];
+  const wrongApp = await ready(sha);
+  assert.equal(wrongApp, false);
+
+  for (rules of [
+    {},
+    [{}],
+    [{ type: rule.type }],
+    [
+      {
+        ...rule,
+        parameters: {
+          required_status_checks: [{ context: 'test', integration_id: '1' }],
+        },
+      },
+    ],
+  ]) {
+    await assert.rejects(ready(sha));
+  }
+  rulesStatus = 404;
+  rules = { message: 'Branch not protected' };
+  await assert.rejects(ready(sha), /HTTP 404/);
+  rulesStatus = 200;
+  rules = [rule];
+  classic = {};
+  await assert.rejects(ready(sha));
+
   status = 502;
   await assert.rejects(ready(sha), error => {
     assert.match(String(error), /GitHub request failed: HTTP 502/);
     return transient(error);
   });
+});
+
+it('reads every required CI page and retries incomplete results', async () => {
+  for (const runs of [true, false]) {
+    const endpoint = runs ? 'check-runs' : 'status';
+    const key = runs ? 'check_runs' : 'statuses';
+    const first = Array.from({ length: 100 }, (_, id) => ({
+      id,
+      name: String(id),
+      context: String(id),
+      app: { id: 1 },
+      conclusion: 'success',
+      state: 'success',
+    }));
+    const last = { ...first[0], id: 100, name: 'test', context: 'test' };
+    let second = [last];
+    let total = 101;
+    /** @type {number[]} */
+    const calls = [];
+    /** @param {string} path - Repository request
+     * @returns {Promise<unknown>} Fake GitHub response */
+    const get = async path => {
+      if (path.startsWith('branches/')) {
+        return { checks: [{ context: 'test', app_id: null }] };
+      }
+      if (path.startsWith('rules/')) {
+        return [];
+      }
+      if (!path.includes(`/${endpoint}?`)) {
+        return { check_runs: [], statuses: [] };
+      }
+      const page = Number(new URL(path, api).searchParams.get('page') ?? 1);
+      calls.push(page);
+      return { total_count: total, [key]: page === 1 ? first : second };
+    };
+    const ready = () => requiredContexts(get, 'main', sha);
+    const complete = await ready();
+    assert.equal(complete, true);
+    assert.deepEqual(calls, [1, 2]);
+    second = [{ ...last, conclusion: 'failure', state: 'failure' }];
+    await assert.rejects(ready(), /Required CI failed: test/);
+    first[0] = last;
+    for (second of [[], [last]]) {
+      await assert.rejects(ready(), error => {
+        assert.match(String(error), /incomplete.*retry/i);
+        return transient(error);
+      });
+    }
+    total = 100;
+    calls.length = 0;
+    const exact = await ready();
+    assert.equal(exact, true);
+    assert.deepEqual(calls, [1]);
+  }
 });

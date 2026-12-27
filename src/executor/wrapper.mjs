@@ -230,6 +230,10 @@ const runAgent = async (run, supervisor, io) => {
     sandboxedCommand([run.files.scratch], invocation, run.env, {
       enabled: Boolean(review),
       hidden: run.hidden,
+      readOnly: [
+        join(run.files.scratch, 'index'),
+        join(run.files.scratch, 'export', '.git'),
+      ],
     });
   const agent = await withoutDebugSignal(
     { command, args },

@@ -4,9 +4,12 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Checks in writable review exports can read Git history at the reviewed commit after
+  setup. The checkout and Git metadata stay read-only. Nodes can update in either order.
 - With per-entry approval, independent changes can land while another request waits.
   A landing withdraws other requests for the old base. With `waitForRequiredCI` enabled,
-  the queue waits for complete GitHub results before asking and pushing. The orchestrator
+  the queue reads all pages of GitHub results before asking and pushing. It retries
+  incomplete responses. The orchestrator
   ignores mentions of owner waits in status summaries. Nodes can update in either order.
 
 - The dashboard model picker groups aliases under versioned names and shows context windows
@@ -14,6 +17,10 @@ All notable changes to Vespiary are listed here.
 - The dashboard memory legend wraps without a scrollbar and shows extra jobs behind **+N more**.
 - Alerts explains empty results for each filter. Select mode uses a dedicated checkbox column
   on desktop and phone layouts.
+- The merge queue now checks GitHub rulesets even when classic checks are disabled and explains
+  how to configure a base branch with no required checks. Update the primary first.
+- Review loop rounds scroll inside the job card and show up to four findings per round,
+  with **Show more** opening the rest in a dialog. Closing the dialog preserves follow-up drafts.
 
 ## 0.1.1 (2026-12-27)
 
