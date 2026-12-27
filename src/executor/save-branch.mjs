@@ -264,6 +264,7 @@ const finalize = async (runtime, item, workspace, unasked) => {
  */
 const branchMetadata = ({ state }, git) => ({
   repositoryIdentity: state.workspace?.repositoryIdentity,
+  publishedBase: state.workspace?.publishedBase,
   commit: git.commit,
   mergeBranch: git.branch ?? state.workspace?.branch,
   landedTip: git.landedTip,

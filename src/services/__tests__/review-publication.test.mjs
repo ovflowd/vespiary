@@ -190,3 +190,100 @@ for (const [role, status] of /** @type {const} */ ([
     assert.match(String(t.eventsOf('alert').at(-1)?.data?.text), /build-west/);
   });
 }
+
+it('dispatches fixes and refreshes on the current review root', async t => {
+  for (const rerun of [true, false]) {
+    for (const refresh of [true, false]) {
+      await t.test(`rerun=${rerun} refresh=${refresh}`, async () => {
+        await using db = await createTestServices();
+        const { queue, reviews, projects } = db.services;
+        const project = await projects.create({
+          name: 'demo',
+          sourceKind: 'git',
+          source: 'https://example.org/org/repo.git',
+          defaultBranch: 'main',
+          pushBranches: true,
+          providerOverrides: { review: { convergence: 'converge' } },
+        });
+        const input = { project: project.id, title: 'edit', prompt: 'edit' };
+        const original = await queue.enqueue(input, by);
+        await finish(db, 'saved', { commit: head, commits: 1, pushed: true });
+        await reviews.tick();
+        await finish(db, report(head, []));
+        await reviews.tick();
+        const root = await (rerun
+          ? queue.rerun(original.id, by)
+          : queue.enqueue({ ...input, parentId: original.id }, by));
+        await finish(db, 'saved', { commit: head, commits: 1, pushed: true });
+        await reviews.tick();
+        if (refresh) {
+          const review = await queue.lease({ nodeId: 'node' });
+          assert.ok(review);
+          await queue.fail(review.id, review.leaseToken, {
+            retryable: false,
+            error: 'blocked: stale base (abc)',
+          });
+        } else {
+          await finish(db, report(head, [finding()]));
+        }
+        await reviews.tick();
+        const [fix] = await queue.list({ state: 'queued' });
+        assert.equal(fix?.branch, `vespiary/${root.id}`);
+        assert.equal(fix.autopilot?.root, root.id);
+      });
+    }
+  }
+});
+
+it('protects slow satellite publication across members until the claim expires', async t => {
+  for (const expires of [false, true]) {
+    await t.test(`expires=${expires}`, async () => {
+      await using db = await createTestServices();
+      const { queue, reviews, jobs, nodes, projects } = db.services;
+      await nodes.register({
+        id: 'node',
+        name: 'box',
+        role: 'satellite',
+        version: '1',
+      });
+      const project = await projects.create({
+        name: 'demo',
+        sourceKind: 'git',
+        source: 'https://example.org/org/repo.git',
+        defaultBranch: 'main',
+        pushBranches: true,
+      });
+      const root = await queue.enqueue(
+        { project: project.id, title: 'edit', prompt: 'edit' },
+        by
+      );
+      await finish(db, 'saved', { commit: head, commits: 1, pushed: false });
+      let calls = 0;
+      await reviews.recoverPushes(
+        () => true,
+        async id => {
+          calls++;
+          const job = await jobs.get(id);
+          db.clock.advance(expires ? 3600000 : 200000);
+          await nodes.heartbeat('node');
+          await reviews.tick();
+          if (!expires) {
+            await reviews.recoverPushes(
+              () => true,
+              async () => {
+                calls++;
+                return job;
+              }
+            );
+            return jobs.recordPush(job, null);
+          }
+          return job;
+        }
+      );
+      assert.equal(calls, 1);
+      await reviews.tick();
+      const current = await jobs.get(root.id);
+      assert.equal(current.autopilot?.status, expires ? 'stuck' : 'reviewing');
+    });
+  }
+});

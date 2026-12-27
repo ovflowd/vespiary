@@ -7,7 +7,13 @@ import { pathExists } from '#core/file-entry.mjs';
 import { safeSource } from '#git/remote.mjs';
 
 import { GIT_TIMEOUTS, HARDENED_GIT } from './constants.mjs';
-import { git, gitEnvironmentFrom, gitTry, recoveryName } from './git.mjs';
+import {
+  git,
+  gitEnvironmentFrom,
+  gitTry,
+  recoveryName,
+  writePack,
+} from './git.mjs';
 import { repositoryIdentity } from './publish.mjs';
 
 /** @import {ModuleContext} from '#src/types.d.ts' */
@@ -61,14 +67,16 @@ async function pack(
   if (!saved) {
     throw conflict('The saved job ref no longer holds the recorded commit');
   }
-  const hash = await git(
-    [...HARDENED_GIT, 'pack-objects', '--quiet', '--revs', join(dir, 'saved')],
-    { ...options, input: `${commit}\n`, timeoutMs: GIT_TIMEOUTS.push }
+  // File-mode pack-objects renames from the clone's object directory.
+  // A separate bind mount cannot accept that rename, even on the same disk.
+  const path = join(dir, 'saved.pack');
+  await writePack(
+    commit,
+    { ...options, timeoutMs: GIT_TIMEOUTS.push },
+    path,
+    limit
   );
-  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(hash.trim())) {
-    throw conflict('Could not pack the saved commit');
-  }
-  return join(dir, `saved-${hash.trim()}.pack`);
+  return path;
 }
 
 /** Keep one immutable pack per transfer so a repeated offset is safe.

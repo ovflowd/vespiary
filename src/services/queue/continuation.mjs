@@ -8,6 +8,7 @@ import { assertJobBranch, currentBranchRules } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
 import { startReview } from '../review/completion.mjs';
 import { activeSeries, transition } from '../review/state.mjs';
+import { sourceAvailable } from './job-node.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 import { lockJob } from './rows.mjs';
 
@@ -208,25 +209,26 @@ async function seriesOf(deps, projectId, data, rerunId) {
     : workRoot(deps, source.id);
 }
 
-/** @param {z.output<typeof enqueueSchema>} data - Continuation
+/** @param {QueueDeps} deps - Queue
+ * @param {z.output<typeof enqueueSchema>} data - Continuation
  * @param {Job|null|undefined} work - Source
- * @returns {boolean} Whether publication may release the pin
+ * @returns {Promise<boolean>} Whether publication may release the pin
  */
-function keepLocal(data, work) {
-  let kept = false;
-  if (
-    work?.leaseNode &&
-    typeof work.metadata.commit === 'string' &&
-    !work.metadata.pushed
-  ) {
-    if (data.nodeAffinity && data.nodeAffinity !== work.leaseNode) {
-      throw invalid(
-        `The saved commit is only on node ${work.leaseNode}. Publish it before choosing another node.`
-      );
-    }
-    kept = !data.nodeAffinity;
-    data.nodeAffinity = work.leaseNode;
+async function keepLocal(deps, data, work) {
+  if (!work?.leaseNode || typeof work.metadata.commit !== 'string') {
+    return false;
   }
+  const available = await sourceAvailable(deps, work);
+  if (available) {
+    return false;
+  }
+  if (data.nodeAffinity && data.nodeAffinity !== work.leaseNode) {
+    throw invalid(
+      `The saved commit is only on node ${work.leaseNode}. Publish it before choosing another node.`
+    );
+  }
+  const kept = !data.nodeAffinity;
+  data.nodeAffinity = work.leaseNode;
   return kept;
 }
 
@@ -235,7 +237,7 @@ function keepLocal(data, work) {
  * @param {string} projectId - Destination project
  * @param {z.output<typeof enqueueSchema>} data - Validated job
  * @param {{managed:boolean, rerunId?:string, by?:string}} origin - Managed continuation, verified rerun source and creator
- * @returns {Promise<{ kept:boolean, sources: Set<unknown>, reviewSeries: string | null }>}
+ * @returns {Promise<{ kept:boolean, branchOwner?:string, sources: Set<unknown>, reviewSeries: string | null }>}
  * Jobs this one continues and its review series.
  */
 export const linkWork = async (
@@ -250,7 +252,8 @@ export const linkWork = async (
     delete data.metadata.fixOf;
   }
   const work = await resolveWork(deps, projectId, data, integration);
-  const kept = keepLocal(data, work);
+  const kept = await keepLocal(deps, data, work);
+  let branchOwner;
   if (data.mode === 'rw' && data.metadata.fixOf && data.parentId) {
     await assertFixSlot(deps, data.parentId, managed);
   }
@@ -266,11 +269,12 @@ export const linkWork = async (
     const project = await deps.projects.get(projectId, { idOnly: true });
     const rules = await currentBranchRules(project, deps.settings);
     assertJobBranch(parent.branch, rules);
+    branchOwner = parent.review_root ?? parent.id;
     data.branch = parent.branch;
   }
   const reviewSeries = await seriesOf(deps, projectId, data, rerunId);
   const sources = new Set([requested, data.parentId, data.metadata.rerunOf]);
-  return { sources, reviewSeries, kept };
+  return { sources, reviewSeries, kept, branchOwner };
 };
 
 /** Preserve the restriction even if retention removes the parent first.

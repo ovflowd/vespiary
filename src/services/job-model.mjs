@@ -227,6 +227,7 @@ export function completionOutcome(row, result) {
     'committed',
     'pullRequest',
     'baseCommit',
+    'publishedBase',
     'targetCommit',
     'targetConflicts',
     'mergeSource',

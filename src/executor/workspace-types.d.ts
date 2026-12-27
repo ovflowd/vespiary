@@ -28,6 +28,8 @@ export interface Workspace {
   remote: boolean;
   /** Where the host has the project's default branch, for a clone. */
   defaultTip?: string | null;
+  /** Initial base if advertised by the Git host, null for a local revision. */
+  publishedBase?: string | null;
   /** The shared clone (git) or the repository's top level (path). */
   repoDir: string | null;
   /** Shared git dir every worktree writes objects into. */

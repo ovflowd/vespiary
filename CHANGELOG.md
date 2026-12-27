@@ -10,7 +10,10 @@ All notable changes to Vespiary are listed here.
   after a lost connection. Recovery alerts name that node. **Push again** and
   `vespiary jobs push <id>` can recover a Git commit through the primary while the satellite
   is connected. Update the primary first, then the satellites. Older satellites keep their
-  work locally until upgraded.
+  work locally until upgraded. Recovery also works with a separate agent user. Reviews
+  wait for a member already publishing the commit, and fixes after reruns and manual
+  continuations use the current job branch. An unchanged Git base already on the host
+  no longer ties follow-up jobs to the original node.
 - Git jobs in a cluster and other jobs that push automatically now reject custom output branches at enqueue. Omit
   `--branch` for a generated name. Retrying publication of earlier work on a custom branch
   uses the job's own generated branch and leaves the custom branch alone.

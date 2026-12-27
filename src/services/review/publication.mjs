@@ -1,13 +1,17 @@
+import { MINUTE_MS } from '#core/constants.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
 import { toJob } from '../job-model.mjs';
+import { sourceAvailable } from '../queue/job-node.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { policyFor } from './policy.mjs';
 import { save } from './state.mjs';
 
 /** @import {Context,Deps,Series} from './autopilot.mjs' */
+// Allow for packing, transfer and push, as for a member push request.
+const claimMs = 30 * MINUTE_MS;
 const recoveryWindowMs = 180000;
 const loginRetryMs = 300000;
 
@@ -36,7 +40,7 @@ const lastAttempt = ({ data, work }) =>
 /** @param {Deps} deps - Services
  * @param {string} id - Work item
  * @param {(id:string|null)=>boolean} reachable - Locally reachable nodes
- * @returns {Promise<string | void>} The work to push, or nothing when there is
+ * @returns {Promise<{workId:string,claimedUntil:number} | void>} The work to push, or nothing when there is
  * none to claim.
  */
 async function claim(deps, id, reachable) {
@@ -71,10 +75,12 @@ async function claim(deps, id, reachable) {
     );
   }
   const attempts = (previous?.attempts ?? 0) + 1;
+  const attempt = { workId: work.id, claimedUntil: now + claimMs };
   data.publication = {
-    workId: work.id,
+    ...attempt,
     attempts,
-    next: now + 15000 * 2 ** (attempts - 1),
+    // Older members also honor next, so they cannot race the active push.
+    next: attempt.claimedUntil,
   };
   // The owner already knows that this push waits for a login.
   if (previous?.waiting) {
@@ -86,7 +92,7 @@ async function claim(deps, id, reachable) {
       `Retrying publication for ${work.branch} (${attempts}/2).`
     );
   }
-  return work.id;
+  return attempt;
 }
 
 /** Store a retry without another audit entry or alert.
@@ -101,24 +107,37 @@ const saveQuietly = (deps, id, data) =>
     id,
   ]);
 
-/** Without a working login or host nobody judged the branch, so the attempt does
- * not count and the push happens once they work again.
+/** Release only our claim. A missing login or unavailable host does not
+ * count as a failed push.
  * @param {Deps} deps - Services
  * @param {string} id - Series
- * @param {string} workId - Work holding the saved object */
-async function keepWaiting(deps, id, workId) {
+ * @param {{workId:string,claimedUntil:number}} attempt - Claimed publication
+ * @param {boolean} waiting - Whether to wait for a login
+ */
+async function finishClaim(deps, id, attempt, waiting) {
   const row = await lockJob(deps, id);
   /** @type {Series} */
   const data = fromJson(row.review_data, {});
-  if (data.publication?.workId !== workId) {
+  const current = data.publication;
+  if (
+    data.workId !== attempt.workId ||
+    current?.workId !== attempt.workId ||
+    current.claimedUntil !== attempt.claimedUntil
+  ) {
     return;
   }
-  data.publication = {
-    workId,
-    attempts: data.publication.attempts - 1,
-    next: deps.clock.now() + loginRetryMs,
-    waiting: true,
-  };
+  delete current.claimedUntil;
+  if (waiting) {
+    current.attempts -= 1;
+    current.next = deps.clock.now() + loginRetryMs;
+    current.waiting = true;
+  } else {
+    const started = attempt.claimedUntil - claimMs;
+    current.next = Math.max(
+      started + 15000 * 2 ** (current.attempts - 1),
+      deps.clock.now()
+    );
+  }
   await saveQuietly(deps, id, data);
 }
 
@@ -136,14 +155,17 @@ export async function recoverPushes(deps, node, push) {
   );
   for (const { id } of rows) {
     try {
-      const job = await deps.tx.run(() => claim(deps, id, reachable));
-      if (job) {
-        await push(job).catch(async error => {
-          if (hasErrorCode(error, 'E_UNAVAILABLE')) {
-            await deps.tx.run(() => keepWaiting(deps, id, job));
-          }
+      const attempt = await deps.tx.run(() => claim(deps, id, reachable));
+      if (attempt) {
+        let waiting = false;
+        try {
+          await push(attempt.workId);
+        } catch (error) {
+          waiting = hasErrorCode(error, 'E_UNAVAILABLE');
           throw error;
-        });
+        } finally {
+          await deps.tx.run(() => finishClaim(deps, id, attempt, waiting));
+        }
       }
     } catch (error) {
       deps.log.warn(
@@ -234,9 +256,12 @@ export async function expireLocalContinuation(ctx, child, source) {
     child.state !== 'queued' ||
     !node ||
     source.leaseNode !== node ||
-    source.metadata.pushed ||
     !source.metadata.commit
   ) {
+    return false;
+  }
+  const available = await sourceAvailable(deps, source);
+  if (available) {
     return false;
   }
   const { seen } = await nodeState(deps, node);

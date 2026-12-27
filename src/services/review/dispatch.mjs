@@ -51,12 +51,13 @@ async function reviewer({ deps, project, root, work }, prior) {
       p.preferredModels.map(model => `${name}:${model}`)
     ),
   ]);
+  const node = await nextNode(deps, root, work);
   for (const spec of specs) {
     const target = fallbackTarget(
       { swarm, providers },
       project.providerOverrides,
       spec,
-      nextNode(root, work)
+      node
     );
     const provider = providerId.parse(target.provider);
     if (accounts.some(account => account.provider === provider)) {
@@ -197,6 +198,7 @@ async function enqueueChild(ctx, kind) {
   const { target, prompt } = spec;
   const fix = kind === 'fix' || kind === 'refresh';
   const reviewed = data.history.findLast(round => round.reviewedSha);
+  const nodeAffinity = await nextNode(deps, ctx.root, work);
   const child = await deps.queue.enqueue(
     {
       project: project.id,
@@ -214,7 +216,7 @@ async function enqueueChild(ctx, kind) {
       },
       prompt,
       labels: work.labels.filter(label => !project.labels.includes(label)),
-      nodeAffinity: nextNode(ctx.root, work),
+      nodeAffinity,
       priority: fix
         ? Math.min(MAX_PRIORITY, Math.max(1, work.priority + 1))
         : work.priority,

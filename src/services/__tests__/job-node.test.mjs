@@ -442,3 +442,65 @@ it('keeps an unpinned continuation queued before the upgrade off other nodes', a
   const right = await ask(t, 'sat');
   assert.equal(right?.id, child.id);
 });
+
+it('routes unchanged Git bases across nodes but keeps local ancestry', async t => {
+  for (const kind of ['review', 'fix']) {
+    for (const [baseRef, publishedBase, local] of /** @type {const} */ ([
+      ['main', undefined, false],
+      [head, undefined, true],
+      ['main', null, true],
+      ['topic', head, false],
+    ])) {
+      await t.test(`${kind} base=${baseRef} local=${local}`, async () => {
+        await using db = await createTestServices();
+        const project = await cluster(db);
+        const { queue } = db.services;
+        await db.services.projects.update(project.id, {
+          providerOverrides: { review: { enabled: false } },
+        });
+        const root = await enqueue(db, project.id, { baseRef });
+        const lease = await ask(db, 'sat');
+        assert.ok(lease);
+        await queue.markRunning(root.id, lease.leaseToken, {
+          branch: `vespiary/${root.id}`,
+        });
+        await queue.complete(root.id, lease.leaseToken, {
+          resultText: 'unchanged',
+          metadata: {
+            commit: head,
+            baseCommit: head,
+            commits: 0,
+            publishedBase,
+            pushed: false,
+          },
+        });
+        const child = await enqueue(db, project.id, {
+          parentId: root.id,
+          ...(kind === 'review' && { kind, mode: 'ro' }),
+        });
+        assert.equal(child.nodeAffinity, local ? 'sat' : null);
+        if (local) {
+          await assert.rejects(
+            queue.setNode(child.id, 'leader', by),
+            /saved only/
+          );
+        } else if (publishedBase === undefined) {
+          // A queue from before the upgrade pinned this unchanged base.
+          await db.store.run(
+            'UPDATE jobs SET node_affinity=?,metadata=? WHERE id=?',
+            [
+              'sat',
+              JSON.stringify({ ...child.metadata, keptForCommit: true }),
+              child.id,
+            ]
+          );
+        } else {
+          await queue.setNode(child.id, 'sat', by);
+          await queue.setNode(child.id, 'leader', by);
+        }
+        const taken = await ask(db, 'leader');
+        assert.equal(taken?.id, local ? undefined : child.id);
+      });
+    }
+  }
+});

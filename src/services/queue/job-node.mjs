@@ -3,6 +3,7 @@ import { toJson } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 
 import { toJob } from '../job-model.mjs';
+import { sha } from '../review/verdict.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { possibleTarget, targetOn } from './node-target.mjs';
 import { jobSubject, lockJob, reload } from './rows.mjs';
@@ -39,15 +40,63 @@ const askedNode = (root, work) => {
 const isChosen = ({ nodeChosen, keptOnNode }) =>
   nodeChosen === true && keptOnNode !== true;
 
+/** An unchanged Git default base is already on the host. A pinned
+ * revision or inherited local tip need not be, even with no new commits.
+ * @param {Pick<QueueDeps,'store'>} deps - Queue
+ * @param {Job} work - Source
+ * @returns {Promise<boolean>} Whether another clone can obtain the input
+ */
+export async function sourceAvailable({ store }, work) {
+  const {
+    pushed,
+    commit,
+    baseCommit,
+    commits,
+    fixCommit,
+    mergeHead,
+    repairFrom,
+  } = work.metadata;
+  if (pushed === true) {
+    return true;
+  }
+  if (
+    work.state !== 'succeeded' ||
+    commits !== 0 ||
+    commit !== baseCommit ||
+    !sha.safeParse(commit).success
+  ) {
+    return false;
+  }
+  if (work.metadata.publishedBase !== undefined) {
+    return work.metadata.publishedBase === commit;
+  }
+  // Older executors did not record host tips. Only infer the ordinary
+  // default branch, never an inherited tip or explicit revision.
+  if (fixCommit || mergeHead || repairFrom) {
+    return false;
+  }
+  const project = await store.get(
+    'SELECT source_kind,default_branch FROM projects WHERE id=?',
+    [work.projectId]
+  );
+  return (
+    project?.source_kind === 'git' &&
+    (!work.baseRef || work.baseRef === project.default_branch)
+  );
+}
+
 /**
  * Where the next job of a work item can run: on the node with the only copy
  * of the commit until that is on the Git host, then wherever was asked for.
+ * @param {Pick<QueueDeps,'store'>} deps - Queue
  * @param {Job} root - First job of the work item
  * @param {Job} work - Its newest work
- * @returns {string|null} The node, or null for any
+ * @returns {Promise<string|null>} The node, or null for any
  */
-export const nextNode = (root, work) =>
-  work.metadata.pushed ? askedNode(root, work) : work.leaseNode;
+export const nextNode = async (deps, root, work) => {
+  const available = await sourceAvailable(deps, work);
+  return available ? askedNode(root, work) : work.leaseNode;
+};
 
 /**
  * @param {QueueDeps} deps - Store
@@ -88,11 +137,15 @@ export const boundToNode = async (deps, row) => {
     return true;
   }
   const item = await workOf(deps, row);
-  const { commit, pushed } = item?.work.metadata ?? {};
+  if (!item) {
+    return false;
+  }
+  const { commit } = item.work.metadata;
+  const available = await sourceAvailable(deps, item.work);
   return (
     typeof commit === 'string' &&
-    !pushed &&
-    item?.work.leaseNode === row.node_affinity
+    !available &&
+    item.work.leaseNode === row.node_affinity
   );
 };
 
@@ -121,7 +174,7 @@ export const rerunNode = async (deps, row) => {
     return askedNode(job, job);
   }
   const item = await workOf(deps, row);
-  return item ? nextNode(item.root, item.work) : job.nodeAffinity;
+  return item ? nextNode(deps, item.root, item.work) : job.nodeAffinity;
 };
 
 /**
@@ -147,7 +200,11 @@ export const freeNodes = async deps => {
       continue;
     }
     const item = await workOf(deps, row);
-    if (!item?.work.metadata.pushed) {
+    if (!item) {
+      continue;
+    }
+    const available = await sourceAvailable(deps, item.work);
+    if (!available) {
       continue;
     }
     const node = managed ? askedNode(item.root, item.work) : null;
@@ -250,12 +307,15 @@ export async function hasSource({ store }, row, node) {
     return true;
   }
   const parent = await store.get(
-    'SELECT lease_node,metadata FROM jobs WHERE id=? AND project_id=?',
+    'SELECT * FROM jobs WHERE id=? AND project_id=?',
     [row.parent_id, row.project_id]
   );
   if (!parent?.lease_node || parent.lease_node === node) {
     return true;
   }
-  const saved = schedulingMetadata(parent);
-  return saved.commit !== commit || saved.pushed === true;
+  const work = toJob(parent);
+  if (work.metadata.commit !== commit) {
+    return true;
+  }
+  return sourceAvailable({ store }, work);
 }

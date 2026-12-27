@@ -1,6 +1,8 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { createWriteStream } from 'node:fs';
 import { userInfo } from 'node:os';
+import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 
 import {
@@ -11,6 +13,7 @@ import {
   PASSTHROUGH_ENV,
   REAL_COMMITS_ENV,
 } from './constants.mjs';
+import { conflict } from './errors.mjs';
 import { execGroup, isLeadingGroups } from './process-group.mjs';
 import { ownCommand, startError } from './umask.mjs';
 import { redactUserinfo } from './url.mjs';
@@ -264,3 +267,50 @@ export const currentUserName = () => {
     return null;
   }
 };
+
+/** Stream binary stdout to a new private file with backpressure. The caller
+ * owns the file and removes partial output on failure.
+ * @param {string} command - Executable
+ * @param {string[]} args - Arguments
+ * @param {{cwd?:string,env:Record<string,string>,timeoutMs:number,input:string,path:string,maxBytes:number}} options - Invocation, input and bounded destination
+ * @returns {Promise<boolean>} Whether the command and its input succeeded
+ */
+export async function streamCommand(command, args, options) {
+  const child = spawn(...ownCommand(command, args), {
+    cwd: options.cwd,
+    env: options.env,
+    timeout: options.timeoutMs,
+    stdio: ['pipe', 'pipe', 'ignore'],
+    windowsHide: true,
+  });
+  let failedInput = false;
+  const status = exitStatus(child, () => {
+    failedInput = true;
+  });
+  child.stdin.on('error', () => {
+    failedInput = true;
+  });
+  child.stdin.end(options.input);
+  let bytes = 0;
+  try {
+    await pipeline(
+      child.stdout,
+      async function* (source) {
+        for await (const chunk of source) {
+          bytes += chunk.length;
+          if (bytes > options.maxBytes) {
+            throw conflict('Command output exceeds the transfer limit');
+          }
+          yield chunk;
+        }
+      },
+      createWriteStream(options.path, { flags: 'wx', mode: 0o600 })
+    );
+  } catch (error) {
+    child.kill();
+    await status;
+    throw error;
+  }
+  const code = await status;
+  return code === 0 && !failedInput;
+}

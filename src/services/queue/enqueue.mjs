@@ -129,7 +129,7 @@ export const enqueue = async (deps, input, actor) => {
       project,
       provider,
       mode,
-      id: managed ? (linked.reviewSeries ?? id) : id,
+      id: linked.branchOwner ?? id,
     });
     const now = deps.clock.now();
     const rank = await endRank(deps, data.priority);

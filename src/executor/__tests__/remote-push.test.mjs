@@ -13,9 +13,11 @@ import {
   git,
   cleanupExecutors,
 } from '#test/executor.mjs';
+import { useTestJail } from '#test/git-jail.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
-import { gitEnvironmentFrom, recoveryRef } from '../git.mjs';
+import { dropJail } from '../git-jail/index.mjs';
+import { gitEnvironmentFrom, recoveryRef, writePack } from '../git.mjs';
 import { repositoryIdentity } from '../publish.mjs';
 import { pushJob, servePushes } from '../push-job.mjs';
 
@@ -36,8 +38,13 @@ const otherMember = ctx => ({
   },
 });
 
-for (const legacy of [false, true]) {
-  it(`publishes the satellite recovery ref without a primary checkout (custom branch: ${legacy})`, async t => {
+for (const [legacy, agentUser] of [
+  [false, false],
+  [true, false],
+  [false, true],
+  [true, true],
+]) {
+  it(`publishes the satellite recovery ref without a primary checkout (custom branch: ${legacy}, agent user: ${agentUser})`, async t => {
     const h = await createExecutorHarness();
     cleanupExecutors(t, h, h.executor());
     const source = await createSourceRepo();
@@ -76,6 +83,20 @@ for (const legacy of [false, true]) {
         repositoryIdentity: identity,
       },
     });
+    if (agentUser) {
+      const { paths } = h.ctx;
+      await useTestJail(paths);
+
+      try {
+        // The daemon enforces the limit before a tunnel chunk can be read.
+        await assert.rejects(
+          writePack(commit, options, join(paths.home, 'limited.pack'), 1024),
+          /exceeds the transfer limit/
+        );
+      } finally {
+        dropJail(paths);
+      }
+    }
     const primary = {
       ...h.ctx,
       nodeId: 'primary',
@@ -90,7 +111,24 @@ for (const legacy of [false, true]) {
     const call = async (node, op, params) => {
       assert.equal(node, h.ctx.nodeId);
       assert.equal(op, 'git.saved');
-      const response = await ops[op](OP_PARAMS[op].parse(params));
+      // Only the satellite runs jobs as a separate user. Jail registration
+      // is process-wide, so scope it to the satellite end of the tunnel.
+      if (agentUser) {
+        await useTestJail(h.ctx.paths);
+      }
+      let response;
+      try {
+        response = await ops[op](OP_PARAMS[op].parse(params));
+      } finally {
+        if (agentUser) {
+          dropJail(h.ctx.paths);
+        }
+      }
+      if (params?.offset === 0 && response.data) {
+        const first = Buffer.from(response.data, 'base64');
+        assert.equal(first.length, 1024 * 1024);
+        assert.equal(first.toString('ascii', 0, 4), 'PACK');
+      }
       if (corrupt && response.data) {
         response.data = `AAAA${response.data.slice(4)}`;
       }

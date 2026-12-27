@@ -108,6 +108,14 @@ const gitWorkspace = async (context, job, project, auth) => {
     isGit: true,
     remote: true,
     defaultTip,
+    // A base can also resolve through a local ref. Keep the host's evidence
+    // from setup, before another fetch replaces the remembered tips.
+    publishedBase: context.tips
+      .get(repoDir)
+      ?.values()
+      .some(tip => tip === added.baseCommit)
+      ? added.baseCommit
+      : null,
     repoDir,
     commonDir,
     ...added,

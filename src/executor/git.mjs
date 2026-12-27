@@ -7,6 +7,7 @@ import {
   execFileAsync,
   minimalEnv,
   runCommand,
+  streamCommand,
 } from '#core/process.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { cutText } from '#core/text.mjs';
@@ -231,8 +232,8 @@ const enter = async (args, options) => {
 
 /**
  * Starts git: in the jail where jobs have a user of their own and can write to
- * what it works on, else as it is. Every git of the daemon starts here or in
- * `readGit`.
+ * what it works on, else as it is. Every git of the daemon starts here, in
+ * `readGit` or in `writePack`.
  *
  * @param {string[]} args - git's arguments
  * @param {GitOptions} options - Working directory, environment and timeout
@@ -273,6 +274,40 @@ export const runGit = async (args, options) => {
     await jail.close();
   }
 };
+
+/** Stream Git's binary stdout to a private daemon file without exposing
+ * the destination in the jail or buffering the entire result in memory.
+ * @param {string} commit - Exact saved tip
+ * @param {GitOptions} options - Original clone and environment
+ * @param {string} path - New file
+ * @param {number} limit - Maximum bytes
+ */
+export async function writePack(commit, options, path, limit) {
+  const args = [
+    ...HARDENED_GIT,
+    'pack-objects',
+    '--quiet',
+    '--revs',
+    '--stdout',
+  ];
+  const jail = await enter(args, options);
+  const at = jail ?? { ...options, command: 'git', args };
+  try {
+    const written = await streamCommand(at.command, at.args, {
+      cwd: at.cwd,
+      env: at.env,
+      timeoutMs: at.timeoutMs ?? GIT_TIMEOUTS.default,
+      input: `${commit}\n`,
+      path,
+      maxBytes: limit,
+    });
+    if (!written) {
+      throw new VespiaryError('E_INTERNAL', 'Could not pack the saved commit');
+    }
+  } finally {
+    await jail?.close();
+  }
+}
 
 /**
  * Reads bytes from git, which `runGit`'s text would mangle.
