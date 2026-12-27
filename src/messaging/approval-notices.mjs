@@ -251,6 +251,8 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
     services,
     {
       kind: 'approval',
+      category: 'approvals',
+      reminder: event.data.reminder === true,
       groupText: `Review ${approval.ref} on the dashboard’s Approvals page before answering.`,
       text,
       approvalId: approval.id,
@@ -330,7 +332,15 @@ export const announceOutcome = async ({ services, hub, clock }, event) => {
 
   await enqueueInternal(
     services,
-    { ...outcomeNotice(event), replyTo: sentTo },
+    {
+      ...outcomeNotice(event),
+      category: 'progress',
+      fallback:
+        hub.messagingSettings().progress.level === 'attention'
+          ? 'never'
+          : 'immediate',
+      replyTo: sentTo,
+    },
     clock.now(),
     decidedIn ? [`group:${decidedIn.id}`] : []
   );

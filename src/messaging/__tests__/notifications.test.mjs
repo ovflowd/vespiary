@@ -593,7 +593,9 @@ describe('notifications', () => {
   });
 
   it('rate limits orchestrator chatter per channel and sends the rest later', async () => {
-    h = await createHarness({ messaging: { rateLimit: { perHour: 2 } } });
+    h = await createHarness({
+      messaging: { progress: { level: 'normal' }, rateLimit: { perHour: 2 } },
+    });
     for (const text of ['one', 'two', 'three']) {
       await notify(h, { kind: 'info', text });
     }
@@ -666,7 +668,11 @@ describe('notifications', () => {
 
   it('does not spend the hourly budget on sends that fail', async () => {
     h = await createHarness({
-      messaging: { web: { enabled: false }, rateLimit: { perHour: 2 } },
+      messaging: {
+        progress: { level: 'normal' },
+        web: { enabled: false },
+        rateLimit: { perHour: 2 },
+      },
     });
     h.platform().memory.failSends(3);
     await notify(h, { kind: 'info', text: 'first' });

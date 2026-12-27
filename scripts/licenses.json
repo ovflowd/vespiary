@@ -80,6 +80,22 @@
       "source": "Vespiary dashboard with demo data",
       "license": "BUSL-1.1"
     },
+    "docs/assets/screenshots/notifications-desktop-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/notifications-desktop-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/notifications-phone-dark.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "BUSL-1.1"
+    },
+    "docs/assets/screenshots/notifications-phone-light.png": {
+      "source": "Vespiary dashboard with demo data",
+      "license": "BUSL-1.1"
+    },
     "docs/assets/screenshots/orchestrator-board-dark.png": {
       "source": "Vespiary dashboard with demo data",
       "license": "BUSL-1.1"

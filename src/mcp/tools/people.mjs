@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+import {
+  notificationSettings,
+  progressSchema,
+} from '#config/sections/messaging.mjs';
 import { invalid } from '#core/errors.mjs';
 import { redactUrl } from '#core/url.mjs';
 import { enqueueNotification } from '#messaging/outbox.mjs';
@@ -8,6 +12,7 @@ import { clarify } from '#orchestrator/decisions.mjs';
 import { projectJobBranches } from '#services/job-branch.mjs';
 
 import { audit } from './audit.mjs';
+import { confirmThen, confirmInput } from './confirm.mjs';
 import { defineTool } from './definition.mjs';
 import { result } from './result.mjs';
 import { senderLine, senderView } from './sender-view.mjs';
@@ -38,7 +43,67 @@ const notifyHumansInput = z.strictObject({
     .describe('channel id; default: every enabled channel'),
 });
 
+const settingsInput = z.strictObject({
+  ...confirmInput,
+  patch: z
+    .strictObject({
+      notifications: notificationSettings.optional(),
+      progress: z
+        .strictObject({
+          level: progressSchema.unwrap().shape.level.removeDefault().optional(),
+          dailyBrief: progressSchema
+            .unwrap()
+            .shape.dailyBrief.removeDefault()
+            .optional(),
+        })
+        .optional(),
+    })
+    .optional(),
+});
+
 export const peopleTools = [
+  defineTool({
+    name: 'notification_settings',
+    title: 'Chat notifications',
+    description:
+      'Read chat schedules or patch messaging.notifications and progress. Frequencies are immediate, 1m to 1440m, daily, never or inherit. Changes require approval.',
+    access: 'admin',
+    confirm: 'ask',
+    input: settingsInput,
+    annotations: { destructiveHint: true, openWorldHint: false },
+    /** @param {z.output<typeof settingsInput>} args - Schedule and confirmation
+     * @param {ToolCall} call - Administrator
+     * @returns {Promise<ToolResult>} Notification settings only
+     */
+    async run({ patch, approval_ref, wait_sec }, call) {
+      /** @returns {Promise<ToolResult>} Approved settings */
+      const act = async () => {
+        const { settings } = call.services;
+        if (patch) {
+          await settings.update('messaging', patch, call.actor);
+          await audit(call, 'messaging.notifications', 'global', {
+            keys: Object.keys(patch),
+          });
+        }
+        const { notifications, progress } = await settings.get('messaging');
+        const value = { notifications: notifications ?? {}, progress };
+        return result(JSON.stringify(value), { value });
+      };
+      if (!patch) {
+        return act();
+      }
+      return confirmThen(call, {
+        tool: 'notification_settings',
+        target: 'global',
+        summary: `Change chat notifications to ${JSON.stringify(patch)}`,
+        args: { patch },
+        waitSec: wait_sec,
+        ref: approval_ref,
+        act,
+      });
+    },
+  }),
+
   defineTool({
     name: 'list_projects',
     title: 'Projects',

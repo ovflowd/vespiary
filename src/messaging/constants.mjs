@@ -93,6 +93,7 @@ export const BRIEF_ORCHESTRATOR_WARNINGS = Object.freeze({
 });
 
 export const PROGRESS_LEVELS = Object.freeze({
+  attention: 0,
   quiet: 0,
   normal: 1,
   verbose: 2,
@@ -125,6 +126,9 @@ export const PROGRESS_EVENT_PATTERNS = Object.freeze([
   'orchestrator.*',
   'node.*',
   'approval.*',
+  'request.posted',
+  'request.escalated',
+  'request.reopened',
   'alert',
 ]);
 

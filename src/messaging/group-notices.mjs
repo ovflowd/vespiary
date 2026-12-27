@@ -6,6 +6,7 @@ import { scrubText } from '#core/scrub.mjs';
 import { DELIVERY_RETRY_MS } from './constants.mjs';
 import { currentAudience } from './notification-audience.mjs';
 import { retryAt, takeBudget } from './notification-budget.mjs';
+import { silent } from './schedule.mjs';
 
 /** @import { ChannelRuntime, DeliveryResult, HubDeps, OutboundMessage } from './types.d.ts' */
 
@@ -95,25 +96,30 @@ const refused = error => {
  * before sending. Never include a private title, mention or body.
  * @param {HubDeps} deps - Leader and store
  * @param {ChannelRuntime} runtime - Selected channel
- * @param {{message:OutboundMessage,done:Set<string>,result:DeliveryResult}} delivery - Retry state
+ * @param {{message:OutboundMessage,done:Set<string>,result:DeliveryResult, originals?:OutboundMessage[]}} delivery - Retry state
  * @returns {Promise<boolean>} Whether the group refused it, so this channel's
  * private routes must carry it
  */
-export const postNotice = async (deps, runtime, { message, done, result }) => {
+export const postNotice = async (
+  deps,
+  runtime,
+  { message, done, result, originals = [message] }
+) => {
   const { hub, services } = deps;
   const { id, config, platform } = runtime;
   const key = `group:${id}`;
   if (done.has(key) || !message.groupText) {
     return false;
   }
-  const fresh = await currentAudience(deps, message);
-  if (!fresh?.people.length || fresh.message.projectId !== message.projectId) {
+  const allowed = await stillVisible(deps, originals);
+  if (!allowed) {
     return false;
   }
   const settings = await services.settings.get('messaging');
   const current = settings.channels.find(channel => channel.id === id);
   const leading = await hub.leading();
   if (
+    silent(deps) ||
     !platform ||
     !isDeepStrictEqual(config, current) ||
     !leading ||
@@ -150,4 +156,18 @@ export const postNotice = async (deps, runtime, { message, done, result }) => {
     retryAt(result, deps.clock.now() + DELIVERY_RETRY_MS);
   }
   return false;
+};
+
+/** @param {HubDeps} deps - Current resources
+ * @param {OutboundMessage[]} originals - Every notice being summarized
+ * @returns {Promise<boolean>} Each event still has an audience
+ */
+const stillVisible = async (deps, originals) => {
+  for (const item of originals) {
+    const fresh = await currentAudience(deps, item);
+    if (!fresh?.people.length || fresh.message.projectId !== item.projectId) {
+      return false;
+    }
+  }
+  return true;
 };

@@ -54,7 +54,10 @@ it('posts one approval reference without private details and keeps approval righ
 });
 
 it('keeps addressed and orchestrator-written alerts and progress private', async t => {
-  const h = await createHarness({ channels: [channel] });
+  const h = await createHarness({
+    messaging: { progress: { level: 'normal' } },
+    channels: [channel],
+  });
   t.after(() => h.stop());
   await notify(h, {
     kind: 'alert',
@@ -75,7 +78,7 @@ it('keeps addressed and orchestrator-written alerts and progress private', async
 it('shares only event summaries and counts, even with DMs disabled', async t => {
   const h = await createHarness({
     channels: [{ ...channel, dm: false }],
-    messaging: { progress: { dailyBrief: '00:00' } },
+    messaging: { progress: { level: 'normal', dailyBrief: '00:00' } },
   });
   t.after(() => h.stop());
   await h.services.eventsLog.append('job.failed', {
@@ -106,6 +109,7 @@ it('shares only event summaries and counts, even with DMs disabled', async t => 
 
 it('retries only failed groups and leaves unselected channels private', async t => {
   const h = await createHarness({
+    messaging: { progress: { level: 'normal' } },
     channels: [
       channel,
       { ...channel, id: 'second' },
@@ -134,7 +138,7 @@ it('keeps delivery private without a group and respects the progress switch', as
       { ...channel, group: null },
       { ...channel, id: 'quiet', progress: false },
     ],
-    messaging: { progress: { dailyBrief: '00:00' } },
+    messaging: { progress: { level: 'normal', dailyBrief: '00:00' } },
   });
   t.after(() => h.stop());
   await h.services.eventsLog.append('job.succeeded', {

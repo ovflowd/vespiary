@@ -22,6 +22,8 @@ import {
 } from './constants.mjs';
 import { enqueueInternal } from './outbox.mjs';
 import { createLineWriter, short } from './progress-lines.mjs';
+import { humanRequest } from './request-notices.mjs';
+import { wanted } from './schedule.mjs';
 import { createLane } from './task-runners.mjs';
 
 /** @import { EventBus } from '#core/events.mjs' */
@@ -87,9 +89,35 @@ const alertText = data =>
     ALERT_CHARS
   );
 
+/** @param {string} source - Producer
+ * @param {number} level - Severity index
+ * @returns {'questions'|'usage'|'errors'|'warnings'|'info'} Chat category
+ */
+const alertCategory = (source, level) => {
+  if (source === 'request.blocker') {
+    return 'questions';
+  }
+  if (
+    /^(usage\.|orchestrator\.usage_|executor\.provider_(?:exhausted|available))/.test(
+      source
+    )
+  ) {
+    return 'usage';
+  }
+  if (
+    level === 0 ||
+    /^messaging\.(?:ambiguous|unchecked|unnamed)_sender$/.test(source) ||
+    /^orchestrator\.(?:needs_login|needs_setup|blocked|prompt|dialog|failed|stale)$/.test(
+      source
+    )
+  ) {
+    return 'errors';
+  }
+  return level === 1 ? 'warnings' : 'info';
+};
+
 /**
- * Queues an alert for the channels when the progress level wants it, or
- * always when it is for everyone; the most severe ones mention the owners.
+ * Queues a scoped alert. Explicit rules take precedence over broadcasts.
  *
  * @param {HubDeps} deps - Services, hub and clock
  * @param {VespiaryEvent} event - The `alert` event
@@ -100,12 +128,11 @@ const onAlert = async (deps, event) => {
   if (data.notifyChat === false) {
     return;
   }
-  const name = String(data.level ?? 'warn');
-  const alertLevel = Object.hasOwn(ALERT_LEVELS, name)
-    ? ALERT_LEVELS[/** @type {keyof typeof ALERT_LEVELS} */ (name)]
-    : 1;
-
-  if (alertLevel > levelOf(deps) && data.broadcast !== true) {
+  const { name, alertLevel, source, category, enabled } = alertPolicy(
+    deps,
+    data
+  );
+  if (!enabled && !deps.hub.messagingSettings().notifications) {
     return;
   }
 
@@ -119,6 +146,9 @@ const onAlert = async (deps, event) => {
     deps.services,
     {
       kind: 'alert',
+      category,
+      fallback: enabled ? 'immediate' : 'never',
+      requestId: source === 'request.blocker' ? data.requestId : undefined,
       alertEventId: event.id,
       groupText: `${['Critical', 'Warning', 'Info'][alertLevel]} (${kind}). Open Notifications for details.`,
       text: alertText(data),
@@ -148,23 +178,70 @@ const handle = async (deps, state, event) => {
     case 'approval.decided':
     case 'approval.expired':
       return announceOutcome(deps, event);
+    case 'request.posted':
+    case 'request.escalated':
+    case 'request.reopened':
+      return humanRequest(deps, event);
     case 'alert':
       return onAlert(deps, event);
     default:
       break;
   }
 
+  return progressLine(deps, state, event);
+};
+
+/** @param {string} type - Event name
+ * @param {number} level - Legacy threshold
+ * @returns {'finished'|'failed'|'errors'|'progress'} Chat category
+ */
+const lineCategory = (type, level) => {
+  if (type === 'job.succeeded') {
+    return 'finished';
+  }
+  if (type === 'job.failed' || type === 'job.parked') {
+    return 'failed';
+  }
+  return level === 0 ? 'errors' : 'progress';
+};
+
+/** @param {HubDeps} deps - Messaging
+ * @param {ReporterState} state - Legacy progress batch
+ * @param {VespiaryEvent} event - Job or system event
+ */
+const progressLine = async (deps, state, event) => {
   const described = await state.describe(event);
 
-  if (described && described[0] <= levelOf(deps)) {
-    state.lines.push(described[1]);
+  if (described) {
     // Only event types handled by the line writer reach this point.
     const id = event.data.jobId;
     const job =
       typeof id === 'string' && /^j_[a-z0-9]{20,30}$/i.test(id)
         ? short(id)
         : '';
-    state.groupLines.push(`${event.type.replace('.', ' ')} ${job}`.trim());
+    const groupText = `${event.type.replace('.', ' ')} ${job}`.trim();
+    const settings = deps.hub.messagingSettings();
+    const attention = settings.progress.level === 'attention';
+    const category = lineCategory(event.type, described[0]);
+    const enabled = attention
+      ? described[0] === 0 || event.type === 'job.failed'
+      : described[0] <= levelOf(deps);
+    if (settings.notifications) {
+      const notice = /** @type {const} */ ({
+        category,
+        fallback: enabled ? 'immediate' : 'never',
+      });
+      if (wanted(deps.hub, notice)) {
+        await enqueueInternal(
+          deps.services,
+          { kind: 'progress', ...notice, groupText, text: described[1] },
+          deps.clock.now()
+        );
+      }
+    } else if (enabled) {
+      state.lines.push(described[1]);
+      state.groupLines.push(groupText);
+    }
   }
 };
 
@@ -286,7 +363,8 @@ const remindersFor = async ({ services }, waiting) => {
  */
 const checkUnanswered = async (deps, state) => {
   const { services, clock } = deps;
-  const quiet = levelOf(deps) < 1;
+  const settings = deps.hub.messagingSettings();
+  const quiet = levelOf(deps) < 1 || settings.notifications;
 
   if (quiet || clock.now() - state.lastUnansweredAt < UNANSWERED_GAP_MS) {
     return;
@@ -306,6 +384,7 @@ const checkUnanswered = async (deps, state) => {
       services,
       {
         kind: 'request',
+        category: 'questions',
         text: waitingText(requests),
         ...(recipientIds && { recipientIds, ownerOnly: true }),
       },
@@ -422,4 +501,23 @@ export const createProgressReporter = deps => {
      */
     idle: () => lane.idle(),
   };
+};
+
+/** @param {HubDeps} deps - Current preset
+ * @param {Record<string,any>} data - Alert properties
+ * @returns {{name:string,alertLevel:number,source:string,category:ReturnType<typeof alertCategory>,enabled:boolean}} Default routing
+ */
+const alertPolicy = (deps, data) => {
+  const name = String(data.level ?? 'warn');
+  const alertLevel = Object.hasOwn(ALERT_LEVELS, name)
+    ? ALERT_LEVELS[/** @type {keyof typeof ALERT_LEVELS} */ (name)]
+    : 1;
+
+  const source = String(data.kind ?? '');
+  const attention = deps.hub.messagingSettings().progress.level === 'attention';
+  const category = alertCategory(source, alertLevel);
+  const enabled = attention
+    ? category === 'questions' || category === 'errors'
+    : alertLevel <= levelOf(deps) || data.broadcast === true;
+  return { name, alertLevel, source, category, enabled };
 };

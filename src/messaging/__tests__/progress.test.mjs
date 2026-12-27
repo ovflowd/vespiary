@@ -47,7 +47,7 @@ const utc = (hour, minute = 0) => Date.UTC(2026, 11, 12, hour, minute);
 
 describe('progress reporter', () => {
   it('batches job events at the normal level and leaves out the chatty ones', async () => {
-    h = await createHarness();
+    h = await createHarness({ messaging: { progress: { level: 'normal' } } });
     await emit(h, 'job.queued', {
       jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAA1',
       title: 'Queued thing',
@@ -220,7 +220,9 @@ describe('progress reporter', () => {
   });
 
   it('notes updates lost to the rate limit', async () => {
-    h = await createHarness({ messaging: { rateLimit: { perHour: 1 } } });
+    h = await createHarness({
+      messaging: { progress: { level: 'normal' }, rateLimit: { perHour: 1 } },
+    });
     await emit(h, 'job.succeeded', {
       jobId: 'j_01AAAAAAAAAAAAAAAAAAAAAB2',
       title: 'one',
@@ -270,7 +272,9 @@ describe('progress reporter', () => {
 
   for (const estimated of [true, false]) {
     it(`refreshes ${estimated ? 'estimated' : 'reported'} usage resets without repeating chat warnings`, async () => {
-      const harness = await createHarness();
+      const harness = await createHarness({
+        messaging: { progress: { level: 'normal' } },
+      });
       h = harness;
       /**
        * @param {number} usedPercent - Observed account usage
@@ -370,7 +374,7 @@ describe('progress reporter', () => {
   });
 
   it('reminds about requests waiting for a human, at most every 15 minutes', async () => {
-    h = await createHarness();
+    h = await createHarness({ messaging: { progress: { level: 'normal' } } });
     const chat = await h.services.requests.post({
       text: 'help me',
       source: 'chat',
@@ -401,7 +405,7 @@ describe('progress reporter', () => {
   });
 
   it('never reminds an owner of a message they sent themselves', async () => {
-    h = await createHarness();
+    h = await createHarness({ messaging: { progress: { level: 'normal' } } });
     const { requests } = h.services;
     const people = await h.services.people.list();
     const alice = people.find(person => person.name === 'Alice');
@@ -581,7 +585,7 @@ describe('daily brief', () => {
 });
 
 it('preserves operational instructions in broadcasts', async () => {
-  h = await createHarness();
+  h = await createHarness({ messaging: { progress: { level: 'normal' } } });
   for (const instruction of [
     'prompt options',
     'needs_setup attach',

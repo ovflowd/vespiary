@@ -7,6 +7,12 @@ All notable changes to Vespiary are listed here.
 - The dashboard model picker groups aliases under versioned names and shows context windows
   where known. Saved aliases still work. Nodes can update in either order.
 - The dashboard memory legend wraps without a scrollbar and shows extra jobs behind **+N more**.
+- **Settings → Messaging → Notifications** controls chat delivery by category, channel and
+  destination. Choose immediate delivery, timed digests, daily delivery or silence. Quiet hours
+  follow the instance time zone. New configurations send only notices needing attention.
+  Existing presets keep their previous coverage. Run `vespiary messaging progress attention`
+  to switch. Update the primary and all potential leaders before saving new schedules so an
+  older leader cannot send delayed notices early.
 
 ## 0.1.1 (2026-12-27)
 

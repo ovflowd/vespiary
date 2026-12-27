@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { matchesRoles } from '#access/index.mjs';
+import { notificationSettings } from '#config/sections/messaging.mjs';
 import { invalid, notFound } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { scrubText } from '#core/scrub.mjs';
@@ -11,13 +12,13 @@ import { nameKey } from '#services/people-checks.mjs';
 import { OUTBOX_NAMESPACE } from './constants.mjs';
 import { NOTIFY_KINDS, notifySchema } from './model.mjs';
 
+/** @import { OutboxEntry } from './outbox-entry.d.ts' */
 /** @import { Services } from '#services/types.d.ts' */
 /**
  * @import {
  *   NotificationInput,
  *   OutboundInput,
  *   OutboundMessage,
- *   OutboxEntry,
  * } from './types.d.ts'
  */
 
@@ -32,12 +33,21 @@ const INTERNAL_KINDS = /** @type {const} */ ([
   'test',
 ]);
 
+const scheduleFields = {
+  category: notificationSettings.shape.defaults.unwrap().keyof().optional(),
+  fallback: z.enum(['never', 'immediate', 'daily']).optional(),
+  reminder: z.boolean().optional(),
+  requestId: z.string().optional(),
+};
+export const scheduleSchema = z.strictObject(scheduleFields).optional();
+
 /**
  * Kinds Vespiary itself produces (daily brief, approval outcomes, waiting
  * requests) on top of the public ones.
  */
 export const internalNotifySchema = notifySchema.extend({
   kind: z.enum(INTERNAL_KINDS).default('info'),
+  ...scheduleFields,
   // Only trusted producers supply a separate, public summary. Never copy the DM.
   groupText: z.string().min(1).optional(),
   notificationKeys: z.array(z.string().length(32)).min(1).max(10).optional(),
@@ -137,15 +147,14 @@ export const prepareNotification = async (services, message) => {
 const put = async (services, message, { now, done }) => {
   // Older leaders strictly validate message fields. Keep the optional
   // group summary alongside the message so they can still deliver privately.
-  const { groupText, ...prepared } = await prepareNotification(
-    services,
-    message
-  );
+  const { groupText, category, fallback, reminder, requestId, ...prepared } =
+    await prepareNotification(services, message);
   const id = newId('mo', now);
   /** @type {OutboxEntry} */
   const entry = {
     message: prepared,
     groupText,
+    schedule: { category, fallback, reminder, requestId },
     createdAt: now,
     done,
     retryAt: 0,
@@ -175,6 +184,19 @@ export const enqueueNotification = async (services, input, options = {}) => {
     'notification'
   );
 
+  if (message.kind === 'question' || message.kind === 'blocked') {
+    message.category = 'questions';
+  } else if (message.kind === 'alert') {
+    message.category = 'errors';
+  } else if (
+    message.kind === 'progress' ||
+    (!message.dm && !message.to.length)
+  ) {
+    message.category = 'progress';
+    const settings = await services.settings.get('messaging');
+    message.fallback =
+      settings.progress.level === 'attention' ? 'never' : 'immediate';
+  }
   return put(services, message, { now: options.now ?? Date.now(), done: [] });
 };
 

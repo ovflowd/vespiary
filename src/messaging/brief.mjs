@@ -319,7 +319,11 @@ export const sendDueBrief = async (services, { now, timezone, dailyBrief }) => {
     if (!claimed || !brief) {
       return false;
     }
-    await enqueueInternal(services, { kind: 'brief', ...brief }, now);
+    await enqueueInternal(
+      services,
+      { kind: 'brief', category: 'brief', ...brief },
+      now
+    );
     return true;
   });
 };

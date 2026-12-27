@@ -24,6 +24,7 @@ import { createProgressReporter } from './progress.mjs';
 import { createRateLimiter } from './ratelimit.mjs';
 import { createReplyRelay } from './replies.mjs';
 import { createRouter } from './router.mjs';
+import { wanted, REMINDERS } from './schedule.mjs';
 import { runDetached } from './task-runners.mjs';
 import { createTranscriber } from './voice.mjs';
 import { channelsWithWeb, pruneWebChat, webIdTaken } from './web-chat.mjs';
@@ -76,7 +77,7 @@ export class Hub {
   #unsubscribe = [];
   /** @type {NodeJS.Timeout[]} */
   #timers = [];
-  /** @type {{ deliver: (message: OutboundMessage, done: Set<string>) => Promise<DeliveryResult> }} */
+  /** @type {ReturnType<typeof createNotifier>} */
   #notifier;
   #digest;
   /** @type {{ sweep: () => Promise<void> }} */
@@ -139,19 +140,9 @@ export class Hub {
       batchMs: this.#intervals.batchMs,
     });
     this.#drain = createOutboxDrain({
-      services,
-      clock,
-      log,
+      ...deps,
       leading: this.leading,
-      /**
-       * Delivers one outbox message.
-       *
-       * @param {OutboundMessage} message - The message
-       * @param {Set<string>} done - Delivered targets; updated in place
-       * @returns {Promise<DeliveryResult>} What was sent and whether anything
-       * is left
-       */
-      deliver: (message, done) => this.#notifier.deliver(message, done),
+      ...this.#notifier,
     });
   }
 
@@ -161,6 +152,9 @@ export class Hub {
    * @returns {MessagingSettings} The settings
    */
   messagingSettings = () => this.#messaging;
+
+  /** @returns {string} Instance time zone for chat schedules. */
+  timezone = () => this.#instance.timezone;
 
   /**
    * Leader-only side effects (sending, typing requests in) check this first: a
@@ -374,6 +368,9 @@ export class Hub {
    * @returns {Promise<boolean>} True when a brief was queued
    */
   sendBrief() {
+    if (!wanted(this, { category: 'brief' })) {
+      return Promise.resolve(false);
+    }
     return sendDueBrief(this.#ctx.services, {
       now: this.#ctx.clock.now(),
       timezone: this.#instance.timezone,
@@ -685,6 +682,7 @@ export class Hub {
     const before = this.#ctx.clock.now() - MESSAGE_MAP_TTL_MS;
     const { kv, settings } = this.#ctx.services;
 
+    await kv.prune(REMINDERS, before);
     await kv.prune(REQUEST_MESSAGE_NAMESPACE, before);
     await kv.prune(APPROVAL_MESSAGES_NAMESPACE, before);
 

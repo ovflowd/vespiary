@@ -283,16 +283,6 @@ export type OutboundMessage = z.output<typeof internalNotifySchema>;
 
 export type OutboundInput = z.input<typeof internalNotifySchema>;
 
-export interface OutboxEntry {
-  groupText?: string;
-  message: OutboundMessage;
-  createdAt: number;
-  /** Targets already delivered (`group:<channel>`, `dm:<person>`). */
-  done: string[];
-  retryAt: number;
-  attempts: number;
-}
-
 export interface DeliveryResult {
   /** The resource behind this delivery no longer needs a notification. */
   obsolete?: boolean;

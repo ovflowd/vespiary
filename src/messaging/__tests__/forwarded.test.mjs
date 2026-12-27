@@ -292,14 +292,15 @@ const answer = () => {
 };
 
 /**
- * The newest open request.
+ * Follow the post event. The harness mixes manual and wall clocks, so
+ * sorting by id can return an earlier request in the same millisecond.
  * @returns {Promise<HumanRequest>}
  */
 const newest = async () => {
-  const [request] = await h.services.requests.list({ limit: 1 });
-  assert.ok(request);
+  const posted = h.eventsOf('request.posted').at(-1);
+  assert.ok(posted?.subjectId);
 
-  return request;
+  return h.services.requests.get(posted.subjectId);
 };
 
 /**
@@ -544,7 +545,14 @@ describe('words the sender did not write', () => {
       ['what is new?', 'agent'],
     ]) {
       for (const fields of [{ text }, { text, forward_date: 1 }]) {
+        const postCount = h.eventsOf('request.posted').length;
         await receive(telegram(fields), PHONES.carol);
+        const posts = h.eventsOf('request.posted').slice(postCount);
+        assert.equal(posts.length, 1, text);
+        assert.equal(
+          Boolean(posts[0]?.data.forwarded),
+          'forward_date' in fields
+        );
         const request = await newest();
         assert.equal(request.waitingOn, queue, text);
       }
