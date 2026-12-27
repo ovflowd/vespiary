@@ -1,6 +1,7 @@
-import { runGit } from '#executor/git.mjs';
+import { scrubText } from '#core/scrub.mjs';
+import { refusal, runGit } from '#executor/git.mjs';
 
-import { GITHUB_API } from './constants.mjs';
+import { ASKPASS_PASSWORD_ENV, GITHUB_API } from './constants.mjs';
 import { hostRequest } from './http.mjs';
 import { parseRemote } from './remote.mjs';
 
@@ -36,7 +37,7 @@ export async function swap(options, target, request = globalThis.fetch) {
         { token, method: 'PATCH', body: { sha: head, force: false } }
       );
 
-      return githubResult(response, head);
+      return githubResult(response, head, token);
     }
   }
   const result = await runGit(
@@ -52,8 +53,16 @@ export async function swap(options, target, request = globalThis.fetch) {
     options
   );
 
+  const detail =
+    result.code && /^!\t.*\t\[remote rejected\]/m.test(result.stdout)
+      ? refusal(
+          result.stdout,
+          result.stderr,
+          options.env[ASKPASS_PASSWORD_ENV] ?? token ?? undefined
+        )
+      : '';
   return {
-    status: `git exit ${result.code ?? 'unavailable'}`,
+    status: `git exit ${result.code ?? 'unavailable'}${detail ? `: ${detail}` : ''}`,
     refused:
       result.code === 1 &&
       result.stdout
@@ -64,12 +73,18 @@ export async function swap(options, target, request = globalThis.fetch) {
 }
 /** @param {HostResponse} response - GitHub ref update
  * @param {string} head - Candidate commit
+ * @param {string} token - Credential to mask
  * @returns {{ status: string; refused: boolean; confirmed: boolean; }}
  * The observed HTTP outcome and whether it proves refusal or confirms the new tip.
  */
-function githubResult(response, head) {
+function githubResult(response, head, token) {
+  const message = response.body?.message;
+  const detail =
+    response.status >= 400 && typeof message === 'string'
+      ? scrubText(message, 500, token).replaceAll(/[\p{Cc}\p{Cf}]/gu, ' ')
+      : '';
   return {
-    status: `GitHub HTTP ${response.status}`,
+    status: `GitHub HTTP ${response.status}${detail ? `: ${detail}` : ''}`,
     refused:
       response.status === 422 &&
       response.body?.message === 'Update is not a fast forward',

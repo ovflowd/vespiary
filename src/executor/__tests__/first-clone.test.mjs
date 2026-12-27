@@ -12,6 +12,7 @@ import {
   readdir,
   readFile,
   rm,
+  stat,
   symlink,
   writeFile,
 } from 'node:fs/promises';
@@ -216,7 +217,23 @@ const skip = await (async () => {
 
 describe('the first clone of a project, with an agent user', { skip }, () => {
   it('lets no job write into clones before they are closed', async t => {
-    const { prepare, paths, ran, planted, got } = await setup(t);
+    const { prepare, paths, ran, planted, got, source } = await setup(t);
+    // Some Git versions set setgid on refs/heads in a shared clone. Check
+    // that bit against Git itself, keeping the daemon's access modes exact.
+    await using control = await tempDirectory('vespiary-shared-');
+    await chmod(control.path, 0o700);
+    git(control.path, [
+      'clone',
+      '--quiet',
+      '--no-checkout',
+      '--config',
+      'core.sharedRepository=group',
+      '--',
+      `file://${source}`,
+      '.',
+    ]);
+    const heads = await stat(join(control.path, '.git/refs/heads'));
+    const headsMode = (0o770 | (heads.mode & 0o2000)).toString(8);
     const both = [{ name: 'demo' }, { name: 'other' }];
     const results = await prepare(both).done;
     const entered = await got();
@@ -239,11 +256,14 @@ describe('the first clone of a project, with an agent user', { skip }, () => {
         ['.git/info', '750'],
         ['.git/hooks', '750'],
         ['.git/objects', '770'],
-        ['.git/refs/heads', '770'],
+        ['.git/refs/heads', headsMode],
       ]) {
         const found = await modeOf(join(repo, file));
         assert.equal(found, mode, file);
       }
+      const refs = await stat(join(repo, '.git/refs/heads'));
+      const common = await stat(join(repo, '.git'));
+      assert.equal(refs.gid, common.gid);
       // Git copies it from a template, which can have the x bit.
       const exclude = await modeOf(join(repo, '.git/info/exclude'));
       assert.match(exclude, /^(?:640|750)$/);

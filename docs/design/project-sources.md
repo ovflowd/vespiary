@@ -164,7 +164,15 @@ labels for networks only some members reach. Git jobs can also run on satellites
   directories as the agent user. If isolation fails, the review stops before launch.
 - **Review dependencies** are off by default. Only Git and Git-backed path projects can
   opt in with `reviewInstall: true`. SFTP, SCP and SMB snapshots never qualify. An explicit
-  setup command takes precedence. Otherwise a read-only review with a package-lock.json
+  setup command takes precedence and is how projects using pnpm, Yarn or Bun install
+  dependencies. Parent review setup uses a private home and XDG directories, so default
+  caches for npm, Yarn and Bun stay in scratch. Vespiary also sets pnpm's store to
+  `$HOME/.pnpm-store` and gives its operation locks a private `XDG_RUNTIME_DIR`.
+  Use pnpm 12.8.2 or later if using pnpm 12, since earlier 12.x releases put
+  those locks in the read-only system temp directory. The store, locks and caches
+  are discarded with the attempt. If a
+  setup command passes an explicit cache or store path, point it inside the export
+  or the setup home. Without a setup command, an opted-in read-only review with a package-lock.json
   runs `npm ci --include=dev --ignore-scripts --no-audit --no-fund` before the agent starts.
   The wrapper uses a private home, empty user config and fresh cache in job scratch. It
   refuses linked working directories, symlinks and .npmrc files in the install tree, and
