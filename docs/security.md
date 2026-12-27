@@ -1463,7 +1463,8 @@ daemon instead:
 | To                                              | Use                                                             |
 | ----------------------------------------------- | --------------------------------------------------------------- |
 | Push work that was saved but not pushed         | **Push again** on the job's page, or `vespiary jobs push <id>`  |
-| Get the work of a satellite's job to the host   | **Run again** on the job's page, or `vespiary queue again <id>` |
+| Recover a commit saved on a satellite           | **Push again** through the primary with the satellite connected |
+| Run a job again when there is no saved commit   | **Run again** on the job's page, or `vespiary queue again <id>` |
 | Remove idle worktrees and the files of old jobs | `vespiary janitor run`, then with `--apply`                     |
 | Compare or change what is on a branch           | A new job, or a clone of your own from the Git host             |
 

@@ -6,6 +6,15 @@ All notable changes to Vespiary are listed here.
 
 ### Changed
 
+- Fixes and reviews that need an unpublished commit wait for the node that saved it, also
+  after a lost connection. Recovery alerts name that node. **Push again** and
+  `vespiary jobs push <id>` can recover a Git commit through the primary while the satellite
+  is connected. Update the primary first, then the satellites. Older satellites keep their
+  work locally until upgraded.
+- Git jobs in a cluster and other jobs that push automatically now reject custom output branches at enqueue. Omit
+  `--branch` for a generated name. Retrying publication of earlier work on a custom branch
+  uses the job's own generated branch and leaves the custom branch alone.
+
 - `vespiary doctor` now warns about programs and settings of the daemon's user that belong to another
   user, as the log does at each start, and names their paths.
 - One passkey confirmation now covers every sensitive action for ten minutes in that browser

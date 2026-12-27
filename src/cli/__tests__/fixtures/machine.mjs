@@ -10,7 +10,7 @@ import {
 import { join } from 'node:path';
 
 import { shellQuote } from '#core/shell.mjs';
-import { tempDirectory } from '#test/temp.mjs';
+import { shortDirectory, tempDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
 import { which } from '../../system.mjs';
@@ -67,9 +67,10 @@ ln -sf "$to/bin/vespiary.mjs" "$4/bin/vespiary"`;
  * The machine's service manager, which really starts the daemon.
  *
  * @param {string} dir - The machine's folder
+ * @param {string} socket - Private daemon socket
  * @returns {string} The script's source.
  */
-const systemctl = dir => `
+const systemctl = (dir, socket) => `
 case "$*" in
   '--user show'*) [ ! -e ${dir}/no-user-manager ]; exit ;;
   show*) if [ -e ${dir}/system-service ]; then echo loaded; else echo not-found; fi; exit ;;
@@ -86,7 +87,7 @@ if [ -e ${dir}/pid ]; then
   kill "$pid" 2>/dev/null
   while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
 fi
-node "$HOME/.local/bin/vespiary" daemon </dev/null >> ${dir}/daemon.log 2>&1 &
+VESPIARY_SOCKET=${shellQuote(socket)} node "$HOME/.local/bin/vespiary" daemon </dev/null >> ${dir}/daemon.log 2>&1 &
 echo $! > ${dir}/pid`;
 
 /**
@@ -167,9 +168,12 @@ export const newMachine = async ({ ssh, tarball } = {}) => {
   const data = join(home, '.local/share/vespiary');
   await mkdir(home);
   await mkdir(join(dir, 'tmp'));
+  // The full data path can exceed the Unix socket limit in a job.
+  const parent = await shortDirectory(dir, resources);
+  const socket = join(parent, 'node.sock');
   const bin = await fakeBin(dir, {
     npm: npm(dir),
-    systemctl: systemctl(dir),
+    systemctl: systemctl(dir, socket),
     loginctl: loginctl(dir),
   });
 

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { listed } from '#access/sensitive.mjs';
 import { baseBranch } from '#config/sections/merge-queue.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
+import { publishableBranch } from '#services/job-branch.mjs';
 
 import { contributors } from '../contributors.mjs';
 import { saveControl } from './adoption.mjs';
@@ -225,6 +226,7 @@ async function fix(ctx, lane, job, actor) {
   const branch = job.branch ?? e.sourceBranch ?? `vespiary/${job.id}`;
   const root = branch.replace(/-r\d+$/, '');
   const round = Number(branch.match(/-r(\d+)$/)?.[1] ?? 0) + 1;
+  const next = `${root}-r${round}`;
   const child = await ctx.services.queue.enqueue(
     {
       project: job.projectId,
@@ -234,7 +236,7 @@ async function fix(ctx, lane, job, actor) {
       mode: 'rw',
       // It has to see what the target changed.
       baseRef: lane.base,
-      branch: `${root}-r${round}`,
+      branch: publishableBranch(job.id, next, next) ? next : null,
     },
     { by: actor }
   );

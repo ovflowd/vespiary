@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
+import { packCheckout } from '#test/package.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
 import { computeBuild, ownBuild } from '../build.mjs';
@@ -96,20 +97,7 @@ describe('build id', () => {
 
   it('is the same for this checkout and for its npm package', async () => {
     await using dir = await tempDirectory('vespiary-pack-');
-    const packed = await execFileAsync(
-      'npm',
-      ['pack', '--ignore-scripts', '--json', '--pack-destination', dir.path],
-      {
-        cwd: ROOT,
-        env: {
-          ...process.env,
-          npm_config_cache: join(dir.path, 'cache'),
-          npm_config_offline: 'true',
-        },
-        maxBuffer: 16 * 1024 * 1024,
-      }
-    );
-    const [{ filename }] = JSON.parse(packed.stdout);
+    const filename = await packCheckout(dir.path);
     await execFileAsync('tar', ['-xzf', filename], { cwd: dir.path });
 
     const installed = await computeBuild(join(dir.path, 'package'));

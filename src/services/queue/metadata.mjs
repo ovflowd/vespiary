@@ -20,6 +20,7 @@ export const initialMetadata = input => {
   delete metadata.usageLimitUntil;
   delete metadata.baseRequeues;
   delete metadata.keptOnNode;
+  delete metadata.keptForCommit;
   delete metadata.lostOn;
   delete metadata.cancelled;
   delete metadata.nodeChosen;

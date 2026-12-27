@@ -15,6 +15,10 @@ const order = ['critical', 'warning', 'info', 'success'];
  */
 export const plain = value =>
   scrubText(String(value ?? ''))
+    .replaceAll(
+      /\bon node (n_[a-z0-9]{20,})\b/gi,
+      (_, id) => `on node ${id.slice(0, 10)}`
+    )
     .replaceAll(/\b[a-z]+_[a-z0-9]{20,}\b/gi, '')
     .replaceAll(/\b[\da-f]{40,64}\b/gi, sha => sha.slice(0, 7))
     .trim();

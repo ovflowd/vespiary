@@ -147,7 +147,7 @@ export const Causes = {
     ).toBeVisible();
     await expect(
       canvas.getByText(
-        'Once the Git host answers, run the job again: a satellite cannot push saved work later.'
+        'Once the Git host answers, connect the satellite and use Push again on the primary.'
       )
     ).toBeVisible();
     await expect(canvas.getByText(/Run the job again/)).toBeVisible();

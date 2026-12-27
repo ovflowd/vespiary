@@ -139,7 +139,7 @@ it('asks nobody to land work the queue took, and keeps a newer review alert', as
   assert.equal(past.data.resolution, 'Joined the merge queue');
 
   t.clock.advance(1);
-  await reviews.observe(p.id, 'topic', 'b'.repeat(40));
+  await reviews.observe(p.id, `vespiary/${work.id}`, 'b'.repeat(40));
   const old = await readLane(ctx, p);
   const lane = structuredClone(old);
   await prune(ctx, p, lane);
@@ -212,7 +212,10 @@ for (const replacement of ['work', 'review']) {
     const request = await kv.get('merge.reviews', key);
     if (replacement === 'work') {
       const commit = 'b'.repeat(40);
-      await queue.enqueue({ ...input, branch: 'topic-r1' }, actor);
+      await queue.enqueue(
+        { ...input, branch: `vespiary/${work.id}-r1` },
+        actor
+      );
       await finish('Done', { commit, pushed: true });
       await reviews.tick();
       await finish('APPROVED', { baseCommit: commit });

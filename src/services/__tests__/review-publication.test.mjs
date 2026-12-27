@@ -79,7 +79,8 @@ it('waits for the saved branch to publish before dispatching its review', async 
     );
   };
   await reviews.recoverPushes('other', push);
-  await reviews.recoverPushes('node', push);
+  await reviews.recoverPushes(node => node === 'node', push);
+  assert.equal(attempts, 1);
   await reviews.recoverPushes('node', push);
   assert.equal(attempts, 1);
   t.clock.advance(15000);
@@ -159,7 +160,12 @@ for (const [role, status] of /** @type {const} */ ([
       defaultBranch: 'main',
       pushBranches: true,
     });
-    await nodes.register({ id: 'node', name: 'node', role, version: '0' });
+    await nodes.register({
+      id: 'node',
+      name: 'build-west',
+      role,
+      version: '0',
+    });
     const job = await queue.enqueue(
       { project: project.id, title: 'work', prompt: 'edit' },
       by
@@ -181,5 +187,6 @@ for (const [role, status] of /** @type {const} */ ([
     await reviews.tick();
     const gone = await jobs.get(job.id);
     assert.equal(gone.autopilot?.status, 'stuck');
+    assert.match(String(t.eventsOf('alert').at(-1)?.data?.text), /build-west/);
   });
 }

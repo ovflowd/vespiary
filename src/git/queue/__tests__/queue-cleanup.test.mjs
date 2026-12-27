@@ -109,7 +109,7 @@ async function lab(t, policy = {}) {
     }
     await run('branch', '-f', branch, head);
     const input = { project: p.id, title: branch, prompt: 'edit' };
-    const work = await queue.enqueue({ ...input, branch, parentId }, actor);
+    const work = await queue.enqueue({ ...input, parentId }, actor);
     await finish('Done', {
       commit: head,
       baseCommit: base,

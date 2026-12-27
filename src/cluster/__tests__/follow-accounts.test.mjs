@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { forbidden } from '#core/errors.mjs';
 import { pathExists } from '#core/file-entry.mjs';
-import { readJson } from '#core/fs.mjs';
 import { createLogger } from '#core/logger.mjs';
 import { VERSION } from '#core/version.mjs';
 import { claudeLogin } from '#executor/__tests__/fixtures/logins.mjs';
@@ -840,12 +839,9 @@ describe('an account deleted while a job of its runs', () => {
       await waitUntil(
         async () => {
           // The renewed login reaches the account while the job runs.
-          const login = await readJson(file, null);
-
-          return (
-            login?.claudeAiOauth.accessToken ===
-            JSON.parse(renewed).claudeAiOauth.accessToken
-          );
+          // An in-place refresh briefly leaves an empty or partial file.
+          const login = await readFile(file, 'utf8');
+          return login === renewed;
         },
         { what: "the job's CLI to renew the login" }
       );

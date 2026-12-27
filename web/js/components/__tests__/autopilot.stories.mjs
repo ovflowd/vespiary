@@ -535,10 +535,18 @@ export const StuckPublishElsewhere = {
       reload=${() => {}}
     />`,
   play: async ({ canvas }) => {
-    await canvas.findByText(/retry from the dashboard on build-east/);
-    await expect(
-      canvas.queryByRole('button', { name: /^Retry publish/ })
-    ).toBeNull();
+    await canvas.findByText(/commit on build-east/);
+    const retry = await canvas.findByRole('button', {
+      name: 'Retry publish on build-east',
+    });
+    await expect(retry).toBeEnabled();
+    const post = spyOn(api, 'post').mockResolvedValue({});
+    try {
+      await userEvent.click(retry);
+      await expect(post).toHaveBeenCalledWith('/jobs/j_work/push', {});
+    } finally {
+      post.mockRestore();
+    }
   },
 };
 

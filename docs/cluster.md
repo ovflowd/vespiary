@@ -330,6 +330,13 @@ What stays where:
   the agent is signed in takes the next one. A node you chose for a job stays, for its reviews and
   fixes too. One you chose for a review or fix is for that job only. A job that moves to another
   node keeps a model you chose for it, but not the model preferred on the old node.
+- **Recovering a Git branch**. An admin can use **Push again** or `vespiary jobs push <id>`
+  through the primary even if it runs no agents. Keep the satellite connected. The primary reads
+  the saved commit and its history through the tunnel in chunks, up to 2 GiB packed. It checks
+  the repository identity on both ends and verifies the pack in a temporary bare repository
+  before requesting credentials. The normal branch and protection checks still apply. If the
+  satellite is offline or too old, reconnect or upgrade it and retry. A missing original clone
+  or a missing saved ref needs attention on the named node.
 - **Job files:** `output.jsonl` and the logs stay on the satellite. The primary gets the summary,
   `result.md` (up to 64 KB, kept in the store so every node serves it), usage and samples. While
   the satellite's tunnel is up, the primary's `vespiary jobs logs`, follow included, and the

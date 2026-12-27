@@ -113,13 +113,14 @@ const recordReview = (data, source) => {
  * @param {z.output<typeof enqueueSchema>} data - Validated job options
  * @param {boolean} [integration] - A merge queue job starts at the commit it
  * names, never at the reviewed head
+ * @returns {Promise<Job|null|undefined>} Source of the recorded commit
  */
 const resolveWork = async (deps, projectId, data, integration = false) => {
   const { store } = deps;
   let source = await parentWork(deps, projectId, data.parentId);
   if (data.kind === 'review') {
     recordReview(data, source);
-    return;
+    return source && toJob(source);
   }
   if (data.mode === 'ro' || integration) {
     return;
@@ -144,7 +145,9 @@ const resolveWork = async (deps, projectId, data, integration = false) => {
     return;
   }
 
-  recordFix(data, toJob(source));
+  const work = toJob(source);
+  recordFix(data, work);
+  return work;
 };
 
 // A JSON enqueue request cannot supply the source of a trusted rerun.
@@ -205,12 +208,34 @@ async function seriesOf(deps, projectId, data, rerunId) {
     : workRoot(deps, source.id);
 }
 
+/** @param {z.output<typeof enqueueSchema>} data - Continuation
+ * @param {Job|null|undefined} work - Source
+ * @returns {boolean} Whether publication may release the pin
+ */
+function keepLocal(data, work) {
+  let kept = false;
+  if (
+    work?.leaseNode &&
+    typeof work.metadata.commit === 'string' &&
+    !work.metadata.pushed
+  ) {
+    if (data.nodeAffinity && data.nodeAffinity !== work.leaseNode) {
+      throw invalid(
+        `The saved commit is only on node ${work.leaseNode}. Publish it before choosing another node.`
+      );
+    }
+    kept = !data.nodeAffinity;
+    data.nodeAffinity = work.leaseNode;
+  }
+  return kept;
+}
+
 /** A fix can name a review which resolves to a different parent.
  * @param {QueueDeps} deps - Services
  * @param {string} projectId - Destination project
  * @param {z.output<typeof enqueueSchema>} data - Validated job
  * @param {{managed:boolean, rerunId?:string, by?:string}} origin - Managed continuation, verified rerun source and creator
- * @returns {Promise<{ sources: Set<unknown>, reviewSeries: string | null }>}
+ * @returns {Promise<{ kept:boolean, sources: Set<unknown>, reviewSeries: string | null }>}
  * Jobs this one continues and its review series.
  */
 export const linkWork = async (
@@ -224,7 +249,8 @@ export const linkWork = async (
   if (requested) {
     delete data.metadata.fixOf;
   }
-  await resolveWork(deps, projectId, data, integration);
+  const work = await resolveWork(deps, projectId, data, integration);
+  const kept = keepLocal(data, work);
   if (data.mode === 'rw' && data.metadata.fixOf && data.parentId) {
     await assertFixSlot(deps, data.parentId, managed);
   }
@@ -244,7 +270,7 @@ export const linkWork = async (
   }
   const reviewSeries = await seriesOf(deps, projectId, data, rerunId);
   const sources = new Set([requested, data.parentId, data.metadata.rerunOf]);
-  return { sources, reviewSeries };
+  return { sources, reviewSeries, kept };
 };
 
 /** Preserve the restriction even if retention removes the parent first.

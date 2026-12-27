@@ -283,7 +283,7 @@ async function prepareLanding(t, pushed) {
     providerOverrides: landingOverrides,
   });
   const job = await queue.enqueue(
-    { project: project.id, branch: 'topic', title: 'work', prompt: 'edit' },
+    { project: project.id, title: 'work', prompt: 'edit' },
     by
   );
   const mergeSource = digest(project.source);
@@ -461,7 +461,7 @@ for (const scenario of ['unpublished', 'superseded']) {
       await queue.enqueue(
         {
           project: job.projectId,
-          branch: 'topic-r1',
+          branch: `vespiary/${job.id}-r1`,
           parentId: job.id,
           title: 'fix',
           prompt: 'fix',

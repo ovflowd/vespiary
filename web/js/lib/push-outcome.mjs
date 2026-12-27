@@ -82,14 +82,14 @@ export const pushCause = reason => {
 
 /**
  * Both steps go through the daemon. Nobody is sent to run Git in a clone that
- * jobs write, and no daemon action pushes what a satellite saved.
+ * jobs write. The primary can retrieve the saved commit.
  *
  * @param {boolean} [elsewhere] - Whether a satellite has the commit
  * @returns {string} How the work gets to the host
  */
 const again = elsewhere =>
   elsewhere
-    ? 'run the job again: a satellite cannot push saved work later'
+    ? 'connect the satellite and use Push again on the primary'
     : "use Push again on the job's page (CLI: vespiary jobs push)";
 
 /**
@@ -150,10 +150,14 @@ export const savedText = ({ node, reason, elsewhere }) =>
 /**
  * Splits the reason from the advice after it.
  *
- * @param {string} rest - What follows "not pushed: "
+ * @param {string} text - What follows "not pushed: "
  * @returns {{ reason: string, next: string, cause: PushCause }} Both parts
  */
-const split = rest => {
+const split = text => {
+  const rest = text.replace(
+    /run the job again: a satellite cannot push saved work later\.$/,
+    `${again(true)}.`
+  );
   for (const elsewhere of [false, true]) {
     for (const key of Object.keys(PUSH_CAUSES)) {
       const cause = /** @type {PushCause} */ (key);

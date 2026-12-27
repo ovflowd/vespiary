@@ -456,16 +456,21 @@ for (const conflict of [false, true]) {
       },
       by
     );
-    await finish(h, 'done', { commit, baseCommit });
+    await finish(h, 'done', { commit, baseCommit }, h.ctx.nodeId);
     await reviews.tick();
-    await finish(h, changes.replace(head, commit), { baseCommit: commit });
+    await finish(
+      h,
+      changes.replace(head, commit),
+      { baseCommit: commit },
+      h.ctx.nodeId
+    );
     await reviews.tick();
     const [fix] = await queue.list();
     assert.equal(fix.metadata.fixCommit, commit);
     // Give this strict review fixture the single attempt used by convergence
     // fixes and route it to the harness's local fake provider.
     await h.store.run(
-      "UPDATE jobs SET max_attempts = 1, node_affinity = NULL, provider = 'claude' WHERE id = ?",
+      "UPDATE jobs SET max_attempts = 1, provider = 'claude' WHERE id = ?",
       [fix.id]
     );
     const pause = join(h.paths.home, 'pause');

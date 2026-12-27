@@ -42,12 +42,23 @@ async function setup(t, review = {}, branch = 'topic', options = {}) {
 /** @param {TestServices} t - Test store
  * @param {string} text - Full verdict
  * @param {Record<string,unknown>} [metadata] - Checkout evidence
+ * @param {string} [nodeId] - Node holding the checkout
  * @returns {Promise<Job>}
  */
-async function finish(t, text, metadata = { baseCommit: head }) {
+async function finish(
+  t,
+  text,
+  metadata = { baseCommit: head },
+  nodeId = 'node'
+) {
   const { queue } = t.services;
-  const job = await queue.lease({ nodeId: 'node' });
+  const job = await queue.lease({ nodeId });
   assert.ok(job);
+  if (job.mode === 'rw' && !job.branch) {
+    await queue.markRunning(job.id, job.leaseToken, {
+      branch: `vespiary/${job.id}`,
+    });
+  }
   return queue.complete(job.id, job.leaseToken, {
     resultSummary: text.slice(0, 20),
     resultText: text,

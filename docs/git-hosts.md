@@ -117,8 +117,8 @@ the system trust store used by Git.
 A push to a host whose certificate Git does not trust sends nothing. The job still succeeds, flagged
 **Not pushed**, with its commit saved on the node that ran it and `certificate not trusted` as the
 reason. Add the CA on that node as described here, then use **Push again** on the job's page or
-`vespiary jobs push <id>`. Signing in again does not help. A satellite cannot push saved work later,
-so run its job again instead. Do not push with Git in the clone yourself
+`vespiary jobs push <id>`. Signing in again does not help. For work saved on a satellite,
+install the CA on the primary too and keep the satellite connected while you retry. Do not push with Git in the clone yourself
 ([why](security.md#your-own-commands-where-jobs-write)).
 
 With an [agent user](security.md#agent-user), Git runs in a sandbox without the files of the daemon's

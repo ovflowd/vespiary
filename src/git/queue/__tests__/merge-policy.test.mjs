@@ -94,16 +94,16 @@ it('rejects forged review data, applies a manual queue policy and picks the last
   const finish = completeQueuedJob(queue, source);
   await control(ctx, { action: 'manual', id: p.id }, 'owner', true);
   const root = await queue.enqueue(
-    { ...input, branch: 'work', metadata: { commit, pushed: true } },
+    { ...input, metadata: { commit, pushed: true } },
     { by: 'test' }
   );
-  await finish('Done', {});
+  await finish('Done', { mergeBranch: `vespiary/${root.id}` });
   await assert.rejects(
     control(ctx, { action: 'add', id: root.id }, 'agent', false),
     /pushed/
   );
   const fix = await queue.enqueue(
-    { ...input, branch: 'work-r1' },
+    { ...input, branch: `vespiary/${root.id}-r1` },
     { by: 'test' }
   );
   await finish('Done', { commit, pushed: true });

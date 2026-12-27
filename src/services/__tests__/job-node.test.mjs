@@ -63,6 +63,9 @@ const ask = (t, nodeId) =>
 async function work(t, commit, pushed) {
   const job = await ask(t, 'sat');
   assert.ok(job);
+  await t.services.queue.markRunning(job.id, job.leaseToken, {
+    branch: job.branch ?? `vespiary/${job.id}`,
+  });
   await t.services.queue.complete(job.id, job.leaseToken, {
     resultText: 'done',
     metadata: { commit, baseCommit: commit, commits: 1, pushed },
@@ -85,7 +88,7 @@ async function held(t) {
  */
 const enqueue = (t, project, input = {}) =>
   t.services.queue.enqueue(
-    { project, title: 'Work', prompt: 'Edit', branch: 'topic', ...input },
+    { project, title: 'Work', prompt: 'Edit', ...input },
     by
   );
 
@@ -249,7 +252,7 @@ for (const driver of DRIVERS) {
     assert.equal(copy.nodeAffinity, 'sat');
     await queue.cancel(copy.id, by);
 
-    await enqueue(t, project.id, { nodeAffinity: 'sat', branch: 'pinned' });
+    await enqueue(t, project.id, { nodeAffinity: 'sat' });
     await work(t, next, true);
     const [review] = await queue.list({ state: 'queued' });
     assert.equal(review.nodeAffinity, 'sat');
@@ -300,7 +303,6 @@ for (const driver of DRIVERS) {
       nodeAffinity: 'sat',
       model: 'gpt-chosen',
       effort: 'low',
-      branch: 'chosen',
     });
     const moved = await queue.setNode(chosen.id, null, by);
     assert.deepEqual([moved.model, moved.effort], ['gpt-chosen', 'low']);
@@ -346,3 +348,97 @@ for (const driver of DRIVERS) {
     assert.equal(waiting?.[0].movable, false);
   });
 }
+
+for (const driver of DRIVERS) {
+  it(`rejects custom output even with automatic pushing disabled on a cluster (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const project = await cluster(t, false);
+    await assert.rejects(
+      enqueue(t, project.id, { branch: 'mine' }),
+      /non-job branch/
+    );
+  });
+  it(`rejects an unpublishable output branch before leasing (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const project = await cluster(t);
+    await assert.rejects(
+      enqueue(t, project.id, { branch: 'mine' }),
+      /non-job branch/
+    );
+  });
+
+  for (const kind of ['agent', 'review']) {
+    it(`keeps manual ${kind} work with its commit after connection loss (${driver})`, async () => {
+      await using t = await createTestServices({ driver });
+      const { queue } = t.services;
+      const project = await cluster(t, false);
+      await t.services.projects.update(project.id, {
+        providerOverrides: { review: { enabled: false } },
+      });
+      const root = await enqueue(t, project.id);
+      const lease = await ask(t, 'sat');
+      assert.ok(lease);
+      await queue.complete(root.id, lease.leaseToken, {
+        resultText: 'done',
+        metadata: { commit: head, commits: 1, pushed: false },
+      });
+      await t.services.settings.update('swarm', {
+        model: 'gpt-main',
+        nodeModels: [{ nodeId: 'sat', provider: 'codex', model: 'gpt-sat' }],
+      });
+      const child = await enqueue(t, project.id, {
+        kind,
+        branch: null,
+        parentId: root.id,
+        provider: 'codex',
+      });
+      assert.equal(child.nodeAffinity, 'sat');
+      const first = await ask(t, 'leader');
+      assert.equal(first, null);
+      const sat = await ask(t, 'sat');
+      assert.equal(sat?.id, child.id);
+      assert.equal(sat.model, 'gpt-sat');
+      t.clock.advance(61000);
+      await queue.reclaimExpired();
+      const lost = await t.services.jobs.get(child.id);
+      assert.equal(lost.error, 'build-1 lost its connection');
+      assert.equal(lost.nodeAffinity, 'sat');
+      t.clock.advance(300000);
+      const retry = await ask(t, 'leader');
+      assert.equal(retry, null);
+      await publish(t, root.id);
+      const leader = await ask(t, 'leader');
+      assert.equal(leader?.id, child.id);
+      assert.equal(leader.model, 'gpt-main');
+    });
+  }
+}
+
+it('keeps an unpinned continuation queued before the upgrade off other nodes', async () => {
+  await using t = await createTestServices();
+  const project = await cluster(t, false);
+  await t.services.projects.update(project.id, {
+    providerOverrides: { review: { enabled: false } },
+  });
+  await enqueue(t, project.id);
+  const root = await work(t, head, false);
+  const child = await enqueue(t, project.id, {
+    baseRef: `vespiary/${root.id}`,
+  });
+  assert.equal(child.metadata.fixCommit, head);
+  await t.store.run(
+    'UPDATE jobs SET node_affinity=NULL,metadata=? WHERE id=?',
+    [
+      JSON.stringify({
+        fixCommit: head,
+        fixOf: root.id,
+        fixBranch: `vespiary/${root.id}`,
+      }),
+      child.id,
+    ]
+  );
+  const wrong = await ask(t, 'leader');
+  assert.equal(wrong, null);
+  const right = await ask(t, 'sat');
+  assert.equal(right?.id, child.id);
+});

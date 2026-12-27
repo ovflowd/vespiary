@@ -25,7 +25,9 @@ const askedNode = (root, work) => {
   const { metadata, nodeAffinity } = LOOP.includes(work.createdBy)
     ? root
     : work;
-  return metadata.keptOnNode === true ? null : nodeAffinity;
+  return metadata.keptOnNode === true || metadata.keptForCommit === true
+    ? null
+    : nodeAffinity;
 };
 
 /**
@@ -123,7 +125,7 @@ export const rerunNode = async (deps, row) => {
 };
 
 /**
- * Let go of jobs of the review loop that waited for a commit which is on the
+ * Let go of jobs that waited for a commit which is on the
  * Git host by now, or whose node nobody asked for. One that cannot run
  * elsewhere stays, and moving it by hand says why.
  * @param {QueueDeps} deps - Lease transaction
@@ -131,18 +133,24 @@ export const rerunNode = async (deps, row) => {
 export const freeNodes = async deps => {
   const { store, tx, clock } = deps;
   const rows = await store.all(
-    `SELECT * FROM jobs WHERE state = 'queued' AND node_affinity IS NOT NULL AND created_by IN ${sqlList(LOOP)}`,
+    `SELECT * FROM jobs WHERE state = 'queued' AND node_affinity IS NOT NULL AND (created_by IN ${sqlList(LOOP)} OR parent_id IS NOT NULL)`,
     LOOP
   );
   for (const row of rows) {
-    if (hasEdits(row) || isChosen(schedulingMetadata(row))) {
+    const metadata = schedulingMetadata(row);
+    const managed = LOOP.includes(row.created_by);
+    if (
+      (!managed && metadata.keptForCommit !== true) ||
+      hasEdits(row) ||
+      isChosen(metadata)
+    ) {
       continue;
     }
     const item = await workOf(deps, row);
     if (!item?.work.metadata.pushed) {
       continue;
     }
-    const node = askedNode(item.root, item.work);
+    const node = managed ? askedNode(item.root, item.work) : null;
     if (node === row.node_affinity) {
       continue;
     }
@@ -196,6 +204,7 @@ export const setNode = async (deps, id, nodeId, { by }) => {
     const target = await targetOn(deps, row, nodeId);
     const { model, effort, node_targets: targets } = target;
     delete metadata.keptOnNode;
+    delete metadata.keptForCommit;
     metadata.nodeChosen = true;
     await store.run(
       'UPDATE jobs SET node_affinity = ?, model = ?, effort = ?, node_targets = ?, metadata = ?, updated_at = ? WHERE id = ?',
@@ -222,3 +231,31 @@ export const nodeNames = async ({ store }, ids) => {
   );
   return new Map(rows.map(row => [String(row.id), String(row.name)]));
 };
+
+/** Older queues recorded the input without pinning its node. Check again
+ * before routing, including on retries and during rolling upgrades.
+ * @param {QueueDeps} deps - Queue
+ * @param {Row} row - Candidate
+ * @param {string} node - Node asking for work
+ * @returns {Promise<boolean>} Whether this node can get the saved commit
+ */
+export async function hasSource({ store }, row, node) {
+  if (!row.parent_id) {
+    return true;
+  }
+  const metadata = schedulingMetadata(row);
+  const commit =
+    row.kind === 'review' ? metadata.reviewCommit : metadata.fixCommit;
+  if (typeof commit !== 'string') {
+    return true;
+  }
+  const parent = await store.get(
+    'SELECT lease_node,metadata FROM jobs WHERE id=? AND project_id=?',
+    [row.parent_id, row.project_id]
+  );
+  if (!parent?.lease_node || parent.lease_node === node) {
+    return true;
+  }
+  const saved = schedulingMetadata(parent);
+  return saved.commit !== commit || saved.pushed === true;
+}

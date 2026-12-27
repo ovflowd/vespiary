@@ -1,5 +1,8 @@
+import { mkdtempDisposable } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { getTunnelHub } from '#cluster/tunnel/hub.mjs';
 import { conflict, unavailable } from '#core/errors.mjs';
 import { pathExists } from '#core/file-entry.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
@@ -7,17 +10,26 @@ import { watchPush } from '#git/branches/ownership.mjs';
 import { buildGrant, releaseGrants } from '#git/grant.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
+import { DEFAULT_BRANCH_PREFIX } from '#services/constants.mjs';
+import { assertJobBranch, publishableBranch } from '#services/job-branch.mjs';
 import { scrubText } from '#services/logs/redaction.mjs';
 import { isFileProject } from '#services/projects.mjs';
 
 import { HARDENED_GIT } from './constants.mjs';
 import { git, gitEnvironmentFrom, recoveryRef } from './git.mjs';
 import {
+  askMember,
+  attemptOf,
+  reachesClone,
+  takePushes,
+} from './member-push.mjs';
+import {
   publishRound,
   repositoryIdentity,
   UNKNOWN_REPOSITORY,
 } from './publish.mjs';
 import { PushSecurityError } from './push.mjs';
+import { receivePack } from './saved-pack.mjs';
 import { pushAccess, savedNotice, unanswered } from './unpushed.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -28,10 +40,9 @@ import { pushAccess, savedNotice, unanswered } from './unpushed.mjs';
  * whose metadata cannot be trusted to have the expected types.
  *
  * @param {Job} job - Job to publish
- * @param {string} nodeId - Current node
  * @returns {string} Full commit id
  */
-const savedCommit = (job, nodeId) => {
+const savedCommit = job => {
   const { commit, commits, pushed } = job.metadata;
   if (
     job.state !== 'succeeded' ||
@@ -45,12 +56,6 @@ const savedCommit = (job, nodeId) => {
   ) {
     throw conflict('job has no unpushed commit');
   }
-  if (job.leaseNode !== nodeId) {
-    const node = job.leaseNode;
-    throw conflict(
-      `node ${node} ran this job and has its commit: use Push again or vespiary jobs push there, or run the job again if that node is a satellite`
-    );
-  }
   return commit;
 };
 
@@ -60,13 +65,17 @@ const savedCommit = (job, nodeId) => {
  * @param {ModuleContext} ctx - Daemon
  * @param {Project} project - Job's project
  * @param {string} commit - Saved object
+ * @param {()=>ReturnType<typeof receivePack>} [receive] - Remote recovery
  * @returns {Promise<{ cwd: string; env: Record<string, string>; }>} The verified target and git options
  */
-const pushTarget = async (ctx, project, commit) => {
+const pushTarget = async (ctx, project, commit, receive) => {
   const defaults = await ctx.services.settings.get('gitPolicy');
   const policy = effectivePolicy(defaults, project.providerOverrides);
   if (policy.prePush.length || policy.repoPrePush) {
     throw conflict('Pre-push hooks require a new isolated job');
+  }
+  if (receive) {
+    return receive();
   }
   const cwd =
     project.sourceKind === 'git'
@@ -117,7 +126,13 @@ const recordFailure = async (ctx, job, error, held) => {
   // A clone that is gone or lacks the commit holds no saved work to name.
   const message =
     held && !(error instanceof PushSecurityError)
-      ? savedNotice(ctx, reason)
+      ? savedNotice(
+          ctx,
+          reason,
+          job.leaseNode !== ctx.nodeId
+            ? (job.leaseNode ?? undefined)
+            : undefined
+        )
       : reason;
   await ctx.services.jobs.recordPush(job, message);
   return later ? unavailable(message) : conflict(message);
@@ -150,6 +165,25 @@ const checkDestination = (job, project, destination) => {
   }
 };
 
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Job} job - Saved work
+ * @returns {Promise<{hub:NonNullable<ReturnType<typeof getTunnelHub>>,temp:Awaited<ReturnType<typeof mkdtempDisposable>>}|null>} Receiver for another node
+ */
+async function remoteSource(ctx, job) {
+  const remote = job.leaseNode !== ctx.nodeId;
+  const hub = remote && getTunnelHub(ctx);
+  if (remote && (!hub || !job.leaseNode || !hub.connected(job.leaseNode))) {
+    throw conflict(
+      `Reconnect node ${job.leaseNode || 'unknown'} to the primary, then use Push again or vespiary jobs push`
+    );
+  }
+  if (!hub) {
+    return null;
+  }
+  const temp = await mkdtempDisposable(join(tmpdir(), 'vespiary-recover-'));
+  return { hub, temp };
+}
+
 /**
  * Publishes the recorded object even after worktree cleanup. Never use HEAD
  * here, since the clone or a later job can be on a different commit.
@@ -157,57 +191,43 @@ const checkDestination = (job, project, destination) => {
  * @param {ModuleContext} ctx - The daemon handling the request
  * @param {string} id - Finished job
  * @param {string} [destination] - Explicit owner authorization for a legacy job
+ * @param {string} [attempt] - Attempt approved on another member
  * @returns {Promise<Job>} The job after a successful push
  */
-const pushOnce = async (ctx, id, destination) => {
-  const { services, paths, log } = ctx;
+const pushOnce = async (ctx, id, destination, attempt) => {
+  const { services, log } = ctx;
   const job = await services.jobs.get(id);
+  if (attempt !== undefined && attempt !== attemptOf(job)) {
+    throw conflict('job changed before pushing');
+  }
   const pushed = job.state === 'succeeded' && job.metadata.pushed === true;
   if (destination === undefined && pushed) {
     return job;
   }
-  const commit = savedCommit(job, ctx.nodeId);
+  const commit = savedCommit(job);
+  const remote = await remoteSource(ctx, job);
+  await using temp = remote?.temp;
   const project = await services.projects.get(job.projectId);
   checkDestination(job, project, destination);
   let published;
   let options;
   const deps = { services, host: hostDeps(ctx), log };
   try {
-    options = await pushTarget(ctx, project, commit);
-    let identity = job.metadata.repositoryIdentity;
-    if (destination !== undefined) {
-      identity = await repositoryIdentity(project, options);
-    }
-    const { grant, transport } = await pushAccess(paths.home, () =>
-      buildGrant(deps, {
-        jobId: id,
-        projectId: project.id,
-        purpose: 'push',
-        mode: job.mode,
-      })
+    options = await pushTarget(
+      ctx,
+      project,
+      commit,
+      remote && temp
+        ? () => receivePack(ctx, remote.hub, { job, project }, temp.path)
+        : undefined
     );
-    try {
-      if (!grant.pushProject || !grant.branchRules) {
-        throw conflict('missing project or branch rules for push');
-      }
-      const target = {
-        project: grant.pushProject,
-        observe: watchPush(services, project.id, id, grant),
-        branchRules: grant.branchRules,
-        account: grant.transport,
-        identity,
-        id: job.autopilot?.root ?? id,
-        recordedBranch: job.branch,
-        start: job.metadata.fixCommit,
-        branch: job.branch,
-        commit,
-        options,
-        env: { ...options.env, ...transport.env },
-      };
-      published = await publishRound(target, id, { moved: true });
-    } finally {
-      await transport.dispose();
-    }
+    published = await sendSaved(ctx, job, {
+      deps,
+      project,
+      options,
+      destination,
+      commit,
+    });
   } catch (error) {
     const failure = await recordFailure(ctx, job, error, Boolean(options));
     throw failure;
@@ -215,7 +235,9 @@ const pushOnce = async (ctx, id, destination) => {
     await releaseGrants(deps, id);
   }
   const recorded = await services.jobs.recordPush(job, null, published);
-  await recoveryRef(options, id, commit, true);
+  if (!remote) {
+    await recoveryRef(options, id, commit, true);
+  }
   return recorded;
 };
 
@@ -228,7 +250,24 @@ const pushes = createKeyedLocks();
  * @param {string} id - Finished job
  * @returns {Promise<Job>} Recorded result
  */
-export const pushJob = (ctx, id) => pushes.run(id, () => pushOnce(ctx, id));
+export const pushJob = async (ctx, id) => {
+  if (ctx.config?.cluster.mode === 'member') {
+    const job = await ctx.services.jobs.get(id);
+    if (!job.metadata.pushed && !reachesClone(ctx, job.leaseNode)) {
+      savedCommit(job);
+      return askMember(ctx, job);
+    }
+  }
+  return pushes.run(id, () => pushOnce(ctx, id));
+};
+
+/** @param {ModuleContext} ctx - Member
+ * @returns {Promise<void>} Once outstanding requests have been served
+ */
+export const servePushes = ctx =>
+  takePushes(ctx, (id, attempt) =>
+    pushes.run(id, () => pushOnce(ctx, id, undefined, attempt))
+  );
 
 /**
  * Shares the ordinary push lock and publication safeguards.
@@ -240,3 +279,59 @@ export const pushJob = (ctx, id) => pushes.run(id, () => pushOnce(ctx, id));
  */
 export const recoverPush = (ctx, id, destination) =>
   pushes.run(id, () => pushOnce(ctx, id, destination));
+
+/** @param {ModuleContext} ctx - Daemon
+ * @param {Job} job - Saved work
+ * @param {{deps:Parameters<typeof buildGrant>[0],project:Project,options:Awaited<ReturnType<typeof pushTarget>>,destination?:string,commit:string}} input - Verified source
+ * @returns {ReturnType<typeof publishRound>} Publication
+ */
+async function sendSaved(
+  { services, paths },
+  job,
+  { deps, project, options, destination, commit }
+) {
+  const { id } = job;
+  let identity = job.metadata.repositoryIdentity;
+  if (destination !== undefined) {
+    identity = await repositoryIdentity(project, options);
+  }
+  const { grant, transport } = await pushAccess(paths.home, () =>
+    buildGrant(deps, {
+      jobId: id,
+      projectId: project.id,
+      purpose: 'push',
+      mode: job.mode,
+    })
+  );
+  try {
+    if (!grant.pushProject || !grant.branchRules) {
+      throw conflict('missing project or branch rules for push');
+    }
+    const owner = job.autopilot?.root ?? id;
+    // Older releases allowed a custom output. Never send that ref to the host.
+    const custom =
+      job.branch && !publishableBranch(owner, job.branch, job.branch);
+    if (custom && job.branch) {
+      assertJobBranch(job.branch, grant.branchRules);
+    }
+    /** @type {Parameters<typeof publishRound>[0]} */
+    const target = {
+      project: grant.pushProject,
+      observe: watchPush(services, project.id, id, grant),
+      branchRules: grant.branchRules,
+      account: grant.transport,
+      identity,
+      id: custom ? id : owner,
+      createOnly: custom ? 'absent' : undefined,
+      recordedBranch: job.branch,
+      start: job.metadata.fixCommit,
+      branch: custom ? DEFAULT_BRANCH_PREFIX + id : job.branch,
+      commit,
+      options,
+      env: { ...options.env, ...transport.env },
+    };
+    return await publishRound(target, id, { moved: true });
+  } finally {
+    await transport.dispose();
+  }
+}

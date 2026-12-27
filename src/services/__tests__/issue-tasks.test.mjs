@@ -837,7 +837,6 @@ for (const driver of DRIVERS) {
       });
       const root = await linked(t, project, ['#12'], {
         mode: 'rw',
-        branch: 'topic',
       });
       await finish(t, 'done', { commit: head, pushed: true });
       await reviews.tick();

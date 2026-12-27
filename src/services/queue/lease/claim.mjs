@@ -3,6 +3,7 @@ import { claimFitting } from '../claim-fitting.mjs';
 import { parkTarget } from '../failure.mjs';
 import { routeJob, fallbackPolicy } from '../fallbacks.mjs';
 import { avoidsNode, reviewHold } from '../holds.mjs';
+import { hasSource } from '../job-node.mjs';
 import { schedulingMetadata } from '../metadata.mjs';
 import { reviewStopped } from '../review-stop.mjs';
 import { findCandidates } from './candidates.mjs';
@@ -23,6 +24,10 @@ import { findCandidates } from './candidates.mjs';
 const canClaim = async (deps, candidate, { nodeId, paused }) => {
   const avoids = await avoidsNode(deps, candidate, nodeId);
   if (avoids) {
+    return false;
+  }
+  const local = await hasSource(deps, candidate, nodeId);
+  if (!local) {
     return false;
   }
   const held = await reviewHold(deps, candidate, paused);

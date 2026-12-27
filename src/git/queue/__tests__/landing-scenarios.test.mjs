@@ -54,13 +54,15 @@ const prepareReview = async (t, scenario) => {
     },
   });
   const input = { project: p.id, title: 'work', prompt: 'test' };
-  const job = await queue.enqueue(
-    { ...input, branch: 'topic' },
-    { by: 'test' }
-  );
+  const job = await queue.enqueue(input, { by: 'test' });
   const id = job.id;
   const finish = completeQueuedJob(queue, source);
-  await finish('Done', { commit: head, baseCommit: base, pushed: true });
+  await finish('Done', {
+    commit: head,
+    mergeBranch: 'topic',
+    baseCommit: base,
+    pushed: true,
+  });
   await t.services.reviews.tick();
   const [review] = await queue.list();
   assert.equal(review.baseRef, head);

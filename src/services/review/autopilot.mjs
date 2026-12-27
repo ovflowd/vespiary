@@ -338,7 +338,7 @@ async function cancelChild(deps, root, data) {
  * work: Job, candidate: Job) => ReturnType<typeof freshAfterLoop>, metrics:
  * (projects: readonly string[] | null) => ReturnType<typeof reviewMetrics>,
  * waitingCount: (projects: readonly string[] | null) => ReturnType<typeof
- * waitingCount>, recoverPushes: (node: string, push: (id: string) =>
+ * waitingCount>, recoverPushes: (node: string|((id:string)=>boolean), push: (id: string) =>
  * Promise<Job>) => ReturnType<typeof recoverPushes>, endFinished: (inspect:
  * Inspect) => ReturnType<typeof endFinishedLoops>, manualCutoff: (id: string)
  * => ReturnType<typeof manualCutoff>, observe: (project: string, branch:
@@ -373,7 +373,7 @@ export const createReviewService = deps => ({
    * @returns {ReturnType<typeof waitingCount>} How many loops wait on someone.
    */
   waitingCount: projects => waitingCount(deps, projects),
-  /** @param {string} node - Local executor node
+  /** @param {string|((id:string)=>boolean)} node - Local executor or reachable clones
    * @param {(id:string)=>Promise<Job>} push - Verified daemon publication
    * @returns {ReturnType<typeof recoverPushes>} Settles once pending
    * publications were retried.

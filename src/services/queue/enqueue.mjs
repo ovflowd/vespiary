@@ -4,6 +4,7 @@ import { MAX_JOB_ATTEMPTS, PROVIDER_IDS } from '#config/constants.mjs';
 import { effort } from '#config/effort.mjs';
 import { modelId } from '#config/fields.mjs';
 import { ID_PREFIX } from '#core/constants.mjs';
+import { invalid } from '#core/errors.mjs';
 import { newId } from '#core/ids.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { toJson } from '#store/columns.mjs';
@@ -11,9 +12,10 @@ import { toJson } from '#store/columns.mjs';
 import { ISSUE_REQUESTS_NAMESPACE, JOB_PROMPT_MAX } from '../constants.mjs';
 import { prioritySchema } from '../input-schemas.mjs';
 import { linkInput } from '../issues/references.mjs';
-import { checkRequestedBranch } from '../job-branch.mjs';
+import { checkRequestedBranch, publishableBranch } from '../job-branch.mjs';
 import { setValue } from '../kv.mjs';
 import { pinReview } from '../merge-policy.mjs';
+import { pushesBranches } from '../project-model.mjs';
 import { readableProjects, seesProject } from '../read-scope.mjs';
 import { startReview } from '../review/completion.mjs';
 import { linkWork, inheritContext, rerunSource } from './continuation.mjs';
@@ -72,6 +74,37 @@ const INSERT_JOB = `INSERT INTO jobs (id, project_id, title, prompt, kind, paren
          updated_at, metadata, requester_id, review_series_id, issue_links)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 0, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
+/** Resolve the provider after the continuation has selected its node.
+ * @param {QueueDeps} deps - Services
+ * @param {z.output<typeof enqueueSchema>} data - Job
+ * @param {Actor} actor - Creator
+ * @param {{project:Project,provider:string,mode:'rw'|'ro',id:string}} options - Publication owner and routing
+ * @returns {ReturnType<typeof resolveTarget>} Model choices
+ */
+async function jobTarget(deps, data, actor, { project, provider, mode, id }) {
+  if (
+    mode === 'rw' &&
+    data.branch &&
+    !publishableBranch(id, data.branch, data.branch)
+  ) {
+    // A standalone primary can also lease to satellites. Every cluster
+    // worker publishes Git projects even if automatic pushing is off.
+    const worker = await deps.store.get(
+      "SELECT role FROM nodes WHERE role IN ('member','satellite') LIMIT 1"
+    );
+    if (pushesBranches(project, worker?.role ?? 'standalone')) {
+      throw invalid(
+        'Cannot push a non-job branch. Omit --branch to use a generated job branch.'
+      );
+    }
+  }
+  await prepareSpawn(deps, project, data, actor.by);
+  return resolveTarget(deps, project.providerOverrides, provider, {
+    ...data,
+    job: { kind: data.kind, mode },
+  });
+}
+
 /**
  * Queues a job at the end of its priority. Fields left out come from the
  * swarm settings and the project.
@@ -84,7 +117,7 @@ const INSERT_JOB = `INSERT INTO jobs (id, project_id, title, prompt, kind, paren
 export const enqueue = async (deps, input, actor) => {
   const { store, tx } = deps;
   const data = parseInput(enqueueSchema, input, 'job');
-  const { project, swarm, provider, target, mode } = await prepare(deps, data);
+  const { project, swarm, provider, mode } = await prepare(deps, data);
   const id = newId(ID_PREFIX.job);
   const links = await enqueueIssueLinks(deps, input, data, { actor, project });
   const managed = ['review-autopilot', 'review-triage'].includes(actor.by);
@@ -92,7 +125,12 @@ export const enqueue = async (deps, input, actor) => {
   await tx.run(async () => {
     data.mode = mode;
     const linked = await linkWork(deps, project.id, data, origin);
-    await prepareSpawn(deps, project, data, actor.by);
+    const target = await jobTarget(deps, data, actor, {
+      project,
+      provider,
+      mode,
+      id: managed ? (linked.reviewSeries ?? id) : id,
+    });
     const now = deps.clock.now();
     const rank = await endRank(deps, data.priority);
 
@@ -119,15 +157,7 @@ export const enqueue = async (deps, input, actor) => {
       actor.by,
       now,
       now,
-      toJson({
-        ...initialMetadata(data.metadata),
-        ...(data.accountId &&
-          data.accountFailover && { accountFailover: true }),
-        // The program that asked. Its work counts as its person's own when
-        // it lands (`contributors` in the merge queue).
-        ...(actor.tokenId && { tokenId: actor.tokenId }),
-        ...(actor.askedFor && { askedFor: actor.askedFor }),
-      }),
+      jobMetadata(data, actor, linked.kept),
       requesterOf(actor),
       linked.reviewSeries,
       links,
@@ -241,7 +271,7 @@ const linkScope = async (deps, actor, count) => {
  * @param {QueueDeps} deps - Services
  * @param {z.output<typeof enqueueSchema>} data - Validated input
  * @returns {Promise<{ project: Project, swarm: Settings['swarm'], provider:
- * string, target: Awaited<ReturnType<typeof resolveTarget>>, mode: 'ro' | 'rw'
+ * string, mode: 'ro' | 'rw'
  * }>} The project and the effective routing of the job.
  */
 async function prepare(deps, data) {
@@ -258,14 +288,11 @@ async function prepare(deps, data) {
     data.accountId = defaults.account;
     data.accountFailover ??= defaults.accountFailover;
   }
-  const prefs = project.providerOverrides;
+
   data.labels = jobLabels(data, project.labels);
   const mode = data.mode ?? (data.kind === 'review' ? 'ro' : swarm.defaultMode);
-  const target = await resolveTarget(deps, prefs, provider, {
-    ...data,
-    job: { kind: data.kind, mode },
-  });
-  return { project, swarm, provider, target, mode };
+
+  return { project, swarm, provider, mode };
 }
 
 /** @param {QueueDeps} deps - Transaction
@@ -282,4 +309,21 @@ async function lineage(deps, data, { id, project, actor, managed }, sources) {
   }
   await startReview(deps, id, data, managed);
   await inheritContext(deps, id, sources);
+}
+
+/** @param {z.output<typeof enqueueSchema>} data - Validated input
+ * @param {Actor} actor - Creator
+ * @param {boolean} kept - Temporarily pinned for the source commit
+ * @returns {string} Stored job metadata
+ */
+function jobMetadata(data, actor, kept) {
+  return toJson({
+    ...initialMetadata(data.metadata),
+    ...(kept && { keptForCommit: true }),
+    ...(data.accountId && data.accountFailover && { accountFailover: true }),
+    // The program that asked. Its work counts as its person's own when
+    // it lands (`contributors` in the merge queue).
+    ...(actor.tokenId && { tokenId: actor.tokenId }),
+    ...(actor.askedFor && { askedFor: actor.askedFor }),
+  });
 }

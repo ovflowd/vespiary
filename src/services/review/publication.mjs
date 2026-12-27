@@ -35,11 +35,11 @@ const lastAttempt = ({ data, work }) =>
 
 /** @param {Deps} deps - Services
  * @param {string} id - Work item
- * @param {string} node - Node with the saved object
+ * @param {(id:string|null)=>boolean} reachable - Locally reachable nodes
  * @returns {Promise<string | void>} The work to push, or nothing when there is
  * none to claim.
  */
-async function claim(deps, id, node) {
+async function claim(deps, id, reachable) {
   const row = await lockJob(deps, id);
   if (!['pending', 'fixing'].includes(row.review_status)) {
     return;
@@ -52,7 +52,7 @@ async function claim(deps, id, node) {
   if (
     !policy.enabled ||
     policy.paused ||
-    work.leaseNode !== node ||
+    !reachable(work.leaseNode) ||
     !needsPublication(ctx)
   ) {
     return;
@@ -63,10 +63,11 @@ async function claim(deps, id, node) {
     return;
   }
   if (previous && previous.attempts >= 2) {
+    const saved = await savedCommit(deps, work);
     return save(
       ctx,
       'stuck',
-      `Could not publish ${work.branch} after two retries. ${savedCommit(work)} ${work.pushError ?? 'See the job result.'}`
+      `Could not publish ${work.branch} after two retries. ${saved} ${work.pushError ?? 'See the job result.'}`
     );
   }
   const attempts = (previous?.attempts ?? 0) + 1;
@@ -121,18 +122,21 @@ async function keepWaiting(deps, id, workId) {
   await saveQuietly(deps, id, data);
 }
 
-/** Retry from the node that owns the clone. The push uses its normal branch
+/** Retry locally or through a satellite tunnel. The push uses its normal branch
  * policy, repository identity and saved commit checks outside the series lock.
  * @param {Deps} deps - Review services
- * @param {string} node - Current node
+ * @param {string|((id:string)=>boolean)} node - Current node or reachable clones
  * @param {(id:string)=>Promise<Job>} push - Normal publication path */
 export async function recoverPushes(deps, node, push) {
+  /** @type {(id:string|null)=>boolean} */
+  const reachable = id =>
+    Boolean(id && (typeof node === 'string' ? id === node : node(id)));
   const rows = await deps.store.all(
     "SELECT id FROM jobs WHERE review_status IN ('pending','fixing')"
   );
   for (const { id } of rows) {
     try {
-      const job = await deps.tx.run(() => claim(deps, id, node));
+      const job = await deps.tx.run(() => claim(deps, id, reachable));
       if (job) {
         await push(job).catch(async error => {
           if (hasErrorCode(error, 'E_UNAVAILABLE')) {
@@ -170,13 +174,17 @@ async function publicationContext(deps, root, data) {
 
 /** @param {Deps} deps - Services
  * @param {string|null} id - Node
- * @returns {Promise<{role?:string,seen:number}>} When it last reported */
+ * @returns {Promise<{name?:string,role?:string,seen:number}>} When it last reported */
 async function nodeState({ store }, id) {
   const row = await store.get(
-    'SELECT role,last_seen_at FROM nodes WHERE id=?',
+    'SELECT name,role,last_seen_at FROM nodes WHERE id=?',
     [id]
   );
-  return { role: row?.role, seen: Number(row?.last_seen_at ?? 0) };
+  return {
+    name: row?.name,
+    role: row?.role,
+    seen: Number(row?.last_seen_at ?? 0),
+  };
 }
 
 /** Bound the time spent waiting for the node with the saved object. One slow
@@ -195,20 +203,21 @@ export async function waitForPublication(ctx) {
     node.role === 'satellite' ? 0 : node.seen
   );
   if (deps.clock.now() > after + recoveryWindowMs) {
-    return save(
-      ctx,
-      'stuck',
-      `Could not publish ${work.branch}. ${savedCommit(work)}`
-    );
+    const saved = await savedCommit(deps, work);
+    return save(ctx, 'stuck', `Could not publish ${work.branch}. ${saved}`);
   }
 }
 
 /**
+ * @param {Deps} deps - Services
  * @param {Job} work - Work holding the saved object
- * @returns {string} Instructions to recover the unpublished commit.
+ * @returns {Promise<string>} Instructions to recover the unpublished commit.
  */
-const savedCommit = work =>
-  `Recovery requires the saved commit ${work.metadata.commit} on node ${work.leaseNode ?? 'unknown'}.`;
+const savedCommit = async (deps, work) => {
+  const id = work.leaseNode?.trim() || work.nodeAffinity || 'unknown';
+  const { name } = await nodeState(deps, id);
+  return `Recovery requires the saved commit ${work.metadata.commit} on node ${name?.trim() || id}.`;
+};
 
 /** Retire a queued continuation when its only copy of the input has been
  * unreachable for a full recovery window.
@@ -235,7 +244,8 @@ export async function expireLocalContinuation(ctx, child, source) {
   if (deps.clock.now() <= after + recoveryWindowMs) {
     return false;
   }
-  const reason = `The ${child.kind === 'review' ? 'review' : 'fix'} could not start. ${savedCommit(source)}`;
+  const saved = await savedCommit(deps, source);
+  const reason = `The ${child.kind === 'review' ? 'review' : 'fix'} could not start. ${saved}`;
   await deps.queue.cancel(child.id, { by: 'review-autopilot', reason });
   await save(ctx, 'stuck', reason);
   return true;

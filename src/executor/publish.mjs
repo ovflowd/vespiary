@@ -6,11 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { parseRemote, safeSource } from '#git/remote.mjs';
-import {
-  DEFAULT_BRANCH_PREFIX,
-  FALLBACK_BRANCH_PREFIX,
-} from '#services/constants.mjs';
-import { ownBranch } from '#services/job-branch.mjs';
+import { ownBranch, publishableBranch } from '#services/job-branch.mjs';
 
 import { GIT_TIMEOUTS, HARDENED_GIT } from './constants.mjs';
 import { commitById, git, gitConfigEnv, gitEnv, gitTry } from './git.mjs';
@@ -127,16 +123,9 @@ const objectPath = options =>
 export const publish = async input => {
   const { project, account, identity, options, env, observe } = input;
   const { id, recordedBranch, branch, commit } = input;
-  const fix =
-    branch &&
-    branch === recordedBranch &&
-    /^vespiary\/j_[a-z0-9]{22}-r[1-9]\d*$/.test(branch);
   if (
     !branch ||
-    (!fix &&
-      ![DEFAULT_BRANCH_PREFIX + id, FALLBACK_BRANCH_PREFIX + id].includes(
-        branch
-      )) ||
+    !publishableBranch(id, branch, recordedBranch) ||
     branch === project.defaultBranch
   ) {
     throw conflict('push refused: protected or non-job branch');
