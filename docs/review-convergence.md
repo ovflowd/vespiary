@@ -12,6 +12,9 @@ The first review covers the whole branch. Later reviews verify prior blockers
 and inspect the fix diff. Every completed round records the policy, checkout,
 findings and effective verdict.
 
+On the job page, rounds scroll inside the **Review loop** card. Each round shows up to four
+findings, with blockers first. Choose **Show more** on a round to open its remaining findings.
+
 Converge is the default. Use `vespiary config set swarm.review.convergence strict`
 to apply the [strict verdict and blocker rules](review-prompt.md) to new work items. Set
 `providerOverrides.review.convergence` to override the instance setting on a

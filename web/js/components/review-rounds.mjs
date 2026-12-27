@@ -1,8 +1,11 @@
+import { useState } from 'preact/hooks';
+
 import { html } from '../lib/html.mjs';
 import { roundLabel, findingKey } from '../lib/review-history.mjs';
 import { findingRows, findingUrl, sentence } from '../lib/review-rounds.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { CopyButton } from './buttons/copy-button.mjs';
+import { Modal } from './dialog.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { RelatedRunAgain } from './job-actions.mjs';
 import { inlineMarkdown, Markdown } from './markdown.mjs';
@@ -12,6 +15,8 @@ import { Badge } from './ui/badge.mjs';
 import { Card } from './ui/card.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
+const FINDINGS_PER_ROUND = 4;
+
 /**
  * @param {{sha:string}} props - Review target
  * @returns {Markup} Markup for “Copy commit”.
@@ -111,12 +116,48 @@ function Finding({ row, round, job, commitRoot }) {
   </div>`;
 }
 
+/** @typedef {{rows:ReturnType<typeof findingRows>['rows'],round:any,job?:any,commitRoot?:string}} FindingsProps */
+
+/**
+ * @param {FindingsProps} props - Findings and their review context
+ * @returns {Markup} The finding rows.
+ */
+const Findings = ({ rows, ...context }) =>
+  rows.map(row => html`<${Finding} row=${row} ...${context} />`);
+
+/**
+ * @param {FindingsProps & {label:string}} props - Findings left out of the round preview
+ * @returns {Markup} The button and dialog for the remaining findings.
+ */
+function MoreFindings({ label, ...findings }) {
+  const [showMore, setShowMore] = useState(false);
+  return html`<div>
+    <button
+      type="button"
+      class="ghost small"
+      aria-haspopup="dialog"
+      onClick=${() => setShowMore(true)}
+    >
+      Show ${findings.rows.length} more
+    </button>
+    <${Modal}
+      open=${showMore}
+      title=${`More findings in ${label.toLowerCase()}`}
+      onClose=${() => setShowMore(false)}
+    >
+      ${showMore && html`<div><${Findings} ...${findings} /></div>`}
+    <//>
+  </div>`;
+}
+
 /**
  * @param {{round:any,next:any,label:string,commitRoot?:string,job?:any}} props - Saved review attempt
  * @returns {Markup} Markup for the card.
  */
 function Attempt({ round, next, label, commitRoot, job }) {
   const { rows, links } = findingRows(round, next);
+  const remaining = rows.slice(FINDINGS_PER_ROUND);
+  const context = { round, commitRoot, job };
   const approved = round.verdict === 'APPROVED';
   return html`<${Card}
     class="review-attempt"
@@ -141,7 +182,11 @@ function Attempt({ round, next, label, commitRoot, job }) {
     </div>
     ${round.recurring?.length > 0 && html`<p>Recurring blockers ${round.recurring.join(', ')}</p>`}
     ${round.rulings?.map((/** @type {any} */ item) => html`<p>${item.id} ${item.status} · ${item.detail}</p>`)}
-    ${rows.map(row => html`<${Finding} commitRoot=${commitRoot} row=${row} round=${round} job=${job} />`)}
+    <${Findings} rows=${rows.slice(0, FINDINGS_PER_ROUND)} ...${context} />
+    ${
+      remaining.length > 0 &&
+      html`<${MoreFindings} label=${label} rows=${remaining} ...${context} />`
+    }
     ${links.map(id => html`<${FollowUp} id=${id} />`)}
     ${round.triage && html`<p><a href=${href(jobPath(round.triage.jobId))}>Independent triage</a></p>`}
   <//>`;
