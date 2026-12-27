@@ -4,6 +4,7 @@ import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import {
   BranchCi,
+  CheckRuns,
   CiChip,
   ProjectCi,
   CiSettings,
@@ -49,6 +50,7 @@ export default {
     CiSettings,
     CiActions,
     BranchCi,
+    CheckRuns,
     KnownChecks,
     KnownProblems: ProblemsBadge,
     CommitHash,
@@ -104,6 +106,7 @@ export const KnownProblems = {
       ].map(([file, symbol, reports]) => ({
         id: String(file),
         reports,
+        createdAt: 1690000000000,
         seenAt: 1700000000000,
         finding: { location: { file, symbol, line: 1 } },
       })),

@@ -18,6 +18,7 @@ import { selectAccount } from './account-lending.mjs';
 import { agentAccess, gateCommand } from './agent-access.mjs';
 import { deliver } from './catalog.mjs';
 import {
+  comparisonFor,
   continuesWork,
   gateSpec,
   invocationPermissions,
@@ -441,6 +442,7 @@ export const prepare = async (runtime, item) => {
   const setup = await launchSetup(runtime, { job, project, workspace });
   item.state.guard = await runtime.workspaces.snapshot(workspace.commonDir);
   const spec = await writeLaunchSpec(runtime, item, {
+    comparison: comparisonFor({ ...resolved, job }, required.commands, all),
     invocation,
     gate: completionGate,
     prePush: required.prePush,

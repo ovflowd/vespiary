@@ -840,7 +840,7 @@ describe('an account deleted while a job of its runs', () => {
       await waitUntil(
         async () => {
           // The renewed login reaches the account while the job runs.
-          const login = await readJson(file, null);
+          const login = await readJson(file, null).catch(() => null);
 
           return (
             login?.claudeAiOauth.accessToken ===

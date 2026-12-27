@@ -13,6 +13,7 @@ import { completionOutcome, toJob } from '../job-model.mjs';
 import { suggestMemories } from '../memories.mjs';
 import { closeObsolete } from '../request-maintenance.mjs';
 import { onCompletion } from '../review/completion.mjs';
+import { fileKnownChecks } from '../review/known-checks.mjs';
 import { sha } from '../review/verdict.mjs';
 import { retainUsageLease, startUsage } from '../usage-lease.mjs';
 import { applyFailure } from './failure.mjs';
@@ -236,6 +237,8 @@ export const complete = async (deps, id, token, result = {}) => {
     const { issueText, ...rest } = result.metadata ?? {};
     const outcome = { ...result, metadata: { ...rest, reviewFiles } };
     const { metadata, branch, ...push } = completionOutcome(row, outcome);
+    await fileKnownChecks(deps, row, metadata.checkRuns);
+
     await published(deps, row.project_id, result.metadata ?? {});
     await recordMemory(deps, row, result.memory);
     await onCompletion(deps, { ...row, branch }, { ...result, metadata }, now);
@@ -255,11 +258,8 @@ export const complete = async (deps, id, token, result = {}) => {
       ]
     );
 
-    await references(
-      deps,
-      row,
-      result.resultText ?? result.resultSummary ?? ''
-    );
+    const text = result.resultText ?? result.resultSummary ?? '';
+    await references(deps, row, text);
     if (result.resultText) {
       await store.run(
         `INSERT INTO job_results (job_id, text, at) VALUES (?, ?, ?)
@@ -310,8 +310,10 @@ export const fail = async (deps, id, token, failure) => {
     if (kind) {
       await storeFailureKind(deps, row, kind, retry);
     }
+    await fileKnownChecks(deps, row, failure.checkRuns);
     await applyFailure(deps, row, {
       error: failure.error,
+      checkRuns: failure.checkRuns,
       gateFailureSummary: failure.gateFailureSummary,
       memoryRetry: retry !== undefined,
       memoryFailure: failure.memory?.oom,

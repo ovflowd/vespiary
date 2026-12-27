@@ -9173,6 +9173,38 @@
                           }
                         }
                       },
+                      "checkReaders": {
+                        "maxItems": 64,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "command": {
+                              "minItems": 1,
+                              "maxItems": 100,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2048,
+                                "pattern": "^[^\\0]+$"
+                              }
+                            },
+                            "reader": {
+                              "type": "string",
+                              "enum": [
+                                "node",
+                                "junit"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "command",
+                            "reader"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
                       "jobChecks": {
                         "maxItems": 64,
                         "type": "array",
@@ -22912,6 +22944,120 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 4000
+                  },
+                  "checkRuns": {
+                    "maxItems": 512,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "base": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{40,64}$"
+                        },
+                        "commandId": {
+                          "type": "string",
+                          "pattern": "^[a-f0-9]{64}$"
+                        },
+                        "index": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "command": {
+                          "type": "string",
+                          "maxLength": 250
+                        },
+                        "durationMs": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "code": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "reason": {
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "tests": {
+                          "minItems": 1,
+                          "maxItems": 10000,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "pattern": "^[a-f0-9]{64}$"
+                              },
+                              "file": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 400
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 300
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "passed",
+                                  "failed",
+                                  "skipped"
+                                ]
+                              },
+                              "message": {
+                                "type": "string",
+                                "pattern": "^[a-f0-9]{64}$"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "file",
+                              "name",
+                              "status"
+                            ]
+                          }
+                        },
+                        "oversize": {
+                          "type": "boolean"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "blocked",
+                            "flaky",
+                            "passed",
+                            "inherited",
+                            "retry",
+                            "target"
+                          ]
+                        },
+                        "decision": {
+                          "type": "string",
+                          "maxLength": 500
+                        }
+                      },
+                      "required": [
+                        "index",
+                        "command",
+                        "durationMs",
+                        "code",
+                        "reason"
+                      ]
+                    }
                   },
                   "gateFailureSummary": {
                     "type": "string",

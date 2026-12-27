@@ -3,11 +3,12 @@ import { minimalEnv } from '#core/process.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
 import { grokChecks } from '#providers/grok/permissions.mjs';
 
+import { readerFor } from './check-report.mjs';
 import { SETUP_ENV } from './constants.mjs';
 import { isIntegration } from './integration-job.mjs';
 
 /** @import {Settings} from '#config/types.d.ts' */
-/** @import {ExecJob, LaunchSpec, ResolvedJob, TrackedJob, Workspace} from './types.d.ts' */
+/** @import {ExecJob, LaunchSpecInput, LaunchSpec, ResolvedJob, TrackedJob, Workspace} from './types.d.ts' */
 
 /** Integration jobs have their own baseline-aware checks after integration. An
  * agent that repairs one runs those that the queue saw pass on the target. Other
@@ -157,5 +158,37 @@ export async function invocationPermissions(
     instructionCwd: workspace.cwd,
     review: job.kind === 'review',
     checkCommands,
+  };
+}
+/** Only a fresh Git checkout can give the author evidence of the original base.
+ * @param {ResolvedJob & {job:TrackedJob['state']['job']}} resolved - Prepared job
+ * @param {string[][]} commands - Actual job checks
+ * @param {Settings} all - Instance policy
+ * @returns {LaunchSpecInput['comparison']} Reader bindings and comparison base */
+export function comparisonFor({ job, project, workspace }, commands, all) {
+  if (job.createdBy === 'merge-queue' && job.mode === 'ro') {
+    const input = job.metadata.comparison;
+    return {
+      readers: input?.readers,
+      checkBase: input?.checkBase,
+      targetRuns: input?.targetRuns,
+    };
+  }
+  if (!workspace.isGit || isIntegration(job)) {
+    return;
+  }
+  const policy = resolveQueue(all.mergeQueue, project.providerOverrides);
+  const readers = commands.map(
+    command => readerFor(command, policy.checkReaders) ?? null
+  );
+  if (!readers.some(Boolean)) {
+    return;
+  }
+  return {
+    readers,
+    checkBase: workspace.created
+      ? (workspace.baseCommit ?? undefined)
+      : undefined,
+    allowInherited: policy.allowBaselineFailures && !policy.pauseOnRedBase,
   };
 }

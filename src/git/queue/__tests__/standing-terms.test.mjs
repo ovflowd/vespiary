@@ -176,6 +176,7 @@ const queueSettings = {
   approvalHours: [2, true],
   requireSignature: [false, true],
   checks: [[['npm', 'test']], true],
+  checkReaders: [[{ command: ['npm', 'test'], reader: 'node' }], true],
   // The queue runs all of `checks` before anything lands, whatever a job ran.
   jobChecks: [[['npm', 'run', 'test:changed']], false],
   allowBaselineFailures: [false, true],

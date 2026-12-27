@@ -227,6 +227,11 @@ for (const driver of DRIVERS) {
       checks.map(item => item.finding.location.symbol),
       ['h-check']
     );
+    // Only a failure that a test report names tells the owner.
+    assert.deepEqual(
+      t.eventsOf('alert').filter(e => e.data.kind === 'check.known'),
+      []
+    );
     // Everything else is still in the report.
     const job = await t.services.jobs.get(root);
     assert.equal(job.autopilot?.history?.[0].minors.length, 8);

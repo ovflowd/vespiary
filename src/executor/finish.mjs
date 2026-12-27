@@ -162,6 +162,7 @@ const recordMetadata = (item, status, metadata) => {
   metadata.mergeSource = createHash('sha256')
     .update(item.state.job.project?.source ?? '')
     .digest('hex');
+  metadata.checkRuns = status.checkRuns;
   metadata.mergeReport = status.mergeReport;
   metadata.checkProblems = status.checkProblems;
   metadata.gatePassed = status.gatePassed ?? false;

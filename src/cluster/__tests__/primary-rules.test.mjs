@@ -358,6 +358,10 @@ describe("the primary's rules on a satellite", () => {
       baseBranches: ['main'],
       checks: [['npm', 'test']],
       jobChecks: [['npm', 'run', 'test:changed']],
+      checkReaders: [
+        { command: ['npm', 'run', 'test:changed'], reader: 'junit' },
+      ],
+      allowBaselineFailures: false,
     });
     const { h, agent } = await joinSatellite(resources, primary);
     h.track(source);
@@ -371,10 +375,35 @@ describe("the primary's rules on a satellite", () => {
     await executor.start();
     const launch = await launchOf(primary, h, executor, job.id);
 
+    assert.deepEqual(launch.readers, ['junit', null]);
+    assert.equal(launch.allowInherited, false);
     assert.deepEqual(launch.gate?.commands, [
       ['npm', 'run', 'test:changed'],
       ['node', '--check', 'a.mjs'],
     ]);
+  });
+
+  it('never read reports the primary did not ask for', async t => {
+    const resources = resourcesOf(t);
+    const primary = await startPrimary(resources);
+    const source = await createSourceRepo();
+    await createDemo(primary, source);
+    await primary.services.settings.update('mergeQueue', {
+      checks: [['npm', 'test']],
+    });
+    const { h, agent } = await joinSatellite(resources, primary);
+    h.track(source);
+    await h.services.settings.update('mergeQueue', {
+      checkReaders: [{ command: ['npm', 'test'], reader: 'junit' }],
+    });
+    await h.agentEnv({ FAKE_AGENT_SLEEP_MS: '60000' });
+    const executor = await isolatedExecutor(resources, h);
+    await beat(agent);
+    const job = await enqueue(primary);
+    await executor.start();
+    const launch = await launchOf(primary, h, executor, job.id);
+
+    assert.equal(launch.readers, undefined);
   });
 
   it('come with each job, so a change holds for the next one, also when the daemon restarts', async t => {
@@ -837,5 +866,29 @@ describe("the primary's rules on a satellite", () => {
       env: { VESPIARY_SOCKET: primary.socket },
     });
     assert.deepEqual(Object.keys(plain.json()), ['path', 'value', 'version']);
+  });
+});
+
+it('applies leased test readers alongside inherited checks', () => {
+  const checks = [['npm', 'test']];
+  const comparison = {
+    checkReaders: [
+      { command: checks[0], reader: /** @type {const} */ ('node') },
+    ],
+    allowBaselineFailures: false,
+    pauseOnRedBase: true,
+  };
+  const answer = {
+    project: projectWith({ mergeQueue: { checks } }),
+    gitRules: { checks },
+    comparison,
+  };
+  const joined = withOwnRules(answer, {
+    current: () => true,
+    follow: async () => null,
+    git: { checks: [], prePush: [], repoPrePush: false },
+  });
+  assert.deepEqual(joined.providerOverrides, {
+    mergeQueue: { checks, ...comparison },
   });
 });

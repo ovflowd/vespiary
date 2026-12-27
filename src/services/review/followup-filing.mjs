@@ -40,9 +40,9 @@ const QUOTED = [
   'private_context',
 ];
 
-/** @param {Context} ctx - Locked work item
+/** @param {Pick<Context,'deps'|'root'>} ctx - Locked work item
  * @returns {Promise<boolean>} Whether its reports may quote personal notes */
-async function readsPersonal({ deps, root }) {
+export async function readsPersonal({ deps, root }) {
   const row = await deps.store.get(
     'SELECT 1 FROM job_personal_context WHERE job_id=? LIMIT 1',
     [root.id]
@@ -53,12 +53,13 @@ async function readsPersonal({ deps, root }) {
 /** One record per project, class and place. A new report updates it, whichever
  * work item it comes from. A person's dismissal stays unless the new report is
  * more severe. Something the daemon closed by itself opens again.
- * @param {Context} ctx - Locked work item
- * @param {Round} round - Review that reported it
+ * @param {Omit<Context,'data'>} ctx - Locked work item
+ * @param {Pick<Round,'reviewId'|'head'>} round - Review that reported it
  * @param {FindingDecision} item - Finding
- * @param {{rule:string,hidden:boolean}} options - Why it is filed, and whether the review is private
+ * @param {{rule:string,hidden:boolean,announce?:()=>boolean}} options - Why it is filed, whether the review is private, and whether a new record is told
  * @returns {Promise<string>} The record's id */
-async function report({ deps, root, project }, round, item, { rule, hidden }) {
+export async function report({ deps, root, project }, round, item, options) {
+  const { rule, hidden, announce } = options;
   const { store, clock } = deps;
   const saved = await store.get(
     `SELECT * FROM review_followups WHERE project_id=? AND fingerprint=? AND duplicate=0${forUpdate(store)}`,
@@ -90,6 +91,21 @@ async function report({ deps, root, project }, round, item, { rule, hidden }) {
       `INSERT INTO review_followups (${Object.keys(row).join(', ')}) VALUES ${sqlList(Object.keys(row))}`,
       Object.values(row)
     );
+    if (announce?.()) {
+      await deps.tx.append(
+        'alert',
+        { kind: 'followups', id },
+        {
+          kind: 'check.known',
+          level: 'info',
+          projectId: root.projectId,
+          alertTitle: 'Known test failure',
+          text: hidden
+            ? 'A private job reported a failing check on the target.'
+            : item.suggestion,
+        }
+      );
+    }
     return id;
   }
   const { set, params } = assignments(updated(saved, latest, item));

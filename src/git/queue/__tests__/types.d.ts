@@ -27,6 +27,7 @@ export interface QueueHooks {
     signing?: string[][]
   ) => Promise<{ result: FinalizeResult; from: string }>;
   /** An absent result simulates a worker crash. */
+  checkRuns?: object[];
   check: (ref: string, job: Job) => Promise<string | string[] | undefined>;
   crash?: string;
   /** Fail before the worker starts. */

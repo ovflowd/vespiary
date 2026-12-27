@@ -6,6 +6,8 @@ All notable changes to Vespiary are listed here.
 
 ### Changed
 
+- Jobs and the merge queue can compare Node and JUnit results, flag flakes and show check timings. Update the primary and then all workers before setting `mergeQueue.checkReaders`.
+
 - New built-in groups: **Admin**, **Developer**, **Write** and **SRE**, and **Owner** can now be
   held for some projects only. Nobody is moved into them, and nobody's rights change. Their
   `approve` never answers what belongs to no job, such as a system upgrade

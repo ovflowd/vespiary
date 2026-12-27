@@ -10,12 +10,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 
+import { KeyMask } from '#core/key-mask.mjs';
 import { checkFolders } from '#executor/check-environment.mjs';
 import { gateSpec } from '#executor/completion-gate.mjs';
 import { runChecks } from '#executor/run-checks.mjs';
 import { finishGate } from '#executor/run-gate.mjs';
 import { setupInvocation } from '#executor/setup-invocation.mjs';
 import { createSupervisor } from '#executor/supervisor.mjs';
+import { environmentKeys } from '#providers/job-keys.mjs';
 
 /** @import { AgentIo, WrapperRun } from '#executor/types.d.ts' */
 
@@ -63,7 +65,12 @@ for (const layout of ['/home/vespiary', '/var/lib/vespiary']) {
           : { checks, checksEnv: gate.env }),
       };
       const run = /** @type {WrapperRun} */ (
-        /** @type {unknown} */ ({ env, spec, files: { scratch } })
+        /** @type {unknown} */ ({
+          env,
+          mask: new KeyMask(environmentKeys(env)),
+          spec,
+          files: { scratch },
+        })
       );
       const io = /** @type {AgentIo} */ (
         /** @type {unknown} */ ({

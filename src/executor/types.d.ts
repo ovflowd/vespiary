@@ -382,6 +382,10 @@ export interface AgentEndpoint {
 }
 
 export interface LaunchSpecInput {
+  comparison?: Pick<
+    LaunchSpec,
+    'readers' | 'checkBase' | 'targetRuns' | 'allowInherited'
+  >;
   invocation: Invocation;
   gate?: LaunchSpec['gate'];
   prePush: NonNullable<LaunchSpec['prePush']>;

@@ -140,6 +140,7 @@ export const ACCOUNT_LABEL_FEATURE = 'account-label';
 
 /** The primary stores what ended a job. */
 export const FAILURE_KIND_FEATURE = 'failure-kind';
+export const CHECK_RUNS_FEATURE = 'check-runs';
 export const GATE_FAILURE_SUMMARY_FEATURE = 'gate-failure-summary';
 
 /**
@@ -174,6 +175,7 @@ export const PRIMARY_FEATURES = Object.freeze([
   PRIMARY_RULES_FEATURE,
   ACCOUNT_LABEL_FEATURE,
   FAILURE_KIND_FEATURE,
+  CHECK_RUNS_FEATURE,
   GATE_FAILURE_SUMMARY_FEATURE,
   JOB_WAITS_FEATURE,
 ]);

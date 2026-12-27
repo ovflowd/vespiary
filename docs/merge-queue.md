@@ -223,7 +223,7 @@ job fails, changes or leaves the queue, affected followers start over without
 spending retries. If a follower fails to prepare, the queue tries it again only
 when the first job lands or its candidate changes. Set the limit to 1 to disable parallel preparation.
 
-The queue checks the candidate first. If it passes every check, the queue does not check the target,
+Without test readers, the queue normally checks the candidate first. If it passes every check, the queue does not check the target,
 and the entry then has no baseline: nothing is known about the target. If it fails, the queue checks
 the tip of the target too, to tell a new failure from one that the target already has. That run comes
 second and can be on the same node, so with `allowBaselineFailures` a check must not leave anything
@@ -237,7 +237,7 @@ queue then lands work without the full set, so give it the full list.
 
 Jobs the queue starts do not count against the project's job spawning limits.
 The queue has its own limits for retries, repairs and batches. With baseline failures allowed,
-a failing check needs the same exit code and output fingerprint on both commits. Variable
+a failing check without a reader needs the same exit code and output fingerprint on both commits. Variable
 output may prevent a match. Inspect both logs.
 
 A check that could not run on the candidate never passes, whatever the base does: its command is missing
@@ -248,6 +248,56 @@ Yarn, which exit with another code. With other tools that hide the exit code, su
 a normal failure.
 
 Set `waitForRequiredCI` for GitHub.com protected status checks.
+
+### Compare individual tests
+
+Use `checkReaders` for commands that always run the same suite. Match the exact argument
+array in `checks` or `jobChecks`. For example, to read Node's built-in JUnit reporter, set
+these fields in the project's merge queue settings.
+
+```json
+{
+  "checks": [["node", "--test", "--test-reporter=junit"]],
+  "checkReaders": [
+    { "command": ["node", "--test", "--test-reporter=junit"], "reader": "node" }
+  ]
+}
+```
+
+Use `junit` for other runners. Write one complete JUnit XML document to stdout and nothing
+else, with a file on each case or its suite, a name and a failure message when applicable.
+If a script writes the report to a file and prints it, delete that file first, or a run that
+crashes prints the old one. Run `node` directly or with `npm test --silent`, because npm
+prints a header. Node also has to report its final totals. Keep progress output on stderr.
+Reports are limited to 4 MiB of XML per command and 400,000 bytes of stored comparison
+evidence per job, which is about 1,500 test results, counting the target run, the final run
+and a retry.
+
+If the target has no readable report, or a report is too big to keep, the check is judged
+by its exit code and output as without a reader. The same goes for nodes on an older version.
+A report is unreadable if, among other things, two tests have the same name, a Node test
+with subtests fails, or Node prints an `Error:` diagnostic such as a missed coverage
+threshold. If the target has a readable report but the change does not, the change stops.
+
+A report does not list everything that can go wrong. Node's reporter leaves out a failing
+`after` hook of a `describe` block and an exit code set after the tests of a file that
+already has a failure. A command that runs more than its tests, such as `a && b`, hides
+what comes after a failing test. Read the log before you approve a known failure.
+
+The queue runs the target first, even if the candidate passes. A candidate that passes does
+not need that run to succeed. It compares files and full test names, ignoring checkout paths
+and temporary directory suffixes in messages. Losing or skipping a passing test or running
+fewer tests blocks the change. A new failure or a different message gets one retry of the
+full command, provided Git can verify that the test file is tracked and did not change. A
+pass on retry is marked **flaky**. The first failure counts for added or edited tests. A
+candidate with only flaky failures passes, so a standing approval covers it.
+
+With `allowBaselineFailures` and without `pauseOnRedBase`, matching failures can proceed
+to a person's approval. A standing grant alone never covers them. Each known failure
+gets one follow-up per project, command and test with the target commit. Owners get an
+alert on the first report. The project's known problems show the count and when each
+was first and last reported. These failures trigger no automatic repair or fix job. After
+10 new ones from one job, one alert counts the rest.
 
 ### Place in the job queue
 

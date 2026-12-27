@@ -10,7 +10,7 @@ import {
 } from '#services/landing-rules.mjs';
 
 import { contributors, ownPart } from '../contributors.mjs';
-import { givenOn, ofThisVersion } from './entry-approvals.mjs';
+import { inherited, givenOn, ofThisVersion } from './entry-approvals.mjs';
 import { replaced } from './range-approval.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -21,7 +21,7 @@ import { replaced } from './range-approval.mjs';
 /** @typedef {Pick<Lane,'project'|'name'|'entries'>} Owned */
 /** @typedef {Pick<Lane,'project'|'name'|'base'|'entries'|'grant'>} Judged */
 /** @typedef {Pick<Entry,'id'|'author'|'requester'|'people'>} Tested */
-/** @typedef {Pick<Awaited<ReturnType<typeof policyFor>>,'approvalMode'|'autoLandAfterRepair'>} Policy */
+/** @typedef {Pick<Awaited<ReturnType<typeof policyFor>>,'approvalMode'|'autoLandAfterRepair'|'checkReaders'> & {checks?:string[][]}} Policy */
 
 // Who may approve a landing, how many approvals count and why not. Every
 // answer holds only for the moment it is given, so it is asked for again.
@@ -375,6 +375,7 @@ export function grantCovers(lane, entry, now, policy) {
   const repaired = repair || parts.some(({ gate }) => gate?.of);
   if (
     !grant ||
+    inherited(entry, policy) ||
     grant.until <= now ||
     (entry.unproven && entry.unproven === candidate) ||
     policy.approvalMode !== 'standing' ||

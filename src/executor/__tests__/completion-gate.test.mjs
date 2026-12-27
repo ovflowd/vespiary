@@ -18,6 +18,7 @@ import { writeJsonAtomic } from '#core/atomic-write.mjs';
 import { readJson } from '#core/fs.mjs';
 import { createPaths } from '#core/paths.mjs';
 
+import { checkNote } from '../check-report.mjs';
 import { gateSpec, requirements } from '../completion-gate.mjs';
 import { LAUNCH_FILE } from '../constants.mjs';
 import * as supervisors from '../supervisor.mjs';
@@ -137,6 +138,11 @@ END
     const status = await readJson(files.status, null);
     const attempts = await readFile(join(cwd, 'attempts'), 'utf8');
     assert.equal(attempts, 'checked\n'.repeat(count(outcome)));
+    assert.ok(status.checkRuns[0].durationMs >= 0);
+    assert.equal(
+      status.checkRuns[0].code,
+      outcome === 'cancel' ? null : Number(outcome !== 'pass')
+    );
     assert.equal(status.gatePassed, ['pass', 'repair'].includes(outcome));
     assert.equal(status.reason, reasons.get(outcome) ?? 'exit');
     if (outcome === 'provider error') {
@@ -817,5 +823,163 @@ for (const stage of ['setup only', 'completion', 'merge']) {
       assert.equal(report.mode & 0o777, 0o660);
       assert.equal(coverage.mode & 0o777, 0o770);
     }
+  });
+}
+
+for (const decision of ['ignore', 'defer']) {
+  it(`records a job's ${decision} decision about a known failure`, async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    cleanupExecutors(t, h, executor);
+    await writeFile(
+      h.linesFile,
+      claudeStream(
+        `Known check 1: ${decision} because the failing module is unchanged.`
+      )
+    );
+    const command = [
+      process.execPath,
+      '-e',
+      `console.log('<testsuite><testcase file="test.js" name="old"><failure message="oops"/></testcase></testsuite>');process.exitCode=1`,
+    ];
+    await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: `file://${source}`,
+      providerOverrides: {
+        mergeQueue: {
+          checks: [command],
+          checkReaders: [{ command, reader: 'junit' }],
+        },
+      },
+    });
+    const job = await h.services.queue.enqueue(
+      { project: 'demo', provider: 'claude', title: 'Work', prompt: 'edit' },
+      { by: 'test' }
+    );
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(
+      done.state,
+      decision === 'ignore' ? 'succeeded' : 'failed',
+      done.error ?? ''
+    );
+    assert.match(done.metadata.checkRuns.at(-1).decision, new RegExp(decision));
+    assert.match(checkNote(done.metadata.checkRuns), new RegExp(decision));
+    const page = await h.services.followups.list(
+      { projects: null, private: true },
+      { for: 'checks', limit: 10 }
+    );
+    assert.equal(page.items.length, 1);
+    assert.equal(page.items[0].rule, 'known-check');
+  });
+}
+
+it('records a flaky Node test on the job and tells the reviewer', async t => {
+  const h = await createExecutorHarness();
+  const source = await createSourceRepo();
+  h.track(source);
+  const executor = h.executor();
+  cleanupExecutors(t, h, executor);
+  const marker = join(h.paths.home, 'runs');
+  await writeFile(
+    join(source, 'check.test.mjs'),
+    `
+ import {it} from 'node:test';
+ import {appendFileSync,readFileSync} from 'node:fs';
+ const path=${JSON.stringify(marker)};
+ it('sometimes fails',()=>{
+ appendFileSync(path,'x');
+ if(readFileSync(path,'utf8')==='xx')throw Error('intermittent');
+ });
+ `
+  );
+  git(source, ['add', 'check.test.mjs']);
+  git(source, ['commit', '-qm', 'add tests']);
+  const command = [
+    process.execPath,
+    '--test',
+    '--test-reporter=junit',
+    'check.test.mjs',
+  ];
+  await h.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: `file://${source}`,
+    providerOverrides: {
+      mergeQueue: {
+        checks: [command],
+        checkReaders: [{ command, reader: 'node' }],
+      },
+    },
+  });
+  const job = await h.services.queue.enqueue(
+    { project: 'demo', provider: 'claude', title: 'Work', prompt: 'edit' },
+    { by: 'test' }
+  );
+  await executor.start();
+  const done = await waitForState(h.services, job.id, [
+    'succeeded',
+    'failed',
+    'parked',
+  ]);
+  assert.equal(done.state, 'succeeded', done.error ?? '');
+  assert.deepEqual(
+    done.metadata.checkRuns.map((/** @type {any} */ r) => r.state),
+    ['target', 'retry', 'flaky']
+  );
+  const result = await h.services.jobs.readResult(job.id);
+  assert.match(String(result), /flaky.*sometimes fails/);
+});
+
+// Expressions of the check, which prints the report.
+const ONE = `'<testsuite><testcase file="a" name="one"/></testsuite>'`;
+const CUT = `'<testsuite>'`;
+const HUGE = `'<testsuite>' + ' '.repeat(5 << 20) + '</testsuite>'`;
+for (const [why, target, candidate, expected] of /** @type {const} */ ([
+  ['passes as before without a target report', CUT, ONE, 'succeeded'],
+  ['stops on a cut-off report of the change', ONE, CUT, 'failed'],
+  ['passes as before when a report is too big', ONE, HUGE, 'succeeded'],
+])) {
+  it(why, async t => {
+    const h = await createExecutorHarness();
+    const source = await createSourceRepo();
+    h.track(source);
+    const executor = h.executor();
+    cleanupExecutors(t, h, executor);
+    const marker = JSON.stringify(join(h.paths.home, 'ran'));
+    const command = [
+      process.execPath,
+      '-e',
+      `const fs=require('node:fs'); process.stdout.write(fs.existsSync(${marker}) ? ${candidate} : ${target}); fs.writeFileSync(${marker},'x')`,
+    ];
+    await h.services.projects.create({
+      name: 'demo',
+      sourceKind: 'git',
+      source: `file://${source}`,
+      providerOverrides: {
+        mergeQueue: {
+          checks: [command],
+          checkReaders: [{ command, reader: 'junit' }],
+        },
+      },
+    });
+    const job = await h.services.queue.enqueue(
+      { project: 'demo', provider: 'claude', title: 'Work', prompt: 'edit' },
+      { by: 'test' }
+    );
+    await executor.start();
+    const done = await waitForState(h.services, job.id, [
+      'succeeded',
+      'failed',
+      'parked',
+    ]);
+    assert.equal(done.state, expected, done.error ?? '');
   });
 }

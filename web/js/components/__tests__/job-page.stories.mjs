@@ -1013,3 +1013,31 @@ export const AutomaticAccountOnSatellite = {
     await expect(canvas.queryByText('acc_personal')).toBeNull();
   },
 };
+
+/** @type {StoryObj<typeof JobHeader>} */
+export const CheckRuns = {
+  render: () =>
+    html`<${JobDetailsCard}
+      job=${{
+        ...JOB,
+        metadata: {
+          checkRuns: [
+            { command: 'npm test', durationMs: 345, code: 1, reason: 'exit' },
+            {
+              command: 'npm test',
+              durationMs: 201,
+              code: 0,
+              reason: 'exit',
+              state: 'flaky',
+            },
+          ],
+        },
+      }}
+      project=${PROJECT}
+    />`,
+  async play({ canvasElement }) {
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText('flaky')).toBeVisible();
+    await expect(canvas.getByText(/345 ms.*exit.*1/)).toBeVisible();
+  },
+};

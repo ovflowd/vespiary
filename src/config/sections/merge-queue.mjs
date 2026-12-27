@@ -63,6 +63,15 @@ export const landPolicy = z.strictObject({
   approvalHours: z.int().min(1).max(168).default(1),
   requireSignature: z.boolean().default(true),
   checks: checks.default([]),
+  checkReaders: z
+    .array(
+      z.strictObject({
+        command: checks.element,
+        reader: z.enum(['node', 'junit']),
+      })
+    )
+    .max(64)
+    .optional(),
   // Without a default, saving the queue settings never writes a key that an
   // older node on the same store refuses. `null` takes the key out again.
   jobChecks: z.preprocess(value => value ?? undefined, checks.optional()),
