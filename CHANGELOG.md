@@ -11,6 +11,13 @@ All notable changes to Vespiary are listed here.
   Update the primary first, then the workers.
   For CLI logins that depend on a desktop session, see [Git accounts](docs/cli.md).
 
+- Update writable jobs before launch and publication when their target moves. The executor
+  combines independent Markdown list additions and resumes the same agent session for conflicts
+  when available. Shared list continuations need manual resolution. Automatic list merges
+  preserve owner review for test-only fixes. Rebase queues keep committed work linear
+  and review continuations from the commit they share with the target.
+  Queued and running jobs no longer show an earlier stale-base error. Update the primary
+  first, then each executor. Both need the update for rebase queues.
 - Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
   commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
   preserves host rejection details during landing. See [push protections](docs/security.md) for

@@ -77,7 +77,7 @@ const isMigrationLine = line => {
 /** Combine independent additions only for recognized list formats.
  * @param {Hunk} h - Conflict in which both sides only add something
  * @returns {string|undefined} The entries of the target as they are, then the new ones */
-const combined = ({ path, main, incoming, after }) => {
+export const combined = ({ path, main, incoming, after }) => {
   if (path === 'src/store/migrations/index.mjs') {
     const left = main.trimEnd().split(CONFLICT_NEWLINE);
     const right = incoming.trimEnd().split(CONFLICT_NEWLINE);
@@ -87,7 +87,8 @@ const combined = ({ path, main, incoming, after }) => {
       : undefined;
   }
   // Git leaves out what both sides end with, which can be the rest of an entry.
-  if (!/\.md$/i.test(path) || /^[^\S\n]+\S/.test(after)) {
+  const first = after.search(/\S/);
+  if (!/\.md$/i.test(path) || (first > 0 && after[first - 1] !== '\n')) {
     return;
   }
   const left = listEntries(main);
@@ -155,7 +156,7 @@ const deterministic = async (h, base) => {
  * @returns {string}
  * Replacement text with the original boundary newline preserved.
  */
-const terminated = (resolution, block) => {
+export const terminated = (resolution, block) => {
   if (!resolution) {
     return '';
   }
@@ -267,9 +268,11 @@ export async function resolveHunks(text, path, hunks, answers) {
       incoming: text.slice(divider.end, theirs.start),
       base,
       before: linesBefore(text, start),
-      after: text.slice(end).split('\n', 3).join('\n'),
+      after: text.slice(end),
     };
     const automatic = await deterministic(h, base);
+    // Limit the report only after checking the entire shared suffix.
+    h.after = h.after.split('\n', 3).join('\n');
     const resolution = automatic ?? answers.shift();
     if (resolution !== undefined && automatic === undefined) {
       checkAnswer(resolution, h, base);

@@ -13,10 +13,10 @@ import { integrationBase } from './integration-job.mjs';
 import { canFinish, endWaits, holdUnsaved } from './jail-health.mjs';
 import { reportForged, beginFinishing } from './job-end.mjs';
 import { readStatus } from './job-files.mjs';
-import { saveUsage } from './job-usage.mjs';
+import { recordUsage } from './job-usage.mjs';
 import { named } from './landing-rule.mjs';
 import { stopLeft } from './leftovers.mjs';
-import { checkTarget } from './moved-target.mjs';
+import { refreshTarget } from './moved-target.mjs';
 import { bestEffort } from './runtime.mjs';
 import {
   alert,
@@ -38,27 +38,6 @@ import { saveState } from './state.mjs';
  *   Workspace,
  * } from './types.d.ts'
  */
-/**
- * Records the job's usage once: a restart that finishes the job again must not
- * count it twice.
- *
- * @param {ExecutorRuntime} runtime - The executor runtime
- * @param {TrackedJob} item - The job
- * @param {JobStatus | null} status - Its status, which carries the usage
- * @returns {Promise<void>}
- */
-const recordUsage = async (runtime, item, status) => {
-  if (!status || item.state.usageRecorded) {
-    return;
-  }
-
-  await item.usageWrite;
-  item.state.usageRecorded = await saveUsage(runtime, item, status.usage, true);
-  if (item.state.usageRecorded) {
-    await saveState(runtime.paths, item);
-  }
-};
-
 /**
  * Records the usage windows the run reported for its account (or for the
  * provider's own login when it ran with none).
@@ -121,8 +100,18 @@ const afterExit = async (runtime, item, status) => {
     { what: "return the job's login", jobId: item.id },
     () => loginBack(runtime, item, status)
   );
-  await removeCredentials(runtime, item);
-  await recordUsage(runtime, item, status);
+  // Only a successful turn can still need its provider home. A failed
+  // usage write can leave this wrapper on disk until the next daemon start.
+  let saved = false;
+  try {
+    await recordUsage(runtime, item, status);
+    saved = true;
+  } finally {
+    if (!saved || !item.continuation || !succeeded(item, status)) {
+      item.continuation = undefined;
+      await removeCredentials(runtime, item);
+    }
+  }
   await recordWindows(runtime, item, status);
   const findings = await runtime.workspaces.repair({
     commonDir: workspace?.commonDir ?? null,
@@ -195,11 +184,18 @@ const completedMemory = (item, status) => ({
  * @param {TrackedJob} item - The job
  * @param {{ status: JobStatus, metadata: Record<string, unknown> }} outcome
  * - Its status and result metadata
- * @returns {Promise<boolean>} Whether the result was recorded (false: the next
+ * @returns {Promise<boolean | 'resumed'>} Whether the result was recorded (false: the next
  * start does it)
  */
 const succeed = async (runtime, item, { status, metadata }) => {
-  const target = await checkTarget(runtime, item);
+  const target = await refreshTarget(runtime, item, status);
+  if (!target || target === 'resumed') {
+    return target;
+  }
+  if (item.continuation) {
+    item.continuation = undefined;
+    await removeCredentials(runtime, item);
+  }
   recordMetadata(item, status, metadata);
   Object.assign(metadata, target.moved);
   let failure = target.failure ?? generatorFailure(item, status);
@@ -306,7 +302,7 @@ const succeeded = (item, status) =>
  * @param {TrackedJob} item - The job
  * @param {{ status: JobStatus | null, metadata: Record<string, unknown> }} outcome
  * - Its status and result metadata
- * @returns {Promise<boolean>} Whether the result was recorded
+ * @returns {Promise<boolean | 'resumed'>} Whether the result was recorded
  */
 const conclude = async (runtime, item, { status, metadata }) => {
   const { state } = item;
@@ -337,6 +333,7 @@ const conclude = async (runtime, item, { status, metadata }) => {
  * @returns {Promise<void>}
  */
 const putOff = async (runtime, item) => {
+  item.continuation = undefined;
   if (!item.waitsForGit) {
     await bestEffort(
       runtime,
@@ -362,6 +359,22 @@ const putOff = async (runtime, item) => {
   }
   item.waitsForGit = true;
   item.finishing = false;
+};
+
+/**
+ * Keep a pinned push on its credential retry schedule, separate from jail waits.
+ * @param {ExecutorRuntime} runtime - Worker
+ * @param {TrackedJob} item - Finished job
+ * @param {unknown} error - Publication error
+ * @param {number} started - Start of this finish attempt
+ * @returns {Promise<boolean>} Whether to retain the lease
+ */
+const shouldWait = async (runtime, item, error, started) => {
+  if (error instanceof PendingPush) {
+    item.nextEndAt = started + CREDENTIAL_RETRY_MS;
+    return true;
+  }
+  return endWaits(runtime, item, error);
 };
 
 /**
@@ -403,6 +416,7 @@ export const finish = async (runtime, item) => {
 
   /** @type {Record<string, unknown>} */
   const metadata = {};
+  /** @type {boolean | 'resumed'} */
   let recorded = true;
   let waits = false;
   try {
@@ -425,21 +439,16 @@ export const finish = async (runtime, item) => {
 
     recorded = await conclude(runtime, item, { status, metadata });
   } catch (error) {
-    if (error instanceof PendingPush) {
-      item.nextEndAt = started + CREDENTIAL_RETRY_MS;
-      waits = true;
-    } else {
-      waits = await endWaits(runtime, item, error);
-    }
+    waits = await shouldWait(runtime, item, error, started);
     if (!waits) {
       await finishFailed(runtime, item, { error, metadata });
     }
   } finally {
     if (waits) {
       await putOff(runtime, item);
-    } else if (recorded) {
+    } else if (recorded === true) {
       await cleanup(runtime, item);
-    } else {
+    } else if (!recorded) {
       runtime.release(item);
     }
   }

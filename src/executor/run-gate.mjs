@@ -169,7 +169,19 @@ const checkGate = async (run, supervisor, io) => {
  * The final exit and any failure details left after the repair attempts.
  */
 export async function finishGate(run, supervisor, io, runAgent) {
-  let exit = await runAgent(run, supervisor, io);
+  const gate = run.spec.gate;
+  if (!gate) {
+    const exit = await runAgent(run, supervisor, io);
+    return { exit, setupError: null };
+  }
+  const recheck = gate.recheck;
+  /** @type {ChildExit} */
+  let exit;
+  if (recheck) {
+    exit = { code: 0, signal: null, spawnError: null };
+  } else {
+    exit = await runAgent(run, supervisor, io);
+  }
   for (
     let attempt = 0;
     exit.code === 0 &&
@@ -184,8 +196,8 @@ export async function finishGate(run, supervisor, io, runAgent) {
     }
     const setupError = `${GATE_FAILURE_PREFIX}\n${failure.error}`;
     const args = resumeArgs(
-      run.spec.gate?.resumeArgs ?? [],
-      io.collector.result().sessionId
+      gate.resumeArgs,
+      io.collector.result().sessionId ?? recheck ?? null
     );
     if (attempt === 2 || !args || supervisor.reason !== 'exit') {
       return {
@@ -202,6 +214,7 @@ export async function finishGate(run, supervisor, io, runAgent) {
     );
     await using stdin = await open(prompt, 'r');
     await rm(run.files.result, { force: true });
+    delete gate.recheck;
     io.collector.resetTurn();
     exit = await runAgent({ ...run, spec: { ...run.spec, args } }, supervisor, {
       ...io,

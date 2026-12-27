@@ -1,3 +1,4 @@
+/** @import { LaunchSpec } from '../wrapper-types.d.ts' */
 /** @import { ExecutorHarness } from '#test/types.d.ts' */
 /** @import { ExecutorRuntime, TrackedJob } from '../types.d.ts' */
 /** @import { Job } from '#services/models.d.ts' */
@@ -326,6 +327,64 @@ for (const stage of ['job', 'push']) {
     assert.equal(done.attempts, 0);
   });
 }
+
+it('ends provider access before waiting to push refreshed work', async t => {
+  const { h, runtime, item, job } = await ended(t);
+  const target = 'c'.repeat(40);
+  const login = join(h.paths.job(item.id).dir, 'provider-login');
+  await writeFile(login, 'fake');
+  item.state.secretFiles.push(login);
+  item.state.push = true;
+  item.continuation = {
+    env: {},
+    args: [],
+    spec: /** @type {LaunchSpec} */ ({}),
+  };
+  const { grant } = runtime.git;
+  let blocked = true;
+  let accessAtPush = false;
+  runtime.git.grant = async (tracked, purpose) => {
+    if (blocked && purpose === 'push') {
+      accessAtPush = Boolean(tracked.continuation);
+      throw credentialWait('waiting for Git');
+    }
+    const result = await grant(tracked, purpose);
+    return { ...result, checkedLater: true };
+  };
+  runtime.workspaces.refreshBase = async () => (blocked ? target : null);
+  runtime.workspaces.compareTarget = async workspace => ({
+    tested: workspace.baseCommit,
+    conflicts: [],
+  });
+  runtime.workspaces.integrateTarget = async workspace => ({
+    ...workspace,
+    baseCommit: target,
+  });
+  /** @type {Array<string | null | undefined>} */
+  const pushes = [];
+  runtime.workspaces.finalize = async input => {
+    pushes.push(input.pendingPush?.commit);
+    return { ...unsaved, ...saved, pushed: input.push };
+  };
+
+  await finish(runtime, item);
+  const state = await loadState(h.paths, item.id);
+  assert.equal(state?.workspace?.baseCommit, target);
+  assert.equal(state?.pendingPush?.commit, saved.commit);
+  assert.equal(state?.pushCredentialRetries, 1);
+  assert.equal(accessAtPush, false);
+  assert.equal(item.continuation, undefined);
+  await assert.rejects(files.access(login), { code: 'ENOENT' });
+
+  blocked = false;
+  h.clock.advance(30_000);
+  await finish(runtime, item);
+  const done = await job();
+  assert.equal(done.state, 'succeeded', done.error ?? '');
+  assert.equal(done.metadata.baseCommit, target);
+  assert.equal(done.metadata.pushed, true);
+  assert.deepEqual(pushes, [undefined, saved.commit]);
+});
 
 it('releases the only slot after saving finished work without Git credentials', async t => {
   for (const stage of ['job', 'push']) {

@@ -268,19 +268,19 @@ async function pushProject(settings, project, { account, repo }) {
  * @param {Project} project - The job's project
  * @param {string | null | undefined} target - Branch the work is for, or
  * null for the default
- * @returns {Promise<boolean>} True when another check follows
+ * @param {GitGrant} grant - Carries the effective queue requirements to the executor
  */
-async function checkedLater(settings, project, target) {
+async function publicationChecks(settings, project, target, grant) {
   const review = await reviewPolicyFor(settings, project);
-  if (review.enabled) {
-    return true;
-  }
   const lane = await laneFor(
     { services: { settings } },
     project,
     target ?? project.defaultBranch ?? undefined
   ).catch(() => null);
-  return lane !== null;
+  grant.checkedLater = review.enabled || lane !== null;
+  if (lane?.policy.mergeMethod === 'rebase') {
+    grant.rebaseQueue = true;
+  }
 }
 
 /**
@@ -314,7 +314,7 @@ export const buildGrant = async (
   };
   const { settings } = deps.services;
   if (purpose === 'job') {
-    grant.checkedLater = await checkedLater(settings, project, baseRef);
+    await publicationChecks(settings, project, baseRef, grant);
     grant.jobChecks = await jobChecksFor(deps.services, project, job);
   } else {
     grant.branchRules = await currentBranchRules(project, settings);
