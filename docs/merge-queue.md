@@ -437,16 +437,18 @@ An empty model list inherits `swarm.mergeQueue.repair.models`. Otherwise the def
 order starts with a configured local Ollama worker, then inexpensive Codex and Claude
 models with available accounts, then the original worker. Each distinct target gets
 one attempt, up to four by default. The queue picks the first distinct review model
-from the same list. Include at least two models for agent repairs. If no reviewer is
-eligible, the entry stops. Set an explicit order to control cost and disclosure.
+from the same list, skipping unavailable workers. Include at least two independent
+models for agent repairs. Claude family aliases count with their releases, and an
+omitted Ollama tag counts as `latest`. If no reviewer is eligible, the entry stops.
+Set an explicit order to control cost and disclosure.
 
 Workers run in scratch without a checkout. They receive unresolved hunks, nearby
 lines, commit messages and a diff summary. The executor accepts ordered replacements
 only inside conflict boundaries. It rejects a replacement that restores a line the
 target removed or that belongs to an unlanded parent. Each worker has up to three minutes to
-start and to answer, then the next model takes over. The lightweight review waits for a free slot
-as long as it takes. Replies over 16,000 characters or 4,096 reported output tokens fail
-verification.
+start and to answer, then the next model takes over. If the lightweight reviewer waits more
+than 15 minutes for a slot, check model availability and retry integration.
+Replies over 16,000 characters or 4,096 reported output tokens fail verification.
 
 For a rebase the queue compares every commit as well as the complete result, because each
 commit lands. Unless lightweight review is disabled, a result that differs or had a conflict

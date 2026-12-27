@@ -295,10 +295,7 @@ export async function check(ctx, p, source, work) {
   if (e.repair?.active) {
     active = await jobs.get(e.repair.active);
     if (['queued', 'leased', 'running'].includes(active.state)) {
-      // Another model can take over a repair, but nobody else the review.
-      if (e.repair.review !== active.id) {
-        await expire(ctx, active);
-      }
+      await expire(ctx, active, e.repair.review === active.id);
       return;
     }
   }
@@ -412,9 +409,11 @@ export async function enqueueChecks(ctx, p, work, policy) {
 }
 
 /** @param {ModuleContext} ctx - Leader
- * @param {Job} job - Waiting worker */
-async function expire(ctx, job) {
-  if (job.state === 'queued' && ctx.clock.now() - job.createdAt > 180000) {
+ * @param {Job} job - Waiting worker
+ * @param {boolean} review - Give the sole reviewer time for a busy slot */
+async function expire(ctx, job, review) {
+  const wait = (review ? 15 : 3) * 60000;
+  if (job.state === 'queued' && ctx.clock.now() - job.createdAt > wait) {
     await ctx.services.queue.cancel(job.id, MERGE_QUEUE_ACTOR);
   }
 }

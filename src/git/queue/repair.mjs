@@ -15,7 +15,7 @@ import { trainKey } from './lease.mjs';
 import {
   fingerprint,
   repairWorker,
-  reviewTarget,
+  requireReviewer,
   targets,
   vetted,
 } from './repair-policy.mjs';
@@ -86,6 +86,7 @@ const dispatch = async ({ ctx, e, source }, r, target, review) => {
   r.active = job.id;
   if (review) {
     r.review = job.id;
+    r.reviewer = target;
     r.stage = 'reviewing';
   } else {
     r.attempts.push({
@@ -109,6 +110,7 @@ export async function retryRepair(request, reason) {
   }
   delete r.review;
   delete r.reviewer;
+  delete r.reviewIdentity;
   delete r.approved;
   delete r.verified;
   delete e.checks;
@@ -165,13 +167,13 @@ export async function response(request, job, integration) {
     usage.outputTokens <= 4096;
   if (r.review === job.id) {
     if (valid && text === 'APPROVED') {
-      r.reviewer = target;
+      r.reviewIdentity = target;
       r.approved = integration.metadata.commit;
       return;
     }
     return retryRepair(request, refusal(r, { valid, text }));
   }
-  return replacements(request, job, r, { valid, usage, text });
+  return replacements(request, job, r, { valid, usage, text, target });
 }
 
 /** Older nodes report a replay without a commit as a success.
@@ -271,23 +273,24 @@ export async function verifyRepair(ctx, e) {
     via: MERGE_QUEUE_ACTOR.by,
     action: 'merge.approval',
     target: e.id,
-    data: { ...r.verified, review: r.review },
+    data: { ...r.verified, review: r.review, reviewIdentity: r.reviewIdentity },
   });
 }
 
 /** @param {RepairRequest} request - Queue context
  * @param {Job} job - Worker
  * @param {Repair} r - Attempt state
- * @param {{valid:boolean,usage:{inputTokens:number,outputTokens:number},text:string}} result - Bounded response
+ * @param {{valid:boolean,target:string,usage:{inputTokens:number,outputTokens:number},text:string}} result - Bounded response
  * @returns {Promise<void | string[]>}
  * Valid replacements with any saved prefix, or the result of retrying repair.
  */
-async function replacements(request, job, r, { valid, usage, text }) {
+async function replacements(request, job, r, { valid, usage, text, target }) {
   const { ctx, e } = request;
   const attempt = r.attempts.at(-1);
   if (!attempt || attempt.id !== job.id || !r.pending) {
     throw conflict('Missing repair attempt');
   }
+  attempt.effective = target;
   attempt.tokens = usage.inputTokens + usage.outputTokens;
   attempt.duration =
     (job.finishedAt ?? ctx.clock.now()) - (job.startedAt ?? job.createdAt);
@@ -303,6 +306,9 @@ async function replacements(request, job, r, { valid, usage, text }) {
     answers = undefined;
   }
   attempt.status = answers ? 'proposed' : 'invalid';
+  if (job.state !== 'succeeded') {
+    attempt.status = 'unavailable';
+  }
   await ctx.services.audit.record({
     actor: MERGE_QUEUE_ACTOR.by,
     via: MERGE_QUEUE_ACTOR.by,
@@ -408,13 +414,7 @@ async function reviewPatch(request, r, job) {
     if (!report.comparison || !m.commit) {
       throw conflict('Missing comparison for review');
     }
-    const target = reviewTarget(r);
-    if (!target) {
-      throw conflict(
-        'No eligible review model. Add another repair model and retry integration'
-      );
-    }
-    await dispatch(request, r, target, true);
+    await dispatch(request, r, requireReviewer(r), true);
     return true;
   }
   r.stage = 'checking';

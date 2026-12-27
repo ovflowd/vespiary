@@ -116,6 +116,7 @@ export type Lane = {
 };
 
 export type Attempt = {
+  effective?: string;
   target: string;
   id: string;
   status: string;
@@ -134,6 +135,7 @@ export type Repair = {
   active?: string;
   review?: string;
   reviewer?: string;
+  reviewIdentity?: string;
   approved?: string;
   verified?: { head: string; base: string; parent: string; reason: string };
 };

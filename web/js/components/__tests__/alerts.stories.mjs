@@ -116,6 +116,75 @@ export const Empty = {
   },
 };
 
+/** @type {StoryObj<typeof Alerts>} */
+export const EmptyPage = {
+  args: { events: [] },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('No open alerts')).toBeVisible();
+    await expect(
+      canvas.getByText('New alerts will appear here.')
+    ).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof Alerts>} */
+export const EmptyFilters = {
+  args: { events: [] },
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Needs action' }));
+    await expect(canvas.getByText('Nothing needs action')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Info' }));
+    await expect(canvas.getByText('No informational alerts')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'History' }));
+    await expect(canvas.getByText('No past alerts')).toBeVisible();
+    await userEvent.type(canvas.getByRole('searchbox'), 'cleanup');
+    const noMatches = await canvas.findByText('No matching alerts');
+    await expect(noMatches).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Reset filters' })
+    );
+    await expect(canvas.getByText('No open alerts')).toBeVisible();
+  },
+};
+
+/** @type {StoryObj<typeof Alerts>} */
+export const SelectMode = {
+  args: { dismiss: fn(async () => {}) },
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+    const table = canvas.getByRole('table', { name: 'Alerts' });
+    const checkboxes = within(table).getAllByRole('checkbox');
+    const left = checkboxes[0].getBoundingClientRect().left;
+    for (const checkbox of checkboxes) {
+      const row = checkbox.closest('tr');
+      await expect(checkbox.closest('td')).toBe(row?.firstElementChild);
+      const bounds = checkbox.getBoundingClientRect();
+      const rowBounds = /** @type {HTMLTableRowElement} */ (
+        row
+      ).getBoundingClientRect();
+      await expect(bounds.left).toBeCloseTo(left);
+      await expect(
+        Math.abs(
+          bounds.y + bounds.height / 2 - rowBounds.y - rowBounds.height / 2
+        )
+      ).toBeLessThan(2);
+    }
+    await userEvent.click(checkboxes[1]);
+    await expect(canvas.getByText('1 selected')).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: /Review failed/ })
+    );
+    await expect(canvas.getByText('×14')).toBeVisible();
+    await expect(table.querySelector('td[colspan]')).toHaveAttribute(
+      'colspan',
+      '5'
+    );
+    await userEvent.click(
+      canvas.getByRole('button', { name: /Review failed/ })
+    );
+  },
+};
+
 const mixed = [
   occurrence(1, { alertTitle: 'Push failed', cta: 'Open job' }),
   occurrence(45, {

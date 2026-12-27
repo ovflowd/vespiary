@@ -7,7 +7,10 @@ import { Icon } from '../../components/icons.mjs';
 import { RowCards } from '../../components/row-cards.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
 import { Card } from '../../components/ui/card.mjs';
-import { ACTIONS_COLUMN } from '../../components/ui/data-table.mjs';
+import {
+  ACTIONS_COLUMN,
+  SELECT_COLUMN,
+} from '../../components/ui/data-table.mjs';
 import { Empty } from '../../components/ui/empty.mjs';
 import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { Loaded } from '../../components/ui/loaded.mjs';
@@ -158,14 +161,15 @@ const RemoteActions = ({ remote, reload }) =>
 /**
  * One remote in the table.
  *
- * @param {{ remote: any, check?:Markup,reload: () => Promise<void> }} props - The remote and
+ * @param {{ remote: any, active:boolean,check?:Markup,reload: () => Promise<void> }} props - The remote and
  * how to refresh the list
  * @returns {Markup} The row
  */
-const RemoteRow = ({ remote, check, reload }) =>
+const RemoteRow = ({ remote, active, check, reload }) =>
   html`<tr>
+    ${active && html`<td class="select-cell">${check}</td>`}
     <th scope="row">
-      ${check}${remote.name}
+      ${remote.name}
       <div class="muted small">${kindLabel(remote.kind)}</div>
     </th>
     <td class="small" data-label="Server">
@@ -222,9 +226,9 @@ export const RemotesPanel = () => {
         detail=${true}
         card=${true}
         caption="File remotes"
-        columns=${COLUMNS}
+        columns=${[bulk.active ? SELECT_COLUMN : null, ...COLUMNS]}
       >
-        ${list.map(remote => html`<${RemoteRow} check=${bulk.check(remote)} remote=${remote} reload=${remotes.reload} />`)}
+        ${list.map(remote => html`<${RemoteRow} active=${bulk.active} check=${bulk.check(remote)} remote=${remote} reload=${remotes.reload} />`)}
       <//>
     <//>
     <${Modal}

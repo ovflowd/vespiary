@@ -16,7 +16,7 @@ import { RowCards } from '../components/row-cards.mjs';
 import { Tabs } from '../components/tabs.mjs';
 import { TruncatedText } from '../components/truncated-text.mjs';
 import { Card } from '../components/ui/card.mjs';
-import { ACTIONS_COLUMN } from '../components/ui/data-table.mjs';
+import { ACTIONS_COLUMN, SELECT_COLUMN } from '../components/ui/data-table.mjs';
 import { Empty } from '../components/ui/empty.mjs';
 import { ErrorNotice } from '../components/ui/error-notice.mjs';
 import { Loaded } from '../components/ui/loaded.mjs';
@@ -107,15 +107,16 @@ const ProjectActions = ({ project, onEdit, onRemove }) =>
  * the source's kind in words under the source.
  *
  * @param
- * {{ project: any, check:Markup,icon: string, git: ProjectGit, onEdit: (project: any) => void, onRemove: (project: any) => Promise<void> }}
+ * {{ project: any, active:boolean,check:Markup,icon: string, git: ProjectGit, onEdit: (project: any) => void, onRemove: (project: any) => Promise<void> }}
  * props - The project, its source's icon kind, and its edit and remove
  * actions
  * @returns {Markup} The table row
  */
-const ProjectRow = ({ project, check, icon, git, onEdit, onRemove }) =>
+const ProjectRow = ({ project, active, check, icon, git, onEdit, onRemove }) =>
   html`<tr>
+    ${active && html`<td class="select-cell">${check}</td>`}
     <th scope="row">
-      ${check}<${ProjectLink} project=${project} icon=${icon} />
+      <${ProjectLink} project=${project} icon=${icon} />
       <div class="small">
         <a
           href=${href(`/queue?project=${encodeURIComponent(project.name)}`)}
@@ -354,9 +355,9 @@ const ProjectsPanel = () => {
         class="projects-table"
         card=${true}
         caption="Projects"
-        columns=${COLUMNS}
+        columns=${[bulk.active ? SELECT_COLUMN : null, ...COLUMNS]}
       >
-        ${list.map(project => html`<${ProjectRow} check=${bulk.check(project)} project=${project} icon=${iconOf(project)} git=${git} onEdit=${setEditing} onRemove=${remove} />`)}
+        ${list.map(project => html`<${ProjectRow} active=${bulk.active} check=${bulk.check(project)} project=${project} icon=${iconOf(project)} git=${git} onEdit=${setEditing} onRemove=${remove} />`)}
       <//>
     <//>
     <${CiDialogs} list=${list} />

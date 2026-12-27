@@ -8,7 +8,10 @@ import { Icon } from '../../components/icons.mjs';
 import { ActionsCell } from '../../components/row-actions.mjs';
 import { RowCards } from '../../components/row-cards.mjs';
 import { Card } from '../../components/ui/card.mjs';
-import { ACTIONS_COLUMN } from '../../components/ui/data-table.mjs';
+import {
+  ACTIONS_COLUMN,
+  SELECT_COLUMN,
+} from '../../components/ui/data-table.mjs';
 import { Empty } from '../../components/ui/empty.mjs';
 import { Loaded } from '../../components/ui/loaded.mjs';
 import { SectionHeader } from '../../components/ui/section-header.mjs';
@@ -76,13 +79,14 @@ const removeProfile = async profile => {
 /**
  * One profile row.
  *
- * @param {{ profile: any, check:Markup,edit: () => void, reload: () => Promise<void> }} props - Profile and actions
+ * @param {{ profile: any, active:boolean,check:Markup,edit: () => void, reload: () => Promise<void> }} props - Profile and actions
  * @returns {Markup} The row
  */
-const ProfileRow = ({ profile, check, edit, reload }) =>
+const ProfileRow = ({ profile, active, check, edit, reload }) =>
   html`<tr id=${`git-profiles-${profile.id}`} tabindex="-1">
+    ${active && html`<td class="select-cell">${check}</td>`}
     <th scope="row">
-      ${check}${profile.name}
+      ${profile.name}
       <div class="muted small">
         ${[profile.isDefault && 'Default', ...profile.hosts].filter(Boolean).join(' · ')}
       </div>
@@ -158,9 +162,9 @@ export const ProfilesPanel = ({ data, loading, reload }) => {
         busy=${loading}
         card=${true}
         caption="Git profiles"
-        columns=${['Profile', 'Commits as', 'Signing', 'Last test', ACTIONS_COLUMN]}
+        columns=${[bulk.active ? SELECT_COLUMN : null, 'Profile', 'Commits as', 'Signing', 'Last test', ACTIONS_COLUMN]}
       >
-        ${profiles.map(profile => html`<${ProfileRow} check=${bulk.check(profile)} key=${profile.id} profile=${profile} edit=${() => setEditing(profile)} reload=${reload} />`)}
+        ${profiles.map(profile => html`<${ProfileRow} active=${bulk.active} check=${bulk.check(profile)} key=${profile.id} profile=${profile} edit=${() => setEditing(profile)} reload=${reload} />`)}
       <//>
     <//>
     <${Modal}

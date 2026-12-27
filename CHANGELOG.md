@@ -5,11 +5,14 @@ All notable changes to Vespiary are listed here.
 ## Unreleased
 
 - The merge queue selects a separate model for conflict review. Include at least two models
-  in an explicit repair list. Update the primary first and retry any parked repairs.
+  in an explicit repair list. Aliases of the same model cannot review each other. A review
+  waiting for a slot stops after 15 minutes. Update the primary first and retry parked repairs.
 
 - The dashboard model picker groups aliases under versioned names and shows context windows
   where known. Saved aliases still work. Nodes can update in either order.
 - The dashboard memory legend wraps without a scrollbar and shows extra jobs behind **+N more**.
+- Alerts explains empty results for each filter. Select mode uses a dedicated checkbox column
+  on desktop and phone layouts.
 
 ## 0.1.1 (2026-12-27)
 

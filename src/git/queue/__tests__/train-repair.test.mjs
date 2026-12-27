@@ -7,10 +7,12 @@ import { control } from '../control.mjs';
 import { validateIntegration } from '../evidence.mjs';
 import { trainKey } from '../lease.mjs';
 import { digest } from '../policy.mjs';
+import { reviewTarget, vetted } from '../repair-policy.mjs';
 import { approver } from '../standing-grant.mjs';
 import { readLane } from '../state.mjs';
 import { addFile, patches, setup } from './train-fixture.mjs';
 
+/** @import { TestServices } from '#test/types.d.ts' */
 /** @import { Entry } from '../merge.mjs' */
 
 it('queues a single repair only for verified squash conflicts', async () => {
@@ -42,8 +44,85 @@ it('queues a single repair only for verified squash conflicts', async () => {
   }
 });
 
+it('rejects alias pairs for review and standing approval', () => {
+  for (const [first, second] of [
+    ['claude:sonnet', 'claude:claude-sonnet-4-6'],
+    ['claude:sonnet[1m]', 'opencode:anthropic/claude-sonnet-4-6'],
+    ['claude:claude-sonnet-4-6', 'copilot:claude-sonnet-4.6'],
+    ['claude:custom', 'codex:custom'],
+    ['claude:best', 'claude:haiku'],
+    ['claude:opusplan', 'claude:sonnet'],
+    ['claude:claude-haiku-4-5', 'claude:claude-haiku-4-5-20251001'],
+    ['ollama:qwen3', 'ollama:qwen3:latest'],
+    ['codex:gpt-5.4', 'opencode:openai/gpt-5.4'],
+  ]) {
+    for (const [writer, reviewer] of [
+      [first, second],
+      [second, first],
+    ]) {
+      const repair = {
+        models: [writer, reviewer],
+        policy: '',
+        stage: 'verified',
+        report: { files: ['a'], hunks: [], intent: '' },
+        attempts: [
+          {
+            target: writer,
+            id: 'worker',
+            status: 'proposed',
+            tokens: 1,
+            duration: 1,
+          },
+        ],
+        review: 'review',
+        reviewer,
+        reviewIdentity: reviewer,
+        approved: 'head',
+      };
+      assert.equal(reviewTarget(repair), undefined, writer);
+      assert.equal(vetted(repair, 'head'), false, writer);
+    }
+  }
+});
+
+/** @param {TestServices} t - Test clock and services
+ * @param {Awaited<ReturnType<typeof setup>>} repo - Active train
+ * @param {string} scenario - Expected outcome
+ * @returns {Promise<boolean>} Whether checks should start */
+async function reviewRepair(t, { step, finish }, scenario) {
+  const timeout = scenario.endsWith('timeout');
+  if (scenario !== 'manual') {
+    const reviewing = await step();
+    if (scenario === 'limited') {
+      assert.equal(reviewing.state, 'failed');
+      assert.match(String(reviewing.reason), /review model/);
+      assert.equal(reviewing.repair?.review, undefined);
+      return false;
+    }
+    assert.ok(reviewing.repair?.review, reviewing.reason);
+    const reviewer = await t.services.jobs.get(reviewing.repair.review);
+    assert.equal(reviewer.provider, timeout ? 'codex' : 'claude');
+    if (timeout) {
+      assert.equal(reviewer.model, 'gpt-5.4');
+    }
+    if (scenario === 'review timeout') {
+      t.clock.advance(901000);
+      await step();
+      const stopped = await step();
+      assert.equal(stopped.state, 'failed');
+      assert.match(String(stopped.reason), /review.*retry integration/i);
+      return false;
+    }
+    await finish('APPROVED', {});
+    await step();
+  }
+  return true;
+}
+
 for (const scenario of [
   'retry',
+  'worker timeout',
+  'review timeout',
   'disabled',
   'exhausted',
   'limited',
@@ -51,8 +130,12 @@ for (const scenario of [
 ]) {
   it(`verifies hunk workers and queue policy (${scenario})`, async () => {
     await using t = await createTestServices();
-    const repairModels =
+    const timeout = scenario.endsWith('timeout');
+    let repairModels =
       scenario === 'limited' ? ['codex:mini', 'codex'] : ['claude', 'codex'];
+    if (timeout) {
+      repairModels = ['claude', 'codex:gpt-5.4-mini', 'codex:gpt-5.4'];
+    }
     const repo = await setup(t, {
       checks: [['npm', 'test']],
       repairModels,
@@ -96,7 +179,12 @@ for (const scenario of [
       assert.equal(next, null);
       return;
     }
-    await finish('invalid', {});
+    if (timeout) {
+      t.clock.advance(181000);
+      await step();
+    } else {
+      await finish('invalid', {});
+    }
     const next = await step();
     if (scenario === 'exhausted') {
       assert.equal(next.state, 'failed');
@@ -109,7 +197,7 @@ for (const scenario of [
       assert.equal(next.fix, undefined);
       return;
     }
-    assert.equal(next.repair?.attempts[1].target, 'codex', next.reason);
+    assert.equal(next.repair?.attempts[1].target, repairModels[1], next.reason);
     await finish('["one two"]', {});
     const applying = await step();
     const job = await t.services.jobs.get(String(applying.integration));
@@ -128,19 +216,9 @@ for (const scenario of [
         equivalent: scenario === 'manual',
       },
     });
-    if (scenario !== 'manual') {
-      const reviewing = await step();
-      if (scenario === 'limited') {
-        assert.equal(reviewing.state, 'failed');
-        assert.match(String(reviewing.reason), /review model/);
-        assert.equal(reviewing.repair?.review, undefined);
-        return;
-      }
-      assert.ok(reviewing.repair?.review, reviewing.reason);
-      const reviewer = await t.services.jobs.get(reviewing.repair.review);
-      assert.equal(reviewer.provider, 'claude');
-      await finish('APPROVED', {});
-      await step();
+    const proceed = await reviewRepair(t, repo, scenario);
+    if (!proceed) {
+      return;
     }
     const checking = await step();
     assert.equal(checking.state, 'checking', checking.reason);
@@ -231,6 +309,7 @@ it('limits standing grants to vetted repairs', () => {
       models: ['codex'],
       review: 'review',
       reviewer: 'codex',
+      reviewIdentity: 'codex',
       stage: 'verified',
       attempts: [],
       report: { files: [], intent: '', hunks: [], equivalent },
@@ -259,6 +338,8 @@ it('limits standing grants to vetted repairs', () => {
   delete work.repair.reviewer;
   assert.equal(granted(policy, work), false);
   work.repair.reviewer = 'claude';
+  assert.equal(granted(policy, work), false);
+  work.repair.reviewIdentity = 'claude';
   assert.equal(granted(policy, work), true);
 });
 

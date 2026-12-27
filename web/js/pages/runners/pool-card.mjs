@@ -182,7 +182,7 @@ export const PoolCard = ({
       remove=${remove}
       configure=${() => configure(pool)}
     />
-    ${pool.slots?.length > 0 && html`${slots?.bar}<${view.Units} check=${slots?.check} pool=${pool} kind=${kind} run=${run} reload=${reload} />`}
+    ${pool.slots?.length > 0 && html`${slots?.bar}<${view.Units} active=${slots?.active} check=${slots?.check} pool=${pool} kind=${kind} run=${run} reload=${reload} />`}
     ${view.Extra ? html`<${view.Extra} pool=${pool} />` : null}
   <//>`;
 };

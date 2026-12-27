@@ -63,10 +63,18 @@ export const TruncatedText = ({
      * @returns {void} No return value.
      */
     const measure = () => setCut(parts.some(part => isCut(part, multiline)));
-    const observer = new ResizeObserver(measure);
+    let frame = 0;
+    // Updating the tooltip can change layout during the observer's delivery.
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
     parts.forEach(part => observer.observe(part));
     measure();
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [text, composite, multiline]);
   const changed = original && original !== text;
   let content = /** @type {Markup} */ (detail);
