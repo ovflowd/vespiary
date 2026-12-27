@@ -64,8 +64,7 @@ export function passed(required, results, legacy) {
  * @param {string} base - Protected branch
  * @param {string} sha - Candidate commit
  * @param {boolean} [named] - For a standing approval: refuse a rule that names
- * no check, because nothing would have passed, and count results the host did
- * not all list as not passed
+ * no check, because nothing would have passed
  * @returns {Promise<boolean>} Whether each required check passed
  */
 export async function requiredContexts(get, base, sha, named = false) {
@@ -83,5 +82,5 @@ export async function requiredContexts(get, base, sha, named = false) {
   const unread =
     Number(latest.total_count) > latest.check_runs.length ||
     Number(legacy.total_count) > legacy.statuses.length;
-  return passed(rule, latest, legacy) && !(named && unread);
+  return passed(rule, latest, legacy) && !unread;
 }

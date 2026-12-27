@@ -2,16 +2,16 @@ import { conflict, forbidden, hasErrorCode } from '#core/errors.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
 
-import { batchBinding, landingRange, leaderOf } from './batch.mjs';
+import {
+  batchBinding,
+  landingRange,
+  landingUnits,
+  leaderOf,
+} from './batch.mjs';
 import { MERGE_QUEUE_ACTOR } from './constants.mjs';
 import { landingRight } from './landing-approval.mjs';
 import { comparison, digest, policyFor, projectPage } from './policy.mjs';
-import {
-  approver,
-  ciReady,
-  waitedLong,
-  waitsForChecks,
-} from './standing-grant.mjs';
+import { approver, waitedLong, waitsForChecks } from './standing-grant.mjs';
 import { readLane, saveLane } from './state.mjs';
 
 /** @import { DecisionInput, DecisionOrigin } from '#services/decision-types.d.ts' */
@@ -282,6 +282,35 @@ export const assertMayDismissLanding = async (ctx, approval, actor) => {
   }
 };
 
+/** A batch can yield its place while any member waits. Consume fresh
+ * answers and renew expired requests before skipping it.
+ * @param {ModuleContext} ctx - Leader
+ * @param {Lane} lane - Leased queue
+ * @param {Entry} leader - Single entry or batch leader
+ * @returns {Promise<boolean>} Whether only a person can advance this work */
+export async function waitingForPerson(ctx, lane, leader) {
+  let waiting = false;
+  for (const entry of landingUnits(lane, leader)) {
+    if (entry.state !== 'needs decision' || entry.approved) {
+      continue;
+    }
+    if (!entry.decisionRef) {
+      return false;
+    }
+    const answer = await ctx.services.approvals.get(entry.decisionRef);
+    if (
+      answer.state === 'expired' ||
+      (answer.state === 'pending' &&
+        decisionDetail(answer).landing?.change === undefined) ||
+      authorizedBy(answer, binding(lane, entry))
+    ) {
+      return false;
+    }
+    waiting = true;
+  }
+  return waiting;
+}
+
 /** File a decision and attach any landing proposal to its tested candidate.
  * @param {ModuleContext} ctx - Daemon
  * @param {DecisionInput} input - Decision options
@@ -354,10 +383,9 @@ export const fileDecision = async (ctx, input, origin) => {
 
 /** Ask for the landing decision once an entry is checked and nobody approved it.
  * @param {ModuleContext} ctx - Daemon
- * @param {Project} p - Project
  * @param {QueuePosition & {held?:boolean}} work - Checked queue candidate, and whether a standing approval waits for required checks
  * @param {Awaited<ReturnType<typeof policyFor>>} policy - Queue policy */
-export const requestLanding = async (ctx, p, { lane, entry, held }, policy) => {
+export const requestLanding = async (ctx, { lane, entry, held }, policy) => {
   const now = ctx.clock.now();
   // While the standing approval waits, an open request can still be answered,
   // and one is filed once the wait is long.
@@ -367,12 +395,6 @@ export const requestLanding = async (ctx, p, { lane, entry, held }, policy) => {
     (!asks && approver(lane, entry, now, policy))
   ) {
     return;
-  }
-  if (policy.waitForRequiredCI && !entry.decisionRef) {
-    const ready = await ciReady(ctx, p, lane, entry);
-    if (!ready) {
-      return;
-    }
   }
   await landingDecision(ctx, lane, entry);
 };

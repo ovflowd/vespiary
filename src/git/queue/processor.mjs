@@ -29,7 +29,7 @@ import { approver, ciReady, holdGranted } from './standing-grant.mjs';
 import { readLane, reviewed, saveLane, saveTerms } from './state.mjs';
 import { failureText } from './summary.mjs';
 import { SettingsChanged, settingsChanged } from './terms.mjs';
-import { restack, prepareFollowers } from './train.mjs';
+import { restack, prepareFollowers, selectWork } from './train.mjs';
 
 /** @import { RepairRequest, Lane, Entry, QueuePosition } from './types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
@@ -107,10 +107,11 @@ async function land(ctx, p, work, policy) {
 }
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Git project
+ * @param {Set<string>} waiting - Leaders waiting for a person
  * @param {QueueWork} work - Current entry and resources held until persistence
  * @returns {Promise<void>}
  */
-const advance = async (ctx, p, work) => {
+const advance = async (ctx, p, waiting, work) => {
   const { lane, entry: e } = work;
   const { jobs } = ctx.services;
   const { policy, terms } = await laneFor(ctx, p, lane.base);
@@ -157,7 +158,7 @@ const advance = async (ctx, p, work) => {
     return;
   }
 
-  return decide(ctx, p, work, { source, policy });
+  return decide(ctx, p, work, { source, policy, waiting });
 };
 /** @param {ModuleContext} ctx - Daemon
  * @param {Project} p - One project
@@ -231,7 +232,7 @@ async function processLane(ctx, p, { base, id }) {
   await withdrawEnded(ctx, lane);
   restack(lane);
   const stopped = await advanceRepairs(ctx, p, lane, policy);
-  const entry = nextEntry(lane);
+  const { entry, waiting } = await selectWork(ctx, lane, policy);
   if (!entry || (entry.retryAt ?? 0) > ctx.clock.now()) {
     if (JSON.stringify(old) !== JSON.stringify(lane)) {
       await saveLane(ctx, old, lane);
@@ -250,7 +251,7 @@ async function processLane(ctx, p, { base, id }) {
   }
   try {
     assertReady(entry);
-    await advance(ctx, p, { lane, entry, cleanup });
+    await advance(ctx, p, waiting, { lane, entry, cleanup });
   } catch (error) {
     const again = await startsOver(ctx, p, { lane, entry }, error);
     if (again) {
@@ -263,7 +264,7 @@ async function processLane(ctx, p, { base, id }) {
   }
   restack(lane);
   // A batch prepares its own followers.
-  if (nextEntry(lane) === entry && !entry.batch) {
+  if (nextEntry(lane, waiting) === entry && !entry.batch) {
     await prepareFollowers(
       ctx,
       p,
@@ -385,13 +386,12 @@ function assertReady(entry) {
 /** @param {ModuleContext} ctx - Leader
  * @param {Project} p - Project
  * @param {QueueWork} work - Active entry
- * @param {Pick<RepairRequest,'source'|'policy'>} inputs - Current requirements
+ * @param {Pick<RepairRequest,'source'|'policy'> & {waiting:Set<string>}} inputs - Current requirements
  * @returns {Promise<void>}
  */
-async function decide(ctx, p, work, { source, policy }) {
+async function decide(ctx, p, work, { source, policy, waiting }) {
   const { entry: e, lane } = work;
-  const checking = e.state === 'checking';
-  if (checking) {
+  if (e.state === 'checking') {
     try {
       await judge(ctx, p, e, policy);
     } catch (error) {
@@ -411,17 +411,17 @@ async function decide(ctx, p, work, { source, policy }) {
     }
   }
   await verifyRepair(ctx, e);
-  const held = await holdGranted(ctx, p, work, policy);
-  await requestLanding(ctx, p, { ...work, held }, policy);
-  const who = approver(lane, e, ctx.clock.now(), policy);
-  if (policy.waitForRequiredCI && (checking || who)) {
+  if (policy.waitForRequiredCI) {
     const ready = await ciReady(ctx, p, lane, e);
     if (!ready) {
       e.state = 'checking';
       return;
     }
   }
-  if (who && !held && nextEntry(lane) === e) {
+  const held = await holdGranted(ctx, p, work, policy);
+  await requestLanding(ctx, { ...work, held }, policy);
+  const who = approver(lane, e, ctx.clock.now(), policy);
+  if (who && !held && nextEntry(lane, waiting) === e) {
     e.actor = who;
     e.state = 'landing';
   }

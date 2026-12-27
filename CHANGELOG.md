@@ -4,6 +4,11 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- With per-entry approval, independent changes can land while another request waits.
+  A landing withdraws other requests for the old base. With `waitForRequiredCI` enabled,
+  the queue waits for complete GitHub results before asking and pushing. The orchestrator
+  ignores mentions of owner waits in status summaries. Nodes can update in either order.
+
 - The dashboard model picker groups aliases under versioned names and shows context windows
   where known. Saved aliases still work. Nodes can update in either order.
 - The dashboard memory legend wraps without a scrollbar and shows extra jobs behind **+N more**.

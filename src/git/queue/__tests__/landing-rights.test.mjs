@@ -248,6 +248,85 @@ const github = async repo => {
 };
 
 for (const driver of DRIVERS) {
+  it(`lands independent work past an unanswered request on ${driver}`, async () => {
+    await using t = await createTestServices({ driver });
+    const repo = await queued(t, ['one', 'two', 'three'], {
+      approvalMode: 'per-entry',
+      preparationConcurrency: 2,
+      maxRetries: 0,
+    });
+    const old = await readLane(repo.ctx, repo.p);
+    const lane = structuredClone(old);
+    lane.entries[1].depends = [repo.ids.one];
+    await saveLane(repo.ctx, old, lane);
+    await passes(repo, 12);
+    const first = await entry(repo);
+    const dependent = await entry(repo, 'two');
+    const third = await entry(repo, 'three');
+    assert.ok(first.decisionRef);
+    assert.equal(dependent.state, 'waiting');
+    assert.ok(third.decisionRef);
+    assert.equal(third.base, first.base);
+    await choose(repo, 'ada', LAND, 'three');
+    await passes(repo, 2);
+    const landed = await entry(repo, 'three');
+    assert.equal(landed.state, 'landed', landed.reason);
+    const pending = await open(repo);
+    assert.equal(pending, 0);
+    await passes(repo);
+    const rebuilt = await entry(repo);
+    assert.equal(rebuilt.base, landed.candidate);
+    assert.ok(rebuilt.decisionRef);
+    assert.notEqual(rebuilt.decisionRef, first.decisionRef);
+  });
+
+  it(`restarts work in progress when the earlier owner answers on ${driver}`, async () => {
+    await using t = await createTestServices({ driver });
+    const repo = await queued(t, ['one', 'two'], {
+      approvalMode: 'per-entry',
+      maxRetries: 0,
+    });
+    for (let i = 0; i < 8; i++) {
+      await passes(repo, 1);
+      const requests = await open(repo);
+      if (requests) {
+        break;
+      }
+    }
+    await passes(repo, 1);
+    const started = await entry(repo, 'two');
+    assert.equal(started.state, 'rebasing');
+    await approve(repo, ADA);
+    await passes(repo);
+    const first = await entry(repo);
+    const rebuilt = await entry(repo, 'two');
+    assert.equal(first.state, 'landed');
+    assert.equal(rebuilt.state, 'needs decision', rebuilt.reason);
+    assert.equal(rebuilt.base, first.candidate);
+  });
+
+  it(`requires complete CI results before asking and pushing on ${driver}`, async () => {
+    await using t = await createTestServices({ driver });
+    const repo = await queued(t, ['one'], {
+      approvalMode: 'per-entry',
+      waitForRequiredCI: true,
+    });
+    const { answer } = await github(repo);
+    const before = await main(repo);
+    answer.total = 101;
+    await passes(repo);
+    const pending = await open(repo);
+    assert.equal(pending, 0);
+    answer.total = 1;
+    await passes(repo);
+    await choose(repo, 'ada', LAND);
+    await passes(repo, 1);
+    answer.conclusion = null;
+    await passes(repo);
+    const after = await main(repo);
+    assert.equal(after, before);
+  });
+
   describe(`The right behind a landing (${driver})`, () => {
     for (const [how, lose] of losses) {
       it(`ends the standing approval of a giver who is ${how}`, async () => {
