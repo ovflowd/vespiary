@@ -5,13 +5,9 @@ import { senderText } from '#web/lib/actors.mjs';
 import { gateFailureSummary } from '#web/lib/gate-failure.mjs';
 import { changeOf, isQuoted } from '#web/lib/landing-change.mjs';
 
-import { isForOwners } from './approval-decision.mjs';
+import { mayDecide } from './approval-decision.mjs';
 import { DECISION_KIND } from './constants.mjs';
-import {
-  isChecksProposal,
-  mayChoose,
-  STALE_DECISION_MS,
-} from './decision-input.mjs';
+import { isChecksProposal, STALE_DECISION_MS } from './decision-input.mjs';
 import { changeNotice } from './landing-notice.mjs';
 import { retained } from './notification-groups.mjs';
 import { alertNotices, recoveries, webNotices } from './notification-posts.mjs';
@@ -185,15 +181,20 @@ const isOverdue = (approval, now) =>
   approval.createdAt <= now - STALE_DECISION_MS;
 
 /**
+ * @param {Services} s - Live sources
  * @param {Approval} approval - Pending approval
  * @param {Scope['person']} person - Whose inbox, if a person's
- * @returns {boolean} Whether that person may not answer it
+ * @returns {Promise<boolean>} Whether that person may answer it neither way
  */
-const isHidden = (approval, person) =>
-  person
-    ? (approval.kind === DECISION_KIND && !mayChoose(person)) ||
-      (isForOwners(approval) && !can(person, 'instance.owner'))
-    : false;
+const isHidden = async (s, approval, person) => {
+  if (!person) {
+    return false;
+  }
+  const scope = await s.approvals.scopeOf(approval);
+  return [true, false].every(
+    approve => !mayDecide(person, approval, scope, { approve })
+  );
+};
 
 /**
  * Builds the inbox entries of the pending approvals.
@@ -208,7 +209,11 @@ const approvalItems = async (s, scope, approvals, now) => {
   /** @type {Item[]} */
   const rows = [];
   for (const approval of approvals) {
-    if (approval.expiresAt <= now || isHidden(approval, scope.person)) {
+    if (approval.expiresAt <= now) {
+      continue;
+    }
+    const hidden = await isHidden(s, approval, scope.person);
+    if (hidden) {
       continue;
     }
     const project = await s.approvals.projectOf(approval);

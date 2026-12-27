@@ -18,7 +18,14 @@ import { decisionDetail } from '#services/decisions.mjs';
 
 import { audit } from '../audit.mjs';
 import { actorOf, authOf } from '../auth/caller.mjs';
-import { principalOf } from '../auth/rights.mjs';
+import {
+  assertMayIn,
+  hasAction,
+  holdsEverywhere,
+  isPerson,
+  principalOf,
+  refusal,
+} from '../auth/rights.mjs';
 import { visibleApproval } from '../auth/scope/visibility.mjs';
 import { validate } from '../validation.mjs';
 import { optionAction } from './landing-action.mjs';
@@ -60,6 +67,29 @@ export const deciderOf = auth =>
   auth.role === 'admin'
     ? { roles: ['owner'], permissions: null }
     : { ...principalOf(auth), roles: [...(auth.personRoles ?? [])] };
+
+/**
+ * Throws unless the caller may withdraw a request: who manages its project, or
+ * every project where it is of none.
+ *
+ * @param {RouteContext} ctx - Services
+ * @param {Auth} auth - The caller
+ * @param {Approval} approval - The request
+ * @returns {Promise<void>}
+ */
+export const assertMayWithdraw = async (ctx, auth, approval) => {
+  const project = await ctx.services.approvals.projectOf(approval);
+
+  if (project) {
+    assertMayIn(auth, 'manage', project);
+  } else if (
+    isPerson(auth) &&
+    auth.role !== 'admin' &&
+    !holdsEverywhere(auth, 'manage')
+  ) {
+    throw forbidden('Only who manages every project may withdraw this');
+  }
+};
 
 /** @param {Auth} auth - Caller authenticated at the boundary */
 export const assertOwner = auth => {
@@ -147,11 +177,7 @@ export const landsMany = async (ctx, request) => {
 
   const auth = authOf(request);
   // Anybody else is refused request by request, with the reason.
-  if (
-    input.action !== 'choose' ||
-    auth.via !== 'web' ||
-    auth.role !== 'admin'
-  ) {
+  if (input.action !== 'choose' || auth.via !== 'web') {
     return null;
   }
 
@@ -228,18 +254,23 @@ export async function answerDecision(ctx, auth, pending, { now, ...answer }) {
   const landing = await checkLandingChoice(ctx, pending, answer.option, actor);
   // Not on `optionAction`: the CLI on the server is refused a landing too.
   if (landing?.lands) {
+    const project = await ctx.services.approvals.projectOf(pending);
     await assertLandingConfirmed(
       ctx,
       auth,
       `Land the tested work of the decision ${pending.ref}`,
-      now
+      { project: project ?? undefined, now }
     );
     const passkey = auth.confirmedWith;
     await notePasskey(ctx, pending, { by: actor, passkey });
   }
   // The route asked before. What is vouched for below is checked here, in case
   // the decision only became one that needs it since.
-  const action = await optionAction(ctx, pending, answer.option);
+  // Anybody but an owner is refused by the decision itself, so is asked nothing.
+  let action = null;
+  if (auth.role === 'admin') {
+    action = await optionAction(ctx, pending, answer.option);
+  }
   await assertConfirmed(ctx, auth, action, now);
   const { selfDecision: _selfDecision, ...approval } =
     await ctx.services.approvals.decide(pending.id, {
@@ -256,14 +287,20 @@ export async function answerDecision(ctx, auth, pending, { now, ...answer }) {
   return approval;
 }
 
+/** What a batch action takes somewhere before any of it is looked at. */
+const BATCH_TAKES = /** @type {const} */ ({
+  choose: 'steer',
+  cancel: 'manage',
+});
+
 /** @type {RouteSpec['handler']} */
 export const bulkDecide = async (ctx, request) => {
   const auth = authOf(request);
   const input = validate(bulkDecisionBody, request.body, 'body');
-  if (input.action === 'choose' || input.action === 'cancel') {
-    if (auth.role !== 'admin') {
-      throw forbidden('Only admins can choose options or withdraw approvals');
-    }
+  // As for one approval: whoever may nowhere is refused, not skipped.
+  const needed = BATCH_TAKES[/** @type {'choose'} */ (input.action)];
+  if (needed && auth.role !== 'admin' && !hasAction(auth, needed)) {
+    throw forbidden(refusal(auth, needed));
   }
   const now = ctx.clock.now();
   /** @type {{type:string|undefined}|undefined} */
@@ -299,6 +336,7 @@ export const bulkDecide = async (ctx, request) => {
       if (pending.kind === 'approval' || pending.kind === 'land') {
         throw conflict('This request cannot be withdrawn in bulk');
       }
+      await assertMayWithdraw(ctx, auth, pending);
       await ctx.services.approvals.cancel(pending.id, actorOf(request));
     } else {
       await ctx.services.approvals.decide(pending.id, {

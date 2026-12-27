@@ -200,6 +200,8 @@ const receivable = async ({ store }, person) => {
 const REPLY_NEEDS = /** @type {const} */ ([
   ['job.approve', 'approve'],
   ['queue', 'queue'],
+  ['operate', 'queue'],
+  ['operate', 'operate'],
 ]);
 
 /**

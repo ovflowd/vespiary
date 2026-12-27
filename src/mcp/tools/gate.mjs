@@ -25,6 +25,7 @@ const ONE_SHOT_TTL_MS = 400 * DAY_MS;
  * presented again must hold (default: all of `detail`)
  * @property {string} [ref] - The approval the caller presents
  * @property {number} waitSec - How long to wait for a decision
+ * @property {string | null} [projectId] - The project it is about
  */
 
 /**
@@ -131,7 +132,7 @@ export const approvalFor = async (call, request) => {
         requestedBy: call.auth.actor,
         requesterId: askerOf(call.auth),
       },
-      { system: true }
+      { system: true, projectId: request.projectId ?? undefined }
     );
 
     await audit(call, 'approval.request', approval.ref, {

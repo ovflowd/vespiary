@@ -1,17 +1,24 @@
 import { z } from 'zod';
 
+import { isGranted } from '#access/groups.mjs';
 import { exportIssue, publicIssueTarget } from '#git/followup-issue.mjs';
 import { resolveProject } from '#git/grant.mjs';
 import { followupText } from '#services/review/followups.mjs';
 
 import { actorOf, authOf } from '../auth/caller.mjs';
-import { requireAdmin, requireRead } from '../auth/guard.mjs';
+import {
+  requireAction,
+  requireEverywhere,
+  requireRead,
+} from '../auth/guard.mjs';
+import { assertMayIn, isPerson, principalOf } from '../auth/rights.mjs';
 import { readScope } from '../auth/scope/visibility.mjs';
 import { mountRoutes } from '../mount-routes.mjs';
 import { idParams, validate } from '../validation.mjs';
 import { queuerOf } from './queue-links.mjs';
 
 /** @import {JobOptions} from '#services/review/followup-jobs.mjs' */
+/** @import {Permission} from '#services/types.d.ts' */
 /** @import { Followup } from '#services/review/followups.mjs' */
 /** @import {RouteContext,Auth} from '../types.d.ts' */
 /** @import { FastifyInstance, FastifyRequest } from 'fastify' */
@@ -100,6 +107,28 @@ export const followupScope = (auth, projects) => ({
 });
 
 /**
+ * Throws unless a person may do this in the project of every finding named.
+ * @param {RouteContext} context - Services
+ * @param {Auth} auth - Requester
+ * @param {string[]} ids - Findings
+ * @param {Permission} permission - What it takes there
+ * @returns {Promise<void>}
+ */
+const assertMayOn = async ({ services }, auth, ids, permission) => {
+  if (!isPerson(auth) || auth.role === 'admin') {
+    return;
+  }
+  const scope = await scopeFor(services, auth);
+  for (const id of ids) {
+    const item = await services.followups.get(scope, id);
+    const project = await services.projects.get(item.projectId, {
+      idOnly: true,
+    });
+    assertMayIn(auth, permission, project);
+  }
+};
+
+/**
  * @param {RouteContext['services']} services - Current access grants
  * @param {Auth} auth - Requester
  * @returns {Promise<ReturnType<typeof followupScope>>}
@@ -127,7 +156,7 @@ export async function registerFollowupRoutes(app, ctx) {
     {
       method: 'POST',
       url: '/followups/:id/dismiss',
-      preHandler: requireAdmin(),
+      preHandler: requireAction('steer'),
       /**
        * @param {RouteContext} context - Services
        * @param {FastifyRequest} request - HTTP request
@@ -137,9 +166,11 @@ export async function registerFollowupRoutes(app, ctx) {
       async handler(context, request) {
         const auth = authOf(request);
         const scope = await scopeFor(context.services, auth);
+        const { id } = validate(idParams, request.params);
+        await assertMayOn(context, auth, [id], 'steer');
         return context.services.followups.update(
           scope,
-          validate(idParams, request.params).id,
+          id,
           auth.actor,
           validate(dismissInput, request.body)
         );
@@ -190,11 +221,7 @@ const registryRoutes = [
       const page = await load(scope, options);
       const swarm = await context.services.settings.get('swarm');
       const { enabled, paused, convergence, autoCleanUp } = swarm.review;
-      const items = await withExport(
-        context,
-        authOf(request).role === 'admin',
-        page.items
-      );
+      const items = await withExport(context, authOf(request), page.items);
       const open = await service.counts(scope);
       const waitingLoops = await context.services.reviews.waitingCount(
         scope.projects
@@ -226,18 +253,14 @@ const registryRoutes = [
         scope,
         validate(idParams, request.params).id
       );
-      const [detail] = await withExport(
-        context,
-        authOf(request).role === 'admin',
-        [item]
-      );
+      const [detail] = await withExport(context, authOf(request), [item]);
       return detail;
     },
   },
   {
     method: 'POST',
     url: '/followups/job',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('steer'),
     /**
      * @param {RouteContext} context - Services
      * @param {FastifyRequest} request - HTTP request
@@ -248,6 +271,7 @@ const registryRoutes = [
       const auth = authOf(request);
       const scope = await scopeFor(context.services, auth);
       const { ids, note } = validate(jobInput, request.body);
+      await assertMayOn(context, auth, ids, 'steer');
       return context.services.followups.queueJob(scope, ids, actorOf(request), {
         note,
         enqueue: enqueueAs(context, auth),
@@ -257,7 +281,7 @@ const registryRoutes = [
   {
     method: 'POST',
     url: '/followups/clean-up',
-    preHandler: requireAdmin(),
+    preHandler: requireEverywhere('manage'),
     /**
      * @param {RouteContext} context - Services
      * @param {FastifyRequest} request - HTTP request
@@ -282,7 +306,7 @@ const registryRoutes = [
 const exportRoute = {
   method: 'POST',
   url: '/followups/:id/export',
-  preHandler: requireAdmin(),
+  preHandler: requireAction('manage'),
   /**
    * @param {RouteContext} context - Services
    * @param {FastifyRequest} request - HTTP request
@@ -294,6 +318,7 @@ const exportRoute = {
     const scope = await scopeFor(context.services, auth);
     const { id } = validate(idParams, request.params);
     const { issue, confirmedMissing } = validate(exportInput, request.body);
+    await assertMayOn(context, auth, [id], 'manage');
     if (issue) {
       return exportIssue(context, scope, id, {
         actor: auth.actor,
@@ -306,15 +331,24 @@ const exportRoute = {
 };
 
 /**
+ * @param {Auth} auth - Requester
+ * @param {{ id: string, name: string }} project - Where
+ * @returns {boolean} Whether they may publish findings of it
+ */
+const mayExport = (auth, project) =>
+  auth.role === 'admin' ||
+  (isPerson(auth) && isGranted(principalOf(auth), 'manage', project));
+
+/**
  * @param {RouteContext} context - Daemon
- * @param {boolean} admin - Can publish
+ * @param {Auth} auth - Requester
  * @param {Followup[]} items - Visible findings
  * @returns {Promise<ExportableFollowup[]>}
  * Findings in input order with publication eligibility.
  */
-async function withExport(context, admin, items) {
+async function withExport(context, auth, items) {
   const connected = new Set();
-  if (admin) {
+  if (auth.role === 'admin' || isPerson(auth)) {
     const projects = new Map(
       items
         .filter(item => item.fileUrl && !item.privateContext)
@@ -324,6 +358,9 @@ async function withExport(context, admin, items) {
       const project = await context.services.projects.get(id, {
         idOnly: true,
       });
+      if (!mayExport(auth, project)) {
+        continue;
+      }
       const { repo, account } = await resolveProject(context.services, project);
       if (repo && account && publicIssueTarget(item, repo, account)) {
         connected.add(id);

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { cleanup, cleanupBody } from '#git/branches/cleanup.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
+import { protectedProjectFields } from '#services/settings-owners.mjs';
 
 import { audit } from './audit.mjs';
 import { confirmIfPerson, confirmInput } from './confirm.mjs';
@@ -84,7 +85,17 @@ export const gitPolicyTools = [
       if (!args.set) {
         return act();
       }
+      const owner =
+        !project ||
+        protectedProjectFields(/** @type {any} */ (project), {
+          providerOverrides: {
+            ...project.providerOverrides,
+            gitPolicy: args.set,
+          },
+        }).length > 0;
       return confirmIfPerson(call, {
+        projectId: id,
+        owner,
         tool: 'git_policy',
         target: id,
         summary: `Change Git policy for ${project?.name ?? 'all projects'} to ${JSON.stringify(args.set)}`,
@@ -123,7 +134,9 @@ export const gitPolicyTools = [
       if (plan.confirm !== confirm || !plan.remove) {
         return result('Plan changed. Review the new preview.', plan);
       }
+      const { id } = await call.services.projects.get(project);
       return confirmIfPerson(call, {
+        projectId: id,
         tool: 'git_cleanup',
         target: project,
         summary: `Delete ${plan.remove.length} landed branches in ${project} from plan ${confirm}`,

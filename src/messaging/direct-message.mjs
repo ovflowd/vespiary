@@ -1,12 +1,14 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isDeepStrictEqual } from 'node:util';
 
+import { isGranted } from '#access/groups.mjs';
 import { can, matchesRoles, projectResource } from '#access/index.mjs';
 import { forbidden, hasErrorCode, unavailable } from '#core/errors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { listensTo, may } from '#services/permissions.mjs';
 import { readableProjects, seesProject } from '#services/read-scope.mjs';
 
+import { mayChangeJobs } from './command-access.mjs';
 import { identityOn } from './model.mjs';
 import { canUseWebChat, channelsWithWeb } from './web-chat.mjs';
 
@@ -174,8 +176,14 @@ const canReceiveReply = (person, visibility, deferred) => {
   if (requiredPermission === 'queue') {
     return may(person, 'queue');
   }
+  if (requiredPermission === 'operate') {
+    return mayChangeJobs(person);
+  }
   if (requiredPermission === 'job.approve' && !visibility.projectId) {
-    return can(person, requiredPermission, { scope: 'system' });
+    return (
+      can(person, requiredPermission, { scope: 'system' }) ||
+      isGranted(person, 'manage', null)
+    );
   }
   if (requiredPermission) {
     return can(person, requiredPermission);
@@ -195,8 +203,11 @@ const holdsIn = (person, permission, project) => {
   if (!permission) {
     return true;
   }
+  if (permission === 'operate') {
+    return mayChangeJobs(person, { project });
+  }
   return permission === 'queue'
-    ? may(person, permission, { project })
+    ? may(person, 'queue', { project })
     : can(person, permission, projectResource(project));
 };
 

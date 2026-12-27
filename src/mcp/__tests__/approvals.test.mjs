@@ -262,6 +262,31 @@ describe('MCP server', () => {
     assert.equal(direct.data.cancelled, 1);
   });
 
+  it('files a confirmation for the project it acts on, and marks what is for owners', async () => {
+    const { approvals, projects, queue } = d.services;
+    const { id } = await projects.get('demo');
+    const job = await queue.enqueue(
+      { project: id, title: 'confirmed', prompt: 'p' },
+      { by: 'test' }
+    );
+    const cancel = await ok(clients.admin, 'queue_cancel', { id: job.id });
+    const filed = await approvals.get(cancel.data.ref);
+    const project = await approvals.projectOf(filed);
+    assert.deepEqual(project, { id, name: 'demo' });
+    assert.equal(filed.detail.owner, undefined);
+
+    const defaults = await ok(clients.admin, 'merge_queue_settings', {
+      patch: { maxRetries: 4 },
+    });
+    const setting = await approvals.get(defaults.data.ref);
+    const none = await approvals.projectOf(setting);
+    assert.equal(none, null);
+    assert.equal(setting.detail.owner, true);
+    await approvals.cancel(filed.ref, { by: 'test' });
+    await approvals.cancel(setting.ref, { by: 'test' });
+    await queue.cancel(job.id, { by: 'test' });
+  });
+
   it('confirms an MCP merge policy patch before changing the defaults', async () => {
     const tool = 'merge_queue_settings';
     const patch = { maxRetries: 5 };

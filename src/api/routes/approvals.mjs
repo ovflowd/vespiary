@@ -4,6 +4,7 @@ import { askerOf } from '#access/principal.mjs';
 import { approvalAction, isConfirmed } from '#access/sensitive.mjs';
 import { REF_ALPHABET } from '#core/constants.mjs';
 import { conflict } from '#core/errors.mjs';
+import { mayDecide } from '#services/approval-decision.mjs';
 import { createApprovalSchema } from '#services/approval-input.mjs';
 import {
   APPROVAL_LONG_REF_LENGTH,
@@ -29,6 +30,7 @@ import { mountRoutes } from '../mount-routes.mjs';
 import { validate } from '../validation.mjs';
 import {
   approvesMany,
+  assertMayWithdraw,
   bulkApprove,
   bulkDecide,
   deciderOf,
@@ -188,10 +190,13 @@ const approves = async (ctx, request) => {
   const { reviewChoice } = validate(decisionBody, request.body ?? {}, 'body');
   const auth = authOf(request);
   const pending = await visibleApproval(ctx.services, auth, ref);
+  const scope = await ctx.services.approvals.scopeOf(pending);
+  // Whoever may give it needs the passkey an owner would: accepting the open
+  // findings of a review is a landing.
   const action = approvalAction(pending, {
     approve: true,
     reviewChoice,
-    owner: auth.role === 'admin',
+    owner: mayDecide(deciderOf(auth), pending, scope),
   });
   const own =
     pending.kind === SYSTEM_UPDATE_KIND &&
@@ -215,7 +220,10 @@ const chooses = async (ctx, request) => {
   const auth = authOf(request);
   const pending = await visibleApproval(ctx.services, auth, ref);
 
-  return isDecision(pending) ? optionAction(ctx, pending, option) : null;
+  // Nobody but an owner may choose what asks for one, passkey or not.
+  return isDecision(pending) && auth.role === 'admin'
+    ? optionAction(ctx, pending, option)
+    : null;
 };
 
 /**
@@ -284,7 +292,7 @@ const choose = async (ctx, request) => {
 };
 
 /**
- * Cancels a pending approval.
+ * Cancels a pending approval, as who manages its project may.
  *
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
@@ -292,7 +300,13 @@ const choose = async (ctx, request) => {
  */
 const cancelApproval = async (ctx, request) => {
   const { ref } = validate(refParams, request.params, 'params');
-  const approval = await ctx.services.approvals.cancel(ref, actorOf(request));
+  const auth = authOf(request);
+  const pending = await visibleApproval(ctx.services, auth, ref);
+  await assertMayWithdraw(ctx, auth, pending);
+  const approval = await ctx.services.approvals.cancel(
+    pending.id,
+    actorOf(request)
+  );
 
   await audit(ctx.services, request, {
     action: 'approval.cancel',
@@ -314,7 +328,7 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/approvals/bulk-decide',
-    preHandler: requireAction('approve'),
+    preHandler: requireAction(['approve', 'steer']),
     sensitive: { lines: ['landing'], action: landsMany },
     handler: bulkDecide,
   },
@@ -382,14 +396,14 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/approvals/:ref/choose',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('steer'),
     sensitive: { lines: ['landing', 'commands'], action: chooses },
     handler: choose,
   },
   {
     method: 'POST',
     url: '/approvals/:ref/cancel',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('manage'),
     handler: cancelApproval,
   },
 ];

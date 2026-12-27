@@ -1,13 +1,25 @@
+import { isGranted } from '#access/groups.mjs';
 import { assertConfirmed, counted, shown } from '#access/sensitive.mjs';
 import { forbidden } from '#core/errors.mjs';
 import { NEEDS_OWNER, withoutPasskeys } from '#git/queue/approvals.mjs';
-import { control, controls } from '#git/queue/control.mjs';
+import {
+  control,
+  controls,
+  projectActions,
+  publicActions,
+} from '#git/queue/control.mjs';
 import { lanes } from '#git/queue/merge.mjs';
 
 import { batchAudit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
-import { requireAdmin } from '../auth/guard.mjs';
-import { isPersonToken } from '../auth/rights.mjs';
+import { requireAction } from '../auth/guard.mjs';
+import {
+  assertMayIn,
+  isPerson,
+  isPersonToken,
+  principalOf,
+} from '../auth/rights.mjs';
+import { visibleJob, visibleProject } from '../auth/scope/visibility.mjs';
 import { validate } from '../validation.mjs';
 import { landingView } from './landing-view.mjs';
 
@@ -36,12 +48,94 @@ import { landingView } from './landing-view.mjs';
  */
 export const ownsQueue = auth => auth.via !== 'token';
 
+/** Who may look at a queue and change it at all. */
+const OPERATORS = /** @type {const} */ (['steer', 'operate', 'manage']);
+
+/** The commands that keep a queue running, besides those anybody may give. */
+const RUNS = new Set([
+  'pause',
+  'resume',
+  'retry',
+  'retry-failed',
+  'remove-failed',
+  'revoke',
+  'inspect',
+]);
+
+/** The commands that land or let land, with a passkey. */
+const LANDS = new Set(['approve', 'grant', 'reconcile', 'withdraw-rejection']);
+
+/**
+ * The queues of the projects where a caller may change one.
+ *
+ * @param {Auth} auth - The caller
+ * @param {QueueLane[]} queues - Every queue
+ * @returns {QueueLane[]} All of them for an owner
+ */
+const operated = (auth, queues) =>
+  auth.role === 'admin'
+    ? queues
+    : queues.filter(queue =>
+        OPERATORS.some(permission =>
+          isGranted(principalOf(auth), permission, {
+            id: queue.project,
+            name: queue.name,
+          })
+        )
+      );
+
+/**
+ * Refuses a command the caller may not give in the project it is about, and
+ * says whether the queue takes it as an owner's. A token is none. Who may land
+ * is asked apart (`assertLandingConfirmed`).
+ *
+ * @param {RouteContext} ctx - Daemon
+ * @param {Auth} auth - The caller
+ * @param {output<typeof controls>} input - The command
+ * @returns {Promise<{ project?: { id: string, name: string }, owner: boolean }>}
+ * The project, none for an owner of Vespiary, and whether it is an owner's
+ * command
+ */
+const assertMayCommand = async (ctx, auth, { action, id }) => {
+  // An owner passes every check here, and what does not exist is for the
+  // queue to say, after the passkey.
+  if (auth.role === 'admin') {
+    return { project: undefined, owner: ownsQueue(auth) };
+  }
+
+  const { services } = ctx;
+  let ref = id;
+
+  if (!projectActions.has(action)) {
+    const job = await visibleJob(services, auth, id);
+    ref = job.projectId;
+  }
+
+  const project = await visibleProject(services, auth, ref);
+  const manages =
+    isPerson(auth) && isGranted(principalOf(auth), 'manage', project);
+
+  if (publicActions.has(action)) {
+    assertMayIn(auth, [...OPERATORS], project);
+
+    return { project, owner: ownsQueue(auth) && manages };
+  }
+
+  if (RUNS.has(action)) {
+    assertMayIn(auth, ['operate', 'manage'], project);
+  } else if (!LANDS.has(action)) {
+    assertMayIn(auth, 'manage', project);
+  }
+
+  return { project, owner: ownsQueue(auth) };
+};
+
 /** @type {RouteSpec[]} */
 export const MERGE_ROUTES = [
   {
     method: 'GET',
     url: '/merge-queue',
-    preHandler: requireAdmin(),
+    preHandler: requireAction([...OPERATORS]),
     /**
      * Lists queues.
      * @param {RouteContext} ctx - Daemon
@@ -50,7 +144,8 @@ export const MERGE_ROUTES = [
      * Entries include check status and available owner decisions.
      */
     async handler(ctx, request) {
-      const queues = await lanes(ctx);
+      const all = await lanes(ctx);
+      const queues = operated(authOf(request), all);
       const results = await ctx.services.ci.results(
         queues.flatMap(queue => queue.entries.map(entry => entry.head))
       );
@@ -99,7 +194,7 @@ export const MERGE_ROUTES = [
   {
     method: 'POST',
     url: '/merge-queue',
-    preHandler: requireAdmin(),
+    preHandler: requireAction([...OPERATORS]),
     // Asked in the handler (`assertLandingConfirmed`): only some commands
     // land, and the CLI on the server is refused them too.
     sensitive: { lines: ['landing'] },
@@ -113,9 +208,13 @@ export const MERGE_ROUTES = [
     handler: async (ctx, request) => {
       const auth = authOf(request);
       const input = validate(controls, request.body, 'body');
-      const lands = ['approve', 'grant', 'reconcile', 'withdraw-rejection'];
-      if (lands.includes(input.action)) {
-        await assertLandingConfirmed(ctx, auth, landingSentence(input));
+      const { project, owner } = await assertMayCommand(ctx, auth, input);
+      if (LANDS.has(input.action)) {
+        // A standing approval stays an owner's: it lands without asking.
+        await assertLandingConfirmed(ctx, auth, landingSentence(input), {
+          project: input.action === 'grant' ? undefined : project,
+          permission: input.action === 'approve' ? 'land' : 'manage',
+        });
       }
       // A program is named as itself. What it adds still counts as the work
       // of its person (`contributors`), who may not approve landing it.
@@ -132,7 +231,7 @@ export const MERGE_ROUTES = [
           behind: { actorPersonId: auth.personId, tokenId: auth.tokenId },
         },
         actor,
-        ownsQueue(auth)
+        owner
       );
       return inspection ?? { ok: true };
     },
@@ -153,22 +252,34 @@ async function readRefusals(ctx, queues) {
   }
 }
 /**
- * Throws unless the caller is an owner in a browser session that confirmed
- * with its passkey in the last ten minutes. Tokens and the CLI socket never
- * pass.
+ * Throws unless the caller is an owner, or has the permission in the project,
+ * in a browser session that confirmed with its passkey in the last ten minutes.
+ * Tokens and the CLI socket never pass.
  *
  * @param {ModuleContext} ctx - Daemon
  * @param {Auth} auth - Request identity
  * @param {string} sentence - What would happen, for the prompt
- * @param {number} [now] - As of `assertConfirmed`
+ * @param {object} [needs] - What else than being an owner lets somebody do it
+ * @param {{ id: string, name: string }} [needs.project] - Where; none for what
+ * only an owner may
+ * @param {'land' | 'manage'} [needs.permission] - The permission there
+ * @param {number} [needs.now] - As of `assertConfirmed`
  * @returns {Promise<void>}
  */
-export async function assertLandingConfirmed(ctx, auth, sentence, now) {
-  // No passkey helps somebody who is no owner, or a session of nobody.
-  if (
-    auth.role !== 'admin' ||
-    (auth.via === 'web' && !(auth.personId && auth.credentialId))
-  ) {
+export async function assertLandingConfirmed(
+  ctx,
+  auth,
+  sentence,
+  { project, permission = 'land', now } = {}
+) {
+  const held =
+    auth.role === 'admin' ||
+    (auth.via === 'web' &&
+      project !== undefined &&
+      isGranted(principalOf(auth), permission, project));
+
+  // No passkey helps without that, or in a session of nobody.
+  if (!held || (auth.via === 'web' && !(auth.personId && auth.credentialId))) {
     throw forbidden(NEEDS_OWNER);
   }
   await assertConfirmed(

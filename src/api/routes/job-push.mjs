@@ -8,8 +8,9 @@ import { scrubText } from '#services/logs/redaction.mjs';
 
 import { audit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
-import { requireAdmin } from '../auth/guard.mjs';
+import { requireAction, requireAdmin } from '../auth/guard.mjs';
 import { idParams, validate } from '../validation.mjs';
+import { assertMayChangeJob } from './queue-again.mjs';
 
 /** @import { Job } from '#services/types.d.ts' */
 /** @import { FastifyRequest } from 'fastify' */
@@ -68,7 +69,7 @@ export const PUSH_ROUTES = [
   {
     method: 'POST',
     url: '/jobs/:id/push',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('steer'),
     /**
      * Publishes one saved branch with the project's current account.
      *
@@ -78,6 +79,7 @@ export const PUSH_ROUTES = [
      */
     async handler(ctx, request) {
       const { id } = validate(idParams, request.params, 'params');
+      await assertMayChangeJob(ctx, request, id, 'steer');
       let job;
       try {
         job = await pushJob(ctx, id);

@@ -106,6 +106,7 @@ export const queueClearTool = defineTool({
       kind: QUEUE_CLEAR_KIND,
       summary,
       ref: args.approval_ref,
+      projectId: filter.projectId,
       detail: { ...filter, ...snapshot },
       match: filter,
       waitSec: args.wait_sec,

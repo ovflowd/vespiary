@@ -41,7 +41,8 @@ import { readLane, reviewed } from './state.mjs';
 /** @import { Project, Job } from '#services/types.d.ts' */
 /** @import { ModuleContext } from '#src/types.d.ts' */
 
-const projectActions = new Set([
+/** The commands about a whole project, whose `id` names it. */
+export const projectActions = new Set([
   'pause',
   'resume',
   'grant',
@@ -51,7 +52,14 @@ const projectActions = new Set([
   'retry-failed',
   'remove-failed',
 ]);
-const publicActions = new Set(['add', 'up', 'down', 'priority', 'remove']);
+/** What whoever steers may do, besides owners. */
+export const publicActions = new Set([
+  'add',
+  'up',
+  'down',
+  'priority',
+  'remove',
+]);
 
 /** They change a setting of the project, not the queue. */
 const switches = new Set(['automatic', 'manual']);

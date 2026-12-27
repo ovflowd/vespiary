@@ -52,6 +52,7 @@ export const JOB_OPERATIONS = [
     id: 'setJobStack',
     tag: 'Jobs',
     summary: 'Detach or reattach a job and its descendants in the stack view',
+    description: 'Takes `steer` in the project of the job.',
     roles: ADMIN,
     params: idParams,
     body: stackBody,
@@ -64,7 +65,7 @@ export const JOB_OPERATIONS = [
     tag: 'Jobs',
     summary: 'Pause, resume, cancel or dismiss a review loop',
     description:
-      'Pause holds new rounds and queued children. Cancel also cancels the active review or fix. Dismiss ends a loop waiting for a decision, or a pending loop held by the global review pause, and cancels its queued and parked children.',
+      'Pause holds new rounds and queued children. Cancel also cancels the active review or fix. Dismiss ends a loop waiting for a decision, or a pending loop held by the global review pause, and cancels its queued and parked children. Takes `steer` in the project of the job.',
     roles: ADMIN,
     params: idParams,
   },
@@ -76,7 +77,7 @@ export const JOB_OPERATIONS = [
     tag: 'Jobs',
     summary: 'Dismiss selected waiting review loops',
     description:
-      'Pass the original job IDs from the review metrics list. The response has dismissed and skipped ID arrays. Missing jobs and loops that are no longer waiting are skipped.',
+      'Pass the original job IDs from the review metrics list. The response has dismissed and skipped ID arrays. Missing jobs, loops that are no longer waiting and jobs of projects the caller may not steer are skipped.',
     roles: ADMIN,
   },
   {
@@ -87,7 +88,7 @@ export const JOB_OPERATIONS = [
     tag: 'Jobs',
     summary: 'Stop review autopilot for a job',
     description:
-      'Stop future automatic rounds for this work or one of its reviews or fixes. Existing jobs keep their queue state.',
+      'Stop future automatic rounds for this work or one of its reviews or fixes. Existing jobs keep their queue state. Takes `steer` in the project of the job.',
     roles: ADMIN,
     params: idParams,
   },
@@ -111,7 +112,7 @@ export const JOB_OPERATIONS = [
     tag: 'Jobs',
     summary: 'List merge queues and standing approvals',
     description:
-      'One queue per configured project and base branch. landingLock gives the owner, started, heartbeat and until times. Entries include status, queuedBehind and unchanged, which is true if a retry can only repeat the last failure. A direct candidate preserves the reviewed SHA. stackedOn names the preceding entry during preparation. overlap counts the files of an entry whose change the target already holds. people names everyone who wrote or queued the work or what it continues. landingDenied says why the caller cannot approve the landing of an entry that waits for it. For such an entry, counted lists who approved it (name, at, standing), needed says how many approvals it takes (left out while one is needed and none given), turnedDown names whose rejection holds it and short says why the number cannot be reached. work is the fix, repair, integration or check job behind an entry, with its job ID, state and a text for people, since when it runs, and a note if something happened to it. tries gives the used tries and their limit. needsPerson is true if another try or a fix job cannot end a failure, so the queue starts none. failedAt and leftAt say when an entry failed or left the queue. Entries that left stay for mergeQueue.historyDays.',
+      'One queue per configured project and base branch, of the projects the caller steers, operates or manages. landingLock gives the owner, started, heartbeat and until times. Entries include status, queuedBehind and unchanged, which is true if a retry can only repeat the last failure. A direct candidate preserves the reviewed SHA. stackedOn names the preceding entry during preparation. overlap counts the files of an entry whose change the target already holds. people names everyone who wrote or queued the work or what it continues. landingDenied says why the caller cannot approve the landing of an entry that waits for it. For such an entry, counted lists who approved it (name, at, standing), needed says how many approvals it takes (left out while one is needed and none given), turnedDown names whose rejection holds it and short says why the number cannot be reached. work is the fix, repair, integration or check job behind an entry, with its job ID, state and a text for people, since when it runs, and a note if something happened to it. tries gives the used tries and their limit. needsPerson is true if another try or a fix job cannot end a failure, so the queue starts none. failedAt and leftAt say when an entry failed or left the queue. Entries that left stay for mergeQueue.historyDays.',
     roles: ADMIN,
   },
   {
@@ -121,7 +122,7 @@ export const JOB_OPERATIONS = [
     tag: 'Jobs',
     summary: 'Manage reviewed work and landing grants',
     description:
-      'Use the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change every failed entry in one request. Automatic and manual set `mergeQueue.queueReviewedWork` in the overrides of the project. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant, approve, reconcile or withdraw-rejection, which lets a job be approved that somebody turned down and needs that job to wait for a decision. An approval counts towards the landing.minApprovals setting. Owners can inspect a candidate SHA to get the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.',
+      'Use the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change every failed entry in one request. Automatic and manual set `mergeQueue.queueReviewedWork` in the overrides of the project. Other actions take the reviewed job ID. In the project, `steer` covers add, up, down, priority and remove, `operate` those, pause, resume, retry, retry-failed, remove-failed, revoke and inspect, and `manage` every action. Only a fresh passkey session can grant, approve, reconcile or withdraw-rejection: grant an owner’s, approve one of who has `land` there, reconcile and withdraw-rejection one of who has `manage` there. withdraw-rejection lets a job be approved that somebody turned down and needs that job to wait for a decision. An approval counts towards the landing.minApprovals setting. Inspecting a candidate SHA gets the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.',
     roles: ADMIN,
     body: controls,
   },
@@ -248,7 +249,7 @@ Counting costs one extra query per call, and a second one for a page asked for w
     tag: 'Jobs',
     summary: "Push a finished job's branch",
     description:
-      'Create the generated branch of a successful read-write job from its saved commit on the original node and repository. Requires a recorded repository identity. Existing and default branches are protected. Repeated requests return the successful job. Does not enable automatic pushes.',
+      'Create the generated branch of a successful read-write job from its saved commit on the original node and repository. Requires a recorded repository identity. Existing and default branches are protected. Repeated requests return the successful job. Does not enable automatic pushes. Takes `steer` in the project of the job.',
     roles: ADMIN,
     params: idParams,
   },
@@ -259,7 +260,7 @@ Counting costs one extra query per call, and a second one for a page asked for w
     tag: 'Jobs',
     summary: 'Delete a finished job from the history',
     description:
-      'A succeeded, failed or cancelled job. See `POST /jobs/delete`.',
+      'A succeeded, failed or cancelled job. Takes `manage` in its project. See `POST /jobs/delete`.',
     roles: ADMIN,
     params: idParams,
   },
@@ -269,7 +270,7 @@ Counting costs one extra query per call, and a second one for a page asked for w
     id: 'deleteJobs',
     tag: 'Jobs',
     summary: 'Delete finished jobs from the history',
-    description: `\`{ "ids": [...] }\` (at most 1000) deletes the jobs named; \`{ "all": true, "project", "state" }\` deletes every one that matches, where \`all\` must be there so an empty body cannot delete the whole history, and \`state\` is one or more of \`succeeded\`, \`failed\` and \`cancelled\` (all three by default). Queued, running and parked jobs are never deleted. The answer is \`{ "deleted", "ids" }\`, with at most 1000 of the deleted ids.
+    description: `\`{ "ids": [...] }\` (at most 1000) deletes the jobs named; \`{ "all": true, "project", "state" }\` deletes every one that matches, where \`all\` must be there so an empty body cannot delete the whole history, and \`state\` is one or more of \`succeeded\`, \`failed\` and \`cancelled\` (all three by default). Queued, running and parked jobs are never deleted. The answer is \`{ "deleted", "ids" }\`, with at most 1000 of the deleted ids. Takes \`manage\` in the project of every job matched; otherwise none is deleted.
 
 The optional project must be an ID. The optional q uses the same text search as the job list. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).
 

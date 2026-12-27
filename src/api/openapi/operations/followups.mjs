@@ -22,6 +22,7 @@ export const FOLLOWUP_OPERATIONS = [
     roles: ADMIN,
     body: jobInput,
     summary: 'Queue one job for open review follow-ups in one project',
+    description: 'Takes `steer` in that project.',
   },
   {
     method: 'POST',
@@ -32,7 +33,7 @@ export const FOLLOWUP_OPERATIONS = [
     body: cleanUpInput,
     summary: 'Queue one job that checks and fixes up to 20 related follow-ups',
     description:
-      'The job closes what the target already fixed, with evidence, and fixes the rest on one branch. One such job runs per project at a time. Answers 409 while one runs or when nothing is open.',
+      'The job closes what the target already fixed, with evidence, and fixes the rest on one branch. One such job runs per project at a time. Answers 409 while one runs or when nothing is open. Takes `manage` in every project.',
   },
   {
     method: 'GET',
@@ -65,6 +66,7 @@ export const FOLLOWUP_OPERATIONS = [
     params: idParams,
     body: dismissInput,
     summary: 'Dismiss a review follow-up',
+    description: 'Takes `steer` in its project.',
   },
   {
     method: 'POST',
@@ -75,6 +77,7 @@ export const FOLLOWUP_OPERATIONS = [
     params: idParams,
     body: exportInput,
     summary: 'Export a review follow-up to Markdown or the connected git host',
+    description: 'Takes `manage` in its project.',
   },
   {
     method: 'GET',

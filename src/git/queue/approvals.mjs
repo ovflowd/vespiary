@@ -1,4 +1,4 @@
-import { accessFor, projectResource } from '#access/index.mjs';
+import { accessFor, can, projectResource } from '#access/index.mjs';
 import { listed } from '#access/sensitive.mjs';
 import { isDecision } from '#services/decision-input.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
@@ -14,7 +14,7 @@ import { givenOn, ofThisVersion } from './entry-approvals.mjs';
 import { replaced } from './range-approval.mjs';
 
 /** @import { ModuleContext } from '#src/types.d.ts' */
-/** @import { Approval as Request } from '#services/types.d.ts' */
+/** @import { Person, Approval as Request } from '#services/types.d.ts' */
 /** @import { Approval, Entry, Lane } from './types.d.ts' */
 /** @import { policyFor } from './policy.mjs' */
 /** @typedef {{denied?:string,own?:boolean,lost?:boolean}} Right */
@@ -29,7 +29,7 @@ import { replaced } from './range-approval.mjs';
 const HOUR_MS = 3600 * 1000;
 
 export const NEEDS_OWNER =
-  'Only an owner can approve landing, on the dashboard with a passkey.';
+  'Only an owner, or an admin or developer of the project, can approve landing, on the dashboard with a passkey.';
 
 /** @param {ModuleContext} ctx - Daemon
  * @param {Pick<Lane,'project'>} lane - Queue of the project
@@ -45,7 +45,7 @@ export const rulesFor = async ({ services }, { project }) => {
 
 /** @param {ModuleContext} ctx - Daemon
  * @param {Pick<Lane,'project'|'name'>} lane - Queue of the project
- * @returns {Promise<{id:string,name:string}[]>} The people the project lets approve */
+ * @returns {Promise<Person[]>} The people the project lets approve */
 const allowedIn = async ({ services }, { project, name }) => {
   const allowed = await accessFor(services.people).peopleWith(
     'decision.authorize',
@@ -112,13 +112,16 @@ const someoneElse = async (ctx, lane, me) => {
     ({ id }) => id !== me && invites.some(({ person }) => person?.id === id)
   );
   if (invited) {
+    const as = can(invited, 'instance.owner')
+      ? 'as an owner'
+      : 'and may approve landing here';
     return {
-      hint: `${invited.name} has an open invite as an owner. Withdraw it to approve this yourself.`,
+      hint: `${invited.name} has an open invite ${as}. Withdraw it to approve this yourself.`,
     };
   }
   // Or one owner could take the other's right and approve a moment later.
   const now = ctx.clock.now();
-  const lost = await lostApprovers(kv, now);
+  const lost = await lostApprovers(kv, now, lane.project);
   const last = lost
     .filter(({ id }) => id !== me)
     .toSorted((a, b) => b.until - a.until)[0];
@@ -390,7 +393,12 @@ export function grantCovers(lane, entry, now, policy) {
  * @returns {Promise<'stands'|'rules'|'lost'>} Why it ended, if it did */
 export const grantState = async (ctx, lane) => {
   const grant = /** @type {NonNullable<Lane['grant']>} */ (lane.grant);
-  const held = await holdsRight(ctx, lane, grant.actor);
+  // Only an owner gives one, so it ends when its giver is no owner any more.
+  const owners = await accessFor(ctx.services.people).peopleWith(
+    'instance.owner',
+    { scope: 'system' }
+  );
+  const held = owners.some(({ id }) => grant.actor === `person:${id}`);
   const keyed = await passkeyStands(ctx, grant);
   if (!held || !keyed) {
     return 'lost';

@@ -24,6 +24,29 @@ export const jobProjectScope = async (
 };
 
 /**
+ * Whether a person may change jobs: their own queue work, or running the
+ * project's.
+ *
+ * @param {CommandContext['person']} person - The person
+ * @param {{ project?: { id: string, name: string } }} [where] - In which
+ * project; anywhere without one
+ * @returns {boolean} True when they may
+ */
+export const mayChangeJobs = (person, where) =>
+  may(person, 'queue', where) || may(person, 'operate', where);
+
+/**
+ * What the answer to a queue command asks of whoever reads it. `operate`
+ * stands for `queue` or `operate`, so that whoever only queues is asked what
+ * they always were.
+ *
+ * @param {CommandContext['person']} person - Who ran it
+ * @returns {'queue' | 'operate'} The mark of the answer
+ */
+export const queueReplyNeeds = person =>
+  may(person, 'operate') ? 'operate' : 'queue';
+
+/**
  * The projects whose queue a person may change, by id.
  * @param {CommandContext} ctx - Services and the person
  * @returns {Promise<string[]>} The projects
@@ -32,7 +55,7 @@ export const queueProjectScope = async ({ services, person }) => {
   const projects = await services.projects.list();
 
   return projects
-    .filter(project => may(person, 'queue', { project }))
+    .filter(project => mayChangeJobs(person, { project }))
     .map(project => project.id);
 };
 
@@ -48,6 +71,10 @@ export const queueProjectScope = async ({ services, person }) => {
 export const mayRun = (person, spec) => {
   if (spec.replyPermission) {
     return can(person, spec.replyPermission);
+  }
+
+  if (spec.permission === 'queue') {
+    return mayChangeJobs(person);
   }
 
   return spec.permission

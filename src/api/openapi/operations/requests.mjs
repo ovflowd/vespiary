@@ -41,10 +41,10 @@ const decision = (action, summary) => ({
   ...(action === 'cancel' ? {} : { action: 'approve' }),
   params: refParams,
   body: action === 'cancel' ? 'none' : decisionBody,
-  ...(action !== 'cancel' && {
-    description:
-      'Only an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in `confirm`. Bearer tokens and the CLI socket cannot decide their own requests.',
-  }),
+  description:
+    action === 'cancel'
+      ? 'Takes `manage` in the project of the approval, or in every project for one of none.'
+      : 'Who may decide depends on what is asked and in which project. A confirmation of a destructive tool call takes `manage` there, a stuck review too, a landing `land`, anything else of a project `approve`. Only an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in `confirm`. Bearer tokens and the CLI socket cannot decide their own requests.',
 });
 
 /** @type {Operation[]} */
@@ -188,7 +188,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Approvals',
     summary: 'Reject, withdraw or decide selected approvals',
     description:
-      'Returns decided references and skipped IDs with reasons. Choosing options and withdrawing require admin access. Landing a tested candidate requires a fresh dashboard passkey.',
+      'Returns decided references and skipped IDs with reasons. Choosing an option takes what that option needs, withdrawing takes `manage` as for one approval. Landing a tested candidate requires a fresh dashboard passkey.',
     roles: ADMIN,
     action: 'approve',
     body: bulkDecisionBody,
@@ -243,7 +243,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Approvals',
     summary: 'Answer a decision by choosing an option',
     description:
-      'Answers an approval of kind `orchestrator.decision`. Owners and admins only. A landing choice and one that adds checks also require a fresh owner passkey session. A choice that asks for clarification, or `Answer in note`, needs a note that is not blank. The response includes the recorded option and any note.',
+      'Answers an approval of kind `orchestrator.decision`. The option says who may choose it: `steer` in the project of the decision and of the job it acts on, `manage` everywhere without a project, `land` for landing, an owner for what changes Vespiary itself. A landing choice requires a fresh passkey session, one that adds checks an owner’s. A choice that asks for clarification, or `Answer in note`, needs a note that is not blank. The response includes the recorded option and any note.',
     roles: ADMIN,
     projects: 'scoped',
     params: refParams,

@@ -4,6 +4,7 @@ import {
   recipientsFor,
 } from '#access/index.mjs';
 import { hasErrorCode } from '#core/errors.mjs';
+import { mayDecide } from '#services/approval-decision.mjs';
 import { readableProjects, sharesProject } from '#services/read-scope.mjs';
 
 /** @import { Resource } from '../access/types.d.ts' */
@@ -16,8 +17,9 @@ import { readableProjects, sharesProject } from '#services/read-scope.mjs';
  * @param {HubDeps} deps - Current resources
  * @param {OutboundMessage} message - Stored delivery
  * @returns
- * {Promise<{ approvalId: string; projectId: string | undefined; resource: Resource; } | null>}
- * The access resource and its associated approval and project IDs.
+ * {Promise<{ approvalId: string; projectId: string | undefined; resource: Resource; asks: ((person: Person) => boolean) | undefined; } | null>}
+ * The access resource, its associated approval and project IDs, and for a
+ * request to answer who may still say yes to it.
  */
 const approvalAccess = async ({ services, clock }, message) => {
   try {
@@ -34,10 +36,18 @@ const approvalAccess = async ({ services, clock }, message) => {
     if (approval.jobId && !project) {
       return null;
     }
+    let asks;
+    if (message.kind === 'approval') {
+      const scope = await services.approvals.scopeOf(approval);
+      /** @param {Person} person - A recipient
+       * @returns {boolean} Whether they may say yes */
+      asks = person => mayDecide(person, approval, scope);
+    }
     return {
       approvalId: approval.id,
       projectId: project?.id,
       resource: projectResource(project),
+      asks,
     };
   } catch (error) {
     if (hasErrorCode(error, 'E_NOT_FOUND')) {
@@ -50,7 +60,7 @@ const approvalAccess = async ({ services, clock }, message) => {
 /**
  * @param {HubDeps} deps - Current resources
  * @param {OutboundMessage} input - Stored delivery
- * @returns {Promise<{message:OutboundMessage,event:AccessEvent|null}|null>} Scope and message
+ * @returns {Promise<{message:OutboundMessage,event:AccessEvent|null,asks?:(person:Person)=>boolean}|null>} Scope and message
  */
 const accessOf = async (deps, input) => {
   if (input.kind === 'approval' || input.approvalId) {
@@ -58,10 +68,11 @@ const accessOf = async (deps, input) => {
     if (!access) {
       return null;
     }
-    const { approvalId, projectId, resource } = access;
+    const { approvalId, projectId, resource, asks } = access;
     return {
       message: { ...input, approvalId, projectId },
       event: { permission: 'notifications.receive:approval', resource },
+      asks,
     };
   }
   if (input.projectId) {
@@ -105,14 +116,15 @@ export const currentAudience = async (deps, input, personId) => {
   if (!scoped) {
     return null;
   }
-  const { event, message } = scoped;
+  const { event, message, asks } = scoped;
   const everyone = await deps.services.people.list();
   const candidates = everyone.filter(person => {
     const roles = message.recipientRoles?.[person.id];
     return (
       (!personId || person.id === personId) &&
       (!message.recipientIds || message.recipientIds.includes(person.id)) &&
-      (!roles || matchesRoles(person, roles))
+      (!roles || matchesRoles(person, roles)) &&
+      (!asks || asks(person))
     );
   });
   const eligible = event

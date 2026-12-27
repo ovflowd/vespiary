@@ -31,7 +31,6 @@ import {
 
 const reads = new Set(['activity', 'update']);
 const writes = new Map([
-  ['approval', 'job.approve'],
   ['request', 'request.answer'],
   ['terms', 'integration.manage'],
   ['account', 'integration.manage'],
@@ -66,6 +65,24 @@ const runs = (person, resource) =>
 
 /**
  * @param {Principal} person - Current identity
+ * @param {Resource} [resource] - Scope of an approval
+ * @returns {boolean} Whether there is any approval there they may answer: a
+ * decision takes `steer`, a confirmation `manage`
+ */
+const answersApprovals = (person, resource) => {
+  const project = projectOf(resource);
+  if (project === null) {
+    return (
+      can(person, 'job.approve', resource) || isGranted(person, 'manage', null)
+    );
+  }
+  return /** @type {const} */ (['approve', 'steer', 'manage']).some(
+    permission => isGranted(person, permission, project)
+  );
+};
+
+/**
+ * @param {Principal} person - Current identity
  * @param {string} kind - Notification category
  * @param {Resource} [resource] - Scope of the notice
  * @returns {boolean}
@@ -77,6 +94,9 @@ const receives = (person, kind, resource) => {
     (RUN_KINDS.has(kind) && runs(person, resource))
   ) {
     return true;
+  }
+  if (kind === 'approval') {
+    return answersApprovals(person, resource);
   }
   const feature = writes.get(kind);
   if (feature) {
@@ -138,6 +158,11 @@ export const can = (person, permission, resource) => {
       permission.slice('notifications.receive:'.length),
       resource
     );
+  }
+  // A project's landings are also for whoever may land there. Without a
+  // project this is one of the things only owners may.
+  if (permission === 'decision.authorize' && resource?.scope === 'project') {
+    return isGranted(person, 'land', projectOf(resource));
   }
   const needed = operations.get(permission);
   if (needed === undefined) {

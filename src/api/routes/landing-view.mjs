@@ -71,7 +71,7 @@ const UNKNOWN = 'Vespiary cannot tell who can approve this. Its log says why.';
  * @returns {Promise<Viewed>} Where its approvals stand, and why this caller cannot approve */
 const answerFor = async (ctx, auth, lane, entry) => {
   const view = await standing(ctx, lane, entry);
-  if (auth.via !== 'web' || auth.role !== 'admin' || !auth.personId) {
+  if (auth.via !== 'web' || !auth.personId) {
     return { ...view, landingDenied: NEEDS_OWNER };
   }
   const actor = `person:${auth.personId}`;

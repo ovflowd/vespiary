@@ -46,6 +46,7 @@ export const STATUS_OPERATIONS = [
     id: 'resetCapacityHistory',
     tag: 'Status',
     summary: 'Reset learned peak memory estimates',
+    description: 'Takes `operate` in every project.',
     body: 'none',
     roles: ADMIN,
   },
@@ -221,7 +222,7 @@ export const STATUS_OPERATIONS = [
     tag: 'Events',
     summary: 'Dismiss alerts for everyone',
     description:
-      'Closes the alerts with these event ids and the earlier repeats of each. A later repeat opens a new alert.',
+      'Closes the alerts with these event ids and the earlier repeats of each. A later repeat opens a new alert. Takes `operate` in the project of each alert, and in every project for one of none, and only for alerts the caller may read.',
     roles: ADMIN,
     body: dismissBody,
   },

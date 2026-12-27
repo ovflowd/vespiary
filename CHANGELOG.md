@@ -25,7 +25,21 @@ All notable changes to Vespiary are listed here.
 - A custom group named `developer` or `sre`, made before those were built in, is again the one that
   name means.
 - Alerts about security, terms and chat senders are for owners, and an API token reads only the
-  alerts its own list allows.
+  alerts its own list allows. Nobody dismisses an alert they may not read.
+- **The built-in groups now work inside their projects.** `queue` or `operate` changes jobs,
+  `steer` runs review loops, stacks, pushes, follow-ups and CI, `operate` runs the merge queue,
+  `manage` deletes finished jobs and decides stuck reviews, and Developers, project admins,
+  project owners and global admins approve landings there with their own passkey. What belongs to
+  no project takes the permission in every project.
+- **Who confirms a destructive tool call changed.** An owner or admin of the project it acts on
+  confirms it, and a global owner or admin one of no project. Whoever only has `approve`, the
+  older Approver role included, can no longer approve one; they can still deny it. A call that
+  changes what is for owners takes an owner. An API token needs `manage` besides `approve` for
+  it. Confirmations waiting during the upgrade name no
+  project, so a global owner or admin decides them. Update all cluster members: one on an older
+  release still lets whoever may approve confirm them.
+- Every answer to a landing decision, **Keep parked** included, takes the right to approve that
+  landing. Who loses that right in a project counts as an approver there for another day.
 - A decision request with more than two choices, long ones or one that needs a note now lists
   every choice with its consequence, its default marked, beside the note. **Answer in note**
   can no longer be sent without a note, from the dashboard, the CLI or the API.

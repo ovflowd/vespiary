@@ -73,9 +73,7 @@ const authorizeAction = (action, decision) => {
     action?.type === 'land' &&
     (!decision.passkeyConfirmed || decision.via !== 'web')
   ) {
-    throw forbidden(
-      'Use an owner passkey on the dashboard for landing decisions'
-    );
+    throw forbidden('Use your passkey on the dashboard for landing decisions');
   }
   if (
     action?.type === 'add_checks' &&

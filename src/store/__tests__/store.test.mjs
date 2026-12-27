@@ -64,6 +64,7 @@ const EXPECTED_UPGRADE_MIGRATIONS = Object.freeze([
   '083_person_git',
   '084_landing_rules',
   '085_confirming_passkey',
+  '086_approval_project',
 ]);
 
 const TABLES = [
@@ -354,7 +355,7 @@ for (const driver of DRIVERS) {
         '060_review_convergence_mode',
         '061_followup_actions',
       ]);
-      assert.equal(applied.at(-1), '085_confirming_passkey');
+      assert.equal(applied.at(-1), '086_approval_project');
       await store.all('SELECT due FROM ci_watch');
       await store.all('SELECT result FROM ci_results');
     });
@@ -441,7 +442,7 @@ for (const driver of DRIVERS) {
       const applied = await migrate(store);
       assert.deepEqual(
         [applied[0], applied.at(-1)],
-        ['030_audit_publication', '085_confirming_passkey']
+        ['030_audit_publication', '086_approval_project']
       );
       await store.run(insert, ['new', 'git.account.signin']);
       const repeated = await migrate(store);
@@ -532,7 +533,7 @@ for (const driver of DRIVERS) {
         } else {
           assert.equal(applied.includes('039_review_autopilot'), false);
           assert.equal(applied.includes('040_review_attempt'), false);
-          assert.equal(applied.at(-1), '085_confirming_passkey');
+          assert.equal(applied.at(-1), '086_approval_project');
         }
         await store.all('SELECT revision FROM projects');
         await store.all(

@@ -184,9 +184,19 @@ export const historyTools = [
         input.project = project.id;
         label = ` (${project.name})`;
       }
-      const snapshot = await call.services.jobs.preview(input);
+      const touched = new Set();
+      const snapshot = await call.services.jobs.preview(input, {
+        /** @param {string[]} ids - The projects of the jobs named */
+        check: ids => {
+          for (const id of ids) {
+            touched.add(id);
+          }
+        },
+      });
+      const [only] = touched;
 
       return confirmThen(call, {
+        projectId: touched.size === 1 ? only : null,
         tool: 'job_delete',
         target: 'project' in input ? (input.project ?? null) : null,
         snapshot,

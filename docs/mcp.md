@@ -179,6 +179,11 @@ before they act when an `operator` or `admin` client calls them:
   it, the client calls again with the same arguments and `approval_ref` (or waits with `wait_sec`).
   An approval covers exactly that call, by that client, once.
 
+Such an approval is for an owner or `Admin` [group](messaging.md#groups) holder of the project the
+call acts on, or a global one where it acts on no single project. Whoever only has `approve` can
+deny it, not approve it. A call that changes what is for owners, such as turning work on for a
+server, takes an owner.
+
 `approval_deny` denies an approval for an `admin` client at once, with no confirmation. An
 `operator` client does not have it: over the REST API its token may not decide an approval either.
 `approval_cancel` withdraws any approval for an admin, and for an operator the ones that client

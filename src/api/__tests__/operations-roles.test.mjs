@@ -141,6 +141,9 @@ describe('who reads which alerts', () => {
   const RUNNING = 'the orchestrator failed';
   const EVERY = [...FOR_OWNERS, RUNNING];
 
+  /** @type {Map<string, number>} */
+  const raised = new Map();
+
   before(async () => {
     for (const [level, kind, text] of [
       ['error', 'security', FOR_OWNERS[0]],
@@ -148,9 +151,10 @@ describe('who reads which alerts', () => {
       ['warn', 'messaging.ambiguous_sender', FOR_OWNERS[2]],
       ['error', 'orchestrator.failed', RUNNING],
     ]) {
-      await d.services.eventsLog.append('alert', {
+      const { id } = await d.services.eventsLog.append('alert', {
         data: { level, kind, text },
       });
+      raised.set(text, Number(id));
     }
   });
 
@@ -167,6 +171,16 @@ describe('who reads which alerts', () => {
 
     return EVERY.filter(alert => text.includes(alert));
   };
+
+  /**
+   * @param {Record<string, string>} headers - Who asks
+   * @param {...string} texts - Which alerts
+   * @returns {ReturnType<typeof send>} The answer
+   */
+  const dismiss = (headers, ...texts) =>
+    send(headers, 'POST', '/alerts/dismiss', {
+      ids: texts.map(text => raised.get(text)),
+    });
 
   const FEEDS = [
     '/logs?limit=100',
@@ -231,6 +245,27 @@ describe('who reads which alerts', () => {
         assert.deepEqual(heard, [], `${group} ${url}`);
       }
     }
+  });
+
+  // Last: it closes an alert the tests above read.
+  it('lets nobody dismiss an alert they may not read', async () => {
+    const owner = await signIn('owner');
+    for (const group of ['sre', 'admin']) {
+      const person = await signIn(group);
+
+      for (const hidden of FOR_OWNERS) {
+        const refused = await dismiss(person.headers, RUNNING, hidden);
+
+        assert.equal(refused.status, 403, `${group}: ${hidden}`);
+      }
+    }
+    const open = await read(owner.headers, '/notifications');
+
+    assert.deepEqual(open, EVERY);
+    const sre = await signIn('sre');
+    const done = await dismiss(sre.headers, RUNNING);
+
+    assert.equal(done.body.dismissed, 1, JSON.stringify(done.body));
   });
 });
 

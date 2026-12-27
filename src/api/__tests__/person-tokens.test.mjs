@@ -1011,7 +1011,10 @@ describe('MCP', () => {
 
     const next = await start();
     await d.services.tokens.prune();
-    const phone = await tokenOf(olga, ['approve']);
+    const reader = await tokenOf(olga, ['approve'], 'reader');
+    const short = await reader.api('POST', `/approvals/${ref}/approve`, {});
+    assert.equal(short.status, 403, JSON.stringify(short.body));
+    const phone = await tokenOf(olga, ['approve', 'manage']);
     const answer = await phone.api('POST', `/approvals/${ref}/approve`, {});
     assert.equal(answer.status, 200, JSON.stringify(answer.body));
     const resumed = await connect(d.url, next.token);

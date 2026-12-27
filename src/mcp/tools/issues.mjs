@@ -210,6 +210,7 @@ export const issueTools = [
         {
           tool: 'issue_comment',
           ownerOnly: Boolean(sender),
+          owner: true,
           args: {
             project: project.id,
             source: project.source,
@@ -258,6 +259,7 @@ export const issueTools = [
       return confirm(call, {
         tool: 'issue_update',
         ownerOnly: Boolean(sender),
+        owner: true,
         target: `${project.id}#${args.number}`,
         summary: `Update issue ${project.name}#${args.number} with ${JSON.stringify(args.patch)}`,
         args: {

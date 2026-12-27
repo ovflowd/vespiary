@@ -225,7 +225,7 @@
           "Status"
         ],
         "summary": "Reset learned peak memory estimates",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nTakes `operate` in every project.",
         "responses": {
           "200": {
             "description": "OK",
@@ -1635,7 +1635,7 @@
           "Events"
         ],
         "summary": "Dismiss alerts for everyone",
-        "description": "Roles: `admin`.\n\nCloses the alerts with these event ids and the earlier repeats of each. A later repeat opens a new alert.",
+        "description": "Roles: `admin`.\n\nCloses the alerts with these event ids and the earlier repeats of each. A later repeat opens a new alert. Takes `operate` in the project of each alert, and in every project for one of none, and only for alerts the caller may read.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1799,7 +1799,7 @@
           "Queue"
         ],
         "summary": "List the queue",
-        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nLeased and running jobs, then queued ones in scheduling order, then parked ones. Jobs run by priority (highest first), then rank, then age. The scheduler skips queued reviews marked `reviewStopped` until an owner extends the series. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter). `held.total` counts queued matches blocked by scheduling constraints across all pages. `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names up to five jobs that wait for one node: `signedOut` when their provider is signed out there, `bound` when their work is saved only there, and `movable` when another node could run them. `view=summary` leaves out the same fields as for `GET /jobs`. An unchanged `If-None-Match` is a 304.",
+        "description": "Roles: `admin`, `orchestrator`, `observer`, `operator`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nLeased and running jobs, then queued ones in scheduling order, then parked ones. Jobs run by priority (highest first), then rank, then age. The scheduler skips queued reviews marked `reviewStopped` until somebody extends the series. `q` keeps the jobs whose title, prompt, id or branch contains the text, ignoring case; positions stay those in the whole queue. Pass `next` as `after` with the same filters and `limit` to continue. `total` counts all matches and `waiting` counts queued matches (parked for the parked filter). `held.total` counts queued matches blocked by scheduling constraints across all pages. `held.reasons` gives counts by reason, and `held.until` when the first usage limit holding them resets, if it is known. `held.waiting` names up to five jobs that wait for one node: `signedOut` when their provider is signed out there, `bound` when their work is saved only there, and `movable` when another node could run them. `view=summary` leaves out the same fields as for `GET /jobs`. An unchanged `If-None-Match` is a 304.",
         "parameters": [
           {
             "name": "state",
@@ -2171,7 +2171,7 @@
           "Queue"
         ],
         "summary": "Cancel every queued or parked job",
-        "description": "Roles: `admin`.\n\nThe optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).",
+        "description": "Roles: `admin`.\n\nTakes `operate` in the project, or in every project to clear all. The optional project must be an ID. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).",
         "requestBody": {
           "required": false,
           "content": {
@@ -3263,7 +3263,7 @@
           "Jobs"
         ],
         "summary": "Detach or reattach a job and its descendants in the stack view",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nTakes `steer` in the project of the job.",
         "parameters": [
           {
             "name": "id",
@@ -3320,7 +3320,7 @@
           "Jobs"
         ],
         "summary": "Pause, resume, cancel or dismiss a review loop",
-        "description": "Roles: `admin`.\n\nPause holds new rounds and queued children. Cancel also cancels the active review or fix. Dismiss ends a loop waiting for a decision, or a pending loop held by the global review pause, and cancels its queued and parked children.",
+        "description": "Roles: `admin`.\n\nPause holds new rounds and queued children. Cancel also cancels the active review or fix. Dismiss ends a loop waiting for a decision, or a pending loop held by the global review pause, and cancels its queued and parked children. Takes `steer` in the project of the job.",
         "parameters": [
           {
             "name": "id",
@@ -3383,7 +3383,7 @@
           "Jobs"
         ],
         "summary": "Dismiss selected waiting review loops",
-        "description": "Roles: `admin`.\n\nPass the original job IDs from the review metrics list. The response has dismissed and skipped ID arrays. Missing jobs and loops that are no longer waiting are skipped.",
+        "description": "Roles: `admin`.\n\nPass the original job IDs from the review metrics list. The response has dismissed and skipped ID arrays. Missing jobs, loops that are no longer waiting and jobs of projects the caller may not steer are skipped.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3434,7 +3434,7 @@
           "Jobs"
         ],
         "summary": "Stop review autopilot for a job",
-        "description": "Roles: `admin`.\n\nStop future automatic rounds for this work or one of its reviews or fixes. Existing jobs keep their queue state.",
+        "description": "Roles: `admin`.\n\nStop future automatic rounds for this work or one of its reviews or fixes. Existing jobs keep their queue state. Takes `steer` in the project of the job.",
         "parameters": [
           {
             "name": "id",
@@ -3535,7 +3535,7 @@
           "Jobs"
         ],
         "summary": "List merge queues and standing approvals",
-        "description": "Roles: `admin`.\n\nOne queue per configured project and base branch. landingLock gives the owner, started, heartbeat and until times. Entries include status, queuedBehind and unchanged, which is true if a retry can only repeat the last failure. A direct candidate preserves the reviewed SHA. stackedOn names the preceding entry during preparation. overlap counts the files of an entry whose change the target already holds. people names everyone who wrote or queued the work or what it continues. landingDenied says why the caller cannot approve the landing of an entry that waits for it. For such an entry, counted lists who approved it (name, at, standing), needed says how many approvals it takes (left out while one is needed and none given), turnedDown names whose rejection holds it and short says why the number cannot be reached. work is the fix, repair, integration or check job behind an entry, with its job ID, state and a text for people, since when it runs, and a note if something happened to it. tries gives the used tries and their limit. needsPerson is true if another try or a fix job cannot end a failure, so the queue starts none. failedAt and leftAt say when an entry failed or left the queue. Entries that left stay for mergeQueue.historyDays.",
+        "description": "Roles: `admin`.\n\nOne queue per configured project and base branch, of the projects the caller steers, operates or manages. landingLock gives the owner, started, heartbeat and until times. Entries include status, queuedBehind and unchanged, which is true if a retry can only repeat the last failure. A direct candidate preserves the reviewed SHA. stackedOn names the preceding entry during preparation. overlap counts the files of an entry whose change the target already holds. people names everyone who wrote or queued the work or what it continues. landingDenied says why the caller cannot approve the landing of an entry that waits for it. For such an entry, counted lists who approved it (name, at, standing), needed says how many approvals it takes (left out while one is needed and none given), turnedDown names whose rejection holds it and short says why the number cannot be reached. work is the fix, repair, integration or check job behind an entry, with its job ID, state and a text for people, since when it runs, and a note if something happened to it. tries gives the used tries and their limit. needsPerson is true if another try or a fix job cannot end a failure, so the queue starts none. failedAt and leftAt say when an entry failed or left the queue. Entries that left stay for mergeQueue.historyDays.",
         "responses": {
           "200": {
             "description": "OK",
@@ -3559,7 +3559,7 @@
           "Jobs"
         ],
         "summary": "Manage reviewed work and landing grants",
-        "description": "Roles: `admin`.\n\nUse the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change every failed entry in one request. Automatic and manual set `mergeQueue.queueReviewedWork` in the overrides of the project. Other actions take the reviewed job ID. Only a fresh owner passkey session can grant, approve, reconcile or withdraw-rejection, which lets a job be approved that somebody turned down and needs that job to wait for a decision. An approval counts towards the landing.minApprovals setting. Owners can inspect a candidate SHA to get the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.",
+        "description": "Roles: `admin`.\n\nUse the project ID for automatic, manual, pause, resume, grant, revoke, retry-failed and remove-failed. The last two change every failed entry in one request. Automatic and manual set `mergeQueue.queueReviewedWork` in the overrides of the project. Other actions take the reviewed job ID. In the project, `steer` covers add, up, down, priority and remove, `operate` those, pause, resume, retry, retry-failed, remove-failed, revoke and inspect, and `manage` every action. Only a fresh passkey session can grant, approve, reconcile or withdraw-rejection: grant an owner’s, approve one of who has `land` there, reconcile and withdraw-rejection one of who has `manage` there. withdraw-rejection lets a job be approved that somebody turned down and needs that job to wait for a decision. An approval counts towards the landing.minApprovals setting. Inspecting a candidate SHA gets the remote tip, eligible outcome and explanation without changing the queue. Reconcile checks the candidate SHA and outcome again. Use landed for an exact match, not-landed for an absent candidate or landed-descendant only for unknown: verify when the tip has advanced beyond both the candidate and the recorded base. Approval requires the exact candidate and expected base commit IDs.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3989,7 +3989,7 @@
           "Jobs"
         ],
         "summary": "Delete a finished job from the history",
-        "description": "Roles: `admin`.\n\nA succeeded, failed or cancelled job. See `POST /jobs/delete`.",
+        "description": "Roles: `admin`.\n\nA succeeded, failed or cancelled job. Takes `manage` in its project. See `POST /jobs/delete`.",
         "parameters": [
           {
             "name": "id",
@@ -4557,7 +4557,7 @@
           "Jobs"
         ],
         "summary": "Push a finished job's branch",
-        "description": "Roles: `admin`.\n\nCreate the generated branch of a successful read-write job from its saved commit on the original node and repository. Requires a recorded repository identity. Existing and default branches are protected. Repeated requests return the successful job. Does not enable automatic pushes.",
+        "description": "Roles: `admin`.\n\nCreate the generated branch of a successful read-write job from its saved commit on the original node and repository. Requires a recorded repository identity. Existing and default branches are protected. Repeated requests return the successful job. Does not enable automatic pushes. Takes `steer` in the project of the job.",
         "parameters": [
           {
             "name": "id",
@@ -4595,7 +4595,7 @@
           "Jobs"
         ],
         "summary": "Delete finished jobs from the history",
-        "description": "Roles: `admin`.\n\n`{ \"ids\": [...] }` (at most 1000) deletes the jobs named; `{ \"all\": true, \"project\", \"state\" }` deletes every one that matches, where `all` must be there so an empty body cannot delete the whole history, and `state` is one or more of `succeeded`, `failed` and `cancelled` (all three by default). Queued, running and parked jobs are never deleted. The answer is `{ \"deleted\", \"ids\" }`, with at most 1000 of the deleted ids.\n\nThe optional project must be an ID. The optional q uses the same text search as the job list. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).\n\nA deleted job's stored result and samples go with it; its token usage stays in the usage totals, and its events and audit entries age out as usual. The janitor of the node that ran it removes the job's folder and its idle, clean worktree on its next full pass; a satellite, whose store does not know the job, only drops its logs after the retention. A review's `parentId` or a rerun's `metadata.rerunOf` that named a deleted job then names a job that is not found.",
+        "description": "Roles: `admin`.\n\n`{ \"ids\": [...] }` (at most 1000) deletes the jobs named; `{ \"all\": true, \"project\", \"state\" }` deletes every one that matches, where `all` must be there so an empty body cannot delete the whole history, and `state` is one or more of `succeeded`, `failed` and `cancelled` (all three by default). Queued, running and parked jobs are never deleted. The answer is `{ \"deleted\", \"ids\" }`, with at most 1000 of the deleted ids. Takes `manage` in the project of every job matched; otherwise none is deleted.\n\nThe optional project must be an ID. The optional q uses the same text search as the job list. Send preview=true for count and expected, then include expected without preview to reject changes to the matching jobs (409).\n\nA deleted job's stored result and samples go with it; its token usage stays in the usage totals, and its events and audit entries age out as usual. The janitor of the node that ran it removes the job's folder and its idle, clean worktree on its next full pass; a satellite, whose store does not know the job, only drops its logs after the retention. A review's `parentId` or a rerun's `metadata.rerunOf` that named a deleted job then names a job that is not found.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4713,7 +4713,7 @@
           "Jobs"
         ],
         "summary": "Queue one job for open review follow-ups in one project",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nTakes `steer` in that project.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4769,7 +4769,7 @@
           "Jobs"
         ],
         "summary": "Queue one job that checks and fixes up to 20 related follow-ups",
-        "description": "Roles: `admin`.\n\nThe job closes what the target already fixed, with evidence, and fixes the rest on one branch. One such job runs per project at a time. Answers 409 while one runs or when nothing is open.",
+        "description": "Roles: `admin`.\n\nThe job closes what the target already fixed, with evidence, and fixes the rest on one branch. One such job runs per project at a time. Answers 409 while one runs or when nothing is open. Takes `manage` in every project.",
         "requestBody": {
           "required": true,
           "content": {
@@ -5018,7 +5018,7 @@
           "Jobs"
         ],
         "summary": "Dismiss a review follow-up",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nTakes `steer` in its project.",
         "parameters": [
           {
             "name": "id",
@@ -5073,7 +5073,7 @@
           "Jobs"
         ],
         "summary": "Export a review follow-up to Markdown or the connected git host",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nTakes `manage` in its project.",
         "parameters": [
           {
             "name": "id",
@@ -5908,7 +5908,7 @@
           "Approvals"
         ],
         "summary": "Reject, withdraw or decide selected approvals",
-        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `approve`.\n\nReturns decided references and skipped IDs with reasons. Choosing options and withdrawing require admin access. Landing a tested candidate requires a fresh dashboard passkey.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `approve`.\n\nReturns decided references and skipped IDs with reasons. Choosing an option takes what that option needs, withdrawing takes `manage` as for one approval. Landing a tested candidate requires a fresh dashboard passkey.",
         "requestBody": {
           "required": true,
           "content": {
@@ -6310,7 +6310,7 @@
           "Approvals"
         ],
         "summary": "Approve",
-        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `approve`.\n\nOnly an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in `confirm`. Bearer tokens and the CLI socket cannot decide their own requests.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `approve`.\n\nWho may decide depends on what is asked and in which project. A confirmation of a destructive tool call takes `manage` there, a stuck review too, a landing `land`, anything else of a project `approve`. Only an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in `confirm`. Bearer tokens and the CLI socket cannot decide their own requests.",
         "parameters": [
           {
             "name": "ref",
@@ -6376,7 +6376,7 @@
           "Approvals"
         ],
         "summary": "Deny",
-        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `approve`.\n\nOnly an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in `confirm`. Bearer tokens and the CLI socket cannot decide their own requests.",
+        "description": "Roles: `admin`, or a dashboard session or a token of somebody who may `approve`.\n\nWho may decide depends on what is asked and in which project. A confirmation of a destructive tool call takes `manage` there, a stuck review too, a landing `land`, anything else of a project `approve`. Only an owner in a passkey session can decide their own dashboard request for a system or Node.js upgrade, repeating the approval reference in `confirm`. Bearer tokens and the CLI socket cannot decide their own requests.",
         "parameters": [
           {
             "name": "ref",
@@ -6442,7 +6442,7 @@
           "Approvals"
         ],
         "summary": "Cancel a pending approval",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nTakes `manage` in the project of the approval, or in every project for one of none.",
         "parameters": [
           {
             "name": "ref",
@@ -6480,7 +6480,7 @@
           "Approvals"
         ],
         "summary": "Answer a decision by choosing an option",
-        "description": "Roles: `admin`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nAnswers an approval of kind `orchestrator.decision`. Owners and admins only. A landing choice and one that adds checks also require a fresh owner passkey session. A choice that asks for clarification, or `Answer in note`, needs a note that is not blank. The response includes the recorded option and any note.",
+        "description": "Roles: `admin`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nAnswers an approval of kind `orchestrator.decision`. The option says who may choose it: `steer` in the project of the decision and of the job it acts on, `manage` everywhere without a project, `land` for landing, an owner for what changes Vespiary itself. A landing choice requires a fresh passkey session, one that adds checks an owner’s. A choice that asks for clarification, or `Answer in note`, needs a note that is not blank. The response includes the recorded option and any note.",
         "parameters": [
           {
             "name": "ref",
@@ -12915,7 +12915,7 @@
           "Projects"
         ],
         "summary": "Refresh default branch CI or a published job commit",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nTakes `steer` in the project.",
         "parameters": [
           {
             "name": "id",
@@ -13073,7 +13073,7 @@
           "Projects"
         ],
         "summary": "Pull a file project now",
-        "description": "Roles: `admin`.\n\nPulls a new snapshot from its remote on the node that answers, however recent the last one is, and returns it.",
+        "description": "Roles: `admin`.\n\nPulls a new snapshot from its remote on the node that answers, however recent the last one is, and returns it. Takes `steer` in the project.",
         "parameters": [
           {
             "name": "id",
@@ -18345,7 +18345,7 @@
           "Git"
         ],
         "summary": "Preview, delete or restore landed job branches",
-        "description": "Roles: `admin`.",
+        "description": "Roles: `admin`.\n\nTakes `manage` in the project.",
         "requestBody": {
           "required": true,
           "content": {

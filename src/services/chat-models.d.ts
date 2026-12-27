@@ -22,6 +22,7 @@ export interface NotificationVisibility {
     | 'job.view'
     | 'job.approve'
     | 'queue'
+    | 'operate'
     | `notifications.receive:${string}`;
   ownerOnly?: boolean;
   approvalId?: string;

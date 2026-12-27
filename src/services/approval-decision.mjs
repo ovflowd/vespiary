@@ -1,30 +1,183 @@
-import { can } from '#access/index.mjs';
+import { isGranted } from '#access/groups.mjs';
+import { can, projectResource } from '#access/index.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
 
+import { projectOf } from './approval-query.mjs';
 import {
   ISSUE_WRITE_KIND,
+  MCP_CONFIRM_KIND,
+  NODE_FILES_FETCH_KIND,
+  NODE_FILES_PUT_KIND,
   OWNER_APPROVAL_KINDS,
+  QUEUE_CLEAR_KIND,
   SYSTEM_UPDATE_KIND,
 } from './constants.mjs';
-import { isDecision } from './decision-input.mjs';
+import { isDecision, mayChoose } from './decision-input.mjs';
 import { decisionDetail } from './decisions.mjs';
 import { peopleBehind } from './tokens.mjs';
 
+/** @import { Principal } from '#access/groups.mjs' */
 /** @import { Row } from '#store/types.d.ts' */
 /** @import { Approval, ApprovalDecision, ServiceDeps } from './types.d.ts' */
+/**
+ * @typedef {object} ApprovalScope
+ * @property {{ id: string, name: string } | null} project - The approval's
+ * @property {Map<string, { id: string, name: string } | null>} targets - Those
+ * of the jobs a decision's options name, by option
+ */
 
 /** What a review files when it is stuck, or out of rounds. */
-const REVIEW_KINDS = ['approval', 'review-cap'];
+export const REVIEW_KINDS = new Set(['approval', 'review-cap']);
+
+/** What changes the server or a machine, whatever asked for it. */
+const SERVER_KINDS = new Set([
+  SYSTEM_UPDATE_KIND,
+  NODE_FILES_FETCH_KIND,
+  NODE_FILES_PUT_KIND,
+]);
+
+/** The destructive tool calls that wait for a yes. */
+const CONFIRMATION_KINDS = new Set([MCP_CONFIRM_KIND, QUEUE_CLEAR_KIND]);
 
 /**
- * Whether an approval's kind leaves it to owners, whoever else may approve in
- * its project.
+ * Whether only an owner may decide an approval, whatever its project. A
+ * confirmation says so itself when what it changes is for owners.
  *
- * @param {Pick<Approval, 'kind'>} approval - The approval
- * @returns {boolean} True when only an owner may decide it
+ * @param {Pick<Approval, 'kind' | 'detail'>} approval - The approval
+ * @returns {boolean} True when it is
  */
-export const isForOwners = ({ kind }) =>
-  [...OWNER_APPROVAL_KINDS, ...REVIEW_KINDS, ISSUE_WRITE_KIND].includes(kind);
+export const isForOwners = ({ kind, detail }) =>
+  [...OWNER_APPROVAL_KINDS, ISSUE_WRITE_KIND].includes(kind) ||
+  (CONFIRMATION_KINDS.has(kind) && detail?.owner === true);
+
+/**
+ * The projects of the jobs the options of a decision act on.
+ *
+ * @param {Pick<ServiceDeps, 'store'>} deps - The store
+ * @param {Approval} approval - The decision
+ * @returns {Promise<Map<string, { id: string, name: string } | null>>} By
+ * option, null for a job that is gone; an option that names none has no entry
+ */
+const targetsOf = async ({ store }, approval) => {
+  const targets = new Map();
+
+  for (const { label, action } of decisionDetail(approval).options) {
+    const id =
+      action && 'job' in action
+        ? action.job
+        : action && 'workItem' in action && action.workItem;
+
+    if (!id) {
+      continue;
+    }
+
+    const row = await store.get(
+      'SELECT p.id, p.name FROM jobs j JOIN projects p ON p.id = j.project_id WHERE j.id = ?',
+      [id]
+    );
+    targets.set(label, row ? { id: row.id, name: row.name } : null);
+  }
+
+  return targets;
+};
+
+/**
+ * The projects an approval is about, as `mayDecide` takes them.
+ *
+ * @param {ServiceDeps} deps - The store
+ * @param {Approval} approval - The approval
+ * @returns {Promise<ApprovalScope>} Its own, and those of the jobs its options
+ * act on
+ */
+export const scopeOf = async (deps, approval) => {
+  const project = await projectOf(deps, approval);
+  let targets = new Map();
+
+  if (isDecision(approval)) {
+    targets = await targetsOf(deps, approval);
+  }
+
+  return { project, targets };
+};
+
+/**
+ * Whether somebody may give or refuse an approval. Deciding, the inbox and the
+ * notices all ask here. It does not say that a passkey or somebody else is
+ * needed.
+ *
+ * @param {Principal} person - Who
+ * @param {Approval} approval - The approval
+ * @param {ApprovalScope} scope - Its projects
+ * @param {{ approve?: boolean, option?: string }} [answer] - Whether they say
+ * yes; for a decision the option they choose, none for any
+ * @returns {boolean} Whether they may
+ */
+export const mayDecide = (
+  person,
+  approval,
+  { project, targets },
+  { approve = true, option } = {}
+) => {
+  if (can(person, 'instance.owner')) {
+    return true;
+  }
+
+  if (isForOwners(approval)) {
+    return false;
+  }
+
+  if (isDecision(approval)) {
+    const { options, landing } = decisionDetail(approval);
+    const chosen = options.filter(item => item.label === option);
+
+    return (chosen.length ? chosen : options).some(item =>
+      mayChoose(person, item, {
+        project,
+        target: targets.get(item.label),
+        landing: Boolean(landing),
+      })
+    );
+  }
+
+  return mayDecideRequest(person, approval.kind, project, approve);
+};
+
+/**
+ * `mayDecide` for what is no decision and not for owners alone.
+ *
+ * @param {Principal} person - Who
+ * @param {string} kind - The approval's kind
+ * @param {ApprovalScope['project']} project - Its project
+ * @param {boolean} approve - Whether they say yes
+ * @returns {boolean} Whether they may
+ */
+const mayDecideRequest = (person, kind, project, approve) => {
+  const resource = projectResource(project);
+
+  if (SERVER_KINDS.has(kind) || (kind === 'gate' && !project)) {
+    return can(person, 'job.approve', { scope: 'system' });
+  }
+
+  if (CONFIRMATION_KINDS.has(kind)) {
+    return (
+      isGranted(person, 'manage', project) ||
+      (!approve && can(person, 'job.approve', resource))
+    );
+  }
+
+  if (REVIEW_KINDS.has(kind)) {
+    return isGranted(person, 'manage', project);
+  }
+
+  if (kind === 'land') {
+    return can(person, 'decision.authorize', resource);
+  }
+
+  return (
+    can(person, 'job.approve', resource) ||
+    (!project && isGranted(person, 'manage', null))
+  );
+};
 
 /**
  * Checks the requester ban and flags the one exception for the audit log.

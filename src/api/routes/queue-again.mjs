@@ -12,9 +12,12 @@ import { visibleJob, withVisibleParents } from '../auth/scope/visibility.mjs';
 import { idParams, validate } from '../validation.mjs';
 import { rerunActor } from './queue-links.mjs';
 
-/** @import { Job } from '#services/types.d.ts' */
+/** @import { Job, Permission } from '#services/types.d.ts' */
 /** @import { FastifyRequest } from 'fastify' */
 /** @import { RouteContext } from '../types.d.ts' */
+
+/** Who may stop, hold, restart and reorder a job: whoever queues or operates. */
+export const QUEUE_RUNNERS = /** @type {const} */ (['queue', 'operate']);
 
 /**
  * Throws unless the caller may change the queue in a job's project: the
@@ -24,9 +27,16 @@ import { rerunActor } from './queue-links.mjs';
  * @param {RouteContext} ctx - The route context
  * @param {FastifyRequest} request - The request
  * @param {string} id - The job id
+ * @param {Permission | Permission[]} [permission] - What lets them, or several
+ * of which one is enough
  * @returns {Promise<void>}
  */
-export const assertMayChangeJob = async (ctx, request, id) => {
+export const assertMayChangeJob = async (
+  ctx,
+  request,
+  id,
+  permission = 'queue'
+) => {
   const auth = authOf(request);
 
   if (!isPerson(auth) || auth.role === 'admin') {
@@ -36,7 +46,7 @@ export const assertMayChangeJob = async (ctx, request, id) => {
   const job = await visibleJob(ctx.services, auth, id);
   const project = await ctx.services.projects.get(job.projectId);
 
-  assertMayIn(auth, 'queue', project);
+  assertMayIn(auth, permission, project);
 };
 
 /**

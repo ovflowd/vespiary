@@ -123,11 +123,19 @@ groups. Each permission counts only in the projects of its own group.
 | `Read`             | `ask`                                                                         | `observer`          |
 | `Approver (older)` | `ask`, `request`, `approve` and `queue`                                       | `approver`          |
 
-These always exist and cannot be changed. `steer`, `operate`, `manage`, `own` (only `Owner` has
-it) and `land` open nothing on the dashboard or in chat yet, but whoever holds `operate` or `manage`
-is told of alerts and machines. `approve` of `Admin` and `Developer` answers only the approvals of a
-job, in the job's project. What belongs to no job, such as a system upgrade or a file on a machine,
-stays with owners, `Approver (older)` and your own groups with `approve` for every project.
+These always exist and cannot be changed. In their projects:
+
+- `steer` changes review loops, stacks, pushes, follow-ups and CI, and `queue` or `operate` changes
+  jobs. Any of `steer`, `operate` or `manage` shows the merge queue; `operate` runs it.
+- `manage` deletes finished jobs, decides stuck reviews, and confirms
+  [destructive tool calls](mcp.md#confirmations).
+- `land` approves landings, with your own passkey.
+
+A decision is answered by who has `steer` in its project and in that of the job the choice acts on.
+`approve` of `Admin` and `Developer` answers only the approvals of their projects. What belongs to no
+project, such as a system upgrade or a file on a machine, stays with owners, `Approver (older)` and
+your own groups with `approve` for every project; a tool call of no project takes a global owner or
+admin. `own` (only `Owner` has it) opens nothing yet.
 
 `Owner` for some projects only does not make somebody an owner of Vespiary. `Approver (older)` is
 what the role `approver` gives. Nobody else can be put in it. Groups of your own hold any of `ask`,

@@ -2,13 +2,21 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { z } from 'zod';
 
+import { forbidden } from '#core/errors.mjs';
 import { categoryOf, levelName, levelOf } from '#services/log-levels.mjs';
 import { publicEventData } from '#services/logs/redaction.mjs';
+import { alertProject, canReadAlert } from '#services/notification-posts.mjs';
 
 import { audit } from '../audit.mjs';
 import { authOf } from '../auth/caller.mjs';
 import { callerFilter, PRIVATE_PREFIX } from '../auth/event-filter.mjs';
-import { requireAdmin, requireRead } from '../auth/guard.mjs';
+import { requireAction, requireRead } from '../auth/guard.mjs';
+import {
+  assertMayIn,
+  holdsEverywhere,
+  isPerson,
+  readerOf,
+} from '../auth/rights.mjs';
 import { eventScope } from '../auth/scope/events.mjs';
 import { accessHolds } from '../auth/scope/stream-access.mjs';
 import {
@@ -23,6 +31,7 @@ import { closeWhenAccessEnds, liveCall, openSse } from '../sse.mjs';
 import { validate } from '../validation.mjs';
 
 /** @import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify' */
+/** @import { VespiaryError } from '#core/errors.mjs' */
 /** @import { VespiaryEvent } from '#core/types.d.ts' */
 /** @import { RouteContext, RouteSpec, SseStream } from '../types.d.ts' */
 
@@ -411,6 +420,58 @@ const streamEvents = async (ctx, request, reply) => {
 };
 
 /**
+ * The alerts of a request that the caller may close: whoever operates an
+ * alert's project, or every project where it has none, and may read it. An
+ * alert repeats only for what it is about, so its repeats are of the same
+ * project.
+ *
+ * @param {RouteContext['services']} services - Events, jobs and projects
+ * @param {FastifyRequest} request - Who asks
+ * @param {number[]} ids - The alerts named
+ * @returns {Promise<number[]>} Those to close
+ * @throws {VespiaryError} `E_FORBIDDEN` for any
+ * alert out of their reach, and nothing is closed
+ */
+const closable = async (services, request, ids) => {
+  const auth = authOf(request);
+
+  if (!isPerson(auth) || auth.role === 'admin') {
+    return ids;
+  }
+
+  const reader = await readerOf(services, auth);
+  const found = [];
+
+  for (const id of new Set(ids)) {
+    const [event] = await services.eventsLog.list({ after: id - 1, limit: 1 });
+
+    if (event?.id !== id || event.type !== 'alert') {
+      continue;
+    }
+
+    const project = await alertProject(services, event);
+
+    if (project) {
+      assertMayIn(auth, 'operate', project);
+    } else if (!holdsEverywhere(auth, 'operate')) {
+      throw forbidden(
+        'Only who operates every project may dismiss an alert of none'
+      );
+    }
+
+    const readable = await canReadAlert(services, event, reader);
+
+    if (!readable) {
+      throw forbidden('Only who may read an alert may dismiss it');
+    }
+
+    found.push(id);
+  }
+
+  return found;
+};
+
+/**
  * Closes alerts, and the earlier repeats of each, for everyone.
  *
  * @param {RouteContext} ctx - The route context
@@ -418,7 +479,11 @@ const streamEvents = async (ctx, request, reply) => {
  * @returns {Promise<{ dismissed: number }>} How many alerts were closed
  */
 const dismissAlerts = async ({ services }, request) => {
-  const { ids } = validate(dismissBody, request.body, 'body');
+  const body = validate(dismissBody, request.body, 'body');
+  const ids = await closable(services, request, body.ids);
+  if (!ids.length) {
+    return { dismissed: 0 };
+  }
   const dismissed = await services.eventsLog.dismissAlerts(ids);
   if (dismissed) {
     await audit(services, request, {
@@ -435,7 +500,7 @@ const ROUTES = [
   {
     method: 'POST',
     url: '/alerts/dismiss',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('operate'),
     handler: dismissAlerts,
   },
   {

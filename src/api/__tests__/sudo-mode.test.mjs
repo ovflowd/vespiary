@@ -235,7 +235,7 @@ const isAsking = answer => answer.body?.error?.code === 'E_CONFIRM';
  * it, never with a prompt.
  */
 const NO_LANDING =
-  /^(Land the tested work|Let the merge queue|Record the landing).*: this needs your passkey\. Do it |^Only an owner can approve landing, on the dashboard with a passkey\.$/;
+  /^(Land the tested work|Let the merge queue|Record the landing).*: this needs your passkey\. Do it |^Only an owner, or an admin or developer of the project, can approve landing, on the dashboard with a passkey\.$/;
 
 /**
  * Asserts an answer refuses a landing by the rule of landings. Many at once
@@ -2226,7 +2226,7 @@ describe('sudo mode: what is not on the list', () => {
           body
         );
         assert.equal(refused.status, 403);
-        assert.match(refused.body.error.message, /^Only owners can decide/);
+        assert.match(refused.body.error.message, /^Only owners .*can decide/);
       }
     }
   });

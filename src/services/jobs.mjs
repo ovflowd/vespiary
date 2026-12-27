@@ -288,9 +288,11 @@ export { bulkFields, removeSchema } from './job-set.mjs';
  *
  * @param {JobsDeps} deps - The store and projects
  * @param {z.input<typeof removeSchema> | {project?: string, state?: 'queued' | 'parked'}} input - The resolved operation
+ * @param {{ check?: (projectIds: string[]) => void }} [options] - Refuses a set
+ * in projects the caller may not act on
  * @returns {Promise<{count: number, expected: string}>} The confirmation snapshot
  */
-const preview = async (deps, input) => {
+const preview = async (deps, input, { check } = {}) => {
   const query =
     'ids' in input
       ? { ids: input.ids, state: [...HISTORY_STATES] }
@@ -307,7 +309,11 @@ const preview = async (deps, input) => {
     ...(conditions ?? []),
     ('ids' in input || 'all' in input) && outsideReview,
   ]);
-  const rows = await deps.store.all(`SELECT id FROM jobs ${where}`, params);
+  const rows = await deps.store.all(
+    `SELECT id, project_id FROM jobs ${where}`,
+    params
+  );
+  check?.(rows.map(row => /** @type {string} */ (row.project_id)));
   const ids = rows.map(row => /** @type {string} */ (row.id));
 
   return { count: ids.length, expected: jobDigest(ids) };
@@ -322,7 +328,9 @@ const preview = async (deps, input) => {
  * @param {JobsDeps} deps - The store, transactor and projects
  * @param {z.input<typeof removeSchema>} input - Job ids, or a filter
  * @param {Actor} actor - Who deleted them
- * @param {{ idOnly?: boolean }} [options] - Require a resolved project id
+ * @param {{ idOnly?: boolean, check?: (projectIds: string[]) => void }} [options]
+ * - Require a resolved project id, and refuse all for a job in a project the
+ * caller may not act on
  * @returns {Promise<{ deleted: number, ids: string[] }>} How many jobs were
  * deleted, and the ids of at most MAX_DELETE_IDS of them
  */
@@ -353,6 +361,7 @@ const remove = async (deps, input, actor, options) => {
     );
     const deleted = rows.map(row => /** @type {string} */ (row.id));
 
+    options?.check?.(rows.map(row => /** @type {string} */ (row.project_id)));
     checkJobs(deleted, target.expected);
     await deleteJobRows(deps, deleted);
 
@@ -384,9 +393,10 @@ const remove = async (deps, input, actor, options) => {
  * @param {JobsDeps} deps - The store, transactor and projects
  * @param {string} id - The job id
  * @param {Actor} actor - Who deleted it
+ * @param {{ check?: (projectIds: string[]) => void }} [options] - As of `remove`
  * @returns {Promise<{ deleted: number, ids: string[] }>} The deleted job
  */
-const removeOne = async (deps, id, actor) => {
+const removeOne = async (deps, id, actor, options) => {
   const job = await get(deps, id);
 
   if (!HISTORY_STATES.includes(/** @type {any} */ (job.state))) {
@@ -395,7 +405,7 @@ const removeOne = async (deps, id, actor) => {
     );
   }
 
-  const result = await remove(deps, { ids: [id] }, actor);
+  const result = await remove(deps, { ids: [id] }, actor, options);
 
   if (result.deleted === 0) {
     throw conflict(`job ${id} changed state and was not deleted`);

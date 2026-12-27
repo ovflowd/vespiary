@@ -221,8 +221,9 @@ const expireDecisionKey = async (deps, key, now) => {
  *
  * @param {ApprovalsDeps} deps - The store, transactor, clock and settings
  * @param {z.input<typeof createApprovalSchema>} input - What needs approving
- * @param {{ system?: boolean, silent?: boolean, escalatedBy?: string, decisionKey?: string, reviewSeriesId?: string, decisionRecipient?: string }} [origin] - Trusted
- * daemon context for a reserved kind or an escalated decision
+ * @param {{ system?: boolean, silent?: boolean, escalatedBy?: string, decisionKey?: string, reviewSeriesId?: string, decisionRecipient?: string, projectId?: string }} [origin] - Trusted
+ * daemon context for a reserved kind or an escalated decision, and the project
+ * a confirmation without a job acts on
  * @returns {Promise<Approval>} The pending approval
  */
 export const create = async (deps, input, origin = {}) => {
@@ -254,7 +255,7 @@ export const create = async (deps, input, origin = {}) => {
 
     const inserted = await store.run(
       `INSERT INTO approvals (id, ref, kind, summary, detail, requested_by, requester_id, escalated_by, session_id, job_id, state, created_at,
-         expires_at, decision_key, review_series_id, decision_recipient) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)
+         expires_at, decision_key, review_series_id, decision_recipient, project_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)
          ON CONFLICT (decision_key) DO NOTHING`,
       [
         id,
@@ -272,6 +273,7 @@ export const create = async (deps, input, origin = {}) => {
         origin.decisionKey ?? null,
         origin.reviewSeriesId ?? null,
         origin.decisionRecipient ?? null,
+        origin.projectId ?? null,
       ]
     );
     if (!inserted.changes) {

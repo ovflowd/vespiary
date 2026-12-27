@@ -145,6 +145,26 @@ describe('somebody who reads everywhere and works in one project', () => {
     assert.equal(job.state, 'queued');
   });
 
+  it('lets whoever operates a project change its jobs in chat', async () => {
+    const { people, queue } = h.services;
+    await people.update(mia, {
+      groups: [
+        { group: 'read', projects: null },
+        { group: 'sre', projects: ['site'] },
+      ],
+    });
+    const [site, api] = await Promise.all(
+      ['site', 'api'].map(project =>
+        queue.enqueue({ project, title: 'Work', prompt: 'p' }, { by: 'test' })
+      )
+    );
+
+    const parked = await say(`/park ${site.id}`);
+    assert.match(parked, /Parked/);
+    const kept = await say(`/cancel ${api.id}`);
+    assert.match(kept, /may not change jobs of api/);
+  });
+
   it('looks around in chat without the group Read', async () => {
     const { groups, people } = h.services;
     const site = await pending('site');

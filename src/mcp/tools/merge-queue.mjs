@@ -6,8 +6,9 @@ import { assertLandingConfirmed, ownsQueue } from '#api/routes/merge-queue.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { forbidden, invalid } from '#core/errors.mjs';
 import { withoutPasskeys } from '#git/queue/approvals.mjs';
-import { controls, control } from '#git/queue/control.mjs';
+import { controls, control, projectActions } from '#git/queue/control.mjs';
 import { lanes } from '#git/queue/merge.mjs';
+import { protectedProjectFields } from '#services/settings-owners.mjs';
 
 import { audit } from './audit.mjs';
 import { confirmThen, confirmInput } from './confirm.mjs';
@@ -82,6 +83,43 @@ const mergeQueueAddInput = controls
     action: z.enum(['add', 'up', 'down', 'priority', 'remove']).default('add'),
   });
 
+/**
+ * @param {ToolCall} call - The caller and the services
+ * @param {{ action: string, id: string }} command - A queue command
+ * @returns {Promise<string>} The id of the project it is about
+ */
+const projectOfCommand = async ({ services }, { action, id }) => {
+  let ref = id;
+  if (!projectActions.has(action)) {
+    const job = await services.jobs.get(id);
+    ref = job.projectId;
+  }
+  const project = await services.projects.get(ref);
+  return project.id;
+};
+
+/**
+ * @param {ToolCall} call - The caller and the services
+ * @param {string | undefined} project - The project, none for the defaults
+ * @param {object} patch - The merge queue settings to change
+ * @returns {Promise<{ projectId: string | null, owner: boolean }>} Who decides
+ * the change: defaults apply to every project, and are for owners
+ */
+const whoseChange = async ({ services }, project, patch) => {
+  if (!project) {
+    return { projectId: null, owner: true };
+  }
+  const found = await services.projects.get(project);
+  const overrides = /** @type {any} */ (found.providerOverrides);
+  const paths = protectedProjectFields(/** @type {any} */ (found), {
+    providerOverrides: {
+      ...overrides,
+      mergeQueue: { ...overrides.mergeQueue, ...patch },
+    },
+  });
+  return { projectId: found.id, owner: paths.length > 0 };
+};
+
 export const mergeTools = [
   defineTool({
     name: 'merge_queue_list',
@@ -124,7 +162,9 @@ export const mergeTools = [
         throw forbidden('Owner approval required');
       }
       const { wait_sec, approval_ref, ...command } = args;
+      const projectId = await projectOfCommand(call, command);
       return confirmThen(call, {
+        projectId,
         tool: 'merge_queue_manage',
         target: command.id,
         summary:
@@ -217,7 +257,9 @@ export const mergeTools = [
       if (!patch) {
         return act();
       }
+      const change = await whoseChange(call, project, patch);
       return confirmThen(call, {
+        ...change,
         tool: 'merge_queue_settings',
         target: project ?? 'global',
         summary: `Change merge queue settings for ${project ?? 'all projects'} to ${JSON.stringify(patch)}`,
@@ -268,7 +310,9 @@ export const mergeTools = [
       if (command.action !== 'remove') {
         return act();
       }
+      const projectId = await projectOfCommand(call, command);
       return confirmThen(call, {
+        projectId,
         tool: 'merge_queue_add',
         target: command.id,
         summary: `Remove ${command.id} from the merge queue`,

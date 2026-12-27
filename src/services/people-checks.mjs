@@ -1,34 +1,12 @@
 import { invalid, conflict, notFound } from '#core/errors.mjs';
 import { fromJson } from '#store/columns.mjs';
 
-import { landingApprovers, rememberLost } from './landing-approvers.mjs';
+import { landingRights, rememberLost } from './landing-approvers.mjs';
+import { nameKey } from './people-basics.mjs';
+
+export { assertProjectsKnown, lockPeople, nameKey } from './people-basics.mjs';
 
 /** @import { Person, ServiceDeps } from './types.d.ts' */
-
-/**
- * Lowercases a name for comparing names and aliases.
- *
- * @param {string} name - A name or alias
- * @returns {string} The key
- */
-export const nameKey = name => name.trim().toLowerCase();
-
-/**
- * Serializes changes to people. Names, aliases and identities are unique only
- * through the checks below, and PostgreSQL's READ COMMITTED would let two
- * concurrent writes both pass them; sqlite's BEGIN IMMEDIATE already
- * serializes writers. Call it first inside the transaction.
- *
- * @param {ServiceDeps} deps - The store
- * @returns {Promise<void>}
- */
-export const lockPeople = async ({ store }) => {
-  if (store.driver === 'postgres') {
-    await store.get(
-      "SELECT pg_advisory_xact_lock(hashtext('vespiary.people'))"
-    );
-  }
-};
 
 /**
  * Throws unless a person exists.
@@ -89,34 +67,6 @@ export const assertAliasesFree = async (
     if (clash) {
       throw conflict(`${clash} already names ${row.name}`);
     }
-  }
-};
-
-/**
- * Rejects permissions naming a project that does not exist, so a typo never
- * silently narrows (or seems to widen) what someone may do. Projects the
- * person was already scoped to pass even when deleted since, so an unrelated
- * edit does not fail on them.
- *
- * @param {ServiceDeps} deps - The store
- * @param {Person['permissions']} permissions - The permissions to store
- * @param {Person['permissions']} [stored] - The permissions stored now
- * @returns {Promise<void>}
- */
-export const assertProjectsKnown = async ({ store }, permissions, stored) => {
-  const kept = new Set(stored?.projects ?? []);
-  const added = (permissions?.projects ?? []).filter(name => !kept.has(name));
-
-  if (added.length === 0) {
-    return;
-  }
-
-  const rows = await store.all('SELECT id, name FROM projects');
-  const known = new Set(rows.flatMap(row => [row.id, row.name]));
-  const missing = added.filter(name => !known.has(name));
-
-  if (missing.length > 0) {
-    throw invalid(`unknown project ${missing.join(', ')}`);
   }
 };
 
@@ -189,12 +139,18 @@ export const assertOwnerLeft = async (deps, person, roles) => {
 };
 
 /**
+ * @param {{ projects: string[] | null }} right - Where somebody approves
+ * @returns {boolean} Whether it is everywhere, as an owner's
+ */
+const isOwner = ({ projects }) => projects === null;
+
+/**
  * Runs a change and refuses it, inside its transaction, when it leaves no
  * owner with a passkey where one had one: nobody could then manage the
  * dashboard from it. The dashboard's changes use it; the CLI's socket need
  * not, since it can always make a new invite, so a change without a `what`
- * just runs. Owners who lose their access this way count as approvers of
- * landings for another day.
+ * just runs. Whoever can no longer approve a project's landings after it counts
+ * as an approver there for another day.
  *
  * @template T
  * @param {ServiceDeps} deps - The store
@@ -203,11 +159,11 @@ export const assertOwnerLeft = async (deps, person, roles) => {
  * @returns {Promise<T>} What the change returned
  */
 export const keepingOwnerAccess = async (deps, what, change) => {
-  const before = await landingApprovers(deps);
+  const before = await landingRights(deps);
   const result = await change();
-  const after = await landingApprovers(deps);
+  const after = await landingRights(deps);
 
-  if (what && before.length > 0 && after.length === 0) {
+  if (what && before.some(isOwner) && !after.some(isOwner)) {
     throw conflict(
       `${what} would leave no owner with a passkey, and nobody could manage the dashboard: give an owner a passkey first, or do it on the server with the CLI`
     );

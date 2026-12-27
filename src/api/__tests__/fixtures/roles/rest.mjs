@@ -23,7 +23,7 @@ export const REST_ROUTES = {
   'GET /api/v1/accounts/:id/login': 'read',
   'POST /api/v1/accounts/:id/login': 'owner',
   'POST /api/v1/accounts/:id/test': 'owner',
-  'POST /api/v1/alerts/dismiss': 'owner',
+  'POST /api/v1/alerts/dismiss': 'operate',
   'GET /api/v1/backup': 'owner',
   'GET /api/v1/board': 'read@S',
   'PUT /api/v1/board': 'owner',

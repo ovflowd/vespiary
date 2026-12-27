@@ -1,12 +1,15 @@
 import { z } from 'zod';
 
-import { can } from '#access/index.mjs';
+import { isGranted } from '#access/groups.mjs';
+import { can, projectResource } from '#access/index.mjs';
 import { PLATFORMS } from '#config/constants.mjs';
 import { slug } from '#config/fields.mjs';
 import { displayCommand } from '#security/call-text.mjs';
 
 import { DECISION_KIND } from './constants.mjs';
 import { modelSchema } from './queue/model.mjs';
+
+/** @import { Principal } from '#access/groups.mjs' */
 
 const reference = z
   .string()
@@ -168,10 +171,50 @@ export const isChecksProposal = ({ kind, detail }) =>
     )
   );
 
+/** The choices that change Vespiary itself. */
+const OWNER_ACTIONS = new Set([
+  'add_checks',
+  'connect_channel',
+  'reauthorize',
+  'accept_terms',
+]);
+
 /**
- * Tells whether the actor's roles allow answering decisions.
+ * Whether somebody may choose one option of a decision. A landing decision
+ * takes the right to land for every answer, since any but yes holds the work
+ * back. The rest takes `steer`, in the decision's project and in that of the
+ * job the option acts on, and `manage` everywhere where either is unknown.
  *
- * @param {{roles:readonly string[]}} actor - Trusted roles
+ * @param {Principal} person - Who answers
+ * @param {{ action?: { type: string } }} option - The choice
+ * @param {object} where - What it is about
+ * @param {{ id: string, name: string } | null} where.project - The
+ * decision's project
+ * @param {{ id: string, name: string } | null} [where.target] - The project of
+ * the job the option names: null when that job is gone
+ * @param {boolean} [where.landing] - Whether the decision is about a landing
  * @returns {boolean} Whether they may
  */
-export const mayChoose = actor => can(actor, 'decision.answer');
+export const mayChoose = (person, { action }, { project, target, landing }) => {
+  if (can(person, 'instance.owner')) {
+    return true;
+  }
+
+  const projects = target === undefined ? [project] : [project, target];
+
+  if (landing || action?.type === 'land') {
+    return projects.every(
+      item =>
+        item !== null &&
+        can(person, 'decision.authorize', projectResource(item))
+    );
+  }
+
+  if (action && OWNER_ACTIONS.has(action.type)) {
+    return false;
+  }
+
+  return projects.every(item =>
+    item ? isGranted(person, 'steer', item) : isGranted(person, 'manage', null)
+  );
+};

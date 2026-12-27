@@ -15,7 +15,13 @@ import { result } from './result.mjs';
 
 /**
  * @typedef {object} Confirmable
- * @property {boolean} [ownerOnly] - Require an owner decision
+ * @property {boolean} [ownerOnly] - Require an owner decision, asked in the
+ * dashboard or chat only
+ * @property {boolean} [owner] - What it changes is for owners, so only they
+ * decide an approval of it
+ * @property {string | null} [projectId] - The one project it acts on, whose
+ * owners and admins decide an approval of it; without one, those of every
+ * project
  * @property {string} tool - The tool, to call again with `approval_ref`
  * @property {string | null} target - What it acts on, for the audit log
  * @property {string} summary - What will happen, in Vespiary's words
@@ -195,13 +201,16 @@ export const confirmThen = async (call, action) => {
     return action.act(action.snapshot?.expected);
   }
 
+  // What became a change for owners since it was asked needs one of theirs.
   const match = {
     tool: action.tool,
     call: callDigest(action.tool, action.args),
+    ...(action.owner && { owner: true }),
   };
   const approval = await approvalFor(call, {
     kind: action.ownerOnly ? ISSUE_WRITE_KIND : MCP_CONFIRM_KIND,
     summary: `${action.summary}; ${askedBy(call)}`,
+    projectId: action.projectId,
     detail: {
       ...match,
       target: action.target,

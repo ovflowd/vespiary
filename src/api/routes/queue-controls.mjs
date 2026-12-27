@@ -1,10 +1,13 @@
 import { z } from 'zod';
 
+import { forbidden } from '#core/errors.mjs';
 import { bulkFields } from '#services/jobs.mjs';
 import { modelPatchSchema, modelSchema } from '#services/queue/model.mjs';
 
 import { audit, batchAudit } from '../audit.mjs';
 import { actorOf, authOf } from '../auth/caller.mjs';
+import { assertMayIn, holdsEverywhere, isPerson } from '../auth/rights.mjs';
+import { visibleProject } from '../auth/scope/visibility.mjs';
 import { expectedVersion } from '../revision.mjs';
 import { idParams, validate } from '../validation.mjs';
 import {
@@ -12,6 +15,7 @@ import {
   checkAccount,
   mayChangeAccount,
   mutationResult,
+  QUEUE_RUNNERS,
 } from './queue-again.mjs';
 import { rerunBody } from './queue-enqueue.mjs';
 
@@ -30,6 +34,32 @@ export const cancelBody = z.strictObject({
 });
 
 /**
+ * Throws unless the caller may clear what is named: who operates that project,
+ * or every project for all of them.
+ *
+ * @param {RouteContext} ctx - The route context
+ * @param {FastifyRequest} request - The request
+ * @param {string | undefined} name - The project, none for all
+ * @returns {Promise<void>}
+ */
+const assertMayClear = async (ctx, request, name) => {
+  const auth = authOf(request);
+
+  if (!isPerson(auth) || auth.role === 'admin') {
+    return;
+  }
+
+  if (name) {
+    const project = await visibleProject(ctx.services, auth, name);
+    assertMayIn(auth, 'operate', project);
+  } else if (!holdsEverywhere(auth, 'operate')) {
+    throw forbidden(
+      'Only who operates every project may clear them all: name one'
+    );
+  }
+};
+
+/**
  * Cancels every queued (or parked) job, optionally of one project.
  *
  * @param {RouteContext} ctx - The route context
@@ -38,6 +68,7 @@ export const cancelBody = z.strictObject({
  */
 export const clearQueue = async (ctx, request) => {
   const body = validate(clearBody, request.body, 'body');
+  await assertMayClear(ctx, request, body.project);
   if (body.preview) {
     return ctx.services.jobs.preview(body);
   }
@@ -65,7 +96,7 @@ export const clearQueue = async (ctx, request) => {
 export const cancelJob = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const body = validate(cancelBody, request.body, 'body');
-  await assertMayChangeJob(ctx, request, id);
+  await assertMayChangeJob(ctx, request, id, [...QUEUE_RUNNERS]);
   const job = await ctx.services.queue.cancel(id, {
     ...actorOf(request),
     reason: body.reason,
@@ -91,7 +122,7 @@ export const control = action =>
   async function controlHandler(ctx, request) {
     const { id } = validate(idParams, request.params, 'params');
 
-    await assertMayChangeJob(ctx, request, id);
+    await assertMayChangeJob(ctx, request, id, [...QUEUE_RUNNERS]);
 
     // Only an admin may release a job held for a remote runner's approval.
     const release = authOf(request).role === 'admin';

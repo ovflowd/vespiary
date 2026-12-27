@@ -262,7 +262,7 @@ describe('dashboard rights', () => {
     assert.equal(cancelled.status, 200);
     const cleared = await send(headers, 'POST', '/api/v1/queue/clear', {});
     assert.equal(cleared.status, 403);
-    assert.match(cleared.body.error.message, /Sam is not an owner/);
+    assert.match(cleared.body.error.message, /Sam may not run machines/);
   });
 
   it("leaves a job's account, node, labels, GPU, parent and metadata to an owner", async () => {

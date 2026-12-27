@@ -1,4 +1,5 @@
-import { can, projectResource } from '#access/index.mjs';
+import { isGranted } from '#access/groups.mjs';
+import { can } from '#access/index.mjs';
 import { actorName } from '#core/actors.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 import { bindOperations } from '#core/operations.mjs';
@@ -9,6 +10,9 @@ import {
   assertNotOwnProgram,
   checkSelfDecision,
   isForOwners,
+  mayDecide,
+  REVIEW_KINDS,
+  scopeOf,
 } from './approval-decision.mjs';
 import { expireRow, expireDue, waitFor } from './approval-expiry.mjs';
 import { projectOf } from './approval-query.mjs';
@@ -26,7 +30,7 @@ import {
 import { personPrincipal, record, tokenPrincipal } from './audit.mjs';
 import { APPROVAL_POLL_MS } from './constants.mjs';
 import { createDecision } from './decision-create.mjs';
-import { isDecision, mayChoose } from './decision-input.mjs';
+import { isDecision } from './decision-input.mjs';
 import { applyChoice, choiceOf } from './decision-result.mjs';
 import { decisionAnswers, recordDecisionWake } from './decision-wake.mjs';
 import {
@@ -123,28 +127,34 @@ const recordDecision = async (deps, approval, decision, reviewSeriesId) => {
 };
 
 /**
- * Refuses a decider whose projects leave this approval out (an approval tied
- * to no job needs every project).
+ * Refuses a decider who may not give this answer (`mayDecide`).
  *
  * @param {ServiceDeps} deps - The store
  * @param {Approval} approval - The approval
- * @param {ApprovalDecision} decision - Who decides, with roles and
+ * @param {ApprovalDecision} decision - Who decides, with roles, groups and
  * permissions
  * @returns {Promise<void>}
  */
 const assertMayDecide = async (deps, approval, decision) => {
-  assertLandDecision(approval, decision);
-  if (isDecision(approval) && !mayChoose(decision)) {
-    throw forbidden('Only owners and admins can answer decisions');
-  }
+  const scope = await scopeOf(deps, approval);
+  const { project } = scope;
+
+  assertLandDecision(approval, decision, project);
   if (isForOwners(approval) && !can(decision, 'instance.owner')) {
     throw forbidden('Only owners can decide this approval');
   }
-  const project = await projectOf(deps, approval);
 
-  if (!can(decision, 'job.approve', projectResource(project))) {
+  if (!mayDecide(decision, approval, scope, decision)) {
+    if (REVIEW_KINDS.has(approval.kind)) {
+      throw forbidden(
+        'Only owners and admins of the project can decide this approval'
+      );
+    }
+
+    const where = project ? `for ${project.name}` : 'outside their projects';
+
     throw forbidden(
-      `${actorName(decision.by)} may not decide approvals ${project ? `for ${project.name}` : 'outside their projects'}`
+      `${actorName(decision.by)} may not ${isDecision(approval) ? 'choose this option' : 'decide approvals'} ${where}`
     );
   }
 };
@@ -212,9 +222,8 @@ const withCurrentRights = async (deps, given) => {
 
 /**
  * Approves or denies an approval. Only a pending, unexpired approval can be
- * decided, and only by someone allowed to approve for its project (owners,
- * or whoever a group or their own permissions allow); one found expired is
- * marked so and refused.
+ * decided, and only by someone its kind and project allow (`mayDecide`); one
+ * found expired is marked so and refused.
  *
  * @param {ApprovalsDeps} deps - The approvals and queue dependencies
  * @param {string} ref - The ref (any case) or id
@@ -225,7 +234,14 @@ const decide = async (deps, ref, given) => {
   const decided = await deps.tx.run(async () => {
     const decision = await withCurrentRights(deps, given);
 
-    if (!can(decision, 'job.approve')) {
+    // Refused before the approval is read, so this tells nobody what exists.
+    const some =
+      can(decision, 'instance.owner') ||
+      isGranted(decision, 'approve') ||
+      isGranted(decision, 'steer') ||
+      isGranted(decision, 'manage');
+
+    if (!some) {
       throw forbidden('only people who may approve can decide approvals');
     }
 
@@ -368,7 +384,7 @@ export const cancel = async (deps, idOrRef, actor) => {
  * typeof create, createDecision: typeof createDecision, reviewAllowance: typeof
  * reviewAllowance, staleDecisions: typeof staleDecisions, decisionAnswers:
  * typeof decisionAnswers, recordDecisionWake: typeof recordDecisionWake, list:
- * typeof list, pending: typeof pending, decide: typeof decide, approveSelected:
+ * typeof list, pending: typeof pending, scopeOf: typeof scopeOf, decide: typeof decide, approveSelected:
  * typeof approveSelected, listRules: typeof listRules, saveRule: typeof
  * saveRule, revokeRule: typeof revokeRule, cancel: typeof cancel, expireDue:
  * typeof expireDue, waitFor: typeof waitFor, addMessage: typeof addMessage,
@@ -402,6 +418,7 @@ export const createApprovalsService = (
       recordDecisionWake,
       list,
       pending,
+      scopeOf,
       decide,
       approveSelected,
       listRules,

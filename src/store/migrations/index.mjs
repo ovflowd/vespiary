@@ -81,6 +81,7 @@ import * as personTokens from './082_person_tokens.mjs';
 import * as personGit from './083_person_git.mjs';
 import * as landingRules from './084_landing_rules.mjs';
 import * as confirmingPasskey from './085_confirming_passkey.mjs';
+import * as approvalProject from './086_approval_project.mjs';
 
 /** @import { Migration } from '../types.d.ts' */
 
@@ -169,4 +170,5 @@ export const MIGRATIONS = [
   personGit,
   landingRules,
   confirmingPasskey,
+  approvalProject,
 ];

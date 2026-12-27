@@ -1,10 +1,19 @@
 import assert from 'node:assert/strict';
 import { it, mock } from 'node:test';
 
-import { controls } from '#git/queue/control.mjs';
+import {
+  controls,
+  projectActions,
+  publicActions,
+} from '#git/queue/control.mjs';
 
 mock.module('#git/queue/control.mjs', {
-  namedExports: { controls, control: async () => {} },
+  namedExports: {
+    controls,
+    control: async () => {},
+    projectActions,
+    publicActions,
+  },
 });
 mock.module('#git/queue/merge.mjs', {
   namedExports: {
@@ -47,7 +56,7 @@ it('names removed work without looking up its review, and work it refused', asyn
     },
   };
   const list = /** @type {any} */ (MERGE_ROUTES[0]).handler;
-  const [queue, release] = await list(ctx);
+  const [queue, release] = await list(ctx, { auth: { role: 'admin' } });
   assert.deepEqual(queue.refused, [refusal]);
   assert.deepEqual(release.refused, [], 'only the first branch gets new work');
   assert.deepEqual(asked, ['j_open', 'j_check', 'j_gone']);

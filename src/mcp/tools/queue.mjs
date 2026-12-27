@@ -250,8 +250,10 @@ export const queueTools = [
      */
     async run(args, call) {
       const summary = await jobAction(call, 'Cancel', args.id);
+      const { projectId } = await call.services.jobs.get(args.id);
 
       return confirmIfPerson(call, {
+        projectId,
         tool: 'queue_cancel',
         target: args.id,
         summary,

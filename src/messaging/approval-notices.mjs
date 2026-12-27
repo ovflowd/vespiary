@@ -1,11 +1,10 @@
-import { accessFor, can, projectResource } from '#access/index.mjs';
 import { approvalAction, dashboardPlace } from '#access/sensitive.mjs';
 import { actorName } from '#core/actors.mjs';
 import { scrubText } from '#core/scrub.mjs';
 import { cutMark, cutText } from '#core/text.mjs';
-import { isForOwners } from '#services/approval-decision.mjs';
+import { mayDecide } from '#services/approval-decision.mjs';
 import { SOURCE_WRITE_KIND } from '#services/constants.mjs';
-import { isDecision, mayChoose } from '#services/decision-input.mjs';
+import { isDecision } from '#services/decision-input.mjs';
 import { changeNotice } from '#services/landing-notice.mjs';
 import { senderById } from '#web/lib/actors.mjs';
 import { changeOf } from '#web/lib/landing-change.mjs';
@@ -213,23 +212,18 @@ const decisionNotice = (approval, publicUrl, overdue) => {
 };
 
 /**
- * Who an approval mentions: everyone allowed to approve, by role or by their
- * own permissions, and nobody whose own permissions took it away. One that is
- * for owners mentions nobody else, who could not answer it.
+ * Who an approval mentions: everyone who may say yes to it (`mayDecide`), so
+ * nobody is asked who could not answer.
  *
  * @param {Services} services - People access
  * @param {Approval} approval - Pending approval
  * @returns {Promise<string[]>} Their IDs
  */
 const approvers = async (services, approval) => {
-  const project = await services.approvals.projectOf(approval);
-  const people = await accessFor(services.people).peopleWith(
-    'job.approve',
-    projectResource(project)
-  );
+  const scope = await services.approvals.scopeOf(approval);
+  const people = await services.people.list();
   return people
-    .filter(person => !isDecision(approval) || mayChoose(person))
-    .filter(person => !isForOwners(approval) || can(person, 'instance.owner'))
+    .filter(person => mayDecide(person, approval, scope))
     .map(person => person.id);
 };
 

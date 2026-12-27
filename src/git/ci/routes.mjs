@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 import { audit } from '#api/audit.mjs';
 import { actorOf, authOf } from '#api/auth/caller.mjs';
-import { requireAdmin, requireAction } from '#api/auth/guard.mjs';
+import { requireAction } from '#api/auth/guard.mjs';
 import { assertMayIn } from '#api/auth/rights.mjs';
 import { visibleProject } from '#api/auth/scope/visibility.mjs';
 import { assertAsMcp } from '#api/routes/queue-links.mjs';
@@ -30,7 +30,9 @@ export const refreshBody = z.strictObject({
 const refresh = async (ctx, request) => {
   const { id } = validate(idParams, request.params, 'params');
   const { jobId } = validate(refreshBody, request.body ?? {}, 'body');
-  const p = await ctx.services.projects.get(id);
+  const auth = authOf(request);
+  const p = await visibleProject(ctx.services, auth, id);
+  assertMayIn(auth, 'steer', p);
   if (!settingsFor(p)?.observe) {
     throw invalid('Enable CI observation for this GitHub project first');
   }
@@ -161,7 +163,7 @@ export const ciRoutes = [
   {
     method: 'POST',
     url: '/projects/:id/ci/refresh',
-    preHandler: requireAdmin(),
+    preHandler: requireAction('steer'),
     handler: refresh,
   },
   {

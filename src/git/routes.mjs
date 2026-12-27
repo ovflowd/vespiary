@@ -7,11 +7,14 @@ import { z } from 'zod';
 import { authOf } from '#api/auth/caller.mjs';
 import {
   jobFor,
+  requireAction,
   requireAdmin,
   requireRead,
   requireRole,
   requireWholeRead,
 } from '#api/auth/guard.mjs';
+import { assertMayIn } from '#api/auth/rights.mjs';
+import { visibleProject } from '#api/auth/scope/visibility.mjs';
 import { mountRoutes } from '#api/mount-routes.mjs';
 import { validate } from '#api/validation.mjs';
 import { nodeOf, requireNode } from '#cluster/binding.mjs';
@@ -201,20 +204,29 @@ export const registerGitRoutes = async (app, ctx) => {
     {
       method: 'POST',
       url: '/git/cleanup',
-      preHandler: admin,
+      preHandler: requireAction('manage'),
       /**
-       * Preview or apply an owner-confirmed plan.
+       * Preview or apply a plan in a project the caller manages.
        * @param {GitRouteContext} context - Primary
-       * @param {FastifyRequest} request - Owner request
+       * @param {FastifyRequest} request - Their request
        * @returns {Promise<{ restored: { name: string; sha: string; expires: number; }; remove?: undefined; keep?: undefined; confirm?: undefined; groups?: undefined; backups?: undefined; paused?: undefined; deleted?: undefined; } | { remove: (Branch & { reason: string; })[]; keep: { name: string; reason: string; }[]; confirm: string; groups: { remove: { reason: string; count: number | undefined; names: string[] | undefined; }[]; keep: { reason: string; count: number | undefined; names: string[] | undefined; }[]; }; backups: { name: string; sha: string; expires: number; }[]; paused: boolean; restored?: undefined; deleted?: undefined; } | { deleted: (Branch & { reason: string; })[]; keep: { name: string; reason: string; }[]; groups: { remove: { reason: string; count: number | undefined; names: string[] | undefined; }[]; keep: { reason: string; count: number | undefined; names: string[] | undefined; }[]; }; backups: { name: string; sha: string; expires: number; }[]; restored?: undefined; remove?: undefined; confirm?: undefined; paused?: undefined; }>}
        * The cleanup result for the authenticated actor's request.
        */
-      handler: (context, request) => {
-        const { actor, personId, tokenId } = authOf(request);
+      handler: async (context, request) => {
+        const auth = authOf(request);
+        const { actor, personId, tokenId } = auth;
+        const input = validate(cleanupRequest, request.body, 'body');
+        const project = await visibleProject(
+          context.services,
+          auth,
+          input.project
+        );
+        assertMayIn(auth, 'manage', project);
         return cleanup(
           context,
           {
-            ...validate(cleanupRequest, request.body, 'body'),
+            ...input,
+            project: project.id,
             behind: { actorPersonId: personId, tokenId },
           },
           actor
