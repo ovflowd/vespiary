@@ -271,6 +271,7 @@ export const announceApproval = async ({ services, hub, clock }, event) => {
     services,
     {
       kind: 'approval',
+      groupText: `Review ${approval.ref} on the dashboard’s Approvals page before answering.`,
       text,
       approvalId: approval.id,
       ref: approval.ref,

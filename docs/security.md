@@ -544,7 +544,10 @@ the primary can reach it without a VPN or an open port on the node. What keeps t
   and fetches the runner version named, only for the slots its root-owned install lists and while
   the primary leaves its `runners` capability on. The primary can also sign its own accounts in on
   the node, with the provider's own CLI and never on an account the node added itself
-  ([provider sign-ins](#provider-sign-ins)). A node
+  ([provider sign-ins](#provider-sign-ins)). To push a commit that a finished job left on the
+  satellite, the primary also reads that commit and its history, only from the project's own clone
+  and only while the repository identity and a ref of that job still match, and afterwards has the
+  recovery ref of that commit removed. A node
   names the calls it answers beyond the first tunnel's in its hello, and the primary sends it no
   other. A satellite
   also asks for and releases its jobs' [git grants](#git-accounts-and-signing)
@@ -714,9 +717,11 @@ write back to a [file remote](#file-remotes), and every
 `admin` MCP client (cancelling, clearing or deleting jobs, changing what a node does, ending a
 runner's live work) asks the person at the client, or files an approval when the client cannot ask
 ([confirmations](mcp.md#confirmations)); the client is believed when it says its person confirmed
-([MCP clients](#mcp-clients)). Each approval has a short reference and goes to the dashboard, and by
-private message to the people who may answer it. It expires after `messaging.approvals.timeoutSec`,
-or the timeout the agent asked for, and expired means no.
+([MCP clients](#mcp-clients)). Each approval has a short reference and goes to the dashboard.
+By default, the people who may answer it also get a private message. Owners can
+[share the reference with a group](messaging.md#what-vespiary-sends) instead. Everyone in the
+group can read the reference. It grants no permission to answer. The approval expires after
+`messaging.approvals.timeoutSec` or the timeout the agent asked for, and expired means no.
 
 Only people answer approvals: someone with the `approve` permission for the approval's project
 (an `owner` or `approver`, or a person given it of their own or by a group) in a chat group or in a
@@ -1113,8 +1118,9 @@ login from a file asks. An approval requested over MCP or the API is refused the
 Vespiary would mask a part of its `detail.command`, or if that is not one string.
 
 Only an owner answers one about Vespiary administration, or one of the orchestrator about a security
-or system configuration file, and approving it needs [their passkey](#sensitive-actions). Otherwise
-somebody who only approves could have the orchestrator make them an owner.
+or system configuration file, in chat, on the dashboard, on the CLI and over the API, and approving
+it needs [their passkey](#sensitive-actions). Otherwise somebody who only approves could have the
+orchestrator make them an owner.
 
 Gated jobs and orchestrators require Claude Code 2.1.295 or later. Vespiary refuses to launch
 them if it cannot verify that version. Claude Code blocks the call if the hook cannot start,
@@ -1463,7 +1469,8 @@ daemon instead:
 | To                                              | Use                                                             |
 | ----------------------------------------------- | --------------------------------------------------------------- |
 | Push work that was saved but not pushed         | **Push again** on the job's page, or `vespiary jobs push <id>`  |
-| Get the work of a satellite's job to the host   | **Run again** on the job's page, or `vespiary queue again <id>` |
+| Recover a commit saved on a satellite           | **Push again** through the primary with the satellite connected |
+| Run a job again when there is no saved commit   | **Run again** on the job's page, or `vespiary queue again <id>` |
 | Remove idle worktrees and the files of old jobs | `vespiary janitor run`, then with `--apply`                     |
 | Compare or change what is on a branch           | A new job, or a clone of your own from the Git host             |
 
@@ -1474,6 +1481,10 @@ that one file, link or folder by its name, and not with Git.
 In a checkout, a job folder or Vespiary's clone, no check makes Git safe: never run it there. If the
 clone itself is broken, push what was not pushed as above, then move `repos/<project>` away while no
 job runs. The next job makes a new one.
+
+If a job needs file versions missing from a partial clone, enable
+[full Git clones](configuration.md#full-git-clones) for the project and retry the job.
+The daemon downloads the history with its own login. Leave the clone in place.
 
 #### After jobs you don't trust
 

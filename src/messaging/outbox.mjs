@@ -38,6 +38,8 @@ const INTERNAL_KINDS = /** @type {const} */ ([
  */
 export const internalNotifySchema = notifySchema.extend({
   kind: z.enum(INTERNAL_KINDS).default('info'),
+  // Only trusted producers supply a separate, public summary. Never copy the DM.
+  groupText: z.string().min(1).optional(),
   notificationKeys: z.array(z.string().length(32)).min(1).max(10).optional(),
   recipientRoles: z.record(z.string(), z.array(z.string())).optional(),
   mentionSenderId: z.string().optional(),
@@ -133,11 +135,17 @@ export const prepareNotification = async (services, message) => {
  * @returns {Promise<{ id: string }>} The outbox entry id
  */
 const put = async (services, message, { now, done }) => {
-  const prepared = await prepareNotification(services, message);
+  // Older leaders strictly validate message fields. Keep the optional
+  // group summary alongside the message so they can still deliver privately.
+  const { groupText, ...prepared } = await prepareNotification(
+    services,
+    message
+  );
   const id = newId('mo', now);
   /** @type {OutboxEntry} */
   const entry = {
     message: prepared,
+    groupText,
     createdAt: now,
     done,
     retryAt: 0,

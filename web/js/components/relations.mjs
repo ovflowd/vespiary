@@ -9,6 +9,7 @@ import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
 import { AccountChoice } from './account-status.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
+import { IconButton } from './buttons/icon-button.mjs';
 import { CancelButton, confirmAction, Modal } from './dialog.mjs';
 import { Disclosure } from './disclosure.mjs';
 import { FormActions } from './fields/form-actions.mjs';
@@ -121,7 +122,17 @@ export function SpawnAction({ job, sub, finding, findingKey, label }) {
     }
     set(false);
   }
-  return html`<button type="button" onClick=${() => set(true)}>${label ?? action}</button>
+  // A finding's button keeps its words; the card's own two are icons.
+  return html`${
+    label
+      ? html`<button type="button" onClick=${() => set(true)}>${label}</button>`
+      : html`<${IconButton}
+          bordered
+          label=${action}
+          icon=${sub ? 'fork' : 'followup'}
+          onClick=${() => set(true)}
+        />`
+  }
 <${Modal} title=${action} open=${open} onClose=${() => set(false)}>
 <label>${sub ? 'One title per line' : 'Title'}<textarea rows=${sub ? 4 : 1} value=${title} onInput=${(/** @type {any} */ e) => setTitle(e.target.value)} /></label>
 <label>Prompt<textarea rows="6" value=${prompt} onInput=${(/** @type {any} */ e) => setPrompt(e.target.value)} /></label>
@@ -147,9 +158,8 @@ export function Stack({ job }) {
         fix++;
         step = `Fix round ${row.round ?? fix}`;
       }
-      return html`<a
-        href=${href(jobPath(row.id))}
-        aria-current=${row.id === job.id ? 'page' : undefined}
+      return html`<div
+        data-current=${row.id === job.id || undefined}
         class=${`stack-step ${row.type}`}
       >
         <span aria-hidden="true"
@@ -161,12 +171,18 @@ export function Stack({ job }) {
           }</span
         >
         <span
-          ><strong>${row.title}</strong>
-          <${StateBadge} state=${row.state} /><small
+          ><a
+            class="stack-link"
+            href=${href(jobPath(row.id))}
+            aria-label=${`${row.title} · ${step}`}
+            aria-current=${row.id === job.id ? 'page' : undefined}
+            ><strong>${row.title}</strong></a
+          >
+          <${StateBadge} state=${row.state} startedAt=${row.startedAt} /><small
             >${[step, row.verdict ? sentence(row.verdict) : row.branch].filter(Boolean).join(' · ')}</small
           ></span
-        ></a
-      >`;
+        >
+      </div>`;
     })}
     ${job.merge?.state === 'landed' && html`<strong>✓ Landed</strong>`}
     <div class="stack-step">
@@ -219,7 +235,7 @@ export function Relations({ job }) {
             <${Tooltip} content=${r.title} toggleOnClick=${false}>
               <a class="truncate" href=${href(jobPath(r.id))}>${r.title}</a>
             <//>
-            <${StateBadge} state=${r.state} />
+            <${StateBadge} state=${r.state} startedAt=${r.startedAt} />
           </div>`
       )}
       ${
@@ -298,7 +314,7 @@ export function RelationEvents({
           ${commit && html` <code>${commit.slice(0, 7)}</code>`}
           ${tried && html` <span class="muted">${tried}</span>`}
           <div class="row">
-            <${StateBadge} state=${r.state} />
+            <${StateBadge} state=${r.state} startedAt=${r.startedAt} />
             ${r.verdict && html`<${Badge} plain tone=${r.verdict === 'APPROVED' ? 'ok' : 'warn'}>${sentence(r.verdict)}<//>`}
             ${r.round && name !== `Round ${r.round}` ? html`<${Badge} plain>Round ${r.round}<//>` : null}
           </div>

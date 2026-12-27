@@ -1,10 +1,15 @@
 import { useState } from 'preact/hooks';
 
-import { needsSignIn, SignInButton } from '../../components/account-status.mjs';
+import {
+  needsSignIn,
+  SignInButton,
+  signInLeads,
+} from '../../components/account-status.mjs';
 import { ActionMenu } from '../../components/action-menu.mjs';
 import {
   AgentDefault,
-  AgentSettings,
+  AgentModels,
+  providerActions,
 } from '../../components/agent-default.mjs';
 import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { CardAction, CardActions } from '../../components/card-actions.mjs';
@@ -22,10 +27,14 @@ import { KEPT_CREDENTIAL, PLATFORMS } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { integrationStatus, kindInfo } from '../../lib/integration-kinds.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
-import { href } from '../../lib/router.mjs';
+import { href, navigate } from '../../lib/router.mjs';
 import { settingsPath } from '../../lib/settings-search.mjs';
 import { TERMS } from '../../lib/terms.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
+import {
+  AccountSettingsDialog,
+  AccountToggle,
+} from '../accounts/account-dialogs.mjs';
 import {
   GROUP_TITLES,
   integrationPath,
@@ -45,9 +54,7 @@ import {
  */
 export const runTest = async (item, reload) => {
   try {
-    const outcome = await api.post(
-      `/integrations/${encodeURIComponent(item.id)}/test`
-    );
+    const outcome = await testIntegration(item.id);
     toast(`${item.name}: ${outcome.detail}`, outcome.ok ? 'ok' : 'danger');
   } catch (error) {
     toastError(error);
@@ -252,28 +259,51 @@ export const offersSignIn = item =>
   item.signIn && !needsReview(item) && item.status !== 'disabled';
 
 /**
- * Signs an integration in, or in again, once its current terms are accepted.
- * Only an owner signs an agent account in, also one that is disabled, as the
- * Agents table does.
+ * Where an integration offers its sign-in: the labelled button when something
+ * waits on it, an icon action to sign in again, or neither. Only an owner signs
+ * an agent account in, also one that is disabled, as the Agents table does.
+ *
+ * @param {any} item - The integration
+ * @returns {{ leads: boolean, renews: boolean }} Which to show
+ */
+const signInPlace = item => {
+  const offered = Boolean(
+    item.group === 'agent'
+      ? isAdmin() && item.signIn && !needsReview(item)
+      : offersSignIn(item)
+  );
+  const leads = offered && signInLeads(item, !needsSignIn(item));
+
+  return { leads, renews: offered && !leads };
+};
+
+/**
+ * @param {any} item - The integration
+ * @param {(item: any) => void} onSignIn - Opens its sign-in
+ * @returns {Markup | null} The icon that signs it in again, where it is
+ * already signed in
+ */
+const renewAction = (item, onSignIn) =>
+  signInPlace(item).renews
+    ? html`<${CardAction}
+        label=${item.group === 'agent' ? 'Sign in again' : `Sign in again to ${item.name}`}
+        icon="login"
+        opensDialog
+        onClick=${() => onSignIn(item)}
+      />`
+    : null;
+
+/**
+ * Signs an integration in, or in again, where no callout does.
  *
  * @param {{ item: any, onSignIn: (item: any) => void }} props - The
  * integration and what opens its sign-in
- * @returns {Markup} The button, or nothing where there is no sign-in
+ * @returns {Markup | null} The button, or nothing where there is no sign-in
  */
-export const SignInAction = ({ item, onSignIn }) => {
-  const offered =
-    item.group === 'agent'
-      ? isAdmin() && item.signIn && !needsReview(item)
-      : offersSignIn(item);
-
-  return offered
-    ? html`<${SignInButton}
-        account=${item}
-        again=${!needsSignIn(item)}
-        onLogin=${onSignIn}
-      />`
-    : null;
-};
+export const SignInAction = ({ item, onSignIn }) =>
+  signInPlace(item).leads
+    ? html`<${SignInButton} account=${item} onLogin=${onSignIn} />`
+    : renewAction(item, onSignIn);
 
 /**
  * Opens the preferred models of an agent account's provider.
@@ -292,12 +322,13 @@ const ModelsAction = ({ provider }) => {
     >${open ? html`<${ProviderListSetting} setting="preferredModels" provider=${provider} close=${() => setOpen(false)} />` : null}`;
 };
 
-/** Why Test and Manage wait for a terms review. */
+/** Why an integration's actions wait for a terms review. */
 const REVIEW_FIRST =
   'Review the current terms before testing or managing this integration.';
 
 /**
  * @typedef {object} ItemProps
+ * @property {Markup} [check] - Selection control
  * @property {any} item - The integration
  * @property {UsageWindow[]} [windows] - An agent account's usage windows
  * @property {() => void} reload - Reloads the list
@@ -310,50 +341,56 @@ const REVIEW_FIRST =
  */
 
 /**
- * Its own page, a new sign-in and removal, in a menu at the card's gear.
- *
- * @param {Pick<ItemProps, 'item' | 'reload' | 'onSignIn'>} props - The
- * integration and its actions
- * @returns {Markup} The gear and its menu
+ * @param {any} item - The account or local runtime
+ * @param {()=>void} reload - Refresh after a change
+ * @param {string|null} denied - Reason to review terms first
+ * @returns {Markup} Distinct controls for provider and account settings
  */
-const Manage = ({ item, onSignIn, reload }) => {
-  const label = `Manage ${item.name}`;
+const agentActions = (item, reload, denied) => {
+  const enabled = item.status !== 'disabled';
+  return html`${providerActions({ provider: item.kind, reload, denied, enabled: item.removable ? undefined : enabled })}
+  ${
+    item.removable &&
+    html`<${CardAction}
+        label=${`Account settings for ${item.name}`}
+        icon="settings"
+        denied=${denied}
+        dialog=${(/** @type {()=>void} */ close) => html`<${AccountSettingsDialog} item=${item} close=${close} reload=${reload} />`}
+      />
+      <${AccountToggle}
+        id=${item.ref}
+        label=${item.name}
+        enabled=${enabled}
+        reload=${reload}
+        denied=${denied}
+      />`
+  }`;
+};
+
+/**
+ * @param {any} item - The integration
+ * @param {()=>void} reload - Refresh after a change
+ * @param {string|null} reason - Reason to review terms first
+ * @param {(item: any) => void} onSignIn - Opens its sign-in
+ * @returns {Markup} Actions between recovery and testing: an agent account's
+ * settings for owners, the integration's own page and a sign-in to renew
+ */
+const managementActions = (item, reload, reason, onSignIn) => {
   // A local model runtime has no page of its own, only its group's.
   const [path, target] = item.removable
     ? [integrationPath(item), item.name]
     : [sectionPath(sectionOf(item.group)), GROUP_TITLES[item.group]];
-  const actions = html` <a class="button small ghost" href=${href(path)}
-      ><${Icon} name="link" />Open ${target}</a
-    >
-    ${
-      item.group !== 'agent' &&
-      item.signIn &&
-      !needsSignIn(item) &&
-      item.status !== 'disabled'
-        ? html`<button
-            type="button"
-            class="small ghost"
-            onClick=${() => onSignIn(item)}
-          >
-            <${Icon} name="login" />Sign in again
-          </button>`
-        : null
-    }
-    <${RemoveAction} item=${item} reload=${reload} />`;
-  return item.group === 'agent' && isAdmin()
-    ? html`<${AgentSettings}
-        label=${label}
-        provider=${item.kind}
-        enabled=${item.removable ? undefined : item.status !== 'disabled'}
-        reload=${reload}
-        >${actions}<//
-      >`
-    : html`<${ActionMenu} label=${label} icon="settings">${actions}<//>`;
+
+  return html`
+    ${item.group === 'agent' && isAdmin() && agentActions(item, reload, reason)}
+    ${(item.removable || item.group !== 'agent') && item.status !== 'needs_setup' && html`<${CardAction} label=${`Open ${target}`} icon="link" denied=${reason} onClick=${() => navigate(path)} />`}
+    ${renewAction(item, onSignIn)}
+  `;
 };
 
 /**
- * An integration's actions in a list, the step it has left first. An agent
- * account's sign-in stays in view, another kind's only while it is needed.
+ * An integration's actions in a list, the step it has left first, with removal
+ * last and apart. A sign-in that is not waited on is an icon among them.
  *
  * @param {Omit<ItemProps, 'windows'>} props - The integration and its actions
  * @returns {Markup} The action row
@@ -362,16 +399,13 @@ const ItemActions = ({ item, reload, onSignIn, onPair }) => {
   const reason = needsReview(item) ? REVIEW_FIRST : null;
 
   return html`<${CardActions}
-    leading=${
-      reason
-        ? null
-        : html`<${NextStep} item=${item} onPair=${onPair} />
-            ${item.group === 'agent' || needsSignIn(item) ? html`<${SignInAction} item=${item} onSignIn=${onSignIn} />` : null}`
-    }
+    stacked=${item.group === 'agent'}
+    remove=${item.removable && html`<${ActionButton} class="small icon danger" label=${`Disconnect ${item.name}`} denied=${reason} opensDialog onClick=${() => disconnect(item, { reload, onRemoved: reload })}><${Icon} name="trash" /><//>`}
+    leading=${reason ? null : html`<${NextStep} item=${item} onPair=${onPair} />`}
   >
-    ${reason ? html`<${CardAction} label="Manage" icon="settings" denied=${reason} />` : html`<${Manage} item=${item} onSignIn=${onSignIn} reload=${reload} />`}
+    ${managementActions(item, reload, reason, onSignIn)}
     <${CardAction}
-      label="Test"
+      label=${`Test ${item.name}`}
       icon="check"
       denied=${reason}
       onClick=${() => runTest(item, reload)}
@@ -393,10 +427,11 @@ const PageActions = ({ item, reload, onSignIn, onRemoved, step, more }) => {
     ${item.group === 'agent' && isAdmin() ? html`<${ModelsAction} provider=${item.kind} />` : null}
     ${
       item.group === 'agent' && isAdmin()
-        ? html`<${AgentSettings}
-            label=${`Change ${item.name} default`}
+        ? html`<${AgentModels}
             provider=${item.kind}
             reload=${reload}
+            denied=${reason}
+            text="Default model"
           />`
         : null
     }
@@ -406,8 +441,7 @@ const PageActions = ({ item, reload, onSignIn, onRemoved, step, more }) => {
       onClick=${() => runTest(item, reload)}
       >Test<//
     >
-    <${SignInAction} item=${item} onSignIn=${onSignIn} />
-    ${more}
+    ${renewAction(item, onSignIn)} ${more}
     <${ActionMenu} label=${`More actions for ${item.name}`}>
       <${RemoveAction} item=${item} reload=${reload} onRemoved=${onRemoved} />
     <//>
@@ -416,17 +450,19 @@ const PageActions = ({ item, reload, onSignIn, onRemoved, step, more }) => {
 
 /**
  * One integration as a card: its kind, status, what uses it, and its
- * actions. Its detail comes from the server, with commands as code.
+ * actions, with a sign-in it waits on called out above them. Its detail comes
+ * from the server, with commands as code.
  *
  * @param {ItemProps} props - The integration, its usage, and what its actions
  * need
  * @returns {Markup} The card
  */
-export const IntegrationItem = ({ item, windows, reload, ...actions }) =>
+export const IntegrationItem = ({ item, check, windows, reload, ...actions }) =>
   html`<${IntegrationCard}
     kind=${item.kind}
     group=${item.group}
     name=${item.name}
+    select=${check}
     description=${html`<${InlineCode} text=${describeIntegration(item)} />`}
     status=${itemStatus(item)}
   >
@@ -434,9 +470,21 @@ export const IntegrationItem = ({ item, windows, reload, ...actions }) =>
     <${UsageLine} item=${item} />
     ${item.group === 'agent' && html`<${AgentDefault} provider=${item.kind} />`}
     <${TermsStatus} item=${item} reload=${reload} />
+    ${
+      signInPlace(item).leads &&
+      html`<div class="terms-callout row">
+        <${Icon} name="alert" /><strong>Sign-in needed</strong>
+        <${SignInButton} account=${item} onLogin=${actions.onSignIn} />
+      </div>`
+    }
     <${actions.onRemoved ? PageActions : ItemActions}
       item=${item}
       reload=${reload}
       ...${actions}
     />
   <//>`;
+
+/** @param {string} id - Integration
+ * @returns {Promise<any>} Connection result */
+export const testIntegration = id =>
+  api.post(`/integrations/${encodeURIComponent(id)}/test`);

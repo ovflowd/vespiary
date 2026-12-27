@@ -119,6 +119,32 @@ export const GpuKeepsPin = {
   },
 };
 
+/**
+ * A project added elsewhere sorts first while the form is open: the job still
+ * goes to the one the form showed.
+ *
+ * @type {StoryObj<typeof EnqueueForm>}
+ */
+export const ProjectAddedWhileOpen = {
+  render: () => {
+    const [names, change] = useState(['beta']);
+    return html`<${DraftProvider} scope="project-added">
+      <button type="button" onClick=${() => change(['alpha', 'beta'])}>
+        Add alpha
+      </button>
+      <${EnqueueForm}
+        projects=${names.map(name => ({ name }))}
+        onDone=${() => {}}
+      />
+    <//>`;
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByText('Add alpha'));
+    await canvas.findByRole('option', { name: 'alpha' });
+    await expect(canvas.getByLabelText(/Project/)).toHaveValue('beta');
+  },
+};
+
 /** @type {StoryObj<typeof EnqueueForm>} */
 export const RestoredProject = {
   render: () => {

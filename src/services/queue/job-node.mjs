@@ -2,7 +2,7 @@ import { conflict, notFound } from '#core/errors.mjs';
 import { toJson } from '#store/columns.mjs';
 import { sqlList } from '#store/sql.mjs';
 
-import { toJob } from '../job-model.mjs';
+import { hasUnpushedCommit, toJob } from '../job-model.mjs';
 import { schedulingMetadata } from './metadata.mjs';
 import { possibleTarget, targetOn } from './node-target.mjs';
 import { jobSubject, lockJob, reload } from './rows.mjs';
@@ -25,7 +25,9 @@ const askedNode = (root, work) => {
   const { metadata, nodeAffinity } = LOOP.includes(work.createdBy)
     ? root
     : work;
-  return metadata.keptOnNode === true ? null : nodeAffinity;
+  return metadata.keptOnNode === true || metadata.keptForCommit === true
+    ? null
+    : nodeAffinity;
 };
 
 /**
@@ -38,14 +40,48 @@ const isChosen = ({ nodeChosen, keptOnNode }) =>
   nodeChosen === true && keptOnNode !== true;
 
 /**
+ * Whether only the node of a finished job has its commit: the job made it and
+ * has not pushed it, or added nothing to a commit that a job made there and has
+ * not pushed. What a node reports can only keep work on that same node.
+ * @param {Pick<QueueDeps,'store'>} deps - Store
+ * @param {Pick<Job,'projectId'|'leaseNode'|'metadata'>} work - Finished job
+ * @returns {Promise<boolean>} True while no other node can get the commit
+ */
+export const holdsOnlyCopy = async (
+  { store },
+  { projectId, leaseNode, metadata }
+) => {
+  if (hasUnpushedCommit(metadata)) {
+    return true;
+  }
+  const { commit, commits, pushed } = metadata;
+  const unchanged = hasUnpushedCommit({ commit, commits: 1, pushed });
+  if (commits !== 0 || !unchanged || !leaseNode) {
+    return false;
+  }
+  // The commit is hexadecimal, so it holds no wildcard.
+  const rows = await store.all(
+    'SELECT metadata FROM jobs WHERE project_id=? AND lease_node=? AND CAST(metadata AS TEXT) LIKE ?',
+    [projectId, leaseNode, `%${commit}%`]
+  );
+  return rows.some(row => {
+    const made = schedulingMetadata(row);
+    return made.commit === commit && hasUnpushedCommit(made);
+  });
+};
+
+/**
  * Where the next job of a work item can run: on the node with the only copy
  * of the commit until that is on the Git host, then wherever was asked for.
+ * @param {Pick<QueueDeps,'store'>} deps - Store
  * @param {Job} root - First job of the work item
  * @param {Job} work - Its newest work
- * @returns {string|null} The node, or null for any
+ * @returns {Promise<string|null>} The node, or null for any
  */
-export const nextNode = (root, work) =>
-  work.metadata.pushed ? askedNode(root, work) : work.leaseNode;
+export const nextNode = async (deps, root, work) => {
+  const local = await holdsOnlyCopy(deps, work);
+  return local ? work.leaseNode : askedNode(root, work);
+};
 
 /**
  * @param {QueueDeps} deps - Store
@@ -86,12 +122,20 @@ export const boundToNode = async (deps, row) => {
     return true;
   }
   const item = await workOf(deps, row);
-  const { commit, pushed } = item?.work.metadata ?? {};
-  return (
-    typeof commit === 'string' &&
-    !pushed &&
-    item?.work.leaseNode === row.node_affinity
-  );
+  const { commit, commits, pushed } = item?.work.metadata ?? {};
+  if (
+    !item ||
+    typeof commit !== 'string' ||
+    pushed ||
+    item.work.leaseNode !== row.node_affinity
+  ) {
+    return false;
+  }
+  if (commits !== 0) {
+    return true;
+  }
+  const local = await holdsOnlyCopy(deps, item.work);
+  return local;
 };
 
 /**
@@ -119,11 +163,30 @@ export const rerunNode = async (deps, row) => {
     return askedNode(job, job);
   }
   const item = await workOf(deps, row);
-  return item ? nextNode(item.root, item.work) : job.nodeAffinity;
+  if (!item) {
+    return job.nodeAffinity;
+  }
+  const node = await nextNode(deps, item.root, item.work);
+  return node;
 };
 
 /**
- * Let go of jobs of the review loop that waited for a commit which is on the
+ * A job that changed nothing is never pushed itself, so its commit counts.
+ * @param {QueueDeps} deps - Store
+ * @param {Job} work - Finished job
+ * @returns {Promise<boolean>} Whether what continues it can leave its node
+ */
+const isOnHost = async (deps, work) => {
+  const { pushed, commits } = work.metadata;
+  if (!pushed && commits !== 0) {
+    return false;
+  }
+  const local = await holdsOnlyCopy(deps, work);
+  return !local;
+};
+
+/**
+ * Let go of jobs that waited for a commit which is on the
  * Git host by now, or whose node nobody asked for. One that cannot run
  * elsewhere stays, and moving it by hand says why.
  * @param {QueueDeps} deps - Lease transaction
@@ -131,18 +194,28 @@ export const rerunNode = async (deps, row) => {
 export const freeNodes = async deps => {
   const { store, tx, clock } = deps;
   const rows = await store.all(
-    `SELECT * FROM jobs WHERE state = 'queued' AND node_affinity IS NOT NULL AND created_by IN ${sqlList(LOOP)}`,
+    `SELECT * FROM jobs WHERE state = 'queued' AND node_affinity IS NOT NULL AND (created_by IN ${sqlList(LOOP)} OR parent_id IS NOT NULL)`,
     LOOP
   );
   for (const row of rows) {
-    if (hasEdits(row) || isChosen(schedulingMetadata(row))) {
+    const metadata = schedulingMetadata(row);
+    const managed = LOOP.includes(row.created_by);
+    if (
+      (!managed && metadata.keptForCommit !== true) ||
+      hasEdits(row) ||
+      isChosen(metadata)
+    ) {
       continue;
     }
     const item = await workOf(deps, row);
-    if (!item?.work.metadata.pushed) {
+    if (!item) {
       continue;
     }
-    const node = askedNode(item.root, item.work);
+    const released = await isOnHost(deps, item.work);
+    if (!released) {
+      continue;
+    }
+    const node = managed ? askedNode(item.root, item.work) : null;
     if (node === row.node_affinity) {
       continue;
     }
@@ -196,6 +269,7 @@ export const setNode = async (deps, id, nodeId, { by }) => {
     const target = await targetOn(deps, row, nodeId);
     const { model, effort, node_targets: targets } = target;
     delete metadata.keptOnNode;
+    delete metadata.keptForCommit;
     metadata.nodeChosen = true;
     await store.run(
       'UPDATE jobs SET node_affinity = ?, model = ?, effort = ?, node_targets = ?, metadata = ?, updated_at = ? WHERE id = ?',
@@ -222,3 +296,39 @@ export const nodeNames = async ({ store }, ids) => {
   );
   return new Map(rows.map(row => [String(row.id), String(row.name)]));
 };
+
+/** Older queues recorded the input without pinning its node. Check again
+ * before routing, including on retries and during rolling upgrades.
+ * @param {QueueDeps} deps - Queue
+ * @param {Row} row - Candidate
+ * @param {string} node - Node asking for work
+ * @returns {Promise<boolean>} Whether this node can get the saved commit
+ */
+export async function hasSource(deps, row, node) {
+  if (!row.parent_id) {
+    return true;
+  }
+  const metadata = schedulingMetadata(row);
+  const commit =
+    row.kind === 'review' ? metadata.reviewCommit : metadata.fixCommit;
+  if (typeof commit !== 'string') {
+    return true;
+  }
+  const parent = await deps.store.get(
+    'SELECT lease_node,metadata FROM jobs WHERE id=? AND project_id=?',
+    [row.parent_id, row.project_id]
+  );
+  if (!parent?.lease_node || parent.lease_node === node) {
+    return true;
+  }
+  const saved = schedulingMetadata(parent);
+  if (saved.commit !== commit) {
+    return true;
+  }
+  const local = await holdsOnlyCopy(deps, {
+    projectId: String(row.project_id),
+    leaseNode: String(parent.lease_node),
+    metadata: saved,
+  });
+  return !local;
+}

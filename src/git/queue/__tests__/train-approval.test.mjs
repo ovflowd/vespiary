@@ -98,11 +98,12 @@ async function deletion(repo, queued) {
   if (queued) {
     parentId = await add(reviewed);
   } else {
-    const parent = await repo.ctx.services.queue.enqueue(
-      { ...input, branch: 'parent' },
-      actor
-    );
-    await finish('Done', { commit: reviewed, baseCommit: base });
+    const parent = await repo.ctx.services.queue.enqueue(input, actor);
+    await finish('Done', {
+      commit: reviewed,
+      mergeBranch: 'parent',
+      baseCommit: base,
+    });
     parentId = parent.id;
   }
   await run('branch', '-f', 'main', reviewed);
@@ -253,7 +254,7 @@ for (const scenario of [
         land: { enabled: true, requireSignature: false },
       },
     });
-    const work = await queue.enqueue({ ...input, branch: 'topic' }, actor);
+    const work = await queue.enqueue(input, actor);
     await finish('Done', {
       commit: head,
       baseCommit: base,
@@ -476,11 +477,13 @@ for (const mergeMethod of ['squash', 'rebase', 'keep']) {
     const repo = await setup(t, { mergeMethod });
     const { add, step, run, finish, base, input, actor } = repo;
     const rejected = await addFile(repo, base, 'secret');
-    const work = await t.services.queue.enqueue(
-      { ...input, branch: 'secret' },
-      actor
-    );
-    await finish('Done', { commit: rejected, baseCommit: base, pushed: true });
+    const work = await t.services.queue.enqueue(input, actor);
+    await finish('Done', {
+      commit: rejected,
+      mergeBranch: 'secret',
+      baseCommit: base,
+      pushed: true,
+    });
     const tree = await run('rev-parse', `${base}^{tree}`);
     const drop = await run('commit-tree', tree, '-p', rejected, '-m', 'drop');
     const fixed = await addFile(repo, drop, 'fixed');

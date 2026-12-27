@@ -34,12 +34,13 @@ export const enrollment = async (
   const head = 'a'.repeat(40);
   const finish = completeQueuedJob(queue, source);
   await control(ctx, { action: 'pause', id: p.id }, 'owner', true);
-  const work = await queue.enqueue({ ...input, branch: 'topic' }, actor);
+  const work = await queue.enqueue(input, actor);
   if (stop) {
     await t.services.reviews.stop(work.id);
   }
   await finish('Done', {
     commit: head,
+    mergeBranch: `vespiary/${work.id}`,
     pushed,
     pullRequest: { number: 1, state: 'open' },
   });

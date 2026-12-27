@@ -69,7 +69,7 @@ function Members({ first, row, colspan }) {
 }
 
 /**
- * @param {{members:any[],filtered:boolean,selection:(members:any[])=>{checked:boolean,partial:boolean,toggle:(()=>void)|null},columnCount:number,decide?:boolean,admin:boolean,detail:boolean,refresh:()=>void}} props - Server group
+ * @param {{members:any[],filtered:boolean,selection:(members:any[])=>{checked:boolean,partial:boolean,toggle:((event:MouseEvent)=>void)|null},columnCount:number,decide?:boolean,admin:boolean,detail:boolean,refresh:()=>void}} props - Server group
  * @returns {Markup} A single finding row or an expandable group of related
  * findings
  */
@@ -124,7 +124,7 @@ export function FindingGroup({ members, filtered, selection, ...props }) {
 }
 
 /**
- * @param {{item:any,detail:boolean,decide?:boolean,columnCount:number,admin:boolean,checked:boolean,toggle:(()=>void)|null,refresh:()=>void}} props - One finding
+ * @param {{item:any,detail:boolean,decide?:boolean,columnCount:number,admin:boolean,checked:boolean,toggle:((event:MouseEvent)=>void)|null,refresh:()=>void}} props - One finding
  * @returns {Markup} A finding's main row and expandable details
  */
 export function FindingRow({

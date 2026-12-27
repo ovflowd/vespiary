@@ -174,12 +174,14 @@ const componentTexts = node => {
     case 'PageActions':
     case 'SignInAction':
       return texts(node.type(node.props));
-    case 'Manage':
-      return ['Manage'];
+    case 'ActionButton':
+      return node.props.label ? [node.props.label] : texts(node.props.children);
     case 'CardAction':
       return [node.props.label];
     default:
-      return [node.props?.leading, node.props?.children].flat().flatMap(texts);
+      return [node.props?.leading, node.props?.children, node.props?.remove]
+        .flat()
+        .flatMap(texts);
   }
 };
 
@@ -238,7 +240,7 @@ describe('integration card', () => {
     assert.ok(!card({ signIn: true }).includes('Sign in again'));
   });
 
-  it('keeps guided renewal visible outside Manage for owners', t => {
+  it('keeps guided renewal in view for owners', t => {
     const previous = authState.value;
     t.after(() => {
       authState.value = previous;
@@ -318,8 +320,8 @@ describe('integration card', () => {
     );
   });
 
-  it('keeps removal and runtime settings behind Manage', () => {
-    assert.ok(!card({}).includes('Disconnect'));
+  it('separates account removal and omits it for local runtimes', () => {
+    assert.ok(card({}).includes('Disconnect default'));
     const runtime = card({
       id: 'agent:ollama',
       ref: 'ollama',
@@ -327,8 +329,7 @@ describe('integration card', () => {
       name: 'Ollama',
       removable: false,
     });
-    assert.ok(!runtime.includes('Disconnect'));
-    assert.ok(runtime.includes('Manage'));
+    assert.ok(!runtime.includes('Disconnect Ollama'));
   });
 });
 
@@ -339,10 +340,10 @@ describe('a step left to do', () => {
     const text = card(UNPAIRED);
     assert.ok(text.includes('Pair'));
     assert.ok(
-      text.indexOf('Pair') < text.indexOf('Test'),
+      text.indexOf('Pair') < text.indexOf('Test Team'),
       'the step comes first'
     );
-    assert.ok(text.includes('Manage'));
+    assert.ok(text.includes('Open Team'));
   });
 
   it('pairs nothing that does not pair by QR code, or is not unpaired', () => {
@@ -352,7 +353,7 @@ describe('a step left to do', () => {
     assert.ok(!card({ ...UNPAIRED, status: 'failing' }).includes('Pair'));
   });
 
-  it('keeps Manage available alongside Set up', () => {
+  it('avoids a second link alongside Set up', () => {
     const text = card({
       id: 'file:web',
       ref: 'web',
@@ -361,8 +362,8 @@ describe('a step left to do', () => {
       status: 'needs_setup',
     });
     assert.ok(text.includes('Set up'));
-    assert.ok(text.indexOf('Set up') < text.indexOf('Test'));
-    assert.ok(text.includes('Manage'));
+    assert.ok(text.indexOf('Set up') < text.indexOf('Test default'));
+    assert.ok(!text.includes('Open default'));
     assert.ok(!card({}).includes('Set up'));
   });
 });

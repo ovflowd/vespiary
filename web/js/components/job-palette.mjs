@@ -60,7 +60,7 @@ const JobCommands = ({ close }) => {
               onClick=${close}
             />
             <div class="row small muted">
-              <${StateBadge} state=${job.state} />
+              <${StateBadge} state=${job.state} startedAt=${job.startedAt} />
               <span>
                 ${projectNames.get(job.projectId)}
                 <${Time} at=${job.createdAt} compact />

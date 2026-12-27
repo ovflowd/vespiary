@@ -334,6 +334,49 @@ git merge -q --no-edit $(git for-each-ref --format='%(refname)' refs/heads/vespi
     }
   });
 
+  for (const path of [false, true]) {
+    it(`signs the drafts and the merge after a mid-job update of the base, and leaves the target's commits as they are${path ? ' in a folder' : ''}`, async t => {
+      // The target gains commits while the job runs, which the job has not
+      // merged when it ends.
+      const { source, executor, signed, enqueue, settled } = await project(t, {
+        path,
+        script: repo => `test -f ${repo}/.git/moved || {
+  touch ${repo}/.git/moved; ${commit('one')}(cd ${repo}
+    for name in first second; do
+      echo $name > $name.txt; git add $name.txt
+      GIT_COMMITTER_NAME=Somebody git commit -qm "from main: $name"
+    done)
+}`,
+      });
+      const { id } = await enqueue();
+      await executor.start();
+      const { metadata } = await settled(id);
+      const main = git(source, ['rev-parse', 'main']);
+      const own = log(source, `main..${metadata.commit}`);
+      assert.equal(own.length, 2);
+      for (const sha of own) {
+        assert.ok(signed(source, sha), sha);
+      }
+      assert.deepEqual(
+        new Set(log(source, `main..${metadata.commit}`, '%cn <%ce>')),
+        new Set([PROFILE])
+      );
+      assert.equal(
+        git(source, ['log', '-1', '--format=%P', metadata.commit]),
+        `${own[0]} ${main}`
+      );
+      const upstream = log(source, main, '%s|%cn|%H').slice(-2);
+      assert.deepEqual(
+        upstream.map(line => line.split('|').slice(0, 2).join('|')),
+        ['from main: first|Somebody', 'from main: second|Somebody']
+      );
+      for (const line of upstream) {
+        const sha = line.split('|')[2];
+        assert.ok(!signed(source, sha), sha);
+      }
+    });
+  }
+
   it('signs a commit under a name in the clone when the host is away at the end', async t => {
     const { h, source, repo, executor, signed, enqueue, settled } =
       await project(t, {

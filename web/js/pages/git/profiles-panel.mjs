@@ -15,6 +15,7 @@ import { SectionHeader } from '../../components/ui/section-header.mjs';
 import { UserLink } from '../../components/user-link.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { useListActions, testCommand } from '../../lib/list-actions.mjs';
 import { toast, toastError } from '../../lib/toast.mjs';
 import { ProfileForm } from './profile-form.mjs';
 import { CheckBadge, runProfileCheck } from './shared.mjs';
@@ -75,13 +76,13 @@ const removeProfile = async profile => {
 /**
  * One profile row.
  *
- * @param {{ profile: any, edit: () => void, reload: () => Promise<void> }} props - Profile and actions
+ * @param {{ profile: any, check:Markup,edit: () => void, reload: () => Promise<void> }} props - Profile and actions
  * @returns {Markup} The row
  */
-const ProfileRow = ({ profile, edit, reload }) =>
+const ProfileRow = ({ profile, check, edit, reload }) =>
   html`<tr id=${`git-profiles-${profile.id}`} tabindex="-1">
     <th scope="row">
-      ${profile.name}
+      ${check}${profile.name}
       <div class="muted small">
         ${[profile.isDefault && 'Default', ...profile.hosts].filter(Boolean).join(' · ')}
       </div>
@@ -130,6 +131,7 @@ export const ProfilesPanel = ({ data, loading, reload }) => {
   const [editing, setEditing] = useState(/** @type {any} */ (null));
   /** @type {any[]} */
   const profiles = data?.profiles ?? [];
+  const bulk = useListActions(profiles, [testCommand(runProfileCheck)], reload);
   /** Closes the dialog and reloads. */
   const close = () => {
     setEditing(null);
@@ -152,13 +154,13 @@ export const ProfilesPanel = ({ data, loading, reload }) => {
       empty=${!loading && profiles.length === 0}
       fallback=${html`<${Card}><${Empty} title="No profiles yet">Without one, commits use each node’s executor.gitUser. A default profile applies on every node, satellites included.<//><//>`}
     >
-      <${RowCards}
+      ${bulk.bar}<${RowCards}
         busy=${loading}
         card=${true}
         caption="Git profiles"
         columns=${['Profile', 'Commits as', 'Signing', 'Last test', ACTIONS_COLUMN]}
       >
-        ${profiles.map(profile => html`<${ProfileRow} key=${profile.id} profile=${profile} edit=${() => setEditing(profile)} reload=${reload} />`)}
+        ${profiles.map(profile => html`<${ProfileRow} check=${bulk.check(profile)} key=${profile.id} profile=${profile} edit=${() => setEditing(profile)} reload=${reload} />`)}
       <//>
     <//>
     <${Modal}

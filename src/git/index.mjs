@@ -1,6 +1,7 @@
+import { getTunnelHub } from '#cluster/tunnel/hub.mjs';
 import { isVespiaryError } from '#core/errors.mjs';
 import { every, stopTimers } from '#core/schedule.mjs';
-import { pushJob } from '#executor/push-job.mjs';
+import { pushJob, servePushes } from '#executor/push-job.mjs';
 
 import { sweepBranches } from './branches/cleanup.mjs';
 import { startObserver } from './ci/observer.mjs';
@@ -76,17 +77,43 @@ const pollQueue = (ctx, signal) =>
   );
 
 /**
+ * Publication has a timer of its own: a slow push must not hold up reviews.
+ *
  * @param {ModuleContext} ctx - Daemon
  * @returns {NodeJS.Timeout}
- * The handle for stopping review and push-recovery polling.
+ * The handle for stopping push-recovery polling.
+ */
+const pollRecovery = ctx =>
+  every(
+    5000,
+    async () => {
+      if (ctx.config.cluster.mode === 'member') {
+        await servePushes(ctx);
+      }
+      const hub = getTunnelHub(ctx);
+      await ctx.services.reviews.recoverPushes(
+        node =>
+          node === ctx.nodeId ||
+          Boolean(
+            hub &&
+            hub.connected(node) &&
+            hub.info(node).ops?.includes('git.saved')
+          ),
+        id => pushJob(ctx, id)
+      );
+    },
+    err => ctx.log.warn({ err }, 'Publication retry failed')
+  );
+
+/**
+ * @param {ModuleContext} ctx - Daemon
+ * @returns {NodeJS.Timeout}
+ * The handle for stopping review polling.
  */
 const pollReviews = ctx =>
   every(
     5000,
     async () => {
-      await ctx.services.reviews.recoverPushes(ctx.nodeId, id =>
-        pushJob(ctx, id)
-      );
       if (ctx.isLeader()) {
         await ctx.services.reviews.tick();
       }
@@ -163,6 +190,7 @@ const startTimers = (ctx, deps, signal) => {
     observer,
     every(CREDENTIAL_RETRY_MS, () => refreshCliAccounts(deps, true), warn),
     refresh,
+    pollRecovery(ctx),
     pollReviews(ctx),
     pollFollowups(ctx),
     pollLoops(ctx),

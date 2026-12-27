@@ -3,6 +3,7 @@ import {
   forbidden,
   hasErrorCode,
   isVespiaryError,
+  TOKEN_REFUSED,
   unauthenticated,
 } from '#core/errors.mjs';
 
@@ -39,7 +40,7 @@ const tokenNode = async (ctx, bearer) => {
   const token = await ctx.services.tokens.verify(bearer);
 
   if (!token) {
-    throw unauthenticated('invalid or expired token');
+    throw unauthenticated(TOKEN_REFUSED);
   }
 
   if (token.role !== 'node') {

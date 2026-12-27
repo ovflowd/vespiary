@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { isVespiaryError } from '#core/errors.mjs';
-import { scrubError, scrubText } from '#core/scrub.mjs';
+import { scrubError } from '#core/scrub.mjs';
 import { CREDENTIAL_RETRY_MS } from '#git/credential-wait.mjs';
 import { mainModel } from '#providers/usage.mjs';
 import { RESULT_SUMMARY_CHARS } from '#web/lib/constants.mjs';
@@ -9,12 +9,17 @@ import { RESULT_SUMMARY_CHARS } from '#web/lib/constants.mjs';
 import { returnLogin } from './account-lending.mjs';
 import { cleanup, removeCredentials } from './cleanup.mjs';
 import { fail, wasSignedOut } from './finish-failure.mjs';
-import { integrationBase } from './integration-job.mjs';
+import {
+  generatorFailure,
+  integrationBase,
+  integrationResult,
+} from './integration-job.mjs';
 import { canFinish, endWaits, holdUnsaved } from './jail-health.mjs';
-import { reportForged, beginFinishing } from './job-end.mjs';
+import { reportForged, beginFinishing, waitForEnd } from './job-end.mjs';
 import { readStatus } from './job-files.mjs';
-import { saveUsage } from './job-usage.mjs';
+import { recordUsage } from './job-usage.mjs';
 import { named } from './landing-rule.mjs';
+import { resumeWork } from './launch.mjs';
 import { stopLeft } from './leftovers.mjs';
 import { checkTarget } from './moved-target.mjs';
 import { bestEffort } from './runtime.mjs';
@@ -28,7 +33,7 @@ import { settle } from './settle.mjs';
 import { proposeSourceWrite } from './sources.mjs';
 import { saveState } from './state.mjs';
 
-/** @import {ReplayReport} from './conflict-hunks.mjs' */
+/** @import {TargetResult} from './moved-target.mjs' */
 /**
  * @import {
  *   Failure,
@@ -38,27 +43,6 @@ import { saveState } from './state.mjs';
  *   Workspace,
  * } from './types.d.ts'
  */
-/**
- * Records the job's usage once: a restart that finishes the job again must not
- * count it twice.
- *
- * @param {ExecutorRuntime} runtime - The executor runtime
- * @param {TrackedJob} item - The job
- * @param {JobStatus | null} status - Its status, which carries the usage
- * @returns {Promise<void>}
- */
-const recordUsage = async (runtime, item, status) => {
-  if (!status || item.state.usageRecorded) {
-    return;
-  }
-
-  await item.usageWrite;
-  item.state.usageRecorded = await saveUsage(runtime, item, status.usage, true);
-  if (item.state.usageRecorded) {
-    await saveState(runtime.paths, item);
-  }
-};
-
 /**
  * Records the usage windows the run reported for its account (or for the
  * provider's own login when it ran with none).
@@ -121,8 +105,17 @@ const afterExit = async (runtime, item, status) => {
     { what: "return the job's login", jobId: item.id },
     () => loginBack(runtime, item, status)
   );
-  await removeCredentials(runtime, item);
-  await recordUsage(runtime, item, status);
+  // Only a successful turn can still need its provider home. A failed
+  // usage write can leave this wrapper on disk until the next daemon start.
+  let saved = false;
+  try {
+    await recordUsage(runtime, item, status);
+    saved = true;
+  } finally {
+    if (!saved || !item.continuation || !succeeded(item, status)) {
+      await removeCredentials(runtime, item);
+    }
+  }
   await recordWindows(runtime, item, status);
   const findings = await runtime.workspaces.repair({
     commonDir: workspace?.commonDir ?? null,
@@ -188,6 +181,41 @@ const completedMemory = (item, status) => ({
   oom: false,
 });
 
+/** @param {ExecutorRuntime} runtime - Worker
+ * @param {TrackedJob} item - Finished job
+ * @param {JobStatus} status - Provider result
+ * @returns {Promise<TargetResult | 'resumed' | false>} Publication decision
+ */
+const refresh = async (runtime, item, status) => {
+  // A recheck that passed had no agent turn, so it wrote no report of its own.
+  if (status.rechecked && item.state.previousReport !== undefined) {
+    status.resultText = item.state.previousReport;
+  }
+  const target = await checkTarget(runtime, item, status.sessionId);
+  if (target.resume) {
+    try {
+      await resumeWork(
+        runtime,
+        item,
+        target.resume,
+        target.checksFirst ? status : undefined
+      );
+      return 'resumed';
+    } catch (error) {
+      const ended = await waitForEnd(runtime, item);
+      if (!ended) {
+        return false;
+      }
+      target.failure = {
+        baseMoved: true,
+        retryable: true,
+        error: scrubError(error),
+      };
+    }
+  }
+  return target;
+};
+
 /**
  * Saves the branch and completes the job.
  *
@@ -195,11 +223,17 @@ const completedMemory = (item, status) => ({
  * @param {TrackedJob} item - The job
  * @param {{ status: JobStatus, metadata: Record<string, unknown> }} outcome
  * - Its status and result metadata
- * @returns {Promise<boolean>} Whether the result was recorded (false: the next
+ * @returns {Promise<boolean | 'resumed'>} Whether the result was recorded (false: the next
  * start does it)
  */
 const succeed = async (runtime, item, { status, metadata }) => {
-  const target = await checkTarget(runtime, item);
+  const target = await refresh(runtime, item, status);
+  if (!target || target === 'resumed') {
+    return target;
+  }
+  if (item.continuation) {
+    await removeCredentials(runtime, item);
+  }
   recordMetadata(item, status, metadata);
   Object.assign(metadata, target.moved);
   let failure = target.failure ?? generatorFailure(item, status);
@@ -306,7 +340,7 @@ const succeeded = (item, status) =>
  * @param {TrackedJob} item - The job
  * @param {{ status: JobStatus | null, metadata: Record<string, unknown> }} outcome
  * - Its status and result metadata
- * @returns {Promise<boolean>} Whether the result was recorded
+ * @returns {Promise<boolean | 'resumed'>} Whether the result was recorded
  */
 const conclude = async (runtime, item, { status, metadata }) => {
   const { state } = item;
@@ -360,8 +394,30 @@ const putOff = async (runtime, item) => {
       () => saveState(runtime.paths, item)
     );
   }
+  item.continuation = undefined;
   item.waitsForGit = true;
   item.finishing = false;
+};
+
+/**
+ * A push that waits for a credential is tried again later. Anything else waits
+ * only while the sandbox cannot take it.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {{ error: unknown, started: number }} failed - The error, and when
+ * this attempt began
+ * @returns {Promise<boolean>} Whether finishing is put off
+ */
+const waitsAfter = async (runtime, item, { error, started }) => {
+  if (error instanceof PendingPush) {
+    item.nextEndAt = started + CREDENTIAL_RETRY_MS;
+
+    return true;
+  }
+  const waits = await endWaits(runtime, item, error);
+
+  return waits;
 };
 
 /**
@@ -403,6 +459,7 @@ export const finish = async (runtime, item) => {
 
   /** @type {Record<string, unknown>} */
   const metadata = {};
+  /** @type {boolean | 'resumed'} */
   let recorded = true;
   let waits = false;
   try {
@@ -425,71 +482,17 @@ export const finish = async (runtime, item) => {
 
     recorded = await conclude(runtime, item, { status, metadata });
   } catch (error) {
-    if (error instanceof PendingPush) {
-      item.nextEndAt = started + CREDENTIAL_RETRY_MS;
-      waits = true;
-    } else {
-      waits = await endWaits(runtime, item, error);
-    }
+    waits = await waitsAfter(runtime, item, { error, started });
     if (!waits) {
       await finishFailed(runtime, item, { error, metadata });
     }
   } finally {
     if (waits) {
       await putOff(runtime, item);
-    } else if (recorded) {
+    } else if (recorded === true) {
       await cleanup(runtime, item);
-    } else {
+    } else if (!recorded) {
       runtime.release(item);
     }
-  }
-};
-
-/** @param {TrackedJob} item - Completed executor work
- * @param {Record<string, unknown>} metadata - Git outcome
- * @returns {string | undefined}
- * The integration status used by the merge queue to classify the result.
- */
-const integrationResult = (item, metadata) => {
-  const { job } = item.state;
-  if (job.createdBy === 'merge-queue' && job.metadata.deterministic === true) {
-    if (metadata.gitError) {
-      return String(metadata.gitError);
-    }
-    if (
-      /** @type {ReplayReport|undefined} */ (metadata.replay)?.hunks.some(
-        h => h.resolution === undefined
-      )
-    ) {
-      return 'CONFLICT';
-    }
-    return metadata.committed
-      ? 'INTEGRATED'
-      : 'INTEGRATED\nEQUIVALENCE: COMPLETE';
-  }
-};
-
-/** The failed regeneration command, which its job reports instead of a branch.
- * @param {TrackedJob} item - Active job
- * @param {JobStatus} status - Command results
- * @returns {Failure | undefined} Reason, if any command failed */
-const generatorFailure = (item, status) => {
-  const { createdBy, metadata } = item.state.job;
-  if (createdBy !== 'merge-queue' || !metadata?.generateFrom) {
-    return;
-  }
-  const report = status.mergeReport ?? [];
-  const { checks } = metadata;
-  const failed = report.findIndex(result => result !== 'ok');
-  if (failed !== -1) {
-    const command = scrubText(checks[failed]?.join(' ') ?? '');
-    const code = report[failed].split('-', 1)[0];
-    const problem = status.checkProblems?.[failed];
-    return {
-      error: `Regeneration failed: ${problem || `${command} (exit code ${code})`}`,
-    };
-  }
-  if (!report.length || report.length !== checks.length) {
-    return { error: 'Regeneration failed: missing command results' };
   }
 };

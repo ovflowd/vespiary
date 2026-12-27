@@ -1,5 +1,6 @@
-import { expect, fn, within } from 'storybook/test';
+import { expect, fn, spyOn, within } from 'storybook/test';
 
+import { api } from '../../lib/api.mjs';
 import { ago } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { IntegrationItem } from '../../pages/integrations/card.mjs';
@@ -60,6 +61,10 @@ export const LocalOperator = {
 
 /** @type {StoryObj<typeof TermsStatus>} */
 export const Card = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({ models: [] });
+    return () => get.mockRestore();
+  },
   render: () =>
     html`<div class="integration-grid">
       <${IntegrationItem}
@@ -83,7 +88,14 @@ export const Card = {
     await expect(
       canvas.getByRole('button', { name: 'Review terms' })
     ).toBeEnabled();
-    for (const name of ['Test', 'Manage']) {
+    for (const name of [
+      'Test Daily',
+      'Account settings for Daily',
+      'Models for GitHub Copilot',
+      'Provider settings for all GitHub Copilot accounts',
+      'Disable Daily',
+      'Disconnect Daily',
+    ]) {
       const control = canvas.getByRole('button', { name });
       await expect(control).toHaveAttribute('aria-disabled', 'true');
       await expect(control).toHaveAccessibleDescription(

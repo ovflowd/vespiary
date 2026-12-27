@@ -121,6 +121,25 @@ export const unauthenticated = message =>
   new VespiaryError('E_UNAUTHENTICATED', message);
 
 /**
+ * What a server says of a bearer token it will not take: unknown, revoked or
+ * expired. A satellite stops its jobs on it, against primaries of any version,
+ * so the text stays.
+ */
+export const TOKEN_REFUSED = 'invalid or expired token';
+
+/**
+ * Whether a server refused the token itself. Other `E_UNAUTHENTICATED` errors,
+ * such as for a request whose token a proxy dropped, say nothing of it.
+ *
+ * @param {unknown} error - Anything thrown
+ * @returns {boolean} True for a refusal of the token
+ */
+export const isTokenRefusal = error =>
+  isVespiaryError(error) &&
+  error.code === 'E_UNAUTHENTICATED' &&
+  error.message === TOKEN_REFUSED;
+
+/**
  * An `E_UNAVAILABLE` error, for a dependency that cannot be reached.
  *
  * @param {string} message - What is unavailable

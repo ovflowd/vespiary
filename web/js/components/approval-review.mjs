@@ -9,6 +9,7 @@ import { Modal } from './dialog.mjs';
 import { LogBox } from './log-box.mjs';
 import { Markdown } from './markdown.mjs';
 import { Badge } from './ui/badge.mjs';
+import { DataTable } from './ui/data-table.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 /** Keep the complete revision available without putting it in the layout.
@@ -74,25 +75,22 @@ function RoundTable({ detail }) {
       </div>`
     }<strong>Review rounds</strong> ${
       rounds.length > 0 && complete
-        ? html`<table class="small approval-rounds">
-            <thead>
-              <tr>
-                ${['Round', 'Result', 'Findings'].map(label => html`<th scope="col">${label}</th>`)}
-              </tr>
-            </thead>
-            <tbody>
-              ${rounds.map(
-                (r, i) =>
-                  html`<tr>
-                    <th scope="row">
-                      <a href=${href(jobPath(r.jobId))}>Round ${i + 1}</a>
-                    </th>
-                    <td><${Badge}>${reviewVerdictLabel(r.result)}<//></td>
-                    <td>${findings(r)}</td>
-                  </tr>`
-              )}
-            </tbody>
-          </table>`
+        ? html`<${DataTable}
+            class="table-wrap small"
+            caption="Review rounds"
+            columns=${['Round', 'Result', 'Findings']}
+          >
+            ${rounds.map(
+              (r, i) =>
+                html`<tr>
+                  <th scope="row">
+                    <a href=${href(jobPath(r.jobId))}>Round ${i + 1}</a>
+                  </th>
+                  <td><${Badge}>${reviewVerdictLabel(r.result)}<//></td>
+                  <td>${findings(r)}</td>
+                </tr>`
+            )}
+          <//>`
         : html`<pre>${detail.history}</pre>`
     }`;
 }

@@ -3,17 +3,17 @@ import { useRef, useState } from 'preact/hooks';
 import { ChannelForm } from '../../components/channels/channel-form.mjs';
 import { ChannelProposal } from '../../components/channels/channel-proposal.mjs';
 import { ChecksProposal } from '../../components/checks-proposal.mjs';
-import {
-  actionDescription,
-  DecisionCard,
-  opensOwnerDialog,
-  optionLabel,
-} from '../../components/decision-card.mjs';
+import { DecisionCard } from '../../components/decision-card.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
 import { Notice } from '../../components/notice.mjs';
 import { pendingReviews, reviewExisting } from '../../components/terms.mjs';
 import { api } from '../../lib/api.mjs';
+import {
+  actionDescription,
+  opensOwnerDialog,
+  optionLabel,
+} from '../../lib/decision-options.mjs';
 import { fallbackStore } from '../../lib/draft-store.mjs';
 import { platformLabel } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
@@ -28,7 +28,7 @@ import { SignIn } from '../accounts/sign-in/dialog.mjs';
 
 /** @import { OpenOne } from '../../lib/use-approval-detail.mjs' */
 /** @import { Markup } from '../../types.d.ts' */
-/** @import { DecisionOption } from '../../components/decision-card.mjs' */
+/** @import { DecisionOption } from '../../lib/decision-options.mjs' */
 /** @typedef {{account:any,resolve:(answer:boolean)=>void}} CredentialRequest */
 /** @typedef {{action:NonNullable<DecisionOption['action']>,channels:any[],resolve:(answer:boolean)=>void}} ChannelRequest */
 

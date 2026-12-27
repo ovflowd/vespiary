@@ -37,7 +37,7 @@ import { readJobReport } from './job/job-report.mjs';
 import { LogView } from './job/log-view.mjs';
 import { PushNotice } from './job/push-notice.mjs';
 import { UsageAndLoad } from './job/usage-and-load.mjs';
-import { MemoryLinks } from './memory.mjs';
+import { MemoryLinks } from './memory/links.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
 
@@ -320,6 +320,17 @@ export const JobPage = ({ id }) => {
 };
 
 /**
+ * @param {{reason?:string}} props - Why the merge queue did not take approved work
+ * @returns {any} Markup for the notice, or nothing.
+ */
+const RefusalNotice = ({ reason }) =>
+  reason
+    ? html`<${Notice} tone="warn" role="status">
+        <p>Approved, but not queued: ${dropReason(reason)}.</p>
+      <//>`
+    : null;
+
+/**
  * @param {{job:any}} props - Reviewed work and eligible branches
  * @returns {Markup} The merge request control, or null when it is unavailable
  */
@@ -351,17 +362,6 @@ function MergeAction({ job }) {
       >${job.merge ? 'Remove from merge queue' : 'Add to merge queue'}<//
     >`;
 }
-
-/**
- * @param {{reason?:string}} props - Why the merge queue did not take approved work
- * @returns {any} Markup for the notice, or nothing.
- */
-const RefusalNotice = ({ reason }) =>
-  reason
-    ? html`<${Notice} tone="warn" role="status">
-        <p>Approved, but not queued: ${dropReason(reason)}.</p>
-      <//>`
-    : null;
 
 /**
  * @param {{catalog:{warnings?:string[],servers:{name:string,tools:string[],used?:string[]}[],skills:{name:string,version:string}[]}}} props - Attempt snapshot

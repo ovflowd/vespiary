@@ -39,7 +39,7 @@ it('opens an owner decision after triage and files blockers only when accepted',
     },
   });
   const root = await queue.enqueue(
-    { project: project.id, title: 'work', prompt: 'edit', branch: 'topic' },
+    { project: project.id, title: 'work', prompt: 'edit' },
     by
   );
   await finish(t, 'done', {

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { hasErrorCode, unavailable } from '#core/errors.mjs';
+import { isTokenRefusal, unavailable } from '#core/errors.mjs';
 import { GIT_DIR } from '#git/constants.mjs';
 
 import { READY_BACKOFF_MAX_TICKS } from './constants.mjs';
@@ -185,7 +185,7 @@ const becomeReady = async runtime => {
  * @returns {string} The reason
  */
 export const notReadyReason = error =>
-  hasErrorCode(error, 'E_UNAUTHENTICATED')
+  isTokenRefusal(error)
     ? "the primary refuses this node's token: restart the daemon if `init` ran since it started, else it must join again with a new one (run vespiary nodes add on the primary)"
     : /** @type {Error} */ (error).message;
 

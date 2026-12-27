@@ -106,7 +106,10 @@ const drainEntry = async (deps, key, entry) => {
     return;
   }
 
-  const result = await deps.deliver(entry.message, done);
+  const result = await deps.deliver(
+    { ...entry.message, groupText: entry.groupText },
+    done
+  );
 
   if (result.obsolete) {
     await services.kv.delete(OUTBOX_NAMESPACE, key);

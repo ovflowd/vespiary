@@ -1,6 +1,8 @@
 import { useRef, useState, useLayoutEffect } from 'preact/hooks';
 
-import { Tooltip } from '../../components/tooltip.mjs';
+import { Modal } from '../../components/dialog.mjs';
+import { FieldRow } from '../../components/field-row.mjs';
+import { SkeletonText } from '../../components/skeleton.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
@@ -12,9 +14,12 @@ import { ProjectPicker } from './dialogs.mjs';
 /** @import { RefObject } from 'preact' */
 
 /** @import {Project} from '../../components/project-link.mjs' */
-/** @typedef {{id:string,title:string,scope:'project'|'shared'|'person',projectId?:string,pinned:boolean,score:number,semantic:boolean,matched:string[],tokens:number}} Match */
-/** @typedef {{matches:Match[],excluded:{id:string,title:string,reason:string}[],budget:number,tokens:number}} Result */
-/** @typedef {{projects:Project[],project:string,revision:number,create:(draft:{scope:string,projectId:string,body:string})=>void}} Props */
+/** @typedef {{id:string,title:string}} Note */
+/** @typedef {{pinned:boolean,score:number,semantic:boolean,matched:string[],matchedTags?:string[],matchedWords?:string[]}} Evidence */
+/** @typedef {Note & Evidence & {scope:'project'|'shared'|'person',projectId?:string,tokens:number}} Match */
+/** @typedef {Note & {reason:string} & Partial<Evidence>} Excluded */
+/** @typedef {{matches:Match[],excluded:Excluded[],budget:number,tokens:number}} Result */
+/** @typedef {{open:boolean,close:()=>void,projects:Project[],project:string,revision:number,create:(draft:{scope:string,projectId:string,body:string})=>void}} Props */
 
 const examples = [
   'Fix the release install test',
@@ -26,48 +31,83 @@ const OVER_BUDGET = 'Over the token budget';
 const labels = { project: 'Project', shared: 'Shared', person: 'Mine' };
 const count = new Intl.NumberFormat('en-US');
 
-/** Compare scores against the strongest included match.
- * @param {{item:Match,max:number}} props - Ranked note
- * @returns {Markup} A matched memory's title, scope, and reference text
+/**
+ * Sort only the preview. Jobs still take pins first, even with no word hits.
+ * @param {{score?:number}} a - First result
+ * @param {{score?:number}} b - Second result
+ * @returns {number} Strongest first, unscored exclusions last
  */
-const MatchCard = ({ item, max }) => {
-  const {
-    id,
-    title,
-    scope,
-    projectId,
-    score,
-    pinned,
-    semantic,
-    matched,
-    tokens,
-  } = item;
-  const explanation = [
+const byScore = (a, b) => (b.score ?? -1) - (a.score ?? -1);
+
+/** @param {Match|Excluded} item - Ranked note or exclusion
+ * @returns {string} Evidence available from this daemon
+ */
+const explain = item => {
+  const { score, pinned, semantic, matched, matchedTags, matchedWords } = item;
+  return [
     pinned && 'Pinned',
-    matched.length && `Matched: ${matched.join(', ')}`,
+    matchedTags?.length && `Tags: ${matchedTags.join(', ')}`,
+    matchedWords?.length && `Words: ${matchedWords.join(', ')}`,
+    !matchedWords && matched?.length && `Matched: ${matched.join(', ')}`,
     semantic && 'Semantic match',
-    !score && !pinned && 'Fallback by recency',
+    score === 0 &&
+      !pinned &&
+      (!('reason' in item) || item.reason === OVER_BUDGET) &&
+      'Fallback by recency',
   ]
     .filter(Boolean)
     .join(' · ');
-  const query = new URLSearchParams({ id, scope, project: projectId ?? '' });
-  return html`<li class="row retrieval-match">
-    <strong>${title}</strong><span class="chip">${labels[scope]}</span>
-    <${Tooltip} content=${explanation}
-      ><span tabindex="0" class="row small"
-        >Relevance
-        <meter aria-label="Relevance" min="0" max=${max} value=${score}></meter
-        >${Number(score.toFixed(2))}</span
-      ><//
-    >
-    <span class="small">${count.format(tokens)} tokens</span>
-    <a
-      href=${href(`/memory?${query}`)}
-      target="_blank"
-      rel="noopener"
-      aria-label=${`Open ${title}`}
-      >Open</a
-    >
+};
+
+/** One matching tag (five points) gives half the scale.
+ * @param {{item:Match|Excluded}} props - Preview row
+ * @returns {Markup} Match evidence and the job's inclusion decision
+ */
+const MatchCard = ({ item }) => {
+  const { id, title, score } = item;
+  const included = !('reason' in item);
+  const explanation = explain(item);
+  const value =
+    score === undefined ? null : Math.round((100 * score) / (score + 5));
+  const query =
+    included &&
+    new URLSearchParams({
+      id,
+      scope: item.scope,
+      project: item.projectId ?? '',
+    });
+  return html`<li class="retrieval-match">
+    <div>
+      <div class="row">
+        <strong>${title}</strong>
+        ${
+          included
+            ? html`<span class="chip">${labels[item.scope]}</span>
+                <span class="small">${count.format(item.tokens)} tokens</span>
+                <a
+                  href=${href(`/memory?${query}`)}
+                  target="_blank"
+                  rel="noopener"
+                  aria-label=${`Open ${title}`}
+                  >Open</a
+                >`
+            : html`<span class="small">${item.reason}</span>`
+        }
+      </div>
+      ${explanation && html`<div class="small muted">${explanation}</div>`}
+    </div>
+    ${
+      value !== null &&
+      html`<div class="retrieval-score">
+        <span>Match score</span><strong>${value}/100</strong>
+        <meter
+          aria-label=${`Match score for ${title}`}
+          min="0"
+          max="100"
+          value=${value}
+        ></meter>
+      </div>`
+    }
   </li>`;
 };
 
@@ -77,7 +117,6 @@ const MatchCard = ({ item, max }) => {
  */
 const Results = ({ result, add }) => {
   const { matches, excluded, budget, tokens } = result;
-  const max = Math.max(1, ...matches.map(m => m.score));
   const oversized =
     !matches.length && excluded.some(m => m.reason === OVER_BUDGET);
   if (!budget) {
@@ -95,9 +134,9 @@ const Results = ({ result, add }) => {
     ${
       matches.length
         ? html`<div>
-            <h2>Included (${matches.length})</h2>
+            <h3>Included in the job (${matches.length})</h3>
             <ol class="stack">
-              ${matches.map(item => html`<${MatchCard} key=${item.id} item=${item} max=${max} />`)}
+              ${matches.toSorted(byScore).map(item => html`<${MatchCard} key=${item.id} item=${item} />`)}
             </ol>
             <small class="muted"
               >The total includes the job’s context instructions.</small
@@ -109,20 +148,27 @@ const Results = ({ result, add }) => {
     }
     <details open=${oversized}>
       <summary>Not included (${excluded.length})</summary>
-      <ul>
-        ${excluded.map(m => html`<li key=${m.id}>${m.title} — ${m.reason}</li>`)}
+      <ul class="stack">
+        ${excluded.toSorted(byScore).map(item => html`<${MatchCard} key=${item.id} item=${item} />`)}
       </ul>
     </details>
   </div>`;
 };
 
-/** @param {KeyboardEvent & {currentTarget:HTMLDetailsElement}} event - Collapse and restore focus */
-const collapse = event => {
-  if (event.key === 'Escape' && !event.defaultPrevented) {
-    event.currentTarget.open = false;
-    event.currentTarget.querySelector('summary')?.focus();
+/** @param {KeyboardEvent} event - Prompt keyboard shortcut */
+const submitOnShortcut = event => {
+  if (
+    event.key === 'Enter' &&
+    (event.ctrlKey || event.metaKey) &&
+    !event.isComposing
+  ) {
+    event.preventDefault();
+    /** @type {HTMLTextAreaElement} */ (
+      event.currentTarget
+    ).form?.requestSubmit();
   }
 };
+
 /**
  * @param {Props} props - Project filter and available projects
  * @returns {{
@@ -178,13 +224,6 @@ const useRetrieval = ({ projects, project, revision }) => {
     });
     setResult({ ...data, body, projectId, revision });
   });
-  /** @param {KeyboardEvent} event - Prompt keyboard shortcut */
-  const enter = event => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      input.current?.form?.requestSubmit();
-    }
-  };
   const current =
     result?.revision === revision &&
     result.body === body &&
@@ -199,7 +238,7 @@ const useRetrieval = ({ projects, project, revision }) => {
     body,
     setBody: write,
     submit,
-    enter,
+    enter: submitOnShortcut,
     current,
   };
 };
@@ -211,76 +250,92 @@ const Prompt = ({ projects, state }) => {
   const { projectId, setProject, input, valid, body, setBody, submit, enter } =
     state;
   return html`
-    <form class="row" onSubmit=${submit.onSubmit}>
-      <${ProjectPicker}
-        label="Job project"
-        projects=${projects}
-        value=${projectId}
-        onChange=${setProject}
-      />
+    <form class="stack" onSubmit=${submit.onSubmit}>
       <label class="field"
         >Task description
         <textarea
-          rows="1"
+          rows="4"
           maxlength="8000"
-          placeholder="Describe a task…"
+          placeholder="Describe the task as you would for a job…"
           ref=${input}
           value=${body}
           onInput=${(/** @type {{currentTarget:HTMLTextAreaElement}} */ e) => setBody(e.currentTarget.value)}
           onKeyDown=${enter}
         ></textarea>
       </label>
-      <button class="primary" type="submit" disabled=${!valid || submit.busy}>
-        ${submit.busy ? 'Running…' : 'Run'}
-      </button>
+      <div class="row">
+        ${examples.map(
+          example =>
+            html`<button
+              class="small"
+              type="button"
+              onClick=${() => {
+                setBody(example);
+                input.current?.focus();
+              }}
+            >
+              ${example}
+            </button>`
+        )}
+      </div>
+      <${FieldRow}>
+        <${ProjectPicker}
+          label="Job project"
+          projects=${projects}
+          value=${projectId}
+          onChange=${setProject}
+        />
+        <span class="small muted retrieval-shortcut">Ctrl/⌘ + Enter</span>
+        <button class="primary" type="submit" disabled=${!valid || submit.busy}>
+          ${submit.busy ? 'Running…' : 'Run'}
+        </button>
+      <//>
     </form>
     ${!projects.length ? html`<p>Add a project to test retrieval.</p>` : null}
-    <div class="row">
-      ${examples.map(
-        example =>
-          html`<button
-            class="small"
-            type="button"
-            onClick=${() => {
-              setBody(example);
-              input.current?.focus();
-            }}
-          >
-            ${example}
-          </button>`
-      )}
-    </div>
   `;
 };
 
 /**
  * @param {Props} props - Filter and new memory action
- * @returns {Markup} A disclosure with the retrieval form and matching memories
+ * @returns {Markup} A dialog with the retrieval form and matching memories
  */
 export const Retrieval = props => {
-  const { projects, create } = props;
+  const { projects, create, open, close } = props;
   const state = useRetrieval(props);
   const { current, submit, projectId, body } = state;
-  return html`<details class="card retrieval" onKeyDown=${collapse}>
-    <summary>Test memory retrieval</summary>
-    <div class="stack">
+  return html`<${Modal}
+    class="retrieval"
+    title="Test memory retrieval"
+    open=${open}
+    onClose=${close}
+    size="lg"
+  >
+    <${Prompt} projects=${projects} state=${state} />
+    <details>
+      <summary>How does this work?</summary>
       <p>
-        Type a task like you would give a job. See which memories it would
-        receive and why.
+        Jobs take pinned memories first, then the most relevant project, shared
+        and personal memories within the token budget. Suggestions need approval
+        first. The match score estimates relevance to the task. It cannot
+        predict how an agent will use a memory. Matching tags, words and
+        semantic similarity raise the score. Pins and recent notes can be
+        included even with a score of zero.
       </p>
-      <${Prompt} projects=${projects} state=${state} />
-      <details>
-        <summary>How does this work?</summary>
-        <p>
-          Jobs take pinned memories first, then the most relevant project,
-          shared and personal memories within the token budget. Suggestions need
-          approval first.
-        </p>
-      </details>
-      ${submit.error ? html`<div role="alert" class="error">${submit.error}</div>` : null}
-      <div aria-live="polite" aria-atomic="true">
-        ${current ? html`<${Results} result=${current} add=${() => create({ scope: 'project', projectId, body })} />` : null}
-      </div>
+    </details>
+    ${submit.error ? html`<div role="alert" class="error">${submit.error}</div>` : null}
+    ${submit.busy ? html`<${SkeletonText} label="Testing memory retrieval" />` : null}
+    <div aria-live="polite" class="retrieval-results">
+      ${
+        current
+          ? html`<${Results}
+              result=${current}
+              add=${() => {
+                close();
+                create({ scope: 'project', projectId, body });
+              }}
+            />`
+          : null
+      }
     </div>
-  </details>`;
+  <//>`;
 };

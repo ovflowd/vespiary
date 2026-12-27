@@ -630,6 +630,41 @@ it('lets the owner clarify a request they sent to the orchestrator', async () =>
   assert.equal(entries[0]?.actorPersonId, person.id);
 });
 
+it('refuses a blank note where the note is the answer', async () => {
+  await using t = await createTestServices();
+  const { approvals } = t.services;
+  const approval = await approvals.createDecision(
+    {
+      ...input,
+      recommendation: 'Answer in note',
+      options: [
+        { label: 'Answer in note', consequence: 'Return your instructions.' },
+        input.options[1],
+      ],
+    },
+    origin
+  );
+  for (const note of [undefined, '', '  \n ']) {
+    await assert.rejects(
+      approvals.decide(approval.ref, {
+        ...owner,
+        option: 'Answer in note',
+        note,
+      }),
+      { code: 'E_INVALID', message: /Add a note: “Answer in note”/ }
+    );
+  }
+  const pending = await approvals.get(approval.ref);
+  assert.equal(pending.state, 'pending');
+  await approvals.decide(approval.ref, {
+    ...owner,
+    option: 'Answer in note',
+    note: 'Ship it on Monday.',
+  });
+  const [wake] = await approvals.decisionAnswers(origin.by);
+  assert.equal(wake?.note, 'Ship it on Monday.');
+});
+
 for (const driver of DRIVERS) {
   for (const type of /** @type {const} */ (['reauthorize', 'accept_terms'])) {
     it(`requires a current owner workflow receipt for ${type} (${driver})`, async () => {

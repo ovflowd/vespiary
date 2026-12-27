@@ -73,6 +73,7 @@ const wide = [
         { target: 'codex:mini', status: 'rejected', tokens: 610, duration: 90 },
       ],
       report: {
+        diff: 'diff --git a/file b/file\n@@ -1 +1 @@\n-before\n+after\n',
         hunks: [
           {
             path: 'CHANGELOG.md',
@@ -196,11 +197,17 @@ export const Active = tab('', all, async ({ canvas }) => {
 });
 export const Approve = tab('landing', landing, async ({ canvas }) => {
   const post = spyOn(api, 'post');
+  const buttons = canvas.getAllByRole('button', { name: /^Actions for/ });
+  await expect(
+    new Set(buttons.map(button => button.getBoundingClientRect().left)).size
+  ).toBe(1);
+  const approve = canvas.getByRole('button', { name: /^Approve Land/ });
+  await expect(approve).toHaveTextContent('Approve Land');
+  await expect(approve).toHaveClass('primary');
   const name = 'See the change on GitHub';
-  await expect(canvas.getByRole('link', { name })).toHaveAttribute(
-    'href',
-    landingChange.url
-  );
+  await expect(
+    canvas.getByRole('link', { name: 'View on GitHub' })
+  ).toHaveAttribute('href', landingChange.url);
   await userEvent.click(canvas.getByRole('button', { name: /^Approve Land/ }));
   const box = await canvas.findByRole('dialog');
   const dialog = within(box);
@@ -233,6 +240,8 @@ export const OwnWork = tab(
     const reason = canvas.getByText(ownWork);
     await expect(reason).toBeVisible();
     await expect(reason).toHaveClass('merge-reason');
+    await expect(reason).not.toHaveClass('truncate');
+    await expect(reason.scrollWidth).toBeLessThanOrEqual(reason.clientWidth);
     // Only the entry without a reason of its own waits for an owner.
     await expect(
       canvas.getAllByText('Waiting for an owner to approve landing')
@@ -404,6 +413,9 @@ export const Failed = tab('failed', all, async ({ canvas, canvasElement }) => {
   await expect(reasons[1]).toHaveTextContent(/may already be on the target/);
   await expect(reasons[2]).toHaveTextContent(/target branch kept moving/);
   await expect(reasons[3]).toHaveTextContent(/^The integration agent stopped/);
+  await expect(
+    canvas.getAllByText('No CI checks', { selector: '.badge' })[0]
+  ).toBeVisible();
   // Trying again cannot change one of them, so it offers the next step instead.
   await expect(
     canvas.getAllByRole('button', { name: /^Retry (?!all)/ })
@@ -412,6 +424,48 @@ export const Failed = tab('failed', all, async ({ canvas, canvasElement }) => {
     canvas.getByRole('button', { name: 'Queue fix Refresh the navigation 1' })
   ).toBeVisible();
 });
+
+const rejection =
+  'The lightweight review rejected the result in CHANGELOG.md. Queue a fix or submit the change on the current target for a new review';
+export const LongReason = tab(
+  'failed',
+  [
+    entry('j_rejected', 'failed', {
+      reason: rejection,
+      unchanged: true,
+      ci: { state: 'none' },
+    }),
+  ],
+  async ({ canvas }) => {
+    const summary = canvas.getByText(
+      'Lightweight review rejected CHANGELOG.md'
+    );
+    await expect(
+      canvas.getByRole('button', { name: /^Queue fix/ })
+    ).toHaveTextContent('Queue fix');
+    summary.focus();
+    const focused = await canvas.findByRole('tooltip');
+    await expect(focused).toHaveTextContent(rejection);
+    await userEvent.keyboard('{Escape}');
+    await expect(canvas.queryByRole('tooltip')).toBeNull();
+    await userEvent.click(summary);
+    const tip = await canvas.findByRole('tooltip');
+    await expect(
+      tip.firstElementChild &&
+        getComputedStyle(tip.firstElementChild).userSelect
+    ).toBe('text');
+    const box = tip.getBoundingClientRect();
+    await expect(box.left).toBeGreaterThanOrEqual(0);
+    await expect(box.right).toBeLessThanOrEqual(window.innerWidth);
+
+    await userEvent.keyboard('{Escape}');
+    await userEvent.hover(canvas.getByText('e17ca23'));
+    const shaTip = await canvas.findByRole('tooltip');
+    await expect(shaTip).toHaveTextContent('e17ca239'.repeat(5));
+    await expect(shaTip.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
+    await userEvent.keyboard('{Escape}');
+  }
+);
 
 export const History = tab('history', outcomes, async ({ canvasElement }) => {
   const canvas = within(canvasElement);
@@ -562,6 +616,8 @@ const queue = Array.from({ length: 60 }, (_, i) =>
   })
 );
 export const SelectAcrossPages = tab('', queue, async ({ canvas }) => {
+  await canvas.findByRole('button', { name: 'Select' });
+  await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
   await userEvent.click(
     canvas.getByRole('checkbox', { name: 'Select Queued change 1' })
   );
@@ -663,6 +719,11 @@ export const LongText = tab('', wide, async ({ canvas, canvasElement }) => {
   await open(canvas, 'Failed');
   await userEvent.click(canvas.getByRole('button', { name: /^Conflict in/ }));
   await expect(canvas.getByText(/610 tokens/)).toBeVisible();
+  const patch = canvas.getByRole('table', { name: 'Changes to file' });
+  await expect(patch).toHaveStyle({ display: 'table', tableLayout: 'auto' });
+  await expect(patch.querySelector('tr.add')).toHaveStyle({
+    display: 'table-row',
+  });
   await expectNoOverflow(canvasElement);
 });
 

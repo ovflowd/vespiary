@@ -252,18 +252,21 @@ const joinCluster = async (ctx, request) => {
     await services.joinCodes.bind(tokenId, body.nodeId);
   }
 
-  const node = await services.nodes.register({
-    id: body.nodeId,
-    name: body.name,
-    nameFromHost: body.nameFromHost,
-    address: body.address ?? request.ip ?? null,
-    role: 'satellite',
-    labels: body.labels,
-    capacity: body.capacity,
-    version: body.version,
-    platform,
-    capabilities: body.capabilities ?? null,
-  });
+  const node = await services.nodes.register(
+    {
+      id: body.nodeId,
+      name: body.name,
+      nameFromHost: body.nameFromHost,
+      address: body.address ?? request.ip ?? null,
+      role: 'satellite',
+      labels: body.labels,
+      capacity: body.capacity,
+      version: body.version,
+      platform,
+      capabilities: body.capabilities ?? null,
+    },
+    { tokenId }
+  );
 
   await audit(services, request, {
     action: 'cluster.join',

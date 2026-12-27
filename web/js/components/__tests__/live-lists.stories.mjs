@@ -570,9 +570,11 @@ export const OverridesDraft = {
 export const MemoryQuestion = {
   render: () => html`<${MemoryPage} />`,
   play: async ({ canvas }) => {
-    const summary = await canvas.findByText('Test memory retrieval');
-    await userEvent.click(summary);
-    const picker = canvas.getByLabelText(/^Job project/);
+    const open = await canvas.findByRole('button', {
+      name: 'Test memory retrieval',
+    });
+    await userEvent.click(open);
+    const picker = await canvas.findByLabelText(/^Job project/);
     await waitFor(() => expect(picker).toHaveValue(project.id));
     await userEvent.type(canvas.getByLabelText('Task description'), 'Deploy');
 

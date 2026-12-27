@@ -835,10 +835,7 @@ for (const driver of DRIVERS) {
         ...queued,
         review: { enabled: true, convergence: 'strict' },
       });
-      const root = await linked(t, project, ['#12'], {
-        mode: 'rw',
-        branch: 'topic',
-      });
+      const root = await linked(t, project, ['#12'], { mode: 'rw' });
       await finish(t, 'done', { commit: head, pushed: true });
       await reviews.tick();
       await finish(

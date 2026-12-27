@@ -39,7 +39,7 @@ describe('advice for places that jobs write', () => {
       const { message } = /** @type {Error} */ (error);
       assert.equal(
         message,
-        'node n_other ran this job and has its commit: use Push again or vespiary jobs push there, or run the job again if that node is a satellite'
+        'Reconnect node n_other to the primary, then use Push again or vespiary jobs push'
       );
       assert.doesNotMatch(message, READY);
       return true;

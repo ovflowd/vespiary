@@ -1,9 +1,11 @@
+import { useState } from 'preact/hooks';
 import { expect, fn, waitFor, within, userEvent } from 'storybook/test';
 
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { location } from '../../lib/router.mjs';
 import { TERMS } from '../../lib/terms.mjs';
+import { ModelAction } from '../../pages/integrations/model-action.mjs';
 import { ModelsPanel } from '../../pages/integrations/models.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { FitBadge, ModelCard, NodeSummary } from '../model-catalogue.mjs';
@@ -699,6 +701,69 @@ export const PullKeepsChosenNode = {
     await expect(pullButton).toBeDisabled();
     await userEvent.selectOptions(node, 'n2');
     await expect(pullButton).toBeEnabled();
+  },
+};
+
+/** @type {(nodes: any[]) => void} */
+let report;
+const removedFrom = fn(async () => {});
+
+/**
+ * News from the nodes never moves a removal to another node than the one the
+ * dialog names.
+ *
+ * @type {StoryObj<typeof ModelCard>}
+ */
+export const ChosenNodeGoesAway = {
+  render: () => {
+    const both = ['n1', 'n2'].map(id => ({
+      ...NODE,
+      node: { id, name: `worker-${id}` },
+      pulls: [],
+    }));
+    const Dialog = () => {
+      const [nodes, setNodes] = useState(both);
+      report = setNodes;
+      return html`<${ModelAction}
+        action="Remove from a node…"
+        row=${{ runtime: 'ollama', name: 'qwen3:8b', copies: [] }}
+        nodes=${nodes}
+        nodeId=""
+        close=${fn()}
+        reload=${fn()}
+        remove=${removedFrom}
+      />`;
+    };
+    return html`<${Dialog} />`;
+  },
+  play: async ({ canvas }) => {
+    const picker = await canvas.findByRole('combobox', { name: 'Remove from' });
+    await expect(picker).toHaveValue('n1');
+    const [first, second] = ['n1', 'n2'].map(id => ({
+      ...NODE,
+      node: { id, name: `worker-${id}` },
+      pulls: [],
+    }));
+    const review = canvas.getByRole('button', { name: 'Review removal' });
+    /** @type {[any[], string][]} */
+    const changes = [
+      [[second], 'worker-n1 is no longer in the cluster.'],
+      [[{ ...first, error: 'offline' }, second], 'Cannot reach worker-n1.'],
+      [
+        [{ ...first, runtimes: [] }, second],
+        'worker-n1 no longer has qwen3:8b.',
+      ],
+    ];
+    for (const [news, message] of changes) {
+      report(news);
+      const notice = await canvas.findByText(message);
+      await expect(notice).toBeVisible();
+      await expect(picker).toHaveValue('n1');
+      await expect(review).toBeDisabled();
+    }
+    await userEvent.selectOptions(picker, 'n2');
+    await expect(review).toBeEnabled();
+    await expect(removedFrom).not.toHaveBeenCalled();
   },
 };
 

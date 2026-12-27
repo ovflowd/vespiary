@@ -70,19 +70,19 @@ const sentence = reason =>
 
 /**
  * Says that finished work is safe, why it is not on the Git host and what to
- * do for that cause. A satellite's jobs are not in its own list, so nothing
- * there pushes them later: the step is to run the job again.
+ * do for that cause.
  *
  * @param {Pick<ModuleContext, 'config'>} ctx - The node with the commit
  * @param {string} reason - Scrubbed failure
+ * @param {string} [remote] - Node holding the original commit
  * @returns {string} The note
  */
-export const savedNotice = ({ config }, reason) => {
+export const savedNotice = ({ config }, reason, remote) => {
   const { mode, nodeName } = config.cluster;
   return savedText({
-    node: nodeName,
+    node: remote ?? nodeName,
     reason,
-    elsewhere: mode === 'satellite',
+    elsewhere: Boolean(remote) || mode === 'satellite',
   });
 };
 

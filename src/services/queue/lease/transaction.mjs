@@ -5,7 +5,7 @@ import { forUpdate, sqlList } from '#store/sql.mjs';
 import { ACTIVE_STATES_SQL, LEASE_REQUESTS } from '../../constants.mjs';
 import { toLeasedJob } from '../../job-model.mjs';
 import { getValue, setValue } from '../../kv.mjs';
-import { runsAgents, runsProviderJobs } from '../../nodes.mjs';
+import { lockNodeLeases, runsAgents, runsProviderJobs } from '../../nodes.mjs';
 import { withPreviousReview } from '../../review/context.mjs';
 import { noteFinalCommits } from '../final-commits-note.mjs';
 import { hookProjects } from '../git-hooks.mjs';
@@ -192,14 +192,8 @@ const leaseInTx = async (deps, request) => {
   const { store, tx, clock } = deps;
 
   // READ COMMITTED lets two concurrent leases for one node both pass the
-  // capacity count, and a retry miss the first request's record; sqlite's
-  // BEGIN IMMEDIATE already serializes them.
-  if (store.driver === 'postgres') {
-    await store.get(
-      "SELECT pg_advisory_xact_lock(hashtext('vespiary.lease:' || ?))",
-      [request.nodeId]
-    );
-  }
+  // capacity count, and a retry miss the first request's record.
+  await lockNodeLeases(store, request.nodeId);
 
   const replayed = await replayedLease(deps, request);
 

@@ -378,7 +378,7 @@ const modelControls = (props, picker) => {
         ${!pending && effortControl(props, picker)}
         ${!pending && defaultControl(props, picker)} `
     }
-    ${props.children && html`<div class="model-target" inert=${busy} onClick=${props.onProviderDefaultSaved ? picker.close : undefined}>${props.children}</div>`}
+    ${props.children && html`<div class="model-target" inert=${busy}>${props.children}</div>`}
     ${
       props.confirm &&
       html`<button

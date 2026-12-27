@@ -1,6 +1,10 @@
 import { useRef, useState } from 'preact/hooks';
 
 import { confirmAction } from '../../components/dialog.mjs';
+import {
+  ArgumentsField,
+  EnvironmentField,
+} from '../../components/launch-fields.mjs';
 import { safeHref } from '../../components/markdown/urls.mjs';
 import { Card } from '../../components/ui/card.mjs';
 import { downloadBlob } from '../../lib/download.mjs';
@@ -74,10 +78,8 @@ export const confirmRemovals = apply => async input => {
  * @returns {Markup} The JSON editor with its conflict notice and apply control
  */
 export const Editor = ({ initial, apply, entityId, locked }) => {
-  const { text, action, editText, conflict } = useCatalogDraft(
-    initial,
-    entityId
-  );
+  const { text, action, editText, edit, conflict, buffers, pending } =
+    useCatalogDraft(initial, entityId);
   const [error, fail] = useState('');
   /** Submit only valid JSON. */
   const submit = () => {
@@ -88,15 +90,45 @@ export const Editor = ({ initial, apply, entityId, locked }) => {
     fail('');
     apply(action);
   };
-  return html`<label
+  const server = action?.server;
+  const stdio = server?.transport === 'stdio';
+  const busy = Object.values(buffers).some(Boolean);
+  return html`${
+      stdio &&
+      Array.isArray(server.args) &&
+      server.args.every(item => typeof item === 'string') &&
+      html` <${ArgumentsField}
+        label="Arguments"
+        value=${server.args}
+        pending=${pending('args')}
+        onChange=${(/** @type {string[]} */ args) => edit({ ...action, server: { ...server, args } })}
+      />`
+    }
+    ${
+      stdio &&
+      server.env &&
+      typeof server.env === 'object' &&
+      !Array.isArray(server.env) &&
+      Object.values(server.env).every(item => typeof item === 'string') &&
+      html` <${EnvironmentField}
+        label="Environment variables"
+        references
+        value=${server.env}
+        pending=${pending('env')}
+        onChange=${(/** @type {Record<string,string>} */ env) => edit({ ...action, server: { ...server, env } })}
+      />`
+    }
+    ${busy && html`<p class="hint">Finish or clear the pending entry before editing JSON or applying the action.</p>`}
+    <label
       >Catalog action (JSON)<textarea
         rows="12"
+        readonly=${busy}
         value=${text}
         onInput=${(/** @type {any} */ e) => editText(e.target.value)}
       ></textarea>
     </label>
     ${error}${conflict}<button
-      disabled=${locked || !!conflict}
+      disabled=${locked || !!conflict || busy}
       onClick=${submit}
     >
       Apply action

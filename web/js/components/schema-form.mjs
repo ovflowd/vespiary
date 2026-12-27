@@ -13,8 +13,10 @@ import { DraftFieldScope } from './draft-status.mjs';
 import { FieldRow } from './field-row.mjs';
 import { Fieldset } from './fields/fieldset.mjs';
 import { TextField } from './fields/text-field.mjs';
+import { ArgumentsField, EnvironmentField } from './launch-fields.mjs';
 import { TargetFields } from './model-picker.mjs';
 import { modelSetting } from './model-settings.mjs';
+import { useRowKeys } from './policy-list.mjs';
 import { ProviderFallback } from './provider-fallback.mjs';
 import {
   AddButton,
@@ -97,8 +99,14 @@ const unwrapNullable = schema => {
  * @returns {(props: any) => Markup} The field component
  */
 const fieldFor = (schema, name, value) => {
+  if (['extraArgs', 'args'].includes(name) && schema.items?.type === 'string') {
+    return ArgumentsField;
+  }
   if (schema.type === 'object') {
-    return schema.properties ? ObjectField : RecordField;
+    if (schema.properties) {
+      return ObjectField;
+    }
+    return name === 'env' ? EnvironmentField : RecordField;
   }
 
   if (schema.type === 'boolean') {
@@ -345,6 +353,7 @@ const SchemaField = ({ path, name, schema: raw, value, onChange }) => {
       ><${Field}
         path=${path}
         name=${name}
+        trim=${name === 'extraArgs'}
         label=${label}
         hint=${withCode(HINTS[path])}
         schema=${schema}
@@ -387,6 +396,8 @@ export const SchemaForm = ({
  * @returns {Markup} Markup for the muted.
  */
 function Commands({ label, value = [], onChange, hint }) {
+  const scope = useContext(DraftFieldScope);
+  const { keys, remember } = useRowKeys(scope, value.length);
   return html`<${Fieldset} legend=${label}
     ><p class="muted small">${hint}</p>
     ${value.map((args, i) => {
@@ -395,24 +406,34 @@ function Commands({ label, value = [], onChange, hint }) {
        * @returns {void} No return value.
        */
       const replace = argv => onChange(value.with(i, argv));
-      return html`<div class="stack">
-        ${args.map(
-          (arg, j) =>
-            html`<${FieldRow}>
-              <${TextField}
-                label=${`Check ${i + 1} · ${j ? `Argument ${j}` : 'Program'}`}
-                value=${arg}
-                required=${true}
-                onInput=${(/** @type {string} */ next) => replace(args.with(j, next))}
-              />
-              <${IconButton}
-                icon="trash"
-                label=${j ? `Remove argument ${j}` : `Remove check ${i + 1}`}
-                onClick=${() => (j ? replace(args.toSpliced(j, 1)) : onChange(value.toSpliced(i, 1)))}
-              />
-            <//>`
-        )}
-        <${AddButton} onClick=${() => replace([...args, ''])}>Add argument<//>
+      const row = scope && { ...scope, path: `${scope.path}.${keys[i]}` };
+      /** Remove unfinished input with its check. */
+      const remove = () => {
+        remember(keys.toSpliced(i, 1));
+        row?.form.clearPending(row.path);
+        onChange(value.toSpliced(i, 1));
+      };
+      return html`<div class="stack" key=${keys[i]}>
+        <${FieldRow}>
+          <${TextField}
+            label=${`Check ${i + 1} · Program`}
+            value=${args[0] ?? ''}
+            required
+            onInput=${(/** @type {string} */ next) => replace([next, ...args.slice(1)])}
+          />
+          <${IconButton}
+            icon="trash"
+            label=${`Remove check ${i + 1}`}
+            onClick=${remove}
+          />
+        <//>
+        <${DraftFieldScope.Provider} value=${row}
+          ><${ArgumentsField}
+            label=${`Check ${i + 1} arguments`}
+            value=${args.slice(1)}
+            required
+            onChange=${(/** @type {string[]} */ next) => replace([args[0], ...next])}
+        /><//>
       </div>`;
     })}
     <${AddButton} onClick=${() => onChange([...value, ['']])}>Add check<//><//

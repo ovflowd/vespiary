@@ -171,6 +171,8 @@ export const KeepPosition = {
 const selectAllThenDeny = pendingCount => ({
   parameters: { pendingCount },
   play: async ({ canvas }) => {
+    await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
     const first = await canvas.findByLabelText('Select deploy A100');
     await userEvent.click(first);
     const all = canvas.queryByRole('button', { name: /Select all/ });
@@ -224,6 +226,8 @@ export const CardSpacing = {
   render: () => html`<${ApprovalsPage} />`,
   play: async ({ canvas, canvasElement }) => {
     await canvas.findByRole('button', { name: 'Deny A102' });
+    await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
     const cards = [...canvasElement.querySelectorAll('.approvals .card')];
     await expect(cards).toHaveLength(3);
     const first = within(/** @type {HTMLElement} */ (cards[0])).getByRole(
@@ -241,15 +245,13 @@ export const CardSpacing = {
     await expect(cards[0].scrollWidth).toBeLessThanOrEqual(
       cards[0].clientWidth + 1
     );
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'Select all matching' })
-    );
+    await userEvent.click(canvas.getByLabelText('Select page'));
     await canvas.findByText('3 selected');
     await expect(first).toBeChecked();
     await userEvent.click(
       canvas.getByRole('button', { name: 'Clear selection' })
     );
-    await expect(first).not.toBeChecked();
+    await expect(canvas.queryByLabelText('Select deploy A100')).toBeNull();
     await expectCardGaps(cards, 2);
     await expectPagePadding(cards[2]);
   },
@@ -326,6 +328,8 @@ export const ApproveSelected = {
       skipped: [],
     }));
     try {
+      const select = await canvas.findByRole('button', { name: 'Select' });
+      await userEvent.click(select);
       const first = await canvas.findByLabelText('Select deploy A100');
       await userEvent.click(first);
       await userEvent.click(canvas.getByLabelText('Select deploy A101'));
@@ -351,6 +355,8 @@ export const ApproveSelected = {
 export const RejectSelected = {
   parameters: { pendingCount: 2 },
   play: async ({ canvas }) => {
+    await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
     const first = await canvas.findByLabelText('Select deploy A100');
     await userEvent.click(first);
     await userEvent.click(canvas.getByLabelText('Select deploy A101'));
@@ -373,6 +379,8 @@ export const RejectSelected = {
 export const SharedOption = {
   parameters: { pendingCount: 2, questions: true },
   play: async ({ canvas }) => {
+    await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
     const first = await canvas.findByLabelText(/Select Decision A100/);
     await userEvent.click(first);
     await userEvent.click(canvas.getByLabelText(/Select Decision A101/));
@@ -397,6 +405,8 @@ export const SharedOption = {
 export const KeepsNoteAfterFailure = {
   parameters: { pendingCount: 2, questions: true, failures: 1 },
   play: async ({ canvas }) => {
+    await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
     for (const ref of ['A100', 'A101']) {
       const box = await canvas.findByLabelText(
         new RegExp(`Select Decision ${ref}`)
@@ -427,6 +437,8 @@ export const KeepsNoteAfterFailure = {
 export const ChecksOnTheirOwnCard = {
   parameters: { pendingCount: 2, checks: true },
   play: async ({ canvas }) => {
+    const select = await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(select);
     for (const ref of ['A100', 'A101']) {
       const box = await canvas.findByLabelText(
         new RegExp(`Select Decision ${ref}`)
@@ -447,6 +459,8 @@ export const ChecksOnTheirOwnCard = {
 const landings = (own, check) => ({
   parameters: { pendingCount: 2, landings: own },
   play: async ({ canvas }) => {
+    await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
     for (const ref of ['A100', 'A101']) {
       const box = await canvas.findByLabelText(
         new RegExp(`Select Decision ${ref}`)

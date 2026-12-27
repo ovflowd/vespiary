@@ -145,11 +145,14 @@ For each job, the executor:
    [usage limit](#usage-limits) to reset and accounts whose window was last seen full.
 2. Asks for the job's [git grant](design/git-profiles.md#grants) (its project's account and
    profile, from the primary on a satellite) and, with its credential, fetches the project into a
-   blobless clone in `repos/<project>`, shared by its jobs, and creates
+   clone in `repos/<project>`, shared by its jobs, and creates
    a worktree in `worktrees/<project>/<job>` on the branch `vespiary/<job-id>`, from the job's base
-   ref, with a scratch folder as `TMPDIR`. The files of the commits the job starts from, merges,
+   ref, with a scratch folder as `TMPDIR`. By default the clone is blobless. The files
+   of the commits the job starts from, merges,
    lands or is compared with are fetched first. An agent has no Git login, so in a private project
-   it may not be able to read other versions of a file, as `git blame` does. A `path` project that
+   it may not be able to read other versions of a file, as `git blame` does. With
+   [full clones](configuration.md#full-git-clones), the daemon fetches all branch history before
+   the job starts. A `path` project that
    is a git repository gets worktrees from the folder itself. A plain folder allows read-only jobs
    only. A
    [file project](cli.md#projects-from-file-remotes) is first pulled from its SFTP, SCP or Samba

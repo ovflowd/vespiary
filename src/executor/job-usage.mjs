@@ -10,6 +10,7 @@ import {
 import { readJobFile } from './job-files.mjs';
 import { bestEffort, track } from './runtime.mjs';
 import { jobStatusSchema } from './schemas.mjs';
+import { saveState } from './state.mjs';
 
 /** @import { ExecutorRuntime, JobStatus, TrackedJob } from './types.d.ts' */
 
@@ -164,4 +165,25 @@ export const syncUsage = (runtime, item, now) => {
     }
   });
   item.usageWrite = track(runtime, write);
+};
+
+/**
+ * Records the job's usage once: a restart that finishes the job again must not
+ * count it twice.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {TrackedJob} item - The job
+ * @param {JobStatus | null} status - Its status, which carries the usage
+ * @returns {Promise<void>}
+ */
+export const recordUsage = async (runtime, item, status) => {
+  if (!status || item.state.usageRecorded) {
+    return;
+  }
+
+  await item.usageWrite;
+  item.state.usageRecorded = await saveUsage(runtime, item, status.usage, true);
+  if (item.state.usageRecorded) {
+    await saveState(runtime.paths, item);
+  }
 };

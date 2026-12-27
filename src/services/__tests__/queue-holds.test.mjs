@@ -9,8 +9,7 @@ import { accountReasons } from '../queue/fallbacks.mjs';
 import { by, queueSuite } from './queue-fixture.mjs';
 
 /** @import { createTestServices } from '#test/services.mjs' */
-/** @import { Project } from '../types.d.ts' */
-/** @import { NodeInfo, LeasedJob } from '../types.d.ts' */
+/** @import { Project, NodeInfo, LeasedJob } from '../types.d.ts' */
 
 /** @type {Awaited<ReturnType<typeof createTestServices>>} */
 let t;
@@ -435,6 +434,52 @@ queueSuite(
           older?.title,
           'repository hook',
           'an older node as before'
+        );
+
+        // A satellite runs its primary's global hooks too.
+        await join('sat', 'satellite');
+        await projects.update(project.id, { providerOverrides: {} });
+        await enqueue('primary settings');
+        const run = await poll('sat', true);
+        assert.equal(run, null);
+      });
+
+      it('says the same in any order when one node lacks the model and one the agent user', async () => {
+        const { queue, projects, settings } = t.services;
+        const bare = await join('bare', 'member');
+        const modelled = await join('modelled', 'member');
+        await settings.update('swarm', {
+          nodeModels: [
+            { nodeId: 'modelled', provider: 'ollama', model: 'qwen:8b' },
+          ],
+        });
+        await settings.update('gitPolicy', {
+          prePush: [{ command: ['npm', 'run', 'lint'] }],
+        });
+        await projects.update(project.id, { pushBranches: true });
+        const job = await enqueue('local', { provider: 'ollama' });
+        const ask = { unavailable: {} };
+        await queue.lease({ ...ask, nodeId: 'modelled', noGitHooks: true });
+        await queue.lease({ ...ask, nodeId: 'bare' });
+
+        const reason =
+          'no matching node has both a model for Ollama (local) and the agent user that Git hooks need';
+        for (const nodes of [
+          [bare, modelled],
+          [modelled, bare],
+        ]) {
+          const hold = await queue.jobHold(job.id, nodes);
+          assert.equal(hold, reason);
+        }
+        const without = await queue.jobHold(job.id, [modelled]);
+        assert.equal(
+          without,
+          'no matching node has the agent user that Git hooks need'
+        );
+        const unmodelled = await queue.jobHold(job.id, [bare]);
+        assert.equal(
+          unmodelled,
+          'no online node has a model for Ollama (local)'
         );
       });
 

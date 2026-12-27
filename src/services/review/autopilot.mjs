@@ -43,7 +43,7 @@ import { sha } from './verdict.mjs';
 /** @import {ServiceDeps,AccountsService,QueueService,ApprovalsService,ProjectsService,SettingsService,Job,Project} from '../types.d.ts' */
 /** @import {Round,Policy} from './prompts.mjs' */
 /** @typedef {ServiceDeps & {accounts:AccountsService,queue:QueueService,approvals:ApprovalsService,projects:ProjectsService,settings:SettingsService}} Deps */
-/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,standingLimit?:number,approvedSha?:string,ownerDecision?:string,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,policy?:Policy['convergence'],strictReviewId?:string,triageId?:string,triageFailures?:number,triagedBy?:string,contractFailures?:number,retryAt?:number,dismissed?:boolean,landed?:boolean,fixFailures?:number,baseRefreshId?:string,softLimitEscalated?:boolean,publication?:{workId:string,attempts:number,next:number,waiting?:boolean},limit?:number,round?:number}} Series */
+/** @typedef {{workId:string,history:Round[],reviewId?:string,approvalId?:string,automatic?:boolean,extensions?:{round:number,limit:number,reason:string,reviewId?:string,workId:string}[],roundLimit?:number,standingLimit?:number,approvedSha?:string,ownerDecision?:string,followUps?:string[],reason?:string,failures?:number,pausedFrom?:string,policy?:Policy['convergence'],strictReviewId?:string,triageId?:string,triageFailures?:number,triagedBy?:string,contractFailures?:number,retryAt?:number,dismissed?:boolean,landed?:boolean,fixFailures?:number,baseRefreshId?:string,softLimitEscalated?:boolean,publication?:{workId:string,attempts:number,next:number,waiting?:boolean,pass?:string},limit?:number,round?:number}} Series */
 /** @typedef {{deps:Deps,root:Job,work:Job,project:Project,policy:Policy,data:Series}} Context */
 /** @typedef {Partial<Series> & {root:string,rootTitle?:string,status:string|null,reviewCutoffAt?:number|null,counts?:number[],trend?:string}} Autopilot */
 const polled = [...waiting, 'review cancelled'];
@@ -338,7 +338,7 @@ async function cancelChild(deps, root, data) {
  * work: Job, candidate: Job) => ReturnType<typeof freshAfterLoop>, metrics:
  * (projects: readonly string[] | null) => ReturnType<typeof reviewMetrics>,
  * waitingCount: (projects: readonly string[] | null) => ReturnType<typeof
- * waitingCount>, recoverPushes: (node: string, push: (id: string) =>
+ * waitingCount>, recoverPushes: (node: string|((id:string)=>boolean), push: (id: string) =>
  * Promise<Job>) => ReturnType<typeof recoverPushes>, endFinished: (inspect:
  * Inspect) => ReturnType<typeof endFinishedLoops>, manualCutoff: (id: string)
  * => ReturnType<typeof manualCutoff>, observe: (project: string, branch:
@@ -373,7 +373,7 @@ export const createReviewService = deps => ({
    * @returns {ReturnType<typeof waitingCount>} How many loops wait on someone.
    */
   waitingCount: projects => waitingCount(deps, projects),
-  /** @param {string} node - Local executor node
+  /** @param {string|((id:string)=>boolean)} node - Local executor or reachable clones
    * @param {(id:string)=>Promise<Job>} push - Verified daemon publication
    * @returns {ReturnType<typeof recoverPushes>} Settles once pending
    * publications were retried.

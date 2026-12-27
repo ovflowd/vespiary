@@ -1,12 +1,17 @@
 /** @import { Job } from '../types.d.ts' */
+/** @import {TestServices} from '#test/types.d.ts' */
 
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 
 import { unavailable } from '#core/errors.mjs';
+import { createLogger } from '#core/logger.mjs';
+import { createSecrets } from '#core/secrets.mjs';
 import { uncommittedNotice } from '#executor/unpushed.mjs';
+import { createServices } from '#services/index.mjs';
 import { by, finding, finish, head, report, setup } from '#test/review.mjs';
-import { createTestServices } from '#test/services.mjs';
+import { createTestServices, TEST_KEY } from '#test/services.mjs';
 
 it('leaves a finished fix without a commit to the owner', async () => {
   await using t = await createTestServices();
@@ -79,7 +84,8 @@ it('waits for the saved branch to publish before dispatching its review', async 
     );
   };
   await reviews.recoverPushes('other', push);
-  await reviews.recoverPushes('node', push);
+  await reviews.recoverPushes(node => node === 'node', push);
+  assert.equal(attempts, 1);
   await reviews.recoverPushes('node', push);
   assert.equal(attempts, 1);
   t.clock.advance(15000);
@@ -159,7 +165,12 @@ for (const [role, status] of /** @type {const} */ ([
       defaultBranch: 'main',
       pushBranches: true,
     });
-    await nodes.register({ id: 'node', name: 'node', role, version: '0' });
+    await nodes.register({
+      id: 'node',
+      name: 'build-west',
+      role,
+      version: '0',
+    });
     const job = await queue.enqueue(
       { project: project.id, title: 'work', prompt: 'edit' },
       by
@@ -181,5 +192,122 @@ for (const [role, status] of /** @type {const} */ ([
     await reviews.tick();
     const gone = await jobs.get(job.id);
     assert.equal(gone.autopilot?.status, 'stuck');
+    assert.match(String(t.eventsOf('alert').at(-1)?.data?.text), /build-west/);
   });
 }
+
+/** A satellite's job that is saved but not pushed, with the loop waiting.
+ * @param {TestServices} t - Services
+ * @returns {Promise<Job>} The job */
+async function savedOnSatellite(t) {
+  const { projects, queue, reviews, nodes } = t.services;
+  const project = await projects.create({
+    name: 'slow',
+    sourceKind: 'git',
+    source: 'https://example.org/org/repo.git',
+    defaultBranch: 'main',
+    pushBranches: true,
+  });
+  await nodes.register({
+    id: 'node',
+    name: 'build-west',
+    role: 'satellite',
+    version: '0',
+  });
+  const job = await queue.enqueue(
+    { project: project.id, title: 'work', prompt: 'edit' },
+    by
+  );
+  const lease = await queue.lease({ nodeId: 'node' });
+  assert.ok(lease);
+  await queue.markRunning(lease.id, lease.leaseToken, {
+    branch: `vespiary/${lease.id}`,
+  });
+  await queue.complete(lease.id, lease.leaseToken, {
+    resultText: 'saved',
+    metadata: { commit: head, commits: 1, pushed: false },
+  });
+  await reviews.tick();
+  return job;
+}
+
+/** Another daemon of the cluster: the same database, none of this one's memory.
+ * @param {TestServices} t - Services
+ * @returns {TestServices['services']} Its services */
+const otherMember = t =>
+  createServices({
+    store: Object.create(t.store),
+    events: t.events,
+    log: createLogger({ level: 'silent' }),
+    clock: t.clock,
+    secrets: createSecrets(TEST_KEY),
+    paths: t.paths,
+    nodeId: 'other',
+  });
+
+/** Starts a pass of retries whose push ends when the test says so.
+ * @param {TestServices['services']} services - The daemon that pushes
+ * @returns {Promise<{pass:Promise<void>,end:(pushed:boolean)=>void}>} The pass */
+async function hangingPush({ reviews, jobs }) {
+  const outcome = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const pass = reviews.recoverPushes('node', async id => {
+    started.resolve(id);
+    const pushed = await outcome.promise;
+    if (!pushed) {
+      throw new Error('rejected');
+    }
+    const saved = await jobs.get(id);
+    return jobs.recordPush(saved, null);
+  });
+  await started.promise;
+  return { pass, end: outcome.resolve };
+}
+
+for (const pusher of /** @type {const} */ (['the leader', 'another member'])) {
+  for (const pushed of [true, false]) {
+    const outcome = pushed ? 'succeeds' : 'fails';
+    it(`waits for a slow retry of ${pusher} that ${outcome}`, async context => {
+      await using t = await createTestServices();
+      context.mock.timers.enable({ apis: ['setInterval'] });
+      const job = await savedOnSatellite(t);
+      const { reviews, jobs, queue } = t.services;
+      const member = pusher === 'the leader' ? t.services : otherMember(t);
+      const retry = await hangingPush(member);
+      t.clock.advance(600_000);
+      context.mock.timers.tick(15_000);
+      await setImmediate();
+      await reviews.tick();
+      // A node that reconnects elsewhere must not push it a second time.
+      let twice = false;
+      await otherMember(t).reviews.recoverPushes('node', id => {
+        twice = true;
+        return jobs.get(id);
+      });
+      assert.equal(twice, false);
+      const during = await jobs.get(job.id);
+      assert.equal(during.autopilot?.status, 'pending');
+      retry.end(pushed);
+      await retry.pass;
+      await reviews.tick();
+      const after = await jobs.get(job.id);
+      assert.equal(after.autopilot?.status, pushed ? 'reviewing' : 'pending');
+      const [review] = await queue.list({ state: 'queued' });
+      assert.equal(review?.kind, pushed ? 'review' : undefined);
+    });
+  }
+}
+
+it('gives up on a retry whose daemon stopped', async context => {
+  await using t = await createTestServices();
+  context.mock.timers.enable({ apis: ['setInterval'] });
+  const job = await savedOnSatellite(t);
+  const retry = await hangingPush(otherMember(t));
+  // Its mark is never renewed again, as after a killed process.
+  t.clock.advance(600_000);
+  await t.services.reviews.tick();
+  const after = await t.services.jobs.get(job.id);
+  assert.equal(after.autopilot?.status, 'stuck');
+  retry.end(false);
+  await retry.pass;
+});

@@ -245,7 +245,7 @@ export const DraftPreviewRouteLinks = {
       }
       const surface = prepare
         ? within(canvas.getByRole('dialog'))
-        : within(canvas.getByRole('listitem'));
+        : within(canvas.getByRole('row', { name: /Work finished/ }));
       const link = await surface.findByRole('link', { name: 'Open queue' });
       await expect(link).toHaveAttribute('href', '#/queue');
       await expect(link).toHaveAttribute('target', '_blank');
@@ -315,6 +315,26 @@ export const NestedCode = {
     await expect(
       Array.from(canvasElement.querySelectorAll('pre'), pre => pre.textContent)
     ).toEqual(NESTED.map(([, code]) => code));
+  },
+};
+
+/**
+ * The extensions of ES and CommonJS modules highlight as JavaScript.
+ *
+ * @type {StoryObj<typeof CodeBlock>}
+ */
+export const ModuleCode = {
+  render: () =>
+    html`<div class="markdown">
+      <${CodeBlock} text="const a = 1;" language="mjs" />
+      <${CodeBlock} text="const b = 2;" language="cjs" />
+    </div>`,
+  play: async ({ canvasElement }) => {
+    await waitFor(
+      () =>
+        expect(canvasElement.querySelectorAll('.hljs-keyword')).toHaveLength(2),
+      { timeout: 10_000 }
+    );
   },
 };
 

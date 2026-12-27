@@ -12,6 +12,7 @@ import { Marker, TIMELINE_KINDS } from '../../components/timeline.mjs';
 import { Tooltip } from '../../components/tooltip.mjs';
 import { TruncatedText, workTitle } from '../../components/truncated-text.mjs';
 import { Card } from '../../components/ui/card.mjs';
+import { DataTable } from '../../components/ui/data-table.mjs';
 import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { api } from '../../lib/api.mjs';
 import { ago, dateTime } from '../../lib/format.mjs';
@@ -68,32 +69,36 @@ const row = entry => {
   const { icon, tone } = TIMELINE_KINDS[entry.kind];
   const original = entry.text || entry.label;
   const title = entry.href?.includes('/jobs/') ? workTitle(original) : original;
-  return html`<li key=${entry.key}>
-    <${TruncatedText}
-      composite
-      text=${title}
-      original=${original}
-      detail=${[entry.label, entry.note].filter(Boolean).join(' · ')}
-      ><a
-        class=${classes('timeline-entry', `tone-${tone}`, entry.fresh && 'fresh')}
-        href=${entry.href ?? href('/logs')}
-        aria-description=${entry.note}
+  return html`<tr key=${entry.key}>
+    <td>
+      <${TruncatedText}
+        composite
+        text=${title}
+        original=${original}
+        detail=${[entry.label, entry.note].filter(Boolean).join(' · ')}
+        ><a
+          class=${classes('timeline-entry', `tone-${tone}`, entry.fresh && 'fresh')}
+          href=${entry.href ?? href('/logs')}
+          aria-description=${entry.note}
+        >
+          <${Marker} icon=${icon} />
+          <span class="truncate"
+            >${entry.text && html`<span class="sr-only">${entry.label} </span>`}${title}</span
+          >
+        </a><//
       >
-        <${Marker} icon=${icon} />
-        <span class="truncate"
-          >${entry.text && html`<span class="sr-only">${entry.label} </span>`}${title}</span
-        >
-        <${Tooltip} content=${dateTime(entry.at)} toggleOnClick=${false}
-          ><time
-            tabindex="0"
-            class="muted nowrap"
-            datetime=${new Date(entry.at).toISOString()}
-            >${ago(entry.at)}</time
-          ><//
-        >
-      </a><//
-    >
-  </li>`;
+    </td>
+    <td>
+      <${Tooltip} content=${dateTime(entry.at)} toggleOnClick=${false}
+        ><time
+          tabindex="0"
+          class="muted nowrap"
+          datetime=${new Date(entry.at).toISOString()}
+          >${ago(entry.at)}</time
+        ><//
+      >
+    </td>
+  </tr>`;
 };
 
 /**
@@ -149,11 +154,11 @@ const useActivity = (read, listen, state, limit) => {
  * events keep it from asking for more than they need.
  * @param {boolean} loading - Wait until the timeline mounts
  * @param {number} events - How many there are
- * @returns {{ list: RefObject<HTMLOListElement | null>; rows: number }} The
+ * @returns {{ list: RefObject<HTMLDivElement | null>; rows: number }} The
  * list ref and number of timeline rows it can show
  */
 const useActivityRows = (loading, events) => {
-  const list = useRef(/** @type {HTMLOListElement | null} */ (null));
+  const list = useRef(/** @type {HTMLDivElement | null} */ (null));
   const [rows, setRows] = useState(0);
   useLayoutEffect(() => {
     list.current?.style.setProperty('--activity-events', String(events));
@@ -164,11 +169,12 @@ const useActivityRows = (loading, events) => {
       return;
     }
     const observer = new ResizeObserver(entries => {
-      const rowHeight = Number.parseFloat(
-        getComputedStyle(element).gridAutoRows
-      );
+      const style = getComputedStyle(element);
+      const rowHeight = Number.parseFloat(style.gridAutoRows);
       for (const entry of entries) {
-        setRows(Math.floor(entry.contentRect.height / rowHeight));
+        setRows(
+          Math.max(0, Math.floor(entry.contentRect.height / rowHeight) - 1)
+        );
       }
     });
     observer.observe(element);
@@ -231,13 +237,18 @@ export const Activity = ({
     <${ErrorNotice} error=${recent.error} retry=${recent.reload} />
     ${quiet ? html`<p class="muted small">No activity yet.</p>` : null}
     <div class="activity-body">
-      <ol
-        ref=${list}
-        class=${classes('timeline small', entries.length === rows && 'full')}
-        aria-label="Latest events"
-      >
-        ${entries.map(row)}
-      </ol>
+      <div ref=${list} class="activity-space">
+        ${
+          entries.length > 0 &&
+          html`<${DataTable}
+            class="table-wrap activity-table small"
+            caption="Latest events"
+            columns=${['Event', 'When']}
+          >
+            ${entries.map(row)}
+          <//>`
+        }
+      </div>
     </div>
     <footer class="card-more">
       <a href=${href('/logs')}>View all activity</a>

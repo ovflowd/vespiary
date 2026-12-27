@@ -330,6 +330,22 @@ What stays where:
   the agent is signed in takes the next one. A node you chose for a job stays, for its reviews and
   fixes too. One you chose for a review or fix is for that job only. A job that moves to another
   node keeps a model you chose for it, but not the model preferred on the old node.
+- **Recovering a Git branch**. An admin can use **Push again** or `vespiary jobs push <id>` through
+  the primary even if it runs no agents. Keep the satellite connected. The primary reads the saved
+  commit through the tunnel in chunks, up to 2 GiB packed, and gives up on a transfer after 30
+  minutes. The satellite leaves out what its remote branches hold, and in a blobless clone what it
+  got from the Git host, so it needs no login for this. The primary fetches the project's branches
+  and tags with the login that will push, into a temporary bare repository, and takes the commit
+  only if every object it needs is there and what a push of it would send passes Git's strict
+  checks. It checks the repository identity on both ends, and the normal branch and protection
+  checks still apply. A branch of the job, or of work it continues (`vespiary/<job>` or a later
+  round of it), is fast-forwarded as by any push. Any other branch is left alone, and the commit
+  goes to the job's own `vespiary/<job>`. Once it is pushed, the satellite drops the ref that kept
+  it. If the satellite is offline or too old,
+  reconnect or upgrade it and retry. A missing original clone or a missing saved ref needs attention
+  on the named node. Where the host has since dropped history that the commit builds on, such as a
+  deleted branch, a full clone sends all of it. A blobless clone cannot, and the commit is not
+  recovered.
 - **Job files:** `output.jsonl` and the logs stay on the satellite. The primary gets the summary,
   `result.md` (up to 64 KB, kept in the store so every node serves it), usage and samples. While
   the satellite's tunnel is up, the primary's `vespiary jobs logs`, follow included, and the
@@ -509,8 +525,9 @@ keeps it open. Nothing listens on the satellite. The tunnel carries:
   ([housekeeping](#housekeeping)), local models (list, pull and remove), and its GitHub
   Actions slots: what they do, a runner start
   with its single-use registration, a stop and the runner version to fetch
-  ([runners.md](runners.md#on-satellites)), and the
-  [sign-ins](providers.md#signing-in-on-a-satellite) of the primary's accounts on the node. Every
+  ([runners.md](runners.md#on-satellites)), the
+  [sign-ins](providers.md#signing-in-on-a-satellite) of the primary's accounts on the node, and the
+  commit of a job whose branch was not pushed ([Satellites](#satellites)). Every
   call is safe to send twice (reads, file chunks written at their own offset, a drop, janitor pass,
   observation, start or sign-in the node remembers, a stop of a stopped unit), so a call in flight
   when the tunnel drops is sent again when it comes back, for up to its timeout.

@@ -1,3 +1,4 @@
+import { useState } from 'preact/hooks';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
@@ -141,6 +142,31 @@ export const None = {
     await expect(
       within(canvasElement).getByRole('heading', { name: 'Add an account' })
     ).toBeVisible();
+  },
+};
+
+/**
+ * The first account shows up while the form for it is being filled in: the
+ * form and what was typed stay.
+ *
+ * @type {StoryObj<typeof AccountCards>}
+ */
+export const FirstAccountAddedElsewhere = {
+  render: () => {
+    const [count, change] = useState(0);
+    return html`<div class="stack">
+      <button type="button" onClick=${() => change(1)}>
+        Add one elsewhere
+      </button>
+      <${AddAccount} count=${count} onDone=${() => {}} />
+    </div>`;
+  },
+  play: async ({ canvas }) => {
+    const label = await canvas.findByLabelText('Label');
+    await userEvent.type(label, 'Mine');
+    await userEvent.click(canvas.getByText('Add one elsewhere'));
+    await canvas.findByRole('heading', { name: 'Add another account' });
+    await expect(canvas.getByLabelText('Label')).toHaveValue('Mine');
   },
 };
 

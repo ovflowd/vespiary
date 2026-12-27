@@ -73,7 +73,12 @@ async function users(t, test, { files, isolated, ...policy }) {
     repo.ctx.paths = primary.paths;
   }
   const built = { [SATELLITE]: satellite, [t.nodeId]: primary };
-  repo.ctx.env = { PATH: process.env.PATH, HOME: primary.user };
+  // Git needs writable temporary files to verify SSH signatures.
+  repo.ctx.env = {
+    PATH: process.env.PATH,
+    HOME: primary.user,
+    TMPDIR: primary.user,
+  };
   repo.hooks.build = (job, signing) =>
     built[String(job.leaseNode)].build(job, signing);
   return made;

@@ -1,5 +1,7 @@
-import { sentenceCase } from '../../lib/format.mjs';
+import { dateTime, duration, sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { useTick } from '../../lib/use-poll.mjs';
+import { Tooltip } from '../tooltip.mjs';
 import { Badge } from './badge.mjs';
 
 /** @import { Markup, Tone } from '../../types.d.ts' */
@@ -45,14 +47,31 @@ const STATE_TONES = /** @type {Record<string, Tone>} */ ({
 /**
  * A state as a badge in the tone that state has everywhere.
  *
- * @param {{ state: string | null | undefined }} props - The state, `unknown`
- * when missing
+ * @param {{ state: string | null | undefined, startedAt?: number | null }} props - The state, `unknown`
+ * when missing, and the known start time of a running item
  * @returns {Markup} The badge
  */
-export const StateBadge = ({ state }) => {
+export const StateBadge = ({ state, startedAt }) => {
   const value = state ?? 'unknown';
+  if (value === 'running') {
+    return html`<${RunningBadge} startedAt=${startedAt} />`;
+  }
 
   return html`<${Badge} tone=${STATE_TONES[value] ?? 'neutral'}
     >${sentenceCase(value.replaceAll('_', ' '))}<//
   >`;
 };
+
+/** @param {{startedAt?:number|null}} props - The start time, when recorded
+ * @returns {Markup} A running state and its live timing detail */
+function RunningBadge({ startedAt }) {
+  useTick(1000);
+  const known = typeof startedAt === 'number' && Number.isFinite(startedAt);
+  const detail = known
+    ? html`Running for ${duration(Math.max(0, Date.now() - startedAt))}<br />
+        Started ${dateTime(startedAt)}`
+    : 'Start time unavailable';
+  return html`<${Tooltip} content=${detail} focusable>
+    <span class="badge info running-badge" tabindex="0">Running</span>
+  <//>`;
+}

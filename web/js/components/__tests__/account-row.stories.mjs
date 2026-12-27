@@ -5,7 +5,7 @@ import { html } from '../../lib/html.mjs';
 import { status } from '../../lib/status.mjs';
 import { ACCOUNT_COLUMNS } from '../../pages/accounts.mjs';
 import {
-  ChangeWeight,
+  AccountSettings,
   ReplaceSecret,
 } from '../../pages/accounts/account-dialogs.mjs';
 import { AccountRow } from '../../pages/accounts/account-row.mjs';
@@ -37,13 +37,6 @@ const weekly = {
 };
 
 /**
- * @param {ReturnType<typeof within>} canvas - The story
- * @returns {HTMLElement} The menu trigger for the Work account.
- */
-const more = canvas =>
-  canvas.getByRole('button', { name: 'More actions for Work' });
-
-/**
  * The name, the state and the buttons are in view together, with nothing
  * behind a scroll to the side.
  *
@@ -64,7 +57,7 @@ export default {
     reload: fn(),
     onReplace: fn(),
     onLogin: fn(),
-    onWeight: fn(),
+    onSettings: fn(),
   },
   render: args =>
     html`<${RowCards} card caption="Accounts" columns=${ACCOUNT_COLUMNS}>
@@ -125,7 +118,9 @@ export const NeedsSignIn = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText('Sign in')).toHaveClass('primary');
-    await expect(canvas.queryByText('Sign in again')).toBeNull();
+    await expect(
+      canvas.queryByRole('button', { name: /Sign in again/ })
+    ).toBeNull();
     await fits(canvasElement);
   },
 };
@@ -143,8 +138,8 @@ export const AuthError = {
 };
 
 /**
- * At a laptop's width, with everything a row can have to say: the buttons and
- * the menu stay in the card.
+ * At a laptop's width, with everything a row can have to say: the actions
+ * stay in the card.
  *
  * @type {StoryObj<typeof AccountRow>}
  */
@@ -204,8 +199,9 @@ export const Failing = {
     await expect(canvas.getByText('Error')).toBeVisible();
     await expect(canvas.queryByText(/^Sign in/)).toBeNull();
     await fits(canvasElement);
-    await userEvent.click(more(canvas));
-    await userEvent.click(canvas.getByRole('button', { name: 'Replace key' }));
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Replace key for Work' })
+    );
     await expect(args.onReplace).toHaveBeenCalledWith(args.account);
   },
 };
@@ -233,8 +229,9 @@ export const Disabled = {
   args: { account: { ...account, enabled: false } },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(more(canvas));
-    await expect(canvas.getByRole('button', { name: 'Enable' })).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'Enable Work' })
+    ).toBeVisible();
     await expect(canvas.queryByText('Sign in')).toBeNull();
   },
 };
@@ -247,14 +244,18 @@ export const Share = {
     await userEvent.click(
       canvas.getByRole('button', { name: 'Weight of Work: 3' })
     );
-    await expect(args.onWeight).toHaveBeenCalledWith(account);
+    await expect(args.onSettings).toHaveBeenCalledWith(account);
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Account settings for Work' })
+    );
+    await expect(args.onSettings).toHaveBeenCalledTimes(2);
   },
 };
 
 /** @type {StoryObj<typeof AccountRow>} */
 export const ChangingWeight = {
   render: () =>
-    html`<${ChangeWeight}
+    html`<${AccountSettings}
       account=${account}
       onDone=${done}
       onCancel=${fn()}
@@ -320,7 +321,9 @@ export const NetworkFailure = {
     },
   },
   play: async ({ canvas, args }) => {
-    const button = canvas.getByText('Sign in again');
+    const button = canvas.getByRole('button', {
+      name: 'Sign in again to Work',
+    });
     await expect(button).not.toHaveClass('primary');
     await userEvent.click(button);
     await expect(args.onLogin).toHaveBeenCalledWith(args.account);
@@ -390,6 +393,47 @@ export const ClusterLogin = {
   },
 };
 
+/**
+ * On a phone every button of a card is the same 44px size, and the icons that
+ * do not fit beside Remove move into More.
+ *
+ * @type {StoryObj<typeof AccountRow>}
+ */
+export const PhoneCards = {
+  globals: { viewport: { value: 'compact' } },
+  render: args =>
+    html`<${RowCards} card caption="Accounts" columns=${ACCOUNT_COLUMNS}>
+      <${AccountRow} ...${args} />
+      <${AccountRow}
+        ...${args}
+        account=${{ ...account, id: 'a2', label: 'Key', authKind: 'api_key' }}
+      />
+    <//>`,
+  play: async ({ canvas, canvasElement }) => {
+    await canvas.findByRole('button', { name: 'Sign in again to Work' });
+    for (const row of canvasElement.querySelectorAll('tr.agent-account')) {
+      const buttons = [...row.querySelectorAll('button:not(.badge)')].filter(
+        button => button.checkVisibility()
+      );
+      for (const button of buttons) {
+        const box = button.getBoundingClientRect();
+        await expect(box.height).toBe(44);
+        await expect(box.width).toBeGreaterThanOrEqual(44);
+      }
+      const actions = /** @type {HTMLElement} */ (
+        row.querySelector('.card-action-row')
+      );
+      await expect(actions.scrollWidth).toBeLessThanOrEqual(
+        actions.clientWidth
+      );
+    }
+    // Signed in, both rows have more actions than a phone shows.
+    for (const more of canvas.getAllByRole('button', { name: 'More' })) {
+      await expect(more).toBeVisible();
+    }
+  },
+};
+
 let inventory = Promise.withResolvers();
 
 /** @type {StoryObj<typeof AccountRow>} */
@@ -420,8 +464,12 @@ export const InventoryRetry = {
   },
   render: () => html`<${IntegrationsPage} section="agents" />`,
   play: async ({ canvas }) => {
-    await canvas.findByRole('button', { name: 'More actions for Work' });
+    await canvas.findByRole('button', { name: 'Test Work' });
     await expect(canvas.queryByText(/^Sign in/)).toBeNull();
+    // The rows can show before the page asks for its inventory.
+    await waitFor(() =>
+      expect(api.get).toHaveBeenCalledWith('/integrations', expect.anything())
+    );
     inventory.reject(new Error('Inventory unavailable'));
     await canvas.findByText('Inventory unavailable');
     await expect(canvas.queryByText(/^Sign in/)).toBeNull();

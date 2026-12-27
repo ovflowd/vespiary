@@ -40,7 +40,11 @@ import { sandboxedCommand, socketFolders } from './sandbox-probe.mjs';
 import { launchSpecSchema } from './schemas.mjs';
 import { setupInvocation } from './setup-invocation.mjs';
 import { createSupervisor } from './supervisor.mjs';
-import { collectJobOutput, describeExit } from './wrapper-usage.mjs';
+import {
+  collectJobOutput,
+  describeExit,
+  recordGate,
+} from './wrapper-usage.mjs';
 
 /** @import { ChildProcess } from 'node:child_process' */
 /** @import { FileHandle } from 'node:fs/promises' */
@@ -456,20 +460,6 @@ const startRun = async options => {
 };
 
 /**
- * Whether the agent's work passed its checks and push hooks.
- *
- * @param {ChildrenEnd} ended - How the children ended
- * @param {boolean} isError - Whether the provider reported a failure
- * @returns {boolean} True when it did
- */
-const passedGate = ({ exit, reason, setupError }, isError) =>
-  exit.code === 0 &&
-  reason === 'exit' &&
-  !setupError &&
-  !exit.configurationError &&
-  !isError;
-
-/**
  * `vespiary exec-wrapper --job <id>`: runs one job's agent detached from the
  * daemon. Runs the project's setup command first when the launch asks for it,
  * streams the agent's stdout into `output.jsonl`, parses usage, session and
@@ -506,9 +496,7 @@ export const runExecWrapper = async options => {
   }
 
   const outcome = describeExit(run, ended, output);
-  if (run.spec.gate?.commands.length) {
-    outcome.gatePassed = passedGate(ended, output.isError);
-  }
+  recordGate(run, ended, output, outcome);
   if (run.mergeReport) {
     outcome.mergeReport = run.mergeReport;
     outcome.checkProblems = run.checkProblems;

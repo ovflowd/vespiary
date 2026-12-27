@@ -301,6 +301,9 @@ export const STATUS_EVENTS = [
   'alert',
 ];
 
+/** The orchestrator's own choice whose answer is the note. */
+export const NOTE_CHOICE = 'Answer in note';
+
 export const DECISION_KIND = 'orchestrator.decision';
 
 /**

@@ -71,7 +71,7 @@ const saveControl = ({ provider, known, value, effort, disabled, run }) => {
  * Saves the choice of a picker for every run of its provider that chooses
  * nothing, or takes a saved one back. Only admins may change settings.
  *
- * @param {{provider:string,known?:Catalogue|null,value:string,effort:string,disabled:boolean,run:Run}} props - The provider, its
+ * @param {{provider:string,known?:Catalogue|null,editingDefault?:boolean,value:string,effort:string,disabled:boolean,run:Run}} props - The provider, its
  * defaults, what the picker has chosen and how it saves
  * @returns {Markup|null} Nothing when there is nothing to save or take back
  */
@@ -99,7 +99,7 @@ export const ProviderDefault = props => {
         aria-describedby=${others ? note : undefined}
         onClick=${() => run(() => clearProviderDefault(provider), 'Provider default cleared.')}
       >
-        ${clearLabel(provider, known)}
+        ${props.editingDefault ? 'Clear provider default' : clearLabel(provider, known)}
       </button>`
     }
     ${others && html`<small id=${note}>This also empties the preferred models.</small>`}

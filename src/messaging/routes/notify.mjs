@@ -7,7 +7,7 @@ import {
 } from '#api/auth/guard.mjs';
 import { PLATFORMS } from '#config/constants.mjs';
 
-import { buildBrief } from '../brief.mjs';
+import { briefMessages } from '../brief.mjs';
 import { enqueueInternal, enqueueNotification } from '../outbox.mjs';
 import { PLATFORM_SPECS } from '../platforms/index.mjs';
 
@@ -43,12 +43,12 @@ const notify = async (ctx, request, reply) => {
  *
  * @param {MessagingRouteContext} ctx - Route context
  * @param {number} now - Current time
- * @returns {Promise<string>} The brief
+ * @returns {ReturnType<typeof briefMessages>} Both versions of the brief
  */
 const briefAt = async ({ services }, now) => {
   const instance = await services.settings.get('instance');
 
-  return buildBrief(services, { now, timezone: instance.timezone });
+  return briefMessages(services, { now, timezone: instance.timezone });
 };
 
 /**
@@ -58,7 +58,7 @@ const briefAt = async ({ services }, now) => {
  * @returns {Promise<{ text: string }>} The brief
  */
 const previewBrief = async ctx => {
-  const text = await briefAt(ctx, ctx.clock.now());
+  const { text } = await briefAt(ctx, ctx.clock.now());
 
   return { text };
 };
@@ -73,10 +73,10 @@ const previewBrief = async ctx => {
  */
 const sendBrief = async (ctx, request, reply) => {
   const now = ctx.clock.now();
-  const text = await briefAt(ctx, now);
+  const { text, groupText } = await briefAt(ctx, now);
   const queued = await enqueueInternal(
     ctx.services,
-    { kind: 'brief', text },
+    { kind: 'brief', text, groupText },
     now
   );
 

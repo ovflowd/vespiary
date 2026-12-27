@@ -8,6 +8,7 @@ import { assertJobBranch, currentBranchRules } from '../job-branch.mjs';
 import { toJob } from '../job-model.mjs';
 import { startReview } from '../review/completion.mjs';
 import { activeSeries, transition } from '../review/state.mjs';
+import { holdsOnlyCopy } from './job-node.mjs';
 import { assertReviewActive } from './review-stop.mjs';
 import { lockJob } from './rows.mjs';
 
@@ -113,13 +114,14 @@ const recordReview = (data, source) => {
  * @param {z.output<typeof enqueueSchema>} data - Validated job options
  * @param {boolean} [integration] - A merge queue job starts at the commit it
  * names, never at the reviewed head
+ * @returns {Promise<Job|null|undefined>} Source of the recorded commit
  */
 const resolveWork = async (deps, projectId, data, integration = false) => {
   const { store } = deps;
   let source = await parentWork(deps, projectId, data.parentId);
   if (data.kind === 'review') {
     recordReview(data, source);
-    return;
+    return source && toJob(source);
   }
   if (data.mode === 'ro' || integration) {
     return;
@@ -144,7 +146,9 @@ const resolveWork = async (deps, projectId, data, integration = false) => {
     return;
   }
 
-  recordFix(data, toJob(source));
+  const work = toJob(source);
+  recordFix(data, work);
+  return work;
 };
 
 // A JSON enqueue request cannot supply the source of a trusted rerun.
@@ -205,13 +209,37 @@ async function seriesOf(deps, projectId, data, rerunId) {
     : workRoot(deps, source.id);
 }
 
+/** @param {QueueDeps} deps - Store
+ * @param {z.output<typeof enqueueSchema>} data - Continuation
+ * @param {Job|null|undefined} work - Source
+ * @returns {Promise<boolean>} Whether publication may release the pin
+ */
+async function keepLocal(deps, data, work) {
+  if (!work?.leaseNode) {
+    return false;
+  }
+  const local = await holdsOnlyCopy(deps, work);
+  if (!local) {
+    return false;
+  }
+  if (data.nodeAffinity && data.nodeAffinity !== work.leaseNode) {
+    throw invalid(
+      `The saved commit is only on node ${work.leaseNode}. Publish it before choosing another node.`
+    );
+  }
+  const kept = !data.nodeAffinity;
+  data.nodeAffinity = work.leaseNode;
+  return kept;
+}
+
 /** A fix can name a review which resolves to a different parent.
  * @param {QueueDeps} deps - Services
  * @param {string} projectId - Destination project
  * @param {z.output<typeof enqueueSchema>} data - Validated job
  * @param {{managed:boolean, rerunId?:string, by?:string}} origin - Managed continuation, verified rerun source and creator
- * @returns {Promise<{ sources: Set<unknown>, reviewSeries: string | null }>}
- * Jobs this one continues and its review series.
+ * @returns {Promise<{ kept:boolean, sources: Set<unknown>, reviewSeries: string | null, loopRoot: string | null }>}
+ * Jobs this one continues, its review series and, for a fix of a review loop,
+ * the work whose loop it is.
  */
 export const linkWork = async (
   deps,
@@ -224,10 +252,12 @@ export const linkWork = async (
   if (requested) {
     delete data.metadata.fixOf;
   }
-  await resolveWork(deps, projectId, data, integration);
+  const work = await resolveWork(deps, projectId, data, integration);
+  const kept = await keepLocal(deps, data, work);
   if (data.mode === 'rw' && data.metadata.fixOf && data.parentId) {
     await assertFixSlot(deps, data.parentId, managed);
   }
+  let loopRoot = null;
   if (managed && data.mode === 'rw' && data.parentId) {
     const parent = await lockJob(deps, data.parentId);
     if (
@@ -241,10 +271,12 @@ export const linkWork = async (
     const rules = await currentBranchRules(project, deps.settings);
     assertJobBranch(parent.branch, rules);
     data.branch = parent.branch;
+    // A rerun or a follow-up starts a loop of its own in an older series.
+    loopRoot = String(parent.review_root ?? parent.id);
   }
   const reviewSeries = await seriesOf(deps, projectId, data, rerunId);
   const sources = new Set([requested, data.parentId, data.metadata.rerunOf]);
-  return { sources, reviewSeries };
+  return { sources, reviewSeries, loopRoot, kept };
 };
 
 /** Preserve the restriction even if retention removes the parent first.

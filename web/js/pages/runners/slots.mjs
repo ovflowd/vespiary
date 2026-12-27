@@ -23,12 +23,12 @@ export const capitalized = word =>
 /**
  * A slot's number, with what it is where no column title says so.
  *
- * @param {{ unit: string, n: number }} props - e.g. `slot`, and its number
+ * @param {{ unit: string, n: number,check?:Markup }} props - e.g. `slot`, and its number
  * @returns {Markup} The first cell of its row
  */
-export const UnitCell = ({ unit, n }) =>
+export const UnitCell = ({ unit, n, check }) =>
   html`<th scope="row">
-    <span class="card-only">${capitalized(unit)} </span>${n}
+    ${check}<span class="card-only">${capitalized(unit)} </span>${n}
   </th>`;
 
 /**
@@ -57,8 +57,9 @@ export const DrainButton = ({ slot, run }) =>
  * @param {UnitsProps} props - The pool, its kind and how to run an action
  * @returns {Markup} The table
  */
-export const SlotTable = ({ pool, kind, run }) =>
-  html`<${RowCards}
+export const SlotTable = props => {
+  const { pool, kind, run } = props;
+  return html`<${RowCards}
     caption=${`${capitalized(kind.unit)}s of ${pool.name}`}
     columns=${[
       capitalized(kind.unit),
@@ -72,9 +73,16 @@ export const SlotTable = ({ pool, kind, run }) =>
     ${(pool.slots ?? []).map(
       (/** @type {any} */ slot) =>
         html`<tr>
-          <${UnitCell} unit=${kind.unit} n=${slot.n} />
+          <${UnitCell}
+            check=${props.check?.(slot)}
+            unit=${kind.unit}
+            n=${slot.n}
+          />
           <td class="row-state">
-            <${StateBadge} state=${slot.status?.state} />
+            <${StateBadge}
+              state=${slot.status?.state}
+              startedAt=${slot.status?.startedAt}
+            />
           </td>
           <td data-label="Desired">${sentenceCase(slot.desired ?? DASH)}</td>
           <td data-label="Runner">
@@ -100,3 +108,4 @@ export const SlotTable = ({ pool, kind, run }) =>
         </tr>`
     )}
   <//>`;
+};

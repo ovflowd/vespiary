@@ -87,7 +87,13 @@ export const PoolBar = ({ pool }) => {
         </tr>
       </tbody>
     </table>
-    <div class="row small pool-key">
+    <div
+      class="row small pool-key"
+      role="group"
+      aria-label="Memory legend"
+      tabindex="0"
+      data-tooltip-viewport
+    >
       ${segments.map(segment => html`<${Tooltip} content=${segment.detail}><span data-colour=${segment.colour}>${segment.label}</span><//>`)}
     </div>`;
 };
@@ -174,12 +180,6 @@ export const PoolStatus = ({ pool }) => {
  * @returns {Markup} Job identity and memory usage
  */
 export const JobUsage = ({ job, index }) => {
-  if (job.estimate === null) {
-    return html`<span class="meter"
-      >${job.current === null ? 'No recent reading' : bytes(job.current)}</span
-    >`;
-  }
-  const above = (job.current ?? 0) > job.estimate;
   return html`<span class="pool-index">
       <${Tooltip} content=${memoryDetail(job)}
         ><span data-colour=${colour(index)}>${index + 1}</span><//
@@ -188,17 +188,31 @@ export const JobUsage = ({ job, index }) => {
     </span>
     ${job.paused ? html`<${Badge} tone="warn" title="Paused for memory">Paused<//>` : null}
     ${job.held ? html`<${Badge} tone="warn" title="Held by its own memory limit, not by a full node">At limit<//>` : null}
-    <${Tooltip} content="Current / estimated memory"
-      ><div class="meter" data-colour=${colour(index)}>
-        <span
-          ><strong class=${above ? 'above' : undefined}
-            >${leading(job.current, job.estimate)}</strong
-          >
-          / ${bytes(job.estimate)}</span
+    <${JobMeter} job=${job} index=${index} />`;
+};
+
+/**
+ * @param {{job:CapacityJob,index:number}} props - Job and legend position
+ * @returns {Markup} Current memory and its estimate, if available
+ */
+const JobMeter = ({ job, index }) => {
+  if (job.estimate === null) {
+    return html`<span class="meter"
+      >${job.current === null ? 'No recent reading' : bytes(job.current)}</span
+    >`;
+  }
+  const above = (job.current ?? 0) > job.estimate;
+  return html`<${Tooltip} content="Current / estimated memory"
+    ><div class="meter" data-colour=${colour(index)}>
+      <span
+        ><strong class=${above ? 'above' : undefined}
+          >${leading(job.current, job.estimate)}</strong
         >
-        ${job.current === null ? null : html`<progress aria-label="Current memory relative to estimate" max=${Math.max(1, job.estimate)} value=${Math.min(job.current, job.estimate)}></progress>`}
-      </div><//
-    > `;
+        / ${bytes(job.estimate)}</span
+      >
+      ${job.current === null ? null : html`<progress aria-label="Current memory relative to estimate" max=${Math.max(1, job.estimate)} value=${Math.min(job.current, job.estimate)}></progress>`}
+    </div><//
+  >`;
 };
 
 /**

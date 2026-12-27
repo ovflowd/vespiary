@@ -224,7 +224,7 @@ it("keeps the owner's land choice when an upgrade moves a strict chain to conver
     },
   });
   const root = await queue.enqueue(
-    { project: project.id, branch: 'topic', title: 'work', prompt: 'edit' },
+    { project: project.id, title: 'work', prompt: 'edit' },
     by
   );
   const mergeSource = digest(project.source);

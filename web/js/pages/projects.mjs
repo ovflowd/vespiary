@@ -26,6 +26,7 @@ import { Time } from '../components/ui/time.mjs';
 import { api } from '../lib/api.mjs';
 import { DraftScope, useClearDraft } from '../lib/draft-scope.mjs';
 import { html } from '../lib/html.mjs';
+import { useListActions } from '../lib/list-actions.mjs';
 import { isFileProject, sourceIcon } from '../lib/project-sources.mjs';
 import { useProjects } from '../lib/resources.mjs';
 import { isAdmin } from '../lib/rights.mjs';
@@ -106,15 +107,15 @@ const ProjectActions = ({ project, onEdit, onRemove }) =>
  * the source's kind in words under the source.
  *
  * @param
- * {{ project: any, icon: string, git: ProjectGit, onEdit: (project: any) => void, onRemove: (project: any) => Promise<void> }}
+ * {{ project: any, check:Markup,icon: string, git: ProjectGit, onEdit: (project: any) => void, onRemove: (project: any) => Promise<void> }}
  * props - The project, its source's icon kind, and its edit and remove
  * actions
  * @returns {Markup} The table row
  */
-const ProjectRow = ({ project, icon, git, onEdit, onRemove }) =>
+const ProjectRow = ({ project, check, icon, git, onEdit, onRemove }) =>
   html`<tr>
     <th scope="row">
-      <${ProjectLink} project=${project} icon=${icon} />
+      ${check}<${ProjectLink} project=${project} icon=${icon} />
       <div class="small">
         <a
           href=${href(`/queue?project=${encodeURIComponent(project.name)}`)}
@@ -307,6 +308,7 @@ const ProjectsPanel = () => {
   const all = projects.data?.projects ?? [];
   const selected = location.value.query.get('project');
   const list = all.filter(item => !selected || item.id === selected);
+  const bulk = useListActions(list, [pull]);
   const { target, setEditing, close, saved } = useProjectDialogs(
     list,
     projects.reload
@@ -337,14 +339,14 @@ const ProjectsPanel = () => {
       empty=${!projects.loading && list.length === 0}
       fallback=${selected ? html`<${Empty} title="Project unavailable" />` : html`<${Card}><${Empty} title="No projects yet">Import a git repository, a local folder, or a folder on an SFTP server or Samba share to start queueing work.<//><//>`}
     >
-      <${RowCards}
+      ${bulk.bar}<${RowCards}
         busy=${projects.loading}
         class="projects-table"
         card=${true}
         caption="Projects"
         columns=${COLUMNS}
       >
-        ${list.map(project => html`<${ProjectRow} key=${project.id} project=${project} icon=${iconOf(project)} git=${git} onEdit=${setEditing} onRemove=${remove} />`)}
+        ${list.map(project => html`<${ProjectRow} key=${project.id} check=${bulk.check(project)} project=${project} icon=${iconOf(project)} git=${git} onEdit=${setEditing} onRemove=${remove} />`)}
       <//>
     <//>
     <${CiDialogs} list=${list} />
@@ -432,3 +434,10 @@ function CiDialogs({ list }) {
     <//>
   `;
 }
+
+const pull = {
+  label: 'Pull now',
+  icon: 'download',
+  eligible: isFileProject,
+  apply: pullProject,
+};

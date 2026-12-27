@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { BulkActionBar } from '../../components/bulk-action-bar.mjs';
 import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { CopyButton } from '../../components/buttons/copy-button.mjs';
 import {
@@ -12,6 +13,7 @@ import { Icon } from '../../components/icons.mjs';
 import { RowAction } from '../../components/row-actions.mjs';
 import { Toggletip } from '../../components/tooltip.mjs';
 import { api } from '../../lib/api.mjs';
+import { runBatch } from '../../lib/bulk.mjs';
 import { useDraftValue } from '../../lib/draft-scope.mjs';
 import { html } from '../../lib/html.mjs';
 import { href } from '../../lib/router.mjs';
@@ -55,19 +57,20 @@ const exportDenied = items => {
 };
 
 /** One finding exports from its menu, several from a button.
- * @param {{items:any[],refresh:()=>void,bulk?:boolean,labelled?:boolean,name?:string,group?:any}} props - Open findings, whether the main action shows its name, and which finding the buttons name
+ * @param {{items:any[],refresh:()=>void,bulk?:{enter?:()=>void,clear:()=>void,page:Markup,everything?:()=>Promise<void>},labelled?:boolean,name?:string,group?:any}} props - Open findings, whether the main action shows its name, and which finding the buttons name
  * @returns {Markup} Controls for fixing, exporting, or dismissing a finding
  */
 export function FindingActions({
   items,
   refresh,
-  bulk = false,
-  labelled = bulk,
+  bulk,
+  labelled = false,
   name,
   group,
 }) {
-  const key = group ? groupDraftKey(group) : `finding:${items[0].id}`;
+  const key = group ? groupDraftKey(group) : `finding:${items[0]?.id}`;
   const [reason, setReason] = useDraftValue(bulk ? 'bulk' : key, '');
+
   const [request, setRequest] = useState(/** @type {any[] | null} */ (null));
   const { queueable } = bulkScope(
     items,
@@ -81,8 +84,12 @@ export function FindingActions({
     await perform('dismiss', items, reason, refresh);
     setReason(current => (current === reason ? '' : current));
   };
+  if (bulk) {
+    return html`<${SelectionToolbar}
+      ...${{ items, refresh, bulk, dismiss, reason, setReason, queueable }}
+    />`;
+  }
   return html`<${RowAction}
-      primary=${bulk}
       labelled=${labelled}
       label=${about('Fix with an agent')}
       title="Fix with an agent"
@@ -93,9 +100,8 @@ export function FindingActions({
     />
     ${request && html`<${JobRequest} items=${request} close=${() => setRequest(null)} refresh=${refresh} />`}
     ${
-      (bulk || group) &&
+      group &&
       html`<${RowAction}
-        labelled=${bulk}
         icon="upload"
         title="Export as issue"
         label=${about('Export as issue')}
@@ -108,7 +114,7 @@ export function FindingActions({
       label=${about('Dismiss')}
       icon=${html`<${Icon} name="archive" />`}
     >
-      ${(/** @type {()=>void} */ close) => html`<${DismissPanel} count=${bulk || items.length > 1 ? items.length : 0} reason=${reason} setReason=${setReason} dismiss=${dismiss} close=${close} />`}
+      ${(/** @type {()=>void} */ close) => html`<${DismissPanel} count=${items.length > 1 ? items.length : 0} reason=${reason} setReason=${setReason} dismiss=${dismiss} close=${close} />`}
     <//> `;
 }
 
@@ -124,6 +130,7 @@ const DismissPanel = ({ count, reason, setReason, dismiss, close }) => {
     const next = event.relatedTarget;
     const tip = panel.closest('.toggletip');
     if (
+      tip &&
       next instanceof HTMLElement &&
       !panel.contains(next) &&
       next.getAttribute('aria-controls') !== tip?.id
@@ -254,7 +261,7 @@ async function perform(action, items, reason, refresh) {
     }
   }
   try {
-    for (const id of ids) {
+    await runBatch(ids, async id => {
       if (action === 'export') {
         await api.post(`/followups/${encodeURIComponent(id)}/export`, {
           issue: true,
@@ -264,8 +271,71 @@ async function perform(action, items, reason, refresh) {
           reason,
         });
       }
-    }
+    });
   } finally {
     refresh();
   }
+}
+
+/** @param {{items:any[],refresh:()=>void,bulk:NonNullable<Parameters<typeof FindingActions>[0]['bulk']>,dismiss:()=>Promise<void>,reason:string,setReason:(text:string)=>void,queueable:boolean}} props - Open findings
+ * @returns {Markup} Counted operations and their dialogs */
+function SelectionToolbar({
+  items,
+  refresh,
+  bulk,
+  dismiss,
+  reason,
+  setReason,
+  queueable,
+}) {
+  const [dismissing, ask] = useState(false);
+  const [request, setRequest] = useState(/** @type {any[]|null} */ (null));
+  return html`<${BulkActionBar}
+      enter=${bulk.enter}
+      clear=${bulk.clear}
+      page=${bulk.page}
+      count=${items.length}
+      total=${items.length}
+      more=${Boolean(bulk.everything)}
+      selectAll=${bulk.everything}
+      actions=${[
+        {
+          label: 'Fix with an agent',
+          icon: 'robot',
+          reason: queueable
+            ? null
+            : 'Select up to 100 findings from one project.',
+          run: setRequest.bind(null, items),
+        },
+        {
+          label: 'Export as issue',
+          icon: 'upload',
+          reason: exportDenied(items),
+          run: perform.bind(null, 'export', items, '', refresh),
+        },
+        { label: 'Dismiss', icon: 'archive', run: ask.bind(null, true) },
+      ]}
+    />
+    ${request && html`<${JobRequest} items=${request} close=${() => setRequest(null)} refresh=${refresh} />`}
+    ${
+      dismissing &&
+      html`<${Modal}
+        open
+        title="Dismiss follow-ups"
+        onClose=${() => ask(false)}
+      >
+        <${DismissPanel}
+          count=${items.length}
+          reason=${reason}
+          setReason=${setReason}
+          dismiss=${async () => {
+            try {
+              await dismiss();
+            } finally {
+              ask(false);
+            }
+          }}
+          close=${() => ask(false)}
+      /><//>`
+    }`;
 }

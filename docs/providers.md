@@ -92,8 +92,10 @@ The effort line rings the level an empty choice comes to:
 ### A provider's own default
 
 An admin can save the model, and for Claude Code and Codex the effort, that a run gets when nothing
-else chooses them. Open the gear on an agent card under **Integrations > Installed** or beside
-the provider under **Integrations > Agents**, pick them and select **Make provider default**.
+else chooses them. Open **Models** (sparkles) on an agent card under **Integrations > Installed**
+or beside the account or provider under **Integrations > Agents**. Choose the model and effort,
+then select **Make provider default**. The choice applies to every account of that provider.
+Use **Clear provider default** to remove it.
 
 For Ollama and MLX, the model **Test** checks is the one the card shows: `providers.<id>.model`
 follows the first preferred model whenever there is one. Changing `model` replaces that first entry

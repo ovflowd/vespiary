@@ -259,6 +259,9 @@ export const RemoveNode = {
       name: 'Remove node-2?',
     });
     const dialog = within(modal);
+    await expect(modal).toHaveTextContent(
+      /Its token stops working, so it needs a new one from Add node/
+    );
     const confirm = dialog.getByRole('button', { name: 'Remove node' });
     await expect(confirm).toBeDisabled();
     await expect(api.del).not.toHaveBeenCalled();

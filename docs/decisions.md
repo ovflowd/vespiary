@@ -24,6 +24,8 @@ vespiary approvals show <ref>
 vespiary approvals choose <ref> "Defer" --note "Wait for the next release window."
 ```
 
+`Answer in note`, and a choice that asks for clarification, need a note that is not blank.
+
 Only owners and administrators can select an option. A landing choice needs a fresh dashboard
 owner passkey and authorizes exactly the candidate and base the merge queue checked. Use the
 original credential, terms or channel dialog to sign in, replace credentials, acknowledge terms or

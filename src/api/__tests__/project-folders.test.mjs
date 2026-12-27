@@ -3,7 +3,9 @@ import { mkdir, symlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { it } from 'node:test';
 
+import { writeBootstrapConfig } from '#config/bootstrap.mjs';
 import { expectJson, startTestDaemon } from '#test/daemon.mjs';
+import { socketPath } from '#test/socket.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 
 import { checkProjectFolder } from '../project-folders.mjs';
@@ -30,8 +32,11 @@ it('protects data and separate config folders in both directions through links',
   await using root = await tempDirectory('folders-');
   const config = join(root.path, 'config');
   await mkdir(config);
+  // The daemon won't read the short socket path from its usual config.
+  const file = join(config, 'config.yaml');
+  await writeBootstrapConfig(file, { socket: socketPath(root.path, 's') });
   await using d = await startTestDaemon({
-    env: { VESPIARY_CONFIG: join(config, 'config.yaml') },
+    env: { VESPIARY_CONFIG: file },
   });
   for (const own of [d.home, config]) {
     const child = join(own, 'child');

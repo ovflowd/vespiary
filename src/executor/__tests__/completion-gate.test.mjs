@@ -65,6 +65,7 @@ for (const outcome of [
   'provider error',
   'timeout',
   'spawn error',
+  'cancel',
 ]) {
   it(`runs isolated Git gate with ${outcome}`, async () => {
     await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-gate-'));
@@ -87,13 +88,15 @@ for (const outcome of [
     const command = join(home, 'provider');
     const script = outcome === 'timeout' ? 'exec sleep 5' : 'exit 9';
     const first = outcome === 'spawn error' ? 'rm "$0"' : 'true';
+    const stop =
+      outcome === 'cancel' ? `touch '${files.dir}/stop'; exec sleep 5;` : '';
     const check = `set -e
     test -z "$VESPIARY_TOKEN"
     test "$GIT_CONFIG_COUNT" = 6
     test "$GIT_CONFIG_VALUE_2" = /dev/null
     GIT_TEST_ASSUME_DIFFERENT_OWNER=1 git status --porcelain
     echo checked >> attempts
-    test -f ready || { seq 2000; echo insufficient"_"quota; exit 1; }`;
+    test -f ready || { ${stop} seq 2000; echo insufficient"_"quota; exit 1; }`;
     const repair = outcome === 'repair' ? 'touch ready' : script;
     const resume = outcome === 'exhaust' ? 'true' : repair;
     const provider = `#!/bin/sh
@@ -139,12 +142,17 @@ END
     if (outcome === 'provider error') {
       assert.equal(status.exitCode, 9);
     }
+    if (outcome === 'cancel') {
+      // The queue retries a stopped job, but not one that failed its checks.
+      assert.equal(status.error, null);
+    }
   });
 }
 const reasons = new Map([
   ['exhaust', 'setup-error'],
   ['timeout', 'timeout'],
   ['spawn error', 'spawn-error'],
+  ['cancel', 'cancelled'],
 ]);
 /**
  * @param {string} outcome - Gate scenario

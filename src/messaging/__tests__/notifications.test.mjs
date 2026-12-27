@@ -712,7 +712,7 @@ describe('notifications', () => {
     await hub.reconcile();
     /**
      * @param {string} id - The channel
-     * @returns {string} The person's id.
+     * @returns {string} A message, as that channel gets it.
      */
     const linked = id => {
       const runtime = hub.runtime(id);

@@ -21,6 +21,14 @@ const CHANNEL_COLUMNS = [
   { key: 'status' },
   { key: 'account', max: 30 },
   { key: 'group', max: 30 },
+  {
+    key: 'groupMessages',
+    label: 'group messages',
+    /** @param {any} row - Channel
+     * @returns {string} Kinds sent to the group
+     */
+    get: row => row.groupMessages?.join(',') || 'none',
+  },
   { key: 'progress', format: 'yesNo' },
   { key: 'commands', format: 'yesNo' },
   { key: 'dm', format: 'yesNo' },

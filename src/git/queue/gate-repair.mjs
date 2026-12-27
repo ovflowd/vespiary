@@ -190,9 +190,7 @@ async function advance(queue, e) {
   }
   const { jobs } = ctx.services;
   const job = await jobs.get(gate.job);
-  if (job.state === 'queued') {
-    await assertHooksRun(ctx, job, gate.failure);
-  }
+  await assertHooksRun(ctx, job, gate.failure);
   if (unfinished.has(job.state)) {
     return;
   }

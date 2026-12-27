@@ -1,4 +1,4 @@
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { html } from '../../lib/html.mjs';
 import { Badge } from '../ui/badge.mjs';
@@ -157,5 +157,31 @@ export const DetailInATable = {
     const tip = await within(row).findByRole('tooltip');
     await expect(tip).toHaveTextContent(PROFILES[0]?.detail ?? '');
     await expect(row.getBoundingClientRect().height).toBe(height);
+  },
+};
+
+/** @type {StoryObj<typeof Badge>} */
+export const Running = {
+  render: () =>
+    html`<${StateBadge} state="running" startedAt=${Date.now() - 12_000} />`,
+  play: async ({ canvas }) => {
+    const badge = canvas.getByText('Running', { selector: '.badge' });
+    await userEvent.tab();
+    await expect(badge).toHaveFocus();
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    await expect(getComputedStyle(badge, '::before').animationName).toBe(
+      reduced ? 'none' : 'running-dot'
+    );
+    const tip = await canvas.findByRole('tooltip');
+    await expect(tip).toHaveTextContent(/Running for \d+s Started /);
+    const first = tip.textContent;
+    await waitFor(() => expect(tip.textContent).not.toBe(first), {
+      timeout: 2500,
+    });
+    await userEvent.keyboard('{Escape}');
+    await expect(canvas.queryByRole('tooltip')).toBeNull();
+    await userEvent.hover(badge);
+    const hovered = await canvas.findByRole('tooltip');
+    await expect(hovered).toBeVisible();
   },
 };

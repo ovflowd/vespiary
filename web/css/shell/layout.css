@@ -391,19 +391,6 @@
   white-space: normal;
   text-align: start;
 }
-.conflict-sides {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
-  gap: 0.75rem;
-}
-.conflict-sides + .conflict-sides {
-  margin-top: 0.75rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--border);
-}
-.conflict-sides h4 {
-  margin: 0 0 0.3rem;
-}
 .call-block > code {
   padding: 0;
   background: none;

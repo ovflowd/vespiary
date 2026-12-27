@@ -25,6 +25,7 @@ import { isAccessible } from '#core/fs.mjs';
 import { shellJoin } from '#core/shell.mjs';
 import { CREDENTIAL_RETRY_MS } from '#git/credential-wait.mjs';
 import { prepareTransport } from '#git/transport.mjs';
+import { overrideSchema } from '#services/merge-policy.mjs';
 import { appKey } from '#test/app-key.mjs';
 import {
   cleanupExecutors,
@@ -900,6 +901,76 @@ const privateProject = async (t, { isolated, ownLogin } = {}) => {
   };
 };
 
+it('validates the clone setting for a project', () => {
+  assert.equal(overrideSchema.safeParse({ clone: 'full' }).success, true);
+  assert.equal(overrideSchema.safeParse({ clone: 'blobless' }).success, true);
+  assert.equal(overrideSchema.safeParse({ clone: 'shallow' }).success, false);
+});
+
+/** @param {string} cwd - A checkout
+ * @returns {string} Missing objects on the project branches */
+const missingObjects = cwd =>
+  git(cwd, [
+    'rev-list',
+    '--objects',
+    '--quiet',
+    '--missing=print',
+    '--remotes=origin',
+  ]);
+
+it('fills in the branch history of an isolated clone', async t => {
+  const { project, prepare } = await privateProject(t, { isolated: true });
+  const { cwd } = await prepare();
+  assert.match(missingObjects(cwd), /^\?/);
+  project.providerOverrides = { clone: 'full' };
+  await prepare();
+  assert.equal(missingObjects(cwd), '');
+});
+
+for (const existing of [false, true]) {
+  it(`replays a private branch without a login in a full clone (existing ${existing})`, async t => {
+    const { project, prepare, advance, agent, edit, manager } =
+      await privateProject(t);
+    await advance();
+    if (existing) {
+      const first = await prepare();
+      await assert.rejects(agent(first.cwd, ['show', 'origin/work~:new']));
+      await writeFile(join(first.cwd, 'local'), 'keep');
+    }
+    project.providerOverrides = { clone: 'full' };
+    if (existing) {
+      await assert.rejects(manager.prepare(privateJob(), project, {}));
+    }
+    const { cwd } = await prepare();
+    if (existing) {
+      const local = await readFile(join(cwd, 'local'), 'utf8');
+      assert.equal(local, 'keep');
+    }
+    await assert.rejects(
+      agent(cwd, ['config', '--get', 'remote.origin.partialclonefilter'])
+    );
+    const draft = await agent(cwd, ['show', 'origin/work~:new']);
+    assert.match(draft, /^moved/);
+    await agent(cwd, [
+      'cherry-pick',
+      '--no-commit',
+      'origin/main..origin/work',
+    ]);
+    const moved = await readFile(join(cwd, 'new'), 'utf8');
+    assert.match(moved, /^new/);
+    await edit('work', 7);
+    const next = await prepare({ id: 'j_next' });
+    await agent(next.cwd, [
+      'merge-tree',
+      '--write-tree',
+      'HEAD',
+      'origin/work',
+    ]);
+    const updated = await agent(next.cwd, ['show', 'origin/work:README.md']);
+    assert.match(updated, /edited 7/);
+  });
+}
+
 for (const isolated of [false, true]) {
   it(`checks out a private project and merges its moved target (isolated ${isolated})`, async t => {
     const { prepare, advance, repo } = await privateProject(t, { isolated });
@@ -1120,18 +1191,67 @@ it('learns the default branch', async t => {
  * Git would then ask the project's host for them, which runs in this process.
  * @param {string} cwd - A checkout
  * @param {string} from - The repository whose main branch it gets
+ * @param {number} [depth] - How many project commits to fetch without blobs
  * @returns {string}
  */
-const shallowFetch = (cwd, from) =>
+const shallowFetch = (cwd, from, depth) =>
   git(cwd, [
     '-c',
     'fetch.negotiationAlgorithm=noop',
     'fetch',
     '--quiet',
-    '--depth=1',
+    ...(depth ? [`--depth=${depth}`, '--filter=blob:none'] : ['--depth=1']),
     pathToFileURL(from).href,
     'main',
   ]);
+
+for (const [depth, unrelated] of /** @type {const} */ ([
+  [0, true],
+  [1, false],
+  [2, false],
+  [2, true],
+])) {
+  it(`fills branch history across two syncs (depth ${depth}, unrelated ${unrelated})`, async t => {
+    const { prepare, advance, project, host, repo, agent } =
+      await privateProject(t);
+    await advance();
+    const { cwd } = await prepare();
+    let boundary = '';
+    if (unrelated) {
+      const other = await createSourceRepo();
+      t.after(() => rm(other, { recursive: true }));
+      git(other, ['commit', '-q', '--allow-empty', '-m', 'more']);
+      shallowFetch(cwd, other);
+      boundary = git(other, ['rev-parse', 'main']);
+    }
+    if (depth) {
+      shallowFetch(cwd, host, depth);
+      assert.equal(
+        git(repo, ['rev-list', '--count', 'origin/main']),
+        String(depth)
+      );
+    }
+    assert.match(missingObjects(cwd), /^\?/);
+    project.providerOverrides = { clone: 'full' };
+    for (const id of ['j_first', 'j_second']) {
+      const next = await prepare({ id });
+      assert.equal(missingObjects(cwd), '');
+      assert.equal(
+        git(repo, ['rev-list', '--count', 'origin/main']),
+        git(host, ['rev-list', '--count', 'main'])
+      );
+      const middle = await agent(next.cwd, ['show', 'origin/main~:next']);
+      assert.match(middle, /^next/);
+      await assert.rejects(
+        agent(next.cwd, ['config', '--get', 'remote.origin.partialclonefilter'])
+      );
+      if (boundary) {
+        const left = await readFile(join(repo, '.git/shallow'), 'utf8');
+        assert.equal(left.trim(), boundary);
+      }
+    }
+  });
+}
 
 for (const ownLogin of [false, true]) {
   it(`gets back the history a job cut off (the node has a login ${ownLogin})`, async t => {

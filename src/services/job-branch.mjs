@@ -4,9 +4,31 @@ import { gitPolicySchema } from '#config/sections/git-policy.mjs';
 import { landPolicy } from '#config/sections/merge-queue.mjs';
 import { invalid } from '#core/errors.mjs';
 
-import { DEFAULT_BRANCH_PREFIX } from './constants.mjs';
+import { DEFAULT_BRANCH_PREFIX, FALLBACK_BRANCH_PREFIX } from './constants.mjs';
 
 /** @import { Project, SettingsService } from './types.d.ts' */
+
+/** @param {string} id - Job or series root
+ * @param {string} branch - Proposed output
+ * @param {string|null|undefined} recorded - Branch assigned to the job
+ * @returns {boolean} Whether publication accepts this job ref
+ */
+export const publishableBranch = (id, branch, recorded) =>
+  [DEFAULT_BRANCH_PREFIX + id, FALLBACK_BRANCH_PREFIX + id].includes(branch) ||
+  (branch === recorded && /^vespiary\/j_[a-z0-9]{22}-r[1-9]\d*$/.test(branch));
+
+/**
+ * Whether a branch is named after one of the jobs, as their own or as a later
+ * round of it.
+ *
+ * @param {string[]} ids - A job and the work it continues
+ * @param {string} branch - Branch the job reports
+ * @returns {boolean} False for the branch of other work
+ */
+export const inSeries = (ids, branch) => {
+  const name = branch.replace(/^(vespiary\/j_[a-z0-9]{22})-r[1-9]\d*$/, '$1');
+  return ids.some(id => publishableBranch(id, name, null));
+};
 
 export const patterns = z.array(z.string().regex(/^[\w./-]+\*?$/)).max(256);
 

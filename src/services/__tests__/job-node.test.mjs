@@ -7,6 +7,8 @@ import { by, finding, head, next, report } from '#test/review.mjs';
 import { createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
 
+import { nextNode } from '../queue/job-node.mjs';
+
 /** @import {TestServices} from '#test/types.d.ts' */
 /** @import { LeasedJob } from '../types.d.ts' */
 /** @import { RunResult } from '#store/types.d.ts' */
@@ -63,6 +65,9 @@ const ask = (t, nodeId) =>
 async function work(t, commit, pushed) {
   const job = await ask(t, 'sat');
   assert.ok(job);
+  await t.services.queue.markRunning(job.id, job.leaseToken, {
+    branch: job.branch ?? `vespiary/${job.id}`,
+  });
   await t.services.queue.complete(job.id, job.leaseToken, {
     resultText: 'done',
     metadata: { commit, baseCommit: commit, commits: 1, pushed },
@@ -85,7 +90,7 @@ async function held(t) {
  */
 const enqueue = (t, project, input = {}) =>
   t.services.queue.enqueue(
-    { project, title: 'Work', prompt: 'Edit', branch: 'topic', ...input },
+    { project, title: 'Work', prompt: 'Edit', ...input },
     by
   );
 
@@ -249,7 +254,7 @@ for (const driver of DRIVERS) {
     assert.equal(copy.nodeAffinity, 'sat');
     await queue.cancel(copy.id, by);
 
-    await enqueue(t, project.id, { nodeAffinity: 'sat', branch: 'pinned' });
+    await enqueue(t, project.id, { nodeAffinity: 'sat' });
     await work(t, next, true);
     const [review] = await queue.list({ state: 'queued' });
     assert.equal(review.nodeAffinity, 'sat');
@@ -300,7 +305,6 @@ for (const driver of DRIVERS) {
       nodeAffinity: 'sat',
       model: 'gpt-chosen',
       effort: 'low',
-      branch: 'chosen',
     });
     const moved = await queue.setNode(chosen.id, null, by);
     assert.deepEqual([moved.model, moved.effort], ['gpt-chosen', 'low']);
@@ -344,5 +348,228 @@ for (const driver of DRIVERS) {
     await t.services.nodes.setDraining('sat', true, by);
     const { waiting } = await held(t);
     assert.equal(waiting?.[0].movable, false);
+  });
+}
+
+for (const driver of DRIVERS) {
+  it(`rejects custom output even with automatic pushing disabled on a cluster (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const project = await cluster(t, false);
+    await assert.rejects(
+      enqueue(t, project.id, { branch: 'mine' }),
+      /non-job branch/
+    );
+  });
+  it(`rejects an unpublishable output branch before leasing (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const project = await cluster(t);
+    await assert.rejects(
+      enqueue(t, project.id, { branch: 'mine' }),
+      /non-job branch/
+    );
+  });
+
+  for (const kind of ['agent', 'review']) {
+    it(`keeps manual ${kind} work with its commit after connection loss (${driver})`, async () => {
+      await using t = await createTestServices({ driver });
+      const { queue } = t.services;
+      const project = await cluster(t, false);
+      await t.services.projects.update(project.id, {
+        providerOverrides: { review: { enabled: false } },
+      });
+      const root = await enqueue(t, project.id);
+      const lease = await ask(t, 'sat');
+      assert.ok(lease);
+      await queue.complete(root.id, lease.leaseToken, {
+        resultText: 'done',
+        metadata: { commit: head, commits: 1, pushed: false },
+      });
+      await t.services.settings.update('swarm', {
+        model: 'gpt-main',
+        nodeModels: [{ nodeId: 'sat', provider: 'codex', model: 'gpt-sat' }],
+      });
+      const child = await enqueue(t, project.id, {
+        kind,
+        branch: null,
+        parentId: root.id,
+        provider: 'codex',
+      });
+      assert.equal(child.nodeAffinity, 'sat');
+      const first = await ask(t, 'leader');
+      assert.equal(first, null);
+      const sat = await ask(t, 'sat');
+      assert.equal(sat?.id, child.id);
+      assert.equal(sat.model, 'gpt-sat');
+      t.clock.advance(61000);
+      await queue.reclaimExpired();
+      const lost = await t.services.jobs.get(child.id);
+      assert.equal(lost.error, 'build-1 lost its connection');
+      assert.equal(lost.nodeAffinity, 'sat');
+      t.clock.advance(300000);
+      const retry = await ask(t, 'leader');
+      assert.equal(retry, null);
+      await publish(t, root.id);
+      const leader = await ask(t, 'leader');
+      assert.equal(leader?.id, child.id);
+      assert.equal(leader.model, 'gpt-main');
+    });
+  }
+}
+
+it('keeps an unpinned continuation queued before the upgrade off other nodes', async () => {
+  await using t = await createTestServices();
+  const project = await cluster(t, false);
+  await t.services.projects.update(project.id, {
+    providerOverrides: { review: { enabled: false } },
+  });
+  await enqueue(t, project.id);
+  const root = await work(t, head, false);
+  const child = await enqueue(t, project.id, {
+    baseRef: `vespiary/${root.id}`,
+  });
+  assert.equal(child.metadata.fixCommit, head);
+  await t.store.run(
+    'UPDATE jobs SET node_affinity=NULL,metadata=? WHERE id=?',
+    [
+      JSON.stringify({
+        fixCommit: head,
+        fixOf: root.id,
+        fixBranch: `vespiary/${root.id}`,
+      }),
+      child.id,
+    ]
+  );
+  const wrong = await ask(t, 'leader');
+  assert.equal(wrong, null);
+  const right = await ask(t, 'sat');
+  assert.equal(right?.id, child.id);
+});
+
+/** @param {TestServices} t - Services
+ * @param {string} commit - Where it started and ended
+ * @param {number} commits - How many it added
+ * @returns {Promise<LeasedJob>} A job that the satellite finished */
+async function finishOnSatellite(t, commit, commits) {
+  const job = await ask(t, 'sat');
+  assert.ok(job);
+  await t.services.queue.markRunning(job.id, job.leaseToken, {
+    branch: job.branch ?? `vespiary/${job.id}`,
+  });
+  await t.services.queue.complete(job.id, job.leaseToken, {
+    resultText: 'done',
+    metadata: { commit, baseCommit: commit, commits, pushed: false },
+  });
+  return job;
+}
+
+/** A satellite's commit, continued there by jobs that change nothing.
+ * @param {TestServices} t - Services
+ * @param {number} unchanged - How many of them, one after another
+ * @returns {Promise<{project:string,made:string,last:string}>} The job that made
+ * the commit and the last one */
+async function unchangedOnCommit(t, unchanged) {
+  const project = await cluster(t, false);
+  await t.services.projects.update(project.id, {
+    providerOverrides: { review: { enabled: false } },
+  });
+  await enqueue(t, project.id);
+  const made = await finishOnSatellite(t, head, 1);
+  let last = made.id;
+  for (let index = 0; index < unchanged; index++) {
+    await enqueue(t, project.id, { parentId: last });
+    const job = await finishOnSatellite(t, head, 0);
+    last = job.id;
+  }
+  return { project: project.id, made: made.id, last };
+}
+
+for (const driver of DRIVERS) {
+  for (const kind of ['agent', 'review']) {
+    it(`keeps ${kind} work that follows unchanged jobs with the commit (${driver})`, async () => {
+      await using t = await createTestServices({ driver });
+      const { queue, jobs } = t.services;
+      const { project, made, last } = await unchangedOnCommit(t, 2);
+      const previous = await jobs.get(last);
+      // What the review loop would choose for its next job.
+      const node = await nextNode(t, previous, previous);
+      assert.equal(node, 'sat');
+      const child = await enqueue(t, project, { kind, parentId: last });
+      assert.equal(child.nodeAffinity, 'sat');
+      const early = await ask(t, 'leader');
+      assert.equal(early, null);
+      await assert.rejects(queue.setNode(child.id, null, by), {
+        message: /only on build-1/,
+      });
+      const copy = await queue.rerun(last, by);
+      assert.equal(copy.nodeAffinity, 'sat');
+      await queue.cancel(copy.id, by);
+      // Queued before the upgrade, with no pin of its own.
+      await t.store.run('UPDATE jobs SET node_affinity=NULL WHERE id=?', [
+        child.id,
+      ]);
+      const unpinned = await ask(t, 'leader');
+      assert.equal(unpinned, null);
+      await t.store.run("UPDATE jobs SET node_affinity='sat' WHERE id=?", [
+        child.id,
+      ]);
+
+      await publish(t, made);
+      const leased = await ask(t, 'leader');
+      assert.equal(leased?.id, child.id);
+      const saved = await jobs.get(child.id);
+      assert.equal(saved.nodeAffinity, null);
+    });
+  }
+
+  it(`keeps the review of an unchanged job with the commit (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { queue, reviews, projects } = t.services;
+    const { project, last } = await unchangedOnCommit(t, 0);
+    await projects.update(project, {
+      providerOverrides: { review: { convergence: 'converge' } },
+    });
+    await enqueue(t, project, { parentId: last });
+    await finishOnSatellite(t, head, 0);
+    await reviews.tick();
+    const [review] = await queue.list({ state: 'queued' });
+    assert.equal(review?.kind, 'review');
+    assert.equal(review.nodeAffinity, 'sat');
+  });
+
+  it(`waits on a chosen node for a commit the host has (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { queue, reviews, projects } = t.services;
+    const project = await cluster(t, false);
+    await projects.update(project.id, {
+      providerOverrides: { review: { convergence: 'converge' } },
+    });
+    await enqueue(t, project.id, { nodeAffinity: 'sat' });
+    await finishOnSatellite(t, next, 0);
+    await reviews.tick();
+    // The node is away for longer than saved work is waited for.
+    t.clock.advance(600_000);
+    await reviews.tick();
+    const [review] = await queue.list({ state: 'queued' });
+    assert.equal(review?.kind, 'review');
+  });
+
+  it(`pins nothing to a node for work that changed nothing (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { queue } = t.services;
+    // Another commit is only on the satellite.
+    const { project } = await unchangedOnCommit(t, 0);
+    // An older commit of the host, chosen by its id.
+    await enqueue(t, project, { baseRef: next, nodeAffinity: 'sat' });
+    const root = await finishOnSatellite(t, next, 0);
+    for (const input of [{ kind: 'review' }, {}]) {
+      const child = await enqueue(t, project, { parentId: root.id, ...input });
+      assert.equal(child.nodeAffinity, null);
+      assert.equal(child.metadata.keptForCommit, undefined);
+      await queue.setNode(child.id, 'sat', by);
+      await queue.setNode(child.id, null, by);
+      const elsewhere = await ask(t, 'leader');
+      assert.equal(elsewhere?.id, child.id);
+      await queue.cancel(child.id, { by: 'test' });
+    }
   });
 }

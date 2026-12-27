@@ -1,10 +1,10 @@
 /* Integrations: a box per integration, and per kind in Add integration. At
-   20rem an integration's box fits its four actions on one line from tablet
-   to the widest main area; only the narrowest phones wrap them. */
+   21rem an integration's box fits its seven icon actions beside removal, so
+   only the narrowest phones move some into More. */
 .integration-grid {
   display: grid;
   gap: var(--gap);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
 }
 /* The All section: each kind is a cell, so kinds with one card or none sit
    side by side; a kind with several cards takes the whole row. A kind spans
@@ -13,12 +13,17 @@
 .integration-groups {
   display: grid;
   gap: 1.5rem var(--gap);
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
 }
 .integration-groups > .integration-group {
   display: grid;
   grid-row: span 2;
   grid-template-rows: subgrid;
+}
+/* The selection bar shares the boxes' row, and the boxes take what it leaves,
+   so they stay as tall as their neighbors'. */
+.integration-groups .integration-grid {
+  flex: 1;
 }
 .integration-groups
   > .integration-group:has(.integration-card + .integration-card) {
@@ -45,6 +50,25 @@
 }
 .integration-card p {
   margin: 0;
+}
+/* Selecting: the checkbox sits in the corner opposite the icon, and a chosen
+   card is outlined. */
+.integration-card:has(> .integration-select) {
+  position: relative;
+}
+.integration-select {
+  position: absolute;
+  inset-block-start: 1rem;
+  inset-inline-end: 1rem;
+}
+.integration-select input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+}
+.integration-card:has(> .integration-select input:checked) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 /* A kind to pick: its name is the button, and the button's ::after covers the
    card, so a click anywhere picks it and the card shows the focus. */

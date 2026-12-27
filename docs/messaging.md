@@ -5,10 +5,9 @@ Each external **channel** is one bot on one platform, with one **group** (a grou
 channel), plus direct messages with the people it knows. You can add several channels. Only the
 cluster leader connects them.
 
-The group is for commands, mentions and their answers. What Vespiary sends by itself (approvals,
-progress, alerts and the daily brief) goes by private message to people with access, never to the
-group. Turning direct messages off for a channel, or limiting a person to groups, stops it for that
-channel or person.
+By default the group gets commands, mentions and their answers. Vespiary sends its own
+messages privately to people with access. An owner can [share summaries with the
+group](#what-vespiary-sends) for each channel.
 
 This page uses the CLI. The dashboard's Integrations page does the same under Chat, with guided
 steps, a live WhatsApp QR code and group pickers; people are on its People page.
@@ -231,7 +230,31 @@ instructions.
 
 ## What Vespiary sends
 
-All of this goes by private message.
+To share summaries, open **Integrations → Chat**, edit the channel and choose what to send to
+the group. **Everyone in the group will see these messages**, including people without access to
+Vespiary or the project. Choose a group you trust. The setting follows the channel if you pick a
+different group.
+
+```sh
+vespiary messaging set telegram groupMessages approvals,progress,alerts,brief
+vespiary messaging set telegram groupMessages alerts,brief
+vespiary messaging set telegram groupMessages none
+```
+
+Each command replaces the list. With a group selected, each chosen kind goes to that group once
+instead of going by DM on that channel. Other channels and dashboard chat keep their own delivery
+rules. Without a group, delivery stays private. Turning off DMs stops private delivery on that
+channel. Turning off progress also stops group progress and the daily brief. If the group refuses a
+post, for example because the bot was removed or the group deleted, that notice goes out privately
+instead. Lost connections, timeouts and rate limits are retried in the group.
+
+Groups get approval references, job and system events, alert categories and daily counts.
+Open Approvals to review the details before answering by reference. Group summaries do not accept
+reactions or quoted answers. The same permissions, project limits and expiry apply to answers.
+Commands awaiting approval, agent text, the board, personal messages, sign-in links, setup codes,
+passkey invites and secrets stay out of these summaries.
+
+Private messages include the following details.
 
 - **Progress**, per `messaging.progress.level`. Turn it off for one channel with `--no-progress` at
   `messaging add` or `messaging set <id> progress off`, which also skips the daily brief there.
@@ -242,12 +265,12 @@ All of this goes by private message.
   people or roles it names. Use `role:owner` to select owners. A bare `owner` names a person.
   Vespiary resolves names when it queues the message and checks access before sending it privately.
 - **Usage-limit notices**: when a [usage limit](architecture.md#usage-limits) pauses the
-  orchestrator and when it resumes, delivered privately regardless of progress level. Someone who writes
+  orchestrator and when it resumes, delivered regardless of progress level. Someone who writes
   during the pause gets one reply saying their message is saved and when the limit resets.
 - **Provider moves**: when an orchestrator [moves to another
   provider](providers.md#failover-to-another-provider) during an outage, stops because none can run,
   or is back on its own. They go out like the usage-limit notices.
-- **Approvals**, with a short reference such as `K7Q2`, go privately to people who may
+- **Approvals**, with a short reference such as `K7Q2`, go in full to people who may
   approve the underlying action. Vespiary creates approval notices from pending decisions.
 - **A daily brief** for the owners at `messaging.progress.dailyBrief` (11:00 by default, in
   `instance.timezone`).
@@ -255,7 +278,7 @@ All of this goes by private message.
 ```sh
 vespiary messaging progress quiet --brief 09:00   # or --brief off
 vespiary messaging approvals --timeout 30m --reactions off
-vespiary messaging brief                          # preview the brief; --send sends it to the owners now
+vespiary messaging brief                          # preview the brief; --send sends it now
 ```
 
 `messaging.rateLimit.perHour` (30 by default) caps questions, information and blockers per channel.

@@ -273,7 +273,7 @@ export const createWorkspaceManager = deps => {
 
         if (project.sourceKind === 'git') {
           const workspace = await gitWorkspace(context, job, project, auth);
-          return integrateBase(context, workspace, job, auth);
+          return integrateBase(context, workspace, job, { auth });
         }
 
         if (isFileProject(project)) {
@@ -317,6 +317,20 @@ export const createWorkspaceManager = deps => {
           await loadMerge(context, workspace, [target, 'HEAD'], auth);
         }
         return target;
+      });
+    },
+
+    /** Merge exactly the commit just compared, under the same project lock.
+     * @param {Workspace} workspace - Completed checkout
+     * @param {Job} job - Finished job
+     * @param {Project} project - Repository
+     * @param {{target:string,auth:Record<string,string>}} remote - Pinned target and transport
+     * @returns {Promise<Workspace>} Checkout for the next turn or publication
+     */
+    integrateTarget(workspace, job, project, remote) {
+      return locks.run(project.id, async () => {
+        await assertStillLockedDown(context, workspace);
+        return integrateBase(context, workspace, job, remote);
       });
     },
 

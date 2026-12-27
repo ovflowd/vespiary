@@ -41,6 +41,7 @@ import { createLane } from './task-runners.mjs';
  * @property {(event: VespiaryEvent) => Promise<ProgressLine | null>} describe
  * - Turns an event into a progress line
  * @property {string[]} lines - Progress lines waiting for the next batch
+ * @property {string[]} groupLines - Event summaries without free-form content
  * @property {number} skipped - Lines the rate limit held back since the last
  * batch that went out
  * @property {Set<string>} announced - Requests already reported as waiting
@@ -120,6 +121,7 @@ const onAlert = async (deps, event) => {
     {
       kind: 'alert',
       alertEventId: event.id,
+      groupText: `${['Critical', 'Warning', 'Info'][alertLevel]} (${kind}). Open Notifications for details.`,
       text: alertText(data),
       title: data.kind ? `Alert: ${String(data.kind)}` : null,
       to: alertLevel === 0 && !project ? ['role:owner'] : [],
@@ -157,6 +159,13 @@ const handle = async (deps, state, event) => {
 
   if (described && described[0] <= levelOf(deps)) {
     state.lines.push(described[1]);
+    // Only event types handled by the line writer reach this point.
+    const id = event.data.jobId;
+    const job =
+      typeof id === 'string' && /^j_[a-z0-9]{20,30}$/i.test(id)
+        ? short(id)
+        : '';
+    state.groupLines.push(`${event.type.replace('.', ' ')} ${job}`.trim());
   }
 };
 
@@ -179,10 +188,13 @@ const flush = async ({ hub }, state) => {
       ? `\n_(${state.skipped} earlier update(s) skipped by the rate limit)_`
       : '';
 
+  const groupText = state.groupLines.join('\n');
+  state.groupLines = [];
   state.lines = [];
 
   const result = await hub.notifyNow({
     kind: 'progress',
+    groupText: groupText + note,
     text: `${batch.join('\n')}${note}`,
   });
 
@@ -352,6 +364,7 @@ export const createProgressReporter = deps => {
   const state = {
     describe: createLineWriter(deps.services),
     lines: [],
+    groupLines: [],
     skipped: 0,
     announced: new Set(),
     lastUnansweredAt: 0,

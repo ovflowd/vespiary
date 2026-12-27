@@ -328,7 +328,7 @@ it('expires queued continuations when the saved commit node stays offline', asyn
         },
       });
       const root = await queue.enqueue(
-        { project: project.id, title: 'Work', prompt: 'Edit', branch: 'topic' },
+        { project: project.id, title: 'Work', prompt: 'Edit' },
         by
       );
       await nodes.register({
@@ -355,7 +355,7 @@ it('expires queued continuations when the saved commit node stays offline', asyn
       const saved = await jobs.get(root.id);
       const pilot = saved.autopilot;
       assert.equal(pilot?.status, 'stuck');
-      assert.match(pilot?.reason ?? '', new RegExp(`${head} on node node`));
+      assert.match(pilot?.reason ?? '', new RegExp(`${head} on node box`));
       const retired = await jobs.get(child.id);
       assert.equal(retired.state, 'cancelled');
     });

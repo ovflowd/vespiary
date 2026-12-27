@@ -86,7 +86,7 @@ export const PatchTable = ({ patch, path }) => {
  * @param {{ diff: any, path: string }} props - The diff and its file
  * @returns {Markup} The content
  */
-const DiffContent = ({ diff, path }) => {
+export const DiffContent = ({ diff, path }) => {
   if (diff.binary) {
     return html`<p class="muted">Binary file: its changes are not shown.</p>`;
   }

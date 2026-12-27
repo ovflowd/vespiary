@@ -293,6 +293,11 @@ describe('vespiary doctor', () => {
     assert.equal(byId['agent:claude'].data.version, '2.1.346');
     assert.equal(byId['agent:codex'].data.version, '0.177.3');
     assert.equal(byId.webauthn.status, 'ok');
+    // What the daemon says reaches the check: without it, the detail differs.
+    assert.equal(
+      byId['home-entries']?.detail,
+      'only looked at with an agent user'
+    );
     assert.equal(result.code, report.ok ? 0 : 1);
   });
 

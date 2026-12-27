@@ -235,22 +235,29 @@ export const Mixed = {
 let events;
 
 /**
+ * Replaces the event stream of the app with one the story drives.
+ *
+ * @returns {() => void} Puts the stream of the app back
+ */
+const driveStream = () => {
+  const { stream } = api;
+  events = Object.assign(new EventTarget(), { close() {} });
+  api.stream = () => /** @type {EventSource} */ (events);
+  connectLive();
+  return () => {
+    disconnectLive();
+    api.stream = stream;
+  };
+};
+
+/**
  * Only what the log stores is a line of it: an event without an id is gone
  * after a reload.
  *
  * @type {StoryObj<typeof LogsPage>}
  */
 export const StoredEventsOnly = {
-  beforeEach: () => {
-    const { stream } = api;
-    events = Object.assign(new EventTarget(), { close() {} });
-    api.stream = () => /** @type {EventSource} */ (events);
-    connectLive();
-    return () => {
-      disconnectLive();
-      api.stream = stream;
-    };
-  },
+  beforeEach: driveStream,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findAllByRole('link', { name: 'Update docs' });
@@ -294,8 +301,12 @@ const missTwo = at => {
     entries: [...entries, ...missed].toSorted((a, b) => b.at - a.at),
     next: null,
   });
+  // A page waits a random time before it asks. Storybook's own spies need it.
+  const { random } = Math;
+  Math.random = () => 0;
   events.dispatchEvent(new Event('open'));
   events.dispatchEvent(new Event('open'));
+  Math.random = random;
   const next = { id: 9, type: 'alert', at: Date.now() + 1000 };
   const event = { ...next, nodeId: 'n_1', data: { text: 'Disk replaced' } };
   events.dispatchEvent(
@@ -311,7 +322,7 @@ const missTwo = at => {
  * @type {StoryObj<typeof LogsPage>}
  */
 export const MissedEvents = {
-  ...StoredEventsOnly,
+  beforeEach: driveStream,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findAllByRole('link', { name: 'Update docs' });
@@ -337,7 +348,7 @@ export const MissedEvents = {
  * @type {StoryObj<typeof LogsPage>}
  */
 export const MissedWhileReading = {
-  ...StoredEventsOnly,
+  beforeEach: driveStream,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findAllByRole('link', { name: 'Update docs' });
@@ -372,7 +383,7 @@ export const MissedWhileReading = {
  * @type {StoryObj<typeof LogsPage>}
  */
 export const MissedBeforeAFilter = {
-  ...StoredEventsOnly,
+  beforeEach: driveStream,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await canvas.findAllByRole('link', { name: 'Update docs' });
@@ -396,11 +407,7 @@ export const MissedBeforeAFilter = {
 
       return response;
     };
-    // A page waits a random time before it asks. Storybook's own spies need it.
-    const { random } = Math;
-    Math.random = () => 0;
     const restore = missTwo(Date.now());
-    Math.random = random;
     try {
       await waitFor(() => expect([...levels]).toEqual(['info']));
       restore();

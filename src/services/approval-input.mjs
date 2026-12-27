@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
 import { scrubRecord, scrubText } from '#core/scrub.mjs';
+import { REASONS } from '#security/patterns.mjs';
+
+import { GATE_OWNER_KIND } from './constants.mjs';
 
 export const createApprovalSchema = z.strictObject({
   kind: z.string().trim().min(1).max(64),
@@ -34,4 +37,29 @@ export const scrubApproval = data => {
   data.summary = scrubText(data.summary, Infinity);
   data.kind = scrubText(data.kind, Infinity);
   data.detail = scrubRecord(data.detail);
+};
+
+/**
+ * The kind of a gate question. One about Vespiary's own administration is for
+ * owners: an approver could otherwise have the orchestrator make them one. So
+ * is one of the orchestrator about a security or system file. A job asks about
+ * those of its repository every day.
+ *
+ * @param {Record<string, unknown>} detail - The question's `scope` and `why`,
+ * which names every reason it asks
+ * @returns {string} The kind
+ */
+export const gateKind = ({ scope, why }) => {
+  /** @type {Set<string>} */
+  const forOwners = new Set([
+    REASONS.administration,
+    ...(scope === 'orchestrator'
+      ? [REASONS.configChange, REASONS.configEdit]
+      : []),
+  ]);
+  const reasons = typeof why === 'string' ? why.split('; ') : [];
+
+  return reasons.some(reason => forOwners.has(reason))
+    ? GATE_OWNER_KIND
+    : 'gate';
 };

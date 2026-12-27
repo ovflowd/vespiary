@@ -155,7 +155,7 @@ const Facts = ({ approval, facts }) => {
 
   return html`<${KeyValues} small=${true}>
     ${projectName ? html`<${Entry} term="Project"><${ProjectLink} project=${facts.project} fallback=${projectName} /><//>` : null}
-    ${jobLink ? html`<${Entry} term="Job"><span class="job-line">${jobLink} ${job ? html`<${StateBadge} state=${job.state} />` : null}</span><//>` : null}
+    ${jobLink ? html`<${Entry} term="Job"><span class="job-line">${jobLink} ${job ? html`<${StateBadge} state=${job.state} startedAt=${job.startedAt} />` : null}</span><//>` : null}
     ${nodeName ? html`<${Entry} term="Node">${nodeName}<//>` : null}
     <${Entry} term="Asked"><${Exact} at=${approval.createdAt} /><//>
     ${

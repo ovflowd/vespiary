@@ -35,6 +35,7 @@
   padding: 0.35rem 0.6rem;
   max-height: var(--tooltip-height);
   overflow: auto;
+  user-select: text;
 }
 .tooltip::before {
   content: '';

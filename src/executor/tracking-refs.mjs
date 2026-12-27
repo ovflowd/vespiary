@@ -80,11 +80,14 @@ export const rememberClone = async (context, repoDir) => {
  *
  * @param {WorkspaceContext} context - The workspace context
  * @param {string} repoDir - The shared clone
- * @param {string} dir - The daemon's own repository, without any refs
+ * @param {string} [dir] - Omit to read the refs without seeding a fetch
  * @returns {Promise<Refs>} The clone's tags and tracking branches
  */
 export const seedRefs = async (context, repoDir, dir) => {
   const refs = await listRefs(context, context.at(repoDir), [TRACKING, TAGS]);
+  if (!dir) {
+    return refs;
+  }
   const lines = [...refs]
     .filter(([name, { link }]) => !link && name !== TRACKED_HEAD)
     .map(([name, { id }]) => `${id} ${name}\n`);

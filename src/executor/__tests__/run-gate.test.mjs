@@ -35,12 +35,16 @@ const PASSED = '✔ works (0.1ms)\n'.repeat(3000);
  * Runs one check after an agent that always succeeds.
  *
  * @param {string} printed - What the check prints
- * @param {{ command?: string[], keys?: string[] }} [options] - Another check, or keys of the job
+ * @param {{ command?: string[], keys?: string[], recheck?:string }} [options] - Another check, or keys of the job
  * @returns {Promise<{ error: string; summary: string | undefined; stored: string; prompt: string; log: string; }>}
  */
 const runCheck = async (
   printed,
-  { command = ['/bin/sh', '-c', 'cat printed; exit 1'], keys = [KEY] } = {}
+  {
+    command = ['/bin/sh', '-c', 'cat printed; exit 1'],
+    keys = [KEY],
+    recheck,
+  } = {}
 ) => {
   await using dir = await mkdtempDisposable(join(tmpdir(), 'vsp-run-gate-'));
   const cwd = dir.path;
@@ -64,7 +68,10 @@ const runCheck = async (
       cwd,
       timeoutMs: 30_000,
       attempt: 1,
-      gate: gateSpec([command], ['VESPIARY_RESUME_SESSION'], process.env, cwd),
+      gate: {
+        ...gateSpec([command], ['VESPIARY_RESUME_SESSION'], process.env, cwd),
+        recheck,
+      },
     },
     files: { scratch: cwd, result: join(cwd, 'result') },
     env: { PATH: process.env.PATH, VESPIARY_TOKEN: KEY },
@@ -72,7 +79,7 @@ const runCheck = async (
     mask,
   };
   const collector = {
-    result: () => ({ isError: false, sessionId: 'session' }),
+    result: () => ({ isError: false, sessionId: recheck ? null : 'session' }),
     resetTurn() {},
   };
   const ended = await finishGate(
@@ -80,6 +87,10 @@ const runCheck = async (
     supervisor,
     /** @type {any} */ ({ output, collector }),
     async (_run, _supervisor, { stdin }) => {
+      if (recheck) {
+        assert.ok(stdin);
+        assert.deepEqual(_run.spec.args, [recheck]);
+      }
       if (stdin) {
         const prompt = await readFile(join(cwd, 'gate-feedback'), 'utf8');
         prompts.push(prompt);
@@ -121,6 +132,14 @@ const nodeOutput = count => {
 };
 
 describe('a failed check', () => {
+  it('resumes a clean merge only after its check fails', async () => {
+    const { prompt, error } = await runCheck('failed after merge', {
+      recheck: 'earlier-session',
+    });
+    assert.match(prompt, /failed after merge/);
+    assert.match(error, /blocked: gate failing/);
+  });
+
   it('names every failed test and shows the end of the output', async () => {
     const { error, prompt } = await runCheck(`${nodeOutput(12)}\nlast words\n`);
     for (const text of [error, prompt]) {
@@ -218,6 +237,13 @@ describe('a failed check', () => {
     const printed = '✖ first (1ms)\n'.padEnd(48 * 1024, 'ok\n');
     const { error } = await runCheck(printed);
     assert.match(error, /Failed tests:\n✖ first \(1ms\)\n/);
+  });
+
+  it('shows nothing of a long line that lost its start', async () => {
+    // What is kept starts right after the word that says what the line holds.
+    const kept = `${'x'.repeat(48 * 1024 - 20)}Pa55phraseQwertyuiop`;
+    const { stored, prompt } = await runCheck(`password: ${kept}`);
+    assert.doesNotMatch(stored + prompt, /Pa55phrase/);
   });
 
   it('shows the end of an output without test names', async () => {

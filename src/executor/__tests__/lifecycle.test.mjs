@@ -381,11 +381,11 @@ describe('executor lifecycle', () => {
       }
       const refreshed = git(source, ['rev-parse', 'HEAD']);
       git(source, ['switch', 'main']);
-      await h.store.run('UPDATE jobs SET branch=?, review_root=? WHERE id=?', [
-        parent,
-        legacy ? null : root,
-        job.id,
-      ]);
+      // As a continuation is queued: it names its series.
+      await h.store.run(
+        'UPDATE jobs SET branch=?, review_root=?, review_series_id=? WHERE id=?',
+        [parent, legacy ? null : root, root, job.id]
+      );
       const sent = await pushJob(h.ctx, job.id);
       assert.equal(sent.branch, `vespiary/${job.id}-r1`);
       assert.equal(sent.metadata.landedTip, landed ? refreshed : undefined);

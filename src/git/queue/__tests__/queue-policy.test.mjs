@@ -42,6 +42,7 @@ it('starts one landing worker even with a stored automatic grant', async test =>
         CLI_REFRESH_MS,
         CREDENTIAL_RETRY_MS,
         5000,
+        5000,
         30000,
         60000,
         15000,
@@ -225,7 +226,8 @@ for (const driver of DRIVERS) {
         { project: p.id, title: 'work', prompt: 'work', branch },
         { by: 'agent' }
       );
-    await enqueue('feature');
+    await enqueue('vespiary/j_0123456789012345678901-r1');
+    await assert.rejects(enqueue('feature'), /non-job branch/);
     for (const branch of ['production', 'stable', 'extra']) {
       await assert.rejects(enqueue(branch), /protected/);
     }

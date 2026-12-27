@@ -5,8 +5,10 @@ import {
   bareReason,
   beingFixed,
   dropReason,
+  isReviewRefusal,
   newestFirst,
   plainReason,
+  reasonSummary,
   retirement,
   retirements,
   statusReason,
@@ -443,4 +445,27 @@ it('says why a standing approval does not land an entry yet', () => {
   ]) {
     assert.equal(statusReason({ ...entry, reason }), reason);
   }
+});
+
+it('summarizes a lightweight review refusal even after repair attempts', () => {
+  const reason =
+    'The lightweight review rejected the result in CHANGELOG.md. Queue a fix or submit the change on the current target for a new review';
+  assert.equal(
+    reasonSummary(reason),
+    'Lightweight review rejected CHANGELOG.md'
+  );
+  assert.equal(isReviewRefusal(reason), true);
+  assert.equal(statusReason({ state: 'failed', reason }), reason);
+  assert.equal(
+    reasonSummary(`Repair attempts exhausted. ${reason}`),
+    reasonSummary(reason)
+  );
+  assert.equal(
+    isReviewRefusal(`VespiaryError: Repair attempts exhausted. ${reason}`),
+    true
+  );
+  assert.equal(
+    isReviewRefusal('The lightweight review gave no verdict'),
+    false
+  );
 });

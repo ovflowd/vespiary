@@ -3,8 +3,7 @@ import { text } from 'node:stream/consumers';
 
 import { actorName } from '#core/actors.mjs';
 import { shellJoin } from '#core/shell.mjs';
-import { scrubApproval } from '#services/approval-input.mjs';
-import { GATE_OWNER_KIND } from '#services/constants.mjs';
+import { gateKind, scrubApproval } from '#services/approval-input.mjs';
 
 import { requestApproval } from './approval-client.mjs';
 import { writeAudit } from './audit.mjs';
@@ -24,7 +23,6 @@ import {
 } from './gate-config.mjs';
 import { classifyTool, maskSecrets } from './gate-rules.mjs';
 import { hookPaths } from './hook-entry.mjs';
-import { REASONS } from './patterns.mjs';
 
 /**
  * @import {
@@ -109,29 +107,6 @@ const hiddenReason = (why, tool, seen) => {
 };
 
 /**
- * The kind of approval a question is. One about Vespiary's own administration
- * is for owners: an approver could otherwise have the orchestrator make them
- * one. So is one of the orchestrator about a security or system file. A job
- * asks about those of its repository every day.
- *
- * @param {string} scope - Which agent the hook runs for
- * @param {string} why - Every reason it asks
- * @returns {string} The kind
- */
-const kindOf = (scope, why) => {
-  const reasons = [
-    REASONS.administration,
-    ...(scope === 'orchestrator'
-      ? [REASONS.configChange, REASONS.configEdit]
-      : []),
-  ];
-
-  return reasons.some(reason => why.includes(reason))
-    ? GATE_OWNER_KIND
-    : 'gate';
-};
-
-/**
  * Turns an `ask` into an approval round trip: approved allows the call,
  * anything else denies it. A command its approver could not read all of is
  * denied without asking.
@@ -161,7 +136,7 @@ const askForApproval = async ({ verdict, call, config, scope, server }) => {
   }
 
   const request = {
-    kind: kindOf(scope, verdict.why),
+    kind: gateKind({ scope, why: verdict.why }),
     summary: `${verdict.why}: ${summarize(command)}`,
     detail: {
       scope,

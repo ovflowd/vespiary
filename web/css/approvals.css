@@ -95,13 +95,70 @@
   padding-inline-start: 0.6rem;
   border-inline-start: 3px solid var(--border);
 }
-table.approval-rounds {
-  width: auto;
+.decision-actions {
+  max-inline-size: 21rem;
 }
-.approval-rounds :is(th, td) {
-  padding: 0.3rem 1rem 0.3rem 0;
+.decision-actions.control-row > button.decision-option {
+  max-inline-size: min(100%, 15rem);
+  height: auto;
+  white-space: normal;
 }
-
+.decision-actions .decision-option > span {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+/* The choices and their note side by side, one above the other when narrow. */
+.decision-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+.decision-choices {
+  gap: 0.5rem;
+  padding: 0.25rem 0.75rem 0.75rem;
+}
+/* Each choice is a box of its own, so no two read as one text. */
+.decision-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+}
+.decision-choice:hover:not(:has(input:disabled)) {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+.decision-choice:has(input:checked) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.decision-choice:has(input:disabled) {
+  color: var(--muted);
+  background: none;
+  border-color: var(--border);
+  cursor: default;
+}
+.decision-choice > input {
+  flex: none;
+  margin: calc((1lh - 1.1rem) / 2) 0 0;
+}
+.decision-choice-text {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.decision-choice-text .small {
+  display: block;
+}
+.decision-text {
+  overflow-wrap: anywhere;
+}
 .approval-history {
   container-type: inline-size;
 }

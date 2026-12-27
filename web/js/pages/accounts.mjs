@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 
+import { testCredential } from '../components/account-status.mjs';
 import { Modal } from '../components/dialog.mjs';
 import { AccountForm } from '../components/forms/account-form.mjs';
 import { Icon } from '../components/icons.mjs';
@@ -14,11 +15,13 @@ import { SectionHeader } from '../components/ui/section-header.mjs';
 import { useWindowsByAccount } from '../components/usage-windows.mjs';
 import { PROVIDERS } from '../lib/constants.mjs';
 import { html } from '../lib/html.mjs';
+import { useListActions, testCommand } from '../lib/list-actions.mjs';
 import { canSignIn } from '../lib/login.mjs';
 import { useAccounts } from '../lib/resources.mjs';
 import { useRecords } from '../lib/use-pagination.mjs';
 import {
-  ChangeWeight,
+  AccountSettings,
+  enableAccount,
   ReplaceSecretDialog,
 } from './accounts/account-dialogs.mjs';
 import { AccountRow } from './accounts/account-row.mjs';
@@ -40,15 +43,15 @@ export const ACCOUNT_COLUMNS = [
  * @property {boolean} adding - Whether the add dialog is open
  * @property {any} replacing - The account whose credential is replaced
  * @property {any} loggingIn - The account being signed in
- * @property {any} weighing - The account whose weight changes
+ * @property {any} editing - The account whose settings change
  * @property
- * {(dialog: { adding?: boolean, replacing?: any, loggingIn?: any, weighing?: any }) => void}
+ * {(dialog: { adding?: boolean, replacing?: any, loggingIn?: any, editing?: any }) => void}
  * open - Opens a dialog, or closes them all with `{}`
  * @property {() => Promise<void>} reload - Reloads the accounts
  */
 
 /**
- * The add, replace-credential, sign-in and weight dialogs.
+ * The add, replace-credential, sign-in and account settings dialogs.
  *
  * @param {AccountDialogsProps} props - Which dialog is open and with what, an
  * opener and a reload
@@ -58,7 +61,7 @@ const AccountDialogs = ({
   adding,
   replacing,
   loggingIn,
-  weighing,
+  editing,
   open,
   reload,
 }) => {
@@ -95,11 +98,11 @@ const AccountDialogs = ({
       onDone=${changed}
     />
     <${Modal}
-      open=${Boolean(weighing)}
-      title=${`Weight of ${weighing?.label ?? ''}`}
+      open=${Boolean(editing)}
+      title=${`Account settings for ${editing?.label ?? ''}`}
       onClose=${close}
     >
-      ${weighing ? html`<${ChangeWeight} account=${weighing} onDone=${changed} onCancel=${close} />` : null}
+      ${editing ? html`<${AccountSettings} account=${editing} onDone=${changed} onCancel=${close} />` : null}
     <//>
     <${Modal}
       open=${Boolean(loggingIn)}
@@ -131,11 +134,12 @@ export const AccountsPanel = ({ reviews } = {}) => {
   const accounts = useAccounts();
   const windows = useWindowsByAccount();
   const [dialog, setDialog] = useState(
-    /** @type {{ adding?: boolean, replacing?: any, loggingIn?: any, weighing?: any }} */ ({})
+    /** @type {{ adding?: boolean, replacing?: any, loggingIn?: any, editing?: any }} */ ({})
   );
   const sorted = byProvider(accounts.data?.accounts ?? []);
   const { items, anchor, footer } = useRecords(sorted, '', accounts.loading);
 
+  const bulk = useListActions(sorted, commands, accounts.reload, items);
   return html`<div class="stack">
     <${SectionHeader}
       description="Credentials the agents run with. When a provider has several, automatic runs are divided by weight and by the usage each has left. Work moves off an account that is close to its limit, and waits for the reset when none has room."
@@ -153,7 +157,7 @@ export const AccountsPanel = ({ reviews } = {}) => {
       empty=${!accounts.loading && sorted.length === 0}
       fallback=${html`<${Card}><${Empty} title="No accounts yet">Add an API key or an OAuth token, or sign in on the node.<//><//>`}
     >
-      ${anchor}<${RowCards}
+      ${anchor}${bulk.bar}<${RowCards}
         busy=${accounts.loading}
         card=${true}
         footer=${footer}
@@ -164,13 +168,14 @@ export const AccountsPanel = ({ reviews } = {}) => {
           account =>
             html`<${AccountRow}
               key=${account.id}
+              check=${bulk.check(account)}
               account=${account}
               onReview=${reviews?.has(account.id) ? reviews.get(account.id) : null}
               windows=${windows.get(account.id)}
               reload=${accounts.reload}
               onReplace=${(/** @type {any} */ replacing) => setDialog({ replacing })}
               onLogin=${(/** @type {any} */ loggingIn) => setDialog({ loggingIn })}
-              onWeight=${(/** @type {any} */ weighing) => setDialog({ weighing })}
+              onSettings=${(/** @type {any} */ editing) => setDialog({ editing })}
             />`
         )}
       <//>
@@ -180,9 +185,31 @@ export const AccountsPanel = ({ reviews } = {}) => {
       adding=${Boolean(dialog.adding)}
       replacing=${dialog.replacing}
       loggingIn=${dialog.loggingIn}
-      weighing=${dialog.weighing}
+      editing=${dialog.editing}
       open=${setDialog}
       reload=${accounts.reload}
     />
   </div>`;
 };
+
+/** @import {Command} from '../lib/list-actions.mjs' */
+/** @param {boolean} enabled - Desired state
+ * @returns {Command} Existing account patch */
+function enabledAction(enabled) {
+  return {
+    label: enabled ? 'Enable' : 'Disable',
+    icon: enabled ? 'play' : 'pause',
+    /** @param {any} row - Account
+     * @returns {boolean} Whether it will change */
+    eligible: row => Boolean(row.enabled) !== enabled,
+    /** @param {any} row - Account
+     * @returns {Promise<unknown>} Update the selected account */
+    apply: row => enableAccount(row.id, enabled),
+  };
+}
+
+const commands = [
+  testCommand(testCredential),
+  enabledAction(true),
+  enabledAction(false),
+];

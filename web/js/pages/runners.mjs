@@ -19,8 +19,9 @@ import { useRecords } from '../lib/use-pagination.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { integrationPath } from './integrations/sections.mjs';
 import { unknownKind } from './runners/kinds/index.mjs';
-import { PoolCard } from './runners/pool-card.mjs';
+import { SelectablePool } from './runners/pool-card.mjs';
 import { PoolForm } from './runners/pool-form.mjs';
+import { usePoolActions } from './runners/selection.mjs';
 
 /** @import { CheckItem, Markup, Resource } from '../types.d.ts' */
 /** @import { RunnerKind } from './runners/types.d.ts' */
@@ -150,6 +151,12 @@ export const RunnersPanel = () => {
   /** @type {RunnerKind[]} */
   const kinds = runners.data?.kinds ?? [];
 
+  const bulk = usePoolActions(
+    pools,
+    items,
+    id => kindOf(kinds, id),
+    runners.reload
+  );
   /** Closes the form and reloads. */
   const close = () => {
     setAdding(false);
@@ -178,11 +185,13 @@ export const RunnersPanel = () => {
       empty=${pools.length === 0}
       fallback=${html`<${NoPools} />`}
     >
-      ${anchor}
+      ${anchor}${bulk.bar}
       <div class="stack">
         ${items.map(
           pool =>
-            html`<${PoolCard}
+            html`<${SelectablePool}
+              key=${pool.name}
+              check=${bulk.check(pool)}
               pool=${pool}
               node=${nodes?.find(node => node.id === pool.nodeId)?.name}
               kind=${kindOf(kinds, pool.kind)}

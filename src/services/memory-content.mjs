@@ -10,7 +10,8 @@ import { cache, embedding } from './memory-embeddings.mjs';
 import { cleanRecord } from './memory-validation.mjs';
 /** @import {ServiceDeps} from './types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
-/** @typedef {{ item: Memory, score: number, semantic: boolean, matched: string[], tokens: number }} RankedMemory */
+/** @typedef {{ score: number, semantic: boolean, matched: string[], matchedTags: string[], matchedWords: string[] }} Evidence */
+/** @typedef {Evidence & { item: Memory, tokens: number }} RankedMemory */
 const scope = z.enum(['shared', 'project', 'person']);
 const status = z.enum(['active', 'archived', 'pending']);
 const key = z.string().min(1).max(128);
@@ -207,8 +208,8 @@ export const decode = (deps, row) => {
  * @param {string} query - Job text
  * @param {number} budget - Token ceiling
  * @param {Map<string,number>} [scores] - Cosine similarity by id
- * @returns {{ included: RankedMemory[], excluded: { id:
- * string, title: string, reason: string }[], text: string }} The included and excluded notes and the prompt
+ * @returns {{ included: RankedMemory[], excluded: (Evidence & { pinned: boolean, id:
+ * string, title: string, reason: string })[], text: string }} The included and excluded notes and the prompt
  * block
  */
 export const rankContext = (items, query, budget, scores = new Map()) => {
@@ -229,6 +230,8 @@ export const rankContext = (items, query, budget, scores = new Map()) => {
         item,
         score,
         semantic,
+        matchedTags: tags,
+        matchedWords: hits,
         matched: [...new Set([...tags, ...hits])],
       };
     })
@@ -244,7 +247,13 @@ export const rankContext = (items, query, budget, scores = new Map()) => {
   for (const { item, ...detail } of ranked) {
     const { id, title } = item;
     if (!item.pinned && !detail.score && scores.has(id)) {
-      excluded.push({ id, title, reason: 'Below the relevance threshold' });
+      excluded.push({
+        id,
+        title,
+        pinned: item.pinned,
+        ...detail,
+        reason: 'Below the relevance threshold',
+      });
       continue;
     }
     const line = `${quoteData({ title: item.title, body: item.body, tags: item.tags }).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e')}\n`;
@@ -252,7 +261,13 @@ export const rankContext = (items, query, budget, scores = new Map()) => {
       block += line;
       included.push({ item, ...detail, tokens: Buffer.byteLength(line) });
     } else {
-      excluded.push({ id, title, reason: 'Over the token budget' });
+      excluded.push({
+        id,
+        title,
+        pinned: item.pinned,
+        ...detail,
+        reason: 'Over the token budget',
+      });
     }
   }
   return { included, excluded, text: included.length ? block + end : '' };

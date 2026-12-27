@@ -1,6 +1,6 @@
 import { nodeRules } from '#cluster/follow-rules.mjs';
 import { LOCAL_PROVIDER_IDS, PROVIDER_IDS } from '#config/constants.mjs';
-import { hasErrorCode } from '#core/errors.mjs';
+import { isTokenRefusal } from '#core/errors.mjs';
 import { runtimeSupported } from '#providers/local/detect.mjs';
 import { LOCAL_RUNTIMES } from '#providers/local/runtimes.mjs';
 import { runsProviderJobs } from '#services/nodes.mjs';
@@ -138,6 +138,23 @@ const satelliteOffer = async ({ ctx, queue }) => {
 };
 
 /**
+ * Logs a failed lease. After a refused node token, as on a node that was
+ * removed, asking again every pass would never end: getting ready backs off
+ * instead, and doctor shows why.
+ *
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {unknown} error - What the lease threw
+ */
+const leasingFailed = ({ log, flags }, error) => {
+  log.warn({ err: error }, 'leasing failed');
+
+  if (isTokenRefusal(error)) {
+    flags.ready = false;
+    flags.notReady = notReadyReason(error);
+  }
+};
+
+/**
  * Leases one job per ramp-up window.
  *
  * @param {ExecutorRuntime} runtime - The executor runtime
@@ -198,14 +215,7 @@ export const fill = async runtime => {
       setPoolReason(runtime, POOL_REASON.insufficient);
     }
   } catch (error) {
-    runtime.log.warn({ err: error }, 'leasing failed');
-
-    // Asking again every pass would never end on a node that was removed:
-    // getting ready backs off, and doctor shows why.
-    if (hasErrorCode(error, 'E_UNAUTHENTICATED')) {
-      flags.ready = false;
-      flags.notReady = notReadyReason(error);
-    }
+    leasingFailed(runtime, error);
   } finally {
     flags.filling = false;
   }

@@ -87,10 +87,12 @@ export const ChangedElsewhere = {
     const row = await canvas.findByRole('row', { name: /Work/ });
     await expect(within(row).getByText('Connected')).toBeVisible();
     await within(row).findByText('41%');
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'More actions for Work' })
-    );
-    await userEvent.click(canvas.getByRole('button', { name: 'Replace key' }));
+    const replace = { name: 'Replace key for Work' };
+    // Icons without room beside Remove are under More.
+    if (!canvas.queryByRole('button', replace)) {
+      await userEvent.click(within(row).getByRole('button', { name: 'More' }));
+    }
+    await userEvent.click(canvas.getByRole('button', replace));
     const dialog = await within(document.body).findByRole('dialog');
     const secret = within(dialog).getByLabelText(/^New API key/);
     await userEvent.type(secret, 'typed');
@@ -117,17 +119,15 @@ export const ChangedElsewhere = {
 export const AddedElsewhere = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const more = await canvas.findByRole('button', {
-      name: 'More actions for Work',
-    });
-    more.focus();
+    const remove = await canvas.findByRole('button', { name: 'Remove Work' });
+    remove.focus();
 
     accounts = [{ ...account, id: 'ac_2', label: 'Added' }, account];
     signal();
 
     await canvas.findByRole('row', { name: /Added/ }, { timeout: 1000 });
     await expect(
-      canvas.getByRole('button', { name: 'More actions for Work' })
+      canvas.getByRole('button', { name: 'Remove Work' })
     ).toHaveFocus();
   },
 };

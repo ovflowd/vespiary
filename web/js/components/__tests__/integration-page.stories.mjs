@@ -640,9 +640,14 @@ export const Agent = {
       canvas.getByRole('link', { name: 'Edit shared settings' })
     ).toHaveAttribute('href', '#/settings/providers/codex');
     await expect(canvas.queryByRole('button', { name: 'Manage' })).toBeNull();
-    for (const label of ['Models', 'Test', 'Sign in again']) {
+    for (const label of ['Models', 'Test']) {
       await expect(canvas.getByText(label)).toBeVisible();
     }
+    // Signed in, so signing in again is an icon.
+    await expect(
+      canvas.getByRole('button', { name: 'Sign in again' })
+    ).not.toHaveClass('primary');
+    await expect(canvas.queryByText('Sign-in needed')).toBeNull();
     await expect(
       canvas.queryByRole('button', { name: 'Disconnect' })
     ).toBeNull();
@@ -1107,7 +1112,9 @@ export const AgentNotOnNodes = {
 export const Git = {
   args: { section: 'git', id: 'ga_1' },
   play: async ({ canvas }) => {
-    const signIn = await canvas.findByRole('button', { name: 'Sign in again' });
+    const signIn = await canvas.findByRole('button', {
+      name: 'Sign in again to forge',
+    });
     await expect(signIn).toBeVisible();
     await expect(canvas.getByRole('link', { name: 'author' })).toHaveAttribute(
       'href',
@@ -2013,7 +2020,7 @@ export const FromAgents = {
       canvas.getByRole('button', { name: 'Weight of day shift: 3' })
     );
     const opened = await canvas.findByRole('dialog', {
-      name: 'Weight of day shift',
+      name: 'Account settings for day shift',
     });
     const weight = within(opened).getByLabelText(/^Weight/);
     await expect(weight).toHaveAccessibleDescription(
@@ -2027,7 +2034,9 @@ export const FromAgents = {
       weight: 5,
     });
 
-    await pick(canvas, 'day shift', 'Remove');
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Remove day shift' })
+    );
     await agree(canvas, 'Remove account');
     await waitFor(() => expect(sessionStorage).toHaveLength(0));
   },

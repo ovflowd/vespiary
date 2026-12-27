@@ -271,7 +271,9 @@ function unfinishedRow(name) {
               canvas.getByRole('group', {
                 name: new RegExp(`^${kind} ${index}$`, 'i'),
               })
-            ).getByRole('textbox');
+            ).getByRole('textbox', {
+              name: name === 'prePush' ? 'Command' : 'Reviewers',
+            });
       await userEvent.clear(input(1));
       await userEvent.type(input(1), pending);
       await userEvent.click(

@@ -2,7 +2,7 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { settingsInForce } from '#cluster/primary-rules.mjs';
-import { hasErrorCode } from '#core/errors.mjs';
+import { isTokenRefusal } from '#core/errors.mjs';
 import { isProcessAlive, nodeStartedAt } from '#core/proc.mjs';
 import { GATE_CONFIG_FILE } from '#security/constants.mjs';
 import { commandsOf, hookProblem } from '#security/deployed-hooks.mjs';
@@ -328,7 +328,7 @@ export const reattach = async runtime => {
   try {
     jobs = await runtime.queue.leasedBy(runtime.ctx.nodeId);
   } catch (error) {
-    if (hasErrorCode(error, 'E_UNAUTHENTICATED')) {
+    if (isTokenRefusal(error)) {
       await stopOrphans(runtime, new Set());
     }
 

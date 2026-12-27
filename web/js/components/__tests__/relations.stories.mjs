@@ -142,10 +142,9 @@ export const StackControls = {
       card.getAllByRole('button', { name: 'Stack actions' })
     ).toHaveLength(1);
     const first = card.getByRole('link', { name: /Save drafts/ });
-    await expect(first.getBoundingClientRect().left).toBeCloseTo(
-      addBounds.left,
-      0
-    );
+    await expect(
+      first.closest('.stack-step')?.getBoundingClientRect().left
+    ).toBeCloseTo(addBounds.left, 0);
     await userEvent.click(overflow);
     await expect(
       card.getAllByText('Remove from stack', { exact: true })

@@ -109,7 +109,7 @@ describe('why a branch was not pushed', () => {
     );
     assert.equal(
       pushNext('network', true),
-      'Once the Git host answers, run the job again: a satellite cannot push saved work later.'
+      'Once the Git host answers, connect the satellite and use Push again on the primary.'
     );
     assert.match(pushNext('moved'), /Run the job again/);
     // Such a rule can be what keeps a secret or a workflow file out.
@@ -184,7 +184,7 @@ describe('what a job says about its branch', () => {
       );
       assert.match(
         pushNext(/** @type {PushCause} */ (cause), true),
-        /run the job again: a satellite cannot push saved work later/
+        /connect the satellite and use Push again on the primary/
       );
     }
   });

@@ -17,6 +17,7 @@ import { Badge } from './ui/badge.mjs';
  * Its status, the first tag, with an icon so it reads without its colour
  * @property {() => void} [onPick] - Makes the whole card pick it, as Add
  * integration's kinds do
+ * @property {Markup} [select] - Its selection checkbox, in the top corner
  * @property {Markup} [children] - What follows the tags, such as details and
  * actions
  */
@@ -83,6 +84,7 @@ const ArticleCard = ({
   description,
   tags,
   status,
+  select,
   children,
 }) => {
   const headingId = usePrefixedId('integration');
@@ -91,6 +93,7 @@ const ArticleCard = ({
     class="card integration-card"
     aria-labelledby=${headingId}
   >
+    ${select ? html`<div class="integration-select">${select}</div>` : null}
     <${IntegrationIcon} kind=${kind} group=${group} />
     <h3 class="integration-name" id=${headingId}>${name}</h3>
     ${description ? html`<p class="integration-description">${description}</p>` : null}

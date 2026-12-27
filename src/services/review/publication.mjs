@@ -3,8 +3,10 @@ import { scrubText } from '#core/scrub.mjs';
 import { fromJson, toJson } from '#store/columns.mjs';
 
 import { toJob } from '../job-model.mjs';
+import { holdsOnlyCopy } from '../queue/job-node.mjs';
 import { lockJob } from '../queue/rows.mjs';
 import { policyFor } from './policy.mjs';
+import { isPushing, publicationPass } from './publication-pass.mjs';
 import { save } from './state.mjs';
 
 /** @import {Context,Deps,Series} from './autopilot.mjs' */
@@ -12,7 +14,7 @@ const recoveryWindowMs = 180000;
 const loginRetryMs = 300000;
 
 /** @import {Job} from '../types.d.ts' */
-/** @import { RunResult } from '#store/types.d.ts' */
+/** @import { Row, RunResult } from '#store/types.d.ts' */
 
 /**
  * @param {Context} ctx - Current work
@@ -33,13 +35,32 @@ export function needsPublication({ work, project, policy }) {
 const lastAttempt = ({ data, work }) =>
   data.publication?.workId === work.id ? data.publication : undefined;
 
+/** A node can move to another daemon while the first one still pushes.
+ * @param {Deps} deps - Services
+ * @param {Series['publication']} previous - Earlier attempts
+ * @returns {Promise<boolean>} Whether the next one is not due */
+async function stillWaiting(deps, previous) {
+  if (!previous) {
+    return false;
+  }
+  if (previous.next > deps.clock.now()) {
+    return true;
+  }
+  if (!previous.pass) {
+    return false;
+  }
+  const pushing = await isPushing(deps, previous.pass);
+  return pushing;
+}
+
 /** @param {Deps} deps - Services
  * @param {string} id - Work item
- * @param {string} node - Node with the saved object
+ * @param {{reachable:(id:string|null)=>boolean,pass:string}} by - Locally
+ * reachable nodes and the pass that asks
  * @returns {Promise<string | void>} The work to push, or nothing when there is
  * none to claim.
  */
-async function claim(deps, id, node) {
+async function claim(deps, id, { reachable, pass }) {
   const row = await lockJob(deps, id);
   if (!['pending', 'fixing'].includes(row.review_status)) {
     return;
@@ -52,28 +73,30 @@ async function claim(deps, id, node) {
   if (
     !policy.enabled ||
     policy.paused ||
-    work.leaseNode !== node ||
+    !reachable(work.leaseNode) ||
     !needsPublication(ctx)
   ) {
     return;
   }
   const previous = lastAttempt(ctx);
-  const now = deps.clock.now();
-  if (previous && previous.next > now) {
+  const waits = await stillWaiting(deps, previous);
+  if (waits) {
     return;
   }
   if (previous && previous.attempts >= 2) {
+    const saved = await savedCommit(deps, work);
     return save(
       ctx,
       'stuck',
-      `Could not publish ${work.branch} after two retries. ${savedCommit(work)} ${work.pushError ?? 'See the job result.'}`
+      `Could not publish ${work.branch} after two retries. ${saved} ${work.pushError ?? 'See the job result.'}`
     );
   }
   const attempts = (previous?.attempts ?? 0) + 1;
   data.publication = {
     workId: work.id,
     attempts,
-    next: now + 15000 * 2 ** (attempts - 1),
+    next: deps.clock.now() + backoff(attempts),
+    pass,
   };
   // The owner already knows that this push waits for a login.
   if (previous?.waiting) {
@@ -100,44 +123,79 @@ const saveQuietly = (deps, id, data) =>
     id,
   ]);
 
-/** Without a working login or host nobody judged the branch, so the attempt does
- * not count and the push happens once they work again.
+/** @param {number} attempts - Attempts made
+ * @returns {number} How long the next one waits */
+const backoff = attempts => 15000 * 2 ** (attempts - 1);
+
+/** Schedule what follows a failed attempt, counted from its end. Without a
+ * working login or host nobody judged the branch, so that attempt does not count
+ * and the push happens once they work again.
  * @param {Deps} deps - Services
  * @param {string} id - Series
- * @param {string} workId - Work holding the saved object */
-async function keepWaiting(deps, id, workId) {
+ * @param {{workId:string,unavailable:boolean}} attempt - Work holding the saved
+ * object, and whether it was never judged */
+async function postpone(deps, id, { workId, unavailable }) {
   const row = await lockJob(deps, id);
   /** @type {Series} */
   const data = fromJson(row.review_data, {});
   if (data.publication?.workId !== workId) {
     return;
   }
+  const attempts = data.publication.attempts - (unavailable ? 1 : 0);
+  const wait = unavailable ? loginRetryMs : backoff(attempts);
   data.publication = {
     workId,
-    attempts: data.publication.attempts - 1,
-    next: deps.clock.now() + loginRetryMs,
-    waiting: true,
+    attempts,
+    next: deps.clock.now() + wait,
+    waiting: unavailable || undefined,
   };
   await saveQuietly(deps, id, data);
 }
 
-/** Retry from the node that owns the clone. The push uses its normal branch
+/** Retry locally or through a satellite tunnel. The push uses its normal branch
  * policy, repository identity and saved commit checks outside the series lock.
  * @param {Deps} deps - Review services
- * @param {string} node - Current node
+ * @param {string|((id:string)=>boolean)} node - Current node or reachable clones
  * @param {(id:string)=>Promise<Job>} push - Normal publication path */
 export async function recoverPushes(deps, node, push) {
+  /** @type {(id:string|null)=>boolean} */
+  const reachable = id =>
+    Boolean(id && (typeof node === 'string' ? id === node : node(id)));
   const rows = await deps.store.all(
     "SELECT id FROM jobs WHERE review_status IN ('pending','fixing')"
   );
-  for (const { id } of rows) {
+  const pass = publicationPass(deps);
+  try {
+    await retry(deps, rows, {
+      reachable,
+      pass: pass.id,
+      /** From the first push on, others can wait behind it.
+       * @param {string} id - Saved work
+       * @returns {Promise<Job>} The push */
+      push: async id => {
+        await pass.hold();
+        return push(id);
+      },
+    });
+  } finally {
+    await pass.end();
+  }
+}
+
+/** @param {Deps} deps - Services
+ * @param {Row[]} rows - Series that may wait for a push
+ * @param {{reachable:(id:string|null)=>boolean,pass:string,push:(id:string)=>Promise<Job>}} how - Where and how */
+async function retry(deps, rows, { push, ...by }) {
+  for (const row of rows) {
+    const id = String(row.id);
     try {
-      const job = await deps.tx.run(() => claim(deps, id, node));
+      const job = await deps.tx.run(() => claim(deps, id, by));
       if (job) {
         await push(job).catch(async error => {
-          if (hasErrorCode(error, 'E_UNAVAILABLE')) {
-            await deps.tx.run(() => keepWaiting(deps, id, job));
-          }
+          const unavailable = hasErrorCode(error, 'E_UNAVAILABLE');
+          await deps.tx.run(() =>
+            postpone(deps, id, { workId: job, unavailable })
+          );
           throw error;
         });
       }
@@ -170,13 +228,17 @@ async function publicationContext(deps, root, data) {
 
 /** @param {Deps} deps - Services
  * @param {string|null} id - Node
- * @returns {Promise<{role?:string,seen:number}>} When it last reported */
+ * @returns {Promise<{name?:string,role?:string,seen:number}>} When it last reported */
 async function nodeState({ store }, id) {
   const row = await store.get(
-    'SELECT role,last_seen_at FROM nodes WHERE id=?',
+    'SELECT name,role,last_seen_at FROM nodes WHERE id=?',
     [id]
   );
-  return { role: row?.role, seen: Number(row?.last_seen_at ?? 0) };
+  return {
+    name: row?.name,
+    role: row?.role,
+    seen: Number(row?.last_seen_at ?? 0),
+  };
 }
 
 /** Bound the time spent waiting for the node with the saved object. One slow
@@ -188,6 +250,11 @@ async function nodeState({ store }, id) {
  */
 export async function waitForPublication(ctx) {
   const { work, deps } = ctx;
+  // A retry that is under way, or waits for one, has not been waited for.
+  const pushing = await isPushing(deps);
+  if (pushing) {
+    return;
+  }
   const previous = lastAttempt(ctx);
   const node = await nodeState(deps, work.leaseNode);
   const after = Math.max(
@@ -195,20 +262,21 @@ export async function waitForPublication(ctx) {
     node.role === 'satellite' ? 0 : node.seen
   );
   if (deps.clock.now() > after + recoveryWindowMs) {
-    return save(
-      ctx,
-      'stuck',
-      `Could not publish ${work.branch}. ${savedCommit(work)}`
-    );
+    const saved = await savedCommit(deps, work);
+    return save(ctx, 'stuck', `Could not publish ${work.branch}. ${saved}`);
   }
 }
 
 /**
+ * @param {Deps} deps - Services
  * @param {Job} work - Work holding the saved object
- * @returns {string} Instructions to recover the unpublished commit.
+ * @returns {Promise<string>} Instructions to recover the unpublished commit.
  */
-const savedCommit = work =>
-  `Recovery requires the saved commit ${work.metadata.commit} on node ${work.leaseNode ?? 'unknown'}.`;
+const savedCommit = async (deps, work) => {
+  const id = work.leaseNode?.trim() || work.nodeAffinity || 'unknown';
+  const { name } = await nodeState(deps, id);
+  return `Recovery requires the saved commit ${work.metadata.commit} on node ${name?.trim() || id}.`;
+};
 
 /** Retire a queued continuation when its only copy of the input has been
  * unreachable for a full recovery window.
@@ -230,12 +298,20 @@ export async function expireLocalContinuation(ctx, child, source) {
   ) {
     return false;
   }
+  // A job that changed nothing may have started at a commit the host has.
+  if (source.metadata.commits === 0) {
+    const local = await holdsOnlyCopy(deps, source);
+    if (!local) {
+      return false;
+    }
+  }
   const { seen } = await nodeState(deps, node);
   const after = Math.max(child.updatedAt, seen);
   if (deps.clock.now() <= after + recoveryWindowMs) {
     return false;
   }
-  const reason = `The ${child.kind === 'review' ? 'review' : 'fix'} could not start. ${savedCommit(source)}`;
+  const saved = await savedCommit(deps, source);
+  const reason = `The ${child.kind === 'review' ? 'review' : 'fix'} could not start. ${saved}`;
   await deps.queue.cancel(child.id, { by: 'review-autopilot', reason });
   await save(ctx, 'stuck', reason);
   return true;

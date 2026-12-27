@@ -18,6 +18,7 @@ import { selectAccount } from './account-lending.mjs';
 import { agentAccess, gateCommand } from './agent-access.mjs';
 import { deliver } from './catalog.mjs';
 import {
+  continuesWork,
   gateSpec,
   invocationPermissions,
   requirements,
@@ -221,6 +222,7 @@ const gitWorkspace = async (runtime, item, project) => {
   for (const note of grant.notes) {
     runtime.log.warn({ jobId: item.id }, note);
   }
+  item.state.job.rebaseQueue = grant.rebaseQueue;
   item.state.job.checkedLater = grant.checkedLater;
   const { ownChecks = [] } = item.state.job;
   item.state.job.jobChecks =
@@ -313,7 +315,7 @@ const writableRootsOf = (job, scratch, workspace) => {
  * @param {TrackedJob} item - Job to check
  * @param {ResolvedJob & {required:ReturnType<typeof requirements>}} resolved - Checkout, project and what the work must pass
  * @param {Settings} all - Instance settings
- * @returns {Promise<{ gpu: GpuGrant | null | undefined; scratch: string; reviewExport: boolean; endpoint: AgentEndpoint | null; gate: string[] | null; invocation: Invocation; completionGate: { commands: string[][]; root: string; resumeArgs: string[]; env: string[]; } | undefined; }>}
+ * @returns {Promise<{ gpu: GpuGrant | null | undefined; scratch: string; reviewExport: boolean; endpoint: AgentEndpoint | null; gate: string[] | null; invocation: Invocation; resume: string[]; completionGate: { commands: string[][]; root: string; resumeArgs: string[]; env: string[]; } | undefined; }>}
  * Launch inputs including the selected endpoint and any check or review setup.
  */
 const prepareInvocation = async (runtime, item, resolved, all) => {
@@ -356,14 +358,15 @@ const prepareInvocation = async (runtime, item, resolved, all) => {
     detected,
   };
   const invocation = adapter.buildExec(options);
-  const completionGate = [...required.commands, ...required.prePush].length
-    ? gateSpec(
-        required.commands,
-        adapter.buildExec({ ...options, sessionId: 'VESPIARY_RESUME_SESSION' })
-          .args,
-        runtime.baseEnv,
-        workspace.root
-      )
+  const checked = required.commands.length + required.prePush.length > 0;
+  const continues = continuesWork(job, workspace);
+  const resume =
+    checked || continues
+      ? adapter.buildExec({ ...options, sessionId: 'VESPIARY_RESUME_SESSION' })
+          .args
+      : [];
+  const completionGate = checked
+    ? gateSpec(required.commands, resume, runtime.baseEnv, workspace.root)
     : undefined;
   return {
     gpu,
@@ -372,8 +375,29 @@ const prepareInvocation = async (runtime, item, resolved, all) => {
     endpoint,
     gate,
     invocation,
+    resume: continues ? resume : [],
     completionGate,
   };
+};
+
+/** The project's setup command, which jobs of the queue that only replay or
+ * check a change do without, as do hunk jobs.
+ * @param {ExecutorRuntime} runtime - The executor runtime
+ * @param {Parameters<typeof setupSpec>[1]} input - Job, project and checkout
+ * @returns {Promise<Awaited<ReturnType<typeof setupSpec>>>} What to run first
+ */
+const launchSetup = async (runtime, input) => {
+  const { job } = input;
+  if (
+    hunkJob(job) ||
+    (isIntegration(job) &&
+      (job.metadata.replayChange || isSignedCandidate(job)) &&
+      !job.metadata.generateFrom)
+  ) {
+    return null;
+  }
+  const setup = await setupSpec(runtime, input);
+  return setup;
 };
 
 /**
@@ -400,6 +424,7 @@ export const prepare = async (runtime, item) => {
     endpoint,
     gate,
     invocation,
+    resume,
     completionGate,
   } = await prepareInvocation(runtime, item, { ...resolved, required }, all);
   const signing = await agentSigning(
@@ -413,19 +438,9 @@ export const prepare = async (runtime, item) => {
     await deliver(runtime, item, invocation, detected?.version);
   }
   await writeAgentFiles(runtime, item, invocation);
-  let setup = null;
-  if (
-    !hunkJob(job) &&
-    !(
-      isIntegration(job) &&
-      (job.metadata.replayChange || isSignedCandidate(job)) &&
-      !job.metadata.generateFrom
-    )
-  ) {
-    setup = await setupSpec(runtime, { job, project, workspace });
-  }
+  const setup = await launchSetup(runtime, { job, project, workspace });
   item.state.guard = await runtime.workspaces.snapshot(workspace.commonDir);
-  await writeLaunchSpec(runtime, item, {
+  const spec = await writeLaunchSpec(runtime, item, {
     invocation,
     gate: completionGate,
     prePush: required.prePush,
@@ -445,5 +460,9 @@ export const prepare = async (runtime, item) => {
     invocation,
   });
 
-  return { env: { ...env, ...gpuEnv(gpu) }, account, workspace };
+  const launchEnv = { ...env, ...gpuEnv(gpu) };
+  if (resume.length) {
+    item.continuation = { env: launchEnv, spec, args: resume };
+  }
+  return { env: launchEnv, account, workspace };
 };

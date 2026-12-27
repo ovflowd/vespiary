@@ -21,6 +21,39 @@ export const readJobReport = (jobId, signal) =>
   api.get(`/jobs/${encodeURIComponent(jobId)}/result`, { signal });
 
 /**
+ * @param {string} text - What to show as it is
+ * @param {string} [language] - Its language
+ * @returns {string} A code block that the text cannot close early
+ */
+const fence = (text, language = '') => {
+  const runs = text.match(/`{3,}/g) ?? [];
+  const marks = '`'.repeat(Math.max(3, ...runs.map(run => run.length + 1)));
+  return `${marks}${language}\n${text}\n${marks}`;
+};
+
+/**
+ * An agent asked for data answers in JSON. Read as Markdown it loses its line
+ * breaks and turns names like `item.id` into links, so show it as code.
+ *
+ * @param {string} source - The report, or the start of one
+ * @returns {string} The report as Markdown
+ */
+export const readable = source => {
+  if (!/^\s*(\{\s*"|\[\s*["{[])/.test(source)) {
+    return source;
+  }
+  try {
+    const value = JSON.parse(source);
+    return Array.isArray(value) && value.every(item => typeof item === 'string')
+      ? value.map(item => fence(item)).join('\n\n')
+      : fence(JSON.stringify(value, null, 2), 'json');
+  } catch {
+    // A cut preview does not parse.
+    return fence(source);
+  }
+};
+
+/**
  * @param {{ jobId: string, close: () => void }} props - The open report
  * @returns {Markup} The modal with the complete job report
  */
@@ -36,7 +69,7 @@ function ReportDialog({ jobId, close }) {
       aria-label="Report text"
       tabindex="0"
     >
-      <${Markdown} source=${report.data} allBlocks />
+      <${Markdown} source=${readable(report.data)} allBlocks />
     </div>`;
   }
   return html`<${Modal} open size="lg" title="Job report" onClose=${close}>
@@ -62,7 +95,7 @@ export function JobReport({ jobId, summary }) {
   // Before the button: a card zeroes its last child's bottom margin, which
   // would pin the dialog to the bottom of the window.
   return html`<hr />
-    <${Markdown} class="small" source=${cut ? `${text}…` : text} />
+    <${Markdown} class="small" source=${readable(cut ? `${text}…` : text)} />
     ${open && html`<${ReportDialog} jobId=${jobId} close=${() => setOpen(false)} />`}
     ${
       cut &&

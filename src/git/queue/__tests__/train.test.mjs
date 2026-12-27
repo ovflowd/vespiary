@@ -18,7 +18,7 @@ import { patches, setup } from './train-fixture.mjs';
 
 /** @import { TestServices } from '#test/types.d.ts' */
 /** @import { Entry } from '../types.d.ts' */
-/** @import { Job } from '../../../services/models.d.ts' */
+/** @import { Job } from '#services/types.d.ts' */
 
 it('keeps absent patches eligible for integration', async () => {
   for (const scenario of ['whitespace', 'revert', 'ancestor revert']) {

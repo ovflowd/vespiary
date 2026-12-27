@@ -7,8 +7,12 @@ import {
   SettingsForm,
   useSettingsForm,
 } from '../integrations/settings-form.mjs';
-import { ReplaceSecretDialog, saveAccount } from './account-dialogs.mjs';
-import { enableAccount, ReplaceKeyButton } from './account-row.mjs';
+import {
+  enableAccount,
+  ReplaceSecretDialog,
+  saveAccount,
+} from './account-dialogs.mjs';
+import { ReplaceKeyButton } from './account-row.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 

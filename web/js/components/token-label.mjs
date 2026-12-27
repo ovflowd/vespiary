@@ -24,7 +24,7 @@ const isClient = (scope, label) =>
 /**
  * Identifies a token by its job or client, keeping distinct custom labels.
  *
- * @param {{ token: { label: string, scope: string | null, job?: { id: string, title: string, state?: string } } }} props - Listed token
+ * @param {{ token: { label: string, scope: string | null, job?: { id: string, title: string, state?: string, startedAt?: number|null } } }} props - Listed token
  * @returns {Markup} The label and any extra scope or purpose
  */
 export const TokenLabel = ({ token: { label, scope, job } }) => {
@@ -39,7 +39,7 @@ export const TokenLabel = ({ token: { label, scope, job } }) => {
           job=${job}
           href=${href(jobPath(job.id))}
         />
-        ${job.state && html`<${StateBadge} state=${job.state} />`}
+        ${job.state && html`<${StateBadge} state=${job.state} startedAt=${job.startedAt} />`}
       </div>
       ${
         commit || ![jobLabel, job.title, scope].includes(label)

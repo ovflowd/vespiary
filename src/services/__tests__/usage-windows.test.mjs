@@ -241,6 +241,26 @@ describe('usage windows service', () => {
     );
   });
 
+  it('saves a reading only together with its alert', async () => {
+    const { id } = await codexAccount('main');
+    const source = { provider: 'codex', accountId: id };
+    const reading = { ...source, windows: [seen('session', 95)] };
+    await t.store.run(
+      `CREATE TRIGGER no_alert BEFORE INSERT ON events WHEN NEW.type = 'alert'
+       BEGIN SELECT RAISE(ABORT, 'disk full'); END`
+    );
+    await assert.rejects(t.services.usageWindows.record(reading), /disk full/);
+    const unsaved = await t.services.usageWindows.get(source);
+    assert.equal(unsaved, null);
+    await t.store.run('DROP TRIGGER no_alert');
+    await t.services.usageWindows.record(reading);
+    const alerts = await t.services.eventsLog.recent({ types: ['alert'] });
+    assert.deepEqual(
+      alerts.map(alert => alert.data.kind),
+      ['usage.high']
+    );
+  });
+
   it('keeps a full per-model window from taking the whole account out', async () => {
     const account = await codexAccount('opus-heavy');
     await t.services.usageWindows.record({

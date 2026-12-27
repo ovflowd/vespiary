@@ -1000,6 +1000,7 @@ it('starts nothing else with a commit, and believes no list of new files in the 
 /** Git commands the executor may run, and why none starts a git that looks at a
  * checkout. The options of our own git do not reach one of those. */
 const ALLOWED = {
+  'index-pack': 'checks a pack in a repository of our own',
   add: 'only without an agent user, as the runners refuse it',
   'cat-file': 'reads objects',
   'check-ref-format': 'reads its argument',

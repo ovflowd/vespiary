@@ -107,6 +107,8 @@ describe('orchestrator controller (headless mode)', () => {
     await h.orchestrator.tick();
     assert.equal(h.orchestrator.headless.running, true);
     assert.equal(alertsOf(h, 'orchestrator.blocked').length, 1);
+    const status = await h.orchestrator.status();
+    assert.equal(status.busy, true);
   });
 
   /**

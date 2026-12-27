@@ -60,16 +60,17 @@
   word-break: break-all;
 }
 
-/* A line to read, which the keyboard and a tap reach for its tooltip. It has
-   nothing to keep away from an edge in a row of controls. */
+/* Match the adjacent trend badge's height and keep the chart frame visible. */
 .review-trend {
   --control-padding: 0px;
 }
 button.review-line {
-  min-height: 1.5rem;
-  padding: 0;
-  border: 0;
-  background: none;
+  min-height: 0;
+  height: calc(0.78rem * 1.5 + 0.1rem);
+  padding: 0 0.15rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
   color: var(--muted);
   cursor: help;
 }
@@ -78,6 +79,9 @@ button.review-line[data-tone='ok'] {
 }
 button.review-line[data-tone='danger'] {
   color: var(--danger);
+}
+.review-line svg {
+  height: 100%;
 }
 .review-line polyline {
   fill: none;

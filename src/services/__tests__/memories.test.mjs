@@ -150,6 +150,14 @@ it('reviews proposals, requires project approval and bounds ranked context', asy
     preview.excluded.map(m => m.reason),
     ['Over the token budget']
   );
+  assert.deepEqual(
+    preview.matches.map(m => m.score),
+    [0, 6]
+  );
+  assert.deepEqual(preview.matches[1].matchedTags, ['unit']);
+  assert.deepEqual(preview.matches[1].matchedWords, ['unit']);
+  assert.ok('score' in preview.excluded[0]);
+  assert.equal(preview.excluded[0].score, 0);
   assert.ok(Buffer.byteLength(text) <= 1500);
   assert.match(text, /pinned note.*\n.*unit/);
   assert.equal(text.split('</context>').length, 2);
@@ -499,6 +507,8 @@ it('previews the owner’s job context without recording use and scopes list fac
   );
   assert.deepEqual(result.matches[0].matched, ['unit', 'tests']);
   assert.equal(result.matches[0].score, 6);
+  assert.deepEqual(result.matches[0].matchedTags, ['unit']);
+  assert.deepEqual(result.matches[0].matchedWords, ['tests']);
   assert.ok(result.matches[0].tokens > 0);
   assert.deepEqual(
     result.excluded.map(m => m.reason),

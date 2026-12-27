@@ -97,8 +97,9 @@ export const githubFacts = pool => {
  * @param {UnitsProps} props - The pool and how to run an action
  * @returns {Markup} The table
  */
-export const GithubRunnerTable = ({ pool, run }) =>
-  html`<${RowCards}
+export const GithubRunnerTable = props => {
+  const { pool, run } = props;
+  return html`<${RowCards}
     caption=${`Runners of ${pool.name}`}
     columns=${['Slot', 'State', 'Runner', 'Job', 'For', { label: 'Memory', class: 'wide-only' }, ACTIONS_COLUMN]}
   >
@@ -106,8 +107,10 @@ export const GithubRunnerTable = ({ pool, run }) =>
       const status = slot.status ?? {};
 
       return html`<tr>
-        <${UnitCell} unit="slot" n=${slot.n} />
-        <td class="row-state"><${StateBadge} state=${status.state} /></td>
+        <${UnitCell} check=${props.check?.(slot)} unit="slot" n=${slot.n} />
+        <td class="row-state">
+          <${StateBadge} state=${status.state} startedAt=${status.startedAt} />
+        </td>
         <td data-label="Runner">
           ${status.runnerName ? html`<code>${status.runnerName}</code>` : DASH}
         </td>
@@ -131,6 +134,7 @@ export const GithubRunnerTable = ({ pool, run }) =>
       </tr>`;
     })}
   <//>`;
+};
 
 /**
  * The last jobs a GitHub pool ran.

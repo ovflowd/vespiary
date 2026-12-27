@@ -6,11 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { conflict, isVespiaryError } from '#core/errors.mjs';
 import { parseRemote, safeSource } from '#git/remote.mjs';
-import {
-  DEFAULT_BRANCH_PREFIX,
-  FALLBACK_BRANCH_PREFIX,
-} from '#services/constants.mjs';
-import { ownBranch } from '#services/job-branch.mjs';
+import { ownBranch, publishableBranch } from '#services/job-branch.mjs';
 
 import { GIT_TIMEOUTS, HARDENED_GIT } from './constants.mjs';
 import { commitById, git, gitConfigEnv, gitEnv, gitTry } from './git.mjs';
@@ -118,6 +114,31 @@ const objectPath = options =>
   );
 
 /**
+ * @param {Pick<PublicationInput,'project'|'account'|'identity'|'options'>} input - Saved work
+ * @returns {Promise<string>} The URL of its original repository, for the login's transport
+ */
+export const verifiedUrl = async ({ project, account, identity, options }) => {
+  const current = await destination(project, options);
+  if (!current || current.identity !== identity) {
+    throw conflict(
+      'push refused: original repository missing, changed or ambiguous'
+    );
+  }
+  return account ? accountUrl(current.url, account) : current.url;
+};
+
+/** Without an account the node's own credential helpers log in.
+ * @param {GitOptions & {cwd:string}} transport - Private bare repository
+ * @param {Pick<PublicationInput,'account'|'options'>} input - Grant and daemon environment
+ */
+export const addDaemonLogin = async (transport, { account, options }) => {
+  if (!account) {
+    const credentials = await daemonCredentials(transport.cwd, options.env);
+    Object.assign(transport.env, credentials);
+  }
+};
+
+/**
  * Publish only owned job refs. The private hook checks the actual receive-pack
  * advertisement too, closing the race between ls-remote and a fast-forward.
  *
@@ -125,29 +146,16 @@ const objectPath = options =>
  * @returns {Promise<boolean>} Whether this push created the ref
  */
 export const publish = async input => {
-  const { project, account, identity, options, env, observe } = input;
+  const { project, account, options, env, observe } = input;
   const { id, recordedBranch, branch, commit } = input;
-  const fix =
-    branch &&
-    branch === recordedBranch &&
-    /^vespiary\/j_[a-z0-9]{22}-r[1-9]\d*$/.test(branch);
   if (
     !branch ||
-    (!fix &&
-      ![DEFAULT_BRANCH_PREFIX + id, FALLBACK_BRANCH_PREFIX + id].includes(
-        branch
-      )) ||
+    !publishableBranch(id, branch, recordedBranch) ||
     branch === project.defaultBranch
   ) {
     throw conflict('push refused: protected or non-job branch');
   }
-  const current = await destination(project, options);
-  if (!current || current.identity !== identity) {
-    throw conflict(
-      'push refused: original repository missing, changed or ambiguous'
-    );
-  }
-  const url = account ? accountUrl(current.url, account) : current.url;
+  const url = await verifiedUrl(input);
   const ref = `refs/heads/${branch}`;
   await git([...HARDENED_GIT, 'check-ref-format', ref], options);
   const objects = await objectPath(options);
@@ -163,10 +171,7 @@ export const publish = async input => {
       ['init', '--bare', '--quiet', '--template=', `--object-format=${format}`],
       transport
     );
-    if (!account) {
-      const credentials = await daemonCredentials(cwd, options.env);
-      Object.assign(transport.env, credentials);
-    }
+    await addDaemonLogin(transport, input);
     // From here on the repository borrows the clone's objects.
     await writeFile(join(cwd, 'objects/info/alternates'), objects);
     const created = await updateRemote(transport, {

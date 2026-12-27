@@ -6480,7 +6480,7 @@
           "Approvals"
         ],
         "summary": "Answer a decision by choosing an option",
-        "description": "Roles: `admin`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nAnswers an approval of kind `orchestrator.decision`. Owners and admins only. A landing choice and one that adds checks also require a fresh owner passkey session. The response includes the recorded option and any note.",
+        "description": "Roles: `admin`. Somebody who is limited to some projects, and their tokens, get only what is about those projects, and of requests only their own; a job, project, approval or request they may not read answers 404.\n\nAnswers an approval of kind `orchestrator.decision`. Owners and admins only. A landing choice and one that adds checks also require a fresh owner passkey session. A choice that asks for clarification, or `Answer in note`, needs a note that is not blank. The response includes the recorded option and any note.",
         "parameters": [
           {
             "name": "ref",
@@ -8175,6 +8175,19 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "groupMessages": {
+                              "maxItems": 4,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": [
+                                  "approvals",
+                                  "progress",
+                                  "alerts",
+                                  "brief"
+                                ]
+                              }
                             },
                             "progress": {
                               "default": true,
@@ -16561,6 +16574,19 @@
                       }
                     ]
                   },
+                  "groupMessages": {
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "approvals",
+                        "progress",
+                        "alerts",
+                        "brief"
+                      ]
+                    }
+                  },
                   "progress": {
                     "default": true,
                     "type": "boolean"
@@ -16723,6 +16749,19 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "groupMessages": {
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "approvals",
+                        "progress",
+                        "alerts",
+                        "brief"
+                      ]
+                    }
                   },
                   "progress": {
                     "type": "boolean"

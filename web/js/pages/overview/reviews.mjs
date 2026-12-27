@@ -1,15 +1,17 @@
 import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { RelatedRunAgain } from '../../components/job-actions.mjs';
-import { RowActions } from '../../components/row-actions.mjs';
+import { ActionsCell, RowActions } from '../../components/row-actions.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
 import { JobTitle, workTitle } from '../../components/truncated-text.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
 import { Card } from '../../components/ui/card.mjs';
+import { ACTIONS_COLUMN, DataTable } from '../../components/ui/data-table.mjs';
 import { Empty } from '../../components/ui/empty.mjs';
 import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { PageHeader } from '../../components/ui/page-header.mjs';
 import { api } from '../../lib/api.mjs';
+import { useBulk } from '../../lib/bulk.mjs';
 import { plural, sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
@@ -41,14 +43,11 @@ const PREVIEWS = 5;
 
 /**
  * @param {Selection} props - The loops the administrator is confirming
- * @returns {Markup} A control for dismissing one or more review loops
+ * @returns {()=>Promise<void>} Confirm and dismiss these loops
  */
-function Dismiss({ items, reload, all }) {
+function dismissal({ items, reload }) {
   const single = items.length === 1;
-  const label = single
-    ? 'Dismiss'
-    : `Dismiss all ${all ? 'waiting' : 'shown'} (${items.length})`;
-  const name = workTitle(items[0].title);
+  const name = single ? workTitle(items[0].title) : '';
   const effect = single
     ? `This permanently stops the review of “${name}”, cancels its waiting jobs and withdraws its pending questions. Any review reports and findings stay in the job history.`
     : 'This permanently stops the selected review loops, cancels their waiting jobs and withdraws pending questions. Any review reports and findings stay in the job history.';
@@ -84,12 +83,18 @@ function Dismiss({ items, reload, all }) {
       await reload();
     }
   }
+  return dismiss;
+}
+
+/** @param {{item:ReviewLoop,reload:()=>Promise<void>}} props - Single loop
+ * @returns {Markup} Row action */
+function Dismiss({ item, reload }) {
   return html`<${ActionButton}
     class="link small"
-    label=${single ? `Dismiss ${name}` : label}
+    label=${`Dismiss ${workTitle(item.title)}`}
     opensDialog
-    onClick=${dismiss}
-    >${label}<//
+    onClick=${dismissal({ items: [item], reload })}
+    >Dismiss<//
   >`;
 }
 
@@ -130,11 +135,32 @@ function LoopStatus({ item, held }) {
  */
 function Chains({ items, reload, all, paused }) {
   const admin = isAdmin();
-  const selected = admin ? items.filter(item => item.dismissible) : [];
-  const bulk =
-    selected.length > 1 &&
-    html`<${Dismiss} items=${selected} reload=${reload} all=${all} />`;
-  return html` ${all && bulk && html`<div class="control-row">${bulk}</div>`}
+  const eligible = admin ? items.filter(item => item.dismissible) : [];
+  const bulk = useBulk(
+    'reviews',
+    eligible,
+    item => item.id,
+    item => workTitle(item.title)
+  );
+  const dismiss = dismissal({
+    items: bulk.selected,
+    /** End selection and refresh the review list. */
+    reload: async () => {
+      bulk.clear();
+      await reload();
+    },
+  });
+  const toolbar = bulk.bar(
+    [{ label: 'Dismiss', icon: 'archive', run: dismiss }],
+    undefined,
+    false
+  );
+  if (all) {
+    return html`${toolbar}<${LoopTable}
+        ...${{ items, admin, paused, reload, check: bulk.check }}
+      />`;
+  }
+  return html`${toolbar}
     <ul class="review-chains small">
       ${items.map(item => {
         const held = paused && item.status === 'pending';
@@ -142,14 +168,16 @@ function Chains({ items, reload, all, paused }) {
           key=${item.id}
           class=${item.needsAction ? 'decision' : undefined}
         >
-          <${JobTitle} job=${item} href=${href(jobPath(item.id))} />
+          ${admin && item.dismissible && bulk.check(item)}<${JobTitle}
+            job=${item}
+            href=${href(jobPath(item.id))}
+          />
           <${LoopStatus} item=${item} held=${held} />
-          ${admin && item.dismissible && html`<${Dismiss} items=${[item]} reload=${reload} />`}
+          ${admin && item.dismissible && html`<${Dismiss} item=${item} reload=${reload} />`}
           <${RowActions}><${RelatedRunAgain} id=${item.id} /><//>
         </li>`;
       })}
-    </ul>
-    ${!all && bulk}`;
+    </ul> `;
 }
 
 /** Load the same scoped list on Overview and the review loops page.
@@ -233,4 +261,35 @@ export function ReviewLoopsPage() {
         }
       <//>`
     }`;
+}
+
+/** @param {Selection & {admin:boolean,paused?:boolean,check:(row:ReviewLoop)=>Markup}} props - All review loops
+ * @returns {Markup} Review status and decisions */
+function LoopTable({ items, admin, paused, reload, check }) {
+  return html`<${DataTable}
+    caption="Review loops"
+    columns=${['Work', 'Status', ACTIONS_COLUMN]}
+  >
+    ${items.map(
+      item =>
+        html`<tr key=${item.id}>
+          <th scope="row">
+            ${admin && item.dismissible && check(item)}<${JobTitle}
+              job=${item}
+              href=${href(jobPath(item.id))}
+            />
+          </th>
+          <td>
+            <${LoopStatus}
+              item=${item}
+              held=${paused && item.status === 'pending'}
+            />
+          </td>
+          <${ActionsCell}
+            >${admin && item.dismissible && html`<${Dismiss} item=${item} reload=${reload} />`}<${RelatedRunAgain}
+              id=${item.id}
+          /><//>
+        </tr>`
+    )}
+  <//>`;
 }

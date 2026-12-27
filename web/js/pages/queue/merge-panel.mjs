@@ -9,7 +9,7 @@ import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { Loaded } from '../../components/ui/loaded.mjs';
 import { Time } from '../../components/ui/time.mjs';
 import { api } from '../../lib/api.mjs';
-import { batchOptions } from '../../lib/bulk.mjs';
+import { batchOptions, runBatch } from '../../lib/bulk.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
 import { afterRow } from '../../lib/list-focus.mjs';
@@ -280,16 +280,28 @@ function commands(lane, reload) {
         'removeConfirmed',
         'restorePriority',
         'raiseSelected',
+        'lowerSelected',
+        'retrySelected',
+        'fixSelected',
       ].includes(action)
         ? batchOptions(items.length)
         : undefined;
-      for (const item of items) {
+      await runBatch(items, async item => {
         const restore = action === 'restorePriority';
-        const command =
-          restore || action === 'raiseSelected' ? 'priority' : action;
+        const command = [
+          'restorePriority',
+          'raiseSelected',
+          'lowerSelected',
+        ].includes(action)
+          ? 'priority'
+          : action.replace(/Selected$/, '');
         const args =
           command === 'priority'
-            ? { priority: item.priority + Number(!restore) }
+            ? {
+                priority:
+                  item.priority +
+                  (action === 'lowerSelected' ? -1 : Number(!restore)),
+              }
             : {};
         await applyCommand(
           command === 'removeConfirmed' ? 'remove' : command,
@@ -301,7 +313,7 @@ function commands(lane, reload) {
           },
           options
         );
-      }
+      });
     } finally {
       await reload();
     }

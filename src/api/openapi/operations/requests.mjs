@@ -242,7 +242,7 @@ export const REQUEST_OPERATIONS = [
     tag: 'Approvals',
     summary: 'Answer a decision by choosing an option',
     description:
-      'Answers an approval of kind `orchestrator.decision`. Owners and admins only. A landing choice and one that adds checks also require a fresh owner passkey session. The response includes the recorded option and any note.',
+      'Answers an approval of kind `orchestrator.decision`. Owners and admins only. A landing choice and one that adds checks also require a fresh owner passkey session. A choice that asks for clarification, or `Answer in note`, needs a note that is not blank. The response includes the recorded option and any note.',
     roles: ADMIN,
     projects: 'scoped',
     params: refParams,

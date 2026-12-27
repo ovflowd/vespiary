@@ -353,12 +353,17 @@ A channel looks like this. [messaging.md](messaging.md) has the setup for each p
   enabled: true
   label: Team
   group: "-1001234567890" # the group or channel for commands and mentions
+  groupMessages: [] # private by default. Choose from approvals, progress, alerts, brief
   progress: true # send job progress through this channel
   commands: true # answer /commands
   dm: true # read direct messages from known people, and send them
   secrets: { botToken: secret:s_... } # telegram, discord: botToken; slack: botToken and appToken
   options: {} # issueBase; apiRoot (telegram); phone (whatsapp)
 ```
+
+Everyone in the group will see the [summaries](messaging.md#what-vespiary-sends) selected in
+`groupMessages`, even without project access. For example, `[alerts, brief]` shares alerts and
+the daily brief on this channel.
 
 ### dashboard
 
@@ -391,6 +396,25 @@ need HTTPS or `localhost` ([dashboard.md](dashboard.md#reaching-it)).
 | `executor.signing.publicKey` | `null`                           | The signer's public key, printed by `vespiary signer setup`; required when signing is on                                                      |
 
 See [Job capacity](capacity.md) for admission, memory pressure handling and systemd setup.
+
+#### Full Git clones
+
+By default (`providerOverrides.clone` set to `blobless` or omitted), the daemon downloads the file
+versions it expects each job to need. If jobs replay or merge other branches, set `clone` to `full`
+for that Git project. Include any existing overrides in the command, which replaces them all.
+
+```sh
+vespiary projects set demo providerOverrides '{"clone":"full"}'
+```
+
+On each node the next job downloads the history of all branches on the host, including intermediate
+file versions. Allow time, bandwidth and disk space for a full download on each node. The daemon
+fills in an existing clone in place, preserving worktrees and local branches. If the download fails,
+retry the job. Later fetches keep the clone full. Removing the override or setting it to `blobless`
+affects new clones and leaves full clones intact.
+
+Only the daemon uses the Git login. Git LFS downloads still cover the files needed for checkout.
+This setting has no effect on a `path` project or a file remote.
 
 ### gitPolicy
 

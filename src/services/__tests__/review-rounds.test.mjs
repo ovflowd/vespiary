@@ -227,11 +227,7 @@ it('tells the reviewer which checks ran, and a fix which ones to run', async () 
    * @returns {Promise<string>}
    */
   const reviewOf = async gateChecks => {
-    const branch = `vespiary/${gateChecks}`;
-    await queue.enqueue(
-      { project: project.id, title: 'a', prompt: 'p', branch },
-      by
-    );
+    await queue.enqueue({ project: project.id, title: 'a', prompt: 'p' }, by);
     await finish(t, 'done', {
       commit: head,
       pushed: true,
@@ -275,13 +271,11 @@ for (const [name, metadata, shorter] of /** @type {const} */ ([
         mergeQueue: { enabled: true, checks, jobChecks },
       },
     });
-    const branch = 'vespiary/work';
-    await queue.enqueue(
+    const root = await queue.enqueue(
       {
         project: project.id,
         title: 'a',
         prompt: 'p',
-        branch,
         // As the queue starts the repair of failed checks.
         baseRef: head,
         metadata: { repairFrom: head, targetBranch: 'main' },
@@ -293,7 +287,7 @@ for (const [name, metadata, shorter] of /** @type {const} */ ([
     await finish(t, changes);
     await reviews.tick();
     const [fix] = await queue.list({ state: 'queued' });
-    assert.equal(fix.branch, branch);
+    assert.equal(fix.branch, `vespiary/${root.id}`);
     assert.equal(fix.baseRef, 'main');
     const grant = await buildGrant(
       {

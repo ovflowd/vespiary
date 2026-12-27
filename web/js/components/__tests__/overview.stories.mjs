@@ -117,8 +117,6 @@ export default {
     const count = parameters.count ?? 8;
     const previous = status.value;
     const restore = openStream();
-    // Capacity's stories share this page's storage and can leave the jobs open.
-    localStorage.removeItem('vespiary.capacity-facts.person_story');
     const running = parameters.idle ? [] : jobs;
     status.value = {
       now,
@@ -345,7 +343,8 @@ export const Busy = {
       root,
       canvas.getByRole('heading', { name: 'Live activity' })
     );
-    const list = canvas.getByRole('list', { name: 'Latest events' });
+    const table = await canvas.findByRole('table', { name: 'Latest events' });
+    const list = /** @type {HTMLElement} */ (table.querySelector('tbody'));
     await waitFor(async () => {
       const row = list.children[0].getBoundingClientRect();
       const count = Math.floor(
@@ -408,7 +407,11 @@ export const Few = {
     ]) {
       await waitFor(async () => {
         await expect(
-          root.querySelectorAll(`${selector} li`),
+          root.querySelectorAll(
+            selector === '.activity-card'
+              ? '.activity-card tbody tr'
+              : `${selector} li`
+          ),
           selector
         ).toHaveLength(2);
       });
@@ -420,7 +423,11 @@ export const Few = {
       root.querySelector('.overview-panels')
     );
     if (panels.clientWidth < 900) {
-      const list = canvas.getByRole('list', { name: 'Latest events' });
+      const list = /** @type {HTMLElement} */ (
+        canvas
+          .getByRole('table', { name: 'Latest events' })
+          .querySelector('tbody')
+      );
       const last = /** @type {Element} */ (list.lastElementChild);
       const link = canvas.getByText('View all activity');
       await expect(
@@ -440,10 +447,12 @@ export const DismissLoops = {
   play: async ({ canvas }) => {
     const post = spyOn(api, 'post').mockResolvedValue({ skipped: [] });
     try {
-      const bulk = await canvas.findByRole('button', {
-        name: 'Dismiss all shown (3)',
-      });
+      const select = await canvas.findByRole('button', { name: 'Select' });
+      await userEvent.click(select);
+      await userEvent.click(canvas.getByLabelText('Select page'));
+      const bulk = canvas.getByRole('button', { name: 'Actions' });
       await userEvent.click(bulk);
+      await userEvent.click(canvas.getByRole('menuitem', { name: /Dismiss/ }));
       const confirm = await canvas.findByRole('button', { name: 'Dismiss' });
       await userEvent.click(confirm);
       await waitFor(() =>
@@ -527,10 +536,12 @@ export const PausedReviewsPage = {
     ).toBeNull();
     const post = spyOn(api, 'post').mockResolvedValue({ skipped: [] });
     try {
-      const bulk = canvas.getByRole('button', {
-        name: 'Dismiss all waiting (4)',
-      });
+      const select = await canvas.findByRole('button', { name: 'Select' });
+      await userEvent.click(select);
+      await userEvent.click(canvas.getByLabelText('Select page'));
+      const bulk = canvas.getByRole('button', { name: 'Actions' });
       await userEvent.click(bulk);
+      await userEvent.click(canvas.getByRole('menuitem', { name: /Dismiss/ }));
       let confirm = await canvas.findByRole('alertdialog', {
         name: 'Dismiss 4 review loops?',
       });
@@ -556,6 +567,7 @@ export const PausedReviewsPage = {
       );
 
       await userEvent.click(bulk);
+      await userEvent.click(canvas.getByRole('menuitem', { name: /Dismiss/ }));
       confirm = await canvas.findByRole('alertdialog', {
         name: 'Dismiss 4 review loops?',
       });

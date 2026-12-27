@@ -144,12 +144,17 @@ The rest are groups of subcommands:
   branch was not pushed shows `succeeded, not pushed` in `ls` and `show`. `show` also names the node
   that has the work, the reason and the next step for that cause: a certificate Git does not trust,
   a login the host refused, a host that did not answer, a branch that moved or a push a rule refused.
-  An admin can run `vespiary jobs push <id>` on the node that ran a successful read-write job.
+  An admin can run `vespiary jobs push <id>` through the primary for a successful read-write job
+  on a connected satellite. In a PostgreSQL cluster any member can take the request and
+  the member with the clone or satellite tunnel handles it.
   It pushes the saved commit with the current project credentials, even if automatic pushing
-  is off. It needs the local repository and does not rerun the job or force a push. `ls` pages
-  with `--before <id>` and `--after <id>` and says where the page sits, and searches as `queue ls`
-  does. `rm <id>...` deletes succeeded, failed or cancelled jobs (and says how many it skipped),
-  and `rm --all [--project <name>] [--state <states>]` every one that matches.
+  is off. It needs the original repository and does not rerun the job or force a push. For Git
+  projects in a cluster or any project with automatic publication, omit `--branch`. The queue
+  rejects custom output names. A branch that identifies earlier work can still select that work
+  for a fix. `ls` pages with `--before <id>` and `--after <id>` and says where the page sits, and
+  searches as `queue ls` does. `rm <id>...` deletes succeeded, failed or cancelled jobs (and says
+  how many it skipped), and `rm --all [--project <name>] [--state <states>]` every one that
+  matches.
   `dismiss-autopilot <id>...` [dismisses waiting review loops](review-autopilot.md#dismiss-a-waiting-loop).
   Use `dismiss-autopilot --all` for every waiting loop and `--yes` to confirm from a script
 - `followups`, [defects that reviews left open](review-convergence.md#follow-ups): `ls`, `show`,
@@ -202,7 +207,9 @@ The rest are groups of subcommands:
   (`--role` adds them first, `--ttl`, `--label`)
 - `messaging`, chat channels ([messaging.md](messaging.md)): `ls`, `show`, `add`, `rm`, `enable`,
   `disable`, `set`, `use-group`, `status`, `test`, `notify`, `platforms`, `pair`, `qr`, `groups`,
-  `members`, `connect`, `disconnect`, `logout`, `brief`, `progress`, `approvals`, `voice`
+  `members`, `connect`, `disconnect`, `logout`, `brief`, `progress`, `approvals`, `voice`.
+  Use `messaging set <id> groupMessages approvals,progress,alerts,brief` with any of those kinds.
+  Everyone in the group will see the selected summaries. Use `none` to return to private delivery.
 - `nodes`, cluster nodes: `ls`, `show`, `live` (ask a node over its tunnel), `samples`, `add`
   (the command that joins one machine, printed once, which [stops after 24
   hours](cluster.md#satellites); `--ttl` is how long the node works:
@@ -574,6 +581,9 @@ Git accounts say how Vespiary reaches a host, profiles say who commits and how c
 and each project picks one of each (or takes its host's defaults). They live on the primary, so
 satellites use them too. [security.md](security.md#git-accounts-and-signing) explains what each
 method exposes, and [design/git-profiles.md](design/git-profiles.md) the design.
+
+For jobs that replay or merge branches, see [Full Git clones](configuration.md#full-git-clones)
+for the `projects set` command.
 
 Choose one sign-in method per account. `--default` makes the account available to every project
 on that host without a mapping. For per-project access, omit `--default` and run

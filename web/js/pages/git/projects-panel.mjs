@@ -18,6 +18,7 @@ import { SectionHeader } from '../../components/ui/section-header.mjs';
 import { api } from '../../lib/api.mjs';
 import { sentenceCase } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
+import { useListActions } from '../../lib/list-actions.mjs';
 import { kindLabel } from '../../lib/project-sources.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
@@ -131,7 +132,7 @@ const MappingForm = ({ row, data, onDone }) => {
  */
 const resetMapping = async row => {
   try {
-    await api.del(`/git/mappings/${encodeURIComponent(row.projectId)}`);
+    await clearMapping(row);
     toast(`${row.project} uses the defaults again.`, 'ok');
   } catch (error) {
     toastError(error);
@@ -141,14 +142,14 @@ const resetMapping = async row => {
 /**
  * One project row.
  *
- * @param {{ row: any, data: any, onEdit: (row: any) => void }} props - The
+ * @param {{ row: any,check:Markup, data: any, onEdit: (row: any) => void }} props - The
  * project, GET /git and the edit handler
  * @returns {Markup} The row
  */
-const ProjectRow = ({ row, data, onEdit }) =>
+const ProjectRow = ({ row, check, data, onEdit }) =>
   html`<tr>
     <th scope="row">
-      <${ProjectLink}
+      ${check}<${ProjectLink}
         project=${{ id: row.projectId, name: row.project, sourceKind: row.repo ? 'git' : 'path', source: row.repo ? `https://${row.repo.host}/${row.repo.path}` : '' }}
       />
     </th>
@@ -206,6 +207,22 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
   const [editing, setEditing] = useState(/** @type {any} */ (null));
   /** @type {any[]} */
   const rows = data?.projects ?? [];
+  const mapped = rows
+    .filter(row => row.mapped)
+    .map(row => ({ ...row, id: row.projectId, name: row.project }));
+  const bulk = useListActions(
+    mapped,
+    [
+      {
+        label: 'Use defaults',
+        icon: 'undo',
+        confirm:
+          'Each selected project drops its chosen account, profile and gh or glab access, and uses the defaults.',
+        apply: clearMapping,
+      },
+    ],
+    reload
+  );
   /** Closes the dialog and reloads. */
   const close = () => {
     setEditing(null);
@@ -227,13 +244,13 @@ export const ProjectsPanel = ({ data, loading, reload }) => {
         ><//
       >`}
     >
-      <${RowCards}
+      ${bulk.bar}<${RowCards}
         busy=${loading}
         card=${true}
         caption="Repositories"
         columns=${['Project', 'Repository', 'Account', 'Profile', 'Tools', ACTIONS_COLUMN]}
       >
-        ${rows.map(row => html`<${ProjectRow} key=${row.projectId} row=${row} data=${data} onEdit=${setEditing} />`)}
+        ${rows.map(row => html`<${ProjectRow} key=${row.projectId} check=${row.mapped && bulk.check({ id: row.projectId, name: row.project })} row=${row} data=${data} onEdit=${setEditing} />`)}
       <//>
     <//>
     <${Modal}
@@ -272,3 +289,8 @@ function useMappingSubmit(form, id, onDone) {
     }
   );
 }
+
+/** @param {any} row - Mapped project
+ * @returns {Promise<unknown>} Reset its mapping */
+const clearMapping = row =>
+  api.del(`/git/mappings/${encodeURIComponent(row.projectId)}`);

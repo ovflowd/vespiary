@@ -11,6 +11,7 @@ import { toast } from '../lib/toast.mjs';
 import { useTick } from '../lib/use-poll.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
+import { CardAction } from './card-actions.mjs';
 import { CheckField } from './fields/check-field.mjs';
 import { SelectField } from './fields/select-field.mjs';
 import { Icon } from './icons.mjs';
@@ -178,20 +179,36 @@ export const accountMethod = ({ provider, authKind }) =>
   ].join(' · ');
 
 /**
+ * A sign-in gets the labelled button only when something waits on it: the
+ * account has no working sign-in, or the orchestrator is stopped for one.
+ * Signing in again is otherwise one more icon action.
+ *
+ * @param {any} account - The account
+ * @param {boolean} again - Whether it is already signed in
+ * @returns {boolean} Whether to show the labelled button
+ */
+export const signInLeads = (account, again) => {
+  const current = status.value;
+  const session = current?.orchestrator;
+  return (
+    !again ||
+    Boolean(
+      session?.state === 'needs_login' &&
+      session.nodeId === current?.node?.id &&
+      session.accountId &&
+      session.accountId === (account.ref ?? account.id)
+    )
+  );
+};
+
+/**
  * Open a guided sign-in for this account.
  *
  * @param {{ account: any, again?: boolean, onLogin: (account: any) => void }} props - Account and dialog opener
  * @returns {Markup} The button
  */
 export const SignInButton = ({ account, onLogin, again = false }) => {
-  const current = status.value;
-  const session = current?.orchestrator;
-  const waiting =
-    session?.state === 'needs_login' &&
-    session.nodeId === current?.node?.id &&
-    session.accountId &&
-    session.accountId === (account.ref ?? account.id);
-  const primary = !again || waiting;
+  const primary = signInLeads(account, again);
   const label = primary ? 'Sign in' : 'Sign in again';
   return html`<button
     type="button"
@@ -206,16 +223,13 @@ export const SignInButton = ({ account, onLogin, again = false }) => {
 /**
  * Check a credential and refresh its status.
  *
- * @param {{ account: any, reload: () => void }} props - Account and reload callback
+ * @param {{ account: any, reload: () => void, icon?:boolean }} props - Account and reload callback
  * @returns {Markup} The button
  */
-export const TestButton = ({ account, reload }) => {
+export const TestButton = ({ account, reload, icon }) => {
   /** Report the provider response before refreshing the list. */
   const test = async () => {
-    const result = await api.post(
-      `/accounts/${encodeURIComponent(account.id)}/test`,
-      {}
-    );
+    const result = await testCredential(account.id);
     toast(
       result.detail ??
         (result.ok ? 'The credential works.' : 'The test failed.'),
@@ -223,6 +237,13 @@ export const TestButton = ({ account, reload }) => {
     );
     reload();
   };
+  if (icon) {
+    return html`<${CardAction}
+      label=${`Test ${account.label}`}
+      icon="check"
+      onClick=${test}
+    />`;
+  }
   return html`<${ActionButton}
     class="small"
     onClick=${test}
@@ -327,3 +348,8 @@ export function RepeatAccount({ job, choice }) {
     }}
   />`;
 }
+
+/** @param {string} id - Account
+ * @returns {Promise<any>} Provider response */
+export const testCredential = id =>
+  api.post(`/accounts/${encodeURIComponent(id)}/test`, {});

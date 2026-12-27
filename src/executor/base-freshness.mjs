@@ -3,10 +3,12 @@ import { conflict } from '#core/errors.mjs';
 import { resolveBase, resolveCommit } from './branches.mjs';
 import { openConflicts } from './conflict-hunks.mjs';
 import { isIntegration } from './integration-job.mjs';
+import { comparisonTree, mergeLists } from './merge-lists.mjs';
 import {
   addWork,
-  confirmationFile,
+  mergeInstructions,
   identity,
+  keepLinear,
   loadMerge,
   MERGE_FILE,
   mergeTree,
@@ -26,7 +28,7 @@ export { hasChanges } from './stage-files.mjs';
 /** @import {ExecJob,FinalizeInput,GitOptions, Workspace, WorkspaceContext} from './types.d.ts' */
 /** @import {Job} from '#services/types.d.ts' */
 /** @import {MergeState} from './merge-work.mjs' */
-/** @typedef {Job & Pick<ExecJob,'checkedLater'>} CheckedJob */
+/** @typedef {Job & Pick<ExecJob,'checkedLater'|'rebaseQueue'>} CheckedJob */
 
 /** Legacy reviews with no recoverable source have no known target.
  * @param {Job} job - Pinned review or writable work
@@ -135,9 +137,9 @@ const alreadyThere = async (context, options, tested, work) => {
  * the files stay as they are.
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Completed worktree
- * @param {Job} job - Finished job
+ * @param {CheckedJob} job - Finished job
  * @param {string} target - Newest target commit
- * @returns {Promise<{tested:string|null,conflicts:string[]}>} The target commit it was checked on, and the files somebody has to resolve */
+ * @returns {Promise<{tested:string|null,conflicts:string[],kept?:boolean}>} The target commit it was checked on, and the files somebody has to resolve */
 export async function compareTarget(context, workspace, job, target) {
   const options = worktreeOptions(context, workspace);
   const pending = await context.probe(
@@ -153,6 +155,11 @@ export async function compareTarget(context, workspace, job, target) {
     target,
     work
   );
+  const range = { target, work };
+  const shared = await keepLinear(context, options, job, range);
+  if (shared) {
+    return { tested: shared, conflicts, kept: true };
+  }
   const { baseCommit } = workspace;
   const base = await context.run(['merge-base', target, work], options);
   const tested = base.trim();
@@ -164,18 +171,23 @@ export async function compareTarget(context, workspace, job, target) {
   );
   const landed = await alreadyThere(context, options, tested, work);
   const kept = newer === null || landed;
-  return { tested: kept ? baseCommit : tested, conflicts };
+  return {
+    tested: kept ? baseCommit : tested,
+    conflicts,
+    ...(kept && { kept: true }),
+  };
 }
 
 /** Prepare the newest base without rewriting any existing commits.
  * @param {WorkspaceContext} context - Trusted Git runner
  * @param {Workspace} workspace - Prepared worktree
  * @param {CheckedJob} job - Job about to launch
- * @param {Record<string,string>} [auth] - Transport environment
+ * @param {{auth?: Record<string,string>,target?:string}} [remote] - Transport and already fetched publication target
  * @returns {Promise<Workspace>}
  * The workspace with the new base and any unresolved merge recorded.
  */
-export async function integrateBase(context, workspace, job, auth) {
+export async function integrateBase(context, workspace, job, remote = {}) {
+  const { auth, target: refreshed } = remote;
   if (job.kind === 'review') {
     const target = await currentTarget(context, workspace, job);
     if (target) {
@@ -196,36 +208,40 @@ export async function integrateBase(context, workspace, job, auth) {
     }
     return workspace;
   }
-  const base = await missingFromHead(context, workspace, job);
+  let base = refreshed ?? null;
+  if (!base) {
+    base = await missingFromHead(context, workspace, job);
+  }
   if (!base) {
     return workspace;
   }
   await loadMerge(context, workspace, [base, 'HEAD'], auth);
   const options = worktreeOptions(context, workspace);
-  const pending = await context.probe(
-    ['rev-parse', '--verify', 'MERGE_HEAD'],
-    options
-  );
+  const shared = await keepLinear(context, options, job, {
+    target: base,
+  });
+  if (shared) {
+    return { ...workspace, baseCommit: shared };
+  }
   const { conflicts, target } = await prepareMerge(context, options, {
-    pending,
     jobId: job.id,
     base,
     gitDir: workspace.gitDir,
   });
   // Measure the repair against the original fix target with upstream changes,
   // never against a snapshot that already includes the agent's edits.
-  let integrated;
+  let integratedTree;
   const fix = String(job.metadata?.fixCommit);
   if (objectId.test(fix)) {
     await loadMerge(context, workspace, [fix, target], auth);
-    integrated = await mergeTree(context, options, fix, target);
+    integratedTree = await comparisonTree(context, options, fix, target);
   }
   return {
     ...workspace,
     baseCommit: target,
     pendingMerge: conflicts ? target : undefined,
-    integratedTree: integrated?.tree,
-    baseUpdate: instructions(
+    integratedTree,
+    baseUpdate: mergeInstructions(
       target,
       conflicts,
       Boolean(job.checkedLater && job.metadata?.baseRequeues)
@@ -237,18 +253,18 @@ export async function integrateBase(context, workspace, job, auth) {
  * Resume a pending merge, or integrate the newer target before checks.
  * @param {WorkspaceContext} context - Git runner
  * @param {GitOptions} options - Job worktree
- * @param {{jobId:string,pending:string|null,base:string,gitDir:string|null}} input - Merge parents and private Git directory
+ * @param {{jobId:string,base:string,gitDir:string|null}} input - Merge parents and private Git directory
  * @returns {Promise<{ target: string; conflicts: boolean; }>}
  * The base actually used, which may be the earlier pending merge parent.
  */
-const prepareMerge = async (
-  context,
-  options,
-  { pending, base, gitDir, jobId }
-) => {
+const prepareMerge = async (context, options, { base, gitDir, jobId }) => {
   if (!gitDir) {
     throw conflict('Missing worktree Git directory');
   }
+  const pending = await context.probe(
+    ['rev-parse', '--verify', 'MERGE_HEAD'],
+    options
+  );
   const saved = await readMerge(gitDir);
   let previous = pending?.trim();
   if (saved && !saved.complete) {
@@ -284,7 +300,11 @@ const prepareMerge = async (
     merged: state,
     resume: false,
   });
-  return { target: base, conflicts: merged.entries.length > 0 };
+  const conflicts = await mergeLists(String(options.cwd), state);
+  if (!conflicts && merged.entries.length) {
+    await stageWork(context, options, gitDir, { jobId, pending: base });
+  }
+  return { target: base, conflicts };
 };
 
 /** Resume at the last atomic index transition. Never check out a tree again
@@ -346,26 +366,6 @@ const installMerge = async (context, options, gitDir, { merged, resume }) => {
     MERGE_FILE,
     JSON.stringify({ ...merged, checkedOut: true, complete: true })
   );
-};
-
-/** @param {string} base - Current target
- * @param {boolean} conflicts - Whether resolution is needed
- * @param {boolean} finished - Whether the conflicts are all that is left to do
- * @returns {string}
- * Guidance for the agent about staged changes and remaining checks.
- */
-const instructions = (base, conflicts, finished) => {
-  const next = conflicts
-    ? `Resolve conflicts on disk and remove all conflict markers. After resolving ALL binary and structural conflicts (including deletions), confirm the on-disk result with touch "$TMPDIR/${confirmationFile(base)}".`
-    : 'Preserve the merged changes.';
-  const [before, checks] =
-    conflicts && finished
-      ? [
-          ' An earlier run finished this job. Its work is in this checkout, so do not start over.',
-          'Rerun only the checks that the files in conflict affect, not all of them.',
-        ]
-      : ['', 'Rerun checks on this tree.'];
-  return `The executor merged base ${base}.${before} ${next} ${checks} The executor stages and commits the result.`;
 };
 
 /** Keep a private recovery point before changing any files. Including the

@@ -16,9 +16,11 @@ import { inlineMarkdown } from './markdown.mjs';
 import { textOfMarkdown } from './markdown/parse.mjs';
 import { icons, Occurrences } from './notification-controls.mjs';
 import { ProjectLink } from './project-link.mjs';
+import { ActionsCell } from './row-actions.mjs';
 import { reviewExisting } from './terms.mjs';
 import { Toggletip, Tooltip } from './tooltip.mjs';
 import { workTitle } from './truncated-text.mjs';
+import { Badge, severityTone } from './ui/badge.mjs';
 import { Time } from './ui/time.mjs';
 import { UserLink } from './user-link.mjs';
 
@@ -120,7 +122,7 @@ export const Row = ({ row, project, change, check }) => {
       `
     }
   </div>`;
-  return html`<li
+  return html`<tr
     class="inbox-row"
     data-row=${row.key}
     data-kind=${row.kind}
@@ -128,21 +130,22 @@ export const Row = ({ row, project, change, check }) => {
     data-tone=${row.severity}
     data-quiet=${quiet || undefined}
   >
-    ${
-      check ||
-      html`<span
-        class="inbox-symbol"
-        data-tone=${quiet ? undefined : row.severity}
-        ><${Icon} name=${icons[row.kind] ?? 'bell'}
-      /></span>`
-    }
-    <${RowCopy}
-      ...${{ row, project, visit, expanded }}
-      actions=${quiet ? null : actions}
-    />
-    ${quiet && actions}
-    <${History} row=${row} expanded=${expanded} visit=${visit} />
-  </li>`;
+    <td>
+      ${
+        check ||
+        html`<span
+          class="inbox-symbol"
+          data-tone=${quiet ? undefined : row.severity}
+          ><${Icon} name=${icons[row.kind] ?? 'bell'}
+        /></span>`
+      } <${Badge} tone=${severityTone(row.severity)}>${row.severity}<//>
+    </td>
+    <td>
+      <${RowCopy} ...${{ row, project, visit, expanded }} />
+      <${History} row=${row} expanded=${expanded} visit=${visit} />
+    </td>
+    <${ActionsCell}>${actions}<//>
+  </tr>`;
 };
 
 /** @param {{row:Entry,visit:()=>void,expanded:boolean,expand:(value:boolean)=>void}} props - Row actions
@@ -246,9 +249,9 @@ const headingOf = (row, visit) => {
   };
 };
 
-/** @param {{row:Entry,project?:Project,visit:()=>void,expanded:boolean,actions:Markup}} props - Notification context
+/** @param {{row:Entry,project?:Project,visit:()=>void,expanded:boolean}} props - Notification context
  * @returns {Markup} Readable title, timestamp and detail */
-function RowCopy({ row, project, visit, expanded, actions }) {
+function RowCopy({ row, project, visit, expanded }) {
   const grouped = alertSummary(row);
   const { label, title } = headingOf(row, visit);
   return html`<div class="inbox-copy">
@@ -277,7 +280,6 @@ function RowCopy({ row, project, visit, expanded, actions }) {
         ${row.personName && row.personId && html`<a href=${href('/people')} onClick=${visit}>${row.personName}</a>`}
         ${!grouped && (row.kind !== 'job' && row.history?.length ? row.summary : html`<${Occurrences} row=${row} />`)}
       </div>
-      ${actions}
     </div>
   </div>`;
 }

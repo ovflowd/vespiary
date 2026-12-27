@@ -1,7 +1,6 @@
 import { useState } from 'preact/hooks';
 
 import { ApprovalCard } from '../../components/approval-card.mjs';
-import { ActionButton } from '../../components/buttons/action-button.mjs';
 import { decideApproval } from '../../components/decide-approval.mjs';
 import { PagingFooter } from '../../components/paging.mjs';
 import { SkeletonCard } from '../../components/skeleton.mjs';
@@ -77,15 +76,14 @@ const PendingCard = ({ approval, check, facts, list, decide, finished }) =>
 const nameOf = ({ kind, ref }) => `${kindLabel(kind)} ${ref}`;
 
 /**
- * @param {{count:number,selectAll?:()=>Promise<void>}} props - Show Select all until the bulk bar takes over.
- * @returns {Markup} The shown approval count and select-all control
+ * @param {{count:number}} props - Visible approvals.
+ * @returns {Markup} The shown approval count
  */
-const PendingToolbar = ({ count, selectAll }) =>
+const PendingToolbar = ({ count }) =>
   html`<div class="row">
     <span class="muted small">
       ${plural(count, 'approval')} shown, the soonest to expire first.
     </span>
-    ${selectAll && html`<${ActionButton} class="small ghost" onClick=${selectAll}>Select all matching<//>`}
   </div>`;
 
 /**
@@ -138,10 +136,7 @@ export const PendingView = () => {
       fallback=${html`<${NothingPending} />`}
     >
       <h2 class="sr-only">Pending approvals</h2>
-      <${PendingToolbar}
-        count=${list.length}
-        selectAll=${bulk.selected.length ? undefined : bulk.selectAll}
-      />
+      <${PendingToolbar} count=${list.length} />
       ${bulk.bar(batch.actions)}
       <div class="grid wide approvals">
         ${list.map(

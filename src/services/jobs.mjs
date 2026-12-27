@@ -15,7 +15,7 @@ import {
   PROGRESS_TEXT_MAX,
   UNACKED_SCAN_LIMIT,
 } from './constants.mjs';
-import { failureKind, toJob } from './job-model.mjs';
+import { failureKind, toJob, visibleError } from './job-model.mjs';
 import { hasPull, recordPullState, recordPush } from './job-push.mjs';
 import {
   get,
@@ -83,6 +83,31 @@ async function branchHistory({ store }, project) {
   };
 }
 
+/** The job, the root of its series and the work it continues, as recorded when
+ * each was queued. What a node reports later changes none of it. The series
+ * stays known after a job in between is deleted.
+ * @param {ServiceDeps} deps - Job store
+ * @param {string} id - Job
+ * @returns {Promise<string[]>} Ids, the job's first
+ */
+async function continuedWork({ store }, id) {
+  const job = await store.get('SELECT review_series_id FROM jobs WHERE id=?', [
+    id,
+  ]);
+  const ids = new Set([id, String(job?.review_series_id ?? id)]);
+  // A set also visits what is added while going through it.
+  for (const next of ids) {
+    const rows = await store.all(
+      "SELECT related_id FROM job_relations WHERE job_id=? AND relation IN ('fixOf','rerunOf','retryOf')",
+      [next]
+    );
+    for (const row of rows) {
+      ids.add(String(row.related_id));
+    }
+  }
+  return [...ids];
+}
+
 /** Batch the display fields for queue polls, tolerating deleted jobs.
  * @param {ServiceDeps} deps - Job store
  * @param {string[]} ids - Work, its reviews and the queue's own jobs
@@ -105,7 +130,7 @@ async function mergeLabels({ store }, ids) {
         verdict: typeof verdict === 'string' ? verdict : undefined,
         state: String(row.state),
         startedAt: row.started_at === null ? null : Number(row.started_at),
-        error: row.error === null ? null : String(row.error),
+        error: visibleError(row),
         ...failureKind(row),
         node: row.node === null ? undefined : String(row.node),
         parkReason,
@@ -388,7 +413,8 @@ const removeOne = async (deps, id, actor) => {
  * @param {{ projects: ProjectsService }} services - The projects service
  * @returns {BoundOperations<{ get: typeof get, tree: typeof tree, setStack:
  * typeof setStack, mergeLabels: typeof mergeLabels, projectsOf: typeof
- * projectsOf, branchHistory: typeof branchHistory, reviewContext: typeof
+ * projectsOf, branchHistory: typeof branchHistory, continuedWork: typeof
+ * continuedWork, reviewContext: typeof
  * reviewContext, latestReview: typeof latestReview, latestRound: typeof
  * latestRound, refusals: typeof refusals, list: typeof list, notices: typeof
  * notices, count: typeof count, page: typeof page, counts: typeof counts,
@@ -410,6 +436,7 @@ export const createJobsService = (deps, { projects }) =>
       mergeLabels,
       projectsOf,
       branchHistory,
+      continuedWork,
       reviewContext,
       latestReview,
       latestRound,

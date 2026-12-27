@@ -6,6 +6,12 @@ All notable changes to Vespiary are listed here.
 
 ### Changed
 
+- A decision request with more than two choices, long ones or one that needs a note now lists
+  every choice with its consequence, its default marked, beside the note. **Answer in note**
+  can no longer be sent without a note, from the dashboard, the CLI or the API.
+- **Sign in** is a labelled button only when a sign-in is needed. Signing in again is an icon,
+  as are **Create follow-up job** and **Split into sub-jobs**. A card's selection checkbox sits in
+  its corner, stack titles are smaller, and a job report written in JSON shows as code.
 - `vespiary doctor` now warns about programs and settings of the daemon's user that belong to another
   user, as the log does at each start, and names their paths.
 - One passkey confirmation now covers every sensitive action for ten minutes in that browser
@@ -39,6 +45,58 @@ All notable changes to Vespiary are listed here.
   and is tested without them.
 - A return to 0.1.0 counts only approvals given for exactly the commit an entry has, so work that
   was rebuilt after its approval is asked about again there.
+- Open **Test memory retrieval** from the magnifying glass in the Memory header.
+  Preview a multi-line task and see [match scores](docs/memories.md#test-memory-retrieval)
+  from 0 to 100, matching words and tags, and why notes were included or left out.
+  Job selection is unchanged. Update the primary for the new dashboard and preview details.
+- Update writable jobs before launch and publication when their target moves. The executor
+  combines independent Markdown list additions and resumes the same agent session for conflicts
+  when available. Shared list continuations need manual resolution. Automatic list merges
+  preserve owner review for test-only fixes. Rebase queues keep committed work linear
+  and review continuations from the commit they share with the target.
+  Queued and running jobs no longer show an earlier stale-base error. Update the primary
+  and each executor in either order. Both need the update for rebase queues.
+- Choose **Select** to reveal dashboard checkboxes, select ranges with Shift-click and use
+  **Actions** for bulk changes. Escape clears the selection. Alerts, notifications, review
+  loops and live activity now use the queue table layout. See [list actions](docs/dashboard.md#select-items).
+- Tidy merge queue commit and review badges, align row actions, and highlight the landing approval
+  button. Long status reasons open in selectable tooltips, with next steps on the row.
+- Frame review-round charts and show elapsed time and the start time on Running badges.
+  The running dot pulses when reduced motion is off.
+- The merge queue now shows the resolution status, highlights lines from each side of a
+  conflict and displays the resulting changes with the job page’s diff viewer.
+- Edit arguments and environment variables in compact rows in the dashboard. Paste several
+  `KEY=value` lines at once and fix invalid or duplicate names before saving. Long names
+  no longer push the remove button off screen. No configuration changes are needed.
+- Agent cards now show separate icons for account settings, provider settings, models and
+  account actions. The gear edits the account label and weight. **Models** sets or clears
+  the default for all accounts of that provider. Removal stays separate.
+- Open **Memory by job** in a scrollable dialog on the Overview. The Capacity card keeps its
+  height as the job list grows, and the memory legend scrolls within the card.
+- Owners can send approval references, progress, alerts and daily brief summaries to a channel’s
+  group from Integrations, the CLI or `groupMessages` in config. Everyone in the group sees them.
+  Delivery stays private by default and approval permissions are unchanged. If the group refuses
+  a post, such as after the bot was removed, the notice goes out privately. In a cluster, update
+  the leader first and all other nodes before saving the new field.
+- Only owners can now answer the confirmation gate's questions about Vespiary administration, and
+  the orchestrator's questions about security or system configuration files. Before, an approver
+  could approve them in chat or on the dashboard. Such a question has the kind `gate.owner`, also
+  when a satellite not yet updated asks it. People who only approve are also no longer notified of
+  other requests only an owner can decide.
+- Git jobs in a cluster and other jobs that push automatically now reject custom output branches at
+  enqueue. Omit `--branch` for a generated name. Retrying publication of earlier work on a custom
+  branch, or on the branch of unrelated work, uses the job's own generated branch and leaves that
+  branch alone.
+- Jobs that replay or merge branches can now read intermediate file versions in private Git
+  projects. Set [`providerOverrides.clone`](docs/configuration.md#full-git-clones) to `full` to
+  have the daemon fill in existing clones and keep them full. This also restores project history
+  after a shallow fetch and preserves shallow history from other repositories. The default stays
+  blobless.
+  Update all nodes in any order before enabling this option. Older executors ignore it.
+- Removing a satellite (`vespiary nodes rm`, or the dashboard) now revokes its node tokens. To bring
+  it back, join it with a new token. Update the primary for this. Satellites removed before the
+  update keep their tokens: revoke those under Security. An older satellite that restarts after it
+  was removed leaves agents it had running: stop them, or update it before you remove it.
 
 ### Fixed
 
@@ -66,6 +124,68 @@ All notable changes to Vespiary are listed here.
 - Owners can sign in to agent accounts directly on both **Agents** and **Installed**, even
   after a previous successful check or a network error. The dashboard identifies the node
   handling sign-in and explains how to sign in elsewhere. Update the dashboard node first.
+- Fixed tests that failed in reviews with long scratch paths or a read-only system temp folder.
+- A file remote is now read together with its credential, so a change made in between can no longer
+  send the new password or key to the old server.
+- Failed checks now leave out a first line that lost its start, so the rest of a secret on a very
+  long line no longer shows.
+- Telegram bot tokens are now masked on their own, not only inside a Bot API address.
+- Telegram channels no longer follow a redirect, which would take the bot token and messages to
+  another server, or log the address of a failed request. An `apiRoot` must start with `http://` or
+  `https://`.
+- Transcript masking no longer slows to a crawl or overflows on very long lines, and ends a quoted
+  header at its own quote.
+- The review of a write-back no longer hides changed text: a moved file whose old name became a
+  folder shows its own changes first, and a line of text can no longer make a file look binary.
+- A skill's files and an MCP server's declaration now show � for each character that would not
+  show, such as one that reverses the text after it.
+- Fixes and reviews that need an unpublished commit wait for the node that saved it, also after a
+  lost connection. Recovery alerts name that node. **Push again** and `vespiary jobs push <id>` can
+  recover a Git commit through the primary while the satellite is connected. Update the primary
+  first, then the satellites. Older satellites keep their work locally until upgraded.
+- A satellite whose node token the primary refuses stops its jobs, leases nothing and says why in
+  `vespiary doctor`. A primary it cannot reach is still retried as before. Update the satellites.
+- A node can no longer lease a job while it is being removed, and a join under way can't bring a
+  removed node back.
+- A refused tunnel connection is now closed even when the client keeps its side open. Update the
+  primary.
+- A headless orchestrator turn now ends its whole process group, so processes it leaves
+  behind no longer keep running or hang a shutdown.
+- Stopping the daemon or losing leadership now stops every orchestrator at once, even if one of
+  them fails to stop. An account check no longer leaves a running headless turn looking idle.
+- Fixed Grok replies split into one line per streamed chunk.
+- `vespiary orchestrator attach` now says that a headless orchestrator has no terminal, and what to
+  use instead.
+- A job cancelled while its checks run now ends as cancelled, not as failed checks. A check that
+  times out is named.
+- Writing jobs with Git hooks no longer start on a node without an agent user and fail there. They
+  wait for one, and a merge queue entry that no registered node can run fails and says why. For a
+  satellite this counts hooks set in the project's overrides. Update the primary and satellites.
+- A seeded account that was renamed or removed no longer stops the daemon from starting. It logs a
+  warning.
+- Fixed settings exports that an import refused because a person's projects were listed by id.
+- A usage reading is saved together with its alert, so a failed alert is raised again, and an
+  unchanged reading is not written again.
+- A chat channel whose connection hangs no longer holds up other channels, later changes or a
+  shutdown. A channel you disconnected stays disconnected when its settings change.
+- Telegram and Discord channels stopped while they connect no longer connect again.
+- A channel with an empty `issueBase` option links issues to `instance.issueBase`.
+- Saving a channel in the dashboard sends only the fields you changed, so an old form no longer
+  undoes changes made elsewhere in the meantime.
+- The merge queue says why it did not take approved work: under **Approved, but not queued** on
+  the queue page and on the job page. **Queue reviewed work** now shows what happens to work the
+  autopilot approves, and only on a project's first branch, which is where approved work goes.
+  Update every node that can run the merge queue or serve the dashboard.
+- Fixed the dashboard missing events and showing stale data: pages reload after the live stream
+  reopens, busy pages reload within two seconds, an older answer no longer replaces a newer status,
+  and a change made while a page loads is read again. The log view adds missed entries in order,
+  and a long event replay no longer ends the connection.
+- Fixed dashboard forms and dialogs that changed under you: a model download or removal keeps the
+  chosen node, a new job and a memory search keep their project, the first account form stays open,
+  and closing a sign-in cancels one that starts late.
+- Smaller dashboard and accessibility fixes: the changed files list scrolls, buttons fit on phones,
+  **Wrap lines** shows that it is on, `.mjs` and `.cjs` code is highlighted, a cancelled passkey
+  prompt says so, and a satellite that never connected is not called offline.
 
 ## 0.1.0 (2026-12-26)
 

@@ -1,4 +1,4 @@
-import { forbidden, unauthenticated } from '#core/errors.mjs';
+import { forbidden, TOKEN_REFUSED, unauthenticated } from '#core/errors.mjs';
 import { isLoopbackAddress } from '#core/net.mjs';
 
 import {
@@ -86,7 +86,7 @@ const bearerAuth = async (header, services) => {
   const token = await services.tokens.verify(match[1]);
 
   if (!token) {
-    throw unauthenticated('invalid or expired token');
+    throw unauthenticated(TOKEN_REFUSED);
   }
 
   return authOfToken(token);

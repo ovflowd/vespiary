@@ -53,7 +53,11 @@ export const ReviewProgress = ({ pilot }) => {
         data-tone=${tone}
         aria-label=${label}
       >
-        <svg width=${LINE.width} height=${LINE.height} aria-hidden="true">
+        <svg
+          width=${LINE.width}
+          viewBox=${`0 0 ${LINE.width} ${LINE.height}`}
+          aria-hidden="true"
+        >
           <polyline points=${points.join(' ')} />
           <circle cx=${x} cy=${y} r="2.75" />
         </svg>

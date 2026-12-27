@@ -75,11 +75,7 @@ const AccountActions = ({
   actions,
   menu,
 }) => {
-  const inspects =
-    !account.connection &&
-    onVerify &&
-    account.hostType !== 'generic' &&
-    ['token', 'oauth', 'github-app'].includes(account.method);
+  const inspects = onVerify && canVerify(account);
 
   return html`<div class="row control-row end">
     <${ActionButton}
@@ -113,15 +109,17 @@ const AccountActions = ({
  * it is its host's default, its last test and expiry, and its buttons.
  *
  * @param
- * {{ account: any, page?: string, onTest: (account: any) => Promise<void>, onRemove?: (account: any) => Promise<void>, onVerify?:()=>Promise<void>, onEdit?:()=>void, status?: { label: string, tone: Tone, icon?: string, detail?: string }, actions?: Markup, menu?: Markup, children?: Markup }}
- * props - The account, the path of its own page for a list to link, its test
- * and remove actions, and what its own page shows in place of the last test,
- * beside its test, in its menu in place of Remove, and above the buttons
+ * {{ account: any, page?: string, check?: Markup, onTest: (account: any) => Promise<void>, onRemove?: (account: any) => Promise<void>, onVerify?:()=>Promise<void>, onEdit?:()=>void, status?: { label: string, tone: Tone, icon?: string, detail?: string }, actions?: Markup, menu?: Markup, children?: Markup }}
+ * props - The account, the path of its own page for a list to link, its
+ * selection control, its test and remove actions, and what its own page shows
+ * in place of the last test, beside its test, in its menu in place of Remove,
+ * and above the buttons
  * @returns {Markup} The card
  */
 export const AccountCard = ({
   account,
   page,
+  check,
   onTest,
   onRemove,
   onVerify,
@@ -139,7 +137,7 @@ export const AccountCard = ({
       id=${`git-accounts-${account.id}`}
       tabindex="-1"
       class="with-icon"
-      ><${Avatar} name=${login ?? account.label} /><${Label}
+      >${check}<${Avatar} name=${login ?? account.label} /><${Label}
         text=${account.label}
         page=${page}
     /></span>`}
@@ -172,3 +170,10 @@ export const AccountCard = ({
     />
   <//>`;
 };
+
+/** @param {any} account - Git account
+ * @returns {boolean} Whether the account supports grant verification */
+export const canVerify = account =>
+  !account.connection &&
+  account.hostType !== 'generic' &&
+  ['token', 'oauth', 'github-app'].includes(account.method);

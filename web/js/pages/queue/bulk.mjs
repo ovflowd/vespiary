@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks';
 import { BulkActionBar } from '../../components/bulk-action-bar.mjs';
 import { confirmAction, Modal } from '../../components/dialog.mjs';
 import { api } from '../../lib/api.mjs';
-import { batchOptions, exportAction } from '../../lib/bulk.mjs';
+import { batchOptions, exportAction, runBatch } from '../../lib/bulk.mjs';
 import { ACTIVE_STATES } from '../../lib/constants.mjs';
 import { plural } from '../../lib/format.mjs';
 import { html } from '../../lib/html.mjs';
@@ -97,12 +97,12 @@ async function execute({ ids, picked, selection, reload, priority }, path) {
   const options = batchOptions(ids.length);
   const done = /** @type {string[]} */ ([]);
   try {
-    for (const id of ids) {
+    await runBatch(ids, async id => {
       await post(id, path, options, Number(priority));
       done.push(id);
-      selection.pick(id, false);
-    }
+    });
   } finally {
+    selection.clear();
     if (done.length) {
       /** Restore only completed edits. */
       const undo = async () => {
@@ -231,7 +231,7 @@ export function JobBulk({ query, list, total, selection, reload }) {
   /** Clears all pages.
    * @returns {void} No value
    */
-  const clear = () => selection.pickAll([...selection.ids], false);
+  const clear = selection.clear;
   /**
    * @param {string} path - Validated command
    * @returns {Promise<void>} A promise that settles when the chosen bulk
@@ -262,23 +262,27 @@ export function JobBulk({ query, list, total, selection, reload }) {
           run: () => run('rerun'),
         },
       ];
-  actions.push(exportAction('jobs', ids));
-  return html`<${BulkActionBar}
-      count=${ids.length}
-      total=${active ? list.length : total}
-      clear=${clear}
-      busy=${busy || saving}
-      selectAll=${
-        active
-          ? () =>
-              selection.pickAll(
-                list.map(j => j.id),
-                true
-              )
-          : selectAll
-      }
-      actions=${actions}
-      remove=${removal({ query, project, ids, clear, reload })}
-    />
-    ${editing && html`<${Priority} ...${{ saving, edit, save, run, set, priority, disabled: !ids.length || Boolean(denied) }} />`}`;
+  actions.push(exportAction('jobs', ids, clear));
+  return (
+    (list.length > 0 || selection.active) &&
+    html`<${BulkActionBar}
+        enter=${selection.active ? undefined : selection.enter}
+        count=${ids.length}
+        total=${active ? list.length : total}
+        clear=${clear}
+        busy=${busy || saving}
+        selectAll=${
+          active
+            ? () =>
+                selection.pickAll(
+                  list.map(j => j.id),
+                  true
+                )
+            : selectAll
+        }
+        actions=${actions}
+        remove=${removal({ query, project, ids, clear, reload })}
+      />
+      ${editing && html`<${Priority} ...${{ saving, edit, save, run, set, priority, disabled: !ids.length || Boolean(denied) }} />`}`
+  );
 }

@@ -561,6 +561,39 @@ describe('messaging router', () => {
       }
     });
 
+    it('asks only owners about Vespiary itself, and takes no other answer', async () => {
+      await h.services.people.create({
+        name: 'Ann',
+        roles: ['approver'],
+        identities: { whatsapp: ['4915199'] },
+      });
+      const approval = await h.services.approvals.create({
+        kind: 'gate.owner',
+        summary: 'Vespiary administration: vespiary people update Ann',
+        requestedBy: 'token:orchestrator',
+        detail: { command: 'vespiary people update Ann --role owner' },
+      });
+      await h.settle();
+      const asked = h
+        .sent()
+        .flatMap(item =>
+          item.type === 'dm' && item.text.includes(approval.ref)
+            ? [item.to]
+            : []
+        );
+      assert.deepEqual(asked, [PHONES.alice], 'only who may answer it');
+
+      await h.receive({ from: '4915199', text: `yes ${approval.ref}` });
+      assert.match(lastDm(h), /Only owners can decide this approval/);
+      const pending = await h.services.approvals.get(approval.id);
+      assert.equal(pending.state, 'pending');
+
+      await h.receive({ from: PHONES.alice, text: `yes ${approval.ref}` });
+      assert.match(lastDm(h), /this needs your passkey/);
+      const waiting = await h.services.approvals.get(approval.id);
+      assert.equal(waiting.state, 'pending');
+    });
+
     it('supports /approve and /deny', async () => {
       const first = await announced(h, 'first');
       const second = await announced(h, 'second');

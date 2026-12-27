@@ -303,9 +303,7 @@ export async function check(ctx, p, source, work) {
   const { jobs } = ctx.services;
   const policy = await policyFor(ctx, p);
   const job = await jobs.get(e.integration ?? '');
-  if (job.state === 'queued') {
-    await assertHooksRun(ctx, job);
-  }
+  await assertHooksRun(ctx, job);
   if (['queued', 'leased', 'running'].includes(job.state)) {
     return;
   }

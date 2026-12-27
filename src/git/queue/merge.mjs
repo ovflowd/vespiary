@@ -1,10 +1,11 @@
-import { policyFor as reviewPolicyFor } from '#services/review/policy.mjs';
 /** @import { Work, Tries } from './entry-work.mjs' */
 /** @import { Repair } from './types.d.ts' */
 /** @import { LandingChange } from '#services/decision-types.d.ts' */
 /** @import { Batch } from './batch.mjs' */
 /** @import { Gate } from './gate-repair.mjs' */
 /** @import { Coverage } from './containment.mjs' */
+
+import { policyFor as reviewPolicyFor } from '#services/review/policy.mjs';
 
 import { landingRange } from './batch.mjs';
 import { isAside, needsReconciliation } from './edit-entry.mjs';
@@ -14,8 +15,8 @@ import {
   policyFor,
   commitRoot,
   comparison,
-  projectPage,
   joinsByItself,
+  projectPage,
 } from './policy.mjs';
 import { unchanged } from './retry.mjs';
 import { readLane } from './state.mjs';

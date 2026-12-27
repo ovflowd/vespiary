@@ -1,5 +1,7 @@
+import { signal } from '@preact/signals';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 
+import { html } from '../../lib/html.mjs';
 import { AgentIcon } from '../agent-label.mjs';
 import {
   JobUsage,
@@ -11,8 +13,9 @@ import { CapacityPanel } from '../capacity-panel.mjs';
 import { JobTitle, TruncatedText } from '../truncated-text.mjs';
 
 /** @import { Meta, StoryObj } from '@storybook/preact-vite' */
+/** @import { Markup } from '../../types.d.ts' */
+/** @import { CapacityPool } from '../capacity-panel.mjs' */
 
-const preference = 'vespiary.capacity-facts.person_story';
 const gib = 2 ** 30;
 const pool = {
   at: 600000,
@@ -66,52 +69,50 @@ export default {
     TruncatedText,
   },
   args: { pool },
-  beforeEach: () => {
-    localStorage.removeItem(preference);
-  },
 };
 
 /** @type {StoryObj<typeof CapacityPanel>} */
 export const Healthy = {
   play: async ({ canvas, canvasElement }) => {
-    const summary = canvas.getByText('Memory by job').closest('summary');
-    if (!summary) {
-      throw new Error('Missing capacity details summary');
-    }
-    const memory = canvas.getByRole('link', { name: 'Build UI' });
-    await expect(summary.parentElement).not.toHaveAttribute('open');
-    await expect(memory).not.toBeVisible();
-    await expect(summary.querySelector('.badge')).toBeNull();
-    await userEvent.click(summary);
-    await expect(memory).toBeVisible();
-    await waitFor(() => expect(localStorage.getItem(preference)).toBe('open'));
+    const trigger = canvas.getByRole('button', { name: 'Memory by job' });
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(canvas.queryByRole('dialog')).toBeNull();
     const term = canvas.getByText('Host free').getBoundingClientRect();
     const value = canvas
       .getByText('8.0 GiB, 2.0 GiB kept aside')
       .getBoundingClientRect();
     await expect(value.left).toBeGreaterThan(term.right);
-    await expect(canvas.getByText('9m 20s')).toBeVisible();
     const detail = 'Build UI · 3.0 GiB current / 4.0 GiB estimated';
     const segment = canvas.getByRole('img', { name: 'Job 1' });
     await expect(segment.closest('td')).toHaveAttribute('colspan', '250');
     await expect(segment).toHaveAccessibleDescription(detail);
-    const icon = canvas.getByRole('img', { name: 'OpenAI Codex' });
+    trigger.focus();
+    await userEvent.keyboard('{Enter}');
+    const dialog = canvas.getByRole('dialog', { name: 'Memory by job' });
+    const details = within(dialog);
+    await expect(details.getByRole('heading')).toHaveFocus();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(
+      details.getByRole('link', { name: 'Build UI' })
+    ).toHaveAttribute('href', '#/jobs/j_build');
+    await expect(details.getByText('9m 20s')).toBeVisible();
+    const icon = details.getByRole('img', { name: 'OpenAI Codex' });
     await expect(canvasElement.querySelector('[title]')).toBeNull();
     await userEvent.hover(icon);
-    await expect(canvas.getByRole('tooltip')).toHaveTextContent(
+    await expect(details.getByRole('tooltip')).toHaveTextContent(
       'OpenAI Codex · gpt-5 · high · team-west · builder'
     );
-    const swatch = canvas.getByText('1', {
+    const swatch = details.getByText('1', {
       selector: '.pool-index [data-colour]',
     });
     await userEvent.hover(swatch);
-    await expect(canvas.getByRole('tooltip')).toHaveTextContent(detail);
+    await expect(details.getByRole('tooltip')).toHaveTextContent(detail);
     await userEvent.unhover(swatch);
-    await expect(canvas.getAllByRole('progressbar')).toHaveLength(2);
-    await userEvent.click(summary);
-    await waitFor(() =>
-      expect(localStorage.getItem(preference)).toBe('closed')
-    );
+    await expect(details.getAllByRole('progressbar')).toHaveLength(2);
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    await waitFor(() => expect(dialog).not.toBeVisible());
+    await expect(trigger).toHaveFocus();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   },
 };
 
@@ -142,7 +143,7 @@ export const HeldByLimit = {
       canvas.getByText('Waits for the job at its limit')
     ).toBeVisible();
     await expect(canvas.queryByText('Room for')).toBeNull();
-    await expect(canvas.getByText('At limit')).not.toBeVisible();
+    await expect(canvas.queryByText('At limit')).toBeNull();
     await userEvent.click(canvas.getByText('Memory by job'));
     await expect(canvas.getByText('At limit')).toBeVisible();
     await expect(canvas.queryByText('Memory pressure')).toBeNull();
@@ -271,29 +272,131 @@ export const LongTitles = {
   },
   play: async ({ canvas, canvasElement }) => {
     await userEvent.click(canvas.getByText('Memory by job'));
-    const list = canvas.getByRole('list');
+    const list = canvas.getByRole('list', { name: 'Running jobs' });
     for (const { name, clipped } of [
       { name: /Check compatibility/, clipped: true },
       { name: 'Build 1', clipped: false },
     ]) {
       const link = canvas.getByRole('link', { name });
-      await userEvent.hover(link);
       if (clipped) {
-        await expect(canvas.getByRole('tooltip').textContent).toBe(
-          link.textContent
+        await waitFor(() =>
+          expect(link.nextElementSibling).toHaveAttribute('role', 'tooltip')
         );
+        await userEvent.hover(link);
+        const tooltip = await canvas.findByRole('tooltip');
+        await expect(tooltip).toHaveTextContent(link.textContent?.trim() ?? '');
         await userEvent.keyboard('{Escape}');
       } else {
+        await userEvent.hover(link);
         await expect(canvas.queryByRole('tooltip')).toBeNull();
       }
     }
     await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(
       canvasElement.clientWidth
     );
-    await expect(list.children).toHaveLength(6);
-    await userEvent.click(canvas.getByRole('button', { name: 'View all 10' }));
     await expect(list.children).toHaveLength(10);
-    await expect(list.scrollHeight).toBe(list.clientHeight);
+    await expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+  },
+};
+
+/**
+ * @param {number} count - Running jobs in the reading
+ * @returns {CapacityPool} A reading with the same totals
+ */
+const withJobs = count => ({
+  ...pool,
+  jobs: Array.from({ length: count }, (_, i) => ({
+    ...pool.jobs[i % pool.jobs.length],
+    id: `build-${i + 1}`,
+    title: `Build ${i + 1}`,
+    current: gib / 10,
+  })),
+});
+
+const reading = signal(withJobs(1));
+
+/** @returns {Markup} The card as new readings arrive */
+const LiveCapacity = () => html`<${CapacityPanel} pool=${reading.value} />`;
+
+/** @type {StoryObj<typeof CapacityPanel>} */
+export const FortyJobs = {
+  beforeEach: () => {
+    reading.value = withJobs(1);
+  },
+  render: () => html`<${LiveCapacity} />`,
+  play: async ({ canvas }) => {
+    const card = canvas.getByRole('region', { name: 'Capacity' });
+    const trigger = canvas.getByRole('button', { name: 'Memory by job' });
+    const height = card.getBoundingClientRect().height;
+    await userEvent.click(trigger);
+    const dialog = canvas.getByRole('dialog', { name: 'Memory by job' });
+    const details = within(dialog);
+    const list = details.getByRole('list', { name: 'Running jobs' });
+
+    for (const count of [1, 4, 40]) {
+      reading.value = withJobs(count);
+      await waitFor(() => expect(list.children).toHaveLength(count));
+      await expect(card.getBoundingClientRect().height).toBe(height);
+      await expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+      await expect(list.scrollHeight > list.clientHeight).toBe(count === 40);
+    }
+    const close = details.getByRole('button', { name: 'Close' });
+    const closeTop = close.getBoundingClientRect().top;
+    list.scrollTop = list.scrollHeight;
+    await expect(list.scrollTop).toBeGreaterThan(0);
+    await expect(close.getBoundingClientRect().top).toBe(closeTop);
+    const last = details.getByRole('link', { name: 'Build 40' });
+    await expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      list.getBoundingClientRect().bottom
+    );
+    const legend = canvas.getByRole('group', { name: 'Memory legend' });
+    await expect(legend.scrollHeight).toBeGreaterThan(legend.clientHeight);
+    const swatch = details.getByText('40', {
+      selector: '.pool-index [data-colour]',
+    });
+    const colour = swatch.getAttribute('data-colour');
+    await expect(colour).toBeTruthy();
+    await expect(within(legend).getByText('Job 40')).toHaveAttribute(
+      'data-colour',
+      colour
+    );
+    await expect(
+      canvas.getByRole('img', { name: 'Job 40' }).closest('td')
+    ).toHaveAttribute('data-colour', colour);
+
+    await userEvent.click(close);
+    await expect(trigger).toHaveFocus();
+    await userEvent.click(trigger);
+  },
+};
+
+/** @type {StoryObj<typeof CapacityPanel>} */
+export const LastJobFinishes = {
+  beforeEach: () => {
+    const snapshot = withJobs(1);
+    reading.value = {
+      ...snapshot,
+      jobs: [{ ...snapshot.jobs[0], estimate: null }],
+    };
+  },
+  render: () => html`<${LiveCapacity} />`,
+  play: async ({ canvas }) => {
+    const trigger = canvas.getByRole('button', { name: 'Memory by job' });
+    await userEvent.click(trigger);
+    const details = within(
+      canvas.getByRole('dialog', { name: 'Memory by job' })
+    );
+    const title = details.getByRole('link', { name: 'Build 1' });
+    await expect(title).toBeVisible();
+    await expect(title.closest('li')).toHaveTextContent('102 MiB');
+    await expect(
+      details.getByText('1', { selector: '.pool-index [data-colour]' })
+    ).toHaveAttribute('data-colour', 'pool-colour-0');
+    reading.value = withJobs(0);
+    const empty = await details.findByText('No running jobs.');
+    await expect(empty).toBeVisible();
+    await userEvent.click(details.getByRole('button', { name: 'Close' }));
+    await expect(trigger).toHaveFocus();
   },
 };
 

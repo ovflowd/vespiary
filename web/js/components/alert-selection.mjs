@@ -1,7 +1,5 @@
 import { useBulk } from '../lib/bulk.mjs';
 import { plural } from '../lib/format.mjs';
-import { html } from '../lib/html.mjs';
-import { ActionButton } from './buttons/action-button.mjs';
 import { confirmAction } from './dialog.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
@@ -45,11 +43,6 @@ export function useDismissal(rows, dismiss) {
     await dismiss(bulk.selected.flatMap(group => group.events.map(e => e.id)));
     bulk.clear();
   };
-  const bar =
-    rows.length > 0 && !bulk.selected.length
-      ? html`<${ActionButton} class="small ghost" onClick=${bulk.selectAll}
-          >Select all matching<//
-        >`
-      : bulk.bar([{ label: 'Dismiss for everyone', icon: 'check', run }]);
+  const bar = bulk.bar([{ label: 'Dismiss for everyone', icon: 'check', run }]);
   return { bar, check, clear: bulk.clear };
 }

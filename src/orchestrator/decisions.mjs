@@ -2,7 +2,11 @@ import { hash } from 'node:crypto';
 
 import { scrubText } from '#core/scrub.mjs';
 import { truncate } from '#core/text.mjs';
-import { isChecksProposal, isDecision } from '#services/decision-input.mjs';
+import {
+  isChecksProposal,
+  isDecision,
+  NOTE_CHOICE,
+} from '#services/decision-input.mjs';
 
 import { chatView } from './chat-view.mjs';
 import { newestReply } from './pane-capture.mjs';
@@ -106,7 +110,7 @@ export const clarify = context => ({
   context,
   options: [
     {
-      label: 'Answer in note',
+      label: NOTE_CHOICE,
       consequence: 'Return your instructions to the orchestrator.',
     },
     { label: 'Defer', consequence: 'Leave the item parked.' },

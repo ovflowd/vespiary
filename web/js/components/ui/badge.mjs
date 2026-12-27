@@ -79,3 +79,19 @@ const HintBadge = ({ names, hint, visible, children }) => {
     ><span class=${names} ref=${visible ? ref : undefined}>${children}</span><//
   >`;
 };
+
+/** @param {string} severity - Alert or notification severity
+ * @returns {Tone} Shared badge tone */
+export function severityTone(severity) {
+  switch (severity) {
+    case 'critical':
+    case 'error':
+      return 'danger';
+    case 'warning':
+      return 'warn';
+    case 'success':
+      return 'ok';
+    default:
+      return 'info';
+  }
+}

@@ -1,6 +1,6 @@
 import { invalid } from '#core/errors.mjs';
 
-import { enc } from '../arguments.mjs';
+import { enc, list } from '../arguments.mjs';
 import { KEPT_SECRET } from '../constants.mjs';
 import { bind, clientOptions } from '../context.mjs';
 import { readSecret, readValueArg } from '../input.mjs';
@@ -43,6 +43,10 @@ const channelPatch = async (ctx, key, raw) => {
     return { label: raw };
   }
 
+  if (key === 'groupMessages') {
+    return { groupMessages: raw === 'none' ? [] : list(raw, undefined) };
+  }
+
   if (BOOLEAN_FIELDS.has(key)) {
     return { [key]: parseBoolean(raw) };
   }
@@ -59,7 +63,7 @@ const channelPatch = async (ctx, key, raw) => {
 
   if (!secret) {
     throw invalid(
-      'key must be label, progress, commands, dm, enabled, option.<name> or secret.<name>'
+      'key must be label, groupMessages, progress, commands, dm, enabled, option.<name> or secret.<name>'
     );
   }
 
@@ -132,12 +136,17 @@ const registerFields = (io, messaging) => {
   const set = messaging
     .command('set')
     .argument('<id>', CHANNEL_ID)
-    .argument('<key>', 'label|progress|commands|dm|option.<name>|secret.<name>')
+    .argument(
+      '<key>',
+      'label|groupMessages|progress|commands|dm|option.<name>|secret.<name>'
+    )
     .argument(
       '<value>',
       'booleans on/off; option values -/@file; secrets as -, @file or env:NAME (null removes)'
     )
-    .description('change one channel field');
+    .description(
+      'change one channel field. For groupMessages use approvals,progress,alerts,brief or none. Everyone in the group will see the selected messages.'
+    );
 
   bind(io, clientOptions(set), async (ctx, id, key, raw) => {
     const patch = await channelPatch(ctx, key, raw);

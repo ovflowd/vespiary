@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { createProject, createTestServices } from '#test/services.mjs';
 import { DRIVERS } from '#test/stores.mjs';
@@ -59,22 +60,28 @@ for (const driver of DRIVERS) {
       });
     });
 
+    /**
+     * @param {string} id - A satellite's node id
+     * @returns {Promise<NodeInfo>} The registered node
+     */
+    const satellite = id =>
+      t.services.nodes.register({
+        id,
+        name: id,
+        role: 'satellite',
+        version: '1',
+      });
+
     it('ends the tokens of a removed node, by scope and by first join, and no other', async () => {
       const { nodes, tokens, kv } = t.services;
-      /**
-       * @param {string} id - A satellite's node id
-       * @returns {Promise<NodeInfo>} The registered node.
-       */
-      const register = id =>
-        nodes.register({ id, name: id, role: 'satellite', version: '1' });
       /**
        * @param {string} [scope] - The scope it was made with
        * @returns {Promise<{ id: string; token: string; role: TokenRole; label: string; expiresAt: number | null; }>} The created token.
        */
       const nodeToken = scope =>
         tokens.create({ label: 'sat', role: 'node', scope });
-      await register('n1');
-      await register('n10');
+      await satellite('n1');
+      await satellite('n10');
 
       const scoped = await nodeToken('node:n1');
       const joined = await nodeToken();
@@ -237,6 +244,119 @@ for (const driver of DRIVERS) {
         assert.equal(job.leaseNode, removed ? null : id);
         await queue.cancel(queued.id, { by: 'a' });
       }
+    });
+
+    it('keeps the tokens of a node it refuses to remove', async () => {
+      const { nodes, tokens, queue } = t.services;
+      await satellite('n1');
+      const { token } = await tokens.create({
+        label: 'sat',
+        role: 'node',
+        scope: 'node:n1',
+      });
+      const project = await createProject(t.services);
+      await queue.enqueue(
+        { project: project.id, title: 'x', prompt: 'y' },
+        { by: 'a' }
+      );
+      await queue.lease({ nodeId: 'n1' });
+
+      await assert.rejects(nodes.remove('n1', { by: 'admin' }), {
+        code: 'E_CONFLICT',
+      });
+      const held = await tokens.verify(token);
+      assert.ok(held);
+    });
+
+    it('leases nothing to a satellite that was removed, and still does to a node that never registered', async () => {
+      const { nodes, queue, jobs } = t.services;
+      const project = await createProject(t.services);
+      const job = await queue.enqueue(
+        { project: project.id, title: 'x', prompt: 'y' },
+        { by: 'a' }
+      );
+      await satellite('n1');
+      await nodes.remove('n1', { by: 'admin' });
+
+      await assert.rejects(
+        queue.lease({ nodeId: 'n1', noFileProjects: true }),
+        { code: 'E_NOT_FOUND' }
+      );
+      const waiting = await jobs.get(job.id);
+      assert.equal(waiting.state, 'queued');
+
+      const local = await queue.lease({ nodeId: 'n_unregistered' });
+      assert.equal(local?.id, job.id);
+    });
+
+    for (const first of /** @type {const} */ (['lease', 'removal'])) {
+      it(`makes a satellite's lease and its removal wait for each other when the ${first} comes first`, async () => {
+        const { nodes, queue, jobs, kv } = t.services;
+        const project = await createProject(t.services);
+        const job = await queue.enqueue(
+          { project: project.id, title: 'x', prompt: 'y' },
+          { by: 'a' }
+        );
+        await satellite('n1');
+        const lease = () => queue.lease({ nodeId: 'n1', noFileProjects: true });
+        const remove = () => nodes.remove('n1', { by: 'admin' });
+        const [earlier, later] =
+          first === 'lease' ? [lease, remove] : [remove, lease];
+        const done = Promise.withResolvers();
+        const commit = Promise.withResolvers();
+        const open = kv.transaction(async () => {
+          await earlier();
+          done.resolve(undefined);
+          await commit.promise;
+        });
+        await done.promise;
+
+        const refused = assert.rejects(later(), {
+          code: first === 'lease' ? 'E_CONFLICT' : 'E_NOT_FOUND',
+        });
+        // Long enough for the later one to get as far as it can.
+        await sleep(200);
+        commit.resolve(undefined);
+        await open;
+        await refused;
+
+        const current = await jobs.get(job.id);
+        assert.equal(current.state, first === 'lease' ? 'leased' : 'queued');
+      });
+    }
+
+    it('lets no join that waits for its removal bring a node back', async () => {
+      const { nodes, tokens, kv } = t.services;
+      await satellite('n1');
+      const { id } = await tokens.create({
+        label: 'sat',
+        role: 'node',
+        scope: 'node:n1',
+      });
+      const done = Promise.withResolvers();
+      const commit = Promise.withResolvers();
+      const open = kv.transaction(async () => {
+        await nodes.remove('n1', { by: 'admin' });
+        done.resolve(undefined);
+        await commit.promise;
+      });
+      await done.promise;
+
+      const refused = assert.rejects(
+        nodes.register(
+          { id: 'n1', name: 'n1', role: 'satellite', version: '1' },
+          { tokenId: id }
+        ),
+        { code: 'E_UNAUTHENTICATED' }
+      );
+      // Long enough for the join to get as far as it can.
+      await sleep(200);
+      commit.resolve(undefined);
+      await open;
+      await refused;
+
+      const rows = await nodes.list();
+      assert.deepEqual(rows, []);
     });
 
     // A rolling upgrade drains satellites before the primary restarts

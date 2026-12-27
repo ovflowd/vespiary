@@ -1,3 +1,4 @@
+/** @import {z} from 'zod' */
 /** @import { TokenRole, NodeInfo } from '#services/models.d.ts' */
 /** @import { PrimaryInfo } from '../../types.d.ts' */
 /** @import { ToolResult } from '#mcp/types.d.ts' */
@@ -80,7 +81,7 @@ const closeCode = async ws => {
  *
  * @param {string} method
  * @param {string} path
- * @returns {{ type: "request"; id: number; method: "GET" | "POST"; path: string; body?: unknown; } | { type: "response"; id: number; ok: true; result: unknown; } | { type: "response"; id: number; ok: false; error: { code: string; message: string; details?: unknown; }; retryHttps?: boolean | undefined; } | { type: "hello"; session: string; version: string; ops?: ("account.login" | "ci.observe" | "ci.release" | "ci.start" | "ci.stop" | "files.commit" | "files.ls" | "files.read" | "files.roots" | "files.stat" | "files.write" | "health" | "janitor.report" | "janitor.run" | "logs" | "models.list" | "models.pull" | "models.remove" | "status")[] | undefined; } | null}
+ * @returns {z.output<typeof nodeFrame>|null} Valid frame or null
  */
 const request = (method, path) =>
   parseFrame(
@@ -654,6 +655,34 @@ describe('node tunnel', () => {
 
     stays.close();
     await closeCode(stays);
+  });
+
+  it('closes a refused upgrade though the client keeps its side open', async t => {
+    const { hostname, port } = new URL(primary.url);
+    // The tunnel's path without a token, and a path nothing upgrades.
+    for (const path of [TUNNEL_PATH, '/elsewhere']) {
+      const client = connect({
+        host: hostname,
+        port: Number(port),
+        allowHalfOpen: true,
+      });
+      t.after(() => client.destroy());
+      client.on('error', () => {});
+      client.resume();
+      client.write(
+        `GET ${path} HTTP/1.1\r\nHost: primary\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`
+      );
+      await once(client, 'end');
+
+      // Writing fails once the primary has let the whole connection go.
+      await waitUntil(
+        () => {
+          client.write('x');
+          return client.destroyed;
+        },
+        { what: `the connection to ${path} to end`, timeoutMs: 2000 }
+      );
+    }
   });
 
   it('resends a call when the tunnel comes back and falls back to HTTPS while it is down', async t => {

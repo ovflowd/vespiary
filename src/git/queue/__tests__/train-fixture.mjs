@@ -54,7 +54,7 @@ const setup = async (t, policy = {}) => {
     baseCommit = repo.base,
     { parentId, depends } = {}
   ) => {
-    const work = await queue.enqueue({ ...input, branch, parentId }, actor);
+    const work = await queue.enqueue({ ...input, parentId }, actor);
     await finish('Done', {
       commit,
       baseCommit,

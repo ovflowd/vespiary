@@ -56,6 +56,26 @@ export const Offline = {
   },
 };
 
+/**
+ * A toggle's tooltip says what its accessible name says, the state included.
+ *
+ * @type {StoryObj<typeof LiveBadge>}
+ */
+export const Toggle = {
+  args: { paused: false, toggle: () => {} },
+  play: async ({ canvas, canvasElement }) => {
+    const button = canvas.getByRole('button', {
+      name: 'Live – pause live updates',
+    });
+    await userEvent.hover(button);
+    const tip = /** @type {HTMLElement} */ (
+      canvasElement.querySelector('[role="tooltip"]')
+    );
+    await waitFor(() => expect(tip).toBeVisible());
+    await expect(tip).toHaveTextContent('Live – pause live updates');
+  },
+};
+
 /** @type {StoryObj<typeof LiveBadge>} */
 export const BesideATitle = {
   render: args =>

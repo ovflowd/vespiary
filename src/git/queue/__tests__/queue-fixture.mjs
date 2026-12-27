@@ -42,7 +42,10 @@ export const completeQueuedJob =
     const job = await queue.lease({ nodeId: 'node' });
     assert.ok(job);
 
-    if (markRunning) {
+    if (
+      markRunning ||
+      (job.mode === 'rw' && !job.branch && metadata.mergeBranch)
+    ) {
       await queue.markRunning(job.id, job.leaseToken, {
         branch: metadata.mergeBranch,
       });

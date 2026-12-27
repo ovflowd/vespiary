@@ -176,7 +176,8 @@ export const writeFiles = async (deps, project, write) => {
 /**
  * The unified diff of one of a write's files. The path must be one the
  * write changes, exactly; any other is not found. A rename's diff covers
- * both of its paths.
+ * both of its paths. Whether the file is binary comes from `--numstat`: a
+ * line of the patch can read as if git said so.
  *
  * @param {DiffDeps} deps - git, paths and the node id
  * @param {DiffProject} project - The write's project

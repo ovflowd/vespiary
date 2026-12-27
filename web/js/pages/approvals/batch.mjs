@@ -1,17 +1,18 @@
 import { useState } from 'preact/hooks';
 
-import {
-  actionDescription,
-  mayChoose,
-  opensOwnerDialog,
-  optionLabel,
-} from '../../components/decision-card.mjs';
 import { confirmAction } from '../../components/dialog.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
 import { Card } from '../../components/ui/card.mjs';
 import { api } from '../../lib/api.mjs';
 import { REVIEW_CHOICES } from '../../lib/approvals.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
+import {
+  actionDescription,
+  mayChoose,
+  needsNote,
+  opensOwnerDialog,
+  optionLabel,
+} from '../../lib/decision-options.mjs';
 import { html } from '../../lib/html.mjs';
 import { changeOf, commitsOf, isQuoted } from '../../lib/landing-change.mjs';
 import { focusMoved } from '../../lib/list-focus.mjs';
@@ -25,7 +26,7 @@ import { deniedReason, isAdmin } from '../../lib/rights.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
-/** @import { DecisionOption } from '../../components/decision-card.mjs' */
+/** @import { DecisionOption } from '../../lib/decision-options.mjs' */
 /** @typedef {{label:string,action:'approve'|'deny'|'cancel'|'review'|'choose',reviewChoice?:string,option?:string,type?:string,count?:number}} Command */
 /** @typedef {{ref:string, reason?:string}} Result */
 
@@ -174,7 +175,7 @@ const BatchNote = ({ draft, required }) => {
         requestDraft(draft).setText(input.value);
         input.setCustomValidity(
           required && !input.value.trim()
-            ? 'Enter a clarification question.'
+            ? 'Write the note for this choice.'
             : ''
         );
       }}
@@ -193,7 +194,9 @@ const BatchNote = ({ draft, required }) => {
 async function submit(command, rows) {
   const { action, reviewChoice, option, type, label } = command;
   const passkey = action === 'approve' || type === 'land';
-  const required = type === 'request_clarification';
+  const required = rows.some(row =>
+    options(row).some(o => o.label === option && needsNote(o))
+  );
   const ids = rows.map(row => row.id);
   const draft = batchDraftKey(option, ids);
   const confirmed = await confirmAction({
@@ -232,8 +235,8 @@ async function submit(command, rows) {
  * @param {()=>Promise<void>} reload - Refresh approvals
  * @param {()=>void} focus - Restore keyboard focus
  * @returns {{
- * actions: {label: string; icon: string; count: number | undefined; run: ()
- * => Promise<void>}[];
+ * actions: {label: string; icon: string; count: number | undefined; choice:
+ * boolean; run: () => Promise<void>}[];
  * report: Markup
  * }} Bulk decision actions and their latest submission report
  */
@@ -279,6 +282,7 @@ export function useApprovalBatch(bulk, reload, focus) {
     label: command.label,
     icon: ['deny', 'cancel'].includes(command.action) ? 'close' : 'check',
     count: command.count,
+    choice: command.action === 'choose',
     /** Confirm and submit this decision.
      * @returns {Promise<void>} A promise that settles when the selected bulk
      * action finishes

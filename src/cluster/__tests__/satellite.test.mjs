@@ -474,6 +474,11 @@ describe('satellite cluster API', () => {
     assert.equal(linux.node.platform, 'linux');
     await primary.services.queue.cancel(queued.id, { by: 'test' });
     await primary.services.nodes.remove('n_satmac', { by: 'admin' });
+    // A job on the Mac may have read the old token.
+    await rejectsWith(
+      client.join({ ...mac, platform: 'linux' }),
+      'E_UNAUTHENTICATED'
+    );
   });
 
   it('answers a retried lease request with the lease the first one took', async () => {
@@ -858,6 +863,11 @@ describe('satellite cluster API', () => {
       { role: 'satellite', name: 'helper-1', labels: ['arm64'] }
     );
 
+    await waitUntil(async () => {
+      const node = await primary.services.nodes.get(nodeId);
+      return node.stats.agentUser === false;
+    });
+
     await primary.services.nodes.setDraining(nodeId, true, { by: 'test' });
     await waitUntil(async () => {
       const local = await satellite.services.nodes.get(nodeId);
@@ -898,6 +908,39 @@ describe('satellite cluster API', () => {
 
     const local = getQueue(primary.daemon.ctx);
     assert.equal(local, primary.services.queue);
+  });
+
+  it('leases no job with Git hooks to a satellite without an agent user', async () => {
+    const token = await nodeToken('sat-hooks');
+    const client = createRemoteQueueClient({ primaryUrl: primary.url, token });
+    await client.join({
+      nodeId: 'n_hooks',
+      name: 'sat-hooks',
+      labels: ['hooks'],
+      capacity: 1,
+      version: VERSION,
+    });
+    await primary.services.projects.create({
+      name: 'hooked',
+      sourceKind: 'git',
+      source: 'https://example.com/hooked.git',
+      providerOverrides: {
+        gitPolicy: { prePush: [{ command: ['npm', 'run', 'lint'] }] },
+      },
+    });
+    const job = await primary.services.queue.enqueue(
+      { project: 'hooked', title: 'push', prompt: 'p', labels: ['hooks'] },
+      { by: 'test' }
+    );
+    const request = { capacity: 1, projects: [job.projectId] };
+
+    await client.nodeHeartbeat({ stats: { agentUser: false } });
+    const refused = await client.lease(request);
+    assert.equal(refused, null);
+
+    await client.nodeHeartbeat({ stats: { agentUser: true } });
+    const leased = await client.lease(request);
+    assert.equal(leased?.id, job.id);
   });
 
   it('shows the pool reading of a satellite whose clock is off', async () => {

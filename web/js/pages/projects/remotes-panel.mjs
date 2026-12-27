@@ -14,6 +14,7 @@ import { Loaded } from '../../components/ui/loaded.mjs';
 import { SectionHeader } from '../../components/ui/section-header.mjs';
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
+import { useListActions, testCommand } from '../../lib/list-actions.mjs';
 import { kindLabel } from '../../lib/project-sources.mjs';
 import { isAdmin } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
@@ -56,10 +57,7 @@ const PinCell = ({ remote }) => {
  * @returns {Promise<void>}
  */
 const testRemote = async remote => {
-  const outcome = await api.post(
-    `/sources/remotes/${encodeURIComponent(remote.id)}/test`,
-    {}
-  );
+  const outcome = await testConnection(remote.id);
 
   toast(
     outcome.ok
@@ -95,7 +93,7 @@ const removeRemote = async remote => {
 /**
  * The Pin button of an SSH remote and its dialog.
  *
- * @param {{ remote: any, reload: () => Promise<void> }} props - The remote and
+ * @param {{ remote: any, check?:Markup,reload: () => Promise<void> }} props - The remote and
  * how to refresh the list
  * @returns {Markup} The button and dialog
  */
@@ -134,7 +132,7 @@ export const PinAction = ({ remote, reload }) => {
  * An owner's actions on a file remote: pinning its host key, testing and
  * removing it.
  *
- * @param {{ remote: any, reload: () => Promise<void> }} props - The remote,
+ * @param {{ remote: any, check?:Markup,reload: () => Promise<void> }} props - The remote,
  * and a reload
  * @returns {Markup} The buttons
  */
@@ -169,14 +167,14 @@ const RemoteActions = ({ remote, reload }) => {
 /**
  * One remote in the table.
  *
- * @param {{ remote: any, reload: () => Promise<void> }} props - The remote and
+ * @param {{ remote: any, check?:Markup,reload: () => Promise<void> }} props - The remote and
  * how to refresh the list
  * @returns {Markup} The row
  */
-const RemoteRow = ({ remote, reload }) =>
+const RemoteRow = ({ remote, check, reload }) =>
   html`<tr>
     <th scope="row">
-      ${isAdmin() ? html`<a href=${href(integrationPath({ group: 'file', ref: remote.id }))}>${remote.name}</a>` : remote.name}
+      ${check}${isAdmin() ? html`<a href=${href(integrationPath({ group: 'file', ref: remote.id }))}>${remote.name}</a>` : remote.name}
       <div class="muted small">${kindLabel(remote.kind)}</div>
     </th>
     <td class="small" data-label="Server">
@@ -214,6 +212,7 @@ export const RemotesPanel = () => {
   const [adding, setAdding] = useState(false);
   /** @type {any[]} */
   const list = remotes.data?.remotes ?? [];
+  const bulk = useListActions(list, [testCommand(testConnection)]);
 
   return html`<div class="stack">
     <${SectionHeader}
@@ -233,14 +232,14 @@ export const RemotesPanel = () => {
         ><//
       >`}
     >
-      <${RowCards}
+      ${bulk.bar}<${RowCards}
         busy=${remotes.loading}
         detail=${true}
         card=${true}
         caption="File remotes"
         columns=${COLUMNS}
       >
-        ${list.map(remote => html`<${RemoteRow} remote=${remote} reload=${remotes.reload} />`)}
+        ${list.map(remote => html`<${RemoteRow} check=${bulk.check(remote)} remote=${remote} reload=${remotes.reload} />`)}
       <//>
     <//>
     <${Modal}
@@ -263,3 +262,8 @@ export const RemotesPanel = () => {
     <//>
   </div>`;
 };
+
+/** @param {string} id - Remote
+ * @returns {Promise<any>} Root listing outcome */
+const testConnection = id =>
+  api.post(`/sources/remotes/${encodeURIComponent(id)}/test`, {});

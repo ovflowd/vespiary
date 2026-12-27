@@ -79,7 +79,7 @@ describe('queue filters in the URL', () => {
 
 const { readPage, pageQuery, pageRange, focusIndex } =
   await import('../../../lib/pagination.mjs');
-const { toggled } = await import('../selection.mjs');
+const { toggled } = await import('../../../lib/selection-checkbox.mjs');
 
 describe('record pages', () => {
   it('moves focus across visible buttons and keeps Tab native', () => {

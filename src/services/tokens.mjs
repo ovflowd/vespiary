@@ -6,7 +6,12 @@ import {
   KV as OAUTH_KV,
   OAUTH_SCOPE_PREFIX,
 } from '#api/auth/oauth/constants.mjs';
-import { forbidden, notFound } from '#core/errors.mjs';
+import {
+  forbidden,
+  notFound,
+  TOKEN_REFUSED,
+  unauthenticated,
+} from '#core/errors.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { fromFlag, fromJson, num } from '#store/columns.mjs';
@@ -218,6 +223,25 @@ export const lookup = async (deps, id) => {
   ]);
 
   return row ? identityOf(deps, row) : null;
+};
+
+/**
+ * Refuses a token that ended since its request was let in, inside the
+ * transaction that acts on it.
+ *
+ * @param {ServiceDeps} deps - The store and clock
+ * @param {string} id - The token
+ * @returns {Promise<void>}
+ */
+export const assertTokenLive = async ({ store, clock }, id) => {
+  const row = await store.get(
+    'SELECT id FROM api_tokens WHERE id = ? AND revoked = 0 AND (expires_at IS NULL OR expires_at > ?)',
+    [id, clock.now()]
+  );
+
+  if (!row) {
+    throw unauthenticated(TOKEN_REFUSED);
+  }
 };
 
 /**

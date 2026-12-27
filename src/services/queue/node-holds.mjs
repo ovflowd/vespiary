@@ -30,6 +30,14 @@ const noModel = provider =>
   `no online node has a model for ${getProvider(provider).label}`;
 
 /**
+ * @param {string} provider - Provider that needs a model
+ * @returns {string} The hold text when some nodes lack the model and the rest
+ * the agent user.
+ */
+const noModelWithHooks = provider =>
+  `no matching node has both a model for ${getProvider(provider).label} and the agent user that Git hooks need`;
+
+/**
  * Keep what a node last offered, so a job it refuses can say why. Written
  * only on change: nodes poll every few seconds.
  * @param {QueueDeps} deps - Queue store
@@ -213,14 +221,25 @@ export const nodeHold = async (deps, row, nodes, policy) => {
     return null;
   }
   let reason = null;
+  const lacking = new Set();
   for (const node of nodes) {
     const refused = await refusal(deps, row, node, policy);
     if (!refused) {
       return null;
     }
-    // These two only count when every node lacks it, so any other goes first.
-    const common = [NO_HOOKS, noModel(row.provider)].includes(refused);
-    reason = common ? (reason ?? refused) : refused;
+    // A missing model or agent user only counts when no node has another reason.
+    if (refused === NO_HOOKS || refused === noModel(row.provider)) {
+      lacking.add(refused);
+    } else {
+      reason = refused;
+    }
   }
-  return reason;
+  if (reason) {
+    return reason;
+  }
+  if (lacking.size > 1) {
+    return noModelWithHooks(row.provider);
+  }
+  const [only = null] = lacking;
+  return only;
 };

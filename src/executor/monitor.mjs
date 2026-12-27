@@ -1,5 +1,5 @@
 import { MINUTE_MS } from '#core/constants.mjs';
-import { hasErrorCode } from '#core/errors.mjs';
+import { hasErrorCode, isTokenRefusal } from '#core/errors.mjs';
 import { lstatOrNull } from '#core/fs.mjs';
 import { isProcessAlive } from '#core/proc.mjs';
 
@@ -237,13 +237,13 @@ export const monitor = async runtime => {
 /**
  * Whether a renewal failed because the lease is gone for good: it went
  * elsewhere, or the primary refused the node token, as it does once the node
- * is removed. An outage or a proxy's own 401 never carries these codes.
+ * is removed. After any other failure the fence decides.
  *
  * @param {unknown} error - What the renewal threw
  * @returns {boolean} True when no later renewal can succeed
  */
 const isLeaseLost = error =>
-  hasErrorCode(error, 'E_CONFLICT') || hasErrorCode(error, 'E_UNAUTHENTICATED');
+  hasErrorCode(error, 'E_CONFLICT') || isTokenRefusal(error);
 
 /**
  * Renews one job's lease. A lost lease stops the job.

@@ -275,6 +275,36 @@ const RemoteCodexNote = ({ pool, node }) =>
       </p>`;
 
 /**
+ * @param {{pool:any,slot:any,run:UnitsProps['run'],
+ * open:(dialog:{pool:any,slot:number,what:'pair'|'login'})=>void}} props - Row
+ * @returns {Markup} Sign-in, pairing, drain and enable
+ */
+const InstanceActions = ({ pool, slot, run, open }) =>
+  html`<${ActionsCell}>
+    ${
+      pool.local
+        ? html`<${ActionButton}
+            class="small"
+            onClick=${() => open({ pool, slot: slot.n, what: 'login' })}
+            ><${Icon} name="login" />Sign in<//
+          >`
+        : null
+    }
+    ${
+      pool.local &&
+      slot.status?.state === 'running' &&
+      pool.options?.launch !== 'foreground'
+        ? html`<${ActionButton}
+            class="small"
+            onClick=${() => open({ pool, slot: slot.n, what: 'pair' })}
+            ><${Icon} name="qr" />Pair device<//
+          >`
+        : null
+    }
+    <${DrainButton} slot=${slot} run=${run} />
+  <//>`;
+
+/**
  * The instances of a Codex pool, with sign-in, pairing, drain and enable,
  * and the sign-in or pairing dialog they open.
  *
@@ -282,7 +312,8 @@ const RemoteCodexNote = ({ pool, node }) =>
  * a reload
  * @returns {Markup} The table and its dialog
  */
-export const CodexInstances = ({ pool, run, reload }) => {
+export const CodexInstances = props => {
+  const { pool, run, reload } = props;
   const [dialog, setDialog] = useState(
     /** @type {{ pool: any, slot: number, what: 'pair' | 'login' } | null} */ (
       null
@@ -296,38 +327,28 @@ export const CodexInstances = ({ pool, run, reload }) => {
       ${(pool.slots ?? []).map(
         (/** @type {any} */ slot) =>
           html`<tr>
-            <${UnitCell} unit="instance" n=${slot.n} />
+            <${UnitCell}
+              check=${props.check?.(slot)}
+              unit="instance"
+              n=${slot.n}
+            />
             <td class="row-state">
-              <${StateBadge} state=${slot.status?.state} />
+              <${StateBadge}
+                state=${slot.status?.state}
+                startedAt=${slot.status?.startedAt}
+              />
             </td>
             <td data-label="Login"><${SignedIn} slot=${slot} /></td>
             <td data-label="Desired">${sentenceCase(slot.desired ?? DASH)}</td>
             <td data-label="Seen" class="wide-only">
               <${Time} at=${slot.observedAt} />
             </td>
-            <${ActionsCell}>
-              ${
-                pool.local
-                  ? html`<${ActionButton}
-                      class="small"
-                      onClick=${() => setDialog({ pool, slot: slot.n, what: 'login' })}
-                      ><${Icon} name="login" />Sign in<//
-                    >`
-                  : null
-              }
-              ${
-                pool.local &&
-                slot.status?.state === 'running' &&
-                pool.options?.launch !== 'foreground'
-                  ? html`<${ActionButton}
-                      class="small"
-                      onClick=${() => setDialog({ pool, slot: slot.n, what: 'pair' })}
-                      ><${Icon} name="qr" />Pair device<//
-                    >`
-                  : null
-              }
-              <${DrainButton} slot=${slot} run=${run} />
-            <//>
+            <${InstanceActions}
+              pool=${pool}
+              slot=${slot}
+              run=${run}
+              open=${setDialog}
+            />
           </tr>`
       )}
     <//>

@@ -13,6 +13,20 @@ import { parseVerdict } from './review/verdict.mjs';
 /** @import { Job, JobResult, JobState, LeasedJob } from './types.d.ts' */
 
 /**
+ * Whether a finished job made commits that only its node has: something to
+ * push, and a reason for what continues the job to stay there.
+ *
+ * @param {Record<string,unknown>} metadata - Of the job
+ * @returns {boolean} True for unpushed commits
+ */
+export const hasUnpushedCommit = ({ commit, commits, pushed }) =>
+  pushed === false &&
+  Number.isSafeInteger(commits) &&
+  Number(commits) >= 1 &&
+  typeof commit === 'string' &&
+  /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit);
+
+/**
  * Older executors recorded only the commit, push flag and Git error. File
  * snapshots also stay local, but have their own write approval instead.
  *
@@ -75,6 +89,22 @@ const memoryOutcome = row =>
 export const failureKind = ({ failure_kind: stored }) => {
   const kind = FAILURE_KINDS.find(known => known === stored);
   return kind ? { failureKind: kind } : {};
+};
+
+/** Older nodes keep the last base retry on the active row.
+ * @param {Row} row - Current job
+ * @returns {string|null} Current diagnosis
+ */
+export const visibleError = row => {
+  if (
+    ['queued', 'leased', 'running'].includes(row.state) &&
+    row.error?.startsWith('blocked: stale base')
+  ) {
+    return null;
+  }
+  return row.error
+    ? scrubText(jobError(row.error), Infinity)
+    : (row.error ?? null);
 };
 
 /**
@@ -166,9 +196,7 @@ export const toJob = row => ({
   leaseNode: row.lease_node ?? null,
   leaseExpiresAt: num(row.lease_expires_at),
   exitCode: num(row.exit_code),
-  error: row.error
-    ? scrubText(jobError(row.error), Infinity)
-    : (row.error ?? null),
+  error: visibleError(row),
   resultSummary: row.result_summary ?? null,
   pid: num(row.pid),
   ...memoryOutcome(row),

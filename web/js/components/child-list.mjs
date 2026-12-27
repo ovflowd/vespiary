@@ -36,7 +36,7 @@ function ChildRow({ job, row: r }) {
       ${r.resultSummary && html`<div>${r.resultSummary}</div>`}
     </td>
     <td class="nowrap">
-      <${StateBadge} state=${r.state} />
+      <${StateBadge} state=${r.state} startedAt=${r.startedAt} />
       <div class="small muted">
         ${r.startedAt ? `${Math.round(((r.finishedAt ?? Date.now()) - r.startedAt) / 1000)}s` : 'Pending'}
       </div>

@@ -33,7 +33,23 @@
 .row-state .badge:is(:last-child, :has(+ .tooltip:last-child)) {
   margin-inline-end: 0;
 }
-@container row-cards (width < 40rem) {
+/* Give the action strip space to measure in a shrink-to-fit cell. */
+.agent-account .card-actions {
+  width: calc(7 * var(--control-height) + 6 * 0.375rem);
+}
+@container row-cards (width < 21rem) {
+  .agent-account .usage-lines {
+    grid-template-columns: max-content minmax(0, 1fr) 5ch;
+  }
+}
+/* Account rows need room for usage windows and a separate action strip. */
+.row-cards:has(.agent-account) {
+  --account-rows: 1;
+}
+@container row-cards (width < 40rem) or (style(--account-rows: 1) and (width < 61rem)) {
+  .agent-account .card-actions {
+    width: 100%;
+  }
   .row-cards :is(.table-wrap, .page-scroll) {
     overflow: visible;
   }
@@ -205,8 +221,37 @@
     min-width: 2.75rem;
     min-height: 2.75rem;
   }
-  .agent-account .row-actions.control-row {
+  .agent-account .card-actions.control-row {
     --control-height: 2.75rem;
+  }
+  /* Fewer of these fit than the smaller ones tables.css counts. */
+  .agent-account .card-action-row {
+    --action-slots: 1;
+  }
+  @container card-actions (min-width: 5.875rem) {
+    .agent-account .card-action-row {
+      --action-slots: 2;
+    }
+  }
+  @container card-actions (min-width: 9rem) {
+    .agent-account .card-action-row {
+      --action-slots: 3;
+    }
+  }
+  @container card-actions (min-width: 12.125rem) {
+    .agent-account .card-action-row {
+      --action-slots: 4;
+    }
+  }
+  @container card-actions (min-width: 15.25rem) {
+    .agent-account .card-action-row {
+      --action-slots: 5;
+    }
+  }
+  @container card-actions (min-width: 18.375rem) {
+    .agent-account .card-action-row {
+      --action-slots: 6;
+    }
   }
 }
 .row-cards th .setting-link {

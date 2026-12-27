@@ -1,3 +1,4 @@
+import { useState } from 'preact/hooks';
 import {
   expect,
   fireEvent,
@@ -11,6 +12,7 @@ import {
 import { api } from '../../lib/api.mjs';
 import { html } from '../../lib/html.mjs';
 import { MemoryPage } from '../../pages/memory.mjs';
+import { Retrieval } from '../../pages/memory/retrieval.mjs';
 import { ConfirmHost } from '../dialog.mjs';
 import { DraftProvider } from '../draft-status.mjs';
 import { MemoryList } from '../memory-list.mjs';
@@ -291,9 +293,24 @@ const page = (records, admin = true, waitForSave, edited) => ({
             ? [
                 {
                   ...note,
-                  score: 6,
-                  matched: ['release', 'install'],
+                  score: 1,
+                  matchedWords: ['test'],
                   tokens: 90,
+                },
+                {
+                  ...shared,
+                  score: 10,
+                  matchedTags: ['release'],
+                  matchedWords: ['release', 'test'],
+                  semantic: true,
+                  tokens: 115,
+                },
+                {
+                  ...shared,
+                  id: 'recent',
+                  title: 'Build tools',
+                  score: 0,
+                  tokens: 80,
                 },
               ]
             : [],
@@ -303,8 +320,17 @@ const page = (records, admin = true, waitForSave, edited) => ({
             'Archived',
             'Wrong scope',
             'Awaiting review',
-          ].map((reason, id) => ({ id, title: `Note ${id}`, reason })),
-          tokens: included ? 245 : 0,
+          ].map((reason, id) => ({
+            id,
+            title: `Note ${id}`,
+            reason,
+            ...(reason === 'Below the relevance threshold' && { score: 0 }),
+            ...(reason === 'Over the token budget' && {
+              score: 5,
+              matchedTags: ['install'],
+            }),
+          })),
+          tokens: included ? 445 : 0,
           budget: 2000,
         });
       }
@@ -409,15 +435,20 @@ export const Projects = {
     }
     await userEvent.selectOptions(picker, project.id);
     await canvas.findByRole('button', { name: /Projects 1/ });
-    const toggle = canvas.getByText('Test memory retrieval');
+    const toggle = canvas.getByRole('button', {
+      name: 'Test memory retrieval',
+    });
     await userEvent.click(toggle);
     await expect(
       canvas.getByRole('combobox', { name: 'Job project' })
     ).toHaveValue(project.id);
     await userEvent.click(canvas.getByLabelText('Task description'));
-    await userEvent.keyboard('{Escape}');
+    await fireEvent(
+      canvas.getByRole('dialog'),
+      new Event('cancel', { cancelable: true })
+    );
     await expect(toggle).toHaveFocus();
-    await expect(toggle.parentElement).not.toHaveAttribute('open');
+    await expect(canvas.queryByRole('dialog')).toBeNull();
     await canvas.findByText(suggestion.title);
     await expect(canvas.queryByText('API conventions')).toBeNull();
     await userEvent.selectOptions(picker, '');
@@ -672,14 +703,12 @@ export const Narrow = {
 export const RetrievalEmpty = {
   ...page([note]),
   play: async ({ canvas }) => {
-    const toggle = await canvas.findByText('Test memory retrieval');
-    // The line arrow of every disclosure, not the browser's triangle.
-    await expect(getComputedStyle(toggle).listStyleType).toBe('none');
-    const arrow = () => getComputedStyle(toggle, '::after').transform;
-    const closed = arrow();
-    await expect(closed).not.toBe('none');
+    const toggle = await canvas.findByRole('button', {
+      name: 'Test memory retrieval',
+    });
+    await expect(canvas.queryByLabelText('Task description')).toBeNull();
     await userEvent.click(toggle);
-    await expect(arrow()).toBe('none');
+    await expect(canvas.getByLabelText('Task description')).toHaveFocus();
     await expect(canvas.getByRole('button', { name: 'Run' })).toBeDisabled();
   },
 };
@@ -688,7 +717,9 @@ export const RetrievalEmpty = {
 export const RetrievalResults = {
   ...page([note]),
   play: async ({ canvas }) => {
-    const toggle = await canvas.findByText('Test memory retrieval');
+    const toggle = await canvas.findByRole('button', {
+      name: 'Test memory retrieval',
+    });
     await userEvent.click(toggle);
     const input = canvas.getByLabelText('Task description');
     for (const example of [
@@ -700,11 +731,13 @@ export const RetrievalResults = {
       await expect(input).toHaveValue(example);
     }
     await userEvent.keyboard('{Enter}');
-    await canvas.findByText('Using 245 of 2,000 tokens');
+    await expect(input).toHaveValue('Fix the release install test\n');
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+    await canvas.findByText('Using 445 of 2,000 tokens');
     await expect(input).toHaveFocus();
     await expect(canvas.getByRole('progressbar')).toHaveAttribute(
       'value',
-      '245'
+      '445'
     );
     await expect(canvas.getByRole('progressbar')).toHaveAttribute(
       'max',
@@ -714,7 +747,18 @@ export const RetrievalResults = {
       canvas.getByRole('link', { name: 'Open Running tests' })
     ).toHaveAttribute('href', expect.stringContaining('id=one'));
     await expect(canvas.getByText('90 tokens')).toBeVisible();
+    await expect(
+      canvas.getByText(/Tags: release · Words: release, test · Semantic match/)
+    ).toBeVisible();
+    await expect(canvas.getByText('Pinned · Words: test')).toBeVisible();
+    await expect(canvas.getByText('Fallback by recency')).toBeVisible();
     await userEvent.click(canvas.getByText('Not included (5)'));
+    await expect(
+      canvas
+        .getAllByRole('meter')
+        .map(m => /** @type {HTMLMeterElement} */ (m).value)
+    ).toEqual([67, 17, 0, 50, 0]);
+    await expect(canvas.getByText('50/100')).toBeVisible();
     for (const reason of [
       'Below the relevance threshold',
       'Over the token budget',
@@ -723,7 +767,7 @@ export const RetrievalResults = {
       'Awaiting review',
     ]) {
       await expect(
-        canvas.getByText(new RegExp(reason), { selector: 'li' })
+        within(canvas.getByRole('dialog')).getByText(reason)
       ).toBeVisible();
     }
   },
@@ -733,21 +777,56 @@ export const RetrievalResults = {
 export const RetrievalAfterEdit = {
   ...page([note]),
   play: async ({ canvas }) => {
-    const toggle = await canvas.findByText('Test memory retrieval');
+    const toggle = await canvas.findByRole('button', {
+      name: 'Test memory retrieval',
+    });
     await userEvent.click(toggle);
     await userEvent.click(canvas.getByText('Update the Dockerfile'));
     await userEvent.click(canvas.getByRole('button', { name: 'Run' }));
     await canvas.findByRole('progressbar');
+    await userEvent.click(canvas.getByRole('button', { name: 'Close' }));
     await userEvent.click(
       canvas.getByRole('button', { name: 'Edit Running tests' })
     );
     await userEvent.type(canvas.getByLabelText(/Title/), ' locally');
     await userEvent.click(canvas.getByRole('button', { name: 'Save' }));
     await canvas.findByText('Running tests locally');
+    await userEvent.click(toggle);
     await expect(canvas.queryByRole('progressbar')).toBeNull();
     await expect(canvas.getByLabelText('Task description')).toHaveValue(
       'Update the Dockerfile'
     );
+  },
+};
+
+/**
+ * A project added elsewhere sorts first after the task was typed: it is still
+ * run for the project shown then.
+ *
+ * @type {StoryObj<typeof MemoryPage>}
+ */
+export const RetrievalProjectAdded = {
+  render: () => {
+    const [projects, change] = useState([project]);
+    return html`<button type="button" onClick=${() => change([other, project])}>
+        Add API
+      </button>
+      <${Retrieval}
+        open=${true}
+        close=${() => {}}
+        projects=${projects}
+        project=""
+        revision=${0}
+        create=${() => {}}
+      />`;
+  },
+  play: async ({ canvas }) => {
+    await userEvent.type(canvas.getByLabelText('Task description'), 'Task');
+    await userEvent.click(canvas.getByText('Add API'));
+    await canvas.findByRole('option', { name: 'API' });
+    await expect(
+      canvas.getByRole('combobox', { name: 'Job project' })
+    ).toHaveValue(project.id);
   },
 };
 
@@ -762,23 +841,27 @@ export const RetrievalDraft = {
       canvas.getByRole('combobox', { name: 'Project' }),
       other.id
     );
-    await userEvent.click(canvas.getByText('Test memory retrieval'));
-    const task = canvas.getByLabelText('Task description');
-    const run = canvas.getByRole('button', { name: 'Run' });
+    const toggle = canvas.getByRole('button', {
+      name: 'Test memory retrieval',
+    });
     const create = canvas.getByRole('button', { name: 'New memory' });
+    const runTask = async (/** @type {string} */ text) => {
+      await userEvent.click(toggle);
+      const task = canvas.getByLabelText('Task description');
+      await userEvent.clear(task);
+      await userEvent.type(task, text);
+      await userEvent.click(canvas.getByRole('button', { name: 'Run' }));
+    };
     const fromTask = () =>
       canvas.findByText('New memory', { selector: '.retrieval button' });
     const cancel = () =>
       userEvent.click(canvas.getByRole('button', { name: 'Cancel' }));
-    await userEvent.type(task, 'Task A');
-    await userEvent.click(run);
+    await runTask('Task A');
     const first = await fromTask();
     await userEvent.click(first);
     await userEvent.type(canvas.getByLabelText(/Title/), 'Title A');
     await cancel();
-    await userEvent.clear(task);
-    await userEvent.type(task, 'Task B');
-    await userEvent.click(run);
+    await runTask('Task B');
     const second = await fromTask();
     for (const button of [second, create]) {
       await userEvent.click(button);
@@ -795,12 +878,14 @@ export const RetrievalDraft = {
 export const RetrievalNone = {
   ...page([note]),
   play: async ({ canvas }) => {
-    const toggle = await canvas.findByText('Test memory retrieval');
+    const toggle = await canvas.findByRole('button', {
+      name: 'Test memory retrieval',
+    });
     await userEvent.click(toggle);
     await userEvent.click(canvas.getByText('Update the Dockerfile'));
     const run = canvas.getByRole('button', { name: 'Run' });
     await userEvent.click(run);
-    await canvas.findByText('Using 245 of 2,000 tokens');
+    await canvas.findByText('Using 445 of 2,000 tokens');
     await userEvent.selectOptions(
       canvas.getByRole('combobox', { name: 'Job project' }),
       other.id
@@ -823,13 +908,21 @@ export const RetrievalNone = {
 export const RetrievalOverBudget = {
   ...page([note]),
   play: async ({ canvas }) => {
-    const toggle = await canvas.findByText('Test memory retrieval');
+    const toggle = await canvas.findByRole('button', {
+      name: 'Test memory retrieval',
+    });
     await userEvent.click(toggle);
     await userEvent.click(canvas.getByText('Fix the release install test'));
     const post = spyOn(api, 'post').mockResolvedValue({
       matches: [],
       excluded: [
-        { id: 'one', title: 'Release steps', reason: 'Over the token budget' },
+        {
+          id: 'one',
+          title: 'Release steps',
+          reason: 'Over the token budget',
+          score: 1,
+          matchedWords: ['release'],
+        },
       ],
       tokens: 0,
       budget: 1500,
@@ -837,9 +930,8 @@ export const RetrievalOverBudget = {
     try {
       await userEvent.click(canvas.getByRole('button', { name: 'Run' }));
       await canvas.findByText(/do not fit the token budget/);
-      await expect(
-        canvas.getByText('Release steps — Over the token budget')
-      ).toBeVisible();
+      await expect(canvas.getByText('Over the token budget')).toBeVisible();
+      await expect(canvas.getByText('17/100')).toBeVisible();
       await expect(
         canvas.queryByText('New memory', { selector: '.retrieval button' })
       ).toBeNull();
@@ -848,6 +940,45 @@ export const RetrievalOverBudget = {
     }
   },
 };
+
+/**
+ * @param {'loading'|'off'|'error'} state - Preview response
+ * @returns {StoryObj<typeof MemoryPage>} Preview status after keyboard submission
+ */
+const retrievalStatus = state => ({
+  ...page([note]),
+  play: async ({ canvas }) => {
+    const toggle = await canvas.findByRole('button', {
+      name: 'Test memory retrieval',
+    });
+    await userEvent.click(toggle);
+    await userEvent.click(canvas.getByText('Update the Dockerfile'));
+    const post = spyOn(api, 'post').mockImplementation(async () => {
+      if (state === 'loading') {
+        return new Promise(() => {});
+      }
+      if (state === 'error') {
+        throw new Error('Could not load memories.');
+      }
+      return { budget: 0, matches: [], excluded: [], tokens: 0 };
+    });
+    try {
+      await userEvent.keyboard('{Meta>}{Enter}{/Meta}');
+      await canvas.findByText(
+        {
+          loading: 'Testing memory retrieval',
+          off: 'Memory retrieval is disabled.',
+          error: 'Could not load memories.',
+        }[state]
+      );
+    } finally {
+      post.mockRestore();
+    }
+  },
+});
+export const RetrievalLoading = retrievalStatus('loading');
+export const RetrievalOff = retrievalStatus('off');
+export const RetrievalError = retrievalStatus('error');
 
 export const RetrievalNarrow = {
   ...RetrievalResults,
@@ -1023,5 +1154,32 @@ export const DiscardAsksFirst = {
     );
     await waitFor(() => expect(waiting(canvas)).toBe(3));
     await expect(canvas.queryByText('Tests')).toBeNull();
+  },
+};
+
+/** @type {StoryObj<typeof MemoryList>} */
+export const RangeSelection = {
+  args: {
+    items: [note, shared, { ...note, id: 'four', title: 'Last note' }],
+    applyBatch: fn(async () => {}),
+  },
+  play: async ({ canvas, args, userEvent: user }) => {
+    const start = canvas.getByRole('button', { name: 'Select' });
+    await expect(canvas.queryByRole('checkbox')).toBeNull();
+    await user.click(start);
+    await expect(canvas.getByText('0 selected')).toBeVisible();
+    await user.click(canvas.getByLabelText('Select Running tests'));
+    await user.keyboard('{Shift>}');
+    await user.click(canvas.getByLabelText('Select Last note'));
+    await user.keyboard('{/Shift}');
+    await expect(canvas.getByText('3 selected')).toBeVisible();
+    await user.keyboard('{Escape}');
+    await expect(canvas.getByRole('button', { name: 'Select' })).toHaveFocus();
+    await user.click(canvas.getByRole('button', { name: 'Select' }));
+    await user.click(canvas.getByLabelText('Select page'));
+    await user.click(canvas.getByRole('button', { name: 'Actions' }));
+    await user.click(canvas.getByRole('menuitem', { name: /^Pin 1/ }));
+    await expect(args.applyBatch).toHaveBeenCalledWith([shared], 'pin');
+    await expect(canvas.queryByRole('checkbox')).toBeNull();
   },
 };

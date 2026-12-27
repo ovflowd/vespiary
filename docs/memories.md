@@ -11,11 +11,27 @@ suggestion shows neither, because no job receives it yet.
 Archive a note to stop using it, and choose **Restore** under **Archived** to
 use it again.
 
-Owners can expand **Test memory retrieval**, choose a project and describe a task
-to see which notes a job they request would receive. Run the test with Enter
-or **Run**. Check **Not included** for exclusion reasons. The token count uses
-the same conservative UTF-8 byte limit as jobs. Previewing leaves usage
-counts and last-used times unchanged.
+## Test memory retrieval
+
+Owners can open **Test memory retrieval** with the magnifying glass in the
+**Memory** header. Choose a job project and describe a task or pick an example.
+Enter starts a new line. Press Ctrl+Enter (Cmd+Enter on Mac) or choose **Run**
+to see which notes a job you request would receive. Check **Not included** for
+the reasons other notes were left out. The budget uses the same conservative
+UTF-8 byte limit as jobs. Previewing leaves usage counts and last-used times
+unchanged.
+
+The **match score** estimates relevance on a scale from 0 to 100. It cannot
+predict what an agent will do. Each matching tag adds five points. Each task
+word of three or more characters that appears in the title or body adds one,
+also inside a longer word. For this, only the first 100 different task words count.
+Semantic similarity of at least 0.5 adds four times the similarity. The dashboard rounds
+`100 × points / (points + 5)` to the nearest integer. A single word hit scores
+17 even when it is the best match. One tag alone scores 50.
+
+Each list shows the strongest matches first. Pins and recency can put a note
+with a zero score into a job. A strong match can still exceed the budget.
+Notes excluded before ranking, such as archived notes, have no score.
 
 ## Context
 

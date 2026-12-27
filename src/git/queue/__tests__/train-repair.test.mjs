@@ -389,7 +389,7 @@ it('follows a recovered fix to the branch that holds it', async () => {
     await using t = await createTestServices();
     const { step, run, base, head, input, actor, finish, ctx } = await setup(t);
     const { jobs, queue } = t.services;
-    const work = await queue.enqueue({ ...input, branch: 'parent' }, actor);
+    const work = await queue.enqueue(input, actor);
     await run('branch', 'parent', base);
     await finish('Done', {
       commit: head,

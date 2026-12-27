@@ -18,7 +18,7 @@ import { parseInput } from '#core/validation.mjs';
 import { fromFlag, fromJson, num, toFlag, toJson } from '#store/columns.mjs';
 
 import { ACTIVE_STATES_SQL } from './constants.mjs';
-import { revokeNodeTokens } from './tokens.mjs';
+import { assertTokenLive, revokeNodeTokens } from './tokens.mjs';
 
 /** @import { Row } from '#store/types.d.ts' */
 /**
@@ -213,6 +213,38 @@ const held = async ({ store }) => {
 };
 
 /**
+ * Makes leasing for a node, joining it with a token and removing it wait for
+ * each other, until the transaction ends. sqlite's BEGIN IMMEDIATE already
+ * does that.
+ *
+ * @param {ServiceDeps['store']} store - The store, in a transaction
+ * @param {string} nodeId - The node
+ * @returns {Promise<void>}
+ */
+export const lockNodeLeases = async (store, nodeId) => {
+  if (store.driver === 'postgres') {
+    await store.get(
+      "SELECT pg_advisory_xact_lock(hashtext('vespiary.lease:' || ?))",
+      [nodeId]
+    );
+  }
+};
+
+/**
+ * Refuses a join let in before its node was removed, which must not bring the
+ * node back: removal revokes the token under the lock taken here.
+ *
+ * @param {ServiceDeps} deps - The store and clock, in a transaction
+ * @param {string} nodeId - The node joining
+ * @param {string} tokenId - The token it joins with
+ * @returns {Promise<void>}
+ */
+const assertStillAdmitted = async (deps, nodeId, tokenId) => {
+  await lockNodeLeases(deps.store, nodeId);
+  await assertTokenLive(deps, tokenId);
+};
+
+/**
  * Upserts a node on (re)start. Keeps the draining flag across restarts and
  * emits `node.joined` the first time. The stored name can differ from the one
  * sent, which may mean another node.
@@ -220,9 +252,11 @@ const held = async ({ store }) => {
  * @param {ServiceDeps} deps - The store, transactor and clock
  * @param {z.input<typeof registerNodeSchema>} input - The node's identity
  * and capabilities
+ * @param {{ tokenId?: string | null }} [join] - The token a satellite joins
+ * with, which must still be live
  * @returns {Promise<NodeInfo>} The node
  */
-const register = async (deps, input) => {
+const register = async (deps, input, { tokenId } = {}) => {
   const { store, tx, clock } = deps;
   const data = parseInput(registerNodeSchema, input, 'node');
   const platform = data.platform ?? null;
@@ -235,6 +269,11 @@ const register = async (deps, input) => {
   ];
 
   await tx.run(async () => {
+    // First, so that a join waiting for this node holds up no other node's.
+    if (tokenId) {
+      await assertStillAdmitted(deps, data.id, tokenId);
+    }
+
     // SQLite already serializes writes. Two PostgreSQL members can otherwise
     // both pick the same free name before either one inserts it.
     if (store.driver === 'postgres') {
@@ -423,15 +462,9 @@ const setCapabilities = async (deps, id, change, actor) => {
  */
 const remove = (deps, id, actor) =>
   deps.tx.run(async () => {
-    // The lock `leaseInTx` takes, so the two wait for each other as sqlite's
-    // BEGIN IMMEDIATE makes them: a lease that came first is counted below,
-    // and a satellite's that comes after finds no node and is refused.
-    if (deps.store.driver === 'postgres') {
-      await deps.store.get(
-        "SELECT pg_advisory_xact_lock(hashtext('vespiary.lease:' || ?))",
-        [id]
-      );
-    }
+    // A lease that came first is counted below, and a satellite's that comes
+    // after finds no node and is refused.
+    await lockNodeLeases(deps.store, id);
 
     const node = await get(deps, id);
     const active = await deps.store.get(

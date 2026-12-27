@@ -380,6 +380,19 @@ describe('SSE events', () => {
     );
   });
 
+  it('replays more than the socket buffers hold', async () => {
+    const since = await d.services.eventsLog.maxId();
+    const text = 'x'.repeat(2000);
+    for (let i = 0; i < 300; i++) {
+      await d.services.eventsLog.append('alert', { data: { text } });
+    }
+    const response = await d.adminFetch(
+      `/api/v1/events?types=alert&since=${since}`
+    );
+    const events = await readEvents(response, 300);
+    assert.equal(events.length, 300);
+  });
+
   it('accepts Last-Event-ID and type prefixes, and needs read access', async () => {
     await d.services.projects.create({
       name: 'sse',

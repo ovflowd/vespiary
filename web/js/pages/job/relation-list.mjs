@@ -90,7 +90,7 @@ const RelationRow = ({ row, named, model }) => {
     ${
       (differs || other) &&
       html`<span class="job-relation-notes">
-        ${differs && html`<${StateBadge} state=${state} />`}
+        ${differs && html`<${StateBadge} state=${state} startedAt=${row.startedAt} />`}
         ${other && html`<span class="muted">${other}</span>`}
       </span>`
     }

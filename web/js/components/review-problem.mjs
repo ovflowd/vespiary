@@ -2,7 +2,6 @@ import { api } from '../lib/api.mjs';
 import { html } from '../lib/html.mjs';
 import { isAdmin } from '../lib/rights.mjs';
 import { href, jobPath } from '../lib/router.mjs';
-import { status } from '../lib/status.mjs';
 import { useResource } from '../lib/use-resource.mjs';
 import { CopyButton } from './buttons/copy-button.mjs';
 import { Disclosure } from './disclosure.mjs';
@@ -10,15 +9,6 @@ import { PushBranch } from './job-actions.mjs';
 import { Notice } from './notice.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
-/** Only the node that ran a job can push its commit.
- * @param {any} job - Job with the saved commit, once loaded
- * @returns {boolean} Whether the check passes for job with the saved commit, once loaded.
- */
-function savedElsewhere(job) {
-  const here = status.value?.node.id;
-  return Boolean(here && job?.leaseNode && job.leaseNode !== here);
-}
-
 /**
  * @param {{reason:string,job:any,reload:()=>void}} props - Failed publication
  * @returns {Markup} Markup for the details.
@@ -39,7 +29,11 @@ function Recovery({ reason, job, reload }) {
     [workId, job.id]
   );
   const target = workId === job.id ? job : work.data;
-  const name = node.data?.name ?? (id ? id.slice(0, 10) : 'the original node');
+  const name =
+    node.data?.name ??
+    id?.slice(0, 10) ??
+    reason.match(/on node (.+?)\.(?: |$)/)?.[1] ??
+    'the original node';
   if (target?.metadata?.pushed) {
     return html`<p>
         The saved branch has since been published. Check the latest review
@@ -47,16 +41,15 @@ function Recovery({ reason, job, reload }) {
       </p>
       <${Details} reason=${reason} node=${node.data} />`;
   }
-  const elsewhere = savedElsewhere(target);
+
   return html`<p>
-      Check the destination branch and push permissions.
-      ${elsewhere ? `Then retry from the dashboard on ${name}, which has the saved commit.` : `Retry with the saved commit on ${name}.`}
+      Check the destination branch and push permissions. Retry with the saved
+      commit on ${name}.
     </p>
     <div class="row">
       ${workId !== job.id && html`<a href=${href(jobPath(workId))}>Open fix job</a>`}
       ${
         target &&
-        !elsewhere &&
         html`<${PushBranch}
           labelled
           job=${target}

@@ -623,6 +623,38 @@ it('rejects once per ID and checks explicit options, roles and notes per decisio
   assert.equal(saved.detail.note, 'What changed?');
 });
 
+it('lets no dashboard session but an owner decide a question about Vespiary', async () => {
+  const { approvals } = d.services;
+  const owner = await signIn('gate-owner', { roles: ['owner'] });
+  const approver = await signIn('gate-approver', { roles: ['approver'] });
+  const question = await approvals.create({
+    kind: 'gate.owner',
+    summary: 'Vespiary administration: vespiary people ls',
+    requestedBy: 'token:orchestrator',
+  });
+  const path = `/api/v1/approvals/${question.ref}`;
+
+  for (const action of ['approve', 'deny']) {
+    const refused = await send(
+      approver.headers,
+      'POST',
+      `${path}/${action}`,
+      {}
+    );
+    assert.equal(refused.status, 403);
+  }
+
+  const bulk = await send(
+    approver.headers,
+    'POST',
+    '/api/v1/approvals/bulk-decide',
+    { ids: [question.id], action: 'deny' }
+  );
+  assert.deepEqual(bulk.body.decided, []);
+  const approved = await send(owner.headers, 'POST', `${path}/approve`, {});
+  assert.equal(approved.status, 200);
+});
+
 it('applies a shared option only where it has the same effect', async () => {
   const { approvals } = d.services;
   const owner = await signIn('bulk-effects', { roles: ['owner'] });

@@ -21,7 +21,6 @@ import { useResource } from '../../lib/use-resource.mjs';
 import { modelsOn } from './families.mjs';
 
 /** @import { ModelNode } from './models.mjs' */
-/** @import { Dispatch, StateUpdater } from 'preact/hooks' */
 
 /** @import {InventoryRow} from '../../components/model-inventory.mjs' */
 /** @import {Markup} from '../../types.d.ts' */

@@ -3,13 +3,14 @@ import { Icon } from '../../components/icons.mjs';
 import { ActionsCell, RowAction } from '../../components/row-actions.mjs';
 import { Toggletip, Tooltip } from '../../components/tooltip.mjs';
 import { html } from '../../lib/html.mjs';
-import { beingFixed } from '../../lib/merge-reasons.mjs';
+import { beingFixed, isReviewRefusal } from '../../lib/merge-reasons.mjs';
 import { href, jobPath } from '../../lib/router.mjs';
 import { toast } from '../../lib/toast.mjs';
 import { mergeEntryName } from './merge-entry-name.mjs';
 
 /** @import { Markup } from '../../types.d.ts' */
 
+/** @import { BulkAction } from '../../components/bulk-action-bar.mjs' */
 /** @import { Selection } from './selection.mjs' */
 /** @import { RowProps, TableProps } from './types.d.ts' */
 
@@ -65,15 +66,20 @@ const commander =
     /** @type {string} */ icon,
     /** @type {string} */ label,
     /** @type {object} */ extra = {}
-  ) =>
-    html`<${RowAction}
-      labelled=${labelled}
+  ) => {
+    const primary = action === 'approve';
+    return html`<${RowAction}
+      labelled=${labelled || primary || (action === 'fix' && isReviewRefusal(e.reason))}
+      primary=${primary}
+      opensDialog=${primary}
       label=${labelled ? label : `${label} ${mergeEntryName(e)}`}
-      title=${label}
+      title=${primary ? 'Approve landing this change' : label}
+      text=${label}
       icon=${icon}
       danger=${action === 'remove'}
       onClick=${() => run(action, [e], extra)}
     />`;
+  };
 
 /**
  * @param {RowProps} props - Waiting entry and its place among all of them
@@ -103,17 +109,43 @@ function failedStep(props) {
   return !e.fix && commander(props)('fix', 'wrench', 'Queue fix');
 }
 
-/**
- * @param {RowProps} props - Failed entry and lane commands
- * @returns {Markup} The fix action when the entry can be repaired
- */
-function fixItem(props) {
+/** @param {RowProps} props - Failed entry and lane commands
+ * @param {boolean} reviewFix - Whether the visible action is already Queue fix
+ * @returns {Markup} Another recovery action available in the menu */
+function recoveryItem(props, reviewFix) {
   const { e } = props;
-  return (
-    !e.fix &&
-    !e.unchanged &&
-    commander(props, true)('fix', 'wrench', 'Queue fix')
-  );
+  if (e.unchanged) {
+    return null;
+  }
+  const item = commander(props, true);
+  return reviewFix
+    ? item('retry', 'rerun', 'Retry')
+    : !e.fix && item('fix', 'wrench', 'Queue fix');
+}
+
+/** @param {RowProps} props - The queue entry and its commands
+ * @param {boolean} reviewFix - Whether a new fix is the visible recovery action
+ * @returns {Markup} The action that advances the entry */
+function nextAction(props, reviewFix) {
+  const { e } = props;
+  const button = commander(props);
+  if (reviewFix) {
+    return button('fix', 'wrench', 'Queue fix');
+  }
+  if (e.state === 'failed') {
+    return failedStep(props);
+  }
+  if (needsReconciliation(e)) {
+    return button('reconcile', 'refresh', 'Check remote history', {
+      candidate: e.candidate,
+    });
+  }
+  return e.state === 'needs decision' && !e.landingDenied
+    ? button('approve', 'check', 'Approve Land', {
+        candidate: e.candidate,
+        expected: e.base,
+      })
+    : null;
 }
 
 /**
@@ -137,11 +169,13 @@ export function rowActions(props) {
   const { e, index } = props;
   const button = commander(props);
   const failed = e.state === 'failed';
+  const reviewFix =
+    failed && !beingFixed(e) && !e.fix && isReviewRefusal(e.reason);
   return html`<${ActionsCell}>
-    ${failed && failedStep(props)}
-    ${needsReconciliation(e) && button('reconcile', 'refresh', 'Check remote history', { candidate: e.candidate })}
-    ${e.state === 'needs decision' && !e.landingDenied && button('approve', 'check', 'Approve Land', { candidate: e.candidate, expected: e.base })}
-    ${removable(e) && button('remove', 'trash', 'Remove')}
+    <span class="merge-next">${nextAction(props, reviewFix)}</span>
+    <span class="merge-remove"
+      >${removable(e) && button('remove', 'trash', 'Remove')}</span
+    >
     <${Toggletip}
       label=${`Actions for ${mergeEntryName(e)}`}
       icon=${html`<${Icon} name="more" />`}
@@ -149,8 +183,9 @@ export function rowActions(props) {
       closeOnSelect
       alignEnd
     >
-      ${index >= 0 && orderItems(props)} ${failed && fixItem(props)}
-      ${withdrawItem(props)} ${jobLink(e.review, 'search', 'View review')}
+      ${index >= 0 && orderItems(props)}
+      ${failed && recoveryItem(props, reviewFix)} ${withdrawItem(props)}
+      ${jobLink(e.review, 'search', 'View review')}
       ${e.integration && jobLink(e.integration, 'logs', 'Integration log')}
       ${e.checks?.map((/** @type {string} */ id, /** @type {number} */ i) => jobLink(id, 'terminal', i === e.checks.length - 1 ? 'Candidate log' : 'Baseline log'))}
       ${e.gate?.job && jobLink(e.gate.job, 'wrench', 'Check repair')}
@@ -166,22 +201,9 @@ export function rowActions(props) {
  * @returns {Markup} Selection counts and actions for eligible merge entries
  */
 export function bulkActions(selected, { run, lane }, eligible, selection) {
-  const raise = selected.filter(
-    e => e.state === 'waiting' && e.priority < 1000
-  );
-  /** Clears this lane.
-   * @returns {void} No value
-   */
-  const clear = () => selection.pickAll([...selection.ids], false);
-  /** Raises only waiting entries below the maximum. */
-  async function increase() {
-    await run('raiseSelected', raise);
-    clear();
-    toast('Priority raised.', 'ok', async () => {
-      await run('restorePriority', raise);
-    });
-  }
+  const clear = selection.clear;
   return html`<${BulkActionBar}
+    enter=${selection.active ? undefined : selection.enter}
     count=${selected.length}
     total=${eligible.length}
     clear=${clear}
@@ -190,7 +212,7 @@ export function bulkActions(selected, { run, lane }, eligible, selection) {
         eligible.map(e => e.id),
         true
       )}
-    actions=${[{ icon: 'top', label: 'Raise priority', count: raise.length, reason: raise.length ? null : 'Select waiting entries below maximum priority.', run: increase }]}
+    actions=${commands(selected, run, selection)}
     remove=${{
       description: `Remove entries from the merge queue for ${lane.name} → ${lane.base}. Jobs and branches are kept.`,
       /** @param {boolean} all - Entire lane */
@@ -200,4 +222,74 @@ export function bulkActions(selected, { run, lane }, eligible, selection) {
       },
     }}
   />`;
+}
+
+/** @param {any[]} selected - Removable entries
+ * @param {TableProps['run']} run - Existing lane commands
+ * @param {Selection} selection - Mode and checks
+ * @returns {BulkAction[]} Available operations by state */
+function commands(selected, run, selection) {
+  const waiting = selected.filter(e => e.state === 'waiting');
+  const raise = waiting.filter(e => e.priority < 1000);
+  const lower = waiting.filter(e => e.priority > -1000);
+  const retry = selected.filter(
+    e => e.state === 'failed' && !beingFixed(e) && !e.unchanged
+  );
+  const fix = selected.filter(
+    e => e.state === 'failed' && !e.fix && (!e.unchanged || !beingFixed(e))
+  );
+  /** @param {string} command - Lane operation
+   * @param {any[]} entries - Eligible selection */
+  async function apply(command, entries) {
+    try {
+      await run(command, entries);
+    } finally {
+      clear();
+    }
+  }
+  /** Clears this lane.
+   * @returns {void} No value
+   */
+  const clear = selection.clear;
+  /** Raises only waiting entries below the maximum. */
+  async function increase() {
+    await apply('raiseSelected', raise);
+    toast('Priority raised.', 'ok', async () => {
+      await run('restorePriority', raise);
+    });
+  }
+  return [
+    {
+      icon: 'top',
+      label: 'Raise priority',
+      count: raise.length,
+      reason: raise.length
+        ? null
+        : 'Select waiting entries below maximum priority.',
+      run: increase,
+    },
+    {
+      icon: 'minus',
+      label: 'Lower priority',
+      count: lower.length,
+      reason: lower.length
+        ? null
+        : 'Select waiting entries above minimum priority.',
+      run: apply.bind(null, 'lowerSelected', lower),
+    },
+    {
+      icon: 'rerun',
+      label: 'Retry',
+      count: retry.length,
+      reason: retry.length ? null : 'Select failed entries that can retry.',
+      run: apply.bind(null, 'retrySelected', retry),
+    },
+    {
+      icon: 'wrench',
+      label: 'Queue fix',
+      count: fix.length,
+      reason: fix.length ? null : 'Select failed entries without a fix.',
+      run: apply.bind(null, 'fixSelected', fix),
+    },
+  ];
 }

@@ -132,6 +132,19 @@ export const decisionAnswer = z.strictObject({
 
 export const STALE_DECISION_MS = 60 * 60_000;
 
+/** The orchestrator's own choice whose answer is the note. */
+export const NOTE_CHOICE = 'Answer in note';
+
+/**
+ * Tells whether a choice says nothing without its note, so that an empty one
+ * would only make the requester ask again.
+ *
+ * @param {{ label: string, action?: z.output<typeof decisionAction> }} option - Choice
+ * @returns {boolean} Whether it needs a note
+ */
+export const needsNote = ({ label, action }) =>
+  action?.type === 'request_clarification' || label === NOTE_CHOICE;
+
 /**
  * Tells decisions with options apart from other approvals.
  *

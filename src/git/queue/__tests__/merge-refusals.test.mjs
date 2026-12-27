@@ -69,7 +69,10 @@ async function reviewing(t) {
   };
   /** @returns {Promise<string>} A second round */
   const round = async () => {
-    const fix = await queue.enqueue({ ...input, branch: 'topic-r1' }, actor);
+    const fix = await queue.enqueue(
+      { ...input, branch: `vespiary/${work.id}-r1` },
+      actor
+    );
     await finish('Done', { commit: next, pushed: true });
     return fix.id;
   };
@@ -102,7 +105,10 @@ const refusals = {
   superseded: async ({ p, work, input, actor, act, approve }, t) => {
     await act('automatic', p.id);
     await approve();
-    await t.services.queue.enqueue({ ...input, branch: 'topic-r1' }, actor);
+    await t.services.queue.enqueue(
+      { ...input, branch: `vespiary/${work.id}-r1` },
+      actor
+    );
     return [[work.id, 'Superseded by another fix round']];
   },
   'newer review pending': async ({ p, work, act, approve, start }) => {

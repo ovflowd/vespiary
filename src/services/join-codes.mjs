@@ -1,4 +1,4 @@
-import { conflict, unauthenticated } from '#core/errors.mjs';
+import { conflict, TOKEN_REFUSED, unauthenticated } from '#core/errors.mjs';
 import { bindOperations } from '#core/operations.mjs';
 import { fromJson } from '#store/columns.mjs';
 
@@ -118,7 +118,7 @@ const lockLive = async (deps, id) => {
   );
 
   if (!row) {
-    throw unauthenticated('invalid or expired token');
+    throw unauthenticated(TOKEN_REFUSED);
   }
 
   await assertMakerLives(deps, fromJson(row.join_code, null)?.madeWith);

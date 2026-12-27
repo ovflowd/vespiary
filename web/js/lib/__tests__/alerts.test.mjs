@@ -158,3 +158,12 @@ it('finds past alerts by why they ended', () => {
   assert.equal(found.length, 1);
   assert.equal(found[0].action, '');
 });
+
+it('keeps a short node reference in older recovery alerts', () => {
+  assert.equal(
+    plain(
+      'Recovery requires the saved commit on node n_0123456789012345678901.'
+    ),
+    'Recovery requires the saved commit on node n_01234567.'
+  );
+});

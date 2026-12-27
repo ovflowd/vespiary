@@ -39,7 +39,9 @@ export const CardAction = ({
     onClick=${onClick ?? (() => {})}
   >
     <${Icon} name=${icon} />
-    <span class="card-action-label">${words}</span>
+    <span class=${classes('card-action-label', !menu && 'sr-only')}
+      >${words}</span
+    >
     ${count ? html`<span class="count" aria-hidden="true">${count}</span>` : null}
   <//>`;
 };
@@ -88,10 +90,10 @@ const useCardActions = children => {
 /**
  * Keep the most important actions inline and reserve room for the visible
  * recovery and destructive controls when deciding what fits.
- * @param {{children?:Markup, leading?:Markup, remove?:Markup}} props - Icon actions in priority order, visible recovery actions and optional removal
+ * @param {{children?:Markup, leading?:Markup, remove?:Markup, stacked?:boolean}} props - Icon actions in priority order, visible recovery actions, optional removal and whether the recovery actions take a line of their own
  * @returns {Markup} The card's action row
  */
-export const CardActions = ({ children, leading, remove }) => {
+export const CardActions = ({ children, leading, remove, stacked }) => {
   const container = useRef(/** @type {HTMLDivElement|null} */ (null));
   const row = useRef(/** @type {HTMLDivElement|null} */ (null));
   const [slots, setSlots] = useState(1);
@@ -115,7 +117,10 @@ export const CardActions = ({ children, leading, remove }) => {
   }, []);
   const { actions, dialog } = useCardActions(children);
   const inline = actions.length > slots ? Math.max(0, slots - 1) : slots;
-  return html`<div class="card-actions control-row" data-size="small">
+  return html`<div
+    class=${classes('card-actions control-row', stacked && 'stacked')}
+    data-size="small"
+  >
     ${leading}
     <div class="card-action-space" ref=${container}>
       <div class="card-action-row" ref=${row}>

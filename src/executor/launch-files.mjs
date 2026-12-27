@@ -165,7 +165,7 @@ const reviewSpec = (item, { root, baseCommit, instructions = [] }) => ({
  * @param {TrackedJob} item - The job
  * @param {LaunchSpecInput} input - The provider's invocation, where it runs,
  * the setup and the job timeout
- * @returns {Promise<void>}
+ * @returns {Promise<LaunchSpec>} Trusted wrapper configuration
  */
 export const writeLaunchSpec = async (runtime, item, input) => {
   const { job, attempt, model } = item.state;
@@ -219,6 +219,7 @@ export const writeLaunchSpec = async (runtime, item, input) => {
     spec,
     runtime.isolated ? { mode: 0o640 } : {}
   );
+  return spec;
 };
 
 /**

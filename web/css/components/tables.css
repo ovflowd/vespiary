@@ -91,6 +91,14 @@ td.actions-cell > .row-actions {
 .card-action-row {
   --action-slots: 1;
 }
+/* A labelled sign-in takes a line of its own, so the icons keep their room. */
+.card-actions.stacked {
+  flex-wrap: wrap;
+}
+/* The rest of the line, beside the removal button and its gap. */
+.card-actions.stacked > .card-action-space {
+  flex-basis: calc(100% - var(--control-height) - 0.375rem);
+}
 .card-actions > :is(button, a),
 .card-action-remove > button,
 .card-action-row > button {

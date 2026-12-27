@@ -80,6 +80,20 @@ export function requirements(item, workspace, all) {
   };
 }
 
+/** Whether an agent can be asked to go on with its checkout, which integration
+ * jobs and jobs that only read cannot.
+ * @param {TrackedJob['state']['job']} job - The job
+ * @param {Workspace} workspace - Its workspace
+ * @returns {boolean} True when it can */
+export function continuesWork(job, workspace) {
+  return (
+    job.mode === 'rw' &&
+    job.kind === 'agent' &&
+    !isIntegration(job) &&
+    workspace.isGit
+  );
+}
+
 /** Prepare configured checks and a continuation of the original provider invocation.
  * @param {string[][]} commands - Project checks
  * @param {string[]} continuation - Provider continuation template

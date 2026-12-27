@@ -136,9 +136,11 @@ export const ClosedWhileStarting = {
   render: args => html`<${Closable} ...${args} />`,
   beforeEach: () => {
     started = Promise.withResolvers();
-    const get = spyOn(api, 'get').mockResolvedValue({
-      flows: [{ method: 'claudeai', label: 'Claude account' }],
-    });
+    const get = spyOn(api, 'get').mockImplementation(async path =>
+      path === '/login-tools'
+        ? { tools: [] }
+        : { flows: [{ method: 'claudeai', label: 'Claude account' }] }
+    );
     const post = spyOn(api, 'post').mockImplementation(() => started.promise);
     const del = spyOn(api, 'del').mockResolvedValue(null);
     return () => {

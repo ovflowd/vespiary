@@ -111,7 +111,7 @@ const BEHAVIOURS = [
   { key: 'enabled', label: 'Enabled' },
   { key: 'progress', label: 'Send progress and the daily brief' },
   { key: 'commands', label: 'Accept commands (/status, /queue, …)' },
-  { key: 'dm', label: 'Direct messages and approvals' },
+  { key: 'dm', label: 'Direct messages' },
 ];
 
 /**
@@ -188,6 +188,31 @@ const IssueBaseField = ({ value, onChange }) =>
   />`;
 
 /**
+ * @param {{values:string[],onChange:(selected:string[])=>void}} props - Selected group summaries
+ * @returns {Markup} Per-kind delivery choices
+ */
+const GroupFields = ({ values, onChange }) =>
+  html`<${Fieldset} legend="Send to the group instead of privately">
+    <p class="muted small">
+      Everyone in the group will see these summaries, even people without
+      Vespiary access. Pick a group to start sharing.
+    </p>
+    ${Object.entries({
+      approvals: 'Approval requests',
+      progress: 'Job progress',
+      alerts: 'Alerts',
+      brief: 'Daily brief',
+    }).map(
+      ([key, label]) =>
+        html`<${CheckField}
+          label=${label}
+          checked=${values.includes(key)}
+          onChange=${(/** @type {boolean} */ on) => onChange(on ? [...values, key] : values.filter(item => item !== key))}
+        />`
+    )}
+  <//>`;
+
+/**
  * Saves the channel: PATCH for an existing one (only what changed), POST for a
  * new one.
  *
@@ -242,15 +267,15 @@ const behaviourOf = channel => ({
 });
 
 /**
- * The label and switches to send for an existing channel. The others may have
- * changed since they were loaded, which saving must not undo.
+ * The label, group summaries and switches to send for an existing channel. The
+ * others may have changed since they were loaded, which saving must not undo.
  *
  * @param {Record<string, any>} edited - What was edited or proposed
  * @returns {Record<string, unknown>} Their part of the body
  */
 const changedFields = edited =>
   Object.fromEntries(
-    ['label', ...BEHAVIOURS.map(item => item.key)]
+    ['label', 'groupMessages', ...BEHAVIOURS.map(item => item.key)]
       .filter(key => Object.hasOwn(edited, key))
       .map(key => [key, key === 'label' ? edited.label.trim() : edited[key]])
   );
@@ -352,6 +377,10 @@ export const ChannelForm = ({
       set=${edits.set}
       onPage=${onPage}
     />
+    <${GroupFields}
+      values=${edits.values.groupMessages}
+      onChange=${edits.set('groupMessages')}
+    />
     <${DraftStatus} form=${edits} />
     <${FormFooter}
       busy=${form.busy}
@@ -377,6 +406,7 @@ export function useChannelDraft(channel, initialPlatform, proposal) {
     secrets: {},
     ...behaviourOf(start),
     ...(channel ? { issueBase: issueBaseOf(channel) } : {}),
+    groupMessages: channel?.groupMessages ?? [],
   };
   const edits = useDraftForm({
     key: channel ? 'messaging-channel' : 'messaging-channel-create',
@@ -417,7 +447,11 @@ function useChannelSubmit(
                 ...changedFields({ ...proposal, ...patch }),
                 ...issueBaseToSend(channel, values.issueBase),
               }
-            : { label: values.label.trim(), ...behaviourOf(values) },
+            : {
+                label: values.label.trim(),
+                ...behaviourOf(values),
+                groupMessages: values.groupMessages,
+              },
           secrets: secretsToSend(info, values.secrets, channel),
         });
         if (!channel) {
@@ -429,6 +463,7 @@ function useChannelSubmit(
             secrets: {},
             label: channelAfter.label,
             ...behaviourOf(channelAfter),
+            groupMessages: channelAfter.groupMessages ?? [],
             issueBase: issueBaseOf(channelAfter),
           },
         };

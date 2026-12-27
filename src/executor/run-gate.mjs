@@ -204,6 +204,21 @@ async function checkHooks(run, supervisor, io) {
   return describeFailed(run, [failure], '', { tail: parts.at(-1) ?? '', cut });
 }
 
+/** The turn before the checks, which a recheck of a finished job does without.
+ * @param {WrapperRun} run - Launch
+ * @param {Supervisor} supervisor - Child controls
+ * @param {AgentIo} io - Streams and collector
+ * @param {(launch: WrapperRun, controls: Supervisor, streams: AgentIo) => Promise<ChildExit>} runAgent - Provider runner
+ * @returns {Promise<ChildExit>} How the turn ended
+ */
+const firstTurn = async (run, supervisor, io, runAgent) => {
+  if (run.spec.gate?.recheck) {
+    return { code: 0, signal: null, spawnError: null };
+  }
+  const exit = await runAgent(run, supervisor, io);
+  return exit;
+};
+
 /** Retry failed checks and push hooks through the original provider session.
  * @param {WrapperRun} run - Launch
  * @param {Supervisor} supervisor - Child controls
@@ -213,7 +228,10 @@ async function checkHooks(run, supervisor, io) {
  * The final exit and any failure details left after the repair attempts.
  */
 export async function finishGate(run, supervisor, io, runAgent) {
-  let exit = await runAgent(run, supervisor, io);
+  // A launch with push hooks alone, or with nothing to check, may have none.
+  const gate = run.spec.gate ?? { resumeArgs: [], recheck: undefined };
+  const recheck = gate.recheck;
+  let exit = await firstTurn(run, supervisor, io, runAgent);
   for (
     let attempt = 0;
     exit.code === 0 &&
@@ -236,8 +254,8 @@ export async function finishGate(run, supervisor, io, runAgent) {
     }
     const setupError = `${GATE_FAILURE_PREFIX}\n${failure.error}`;
     const args = resumeArgs(
-      run.spec.gate?.resumeArgs ?? [],
-      io.collector.result().sessionId
+      gate.resumeArgs,
+      io.collector.result().sessionId ?? recheck ?? null
     );
     if (attempt === 2 || !args || supervisor.reason !== 'exit') {
       return {
@@ -254,6 +272,7 @@ export async function finishGate(run, supervisor, io, runAgent) {
     );
     await using stdin = await open(prompt, 'r');
     await rm(run.files.result, { force: true });
+    delete gate.recheck;
     io.collector.resetTurn();
     exit = await runAgent({ ...run, spec: { ...run.spec, args } }, supervisor, {
       ...io,

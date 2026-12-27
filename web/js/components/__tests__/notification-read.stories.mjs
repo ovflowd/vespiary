@@ -189,36 +189,30 @@ export const BulkActions = {
   play: async ({ canvasElement }) => {
     const { canvas } = await start(canvasElement);
     api.post = fn(async () => ({}));
-    const toggle = canvas.getByRole('button', { name: 'Select' });
-    await userEvent.click(toggle);
     for (const action of ['readSelected', '1h', 'dismiss']) {
-      await userEvent.click(canvas.getByRole('button', { name: 'Select all' }));
+      await canvas.findByRole('button', { name: 'Select' });
+      await userEvent.click(canvas.getByRole('button', { name: 'Select' }));
+      await userEvent.click(canvas.getByLabelText('Select page'));
       await canvas.findByText('2 selected');
+      const menu = canvas.getByRole('button', { name: 'Actions' });
+      await userEvent.click(menu);
       if (action === '1h') {
-        const snooze = canvas.getByRole('button', { name: 'Snooze' });
-        await userEvent.click(snooze);
-        const durations = canvas.getByRole('group', {
-          name: 'Snooze duration',
-        });
         await expect(
-          within(durations).getByRole('button', { name: '1 day' })
+          canvas.getByRole('menuitem', { name: /Snooze 1 day/ })
         ).toBeVisible();
         await userEvent.keyboard('{Escape}');
-        await expect(durations).not.toBeVisible();
-        await expect(snooze).toHaveFocus();
-        await userEvent.click(snooze);
-        await userEvent.click(
-          within(durations).getByRole('button', { name: '1 hour' })
-        );
-        await expect(durations).not.toBeVisible();
-      } else {
-        await userEvent.click(
-          canvas.getByRole('button', {
-            name: action === 'dismiss' ? 'Dismiss' : 'Mark read',
-          })
-        );
+        await expect(menu).toHaveFocus();
+        await userEvent.click(menu);
       }
-      await canvas.findByText('0 selected');
+      const labels = new Map([
+        ['1h', /Snooze 1 hour/],
+        ['dismiss', /Dismiss/],
+        ['readSelected', /Mark read/],
+      ]);
+      await userEvent.click(
+        canvas.getByRole('menuitem', { name: labels.get(action) })
+      );
+      await canvas.findByRole('button', { name: 'Select' });
       if (action === 'readSelected') {
         await expect(api.post).toHaveBeenCalledWith('/notifications', {
           action,
@@ -234,8 +228,10 @@ export const BulkActions = {
         }
       }
     }
-    await userEvent.click(toggle);
-    await expect(canvas.queryByRole('group', { name: 'Selection' })).toBeNull();
+
+    await expect(
+      canvas.queryByRole('group', { name: 'Bulk actions' })
+    ).toBeNull();
     await expect(
       canvas.getAllByRole('button', { name: /More options/ })
     ).toHaveLength(2);
@@ -255,7 +251,7 @@ export const DismissRollback = {
     const pending = Promise.withResolvers();
     api.post = fn(() => pending.promise);
     const row = /** @type {HTMLElement} */ (
-      canvas.getByText(group.title).closest('li')
+      canvas.getByText(group.title).closest('tr')
     );
     const list = row.closest('.inbox-scroll');
     row.scrollIntoView({ block: 'center' });
@@ -324,9 +320,9 @@ export const DismissWithAHeldKey = {
     const { canvas } = await start(canvasElement);
     api.post = fn(async () => ({}));
     const row = /** @type {HTMLElement} */ (
-      canvas.getByText(group.title).closest('li')
+      canvas.getByText(group.title).closest('tr')
     );
-    const next = canvas.getByText(single.title).closest('li');
+    const next = canvas.getByText(single.title).closest('tr');
     within(row).getByRole('button', { name: 'Dismiss' }).focus();
     await userEvent.setup({ delay: 30 }).keyboard('{Enter>12/}');
     await expect(api.post).toHaveBeenCalledTimes(1);

@@ -124,7 +124,8 @@ const onExit = () => {
  * when the command did not start
  */
 const track = child => {
-  if (!child.pid) {
+  // The group of pid 1 as a target, -1, is every process of the user.
+  if (!child.pid || child.pid <= 1) {
     return undefined;
   }
 

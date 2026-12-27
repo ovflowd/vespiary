@@ -41,10 +41,17 @@ async function granted({
   let baseRef = job?.baseRef ?? null;
   if (below) {
     const { id } = await t.services.queue.enqueue(
-      { project: project.id, title: 'work', prompt: 'edit', ...below },
+      {
+        project: project.id,
+        title: 'work',
+        prompt: 'edit',
+        ...below,
+        branch: null,
+      },
       { by: 'test' }
     );
-    await t.store.run('UPDATE jobs SET metadata = ? WHERE id = ?', [
+    await t.store.run('UPDATE jobs SET branch=?,metadata = ? WHERE id = ?', [
+      typeof below.branch === 'string' ? below.branch : null,
       JSON.stringify(belowMetadata),
       id,
     ]);

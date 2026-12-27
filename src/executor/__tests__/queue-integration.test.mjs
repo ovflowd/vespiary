@@ -82,6 +82,11 @@ async function fixture(t, policy, names, setupCommand) {
   async function finish(resultSummary, metadata) {
     const job = await services.queue.lease({ nodeId: 'node' });
     assert.ok(job);
+    if (job.mode === 'rw') {
+      await services.queue.markRunning(job.id, job.leaseToken, {
+        branch: job.title,
+      });
+    }
     await services.queue.complete(job.id, job.leaseToken, {
       resultSummary,
       metadata: { mergeSource: digest(url), ...metadata },
@@ -101,7 +106,7 @@ async function fixture(t, policy, names, setupCommand) {
     await commit(name);
     const head = git(source, ['rev-parse', 'HEAD']);
     const job = await services.queue.enqueue(
-      { project: p.id, title: name, prompt: 'x', branch: name },
+      { project: p.id, title: name, prompt: 'x' },
       by
     );
     const evidence = { baseCommit: base, pushed: true, mergeBranch: name };
