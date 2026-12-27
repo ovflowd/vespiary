@@ -524,3 +524,130 @@ it('keeps no copy of text that may hold a credential', async () => {
   const versions = await versionsOf(t, id);
   assert.deepEqual(versions, []);
 });
+
+for (const driver of DRIVERS) {
+  it(`reviews a batch atomically with the original permissions and revisions (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { services } = t;
+    const made = await memoryCommand(services, admin, {
+      action: 'import',
+      items: ['Alpha', 'Beta', 'Gamma', 'Delta'].map(title => ({
+        title,
+        body: 'Use a disposable database.',
+        scope: 'shared',
+        status: 'pending',
+      })),
+    });
+    assert.ok('ids' in made && made.ids);
+    const targets = [];
+    for (const id of made.ids) {
+      const { revision } = await show(t, id);
+      targets.push({ id, revision });
+    }
+    const [a, b, c, d] = targets;
+    for (const action of ['approve', 'reject', 'delete']) {
+      await assert.rejects(
+        memoryCommand(services, admin, {
+          action,
+          targets: [a, { ...b, revision: 'old' }],
+        }),
+        { code: 'E_CONFLICT', details: { id: b.id } }
+      );
+      const pending = await show(t, a.id);
+      assert.equal(pending.status, 'pending');
+      await assert.rejects(
+        memoryCommand(
+          services,
+          { ...admin, role: 'observer' },
+          { action, targets }
+        ),
+        { code: 'E_FORBIDDEN' }
+      );
+    }
+    await memoryCommand(services, admin, {
+      action: 'approve',
+      targets: [a, b],
+    });
+    const acceptedA = await show(t, a.id);
+    assert.equal(acceptedA.status, 'active');
+    const acceptedB = await show(t, b.id);
+    assert.equal(acceptedB.status, 'active');
+    await assert.rejects(
+      memoryCommand(services, admin, { action: 'reject', targets: [c, b] }),
+      /pending/
+    );
+    await memoryCommand(services, admin, { action: 'reject', targets: [c, d] });
+    const discardedC = await show(t, c.id);
+    assert.equal(discardedC, undefined);
+    const discardedD = await show(t, d.id);
+    assert.equal(discardedD, undefined);
+  });
+
+  it(`keeps one pre-batch version when merging 21 suggestions (${driver})`, async () => {
+    await using t = await createTestServices({ driver });
+    const { services } = t;
+    const body = 'Use a separate database for each integration test';
+    const id = await create(t, admin);
+    await memoryCommand(services, admin, { action: 'update', id, body });
+    const [previous] = await versionsOf(t, id);
+    const titles = Array.from({ length: 21 }, (_, i) => `Build ${i}`);
+    const { revision } = await show(t, id);
+    const made = await memoryCommand(services, admin, {
+      action: 'import',
+      items: titles.map(title => ({
+        title,
+        body,
+        scope: 'shared',
+        status: 'pending',
+      })),
+    });
+    assert.ok('ids' in made && made.ids);
+    const targets = [];
+    for (const source of made.ids) {
+      const row = await show(t, source);
+      assert.equal(row.repeats?.id, id);
+      targets.push({
+        id: source,
+        revision: row.revision,
+        into: { id, revision },
+      });
+    }
+    const [a, b] = targets;
+    await assert.rejects(
+      memoryCommand(services, admin, {
+        action: 'merge',
+        targets: [a, { ...b, into: { id, revision: 'old' } }],
+      }),
+      { code: 'E_CONFLICT' }
+    );
+    const original = await show(t, id);
+    assert.equal(original.body, body);
+    await memoryCommand(services, admin, { action: 'merge', targets });
+    const result = await show(t, id);
+    for (const title of titles) {
+      assert.ok(result.body.split('\n').includes(title));
+    }
+    const history = await versionsOf(t, id);
+    assert.deepEqual(
+      history.map(v => v.body),
+      [body, previous.body]
+    );
+    assert.equal(history[1].version, previous.version);
+    const audits = await t.store.all(
+      "SELECT target FROM audit WHERE action='memory.merge' AND target=?",
+      [id]
+    );
+    assert.equal(audits.length, made.ids.length);
+    await memoryCommand(services, admin, {
+      action: 'restore',
+      id,
+      version: previous.version,
+    });
+    const restored = await show(t, id);
+    assert.equal(restored.body, previous.body);
+    for (const source of made.ids) {
+      const archived = await show(t, source);
+      assert.equal(archived.status, 'archived');
+    }
+  });
+}

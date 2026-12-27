@@ -49,9 +49,29 @@ export const LandingChange = ({ change, commits, decided = false }) => {
       </div>`;
 };
 
+// Only these two marks are read: neither can pose as a link or as the card's own
+// controls.
+const PLAIN_MARKS = /(`[^`\n]+`|\*\*[^*\n]+\*\*)/;
+
 /**
- * Words of the orchestrator about a landing, exactly as text: nothing in them
- * becomes a link, an image or a heading.
+ * @param {string} text - The orchestrator's words
+ * @returns {unknown[]} The words, with code and bold marked up
+ */
+const marked = text =>
+  text
+    .split(PLAIN_MARKS)
+    .map((/** @type {string} */ part, /** @type {number} */ index) => {
+      if (index % 2 === 0) {
+        return part;
+      }
+      return part.startsWith('`')
+        ? html`<code>${part.slice(1, -1)}</code>`
+        : html`<strong>${part.slice(2, -2)}</strong>`;
+    });
+
+/**
+ * Words of the orchestrator about a landing, as text apart from code and bold:
+ * nothing in them becomes a link, an image or a heading.
  *
  * @param {{ text: string }} props - The text
  * @returns {Markup} The text under a label that says whose it is
@@ -59,5 +79,5 @@ export const LandingChange = ({ change, commits, decided = false }) => {
 export const QuotedText = ({ text }) =>
   html`<div>
     <p class="eyebrow">${FROM_ORCHESTRATOR}</p>
-    <p class="data-string">${text}</p>
+    <p class="data-string">${marked(text)}</p>
   </div>`;

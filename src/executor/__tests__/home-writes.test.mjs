@@ -280,7 +280,8 @@ describe("write access to the daemon's home", { skip }, () => {
     }
     await stripHomeWrites(ctx);
     const found = await foreignNow(ctx);
-    assert.deepEqual(found, theirs.toSorted());
+    // The pass visits a folder in the order the file system lists it.
+    assert.deepEqual(found?.toSorted(), theirs.toSorted());
 
     await rm(theirs[0] ?? '');
     const left = await foreignNow(ctx);

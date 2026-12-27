@@ -95,7 +95,7 @@ const projectSection = projects => {
   const ids = projects
     .map(({ id }) => id)
     .filter(id => /^p_[0-9a-hjkmnp-tv-z]{22}$/u.test(id));
-  return `## Projects\nUse \`list_projects\` for names and repository details.\n${ids.join('\n')}\n`;
+  return `## Projects\nUse \`list_projects\` for names, repository details and jobBranchPatterns. Omit branch for vespiary/<job-id>. Only request a custom push to a new name matching that project's list (case-sensitive, final * matches any suffix). An empty list allows no custom pushes. Never choose a default, protected, landing or reserved Vespiary branch.\n${ids.join('\n')}\n`;
 };
 
 /**

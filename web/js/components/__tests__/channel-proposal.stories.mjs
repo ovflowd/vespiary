@@ -189,10 +189,22 @@ export default {
 };
 
 /** @param {any} canvas - Story canvas
+ * @param {string} name - The choice to pick in the card's list */
+const pick = async (canvas, name) => {
+  const open = canvas.queryByRole('button', { name: 'Choose K7Q2' });
+  if (open) {
+    await userEvent.click(open);
+  }
+  const choice = await canvas.findByRole('radio', { name });
+  await userEvent.click(choice);
+  await userEvent.click(canvas.getByRole('button', { name: 'Continue' }));
+};
+
+/** @param {any} canvas - Story canvas
  * @param {string} name - The option that opens the form
  * @returns {Promise<any>} Queries within the dialog */
 const openForm = async (canvas, name) => {
-  await userEvent.click(canvas.getByRole('button', { name }));
+  await pick(canvas, name);
   const dialog = await canvas.findByRole('dialog');
   return within(dialog);
 };
@@ -285,7 +297,7 @@ export const RetriesOnlyTheAnswer = {
     save.resolve(undefined);
     await waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
 
-    const again = await canvas.findByRole('button', { name: 'Connect' });
+    const again = await canvas.findByRole('button', { name: 'Continue' });
     await waitFor(() => expect(again).toBeEnabled());
     await userEvent.click(again);
     await waitFor(() => expect(sent).toHaveBeenCalledTimes(3));

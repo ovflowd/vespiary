@@ -14,7 +14,7 @@ import { fromJson, toJson } from '#store/columns.mjs';
 
 import { ciSettings } from './ci.mjs';
 import { issuePolicy } from './issues/references.mjs';
-import { patterns } from './job-branch.mjs';
+import { jobBranchPatterns, patterns } from './job-branch.mjs';
 import { parseReview, toJob } from './job-model.mjs';
 import { setValue } from './kv.mjs';
 import { reviewPolicy } from './review/policy.mjs';
@@ -230,6 +230,7 @@ export const projectSettings = z.looseObject({
   gitPolicy: projectPolicy.optional(),
   issues: issuePolicy.optional(),
   protectedBranches: patterns.optional(),
+  jobBranchPatterns: jobBranchPatterns.optional(),
   land: landPolicy.optional(),
   mergeQueue: landPolicy.optional(),
   rules: projectRules.optional(),

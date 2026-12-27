@@ -1,5 +1,8 @@
 import { conflict, invalid, notFound } from '#core/errors.mjs';
-import { currentBranchRules } from '#services/job-branch.mjs';
+import {
+  currentBranchRules,
+  projectJobBranches,
+} from '#services/job-branch.mjs';
 import { policyFor as reviewPolicyFor } from '#services/review/policy.mjs';
 
 import { MINTED_NAMESPACE, WORKFLOW_PERMISSION } from './constants.mjs';
@@ -245,8 +248,15 @@ function workflowNote(account, grant, workflows) {
  */
 async function pushProject(settings, project, { account, repo }) {
   const { sourceKind, source, defaultBranch } = project;
+  const jobBranchPatterns = projectJobBranches(project);
+  const destination = {
+    sourceKind,
+    source,
+    defaultBranch,
+    ...(jobBranchPatterns.length && { jobBranchPatterns }),
+  };
   if (!account || !repo) {
-    return { sourceKind, source, defaultBranch };
+    return destination;
   }
   const security = await settings.get('security');
   const protection = {
@@ -256,7 +266,7 @@ async function pushProject(settings, project, { account, repo }) {
     allowList: security.gitHostAllowList,
     method: account.method,
   };
-  return { sourceKind, source, defaultBranch, protection };
+  return { ...destination, protection };
 }
 
 /**

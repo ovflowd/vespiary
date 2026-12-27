@@ -127,9 +127,14 @@ export const nudgeText = pending => {
   );
   const answers = approvals
     .filter(approval => approval.decision && validDecision(approval))
-    .map(({ ref, state, choice, note, workRef }) =>
-      quoteData({ ref, state, choice, note, workRef })
+    .map(({ ref, state, choice, note, workRef, dismissed }) =>
+      quoteData({ ref, state, dismissed, choice, note, workRef })
     );
+  if (approvals.some(approval => approval.dismissed)) {
+    answers.push(
+      'A dismissed decision approves nothing: leave its item as it is and do not ask it again.'
+    );
+  }
 
   return answers.length
     ? pasteableText(

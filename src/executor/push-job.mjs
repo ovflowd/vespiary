@@ -6,12 +6,13 @@ import { getTunnelHub } from '#cluster/tunnel/hub.mjs';
 import { conflict, unavailable } from '#core/errors.mjs';
 import { pathExists } from '#core/file-entry.mjs';
 import { createKeyedLocks } from '#core/schedule.mjs';
-import { watchPush } from '#git/branches/ownership.mjs';
+import { jobBranchOwner, watchPush } from '#git/branches/ownership.mjs';
 import { buildGrant, releaseGrants } from '#git/grant.mjs';
 import { hostDeps } from '#git/host-deps.mjs';
 import { effectivePolicy } from '#git/policy.mjs';
 import { DEFAULT_BRANCH_PREFIX } from '#services/constants.mjs';
 import {
+  allowsJobBranch,
   assertJobBranch,
   inSeries,
   publishableBranch,
@@ -318,20 +319,11 @@ async function sendSaved(
     }
     const owner = job.autopilot?.root ?? id;
     const series = await services.jobs.continuedWork(id);
-    // Only a branch of this series may move. Older releases allowed a custom
-    // output, and the node that ran the job reports the name.
-    const custom =
-      job.branch &&
-      !(
-        publishableBranch(owner, job.branch, job.branch) &&
-        inSeries([...series, owner], job.branch)
-      );
-    if (custom && job.branch) {
-      assertJobBranch(job.branch, grant.branchRules);
-    }
+    const custom = foreignBranch(job, series, grant);
     /** @type {Parameters<typeof publishRound>[0]} */
     const target = {
       project: grant.pushProject,
+      owner: jobBranchOwner(services.kv, project.id, id),
       observe: watchPush(services, project.id, id, grant),
       branchRules: grant.branchRules,
       account: grant.transport,
@@ -352,4 +344,28 @@ async function sendSaved(
   } finally {
     await transport.dispose();
   }
+}
+
+/**
+ * Only a branch of the job's series or a name the project allows now may move.
+ * Older releases allowed any custom output, and the node that ran the job
+ * reports the name.
+ *
+ * @param {Job} job - Saved work
+ * @param {string[]} series - The work it continues
+ * @param {{branchRules?:string[],pushProject?:{jobBranchPatterns?:string[]}|null}} grant - Fresh push grant
+ * @returns {boolean} Whether the work goes to the job's own branch instead
+ */
+function foreignBranch(job, series, { branchRules, pushProject }) {
+  const { branch } = job;
+  const owner = job.autopilot?.root ?? job.id;
+  if (
+    !branch ||
+    (publishableBranch(owner, branch, branch) &&
+      inSeries([...series, owner], branch))
+  ) {
+    return false;
+  }
+  assertJobBranch(branch, branchRules);
+  return !allowsJobBranch(branch, pushProject?.jobBranchPatterns);
 }

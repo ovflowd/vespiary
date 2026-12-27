@@ -15,7 +15,7 @@ import type {
   UsageEntry,
   UsageLimit,
 } from '#providers/types.d.ts';
-import type { Services } from '#services/types.d.ts';
+import type { Approval, Services } from '#services/types.d.ts';
 import type { ModuleContext } from '#src/types.d.ts';
 
 /** One configured orchestrator: its own provider, account and switch. */
@@ -144,7 +144,7 @@ export interface PendingWork {
     choice?: string;
     note?: string;
     workRef?: string;
-  })[];
+  } & Pick<Approval, 'dismissed'>)[];
 }
 
 export type GuardSettings = Settings['orchestrator']['guard'];

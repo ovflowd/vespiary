@@ -23,7 +23,7 @@ export const retrieve = async (deps, p, query, budget) => {
   );
   const items = rows.filter(item => !item.needsReview);
   const scores = await similarities(deps, items, query);
-  const { text, included } = rankContext(items, query, budget, scores);
+  const { text, included } = await rankContext(items, query, budget, scores);
   return { text, matches: included.map(({ item }) => item) };
 };
 
@@ -54,9 +54,9 @@ const exclusion = (item, project, now) => {
  * @param {Deps} deps - Services
  * @param {Principal} p - Verified caller
  * @param {Input} q - Project and task
- * @returns {Promise<{ matches: (Memory & Omit<ReturnType<typeof
- * rankContext>['included'][number], 'item'>)[], excluded: (ReturnType<typeof
- * rankContext>['excluded'][number] | { id: string, title: string, reason:
+ * @returns {Promise<{ matches: (Memory & Omit<Awaited<ReturnType<typeof
+ * rankContext>>['included'][number], 'item'>)[], excluded: (Awaited<ReturnType<typeof
+ * rankContext>>['excluded'][number] | { id: string, title: string, reason:
  * string })[], tokens: number, budget: number }>} What a job would receive and
  * what it would not.
  */
@@ -89,7 +89,7 @@ export const previewRetrieval = async (deps, p, q) => {
     }
   }
   const scores = await similarities(deps, items, q.body);
-  const { text, included, excluded } = rankContext(
+  const { text, included, excluded } = await rankContext(
     items,
     q.body,
     budget,

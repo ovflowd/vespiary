@@ -139,6 +139,16 @@ const SourceFields = ({ project, icon, git, draft, set }) => html`
     value=${draft.account}
     onChange=${set('account')}
   />
+  ${
+    !isFileProject(project) &&
+    html`<${TextField}
+      label="Job branch patterns"
+      value=${draft.jobBranchPatterns}
+      onInput=${set('jobBranchPatterns')}
+      placeholder="feat/ui-*, fix/api-*"
+      hint="Owners can allow jobs to push new branches. Separate names or prefixes ending in * with commas. Leave blank for Vespiary names only. Protected branches stay blocked."
+    />`
+  }
   <${BranchAndSync} project=${project} draft=${draft} set=${set} />
 `;
 

@@ -1,11 +1,13 @@
-import { visibleRows } from './memory-access.mjs';
+import { setImmediate } from 'node:timers/promises';
+
+import { selection, visibleRows } from './memory-access.mjs';
 import { fields, openText, revisionOf } from './memory-content.mjs';
 
 /** @import {Row} from '#store/types.d.ts' */
 /** @import {Principal,Deps} from './memory-access.mjs' */
-/** @import {Memory} from './memory-content.mjs' */
+/** @import {Memory,Input} from './memory-content.mjs' */
 /** @typedef {{title:string,body:string,tags:string[]}} Text */
-/** @typedef {{row:Row,text:Text,words:Set<string>}} Note */
+/** @typedef {Awaited<ReturnType<typeof selection>>[number]} Note */
 /** The earlier note and the revision of its text.
  * @typedef {{id:string,title:string,revision:string}} Repeats
  */
@@ -19,20 +21,6 @@ const ALIKE = 0.4;
 const MIN_SHARED = 5;
 
 /**
- * Splits a note into the distinct words worth comparing.
- *
- * @param {string} text - Title and body
- * @returns {Set<string>} The distinct words
- */
-const wordsOf = text =>
-  new Set(
-    text
-      .toLowerCase()
-      .match(/[\p{L}\p{N}]+/gu)
-      ?.filter(word => word.length > 2)
-  );
-
-/**
  * Scores how many words two notes share, from 0 to 1.
  *
  * @param {Set<string>} a - Words of one note
@@ -40,7 +28,18 @@ const wordsOf = text =>
  * @returns {number} The similarity
  */
 const likeness = (a, b) => {
-  const shared = a.intersection(b).size;
+  if (a.size > b.size) {
+    return likeness(b, a);
+  }
+  if (a.size < MIN_SHARED || 2 * a.size < ALIKE * (a.size + b.size)) {
+    return 0;
+  }
+  let shared = 0;
+  for (const word of a) {
+    if (b.has(word)) {
+      shared++;
+    }
+  }
   return shared < MIN_SHARED ? 0 : (2 * shared) / (a.size + b.size);
 };
 
@@ -63,15 +62,6 @@ export const combine = (into, from) => {
 };
 
 /**
- * Keys a note by scope, project and person.
- *
- * @param {Row} row - Stored memory
- * @returns {string} The key of the place
- */
-const placeOf = row =>
-  JSON.stringify([row.scope, row.project_id, row.person_id]);
-
-/**
  * Which of two notes was there first. An accepted one stands before any
  * suggestion, so a merge never replaces it with text nobody read.
  * @param {Row} a - Stored memory
@@ -83,30 +73,6 @@ const precedes = (a, b) =>
     ? Number(a.created_at) - Number(b.created_at) || (a.id < b.id ? -1 : 1)
     : Number(b.status === 'active') - Number(a.status === 'active');
 
-/** Open the notes that can repeat each other. An unreadable one matches nothing.
- * @param {Deps} deps - Services
- * @param {Principal} p - Caller
- * @returns {Promise<Note[]>} Current notes this caller reads
- */
-const openNotes = async (deps, p) => {
-  const now = deps.clock.now();
-  const rows = await visibleRows(deps, p, { action: 'list' });
-  return rows.flatMap(row => {
-    if (
-      row.status === 'archived' ||
-      (row.expires_at !== null && Number(row.expires_at) <= now)
-    ) {
-      return [];
-    }
-    try {
-      const text = openText(deps, row, row.id).value;
-      return [{ row, text, words: wordsOf(`${text.title} ${text.body}`) }];
-    } catch {
-      return [];
-    }
-  });
-};
-
 /**
  * Whether one note may take in another: both current and in the same place.
  * A suggestion only one person may read cannot go into one that others review.
@@ -117,7 +83,9 @@ const openNotes = async (deps, p) => {
 export const mergeable = (into, from) =>
   into.id !== from.id &&
   ![into.status, from.status].includes('archived') &&
-  placeOf(into) === placeOf(from) &&
+  into.scope === from.scope &&
+  into.person_id === from.person_id &&
+  into.project_id === from.project_id &&
   (into.status === 'active' || into.reviewer_id === from.reviewer_id);
 
 /** The earlier note one repeats most.
@@ -125,44 +93,107 @@ export const mergeable = (into, from) =>
  * @param {Note[]} notes - Every current note
  * @returns {Note|undefined} The note to merge it into
  */
-const repeated = (note, notes) =>
-  notes
-    .filter(
-      other =>
-        mergeable(other.row, note.row) &&
-        precedes(other.row, note.row) < 0 &&
-        likeness(other.words, note.words) >= ALIKE
-    )
-    .toSorted(
-      (a, b) =>
-        likeness(b.words, note.words) - likeness(a.words, note.words) ||
-        precedes(a.row, b.row)
-    )[0];
+const repeated = (note, notes) => {
+  let best;
+  let score = 0;
+  for (const other of notes) {
+    if (precedes(other.row, note.row) >= 0 || !mergeable(other.row, note.row)) {
+      continue;
+    }
+    const value = likeness(other.entry.words, note.entry.words);
+    if (
+      value >= ALIKE &&
+      (value > score ||
+        (value === score && best && precedes(other.row, best.row) < 0))
+    ) {
+      best = other;
+      score = value;
+    }
+  }
+  return best;
+};
+
+/** An unfiltered page already has the candidates for its status. An active
+ * note can only repeat another active note. Pending ones can repeat both.
+ * @param {Deps} deps - Services
+ * @param {Principal} p - Caller
+ * @param {Input} q - Page filters
+ * @param {Note[]} rows - Matching notes before pagination
+ * @returns {Promise<Note[]>} Visible candidates
+ */
+const candidatesFor = async (deps, p, q, rows) => {
+  const { scope, projectId, status } = q;
+  if (q.search || q.tags?.length || q.id) {
+    return selection(
+      deps,
+      p,
+      {
+        action: 'list',
+        scope,
+        projectId,
+        status: status === 'active' ? 'active' : undefined,
+      },
+      true
+    );
+  }
+  if (status !== 'pending') {
+    return rows;
+  }
+  const active = await selection(
+    deps,
+    p,
+    { action: 'list', scope, projectId, status: 'active' },
+    true
+  );
+  return [...rows, ...active];
+};
 
 /** Tell which notes of a page nearly repeat an earlier one in the same place.
  * @param {Deps} deps - Services
  * @param {Principal} p - Person who may merge them
- * @param {Memory[]} items - Visible page
+ * @param {{items:Memory[],q:Input,rows:Note[]}} page - Visible page and its selection
  * @returns {Promise<(Memory & {repeats?:Repeats})[]>} The page, with what to merge
  */
-export const withRepeats = async (deps, p, items) => {
+export const withRepeats = async (deps, p, { items, q, rows }) => {
   if (!items.some(item => item.status !== 'archived')) {
     return items;
   }
-  const notes = await openNotes(deps, p);
+  const now = deps.clock.now();
+  const candidates = await candidatesFor(deps, p, q, rows);
+  const notes = candidates.filter(
+    ({ row }) =>
+      row.status !== 'archived' &&
+      (row.expires_at === null || Number(row.expires_at) > now)
+  );
   const byId = new Map(notes.map(note => [note.row.id, note]));
-  return items.map(item => {
+  const matches = new Map();
+  for (const item of items) {
     const note = byId.get(item.id);
     const into = note && repeated(note, notes);
-    if (!into) {
-      return item;
+    if (into) {
+      matches.set(item.id, into.row.id);
     }
-    const { id } = into.row;
-    const { title } = into.text;
-    const revision = revisionOf(into.text);
-    // Two long notes can be too much for one.
-    return fields.safeParse(combine(into.text, note.text)).success
-      ? { ...item, repeats: { id, title, revision } }
+    if (notes.length > 500) {
+      await setImmediate();
+    }
+  }
+  const targets = await visibleRows(
+    deps,
+    p,
+    { action: 'list' },
+    { ids: [...new Set(matches.values())] }
+  );
+  const texts = new Map(
+    targets.map(row => [row.id, openText(deps, row, row.id).value])
+  );
+  return items.map(item => {
+    const id = matches.get(item.id);
+    const text = texts.get(id);
+    return text && fields.safeParse(combine(text, item)).success
+      ? {
+          ...item,
+          repeats: { id, title: text.title, revision: revisionOf(text) },
+        }
       : item;
   });
 };

@@ -1,3 +1,5 @@
+import { setImmediate } from 'node:timers/promises';
+
 import { isVespiaryError, invalid } from '#core/errors.mjs';
 import { memoryKey } from '#web/lib/memory-key.mjs';
 
@@ -8,9 +10,9 @@ import { cleanRecord, cleanBody } from './memory-validation.mjs';
 
 /** Keep heading-like lines inside fenced code with the enclosing note.
  * @param {{name:string,text:string}} file - Uploaded Markdown
- * @returns {z.infer<typeof fields>[]} One note per heading section.
+ * @returns {Promise<z.infer<typeof fields>[]>} One note per heading section.
  */
-const split = ({ name, text: source }) => {
+const split = async ({ name, text: source }) => {
   const text = cleanBody(source);
   const notes = [];
   let title = name.replace(/\.md$/i, '');
@@ -38,6 +40,9 @@ const split = ({ name, text: source }) => {
         throw invalid('Markdown section exceeds memory limits');
       }
       notes.push(parsed.data);
+      if (notes.length % 16 === 0) {
+        await setImmediate();
+      }
     }
     title = heading[1].trim();
     lines = [];
@@ -53,11 +58,11 @@ const split = ({ name, text: source }) => {
  * @param {{name:string,text:string}} file - Uploaded Markdown
  * @param {Set<string>} existing - Destination keys
  * @param {boolean} independent - Preview one file in isolation
- * @returns {{ sections: z.infer<typeof fields>[], duplicates: number }} The new
+ * @returns {Promise<{ sections: z.infer<typeof fields>[], duplicates: number }>} The new
  * notes and how many were skipped.
  */
-const planFile = (file, existing, independent) => {
-  const notes = split(file);
+const planFile = async (file, existing, independent) => {
+  const notes = await split(file);
   if (notes.length > 500) {
     throw invalid('Expected 1 to 500 Markdown sections');
   }
@@ -73,14 +78,11 @@ const planFile = (file, existing, independent) => {
   return { sections, duplicates: notes.length - sections.length };
 };
 
-/** Deduplicate only against the authorized destination, including pending rows.
+/** Bound the upload before splitting files.
  * @param {Input} q - File command
- * @param {Memory[]} existing - Current scope
- * @returns {(ReturnType<typeof planFile> | { sections: never[], duplicates:
- * number, error: string })[]} A plan per file, with the error of those that
- * cannot be read.
+ * @returns {NonNullable<Input['files']>} Bounded files
  */
-export const preview = (q, existing) => {
+const filesOf = q => {
   if (!q.files || q.items) {
     throw invalid('Expected Markdown files');
   }
@@ -90,21 +92,37 @@ export const preview = (q, existing) => {
   ) {
     throw invalid('Markdown upload exceeds 800 KB');
   }
-  const seen = new Set(existing.map(item => memoryKey(item.body)));
-  const plans = q.files.map(file => {
+  return q.files;
+};
+
+/** Deduplicate only against the authorized destination, including pending rows.
+ * @param {Input} q - File command
+ * @param {Set<string>} existing - Current scope
+ * @returns {Promise<(Awaited<ReturnType<typeof planFile>> | { sections: never[], duplicates:
+ * number, error: string })[]>} A plan per file, with the error of those that
+ * cannot be read.
+ */
+export const preview = async (q, existing) => {
+  const plans = [];
+  for (const file of filesOf(q)) {
+    await setImmediate();
     try {
-      const plan = planFile(file, seen, !!q.perFile && q.action === 'preview');
+      const plan = await planFile(
+        file,
+        existing,
+        !!q.perFile && q.action === 'preview'
+      );
       if (q.perFile && !plan.sections.length && !plan.duplicates) {
         throw invalid('Expected 1 to 500 Markdown sections');
       }
-      return plan;
+      plans.push(plan);
     } catch (error) {
       if (!q.perFile || !isVespiaryError(error) || error.code !== 'E_INVALID') {
         throw error;
       }
-      return { sections: [], duplicates: 0, error: error.message };
+      plans.push({ sections: [], duplicates: 0, error: error.message });
     }
-  });
+  }
   const count = plans.reduce(
     (sum, plan) => sum + plan.sections.length + plan.duplicates,
     0
@@ -116,10 +134,10 @@ export const preview = (q, existing) => {
 };
 
 /** Preserve the aggregate response unless the caller requested file attribution.
- * @param {ReturnType<typeof preview>} plans - Ordered file plans
+ * @param {Awaited<ReturnType<typeof preview>>} plans - Ordered file plans
  * @param {boolean|undefined} perFile - Return individual outcomes
  * @param {string[]} [ids] - Created IDs in section order, absent for previews
- * @returns {{sections:ReturnType<typeof split>,duplicates:number}|{ids:string[],duplicates:number}|{results:({duplicates:number,error?:string,sections?:ReturnType<typeof split>,ids?:string[]})[]}} Command result
+ * @returns {{sections:Awaited<ReturnType<typeof split>>,duplicates:number}|{ids:string[],duplicates:number}|{results:({duplicates:number,error?:string,sections?:Awaited<ReturnType<typeof split>>,ids?:string[]})[]}} Command result
  */
 export const fileResult = (plans, perFile, ids) => {
   if (!perFile) {

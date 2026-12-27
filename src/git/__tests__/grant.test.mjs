@@ -499,6 +499,16 @@ describe('git grants', () => {
       defaultBranch: null,
     });
     assert.equal(local.transport, null);
+    await t.services.projects.update(folder.id, {
+      providerOverrides: { jobBranchPatterns: ['feat/*'] },
+    });
+    const fresh = await buildGrant(deps, {
+      jobId: 'j_4',
+      projectId: folder.id,
+      purpose: 'push',
+      mode: 'rw',
+    });
+    assert.deepEqual(fresh.pushProject?.jobBranchPatterns, ['feat/*']);
     assert.match(local.notes[0] ?? '', /no remote repository/);
     assert.equal(host.calls.length, 0);
   });

@@ -21,7 +21,7 @@ const DECIDED = {
   land: 'findings accepted',
   approve: 'approved',
   deny: 'denied',
-  cancel: 'withdrawn',
+  dismiss: 'dismissed',
 };
 
 /** @param {{summary:string}} props - What the requester wrote
@@ -63,17 +63,16 @@ const confirmApprove = (approval, facts) => {
 };
 
 /**
- * Asks before withdrawing.
+ * Asks before dismissing.
  *
- * @param {any} approval - The approval
+ * @param {string} ref - The approval
  * @returns {Promise<boolean>} True when confirmed
  */
-const confirmWithdraw = approval =>
+export const confirmDismiss = ref =>
   confirmAction({
-    title: `Withdraw approval ${approval.ref}?`,
-    body: 'The requester is told it was cancelled, which it treats like a denial.',
-    confirmLabel: 'Withdraw',
-    danger: true,
+    title: `Dismiss ${ref}?`,
+    body: 'This closes it without choosing an answer. Nothing is approved, and whatever waits on it takes that as no: a held job is cancelled and a review loop stops. This cannot be undone.',
+    confirmLabel: 'Dismiss',
   });
 
 /**
@@ -110,8 +109,8 @@ const confirmed = (approval, decision, facts) => {
     });
   }
 
-  return decision === 'cancel'
-    ? confirmWithdraw(approval)
+  return decision === 'dismiss'
+    ? confirmDismiss(approval.ref)
     : confirmAction({
         title: `Deny ${approval.ref}?`,
         body: html`<${Summary} summary=${approval.summary} />`,
@@ -120,7 +119,7 @@ const confirmed = (approval, decision, facts) => {
 };
 
 /**
- * Approves, denies or withdraws an approval, then says so in a toast.
+ * Approves, denies or dismisses an approval, then says so in a toast.
  *
  * @param {any} approval - The approval
  * @param {Decision} decision - The decision
@@ -145,7 +144,7 @@ export const decideApproval = async (approval, decision, facts = {}) => {
   } else if (decision === 'deny') {
     await api.post(`/approvals/${ref}/deny`, { confirm: approval.ref });
   } else {
-    await api.post(`/approvals/${ref}/cancel`, {});
+    await api.post(`/approvals/${ref}/dismiss`, {});
   }
 
   toast(`${approval.ref} ${DECIDED[decision]}.`, 'ok');

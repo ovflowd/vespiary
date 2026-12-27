@@ -47,6 +47,8 @@ export const toApproval = row => ({
   kind: row.kind,
   summary: summaryOf(row),
   detail: fromJson(row.detail, {}),
+  ...(row.state === 'cancelled' &&
+    fromJson(row.detail, {}).dismissed === true && { dismissed: true }),
   requestedBy: row.requested_by,
   ...(personId(row.requester_id) && { requesterPersonId: row.requester_id }),
   ...(row.decider_person_id && { deciderPersonId: row.decider_person_id }),

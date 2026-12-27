@@ -2,8 +2,8 @@
 
 Use **Approvals** to answer questions that need an owner or administrator. A decision card
 shows the context, what each option does, the recommended option, and what happens if nobody
-answers. Add an optional note before choosing. Vespiary records the result in approval history
-and wakes the requesting orchestrator with the chosen option and note.
+answers. To add a note, pick **Continue with a note** in the menu beside the button. Vespiary
+records the result in approval history and wakes the requesting orchestrator with the chosen option and note.
 
 ## Find and answer a decision
 

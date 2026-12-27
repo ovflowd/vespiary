@@ -5,11 +5,13 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { conflict, isVespiaryError } from '#core/errors.mjs';
+import { NOT_OWNER } from '#git/branches/ownership.mjs';
 import { parseRemote, safeSource } from '#git/remote.mjs';
-import { ownBranch, publishableBranch } from '#services/job-branch.mjs';
+import { ownBranch } from '#services/job-branch.mjs';
 
 import { GIT_TIMEOUTS, HARDENED_GIT } from './constants.mjs';
 import { commitById, git, gitConfigEnv, gitEnv, gitTry } from './git.mjs';
+import { publicationBranch, checkOwner } from './publication-branch.mjs';
 import {
   checkProtection,
   inspectBranch,
@@ -147,14 +149,8 @@ export const addDaemonLogin = async (transport, { account, options }) => {
  */
 export const publish = async input => {
   const { project, account, options, env, observe } = input;
-  const { id, recordedBranch, branch, commit } = input;
-  if (
-    !branch ||
-    !publishableBranch(id, branch, recordedBranch) ||
-    branch === project.defaultBranch
-  ) {
-    throw conflict('push refused: protected or non-job branch');
-  }
+  const { commit } = input;
+  const { branch, custom } = publicationBranch(input);
   const url = await verifiedUrl(input);
   const ref = `refs/heads/${branch}`;
   await git([...HARDENED_GIT, 'check-ref-format', ref], options);
@@ -176,6 +172,9 @@ export const publish = async input => {
     await writeFile(join(cwd, 'objects/info/alternates'), objects);
     const created = await updateRemote(transport, {
       url,
+      custom: custom
+        ? { identity: String(input.identity), owner: input.owner }
+        : undefined,
       createOnly: input.createOnly,
       start: input.start,
       commit,
@@ -244,8 +243,10 @@ export async function publishRound(input, jobId, { retry, moved } = {}) {
       );
     const leftBehindTip = details?.unverifiedTip;
     const unverified = Boolean(leftBehindTip && leftBehindTip === input.start);
-    const leaves =
-      unverified || message === SHARED_TIP || (moved && message === DIVERGED);
+    // Only the job that created a custom branch may move it, so a fix of that
+    // work goes to a branch of its own.
+    const taken = [SHARED_TIP, NOT_OWNER].includes(message);
+    const leaves = unverified || taken || (moved && message === DIVERGED);
     if (!leaves || first || branch === fresh) {
       throw error;
     }
@@ -384,7 +385,8 @@ const updateRemote = async (transport, target) => {
     throw conflict(`push refused: ${inspected}`);
   }
   const old = inspected.expected;
-  if (old === commit) {
+  const record = await checkOwner(target, old);
+  if (!target.custom && old === commit) {
     return false;
   }
   if (old) {
@@ -397,6 +399,9 @@ const updateRemote = async (transport, target) => {
     expected: old,
     observe: target.observe,
   });
+  if (old === commit) {
+    return false;
+  }
   const since = Date.now();
   const push = context.run(
     [
@@ -414,15 +419,17 @@ const updateRemote = async (transport, target) => {
     transport
   );
   if (old) {
-    await push;
+    const status = await push;
+    await record?.(status);
     await target.observe?.(target.destination.branch, commit);
     return false;
   }
-  await push.catch(async error => {
+  const status = await push.catch(async error => {
     await verifyCreation(inspected, commit, false);
     throw error;
   });
   await verifyCreation(inspected, commit, true);
+  await record?.(status);
   await target.observe?.(target.destination.branch, commit, since);
   return true;
 };

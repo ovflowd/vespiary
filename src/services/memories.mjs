@@ -1,3 +1,5 @@
+import { setImmediate } from 'node:timers/promises';
+
 import {
   forbidden,
   hasErrorCode,
@@ -8,6 +10,8 @@ import { bindOperations } from '#core/operations.mjs';
 
 import { SERIALIZABLE } from './constants.mjs';
 import {
+  selection,
+  visibleRows,
   grant,
   assigned,
   awaitingReview,
@@ -15,8 +19,9 @@ import {
   read,
   trackPersonal,
 } from './memory-access.mjs';
+import { writeMany } from './memory-bulk.mjs';
 import { outdated, retire } from './memory-cleanup.mjs';
-import { rankContext, memoryInput, facets } from './memory-content.mjs';
+import { decode, rankContext, memoryInput, facets } from './memory-content.mjs';
 import { withRepeats } from './memory-duplicates.mjs';
 import { similarities } from './memory-embeddings.mjs';
 import { suggestionScope } from './memory-learning.mjs';
@@ -46,17 +51,23 @@ const importFiles = async (deps, p, q) => {
   }
   const { kind, project } = destination(p, q, undefined);
   return deps.tx.run(async () => {
-    const rows = await read(deps, p, {
+    const rows = await selection(deps, p, {
       action: 'list',
       scope: kind,
       projectId: project,
     });
-    const plans = preview(q, rows);
+    const plans = await preview(
+      q,
+      new Set(rows.map(({ entry }) => entry.bodyKey))
+    );
     if (q.action === 'preview') {
       return fileResult(plans, q.perFile);
     }
     const ids = [];
     for (const section of plans.flatMap(plan => plan.sections)) {
+      if (ids.length && ids.length % 16 === 0) {
+        await setImmediate();
+      }
       const id = await write(deps, p, {
         ...section,
         action: 'import',
@@ -78,23 +89,31 @@ const importFiles = async (deps, p, q) => {
  */
 const change = async (deps, p, q) => {
   const result = await deps.tx.run(async () => {
+    if (q.targets) {
+      return writeMany(deps, p, q.action, q.targets);
+    }
     const ids = [];
-    if (q.action === 'import') {
-      if (!q.items) {
-        throw invalid('Expected items');
+    const commands = q.action === 'import' ? q.items : [q];
+    if (!commands) {
+      throw invalid('Expected items');
+    }
+    for (const command of commands) {
+      if (ids.length && ids.length % 16 === 0) {
+        await setImmediate();
       }
-      for (const item of q.items) {
-        const id = await write(deps, p, { ...item, action: 'import' });
-        ids.push(id);
-      }
-    } else {
-      const id = await write(deps, p, q);
+      const id = await write(deps, p, { ...command, action: q.action });
       ids.push(id);
     }
     return { ids };
   }, SERIALIZABLE);
   if (['create', 'update', 'approve', 'restore', 'merge'].includes(q.action)) {
-    const items = await read(deps, p, { action: 'list', id: result.ids[0] });
+    const rows = await visibleRows(
+      deps,
+      p,
+      { action: 'list' },
+      { ids: result.ids }
+    );
+    const items = rows.map(row => decode(deps, row));
     await similarities(deps, items);
   }
   return result;
@@ -109,22 +128,30 @@ const change = async (deps, p, q) => {
  * ReturnType<typeof facets>['facets'] }>} One page with totals for the whole selection.
  */
 const list = async (deps, p, q) => {
-  const rows = await read(deps, p, q);
+  const rows = await selection(deps, p, q);
   const start = q.offset ?? 0;
-  const items = rows.slice(start, start + (q.limit ?? 25));
+  const page = rows.slice(start, start + (q.limit ?? 25));
+  const full = await visibleRows(deps, p, q, {
+    ids: page.map(({ row }) => row.id),
+  });
+  // An edit between selection and hydration may no longer match the search.
+  const seals = new Map(page.map(({ row, entry }) => [row.id, entry.seal]));
+  const items = full
+    .filter(row => seals.get(row.id)?.equals(row.tag))
+    .map(row => decode(deps, row));
   await trackPersonal(deps, p, items);
   // Only a person merges, and neither the totals nor a job's page offers it.
   const plain = p.proposal || q.facets || q.jobId;
   /** @type {Awaited<ReturnType<typeof withRepeats>>} */
   let shown = items;
   if (!plain) {
-    shown = await withRepeats(deps, p, items);
+    shown = await withRepeats(deps, p, { items, q, rows });
   }
   return {
     items: shown,
     total: rows.length,
     ...facets(rows, q.facets, p.proposal),
-    reviewCount: rows.filter(item => item.needsReview).length,
+    reviewCount: rows.filter(item => item.entry.needsReview).length,
     admin: p.admin,
     personal: Boolean(p.person),
   };
@@ -240,6 +267,9 @@ const context = async (deps, job) => {
  */
 const chat = async (deps, person, text) => {
   const config = await deps.settings.get('swarm');
+  if (!config.memoryTokens) {
+    return '';
+  }
   const rows = await read(
     deps,
     {
@@ -252,12 +282,9 @@ const chat = async (deps, person, text) => {
     },
     { action: 'list', status: 'active' }
   );
-  if (!config.memoryTokens) {
-    return '';
-  }
   const items = rows.filter(item => !item.needsReview);
   const scores = await similarities(deps, items, text);
-  const found = rankContext(items, text, config.memoryTokens, scores);
+  const found = await rankContext(items, text, config.memoryTokens, scores);
   for (const { item } of found.included) {
     await markUsed(deps, item.id);
   }

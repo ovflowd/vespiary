@@ -1,4 +1,3 @@
-import { isGranted } from '#access/groups.mjs';
 import { can } from '#access/index.mjs';
 import { actorName } from '#core/actors.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
@@ -7,6 +6,7 @@ import { toJson } from '#store/columns.mjs';
 
 import { create } from './approval-create.mjs';
 import {
+  assertAnswersSome,
   assertNotOwnProgram,
   checkSelfDecision,
   isForOwners,
@@ -234,16 +234,7 @@ const decide = async (deps, ref, given) => {
   const decided = await deps.tx.run(async () => {
     const decision = await withCurrentRights(deps, given);
 
-    // Refused before the approval is read, so this tells nobody what exists.
-    const some =
-      can(decision, 'instance.owner') ||
-      isGranted(decision, 'approve') ||
-      isGranted(decision, 'steer') ||
-      isGranted(decision, 'manage');
-
-    if (!some) {
-      throw forbidden('only people who may approve can decide approvals');
-    }
+    assertAnswersSome(decision, 'decide');
 
     const row = await getRow(deps, ref);
     const approval = toApproval(row);
@@ -328,6 +319,83 @@ const approveSelected = (deps, id, batch, actor) =>
   });
 
 /**
+ * Closes a pending approval without choosing any answer, because it no longer
+ * matters. It ends as cancelled, so whatever waits on it takes it as no.
+ * Whoever may answer it may dismiss it, and nobody else: one's own program may
+ * not either. Its decision key stays taken, so what filed it under that key
+ * finds this one again instead of asking anew.
+ *
+ * @param {ApprovalsDeps} deps - The store, transactor and clock
+ * @param {string} idOrRef - The id or ref
+ * @param {Omit<ApprovalDecision, 'approve'>} given - Who dismisses it
+ * @returns {Promise<Approval>} The dismissed approval
+ */
+const dismiss = async (deps, idOrRef, given) => {
+  const { store, tx, clock } = deps;
+
+  const dismissed = await tx.run(async () => {
+    const actor = await withCurrentRights(deps, { ...given, approve: false });
+    assertAnswersSome(actor, 'dismiss');
+
+    const row = await getRow(deps, idOrRef);
+    const approval = toApproval(row);
+
+    await assertMayDecide(deps, approval, actor);
+
+    if (approval.state !== 'pending') {
+      throw conflict(`approval ${approval.ref} is already ${approval.state}`);
+    }
+    if (approval.expiresAt <= clock.now()) {
+      await expireRow(deps, approval);
+
+      return { expired: approval.ref };
+    }
+
+    await assertNotOwnProgram(deps, row, actor);
+
+    const result = await store.run(
+      "UPDATE approvals SET state = 'cancelled', decided_by = ?, decided_via = ?, decider_person_id = ?, decided_at = ?, detail = ? WHERE id = ? AND state = 'pending'",
+      [
+        actor.by,
+        actor.via,
+        actor.personId ?? null,
+        clock.now(),
+        toJson({ ...approval.detail, dismissed: true }),
+        approval.id,
+      ]
+    );
+    if (result.changes === 0) {
+      throw conflict(`approval ${approval.ref} was decided concurrently`);
+    }
+
+    await settleRequest(deps, approval.ref, 'cancelled', actor);
+    await tx.append(
+      'approval.decided',
+      { kind: 'approval', id: approval.id },
+      {
+        approvalId: approval.id,
+        ref: approval.ref,
+        kind: approval.kind,
+        approved: false,
+        state: 'cancelled',
+        dismissed: true,
+        by: actor.by,
+        via: actor.via,
+        jobId: approval.jobId,
+      }
+    );
+
+    return { id: approval.id };
+  });
+
+  if ('expired' in dismissed) {
+    throw conflict(`approval ${dismissed.expired} has expired`);
+  }
+
+  return get(deps, dismissed.id);
+};
+
+/**
  * Withdraws a pending approval.
  *
  * @param {ServiceDeps} deps - The store, transactor and clock
@@ -386,7 +454,7 @@ export const cancel = async (deps, idOrRef, actor) => {
  * typeof decisionAnswers, recordDecisionWake: typeof recordDecisionWake, list:
  * typeof list, pending: typeof pending, scopeOf: typeof scopeOf, decide: typeof decide, approveSelected:
  * typeof approveSelected, listRules: typeof listRules, saveRule: typeof
- * saveRule, revokeRule: typeof revokeRule, cancel: typeof cancel, expireDue:
+ * saveRule, revokeRule: typeof revokeRule, cancel: typeof cancel, dismiss: typeof dismiss, expireDue:
  * typeof expireDue, waitFor: typeof waitFor, addMessage: typeof addMessage,
  * findByMessage: typeof findByMessage, countPending: typeof countPending,
  * projectOf: typeof projectOf }>} The approval operations with their services
@@ -425,6 +493,7 @@ export const createApprovalsService = (
       saveRule,
       revokeRule,
       cancel,
+      dismiss,
       expireDue,
       waitFor,
       addMessage,

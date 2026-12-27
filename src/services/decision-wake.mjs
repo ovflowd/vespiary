@@ -11,7 +11,7 @@ import { decisionDetail } from './decisions.mjs';
  * @param {string} actor - Orchestrator identity
  * @returns {Promise<{ ref: string, summary: string, state: Approval['state'],
  * choice: string | undefined, note: string | undefined, workRef: string |
- * undefined, decision: boolean }[]>} Up to 20 answers not yet delivered, oldest
+ * undefined, decision: boolean, dismissed?: boolean }[]>} Up to 20 answers not yet delivered, oldest
  * first.
  */
 export const decisionAnswers = async ({ store }, actor) => {
@@ -31,6 +31,7 @@ export const decisionAnswers = async ({ store }, actor) => {
       note,
       workRef: work_ref,
       decision: true,
+      ...(approval.dismissed && { dismissed: true }),
     };
   });
 };

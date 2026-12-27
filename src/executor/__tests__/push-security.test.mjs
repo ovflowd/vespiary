@@ -85,3 +85,84 @@ for (const rejectCleanup of [false, true]) {
     );
   });
 }
+
+it('checks the current project patterns again on a deferred custom push', async t => {
+  const { pushJob } = await import('../push-job.mjs');
+  const h = await createExecutorHarness();
+  const source = await createSourceRepo();
+  h.track(source);
+  const executor = h.executor();
+  cleanupExecutors(t, h, executor);
+  const branch = 'feat/ui-tabs';
+  const providerOverrides = { jobBranchPatterns: ['feat/ui-*'] };
+  const project = await h.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: `file://${source}`,
+    defaultBranch: 'main',
+    providerOverrides,
+    setupCommand: 'echo generated > setup-output.txt',
+  });
+  const job = await h.services.queue.enqueue(
+    {
+      project: 'demo',
+      title: 'Edit',
+      prompt: 'Go.',
+      branch,
+      provider: 'claude',
+    },
+    { by: 'test' }
+  );
+  await executor.start();
+  const done = await waitForState(h.services, job.id, [
+    'succeeded',
+    'failed',
+    'parked',
+  ]);
+  assert.equal(done.state, 'succeeded', done.error ?? '');
+  await h.services.projects.update(project.id, { providerOverrides: {} });
+  const sent = await pushJob(h.ctx, job.id);
+  assert.equal(sent.metadata.pushed, true);
+  assert.equal(sent.branch, `vespiary/${job.id}`);
+  assert.equal(git(source, ['branch', '--list', branch]), '');
+  assert.equal(git(source, ['rev-parse', sent.branch]), done.metadata.commit);
+});
+
+it('keeps an allowed custom name on a deferred push', async t => {
+  const { pushJob } = await import('../push-job.mjs');
+  const h = await createExecutorHarness();
+  const source = await createSourceRepo();
+  h.track(source);
+  const executor = h.executor();
+  cleanupExecutors(t, h, executor);
+  const branch = 'feat/ui-tabs';
+  await h.services.projects.create({
+    name: 'demo',
+    sourceKind: 'git',
+    source: `file://${source}`,
+    defaultBranch: 'main',
+    providerOverrides: { jobBranchPatterns: ['feat/ui-*'] },
+    setupCommand: 'echo generated > setup-output.txt',
+  });
+  const job = await h.services.queue.enqueue(
+    {
+      project: 'demo',
+      title: 'Edit',
+      prompt: 'Go.',
+      branch,
+      provider: 'claude',
+    },
+    { by: 'test' }
+  );
+  await executor.start();
+  const done = await waitForState(h.services, job.id, [
+    'succeeded',
+    'failed',
+    'parked',
+  ]);
+  assert.equal(done.state, 'succeeded', done.error ?? '');
+  const sent = await pushJob(h.ctx, job.id);
+  assert.equal(sent.metadata.pushed, true);
+  assert.equal(sent.branch, branch);
+  assert.equal(git(source, ['rev-parse', branch]), done.metadata.commit);
+});

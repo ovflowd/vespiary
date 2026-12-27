@@ -81,6 +81,18 @@ export default {
   },
 };
 
+/** @param {any} canvas - Story canvas
+ * @param {string} name - The choice to pick in the card's list */
+const pick = async (canvas, name) => {
+  const open = canvas.queryByRole('button', { name: 'Choose K7Q2' });
+  if (open) {
+    await userEvent.click(open);
+  }
+  const choice = await canvas.findByRole('radio', { name });
+  await userEvent.click(choice);
+  await userEvent.click(canvas.getByRole('button', { name: 'Continue' }));
+};
+
 /** @type {StoryObj<typeof ChooseDecision>} */
 export const Pending = {
   play: async ({ canvas }) => {
@@ -128,7 +140,7 @@ export const LongCommands = {
 /** @type {StoryObj<typeof ChooseDecision>} */
 export const Accept = {
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'Add checks' }));
+    await pick(canvas, 'Add checks');
     const dialog = await canvas.findByRole('dialog');
     await expect(dialog).toHaveTextContent(consequence);
     // The card was never opened, so this is where the commands are read.
@@ -169,7 +181,7 @@ export const Answered = {
  */
 export const Confirming = {
   play: async ({ canvas }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'Add checks' }));
+    await pick(canvas, 'Add checks');
     const dialog = await canvas.findByRole('dialog');
     await expect(within(dialog).getByText('npm test')).toBeVisible();
   },

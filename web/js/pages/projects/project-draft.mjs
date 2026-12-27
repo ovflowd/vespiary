@@ -12,6 +12,13 @@ import { accountOnHost, saveAccount } from './project-git.mjs';
 
 /** @import { ProjectGit } from './project-git.mjs' */
 
+/**
+ * @param {string} text - Owner's comma-separated list
+ * @returns {string[] | undefined} Omit the setting when cleared
+ */
+const parsePatterns = text =>
+  text.trim() ? text.split(',').map(name => name.trim()) : undefined;
+
 /** @param {any} project - Saved project
  * @param {Record<string, any>} patch - Changed fields
  * @param {Record<string, any>} values - Captured form
@@ -44,11 +51,17 @@ const patchBody = (project, patch, values) => {
     result.sync = syncBody(values);
   }
   if (
-    ['preferences', 'policy', 'mergeQueue', 'rules'].some(key => key in patch)
+    ['preferences', 'policy', 'mergeQueue', 'rules', 'jobBranchPatterns'].some(
+      key => key in patch
+    )
   ) {
     result.providerOverrides = {
       ...values.preferences,
       rules: values.rules,
+      jobBranchPatterns:
+        'jobBranchPatterns' in patch
+          ? parsePatterns(values.jobBranchPatterns)
+          : project.providerOverrides.jobBranchPatterns,
       gitPolicy: JSON.parse(values.policy),
       mergeQueue: values.mergeQueue,
     };
@@ -74,10 +87,13 @@ const projectDraft = (project, account) => ({
   account,
   preferences: Object.fromEntries(
     Object.entries(project.providerOverrides ?? {}).filter(
-      ([key]) => !['gitPolicy', 'mergeQueue', 'rules'].includes(key)
+      ([key]) =>
+        !['gitPolicy', 'mergeQueue', 'rules', 'jobBranchPatterns'].includes(key)
     )
   ),
   rules: project.providerOverrides?.rules,
+  jobBranchPatterns:
+    project.providerOverrides?.jobBranchPatterns?.join(', ') ?? '',
   mergeQueue: project.providerOverrides?.mergeQueue,
   pushBranches: project.pushBranches,
   labels: project.labels,

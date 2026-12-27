@@ -232,8 +232,8 @@ export const countedApprovals = async (
 
 /** @param {Request} request - Answered request about landing this work
  * @returns {{held:boolean,no:boolean}} Whether it stops a standing approval, as
- * every answer but yes does, and whether it is a no. An approval of something
- * else is none */
+ * every answer but yes and a dismissal do, and whether it is a no. An approval
+ * of something else is none, nor is a dismissal */
 const answerOf = request => {
   const { options, choice } = decisionDetail(request);
   // A job files other requests with any detail it likes.
@@ -244,7 +244,10 @@ const answerOf = request => {
   const yes = picked?.action?.type === 'land';
   const denied = request.state === 'denied';
   const other = request.state === 'approved' && !yes;
-  return { held: denied || other, no: denied || (decision && other) };
+  return {
+    held: denied || other || request.dismissed === true,
+    no: denied || (decision && other),
+  };
 };
 
 /** @param {ModuleContext} ctx - Daemon

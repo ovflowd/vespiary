@@ -143,7 +143,10 @@ const registerAdd = (io, queue) => {
       "run on a GPU node; its containers get the GPU (the 'gpu' label)"
     )
     .option('--base-ref <ref>', 'branch, tag or commit to start from')
-    .option('--branch <name>', 'branch to create (default: vespiary/<job-id>)')
+    .option(
+      '--branch <name>',
+      'branch to create (default: vespiary/<job-id>, custom pushes require project jobBranchPatterns)'
+    )
     .option('--node <id>', 'run only on this node')
     .option(
       '--max-attempts <n>',

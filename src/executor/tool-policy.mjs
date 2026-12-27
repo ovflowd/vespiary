@@ -36,7 +36,7 @@ async function askOwner(services, jobId, detail) {
       detail,
       timeoutSec: 50,
     },
-    { system: true }
+    { system: true, repeatable: true }
   );
   const { state } = await services.approvals.waitFor(approval.id, 50000);
   return state;

@@ -50,7 +50,12 @@ const DECISION_OPTIONS = [
  */
 const HistoryRow = ({ approval }) =>
   html`<tr>
-    <td><${ApprovalState} state=${approval.state} /></td>
+    <td>
+      <${ApprovalState}
+        state=${approval.state}
+        dismissed=${approval.dismissed}
+      />
+    </td>
     <th scope="row">
       <a href=${href(approvalPath(approval.ref))}
         >${historySummary(approval)}</a

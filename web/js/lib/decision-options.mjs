@@ -64,18 +64,3 @@ export const mayChoose = (landingDenied, type) =>
  * @returns {boolean} Whether it cannot be sent without a note */
 export const needsNote = ({ label, action }) =>
   action?.type === 'request_clarification' || label === NOTE_CHOICE;
-
-/** Two short choices that need nothing else fit beside the title. Any other
- * request lists them, each with its consequence.
- * @param {DecisionOption[]} options - Every choice of the request
- * @param {boolean} quoted - Whether the orchestrator worded the landing request
- * @returns {boolean} Whether the choices are buttons */
-export const isShort = (options, quoted) => {
-  const labels = options.map(option => optionLabel(option, quoted));
-  return (
-    options.length <= 2 &&
-    !options.some(needsNote) &&
-    labels.every(label => label.length <= 24) &&
-    labels.join('').length <= 40
-  );
-};

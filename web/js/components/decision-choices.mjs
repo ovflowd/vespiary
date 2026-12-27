@@ -10,37 +10,11 @@ import { html } from '../lib/html.mjs';
 import { FROM_ORCHESTRATOR } from '../lib/landing-change.mjs';
 import { usePrefixedId } from '../lib/use-prefixed-id.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
+import { SplitButton } from './split-button.mjs';
 import { Badge } from './ui/badge.mjs';
 
 /** @import { DecisionDetail, DecisionOption } from '../lib/decision-options.mjs' */
 /** @import { Markup } from '../types.d.ts' */
-
-/**
- * @param {{note:string, onInput:(note:string)=>void, required?:boolean}} props - The note, and whether the picked choice needs one
- * @returns {Markup} Markup for the field.
- */
-export const Note = ({ note, onInput, required = false }) => {
-  const id = usePrefixedId('decision-note');
-  const field = useRef(/** @type {HTMLTextAreaElement|null} */ (null));
-  // `required` alone would take a note of spaces.
-  useLayoutEffect(() => {
-    field.current?.setCustomValidity(
-      required && !note.trim() ? 'Write the note for this choice.' : ''
-    );
-  }, [note, required]);
-  return html`<div class="field">
-    <label for=${id}>Note (${required ? 'required' : 'optional'})</label>
-    <textarea
-      id=${id}
-      ref=${field}
-      rows="2"
-      maxlength="4000"
-      required=${required}
-      value=${note}
-      onInput=${(/** @type {Event} */ event) => onInput(/** @type {HTMLTextAreaElement} */ (event.currentTarget).value)}
-    ></textarea>
-  </div>`;
-};
 
 /** What a choice is called, how it is marked and what it does.
  * @param {{detail:DecisionDetail, option:DecisionOption, label:string, id:string}} props - The choice, its name in words and the ids a control refers to
@@ -58,30 +32,6 @@ const Choice = ({ detail, option, label, id }) =>
       ${actionDescription(option.action) && html`<span class="small muted">${actionDescription(option.action)}</span>`}
     </span>
   </span>`;
-
-/**
- * @param {{detail:DecisionDetail,quoted:boolean}} props - Effects of each available choice, and whether the orchestrator worded them
- * @returns {Markup} Markup for the list of consequences.
- */
-export const Consequences = ({ detail, quoted }) => {
-  const id = usePrefixedId('choice');
-  return html`<div>
-    ${quoted && html`<p class="eyebrow">${FROM_ORCHESTRATOR}</p>`}
-    <ul class="stack decision-text">
-      ${detail.options.map(
-        (option, index) =>
-          html`<li key=${option.label}>
-            <${Choice}
-              detail=${detail}
-              option=${option}
-              label=${option.label}
-              id=${`${id}-${index}`}
-            />
-          </li>`
-      )}
-    </ul>
-  </div>`;
-};
 
 /** The choices as radio buttons, each with what it does.
  * @param {{detail:DecisionDetail, quoted:boolean, picked?:DecisionOption, open:(option:DecisionOption)=>boolean, onPick:(label:string)=>void}} props - The request, the picked choice, which this person may pick and what picks one
@@ -116,19 +66,50 @@ const Choices = ({ detail, quoted, picked, open, onPick }) => {
   </fieldset>`;
 };
 
+/** The list's way on: without a note, or with one to write first. A choice
+ * that needs its note goes straight to writing it.
+ * @param {{denied?:string|null, required:boolean, go:(withNote:boolean)=>Promise<void>}} props - Why this person cannot continue, whether the picked choice needs a note and what continues
+ * @returns {Markup} Markup for the button.
+ */
+const Continue = ({ denied, required, go }) => {
+  if (denied || required) {
+    return html`<${ActionButton}
+      class="primary small"
+      denied=${denied}
+      opensDialog
+      onClick=${() => go(required)}
+      >Continue<//
+    >`;
+  }
+  return html`<${SplitButton}
+    label="Continue"
+    menuLabel="More ways to continue"
+    variant="primary"
+    small
+    onClick=${() => go(false)}
+    menu=${html`<button
+      type="button"
+      class="small ghost"
+      onClick=${() => go(true)}
+    >
+      Continue with a note
+    </button>`}
+    >Continue<//
+  >`;
+};
+
 /**
- * The choices to pick one from, the note beside them and one button, which
- * leads to the confirmation.
+ * The choices to pick one from and one button, which leads to the
+ * confirmation.
  *
- * @param {{detail:DecisionDetail, quoted:boolean, note:string, onNote:(note:string)=>void, choose:(option:DecisionOption)=>Promise<void>, denied?:string|null, landingDenied?:string}} props - The request, the draft note and what this person may pick
+ * @param {{detail:DecisionDetail, quoted:boolean, choose:(option:DecisionOption)=>Promise<void>, write:(option:DecisionOption)=>void, denied?:string|null, landingDenied?:string}} props - The request, what sends a choice, what opens its note and what this person may pick
  * @returns {Markup} Markup for the form.
  */
 export const ChoiceForm = ({
   detail,
   quoted,
-  note,
-  onNote,
   choose,
+  write,
   denied,
   landingDenied,
 }) => {
@@ -139,9 +120,15 @@ export const ChoiceForm = ({
   const open = ({ action }) =>
     !denied && mayChoose(landingDenied, action?.type);
   const option = detail.options.find(o => o.label === picked && open(o));
-  /** Ask the browser to point at what is missing, else go on. */
-  const submit = async () => {
-    if (form.current?.reportValidity() && option) {
+  /** Ask the browser to point at what is missing, else go on.
+   * @param {boolean} withNote - Whether to write a note first */
+  const go = async withNote => {
+    if (!form.current?.reportValidity() || !option) {
+      return;
+    }
+    if (withNote) {
+      write(option);
+    } else {
       await choose(option);
     }
   };
@@ -157,36 +144,45 @@ export const ChoiceForm = ({
       open=${open}
       onPick=${setPicked}
     />
-    <div class="stack">
-      ${detail.options.some(open) && html`<${Note} note=${note} onInput=${onNote} required=${!!option && needsNote(option)} />`}
-      <div class="actions">
-        <${ActionButton}
-          class="primary"
+    ${
+      (denied || detail.options.some(open)) &&
+      html`<div class="actions control-row" data-size="small">
+        <${Continue}
           denied=${denied}
-          opensDialog
-          onClick=${submit}
-          >Continue<//
-        >
-      </div>
-    </div>
+          required=${!!option && needsNote(option)}
+          go=${go}
+        />
+      </div>`
+    }
   </form>`;
 };
 
 /** Opens the request at its list of choices.
- * @param {{of:string, expanded:boolean, onOpen:()=>void, hasNote:boolean, denied?:string|null}} props - The request, whether it is open already and what opens it
- * @returns {Markup} Markup for the button, or no content once the list shows.
+ * @param {{of:string, expanded:boolean, onOpen:()=>void, hasNote:boolean, denied?:string|null, dismiss?:Markup|null}} props - The request, whether it is open already, what opens it and what closes it unanswered
+ * @returns {Markup} Markup for the buttons, or no content when there are none.
  */
-export const ChooseButton = ({ of, expanded, onOpen, hasNote, denied }) =>
-  !expanded &&
+export const ChooseButton = ({
+  of,
+  expanded,
+  onOpen,
+  hasNote,
+  denied,
+  dismiss,
+}) =>
+  (!expanded || dismiss) &&
   html`<div class="row approval-actions control-row" data-size="small">
-    ${hasNote && html`<span class="small">Note attached</span>`}
-    <${ActionButton}
-      class="small"
-      label=${`Choose ${of}`}
-      denied=${denied}
-      onClick=${onOpen}
-      >Choose<//
-    >
+    ${!expanded && hasNote && html`<span class="small">Note attached</span>`}
+    ${
+      !expanded &&
+      html`<${ActionButton}
+        class="small"
+        label=${`Choose ${of}`}
+        denied=${denied}
+        onClick=${onOpen}
+        >Choose<//
+      >`
+    }
+    ${dismiss}
   </div>`;
 
 /** Opens a request at its list of choices, the keyboard on the first one.

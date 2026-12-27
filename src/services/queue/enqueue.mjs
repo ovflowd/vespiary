@@ -12,7 +12,12 @@ import { toJson } from '#store/columns.mjs';
 import { ISSUE_REQUESTS_NAMESPACE, JOB_PROMPT_MAX } from '../constants.mjs';
 import { prioritySchema } from '../input-schemas.mjs';
 import { linkInput } from '../issues/references.mjs';
-import { checkRequestedBranch, publishableBranch } from '../job-branch.mjs';
+import {
+  allowsJobBranch,
+  checkRequestedBranch,
+  projectJobBranches,
+  publishableBranch,
+} from '../job-branch.mjs';
 import { setValue } from '../kv.mjs';
 import { pinReview } from '../merge-policy.mjs';
 import { pushesBranches } from '../project-model.mjs';
@@ -85,7 +90,11 @@ async function jobTarget(deps, data, actor, { project, provider, mode, id }) {
   if (
     mode === 'rw' &&
     data.branch &&
-    !publishableBranch(id, data.branch, data.branch)
+    !publishableBranch(id, data.branch, data.branch) &&
+    !(
+      project.defaultBranch &&
+      allowsJobBranch(data.branch, projectJobBranches(project))
+    )
   ) {
     // A standalone primary can also lease to satellites. Every cluster
     // worker publishes Git projects even if automatic pushing is off.

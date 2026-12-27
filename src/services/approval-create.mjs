@@ -1,10 +1,12 @@
+import { isDeepStrictEqual } from 'node:util';
+
 import { ID_PREFIX } from '#core/constants.mjs';
 import { conflict, forbidden, invalid, notFound } from '#core/errors.mjs';
 import { newApprovalRef, newId } from '#core/ids.mjs';
 import { parseInput } from '#core/validation.mjs';
 import { displayCommand } from '#security/call-text.mjs';
 import { MASKED_TOKEN } from '#security/patterns.mjs';
-import { toJson } from '#store/columns.mjs';
+import { fromJson, toJson } from '#store/columns.mjs';
 import { forUpdate } from '#store/sql.mjs';
 
 import { expireRow } from './approval-expiry.mjs';
@@ -216,15 +218,63 @@ const expireDecisionKey = async (deps, key, now) => {
   }
 };
 
+/** Finds the same request that somebody dismissed, for as long as it would have
+ * stayed open, so that whoever asks in a loop does not put it straight back. A
+ * question read off the orchestrator's reply is the same one whatever stands
+ * around it.
+ * @param {ApprovalsDeps} deps - Approval store
+ * @param {z.output<typeof createApprovalSchema>} data - What is asked now
+ * @param {{ system?: boolean, repeatable?: boolean, projectId?: string }} origin
+ * - Who files it, and the project of a confirmation
+ * @param {number} now - Current time
+ * @returns {Promise<string|undefined>} Id of the dismissed request */
+const dismissedTwin = async ({ store }, data, origin, now) => {
+  // What a person asks for anew, such as an upgrade, is asked anew.
+  if (origin.system && !origin.repeatable) {
+    return;
+  }
+  const rows = await store.all(
+    "SELECT id, job_id, project_id, detail FROM approvals WHERE state = 'cancelled' AND kind = ? AND requested_by = ? AND summary = ? AND expires_at > ?",
+    [data.kind, data.requestedBy, data.summary, now]
+  );
+  const asked = JSON.parse(String(toJson(data.detail)));
+  const twin = rows.find(row => {
+    const { dismissed, ...detail } = fromJson(row.detail, {});
+    return (
+      dismissed === true &&
+      (row.job_id ?? null) === (data.jobId ?? null) &&
+      (row.project_id ?? null) === (origin.projectId ?? null) &&
+      ((asked.detected === true && detail.detected === true) ||
+        isDeepStrictEqual(detail, asked))
+    );
+  });
+  return twin?.id;
+};
+
+/** Refuses a kind this caller may not file.
+ * @param {z.output<typeof createApprovalSchema>} data - What is asked
+ * @param {{ system?: boolean }} origin - Who files it */
+const assertKindFiled = (data, origin) => {
+  if (SYSTEM_KINDS.has(data.kind) && !origin.system) {
+    throw invalid(`approval kind ${data.kind} is reserved for Vespiary itself`);
+  }
+
+  if (data.kind === 'land' && !data.detail.queue) {
+    throw forbidden('Unbound Land requests are disabled');
+  }
+};
+
 /**
  * Files an approval for humans to decide.
  *
  * @param {ApprovalsDeps} deps - The store, transactor, clock and settings
  * @param {z.input<typeof createApprovalSchema>} input - What needs approving
- * @param {{ system?: boolean, silent?: boolean, escalatedBy?: string, decisionKey?: string, reviewSeriesId?: string, decisionRecipient?: string, projectId?: string }} [origin] - Trusted
+ * @param {{ system?: boolean, repeatable?: boolean, silent?: boolean, escalatedBy?: string, decisionKey?: string, reviewSeriesId?: string, decisionRecipient?: string, projectId?: string }} [origin] - Trusted
  * daemon context for a reserved kind or an escalated decision, and the project
- * a confirmation without a job acts on
- * @returns {Promise<Approval>} The pending approval
+ * a confirmation without a job acts on. `repeatable` marks what a program
+ * files by itself
+ * @returns {Promise<Approval>} The pending approval, or the dismissed one that
+ * asked the same
  */
 export const create = async (deps, input, origin = {}) => {
   const { store, tx, clock, settings } = deps;
@@ -233,13 +283,7 @@ export const create = async (deps, input, origin = {}) => {
   if (!origin.system) {
     scrubRequest(data);
   }
-  if (SYSTEM_KINDS.has(data.kind) && !origin.system) {
-    throw invalid(`approval kind ${data.kind} is reserved for Vespiary itself`);
-  }
-
-  if (data.kind === 'land' && !data.detail.queue) {
-    throw forbidden('Unbound Land requests are disabled');
-  }
+  assertKindFiled(data, origin);
   await assertJobExists(deps, data.jobId);
 
   const messaging = await settings.get('messaging');
@@ -247,9 +291,13 @@ export const create = async (deps, input, origin = {}) => {
   const id = newId(ID_PREFIX.approval);
 
   const storedId = await tx.run(async () => {
-    const ref = await uniqueRef(deps);
     const now = clock.now();
     const expiresAt = now + timeoutMs;
+    const twin = await dismissedTwin(deps, data, origin, now);
+    if (twin) {
+      return twin;
+    }
+    const ref = await uniqueRef(deps);
     await expireDecisionKey(deps, origin.decisionKey, now);
     await assertFewOpen(deps, data.requesterId, origin);
 

@@ -32,6 +32,13 @@ describe('ApprovalState', () => {
     assert.equal(node.props.children, 'Withdrawn');
   });
 
+  it('reads one that a person dismissed as dismissed', () => {
+    const node = /** @type {any} */ (
+      ApprovalState({ state: 'cancelled', dismissed: true })
+    );
+    assert.equal(node.props.children, 'Dismissed');
+  });
+
   it('tints approved and denied, and leaves pending to StateBadge', () => {
     const tone = (/** @type {string} */ state) =>
       /** @type {any} */ (ApprovalState({ state })).props.tone;

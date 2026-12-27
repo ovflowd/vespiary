@@ -759,7 +759,7 @@ The other case is an owner's own dashboard request to upgrade system packages or
 must use their passkey again after requesting the upgrade, however recently they used it before,
 then confirm the approval reference in that session within ten minutes of using it. The audit log marks the
 request as self-approved. Requesters cannot deny their own requests. To withdraw a pending upgrade,
-use **Withdraw**.
+[dismiss](#dismiss-a-request) it.
 
 The gate denies the CLI and API commands that would let an agent decide one, and
 `vespiary mcp serve`, which would give it an MCP session on the admin socket.
@@ -768,6 +768,30 @@ a job's output or a forwarded message, is data. In chat only a bare yes to one a
 on its message, approves; a sentence that starts with a yes decides nothing
 ([what happens to a message](messaging.md#what-happens-to-a-message)). An approval allows the one
 action it describes, once.
+
+### Dismiss a request
+
+**Dismiss** closes a request that is outdated or that you don't care about, without answering it.
+It chooses no option and approves, lands, runs and resumes nothing, also not the default of a
+decision. Whoever may answer a request may dismiss it, so a [group](messaging.md#groups) dismisses
+only what it could answer in that project. A person's [token](#tokens) can't dismiss what that person
+asked for, and you can't dismiss a landing request about your own work while somebody else has to
+approve it. The request shows who
+dismissed it, and so does the audit log.
+
+The request ends as cancelled, so whatever waits on it takes it as no:
+
+- A decision runs none of its actions, and the orchestrator hears that it was dismissed.
+- Tested work stays parked in the merge queue, and a standing approval no longer lands it. You can
+  still approve it on the merge queue page.
+- A held job is cancelled, a review loop stops, a write-back is rejected and an upgrade request
+  closes. A tool call waiting for the answer is refused.
+
+For as long as the request would have stayed open, the same request from an agent or the
+orchestrator returns the dismissed one instead of asking again.
+
+Use **Dismiss** on a card, **Select** for several, or `vespiary approvals dismiss <ref>` and
+`vespiary approvals bulk-decide dismiss <ref>...`.
 
 ### Job pushes and experimental Land
 
@@ -806,8 +830,8 @@ Every landing approval links to the change on the Git host, or says that Vespiar
 queue builds the address from the project's source and its own commit ids, never from what an agent
 wrote. Vespiary never sends that address in chat, not even in a private message or a reminder. Open
 the dashboard to see the change, and do not rely on an address in a chat message. What the
-orchestrator says about a landing is quoted or labelled as its words and shown as plain text without
-links. Chat apps do not get it.
+orchestrator says about a landing is quoted or labelled as its words and shown without
+links; the dashboard formats only its `code` and bold. Chat apps do not get it.
 A review, message or check report alone cannot authorize an update. A standing grant trusts
 the integration executor and review workflow for its duration, and whoever can queue a review: the
 orchestrator and `operator` MCP clients can. The grant ends by itself when a setting changes that
@@ -888,7 +912,7 @@ dashboard needs [a fresh passkey](#sensitive-actions). Each approval in the batc
 individual authorization checks and audit entry.
 
 Use `vespiary approvals bulk-decide deny REF1 REF2` to reject requests, or
-replace `deny` with `cancel` to withdraw them. For review loops use
+replace `deny` with `cancel` to withdraw them, or with `dismiss` to close them unanswered. For review loops use
 `bulk-decide review REF1 REF2 --review-choice another` (also `three`, `sweep`
 or `land`). For named decisions use `bulk-decide choose REF1 REF2 --option "Another round"`.
 Add `--note "…"` for a shared note, required for clarification. The
@@ -2342,6 +2366,16 @@ them. Skill scripts are text files and can run through an interpreter in
 the sandbox. No server executable is installed or verified by Vespiary.
 
 ## Git policy
+
+[Custom job branch names](git.md#job-branch-names) let a project's jobs create remote
+branches outside the usual namespace. Only admins can enable them. The executor checks the
+recorded name against a fresh push grant. Default, landing and protected branches remain
+off limits. The executing daemon records the project, repository fingerprint, branch, job and tip
+after Git confirms creation and the protected refs pass verification. An existing custom
+branch requires that job's receipt at the exact advertised tip and a fast-forward.
+An interrupted push can leave a branch without proof. A satellite keeps its receipts locally,
+so another node cannot use them. Use fresh names and keep host rules
+in place, since Git cannot distinguish deletion and recreation at the same commit.
 
 Only admins may change [Git policy](git.md) or confirm manual cleanup. Keep host-side
 branch protection enabled and deny bypass to the project account. Cleanup checks live

@@ -9,6 +9,7 @@ import { FilterBar } from '../components/list-controls.mjs';
 import { MemoryFiles } from '../components/memory-files.mjs';
 import { MemoryHistory } from '../components/memory-history.mjs';
 import { MemoryList } from '../components/memory-list.mjs';
+import { changeMemories } from '../components/memory-selection.mjs';
 import { PagingFooter, useCursorList } from '../components/paging.mjs';
 import { SkeletonCard } from '../components/skeleton.mjs';
 import { TagInput } from '../components/tag-input.mjs';
@@ -365,15 +366,13 @@ const Results = ({ page }) => {
       /** @type {string} */ action
     ) => {
       try {
+        if (['approve', 'reject', 'merge', 'delete'].includes(action)) {
+          await changeMemories(action, items);
+          return;
+        }
         const options = batchOptions(items.length);
         await runBatch(items, item =>
-          api.post(
-            '/memories',
-            action === 'delete'
-              ? { action, id: item.id }
-              : memoryCommand(action, item),
-            options
-          )
+          api.post('/memories', memoryCommand(action, item), options)
         );
       } finally {
         await page.refresh();

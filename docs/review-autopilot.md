@@ -162,7 +162,7 @@ automatically. Owners have 24 hours to choose.
   three rounds, even beyond the unattended ceiling.
 - **Another round** (`vespiary approvals approve REF`) allows one extra round for this item.
   If the next step is a fix, automatic fixes must be enabled.
-- **Accept findings and file follow-ups** (`vespiary approvals approve REF --land-as-is`)
+- **Accept findings** and file follow-ups (`vespiary approvals approve REF --land-as-is`)
   accepts the listed findings from the current completed review for this SHA and files the
   MINOR list on the original work item. This does not land the work: the merge queue still
   needs a fresh approved review, which **Request a fresh review** on the job page starts.

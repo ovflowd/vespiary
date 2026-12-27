@@ -186,7 +186,7 @@ export const REQUEST_OPERATIONS = [
     path: `${V1}/approvals/bulk-decide`,
     id: 'bulkDecide',
     tag: 'Approvals',
-    summary: 'Reject, withdraw or decide selected approvals',
+    summary: 'Reject, withdraw, dismiss or decide selected approvals',
     description:
       'Returns decided references and skipped IDs with reasons. Choosing an option takes what that option needs, withdrawing takes `manage` as for one approval. Landing a tested candidate requires a fresh dashboard passkey.',
     roles: ADMIN,
@@ -236,6 +236,19 @@ export const REQUEST_OPERATIONS = [
   decision('approve', 'Approve'),
   decision('deny', 'Deny'),
   decision('cancel', 'Cancel a pending approval'),
+  {
+    method: 'POST',
+    path: `${V1}/approvals/:ref/dismiss`,
+    id: 'dismissApproval',
+    tag: 'Approvals',
+    summary: 'Close a pending approval without answering it',
+    description:
+      "For whoever may answer it: `steer` for a decision, and what denying takes for any other approval. A person's token cannot dismiss what that person asked for. It ends as cancelled with `dismissed`, which approves nothing: whatever waits on it takes it as no.",
+    roles: ADMIN,
+    action: 'approve',
+    params: refParams,
+    body: 'none',
+  },
   {
     method: 'POST',
     path: `${V1}/approvals/:ref/choose`,

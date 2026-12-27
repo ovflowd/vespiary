@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 
 import { confirmAction } from '../../components/dialog.mjs';
 import { LandingChange } from '../../components/landing-change.mjs';
+import { NoteDialog } from '../../components/note-dialog.mjs';
 import { Card } from '../../components/ui/card.mjs';
 import { api } from '../../lib/api.mjs';
 import { REVIEW_CHOICES } from '../../lib/approvals.mjs';
@@ -27,7 +28,7 @@ import { deniedReason, isAdmin } from '../../lib/rights.mjs';
 /** @import { Markup } from '../../types.d.ts' */
 
 /** @import { DecisionOption } from '../../lib/decision-options.mjs' */
-/** @typedef {{label:string,action:'approve'|'deny'|'cancel'|'review'|'choose',reviewChoice?:string,option?:string,type?:string,count?:number}} Command */
+/** @typedef {{label:string,action:'approve'|'deny'|'dismiss'|'review'|'choose',reviewChoice?:string,option?:string,type?:string,count?:number,withNote?:boolean}} Command */
 /** @typedef {{ref:string, reason?:string}} Result */
 
 /** @param {any} row - Selected approval
@@ -43,6 +44,9 @@ const refusal = (row, { action, type }) => {
       row.detail?.landing &&
       (row.landingDenied ?? 'Choose Land tested commit for it instead')
     );
+  }
+  if (action === 'dismiss' && row.kind === DECISION_KIND && !isAdmin()) {
+    return 'Only owners and admins can answer decisions.';
   }
   return mayChoose(row.landingDenied, type) ? undefined : row.landingDenied;
 };
@@ -115,17 +119,13 @@ function commands(rows) {
   const items = rows.every(row => row.kind === DECISION_KIND)
     ? []
     : [{ label: 'Reject selected', action: 'deny' }];
+  const dismiss = offer(rows, { label: 'Dismiss selected', action: 'dismiss' });
   if (!isAdmin()) {
-    return items;
+    return [...items, ...dismiss];
   }
   items.unshift(
     ...offer(rows, { label: 'Approve selected', action: 'approve' })
   );
-  if (
-    rows.every(row => ![DECISION_KIND, 'approval', 'land'].includes(row.kind))
-  ) {
-    items.push({ label: 'Withdraw selected', action: 'cancel' });
-  }
   if (rows.every(row => row.kind === 'approval')) {
     for (const [reviewChoice, label] of REVIEW_CHOICES) {
       if (
@@ -139,7 +139,7 @@ function commands(rows) {
     }
     items.push({ label: 'Cancel loop', action: 'deny' });
   }
-  return [...items, ...sharedChoices(rows)];
+  return [...items, ...sharedChoices(rows), ...dismiss];
 }
 
 /** @param {any} row - Confirmed approval
@@ -157,48 +157,87 @@ function effect(row, command) {
   return row.summary;
 }
 
-/**
- * @param {{draft:string, required:boolean}} props - Where the shared note is kept and whether it must be filled
- * @returns {Markup} The batch note field with its required or optional label
+/** @param {Command} command - Shared decision
+ * @param {any[]} rows - Eligible for submission
+ * @returns {boolean} Whether any of them needs a note for this choice */
+const requiresNote = ({ option }, rows) =>
+  rows.some(row => options(row).some(o => o.label === option && needsNote(o)));
+
+/** A choice that can go either way is offered without a note and with one.
+ * @param {Command} command - Shared decision
+ * @param {any[]} rows - Selected approvals
+ * @returns {Command[]} The ways to take it */
+const ways = (command, rows) =>
+  command.action !== 'choose' || requiresNote(command, rows)
+    ? [command]
+    : [
+        command,
+        { ...command, label: `${command.label} with a note`, withNote: true },
+      ];
+
+/** The shared note, written in its dialog only when a decision takes one.
+ * @returns {{ask:(title:string, draft:string)=>Promise<boolean>, dialog:Markup|null}} What asks for it, answering whether to go on, and the dialog
  */
-const BatchNote = ({ draft, required }) => {
-  const [text, setText] = useState(() => requestDraft(draft).text);
-  return html`<label
-    >Note (${required ? 'required' : 'optional'})
-    <textarea
-      maxlength="4000"
-      required=${required}
-      value=${text}
-      onInput=${(/** @type {Event} */ event) => {
-        const input = /** @type {HTMLTextAreaElement} */ (event.currentTarget);
-        setText(input.value);
-        requestDraft(draft).setText(input.value);
-        input.setCustomValidity(
-          required && !input.value.trim()
-            ? 'Write the note for this choice.'
-            : ''
-        );
-      }}
-    ></textarea>
-  </label>`;
-};
+function useBatchNote() {
+  const [asking, setAsking] = useState(
+    /** @type {{title:string,draft:string,done:(go:boolean)=>void}|null} */ (
+      null
+    )
+  );
+  /** @param {string} title - The choice
+   * @param {string} draft - Where its note is kept
+   * @returns {Promise<boolean>} Whether a note was written and sent on */
+  const ask = (title, draft) => {
+    const { promise, resolve } = Promise.withResolvers();
+    setAsking({ title, draft, done: resolve });
+    return /** @type {Promise<boolean>} */ (promise);
+  };
+  /** @param {boolean} go - Whether to go on to the confirmation */
+  const finish = go => {
+    setAsking(null);
+    asking?.done(go);
+  };
+  const dialog =
+    asking &&
+    html`<${NoteDialog}
+      title=${asking.title}
+      note=${requestDraft(asking.draft).text}
+      onInput=${(/** @type {string} */ text) => requestDraft(asking.draft).setText(text)}
+      onSubmit=${() => finish(true)}
+      onClose=${() => finish(false)}
+    />`;
+  return { ask, dialog };
+}
+
+/** @param {{command:Command}} props - Shared decision
+ * @returns {Markup} What else to know before confirming it */
+const Warnings = ({ command: { action, reviewChoice } }) =>
+  html`${action === 'dismiss' && html`<p>Nothing is approved. Whatever waits on these takes it as no: a held job is cancelled and a review loop stops.</p>`}
+  ${action === 'approve' && html`<p>Each request uses its default option.</p>`}
+  ${reviewChoice === 'land' && html`<p>Accept outstanding findings on these commits and record the minor ones as follow-ups. The merge queue still needs a fresh approved review of each.</p>`}`;
 
 /** @param {Command} command - Shared decision
  * @param {any[]} rows - Eligible for submission
+ * @param {ReturnType<typeof useBatchNote>['ask']} ask - Opens the note
  * @returns {Promise<(
  * {approved: string[]; decided?: never} |
  * {approved?: never; decided: string[]}
  * ) & {skipped: {id: string; reason: string}[]} | null>}
  * The bulk approval result, or null when no decision was sent
  */
-async function submit(command, rows) {
-  const { action, reviewChoice, option, type, label } = command;
+async function submit(command, rows, ask) {
+  const { action, reviewChoice, option, type, label, withNote } = command;
   const passkey = action === 'approve' || type === 'land';
-  const required = rows.some(row =>
-    options(row).some(o => o.label === option && needsNote(o))
-  );
+  const noted = Boolean(option) && (withNote || requiresNote(command, rows));
   const ids = rows.map(row => row.id);
   const draft = batchDraftKey(option, ids);
+  if (noted) {
+    const written = await ask(label, draft);
+    if (!written) {
+      return null;
+    }
+  }
+  const note = noted ? requestDraft(draft).text.trim() : '';
   const confirmed = await confirmAction({
     title: `${label} (${rows.length})?`,
     danger: true,
@@ -206,12 +245,11 @@ async function submit(command, rows) {
     body: html`<p>
         Decisions cannot be undone. Requests that fail checks stay open.
       </p>
-      ${action === 'approve' && html`<p>Each request uses its default option.</p>`}
-      ${reviewChoice === 'land' && html`<p>Accept outstanding findings on these commits and record the minor ones as follow-ups. The merge queue still needs a fresh approved review of each.</p>`}
+      <${Warnings} command=${command} />
       <ul>
         ${rows.map(row => html`<li key=${row.id}><strong>${row.ref}</strong> ${effect(row, command)} ${type === 'land' && html`<${LandingChange} change=${changeOf(row)} commits=${commitsOf(row)} />`}</li>`)}
       </ul>
-      ${option && html`<${BatchNote} draft=${draft} required=${required} />`}`,
+      ${note && html`<p class="data-string">Note: ${note}</p>`}`,
   });
   if (!confirmed) {
     return null;
@@ -225,11 +263,29 @@ async function submit(command, rows) {
     action,
     reviewChoice,
     option,
-    note: submitted.note,
+    note: option ? note : undefined,
   });
   submitted.complete(result);
   return result;
 }
+
+/** @param {any[]} selected - Pending selection
+ * @param {(command:Command)=>Promise<void>} run - Confirms and submits one
+ * @returns {{label:string, icon:string, count:number|undefined, choice:boolean, run:()=>Promise<void>}[]} What the bar offers for it */
+const barActions = (selected, run) =>
+  commands(selected)
+    .flatMap(command => ways(command, selected))
+    .map(command => ({
+      label: command.label,
+      icon: ['deny', 'dismiss'].includes(command.action) ? 'close' : 'check',
+      count: command.count,
+      choice: command.action === 'choose',
+      /** Confirm and submit this decision.
+       * @returns {Promise<void>} A promise that settles when the selected bulk
+       * action finishes
+       */
+      run: () => run(command),
+    }));
 
 /** @param {{selected:any[],clear:()=>void}} bulk - Pending selection
  * @param {()=>Promise<void>} reload - Refresh approvals
@@ -243,6 +299,7 @@ async function submit(command, rows) {
 export function useApprovalBatch(bulk, reload, focus) {
   const [results, setResults] = useState(/** @type {Result[]} */ ([]));
   const { selected } = bulk;
+  const { ask, dialog } = useBatchNote();
   /** @param {Command} command - Confirm the snapshot once, preserving local drafts. */
   async function run(command) {
     const selection = new Map(selected.map(row => [row.id, row.ref]));
@@ -254,7 +311,8 @@ export function useApprovalBatch(bulk, reload, focus) {
     const included = new Set(ids);
     const result = await submit(
       command,
-      selected.filter(row => included.has(row.id))
+      selected.filter(row => included.has(row.id)),
+      ask
     );
     if (!result) {
       return;
@@ -278,18 +336,8 @@ export function useApprovalBatch(bulk, reload, focus) {
       focus();
     }
   }
-  const actions = commands(selected).map(command => ({
-    label: command.label,
-    icon: ['deny', 'cancel'].includes(command.action) ? 'close' : 'check',
-    count: command.count,
-    choice: command.action === 'choose',
-    /** Confirm and submit this decision.
-     * @returns {Promise<void>} A promise that settles when the selected bulk
-     * action finishes
-     */
-    run: () => run(command),
-  }));
-  const report =
+  const actions = barActions(selected, run);
+  const card =
     results.length > 0 &&
     html`<${Card} title="Decision results">
       <div role="status">
@@ -301,5 +349,6 @@ export function useApprovalBatch(bulk, reload, focus) {
         Dismiss results
       </button>
     <//>`;
+  const report = html`${card}${dialog}`;
   return { actions, report };
 }

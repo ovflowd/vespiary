@@ -23,6 +23,7 @@ export const AUDIT_ACTIONS = new Map([
   ['standing-approval.revoke', 'Revoked a standing approval'],
   ['approval.deny', 'Denied a request'],
   ['approval.cancel', 'Withdrew a request'],
+  ['approval.dismiss', 'Dismissed a request'],
   ['attachment.save', 'Saved an attachment'],
   ['attachment.discard', 'Discarded an attachment'],
   ['auth.invite.create', 'Invited a person'],

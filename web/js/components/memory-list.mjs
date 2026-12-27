@@ -1,7 +1,4 @@
-import { useRef } from 'preact/hooks';
-
 import { quoted } from '../lib/actors.mjs';
-import { useBulk } from '../lib/bulk.mjs';
 import { html } from '../lib/html.mjs';
 import { previewLink } from '../lib/job-references.mjs';
 import { scopes } from '../lib/memory-filters.mjs';
@@ -10,6 +7,7 @@ import { authState } from '../lib/session.mjs';
 import { ActionButton } from './buttons/action-button.mjs';
 import { countWords } from './count-label.mjs';
 import { ClampedMarkdown } from './markdown.mjs';
+import { useMemorySelection } from './memory-selection.mjs';
 import { ProjectLink } from './project-link.mjs';
 import { RowAction, RowActions } from './row-actions.mjs';
 import { Snippet } from './snippet.mjs';
@@ -19,7 +17,6 @@ import { Card } from './ui/card.mjs';
 import { Time } from './ui/time.mjs';
 import { UserLink } from './user-link.mjs';
 
-/** @import { BulkAction } from './bulk-action-bar.mjs' */
 /** @import { Pages } from '../lib/bulk.mjs' */
 /** @import { Project } from './project-link.mjs' */
 /** @import { Markup } from '../types.d.ts' */
@@ -85,7 +82,7 @@ const Actions = ({ item, edit, history, change }) => {
           />`
         : null
     }
-    ${action('delete', 'Delete', 'trash')}
+    ${item.status !== 'pending' && action('delete', 'Delete', 'trash')}
   <//>`;
 };
 
@@ -171,68 +168,6 @@ const Body = ({ item, openRouteLinksInNewTab }) =>
         compact=${true}
       />`;
 
-/**
- * @param {ListProps} props - Writable memories on this page
- * @returns {{ check: (row: any) => any; bar: any }} The row checkbox renderer and bulk controls for memories.
- */
-function useMemorySelection({ items, pages, personal, admin, applyBatch }) {
-  const bulk = useBulk(
-    'memories',
-    pages ?? items,
-    i => i.id,
-    i => i.title
-  );
-  /**
-   * @param {any} item - Memory row
-   * @returns {boolean | undefined} Whether the check passes for memory row.
-   */
-  const writable = item => (item.scope === 'person' ? personal : admin);
-  const allowed = bulk.selected.every(writable);
-  const actions = memoryActions(bulk, items, writable, applyBatch);
-  const allAllowed = items.every(writable);
-  const confirmed = useRef(/** @type {any[]} */ ([]));
-  return {
-    check: bulk.check,
-    bar: bulk.bar(
-      actions,
-      applyBatch && allowed
-        ? {
-            description:
-              'Permanently remove these memories and their contents.',
-            allReason: allAllowed ? undefined : 'Some memories are read-only.',
-            /**
-             * @param {boolean} all - Include remaining pages
-             * @returns {Promise<{ count: number; expected: string }>} Promise for the length.
-             */
-            preview: async all => {
-              let targets = bulk.selected;
-              if (all) {
-                targets = await bulk.allRows();
-              }
-              if (!targets.every(writable)) {
-                throw new Error('Some memories are read-only.');
-              }
-              confirmed.current = targets;
-              return {
-                count: targets.length,
-                expected: JSON.stringify(targets.map(item => item.id)),
-              };
-            },
-            /** @param {boolean} all - Entire filtered set
-             * @param {string} [expected] - Reviewed ids */
-            run: async (all, expected) => {
-              const targets = all ? confirmed.current : bulk.selected;
-              if (expected !== JSON.stringify(targets.map(item => item.id))) {
-                throw new Error('Review the selection again.');
-              }
-              await applyBatch(targets, 'delete');
-              bulk.clear();
-            },
-          }
-        : undefined
-    ),
-  };
-}
 /** Show references and their review state.
  * @param {ListProps} props - Visible records and allowed actions
  * @returns {Markup} Markup for the card, or no content when hidden.
@@ -292,65 +227,3 @@ export const MemoryList = ({
       })}
     </div>`;
 };
-
-/** @param {{selected:any[],clear:()=>void}} bulk - Captured selection
- * @param {any[]} items - Visible memories
- * @param {(item:any)=>boolean|undefined} writable - Row permission
- * @param {ListProps['applyBatch']} applyBatch - Batch writer
- * @returns {BulkAction[]} Permitted state changes */
-function memoryActions(bulk, items, writable, applyBatch) {
-  /** @param {string} label - Command name
-   * @param {string} icon - Command icon
-   * @param {string} action - Existing memory command
-   * @param {(item:any)=>boolean} eligible - Same states as row actions
-   * @returns {BulkAction} Counted command */
-  function command(label, icon, action, eligible) {
-    const targets = bulk.selected.filter(
-      item => writable(item) && eligible(item)
-    );
-    return {
-      label,
-      icon,
-      count: targets.length,
-      reason: targets.length
-        ? null
-        : 'Select editable memories in the right state.',
-      /** Apply the captured state once. */
-      async run() {
-        try {
-          await applyBatch?.(targets, action);
-        } finally {
-          bulk.clear();
-        }
-      },
-    };
-  }
-  return applyBatch && items.some(writable)
-    ? [
-        command(
-          'Archive',
-          'archive',
-          'archive',
-          item => item.status === 'active'
-        ),
-        command(
-          'Restore',
-          'undo',
-          'restore',
-          item => item.status === 'archived'
-        ),
-        command(
-          'Pin',
-          'pin',
-          'pin',
-          item => item.status === 'active' && !item.pinned
-        ),
-        command(
-          'Unpin',
-          'pin',
-          'pin',
-          item => item.status === 'active' && item.pinned
-        ),
-      ]
-    : [];
-}

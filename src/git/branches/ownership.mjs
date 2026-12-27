@@ -1,4 +1,5 @@
 import { MINUTE_MS } from '#core/constants.mjs';
+import { conflict } from '#core/errors.mjs';
 
 import { GITHUB_API } from '../constants.mjs';
 import { hostRequest } from '../http.mjs';
@@ -173,3 +174,40 @@ export const watchPush = (
     }
   };
 };
+
+export const NOT_OWNER =
+  'push refused: job does not own this branch at its current tip';
+
+/**
+ * Bind a custom branch to the actual job, independent of review series and
+ * cleanup eligibility. Only the daemon writes these receipts. Forget one on
+ * observing deletion or movement, even if a later push fails.
+ * @param {Services['kv']} kv - Executing daemon's store
+ * @param {string} projectId - Project
+ * @param {string} jobId - Publishing job
+ * @returns {(identity:string,branch:string,old:string)=>Promise<(commit:string)=>Promise<void>>} Check ownership and return a recorder for a successful push
+ */
+export const jobBranchOwner =
+  (kv, projectId, jobId) => async (identity, branch, old) => {
+    const key = JSON.stringify([projectId, identity, branch]);
+    const namespace = 'job-branch-owner';
+    let saved = await kv.get(namespace, key);
+    if (saved && (!old || saved.commit !== old)) {
+      await kv.compareAndSet(namespace, key, saved, undefined);
+      saved = undefined;
+    }
+    if (old && saved?.jobId !== jobId) {
+      throw conflict(NOT_OWNER);
+    }
+    return async commit => {
+      const written = await kv.compareAndSet(namespace, key, saved, {
+        jobId,
+        commit,
+      });
+      if (!written) {
+        throw conflict(
+          'branch pushed but ownership changed during publication'
+        );
+      }
+    };
+  };

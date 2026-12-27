@@ -100,12 +100,12 @@ export const DENY = [
   ],
   [
     new RegExp(
-      String.raw`\bvespiary\b[^|;&]*\bapprovals?${GAP}(?:approve|bulk-approve|bulk-decide|choose|deny)\b`
+      String.raw`\bvespiary\b[^|;&]*\bapprovals?${GAP}(?:approve|bulk-approve|bulk-decide|choose|deny|dismiss)\b`
     ),
     'deciding an approval (only a human may)',
   ],
   [
-    /\/api\/v1\/approvals\/(?:bulk-(?:approve|decide)|[^/\s]+\/(?:approve|choose|deny))\b/,
+    /\/api\/v1\/approvals\/(?:bulk-(?:approve|decide)|[^/\s]+\/(?:approve|choose|deny|dismiss))\b/,
     'deciding an approval (only a human may)',
   ],
   [

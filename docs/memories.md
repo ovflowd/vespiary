@@ -100,6 +100,18 @@ needs it too, and in `into` the `id` and `revision` that `repeats` lists. Add a
 `version` from the history to restore that text, or leave it out to bring an
 archived note back. The CLI uses these action names too.
 
+To approve or reject several together, read each suggestion first. Copy the
+`id` and `revision` of each one into `targets`. For example, to accept two notes
+through the CLI, run
+
+```sh
+vespiary memory approve '{"targets":[{"id":"mem_a","revision":"REV_A"},{"id":"mem_b","revision":"REV_B"}]}'
+```
+
+Use `reject` with the same input to discard them. Each decision has its own
+audit entry. If any note changed or is outside your permissions, the whole
+batch rolls back. List the pending notes again before retrying.
+
 Use `"scope":"project"` to list notes across accessible projects. Add
 `projectId` to narrow the list to one project. Creating a project note
 requires a `projectId`.
@@ -142,6 +154,20 @@ the card, and the dashboard asks first with that text. It also asks before it
 discards one, which removes it for good. If the job edited it meanwhile, the
 card shows the new text first.
 
+To review several suggestions together, check their cards and open **Actions**.
+**Accept**, **Discard** and **Merge** count only suggestions you can change.
+**Merge** counts those with a “Says nearly the same as” match and shows how
+many records it skips. Choose the selected cards or all matches across all
+pages. Expand a title to read the exact text before you confirm. **Discard**
+permanently deletes the suggestions.
+
+One request covers the batch. If a check fails, no notes change. The dialog
+identifies the problem so you can refresh and review the selection again.
+With the API, send `targets` instead of a single `id` for `approve`, `reject`,
+`merge` or `delete`. Include each note's `id` and `revision`. For `merge`, also
+include `into` with the `id` and `revision` from that suggestion's `repeats`.
+One request takes at most 2000; select fewer and repeat for more.
+
 At most 10 suggestions of one job wait at a time, and at most 100 in one place.
 Vespiary refuses a suggestion that repeats a note there. With
 `swarm.memoryTokens` at 0, jobs neither receive nor suggest notes.
@@ -155,6 +181,8 @@ twice. It keeps the later expiry date, or none if either note had none.
 
 The merged note goes to **Archived**, also if it was still a suggestion. To
 undo a merge, restore it there and restore the earlier text from **History**.
+When several suggestions change the same note in one batch, **History** saves
+the text from before the batch once.
 
 A job can receive its requester's notes from **Mine**, and its suggestions may
 repeat them. If you are an owner, only you see those suggestions until you

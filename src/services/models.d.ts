@@ -216,6 +216,8 @@ export interface Approval {
   createdAt: number;
   expiresAt: number;
   decidedAt: number | null;
+  /** A person closed it without answering. */
+  dismissed?: boolean;
 }
 
 export type AuthKind = (typeof AUTH_KINDS)[number];

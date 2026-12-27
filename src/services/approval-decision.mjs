@@ -40,6 +40,26 @@ const SERVER_KINDS = new Set([
 const CONFIRMATION_KINDS = new Set([MCP_CONFIRM_KIND, QUEUE_CLEAR_KIND]);
 
 /**
+ * Refuses whoever may answer nothing at all. Ask before the approval is read,
+ * so that this tells nobody what exists.
+ *
+ * @param {ApprovalDecision} decision - Who decides, with the rights of now
+ * @param {string} verb - What they want to do
+ * @returns {void}
+ */
+export const assertAnswersSome = (decision, verb) => {
+  const some =
+    can(decision, 'instance.owner') ||
+    isGranted(decision, 'approve') ||
+    isGranted(decision, 'steer') ||
+    isGranted(decision, 'manage');
+
+  if (!some) {
+    throw forbidden(`only people who may approve can ${verb} approvals`);
+  }
+};
+
+/**
  * Whether only an owner may decide an approval, whatever its project. A
  * confirmation says so itself when what it changes is for owners.
  *

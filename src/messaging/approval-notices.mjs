@@ -290,7 +290,10 @@ const outcomeNotice = event => {
       return { kind: 'expired', text: `Decision ${ref} expired.` };
     }
 
-    const outcome = data.state === 'cancelled' ? 'withdrawn' : 'answered';
+    let outcome = data.state === 'cancelled' ? 'withdrawn' : 'answered';
+    if (data.dismissed) {
+      outcome = 'dismissed';
+    }
 
     return { kind: 'info', text: `Decision ${ref} was ${outcome}.` };
   }
@@ -304,7 +307,7 @@ const outcomeNotice = event => {
   if (data.state === 'cancelled') {
     return {
       kind: 'info',
-      text: `Ref ${ref} was withdrawn; nothing to answer.`,
+      text: `Ref ${ref} was ${data.dismissed ? 'dismissed' : 'withdrawn'}; nothing to answer.`,
     };
   }
 

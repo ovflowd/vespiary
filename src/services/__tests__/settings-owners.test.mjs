@@ -450,6 +450,7 @@ describe('what somebody who is no owner may set', () => {
     'providerOverrides.clone',
     'providerOverrides.stall',
     'providerOverrides.gitPolicy',
+    'providerOverrides.jobBranchPatterns',
     'providerOverrides.protectedBranches',
     'providerOverrides.land',
     'providerOverrides.mergeQueue',

@@ -39,13 +39,8 @@ All notable changes to Vespiary are listed here.
   project, so a global owner or admin decides them. Update all cluster members: one on an older
   release still lets whoever may approve confirm them.
 - Every answer to a landing decision, **Keep parked** included, takes the right to approve that
-  landing. Who loses that right in a project counts as an approver there for another day.
-- A decision request with more than two choices, long ones or one that needs a note now lists
-  every choice with its consequence, its default marked, beside the note. **Answer in note**
-  can no longer be sent without a note, from the dashboard, the CLI or the API.
-- **Sign in** is a labelled button only when a sign-in is needed. Signing in again is an icon,
-  as are **Create follow-up job** and **Split into sub-jobs**. A card's selection checkbox sits in
-  its corner, stack titles are smaller, and a job report written in JSON shows as code.
+  landing, and so does dismissing its request. Who loses that right in a project counts as an
+  approver there for another day.
 - `vespiary doctor` now warns about programs and settings of the daemon's user that belong to another
   user, as the log does at each start, and names their paths.
 - One passkey confirmation now covers every sensitive action for ten minutes in that browser
@@ -79,10 +74,49 @@ All notable changes to Vespiary are listed here.
   and is tested without them.
 - A return to 0.1.0 counts only approvals given for exactly the commit an entry has, so work that
   was rebuilt after its approval is asked about again there.
+
+### Fixed
+
+- Removing or moving a passkey now also ends the confirmations it gave in the last ten minutes, in
+  sessions that another passkey opened.
+
+## 0.1.1 (2026-12-27)
+
+Fixes for security, data safety and reliability, and a round of dashboard work.
+
+### Upgrading
+
+Update the primary and every satellite together: they do not mix with 0.1.0 for saved work,
+removed nodes and refused connections. A removed satellite that still runs an older version and
+restarts its daemon leaves its agents running. Git hooks set globally on a satellite are not seen
+by the primary, so only a project's hook override keeps jobs away from that node.
+
+### Changes
+
+- A pending decision request now lists every choice with its consequence and its default marked,
+  beside the request's details on a wide screen and below them on a narrow one. **Choose** opens
+  the list and **Continue** asks to confirm. **Answer in note** can no longer be sent without a
+  note, from the dashboard, the CLI or the API. Decision cards and bulk decisions have no note
+  box: open **Continue with a note** to write one in the Markdown editor.
+- **Sign in** is a labelled button only when a sign-in is needed. Signing in again is an icon,
+  as are **Create follow-up job** and **Split into sub-jobs**. A card's selection checkbox sits in
+  its corner, stack titles are smaller, and a job report written in JSON shows as code.
+- **Dismiss** an approval or decision that is outdated or no longer matters, on its card, for a
+  selection, or with `vespiary approvals dismiss <ref>`. Nothing is chosen, approved or run, and
+  the same request is not filed again while it would have stayed open. It replaces the dashboard's
+  **Withdraw**. See [dismiss a request](docs/security.md#dismiss-a-request). Update the primary.
+- Temporary gh, glab and Git host failures now retry with backoff. Vespiary keeps using the
+  last verified token while it is valid. Jobs waiting for credentials keep their attempts,
+  and jobs with no changes finish immediately. If a credential is still unavailable after
+  four retries, Vespiary keeps the commit on the node, alerts the owner and frees the job slot.
+  Update the primary first, then the workers.
+  For CLI logins that depend on a desktop session, see [Git accounts](docs/cli.md).
+- Fixed tests that failed in reviews with long scratch paths or a read-only system temp folder.
 - Open **Test memory retrieval** from the magnifying glass in the Memory header.
   Preview a multi-line task and see [match scores](docs/memories.md#test-memory-retrieval)
   from 0 to 100, matching words and tags, and why notes were included or left out.
   Job selection is unchanged. Update the primary for the new dashboard and preview details.
+
 - Update writable jobs before launch and publication when their target moves. The executor
   combines independent Markdown list additions and resumes the same agent session for conflicts
   when available. Shared list continuations need manual resolution. Automatic list merges
@@ -90,6 +124,9 @@ All notable changes to Vespiary are listed here.
   and review continuations from the commit they share with the target.
   Queued and running jobs no longer show an earlier stale-base error. Update the primary
   and each executor in either order. Both need the update for rebase queues.
+- Owners can allow [custom job branch names](docs/git.md#job-branch-names) per project.
+  Existing projects keep their current behavior. Update the primary first, then all satellites
+  before enabling patterns. Older nodes refuse custom pushes.
 - Choose **Select** to reveal dashboard checkboxes, select ranges with Shift-click and use
   **Actions** for bulk changes. Escape clears the selection. Alerts, notifications, review
   loops and live activity now use the queue table layout. See [list actions](docs/dashboard.md#select-items).
@@ -117,48 +154,6 @@ All notable changes to Vespiary are listed here.
   could approve them in chat or on the dashboard. Such a question has the kind `gate.owner`, also
   when a satellite not yet updated asks it. People who only approve are also no longer notified of
   other requests only an owner can decide.
-- Git jobs in a cluster and other jobs that push automatically now reject custom output branches at
-  enqueue. Omit `--branch` for a generated name. Retrying publication of earlier work on a custom
-  branch, or on the branch of unrelated work, uses the job's own generated branch and leaves that
-  branch alone.
-- Jobs that replay or merge branches can now read intermediate file versions in private Git
-  projects. Set [`providerOverrides.clone`](docs/configuration.md#full-git-clones) to `full` to
-  have the daemon fill in existing clones and keep them full. This also restores project history
-  after a shallow fetch and preserves shallow history from other repositories. The default stays
-  blobless.
-  Update all nodes in any order before enabling this option. Older executors ignore it.
-- Removing a satellite (`vespiary nodes rm`, or the dashboard) now revokes its node tokens. To bring
-  it back, join it with a new token. Update the primary for this. Satellites removed before the
-  update keep their tokens: revoke those under Security. An older satellite that restarts after it
-  was removed leaves agents it had running: stop them, or update it before you remove it.
-
-### Fixed
-
-- Removing or moving a passkey now also ends the confirmations it gave in the last ten minutes, in
-  sessions that another passkey opened.
-- On Linux and macOS, a command of the daemon that runs into its time limit no longer leaves behind
-  what it had started itself.
-- Temporary gh, glab and Git host failures now retry with backoff. Vespiary keeps using the
-  last verified token while it is valid. Jobs waiting for credentials keep their attempts,
-  and jobs with no changes finish immediately. If a credential is still unavailable after
-  four retries, Vespiary keeps the commit on the node, alerts the owner and frees the job slot.
-  Update the primary first, then the workers.
-  For CLI logins that depend on a desktop session, see [Git accounts](docs/cli.md).
-- Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
-  commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
-  preserves host rejection details during landing. See [push protections](docs/security.md) for
-  existing branch ownership requirements. Later review fixes can publish to a new job branch
-  when a previous push invalidated the creation record. Refreshing an unchanged original branch
-  keeps the review active. Job IDs containing `key` no longer hide the login or network error
-  during a branch protection check. Update the primary first so it recognizes the new messages
-  and the tip reported by updated executors. Retry saved pushes on the primary with
-  `vespiary jobs push <id>` or rerun affected satellite jobs.
-- Give automatic reviews a private pnpm store and private XDG directories during setup
-  so installs can run without writing to shared caches. Update the nodes that run reviews.
-- Owners can sign in to agent accounts directly on both **Agents** and **Installed**, even
-  after a previous successful check or a network error. The dashboard identifies the node
-  handling sign-in and explains how to sign in elsewhere. Update the dashboard node first.
-- Fixed tests that failed in reviews with long scratch paths or a read-only system temp folder.
 - A file remote is now read together with its credential, so a change made in between can no longer
   send the new password or key to the old server.
 - Failed checks now leave out a first line that lost its start, so the rest of a secret on a very
@@ -173,18 +168,48 @@ All notable changes to Vespiary are listed here.
   folder shows its own changes first, and a line of text can no longer make a file look binary.
 - A skill's files and an MCP server's declaration now show � for each character that would not
   show, such as one that reverses the text after it.
+- Fixed GitHub job and integration pushes refused by an all-branches ruleset requiring signed
+  commits. GitHub now verifies the signatures at push time. Vespiary names blocking rules and
+  preserves host rejection details during landing. See [push protections](docs/security.md) for
+  existing branch ownership requirements. Later review fixes can publish to a new job branch
+  when a previous push invalidated the creation record. Refreshing an unchanged original branch
+  keeps the review active. Job IDs containing `key` no longer hide the login or network error
+  during a branch protection check. Update the primary first so it recognizes the new messages
+  and the tip reported by updated executors. Retry saved pushes on the primary with
+  `vespiary jobs push <id>` or rerun affected satellite jobs.
+- Give automatic reviews a private pnpm store and private XDG directories during setup
+  so installs can run without writing to shared caches. Update the nodes that run reviews.
 - Fixes and reviews that need an unpublished commit wait for the node that saved it, also after a
   lost connection. Recovery alerts name that node. **Push again** and `vespiary jobs push <id>` can
   recover a Git commit through the primary while the satellite is connected. Update the primary
   first, then the satellites. Older satellites keep their work locally until upgraded.
+- Git jobs in a cluster and other jobs that push automatically now reject custom output branches at
+  enqueue, unless the project's job branch patterns allow the name. Omit `--branch` for a
+  generated name. Retrying publication of earlier work on a custom
+  branch, or on the branch of unrelated work, uses the job's own generated branch and leaves that
+  branch alone.
+- Jobs that replay or merge branches can now read intermediate file versions in private Git
+  projects. Set [`providerOverrides.clone`](docs/configuration.md#full-git-clones) to `full` to
+  have the daemon fill in existing clones and keep them full. This also restores project history
+  after a shallow fetch and preserves shallow history from other repositories. The default stays
+  blobless.
+  Update all nodes in any order before enabling this option. Older executors ignore it.
+- Owners can sign in to agent accounts directly on both **Agents** and **Installed**, even
+  after a previous successful check or a network error. The dashboard identifies the node
+  handling sign-in and explains how to sign in elsewhere. Update the dashboard node first.
+- Removing a satellite (`vespiary nodes rm`, or the dashboard) now revokes its node tokens. To bring
+  it back, join it with a new token. Update the primary for this. Satellites removed before the
+  update keep their tokens: revoke those under Security. An older satellite that restarts after it
+  was removed leaves agents it had running: stop them, or update it before you remove it.
 - A satellite whose node token the primary refuses stops its jobs, leases nothing and says why in
   `vespiary doctor`. A primary it cannot reach is still retried as before. Update the satellites.
 - A node can no longer lease a job while it is being removed, and a join under way can't bring a
   removed node back.
 - A refused tunnel connection is now closed even when the client keeps its side open. Update the
   primary.
-- A headless orchestrator turn now ends its whole process group, so processes it leaves
-  behind no longer keep running or hang a shutdown.
+- Fixed commands and agents that outlived what started them. A daemon command that reaches its
+  time limit now takes its child processes with it, and a headless orchestrator turn ends its whole
+  process group, so processes it leaves behind no longer keep running or hang a shutdown.
 - Stopping the daemon or losing leadership now stops every orchestrator at once, even if one of
   them fails to stop. An account check no longer leaves a running headless turn looking idle.
 - Fixed Grok replies split into one line per streamed chunk.
@@ -197,6 +222,8 @@ All notable changes to Vespiary are listed here.
   satellite this counts hooks set in the project's overrides. Update the primary and satellites.
 - A seeded account that was renamed or removed no longer stops the daemon from starting. It logs a
   warning.
+- `vespiary doctor` warns about programs and settings of the daemon's user that belong to another
+  user.
 - Fixed settings exports that an import refused because a person's projects were listed by id.
 - A usage reading is saved together with its alert, so a failed alert is raised again, and an
   unchanged reading is not written again.
@@ -220,6 +247,18 @@ All notable changes to Vespiary are listed here.
 - Smaller dashboard and accessibility fixes: the changed files list scrolls, buttons fit on phones,
   **Wrap lines** shows that it is on, `.mjs` and `.cjs` code is highlighted, a cancelled passkey
   prompt says so, and a satellite that never connected is not called offline.
+- On **Memory**, select suggestions to accept, discard or merge them across
+  pages with one confirmation. **Discard** is the only delete action on a
+  suggestion. A bulk merge saves one earlier version per note whose text
+  changes. Update the daemon serving the dashboard before using bulk review.
+- The CLI and API can approve or reject several memory suggestions together. Send `targets`
+  with each note’s id and revision. Update the daemon serving the request before using
+  batches. Single decisions still work.
+- Listing and importing memories after a large import could stall the daemon
+  long enough to lose leadership. Each node now reuses checks on unchanged
+  text and rebuilds its in-memory index in small groups. Markdown preview
+  and import let SQLite renew the leader lease between groups. No migration or
+  cluster update order is required.
 
 ## 0.1.0 (2026-12-26)
 

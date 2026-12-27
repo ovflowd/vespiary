@@ -138,13 +138,14 @@ export const createDecision = async (deps, input, origin) => {
       },
       {
         system: true,
+        repeatable: true,
         decisionKey: origin.key,
         reviewSeriesId,
         escalatedBy: request ? (origin.principal ?? origin.by) : undefined,
         decisionRecipient: origin.by,
       }
     );
-    if (request && work) {
+    if (request && work && approval.state === 'pending') {
       await deps.store.run(
         "UPDATE requests SET kind = 'approval', waiting_on = 'human', approval_ref = ?, escalation_reason = ?, updated_at = ? WHERE id = ?",
         [approval.ref, escalationReason(detail.context), deps.clock.now(), work]

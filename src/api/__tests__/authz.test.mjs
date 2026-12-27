@@ -220,6 +220,7 @@ const ACTIONS = {
   'POST /api/v1/jobs/:id/priority': 'queue',
   'POST /api/v1/approvals/:ref/approve': 'approve',
   'POST /api/v1/approvals/:ref/deny': 'approve',
+  'POST /api/v1/approvals/:ref/dismiss': 'approve',
   'POST /api/v1/approvals/bulk-decide': 'approve',
   'POST /api/v1/requests': 'request',
   // The dashboard chat: a session's own thread, refused to every token.

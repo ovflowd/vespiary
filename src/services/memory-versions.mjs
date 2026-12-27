@@ -13,16 +13,26 @@ const KEPT_VERSIONS = 20;
  * same memory, so no plaintext or second key is involved. Text that needs
  * review may hold a credential, and text only one person may review may repeat
  * their private notes, so neither is copied.
- * @param {ServiceDeps} deps - Store
+ * @param {ServiceDeps & {versioned?: Set<string>}} deps - Store and notes
+ * whose text has already changed in this batch
  * @param {string} actor - Who is replacing it
  * @param {Memory} old - Memory about to change
  * @param {{title:string,body:string,tags:string[]}} value - New text
  */
-export const keepVersion = async ({ store, clock }, actor, old, value) => {
-  if (old.needsReview || old.reviewerId || sameText(old, value)) {
+export const keepVersion = async (
+  { store, clock, versioned },
+  actor,
+  old,
+  value
+) => {
+  const { id } = old;
+  if (versioned?.has(id) || sameText(old, value)) {
     return;
   }
-  const { id } = old;
+  versioned?.add(id);
+  if (old.needsReview || old.reviewerId) {
+    return;
+  }
   await store.run(
     'INSERT INTO memory_versions(memory_id,nonce,ciphertext,tag,actor,replaced_at) SELECT id,nonce,ciphertext,tag,?,? FROM memories WHERE id=?',
     [actor, clock.now(), id]

@@ -15,6 +15,7 @@ const DECISIONS = /** @type {const} */ ([
   ['approve', 'approved'],
   ['deny', 'denied'],
   ['cancel', 'cancelled'],
+  ['dismiss', 'dismissed'],
 ]);
 
 /**
@@ -141,7 +142,7 @@ export const registerApprovalCommands = (io, program) => {
 function registerBulk(io, approvals) {
   const decide = approvals
     .command('bulk-decide')
-    .argument('<action>', 'deny, cancel, review or choose')
+    .argument('<action>', 'deny, cancel, dismiss, review or choose')
     .argument('<ids...>', 'approval ids or references')
     .option('--review-choice <choice>', 'another, three, sweep or land')
     .option('--option <label>', 'shared decision option')
@@ -177,7 +178,11 @@ function registerDecisions(io, approvals) {
     const command = approvals
       .command(name)
       .argument('<ref>', APPROVAL_REF)
-      .description(`${name} a pending approval`);
+      .description(
+        name === 'dismiss'
+          ? 'close a pending approval without answering it'
+          : `${name} a pending approval`
+      );
 
     if (name === 'approve') {
       command

@@ -300,3 +300,21 @@ export const FolderProjectTrust = {
     ).toHaveAccessibleDescription(/only for jobs you trust/);
   },
 };
+
+/** @type {StoryObj<typeof EditProject>} */
+export const JobBranchPatterns = {
+  render: () =>
+    html`<${DraftProvider} scope="job-branches-story"
+      ><${EditProject}
+        project=${{ ...project, pushBranches: true, providerOverrides: { jobBranchPatterns: ['feat/ui-*', 'fix/api-*'] } }}
+        icon="github"
+        git=${git}
+        onDone=${fn()}
+        onCancel=${fn()}
+    /><//>`,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByLabelText('Job branch patterns')).toHaveValue(
+      'feat/ui-*, fix/api-*'
+    );
+  },
+};

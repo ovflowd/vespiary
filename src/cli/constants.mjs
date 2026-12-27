@@ -166,6 +166,7 @@ export const PROJECT_KEYS = Object.freeze(
     reviewInstall: 'reviewInstall',
     push: 'pushBranches',
     pushBranches: 'pushBranches',
+    jobBranchPatterns: 'jobBranchPatterns',
     labels: 'labels',
     providerOverrides: 'providerOverrides',
     sync: 'sync',

@@ -376,6 +376,31 @@ export const RejectSelected = {
 };
 
 /** @type {StoryObj<typeof PendingView>} */
+export const DismissSelected = {
+  parameters: { pendingCount: 2, questions: true },
+  play: async ({ canvas }) => {
+    const select = await canvas.findByRole('button', { name: 'Select' });
+    await userEvent.click(select);
+    const boxes = await canvas.findAllByRole('checkbox', {
+      name: /Select .* A10/,
+    });
+    for (const box of boxes) {
+      await userEvent.click(box);
+    }
+    await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
+    await userEvent.click(
+      canvas.getByRole('menuitem', { name: /Dismiss selected/ })
+    );
+    const dialog = await canvas.findByRole('alertdialog');
+    await expect(dialog).toHaveTextContent('Nothing is approved');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Confirm' })
+    );
+    await canvas.findByText(/Skipped — Already decided/);
+  },
+};
+
+/** @type {StoryObj<typeof PendingView>} */
 export const SharedOption = {
   parameters: { pendingCount: 2, questions: true },
   play: async ({ canvas }) => {
@@ -387,10 +412,17 @@ export const SharedOption = {
     await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
     await expect(canvas.queryByRole('menuitem', { name: /Only/ })).toBeNull();
     await userEvent.click(canvas.getByRole('menuitem', { name: /Ask/ }));
+    const box = await canvas.findByRole('dialog', { name: 'Ask' });
+    const writing = within(box);
+    const send = writing.getByRole('button', { name: 'Continue' });
+    await expect(send).toBeDisabled();
+    await userEvent.type(
+      writing.getByRole('textbox', { name: 'Note' }),
+      'When?'
+    );
+    await userEvent.click(send);
     const dialog = await canvas.findByRole('alertdialog');
-    const note = within(dialog).getByLabelText('Note (required)');
-    await expect(note).toBeRequired();
-    await userEvent.type(note, 'When?');
+    await expect(dialog).toHaveTextContent('Note: When?');
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Confirm' })
     );
@@ -415,20 +447,24 @@ export const KeepsNoteAfterFailure = {
     }
     /**
      * Open the shared question again for the same selection.
-     * @returns {Promise<ReturnType<typeof within>>} Scoped queries for the rendered story controls.
+     * @returns {Promise<ReturnType<typeof within>>} Scoped queries for the note's dialog.
      */
     const ask = async () => {
       await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
       await userEvent.click(canvas.getByRole('menuitem', { name: /Ask/ }));
-      const dialog = await canvas.findByRole('alertdialog');
-      return within(dialog);
+      const box = await canvas.findByRole('dialog', { name: 'Ask' });
+      return within(box);
     };
     const first = await ask();
-    await userEvent.type(first.getByLabelText('Note (required)'), 'When?');
-    await userEvent.click(first.getByRole('button', { name: 'Confirm' }));
+    await userEvent.type(first.getByRole('textbox'), 'When?');
+    await userEvent.click(first.getByRole('button', { name: 'Continue' }));
+    const confirm = await canvas.findByRole('alertdialog');
+    await userEvent.click(
+      within(confirm).getByRole('button', { name: 'Confirm' })
+    );
     await waitFor(() => expect(canvas.queryByRole('alertdialog')).toBeNull());
     const retry = await ask();
-    await expect(retry.getByLabelText('Note (required)')).toHaveValue('When?');
+    await expect(retry.getByRole('textbox')).toHaveValue('When?');
     await userEvent.click(retry.getByRole('button', { name: 'Cancel' }));
   },
 };
@@ -446,7 +482,7 @@ export const ChecksOnTheirOwnCard = {
       await userEvent.click(box);
     }
     await userEvent.click(canvas.getByRole('button', { name: 'Actions' }));
-    await expect(canvas.getByRole('menuitem', { name: /^No/ })).toBeVisible();
+    await expect(canvas.getByRole('menuitem', { name: 'No 2' })).toBeVisible();
     await expect(
       canvas.queryByRole('menuitem', { name: /Add checks/ })
     ).toBeNull();

@@ -6,7 +6,7 @@ import { api } from '../../lib/api.mjs';
 import { DECISION_KIND } from '../../lib/constants.mjs';
 import { html } from '../../lib/html.mjs';
 import { focusMoved } from '../../lib/list-focus.mjs';
-import { deniedReason, isAdmin } from '../../lib/rights.mjs';
+import { deniedReason } from '../../lib/rights.mjs';
 import { href } from '../../lib/router.mjs';
 import { useApprovalFacts } from '../../lib/use-approval-facts.mjs';
 import { useResource } from '../../lib/use-resource.mjs';
@@ -42,7 +42,6 @@ const OneCard = ({ approval, reload }) => {
     facts=${facts}
     onDecide=${decide}
     denied=${deniedReason('approve', { name: facts.projectName ?? undefined })}
-    withdraw=${isAdmin()}
   />`;
 };
 

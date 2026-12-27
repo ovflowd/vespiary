@@ -329,6 +329,7 @@ const publishCommit = (context, input, commit, options) => {
   }
   return publishRound(
     {
+      owner: input.owner,
       observe: input.observe,
       project: input.project,
       context,

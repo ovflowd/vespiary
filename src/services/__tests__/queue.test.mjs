@@ -730,6 +730,48 @@ queueSuite(
       assert.deepEqual(done.metadata.mergeReport, ['ok']);
       assert.equal(done.metadata.reviewBlocked, false);
     });
+    it('accepts only literal branch names and nonempty trailing-star prefixes', async () => {
+      const id = project.id;
+      const update = (/** @type {string|string[]|null} */ jobBranchPatterns) =>
+        t.services.projects.update(id, {
+          providerOverrides: { jobBranchPatterns },
+        });
+      for (const value of [
+        null,
+        'feat/*',
+        ['*'],
+        ['feat/*-*'],
+        ['feat/../x'],
+        ['refs/heads/*'],
+        ['origin/x'],
+        ['a//b'],
+        ['feat/.x'],
+        ['x.lock'],
+        ['feat/'],
+        ['-x'],
+        ['x'.repeat(201)],
+      ]) {
+        await assert.rejects(update(value), { code: 'E_INVALID' });
+      }
+      const allowed = ['feat/ui-*', 'fix/*', 'docs/guide'];
+      const updated = await update(allowed);
+      assert.deepEqual(updated.providerOverrides.jobBranchPatterns, allowed);
+    });
+
+    it('queues an allowed custom name where jobs push', async () => {
+      await t.services.projects.update(project.id, {
+        defaultBranch: 'main',
+        pushBranches: true,
+        providerOverrides: { jobBranchPatterns: ['feat/*'] },
+      });
+      const job = await enqueue('named', { branch: 'feat/ui' });
+      assert.equal(job.branch, 'feat/ui');
+      await assert.rejects(
+        enqueue('other', { branch: 'fix/ui' }),
+        /non-job branch/
+      );
+    });
+
     it('rejects protected job branches independently of baseRef', async () => {
       await t.services.projects.update(project.id, {
         defaultBranch: 'trunk',

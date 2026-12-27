@@ -1,6 +1,11 @@
-import { forbidden, notFound } from '#core/errors.mjs';
+import { setImmediate } from 'node:timers/promises';
 
-import { decode } from './memory-content.mjs';
+import { forbidden, notFound } from '#core/errors.mjs';
+import { toBuffer } from '#store/columns.mjs';
+
+import { decode, openText, requiresReview } from './memory-content.mjs';
+import { indexed, remember } from './memory-index.mjs';
+/** @import {Entry} from './memory-index.mjs' */
 /** @import {ServiceDeps,SettingsService} from './types.d.ts' */
 /** @typedef {{actor:string,actorPersonId?:string|null,batch?:{id:string,requested:number},via:string,admin:boolean,projects:string[]|null,person?:string|null,job?:string,sourceJobId?:string,tokenId?:string,proposal?:'agent'|'orchestrator'}} Principal */
 /** @import { Input, Memory } from './memory-content.mjs' */
@@ -105,10 +110,11 @@ export const awaitingReview = async ({ store }, p) => {
  * @param {Deps} deps - Services
  * @param {Principal} p - Resolved caller
  * @param {Input} q - Filters
+ * @param {{summary?:boolean, ids?:string[]}} [options] - Select metadata or hydrate a page
  * @returns {Promise<Row[]>} Raw memory rows, newest
  * first.
  */
-export const visibleRows = async (deps, p, q) => {
+export const visibleRows = async (deps, p, q, { summary, ids } = {}) => {
   const { store, clock } = deps;
   const { clause, params } = readable(p);
   const clauses = [clause];
@@ -122,6 +128,13 @@ export const visibleRows = async (deps, p, q) => {
       clauses.push(`${column}=?`);
       params.push(value);
     }
+  }
+  if (ids) {
+    if (!ids.length) {
+      return [];
+    }
+    clauses.push(`id IN (${ids.map(() => '?').join(',')})`);
+    params.push(...ids);
   }
   if (q.jobId) {
     if (p.job && q.jobId !== p.job) {
@@ -144,6 +157,12 @@ export const visibleRows = async (deps, p, q) => {
     );
     params.push(String(clock.now()), p.actor);
   }
+  if (summary) {
+    return store.all(
+      `SELECT id,tag,scope,status,project_id,person_id,reviewer_id,created_at,expires_at FROM memories WHERE ${clauses.join(' AND ')} ORDER BY updated_at DESC,id DESC`,
+      params
+    );
+  }
   // A shared note can come from a job in a project this caller cannot open.
   const source = inScope(p);
   const rows = await store.all(
@@ -151,6 +170,79 @@ export const visibleRows = async (deps, p, q) => {
     [...source.params, ...params]
   );
   return rows;
+};
+
+/** Look up only rows just authorized in SQL. On a cold start open a bounded
+ * group at a time, letting lease timers run between groups.
+ * @param {Deps} deps - Services
+ * @param {Principal} p - Caller
+ * @param {Input} q - Selection
+ * @param {boolean} [tolerant] - Skip unreadable duplicate candidates
+ * @returns {Promise<{row:Row,entry:Entry,scope:Memory['scope'],projectId:any,status:Memory['status'],tags:string[]}[]>} Current selection
+ */
+export const selection = async (deps, p, q, tolerant = false) => {
+  const rows = await visibleRows(deps, p, q, { summary: true });
+  /** @type {Map<string,Entry>} */
+  const entries = new Map();
+  const missing = [];
+  for (const row of rows) {
+    const entry = indexed(deps, row);
+    if (entry) {
+      entries.set(row.id, entry);
+    } else {
+      missing.push(row.id);
+    }
+  }
+  for (let i = 0; i < missing.length; i += 32) {
+    await setImmediate();
+    const group = await visibleRows(deps, p, q, {
+      ids: missing.slice(i, i + 32),
+    });
+    for (const row of group) {
+      try {
+        const opened = openText(deps, row, row.id);
+        entries.set(
+          row.id,
+          remember(deps, row, opened.value, requiresReview(opened))
+        );
+      } catch (error) {
+        if (!tolerant) {
+          throw error;
+        }
+      }
+    }
+  }
+  return matching(rows, entries, q);
+};
+
+/** Match only the exact seals from the original selection.
+ * @param {Row[]} rows - Authorized metadata
+ * @param {Map<string,Entry>} entries - Derived fields
+ * @param {Input} q - Filters
+ * @returns {{row:Row,entry:Entry,scope:Memory['scope'],projectId:any,status:Memory['status'],tags:string[]}[]} Matches
+ */
+const matching = (rows, entries, q) => {
+  const search = q.search?.toLowerCase();
+  const results = [];
+  for (const row of rows) {
+    const entry = entries.get(row.id);
+    if (
+      entry &&
+      entry.seal.equals(toBuffer(row.tag)) &&
+      (!search || entry.search.includes(search)) &&
+      q.tags?.every(tag => entry.tags.includes(tag)) !== false
+    ) {
+      results.push({
+        row,
+        entry,
+        scope: row.scope,
+        projectId: row.project_id,
+        status: row.status,
+        tags: entry.tags,
+      });
+    }
+  }
+  return results;
 };
 
 /** Decode only records visible to this caller.
@@ -162,16 +254,21 @@ export const visibleRows = async (deps, p, q) => {
  */
 export const read = async (deps, p, q) => {
   const rows = await visibleRows(deps, p, q);
-  return rows
-    .map(row => decode(deps, row))
-    .filter(
-      m =>
-        (!q.search ||
-          `${m.title} ${m.body}`
-            .toLowerCase()
-            .includes(q.search.toLowerCase())) &&
-        q.tags?.every(tag => m.tags.includes(tag)) !== false
-    );
+  const items = [];
+  for (const row of rows) {
+    if (items.length && items.length % 32 === 0) {
+      await setImmediate();
+    }
+    items.push(decode(deps, row));
+  }
+  return items.filter(
+    m =>
+      (!q.search ||
+        `${m.title} ${m.body}`
+          .toLowerCase()
+          .includes(q.search.toLowerCase())) &&
+      q.tags?.every(tag => m.tags.includes(tag)) !== false
+  );
 };
 
 /** Include descendants already queued before the disclosure.

@@ -35,6 +35,7 @@ import {
   bulkDecide,
   deciderOf,
   decisionBody,
+  dismissApproval,
   answerDecision,
   landsMany,
 } from './approval-batch.mjs';
@@ -291,6 +292,22 @@ const choose = async (ctx, request) => {
   return answerDecision(ctx, auth, pending, answer);
 };
 
+/** @type {RouteSpec['handler']} */
+const dismiss = async (ctx, request) => {
+  const { ref } = validate(refParams, request.params, 'params');
+  const auth = authOf(request);
+  const pending = await visibleApproval(ctx.services, auth, ref);
+  const approval = await dismissApproval(ctx, auth, pending);
+
+  await audit(ctx.services, request, {
+    action: 'approval.dismiss',
+    target: approval.ref,
+    data: { kind: approval.kind },
+  });
+
+  return approval;
+};
+
 /**
  * Cancels a pending approval, as who manages its project may.
  *
@@ -399,6 +416,12 @@ const ROUTES = [
     preHandler: requireAction('steer'),
     sensitive: { lines: ['landing', 'commands'], action: chooses },
     handler: choose,
+  },
+  {
+    method: 'POST',
+    url: '/approvals/:ref/dismiss',
+    preHandler: requireAction(['approve', 'steer']),
+    handler: dismiss,
   },
   {
     method: 'POST',

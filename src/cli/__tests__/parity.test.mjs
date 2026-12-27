@@ -970,6 +970,7 @@ describe('CLI parity with the dashboard', () => {
         ['approve', 'one'],
         ['deny', 'two'],
         ['cancel', 'three'],
+        ['dismiss', 'four'],
       ]) {
         const { ref } = await d.services.approvals.create({
           kind: 'test',

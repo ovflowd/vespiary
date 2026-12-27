@@ -42,7 +42,7 @@ const END_TONES = /** @type {Record<string, Tone>} */ ({
   denied: 'danger',
 });
 
-/** @typedef {'three'|'sweep'|'land'|'approve' | 'deny' | 'cancel'} Decision A pending approval's answer */
+/** @typedef {'three'|'sweep'|'land'|'approve' | 'deny' | 'dismiss'} Decision A pending approval's answer, or closing it without one */
 
 /**
  * @typedef {object} ApprovalFacts
@@ -61,9 +61,7 @@ const END_TONES = /** @type {Record<string, Tone>} */ ({
  * @property {(decision: Decision) => Promise<unknown>} [onDecide] - Decides
  * it; without it the card has no buttons
  * @property {string | null} [denied] - Why the signed-in person may not
- * approve or deny it, which those buttons then say
- * @property {boolean} [withdraw] - Whether they may withdraw it, an owner's
- * step; true when left out
+ * answer or dismiss it, which those buttons then say
  * @property {OpenOne} [list] - The list it stands in, which opens one at a time
  * @property {boolean} [startOpen] - Whether it is open at first, as on its own
  * page
@@ -81,16 +79,16 @@ export const ApprovalKind = ({ kind }) =>
   vespiaryWorded(kind) ? kindLabel(kind) : html`<code>${kind}</code>`;
 
 /**
- * An approval's state as a badge, `cancelled` read as withdrawn.
+ * An approval's state as a badge, `cancelled` read as withdrawn or dismissed.
  *
- * @param {{ state: string }} props - The state
+ * @param {{ state: string, dismissed?: boolean }} props - The state
  * @returns {Markup} The badge
  */
-export const ApprovalState = ({ state }) =>
+export const ApprovalState = ({ state, dismissed }) =>
   state === 'pending'
     ? html`<${StateBadge} state=${state} />`
     : html`<${Badge} tone=${END_TONES[state] ?? 'neutral'}
-        >${sentenceCase(stateLabel(state))}<//
+        >${sentenceCase(stateLabel(state, dismissed))}<//
       >`;
 
 /**
@@ -197,7 +195,7 @@ const Result = ({ approval: a }) => {
       : (REVIEW_CHOICES.get(choice) ?? (choice && sentenceCase(choice)));
   return a.kind === 'approval' && label
     ? html`<${Badge}>${label}<//>`
-    : html`<${ApprovalState} state=${a.state} />`;
+    : html`<${ApprovalState} state=${a.state} dismissed=${a.dismissed} />`;
 };
 
 /**
@@ -230,14 +228,7 @@ const ANSWER_LOOKS = {
  * @param {ApprovalCardProps & {effect:string,main:boolean}} props - Available decisions, and whether the request is open
  * @returns {Markup} Markup for the row.
  */
-const Decisions = ({
-  approval: a,
-  main,
-  denied,
-  withdraw = true,
-  onDecide,
-  effect,
-}) => {
+const Decisions = ({ approval: a, main, denied, onDecide, effect }) => {
   const review = a.kind === 'approval';
   const choices = a.detail?.choices ?? ['another', 'land'];
   const disabled = a.kind === 'land';
@@ -248,10 +239,9 @@ const Decisions = ({
    * @returns {Markup} Markup for the action button.
    */
   const action = (decision, label, help, icon) => {
-    const reason = decision === 'cancel' ? undefined : denied;
     return html`<${ActionButton}
-      class=${classes('small', icon && 'icon', decision === 'cancel' && 'ghost', main && ANSWER_LOOKS[decision])}
-      denied=${icon && reason ? `${label} · ${reason}` : reason}
+      class=${classes('small', icon && 'icon', decision === 'dismiss' && 'ghost', main && ANSWER_LOOKS[decision])}
+      denied=${icon && denied ? `${label} · ${denied}` : denied}
       label=${review ? label : `${label} ${a.ref}`}
       opensDialog
       title=${icon ? `${label} · ${help}` : help}
@@ -259,6 +249,13 @@ const Decisions = ({
       >${icon ? html`<${Icon} name=${icon} />` : label}<//
     >`;
   };
+  const dismiss = action(
+    'dismiss',
+    'Dismiss',
+    'Close it without answering. Nothing is approved',
+    // A review's row is full: a fifth labelled button takes a line of its own.
+    review ? 'close' : undefined
+  );
   const lock =
     denied &&
     html`<${Badge} icon="lock" title=${denied}
@@ -271,14 +268,15 @@ const Decisions = ({
       ${choices.includes('three') && action('three', 'Three more rounds', 'Allow three additional rounds', 'rerun')}
       ${choices.includes('sweep') && action('sweep', 'Class sweep', 'Authorize a class sweep', 'layers')}
       ${action('deny', 'Cancel loop', 'Stop the review loop without landing', 'circleStop')}
-      ${choices.includes('land') && action('land', 'Accept findings and file follow-ups', 'Accept outstanding findings and record minor follow-ups for this commit. The merge queue still needs a fresh approved review.')}
+      ${choices.includes('land') && action('land', 'Accept findings', 'Accept outstanding findings and record minor follow-ups for this commit. The merge queue still needs a fresh approved review.')}
+      ${dismiss}
     </div>`;
   }
   return html`<div class="row approval-actions control-row" data-size="small">
     ${lock}
     ${disabled ? html`<span>Land is disabled</span>` : action('approve', 'Approve', effect)}
     ${action('deny', 'Deny', 'Reject this request and notify the requester')}
-    ${!disabled && withdraw && action('cancel', 'Withdraw', 'Cancel the request and notify the requester')}
+    ${dismiss}
   </div>`;
 };
 
@@ -328,8 +326,25 @@ const Quote = ({ approval: a }) =>
     <blockquote>${excerpt(a.summary)}</blockquote>
   </div>`;
 
+/** What an open row shows below its header: the details, and beside them
+ * whatever answers the request. They stack where the card is narrow.
+ * @param {{id:string, expanded:boolean, aside:Markup|null|undefined|false, children:Markup}} props - The panel's id, whether it shows, the answer controls and the details
+ * @returns {Markup} Markup for the panel.
+ */
+const RowBody = ({ id, expanded, aside, children }) => {
+  if (!aside) {
+    return html`<div id=${id} hidden=${!expanded} class="disclosure-body">
+      <div class="stack">${children}</div>
+    </div>`;
+  }
+  return html`<div id=${id} hidden=${!expanded} class="approval-split">
+    <div class="disclosure-body"><div class="stack">${children}</div></div>
+    <div class="approval-answer">${aside}</div>
+  </div>`;
+};
+
 /**
- * @param {{approval:any,check?:Markup,title?:string,actions:Markup,reason?:string,children:Markup,tone?:string,expanded:boolean,onToggle:()=>void}} props - Request, evidence, why an action is missing, whether it is open and what turns that
+ * @param {{approval:any,check?:Markup,title?:string,actions:Markup,reason?:string,children:Markup,aside?:Markup|null|false,tone?:string,expanded:boolean,onToggle:()=>void}} props - Request, evidence, what answers it beside the evidence, why an action is missing, whether it is open and what turns that
  * @returns {Markup} Markup for the truncated text.
  */
 export function ApprovalRow({
@@ -339,6 +354,7 @@ export function ApprovalRow({
   actions,
   reason,
   children,
+  aside,
   tone,
   expanded,
   onToggle,
@@ -376,12 +392,9 @@ export function ApprovalRow({
       ${reason && html`<p class="approval-reason small muted">${reason}</p>`}
     </div>
     ${a.state === 'pending' && html`<${Landing} approval=${a} />`}
-    <div id=${`${id}-details`} hidden=${!expanded} class="disclosure-body">
-      <div class="stack">
-        ${a.state !== 'pending' && html`<${Landing} approval=${a} />`}
-        ${children}
-      </div>
-    </div>
+    <${RowBody} id=${`${id}-details`} expanded=${expanded} aside=${aside}>
+      ${a.state !== 'pending' && html`<${Landing} approval=${a} />`} ${children}
+    <//>
   </article>`;
 }
 
@@ -390,7 +403,7 @@ export function ApprovalRow({
  * @returns {Markup} Markup for the outcome.
  */
 function Actions(props) {
-  const { approval: a, open, main, onDecide, withdraw, denied, effect } = props;
+  const { approval: a, open, main, onDecide, denied, effect } = props;
   if (!open || !onDecide) {
     return (
       !['pending', 'expired'].includes(a.state) &&
@@ -412,7 +425,6 @@ function Actions(props) {
     effect=${effect}
     onDecide=${onDecide}
     denied=${ownerOnly ? 'Only an owner can decide' : denied}
-    withdraw=${withdraw}
   />`;
 }
 
@@ -438,7 +450,6 @@ export const ApprovalCard = ({
   facts = {},
   onDecide,
   denied,
-  withdraw,
   list,
   startOpen,
 }) => {
@@ -457,7 +468,7 @@ export const ApprovalCard = ({
     tone=${open ? effect.tone : undefined}
     expanded=${opened}
     onToggle=${toggle}
-    actions=${html`<${Actions} approval=${a} main=${opened} effect=${effect.text} open=${open} onDecide=${onDecide} denied=${denied} withdraw=${withdraw} />`}
+    actions=${html`<${Actions} approval=${a} main=${opened} effect=${effect.text} open=${open} onDecide=${onDecide} denied=${denied} />`}
   >
     <${Asked} approval=${a} write=${facts.write} />
     ${open && hasApprovalAction(a) && effect.text !== a.summary && html`<${Notice} tone=${effect.tone} title="If you approve"><p>${effect.text}</p><//>`}

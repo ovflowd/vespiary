@@ -180,14 +180,18 @@ export const decidedWhere = approval => {
 };
 
 /**
- * How an approval's state reads: a cancelled one was withdrawn, as the card
- * and the toasts say it.
+ * How an approval's state reads: a cancelled one was dismissed or withdrawn.
  *
  * @param {string} state - The state
- * @returns {string} e.g. `approved` or `withdrawn`
+ * @param {boolean} [dismissed] - Whether a person dismissed it
+ * @returns {string} e.g. `approved`, `dismissed` or `withdrawn`
  */
-export const stateLabel = state =>
-  state === 'cancelled' ? 'withdrawn' : state;
+export const stateLabel = (state, dismissed) => {
+  if (state !== 'cancelled') {
+    return state;
+  }
+  return dismissed ? 'dismissed' : 'withdrawn';
+};
 
 /**
  * How a decided approval ended, by whom and where.

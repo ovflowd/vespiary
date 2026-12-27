@@ -11,6 +11,7 @@ import { DRIVERS } from '#test/stores.mjs';
 
 import { requiredCheckReader } from '../../required-reader.mjs';
 import { control } from '../control.mjs';
+import { assertMayDismissLanding } from '../landing-decision.mjs';
 import { processProject } from '../processor.mjs';
 import { readLane, saveLane } from '../state.mjs';
 import { entriesOf, lab, submitAll } from './queue-lab.mjs';
@@ -859,6 +860,55 @@ for (const driver of DRIVERS) {
       await passes(repo);
       const done = await entry(repo);
       assert.equal(done.state, 'landed');
+    });
+
+    it('lands nothing on the standing approval once the request is dismissed', async () => {
+      await using t = await createUpgradedServices({ driver });
+      const repo = await longWait(t);
+      const { decisionRef } = await entry(repo);
+      await t.services.approvals.dismiss(String(decisionRef), {
+        by: 'passkey:Laptop',
+        via: 'web',
+        principal: 'operator',
+        roles: ['owner'],
+      });
+      const before = await main(repo);
+      repo.checks.pass = true;
+      await passes(repo, 3);
+      const parked = await entry(repo);
+      assert.equal(parked.state, 'needs decision');
+      assert.equal(parked.decisionRef, decisionRef);
+      assert.match(String(parked.reason), ASKS);
+      const after = await main(repo);
+      assert.equal(after, before);
+      const asked = await openRequests(repo);
+      assert.equal(asked.length, 0);
+    });
+
+    it('refuses to dismiss a request about your own work while another person has to approve it', async () => {
+      await using t = await createUpgradedServices({ driver });
+      const repo = await longWait(t);
+      const lane = await readLane(repo.ctx, repo.p);
+      const next = structuredClone(lane);
+      Object.assign(next.entries[0], {
+        author: ADA,
+        requester: ADA,
+        people: [ADA],
+      });
+      await saveLane(repo.ctx, lane, next);
+      await addOwner(t, 'grace');
+      await t.services.webSessions.addCredential({
+        id: 'grace-key',
+        userLabel: 'Phone',
+        personId: 'grace',
+        publicKey: Buffer.from('key'),
+      });
+      await passes(repo);
+      const [request] = await openRequests(repo);
+      await assert.rejects(assertMayDismissLanding(repo.ctx, request, ADA), {
+        code: 'E_FORBIDDEN',
+      });
+      await assertMayDismissLanding(repo.ctx, request, 'person:grace');
     });
 
     it('does not land a newer round of work a person said no to', async () => {

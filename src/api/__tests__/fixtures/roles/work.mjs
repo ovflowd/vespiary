@@ -16,6 +16,8 @@ export const WORK_ROUTES = {
     body: () => ({ option: 'Ship it' }),
   },
   'POST /api/v1/approvals/:ref/deny': 'approve@P',
+  // As denying it: whoever may only steer dismisses decisions, not this one.
+  'POST /api/v1/approvals/:ref/dismiss': 'approve@P',
   'POST /api/v1/approvals/bulk-approve': 'owner',
   'POST /api/v1/approvals/bulk-decide': {
     // Whoever may only steer is let in and has the approval skipped.

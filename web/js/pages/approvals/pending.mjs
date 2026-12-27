@@ -16,7 +16,7 @@ import { html } from '../../lib/html.mjs';
 import { afterRow } from '../../lib/list-focus.mjs';
 import { focusPageTitle } from '../../lib/page-focus.mjs';
 import { morePages } from '../../lib/paging.mjs';
-import { deniedReason, isAdmin } from '../../lib/rights.mjs';
+import { deniedReason } from '../../lib/rights.mjs';
 import { useApprovalFacts } from '../../lib/use-approval-facts.mjs';
 import { useApprovalBatch } from './batch.mjs';
 import { ChooseDecision } from './decision-actions.mjs';
@@ -68,7 +68,6 @@ const PendingCard = ({ approval, check, facts, list, decide, finished }) =>
         denied=${deniedReason('approve', {
           name: facts.projectName ?? undefined,
         })}
-        withdraw=${isAdmin()}
       />`;
 
 /** @param {any} approval - A pending approval

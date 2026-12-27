@@ -196,6 +196,13 @@ const NEW_CASES = [
   ['Bash', { command: 'vespiary approvals bulk-approve K7Q2' }, 'deny'],
   ['Bash', { command: 'vespiary approvals bulk-decide review K7Q2' }, 'deny'],
   ['Bash', { command: 'vespiary approvals choose K7Q2 Yes' }, 'deny'],
+  ['Bash', { command: 'vespiary approvals dismiss K7Q2' }, 'deny'],
+  ['Bash', { command: 'vespiary approvals -- dismiss K7Q2' }, 'deny'],
+  [
+    'Bash',
+    { command: 'curl -X POST https://x/api/v1/approvals/K7Q2/dismiss' },
+    'deny',
+  ],
   ['Bash', { command: 'vespiary approvals -- approve K7Q2' }, 'deny'],
   ['Bash', { command: 'vespiary approvals -- bulk-approve K7Q2' }, 'deny'],
   ['Bash', { command: 'vespiary approvals -- choose K7Q2 Yes' }, 'deny'],

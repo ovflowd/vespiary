@@ -132,7 +132,11 @@ export const approvalFor = async (call, request) => {
         requestedBy: call.auth.actor,
         requesterId: askerOf(call.auth),
       },
-      { system: true, projectId: request.projectId ?? undefined }
+      {
+        system: true,
+        repeatable: true,
+        projectId: request.projectId ?? undefined,
+      }
     );
 
     await audit(call, 'approval.request', approval.ref, {

@@ -118,7 +118,8 @@ export const approvalTools = [
       }
 
       const by = approval.decidedBy ? ` by ${approval.decidedBy}` : '';
-      const text = `Approval ${approval.ref} was ${approval.state}${by}.`;
+      const ended = approval.dismissed ? 'dismissed' : approval.state;
+      const text = `Approval ${approval.ref} was ${ended}${by}.`;
 
       return result(text, { approval });
     },

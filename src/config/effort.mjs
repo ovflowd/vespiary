@@ -95,7 +95,8 @@ export const providerOverrides = z
   .refine(values =>
     Object.entries(values).every(
       ([key, value]) =>
-        Array.isArray(value) === (key === 'protectedBranches') &&
+        Array.isArray(value) ===
+          ['protectedBranches', 'jobBranchPatterns'].includes(key) &&
         (!value ||
           typeof value !== 'object' ||
           Array.isArray(value) ||

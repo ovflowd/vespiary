@@ -85,7 +85,11 @@ export interface RepairInput {
   remote: boolean;
 }
 
+type BranchOwner = ReturnType<
+  typeof import('#git/branches/ownership.mjs').jobBranchOwner
+>;
 export interface FinalizeInput {
+  owner?: BranchOwner;
   observe?: Observer;
   project?: PushProject;
   account?: Transport | null;
@@ -305,6 +309,7 @@ export interface SavedCommit {
 
 /** Data available before choosing and verifying a destination. */
 export interface PublicationInput extends SavedCommit {
+  owner?: BranchOwner;
   /** Observe host requests when configured. */
   observe?: Observer;
   /** Additional protected branch patterns. */
@@ -364,6 +369,7 @@ export interface VerifiedRef {
 }
 
 export interface PublicationTarget extends SavedCommit, VerifiedRef {
+  custom?: { identity: string; owner?: BranchOwner };
   /** Protection inputs before probing for an existing ref. */
   destination: Omit<ProtectionTarget, 'exists'>;
 }

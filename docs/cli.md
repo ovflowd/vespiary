@@ -150,8 +150,9 @@ The rest are groups of subcommands:
   It pushes the saved commit with the current project credentials, even if automatic pushing
   is off. It needs the original repository and does not rerun the job or force a push. For Git
   projects in a cluster or any project with automatic publication, omit `--branch`. The queue
-  rejects custom output names. A branch that identifies earlier work can still select that work
-  for a fix. `ls` pages with `--before <id>` and `--after <id>` and says where the page sits, and
+  rejects custom output names that the project's
+  [job branch patterns](git.md#job-branch-names) do not allow. A branch that identifies earlier
+  work can still select that work for a fix. `ls` pages with `--before <id>` and `--after <id>` and says where the page sits, and
   searches as `queue ls` does. `rm <id>...` deletes succeeded, failed or cancelled jobs (and says
   how many it skipped), and `rm --all [--project <name>] [--state <states>]` every one that
   matches.
@@ -167,6 +168,7 @@ The rest are groups of subcommands:
   For a landing, `show` ends with the address of the change on the Git host
 - `board`, the orchestrator's status board: `show`, `set`
 - `memory` to [search, export, import and manage notes](memories.md#cli-and-rest)
+  and approve or reject several suggestions together with `targets`
 - `notifications`, your notices and pending actions: lists them, marks them read or dismisses them
   with `--action`, and sets private chat delivery with `--delivery`
 - `terms` shows the [service terms](legal.md) that `--accept-terms` acknowledges, for one kind or all
@@ -471,6 +473,14 @@ vespiary projects repos                       # the accounts, and whether each l
 vespiary projects repos work --search site    # what the account's credential reaches
 vespiary projects branches work octo/site
 vespiary projects import git:work octo/site --branch main --push --profile bot
+```
+
+An owner can allow [custom job branches](git.md#job-branch-names) on one project.
+The command keeps other overrides. A job can then request e.g. `--branch feat/ui-tabs`.
+
+```sh
+vespiary projects set web jobBranchPatterns 'feat/ui-*,fix/api-*'
+vespiary projects set web jobBranchPatterns null  # disable custom pushes
 ```
 
 For trusted Git or Git-backed path projects, `vespiary projects set web reviewInstall true`

@@ -109,6 +109,12 @@ const fileRequestDecision = async (call, id, text) => {
     { by: call.auth.actor }
   );
   await audit(call, 'request.escalate', id, { ref: approval.ref });
+  if (approval.dismissed) {
+    return result(
+      `Decision ${approval.ref} was dismissed: do not ask it again.`,
+      { approval }
+    );
+  }
   return result(`Decision ${approval.ref} is waiting in Approvals.`, {
     approval,
     waitingOn: 'human',

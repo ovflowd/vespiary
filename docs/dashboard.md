@@ -364,7 +364,8 @@ Pending approvals come soonest to expire first, each with what is asked, who ask
 deadline. **Details** adds who wrote the request, what approving does, the project, job and node,
 and the exact times to copy. A write back shows how many files it
 adds, changes, deletes and leaves out, and **View changes** opens its files and their diffs (see
-[Projects](#projects)). Approve (it asks first), Deny and Withdraw act on one. Opening one request
+[Projects](#projects)). Approve (it asks first) and Deny answer one, and
+[Dismiss](security.md#dismiss-a-request) closes it without an answer. Opening one request
 closes the one before, and only the open one shows its main answer in colour. A request that its
 requester gave a kind but no title quotes the first line of its summary, marked as the requester's
 words.

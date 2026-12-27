@@ -92,7 +92,7 @@ export const ReviewLoop = {
       'Another round',
       'Three more rounds',
       'Cancel loop',
-      'Accept findings and file follow-ups',
+      'Accept findings',
     ]) {
       await expect(canvas.getByRole('button', { name })).toBeVisible();
     }
@@ -171,8 +171,9 @@ export const DisabledLand = {
     await expect(canvas.getByText('Land is disabled')).toBeVisible();
     await expect(canvas.getByRole('button', { name: /Deny/ })).toBeVisible();
     await expect(
-      canvas.queryByRole('button', { name: /Approve|Withdraw/ })
-    ).toBeNull();
+      canvas.getByRole('button', { name: /^Dismiss / })
+    ).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: /Approve/ })).toBeNull();
   },
 };
 
@@ -269,17 +270,17 @@ export const LongRequest = {
 
 /** @type {StoryObj<typeof ApprovalCard>} */
 export const OwnerActions = {
-  args: { approval: approval({}), withdraw: true },
+  args: { approval: approval({}) },
   play: async ({ canvas }) => {
     const card = canvas.getByRole('article');
     card.style.width = '40rem';
-    const withdraw = canvas.getByRole('button', { name: /^Withdraw / });
+    const dismiss = canvas.getByRole('button', { name: /^Dismiss / });
     const details = canvas.getByText('Details').getBoundingClientRect();
-    const button = withdraw.getBoundingClientRect();
+    const button = dismiss.getBoundingClientRect();
     await expect(
       button.right <= details.left || button.top >= details.bottom
     ).toBe(true);
-    await userEvent.click(withdraw);
+    await userEvent.click(dismiss);
   },
 };
 
@@ -451,7 +452,7 @@ export const InAGrid = {
 
 /**
  * As someone whose roles don't let them decide: the decisions say why, and
- * withdrawing, an owner's step, is not offered.
+ * dismissing is refused with them.
  *
  * @type {StoryObj<typeof ApprovalCard>}
  */
@@ -464,6 +465,9 @@ export const DecidingDenied = {
     await expect(
       canvas.getByRole('button', { name: 'Another round' })
     ).toHaveAttribute('aria-disabled', 'true');
+    await expect(
+      canvas.getByRole('button', { name: 'Dismiss' })
+    ).toHaveAttribute('aria-disabled', 'true');
     await userEvent.click(canvas.getByText('Details'));
     await expect(canvas.queryByText('Raw details')).toBeNull();
   },
@@ -474,7 +478,6 @@ export const DecidingDenied = {
     }),
     denied:
       'Your roles don’t let you decide approvals. An owner can make you an approver on the People page.',
-    withdraw: false,
   },
 };
 
@@ -501,7 +504,6 @@ export const IssueChangeForAnApprover = {
       summary: 'Post comment on acme-web#214\n\nThe fix is in v4.18.1.',
       detail: {},
     }),
-    withdraw: false,
   },
 };
 
@@ -538,7 +540,6 @@ export const GatedCommand = {
       summary: `git push that forces, deletes or rewrites: ${COMMAND.slice(0, 300)}… (+${COMMAND.length - 300} more characters in the detail)`,
       detail: { scope: 'job', tool: 'Bash', command: COMMAND, cwd: '/w' },
     }),
-    withdraw: false,
   },
   play: async ({ canvas }) => {
     await userEvent.click(canvas.getByText('Details'));
@@ -567,7 +568,6 @@ export const GatedOwnerCommand = {
       summary: `Vespiary administration: ${OWNER_COMMAND.slice(0, 300)}… (+${OWNER_COMMAND.length - 300} more characters in the detail)`,
       detail: { scope: 'orchestrator', tool: 'Bash', command: OWNER_COMMAND },
     }),
-    withdraw: false,
   },
   play: async ({ canvas }) => {
     await userEvent.click(canvas.getByText('Details'));
@@ -758,7 +758,7 @@ export const LongReview = {
       'Three more rounds',
       'Class sweep',
       'Cancel loop',
-      'Accept findings and file follow-ups',
+      'Accept findings',
     ]) {
       await expect(canvas.getByRole('button', { name })).toBeVisible();
     }
