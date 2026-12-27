@@ -10,6 +10,7 @@ import {
 import { join } from 'node:path';
 
 import { shellQuote } from '#core/shell.mjs';
+import { socketPath } from '#test/socket.mjs';
 import { tempDirectory } from '#test/temp.mjs';
 import { waitUntil } from '#test/wait.mjs';
 
@@ -86,7 +87,7 @@ if [ -e ${dir}/pid ]; then
   kill "$pid" 2>/dev/null
   while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
 fi
-node "$HOME/.local/bin/vespiary" daemon </dev/null >> ${dir}/daemon.log 2>&1 &
+VESPIARY_SOCKET=${shellQuote(socketPath(dir, 'home/.local/share/vespiary/run/vespiary.sock'))} node "$HOME/.local/bin/vespiary" daemon </dev/null >> ${dir}/daemon.log 2>&1 &
 echo $! > ${dir}/pid`;
 
 /**

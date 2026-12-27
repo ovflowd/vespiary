@@ -121,4 +121,23 @@ it('takes a suggestion from its job to review, history and restore', async t => 
   const restored = await memory('list', { id });
   assert.equal(restored.items[0].body, 'Use fixtures');
   assert.equal(restored.items[0].status, 'active');
+
+  await memory('import', {
+    scope: 'shared',
+    files: [
+      {
+        name: 'notes.md',
+        text: '# Tests\nUse local tests.\n# Logs\nCheck the build output.',
+      },
+    ],
+  });
+  const pending = await memory('list', { status: 'pending' });
+  const reviews = pending.items.map(item => ({
+    id: item.id,
+    revision: item.revision,
+  }));
+  assert.equal(reviews.length, 2);
+  await memory('approve', { reviews });
+  const remaining = await waiting();
+  assert.equal(remaining, 0);
 });

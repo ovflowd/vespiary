@@ -433,7 +433,8 @@ const foundForeign = new Map();
  * @returns {void}
  */
 export const rememberForeign = (ctx, writes) => {
-  foundForeign.set(ctx.paths.home, writes ? [...writes.foreign] : null);
+  // Concurrent directory visits finish in arbitrary order. Give doctor a stable list.
+  foundForeign.set(ctx.paths.home, writes ? writes.foreign.toSorted() : null);
 };
 
 /**

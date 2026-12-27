@@ -6,6 +6,10 @@ All notable changes to Vespiary are listed here.
 
 ### Changed
 
+- The CLI and API can approve or reject up to 32 memory suggestions together.
+  Send `reviews` with each note’s id and revision. Update the daemon serving
+  the request before using batches. Single decisions still work.
+
 - `vespiary doctor` now warns about programs and settings of the daemon's user that belong to another
   user, as the log does at each start, and names their paths.
 - One passkey confirmation now covers every sensitive action for ten minutes in that browser
@@ -41,6 +45,11 @@ All notable changes to Vespiary are listed here.
   was rebuilt after its approval is asked about again there.
 
 ### Fixed
+
+- Listing and importing memories after a large import could stall the daemon
+  long enough to lose leadership. Each node now reuses checks on unchanged
+  text and rebuilds its in-memory index in small groups. No migration or
+  cluster update order is required.
 
 - Removing or moving a passkey now also ends the confirmations it gave in the last ten minutes, in
   sessions that another passkey opened.

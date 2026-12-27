@@ -109,7 +109,7 @@ describe('build id', () => {
         maxBuffer: 16 * 1024 * 1024,
       }
     );
-    const [{ filename }] = JSON.parse(packed.stdout);
+    const [{ filename }] = Object.values(JSON.parse(packed.stdout));
     await execFileAsync('tar', ['-xzf', filename], { cwd: dir.path });
 
     const installed = await computeBuild(join(dir.path, 'package'));

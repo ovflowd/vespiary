@@ -1,3 +1,5 @@
+import { setImmediate } from 'node:timers/promises';
+
 import { conflict, forbidden } from '#core/errors.mjs';
 import { fromJson } from '#store/columns.mjs';
 
@@ -81,8 +83,13 @@ const checkNew = async (deps, jobId, note, { kind, project, person }) => {
     ]
   );
   const text = noteKey(note);
-  if (rows.some(row => copyKey(deps, row).text === text)) {
-    throw conflict('This memory exists or already waits for review');
+  for (const [i, row] of rows.entries()) {
+    if (i % 128 === 127) {
+      await setImmediate();
+    }
+    if (copyKey(deps, row).text === text) {
+      throw conflict('This memory exists or already waits for review');
+    }
   }
   const waiting = rows.filter(
     row => row.status === 'pending' && row.source_job_id

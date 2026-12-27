@@ -6,6 +6,7 @@ import { visibleRows } from './memory-access.mjs';
 import { decode, fields } from './memory-content.mjs';
 import { combine, mergeable } from './memory-duplicates.mjs';
 import { unchangedEmbedding } from './memory-embeddings.mjs';
+import { remember } from './memory-index.mjs';
 import { checkSuggestion } from './memory-learning.mjs';
 import { cleanRecord } from './memory-validation.mjs';
 import {
@@ -142,11 +143,12 @@ const save = async (deps, p, q, { old, id }) => {
       place
     );
   }
-  const embedding = unchangedEmbedding(old, value);
+
   const sealed = secrets.seal(
-    JSON.stringify({ ...value, embedding }),
+    JSON.stringify({ ...value, embedding: unchangedEmbedding(old, value) }),
     `memory:${id}`
   );
+  remember(deps, { id, tag: sealed.tag }, value, false);
   const state = review(p, q, old);
   const pinned = pinValue(p, q, old);
   const values = [
@@ -298,6 +300,9 @@ const apply = async (deps, p, q) => {
   const id = row ? String(row.id) : newId('mem');
   if (action === 'delete' || action === 'reject') {
     destination(p, q, target);
+    if (action === 'reject' && row && q.revision) {
+      checkRevision(q, decode(deps, row));
+    }
     await deps.store.run('DELETE FROM memories WHERE id=?', [id]);
   } else {
     const old = row ? decode(deps, row) : undefined;

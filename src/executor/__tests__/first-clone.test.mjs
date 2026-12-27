@@ -7,6 +7,7 @@ import { fork, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
   chmod,
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
@@ -209,6 +210,36 @@ exit $code
   };
 };
 
+/**
+ * Git can set setgid on refs/heads when cloning with group sharing. Measure
+ * that bit in a separate clone made by the same Git with the daemon's umask.
+ * The access bits are fixed independently of what Git does.
+ *
+ * @param {string} source - The test's source repository
+ * @returns {Promise<string>} Exact mode required on the branch directory
+ */
+const sharedHeadsMode = async source => {
+  await using control = await tempDirectory('shared-clone-');
+  await chmod(control.path, 0o700);
+  const previous = process.umask(0o007);
+  try {
+    git(control.path, [
+      'clone',
+      '-q',
+      '--no-checkout',
+      '--config',
+      'core.sharedRepository=group',
+      '--',
+      `file://${source}`,
+      'repo',
+    ]);
+  } finally {
+    process.umask(previous);
+  }
+  const heads = await lstat(join(control.path, 'repo/.git/refs/heads'));
+  return (0o770 | (heads.mode & 0o2000)).toString(8);
+};
+
 const skip = await (async () => {
   await using probe = await tempDirectory('vespiary-first-probe-');
   const problem = await sandboxProblem(createPaths(probe.path));
@@ -218,22 +249,7 @@ const skip = await (async () => {
 describe('the first clone of a project, with an agent user', { skip }, () => {
   it('lets no job write into clones before they are closed', async t => {
     const { prepare, paths, ran, planted, got, source } = await setup(t);
-    // Some Git versions set setgid on refs/heads in a shared clone. Check
-    // that bit against Git itself, keeping the daemon's access modes exact.
-    await using control = await tempDirectory('vespiary-shared-');
-    await chmod(control.path, 0o700);
-    git(control.path, [
-      'clone',
-      '--quiet',
-      '--no-checkout',
-      '--config',
-      'core.sharedRepository=group',
-      '--',
-      `file://${source}`,
-      '.',
-    ]);
-    const heads = await stat(join(control.path, '.git/refs/heads'));
-    const headsMode = (0o770 | (heads.mode & 0o2000)).toString(8);
+    const headsMode = await sharedHeadsMode(source);
     const both = [{ name: 'demo' }, { name: 'other' }];
     const results = await prepare(both).done;
     const entered = await got();
@@ -248,6 +264,9 @@ describe('the first clone of a project, with an agent user', { skip }, () => {
       assert.ok(!config.includes(planted));
       const left = await readdir(repo);
       assert.deepEqual(left, ['.git', 'fetch-head']);
+      const heads = await lstat(join(repo, '.git/refs/heads'));
+      assert.ok(heads.isDirectory());
+      assert.equal(heads.gid, process.getgid?.());
       // What jobs need of it, and nothing more.
       for (const [file, mode] of [
         ['.', '750'],
@@ -261,9 +280,8 @@ describe('the first clone of a project, with an agent user', { skip }, () => {
         const found = await modeOf(join(repo, file));
         assert.equal(found, mode, file);
       }
-      const refs = await stat(join(repo, '.git/refs/heads'));
       const common = await stat(join(repo, '.git'));
-      assert.equal(refs.gid, common.gid);
+      assert.equal(heads.gid, common.gid);
       // Git copies it from a template, which can have the x bit.
       const exclude = await modeOf(join(repo, '.git/info/exclude'));
       assert.match(exclude, /^(?:640|750)$/);

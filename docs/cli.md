@@ -162,6 +162,7 @@ The rest are groups of subcommands:
   For a landing, `show` ends with the address of the change on the Git host
 - `board`, the orchestrator's status board: `show`, `set`
 - `memory` to [search, export, import and manage notes](memories.md#cli-and-rest)
+  and approve or reject up to 32 suggestions together with `reviews`
 - `notifications`, your notices and pending actions: lists them, marks them read or dismisses them
   with `--action`, and sets private chat delivery with `--delivery`
 - `terms` shows the [service terms](legal.md) that `--accept-terms` acknowledges, for one kind or all

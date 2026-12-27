@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { setImmediate } from 'node:timers/promises';
 
 import { z } from 'zod';
 
@@ -7,6 +8,7 @@ import { toBuffer } from '#store/columns.mjs';
 import { memoryKey } from '#web/lib/memory-key.mjs';
 
 import { cache, embedding } from './memory-embeddings.mjs';
+import { indexed, remember } from './memory-index.mjs';
 import { cleanRecord } from './memory-validation.mjs';
 /** @import {ServiceDeps} from './types.d.ts' */
 /** @import {Row} from '#store/types.d.ts' */
@@ -50,6 +52,11 @@ export const memoryInput = z.strictObject({
   jobId: key.optional(),
   version: z.number().int().positive().optional(),
   revision: key.optional(),
+  reviews: z
+    .array(z.strictObject({ id: key, revision: key }))
+    .min(1)
+    .max(32)
+    .optional(),
   into: z.object({ id: key, revision: key }).optional(),
   facets: z.boolean().optional(),
   search: z.string().max(300).optional(),
@@ -120,6 +127,13 @@ export const revisionOf = ({ title, body, tags }) =>
  * @returns {{ text: string, tags: string[] }} The text key and tags
  */
 export const copyKey = (deps, row) => {
+  const entry = indexed(deps, row);
+  if (entry) {
+    return {
+      text: JSON.stringify([entry.titleKey, entry.bodyKey]),
+      tags: entry.tags,
+    };
+  }
   try {
     const { title, body, tags } = openText(deps, row, row.id).value;
     return { text: noteKey({ title, body }), tags };
@@ -146,6 +160,24 @@ export const noteKey = ({ title, body }) =>
 export const writerOf = (actor, label) =>
   label ? `token:${label}` : String(actor);
 
+/** Check a sealed record against the current rules, including legacy notes.
+ * @param {ReturnType<typeof openText>} opened - Stored text
+ * @returns {boolean} Whether a person must review it
+ */
+export const requiresReview = ({ content, value }) => {
+  let needsReview = !fields.safeParse(content).success;
+  try {
+    const cleaned = cleanRecord(value);
+    needsReview ||=
+      cleaned.title !== value.title ||
+      cleaned.body !== value.body ||
+      cleaned.tags.some((tag, index) => tag !== value.tags[index]);
+  } catch {
+    needsReview = true;
+  }
+  return needsReview;
+};
+
 /**
  * Open only rows already authorized in SQL.
  * @param {ServiceDeps} deps - Encryption key
@@ -160,16 +192,10 @@ export const writerOf = (actor, label) =>
  */
 export const decode = (deps, row) => {
   const { content, value } = openText(deps, row, row.id);
-  let needsReview = !fields.safeParse(content).success;
-  try {
-    const cleaned = cleanRecord(value);
-    needsReview ||=
-      cleaned.title !== value.title ||
-      cleaned.body !== value.body ||
-      cleaned.tags.some((tag, index) => tag !== value.tags[index]);
-  } catch {
-    needsReview = true;
-  }
+  const entry =
+    indexed(deps, row) ??
+    remember(deps, row, value, requiresReview({ content, value }));
+  const { needsReview } = entry;
   const item = {
     sourceJobId: row.source_job_id ?? null,
     sourceJobTitle: row.source_job_title ?? null,
@@ -207,11 +233,11 @@ export const decode = (deps, row) => {
  * @param {string} query - Job text
  * @param {number} budget - Token ceiling
  * @param {Map<string,number>} [scores] - Cosine similarity by id
- * @returns {{ included: RankedMemory[], excluded: { id:
- * string, title: string, reason: string }[], text: string }} The included and excluded notes and the prompt
+ * @returns {Promise<{ included: RankedMemory[], excluded: { id:
+ * string, title: string, reason: string }[], text: string }>} The included and excluded notes and the prompt
  * block
  */
-export const rankContext = (items, query, budget, scores = new Map()) => {
+export const rankContext = async (items, query, budget, scores = new Map()) => {
   const words = new Set(query.toLowerCase().match(/[\p{L}\p{N}_-]+/gu));
   const terms = [...words].slice(0, 100);
   const ranked = items
@@ -242,6 +268,9 @@ export const rankContext = (items, query, budget, scores = new Map()) => {
   const included = [];
   const excluded = [];
   for (const { item, ...detail } of ranked) {
+    if ((included.length + excluded.length) % 64 === 63) {
+      await setImmediate();
+    }
     const { id, title } = item;
     if (!item.pinned && !detail.score && scores.has(id)) {
       excluded.push({ id, title, reason: 'Below the relevance threshold' });
@@ -260,7 +289,7 @@ export const rankContext = (items, query, budget, scores = new Map()) => {
 
 /**
  * Summarize the caller's visible notes independently of pagination.
- * @param {Memory[]} rows - Authorized results
+ * @param {Pick<Memory,"scope"|"status"|"projectId"|"tags">[]} rows - Authorized results
  * @param {boolean} [requested] - Include filter metadata
  * @param {string} [proposal] - Agent callers only see the current page
  * @returns {{ facets?: { counts: { scope: Memory['scope'], projectId:

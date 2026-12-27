@@ -84,6 +84,21 @@ needs it too, and in `into` the `id` and `revision` that `repeats` lists. Add a
 `version` from the history to restore that text, or leave it out to bring an
 archived note back. The CLI uses these action names too.
 
+To approve or reject a page together, read each suggestion first. Copy the
+`id` and `revision` of each one into `reviews`. A batch takes 1 to 32 pairs.
+Send only `action` and `reviews` over REST. For example, to accept two notes
+through the CLI, run
+
+```sh
+vespiary memory approve '{"reviews":[{"id":"mem_a","revision":"REV_A"},{"id":"mem_b","revision":"REV_B"}]}'
+```
+
+Use `reject` with the same input to discard them. Each decision has its own
+audit entry. If any note changed, is no longer pending or is outside your
+permissions, the whole batch rolls back. List the pending notes again before
+retrying. After deciding a whole page, keep the same offset as the remaining
+notes move up.
+
 Use `"scope":"project"` to list notes across accessible projects. Add
 `projectId` to narrow the list to one project. Creating a project note
 requires a `projectId`.
