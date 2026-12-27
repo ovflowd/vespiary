@@ -57,7 +57,7 @@ export const LocalModel = {
 export const ChangeQueuedJob = {
   render: () =>
     html`<${JobModelButton}
-        job=${{ state: 'queued', title: 'Fix checkout', provider: 'codex', model: 'gpt-5.5' }}
+        job=${{ state: 'queued', title: 'Fix checkout', provider: 'codex', model: 'gpt-5.5', effort: 'medium' }}
         reload=${() => {}}
       /><input aria-label="Job title" />`,
   play: async ({ canvasElement }) => {
@@ -68,9 +68,15 @@ export const ChangeQueuedJob = {
     if (menu) {
       await userEvent.click(menu);
     }
-    await userEvent.click(
-      canvas.getByRole('button', { name: /^Model of Fix checkout/ })
+    const model = canvas.getByRole('button', {
+      name: /^Model of Fix checkout/,
+    });
+    await expect(model).not.toHaveTextContent('medium');
+    await userEvent.hover(model);
+    await expect(canvas.getByRole('tooltip')).toHaveTextContent(
+      'Effort: medium'
     );
+    await userEvent.click(model);
     await expect(canvas.getByRole('dialog')).toBeVisible();
     await userEvent.keyboard('{Escape}');
     await expect(
@@ -81,6 +87,42 @@ export const ChangeQueuedJob = {
     await userEvent.click(title);
     await expect(canvas.queryByRole('dialog')).toBeNull();
     await expect(title).toHaveFocus();
+  },
+};
+
+/** @type {StoryObj<typeof ModelPicker>} */
+export const ReadOnlyJobEffort = {
+  beforeEach: () => {
+    const get = spyOn(api, 'get').mockResolvedValue({
+      models: [{ name: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6' }],
+    });
+    return () => get.mockRestore();
+  },
+  render: () =>
+    html`<div class="stack">
+      <${JobModelButton}
+        job=${{ state: 'succeeded', title: 'Fix checkout', provider: 'claude', model: 'claude-sonnet-5-6', effort: 'medium' }}
+      />
+      <${JobModelButton}
+        job=${{ state: 'succeeded', title: 'Refresh docs', provider: 'ollama', model: 'qwen3:8b' }}
+      />
+    </div>`,
+  play: async ({ canvas }) => {
+    const name = await canvas.findByText('Sonnet 5.6');
+    const model = name.closest('.agent-label');
+    await expect(model).toHaveTextContent(/^Model Sonnet 5\.6$/u);
+    await userEvent.tab();
+    await expect(model).toHaveFocus();
+    const tooltip = canvas.getByRole('tooltip');
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip).toHaveTextContent('Effort: medium');
+    await expect(tooltip.querySelector('br')).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await expect(canvas.queryByRole('tooltip')).toBeNull();
+    await userEvent.click(canvas.getByText('qwen3:8b'));
+    await expect(canvas.getByRole('tooltip')).toHaveTextContent(
+      /^Read-only · ollama · qwen3:8b$/u
+    );
   },
 };
 
