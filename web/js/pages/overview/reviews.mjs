@@ -6,7 +6,11 @@ import { SkeletonCard } from '../../components/skeleton.mjs';
 import { JobTitle, workTitle } from '../../components/truncated-text.mjs';
 import { Badge } from '../../components/ui/badge.mjs';
 import { Card } from '../../components/ui/card.mjs';
-import { ACTIONS_COLUMN, DataTable } from '../../components/ui/data-table.mjs';
+import {
+  ACTIONS_COLUMN,
+  DataTable,
+  SELECT_COLUMN,
+} from '../../components/ui/data-table.mjs';
 import { Empty } from '../../components/ui/empty.mjs';
 import { ErrorNotice } from '../../components/ui/error-notice.mjs';
 import { PageHeader } from '../../components/ui/page-header.mjs';
@@ -157,7 +161,7 @@ function Chains({ items, reload, all, paused }) {
   );
   if (all) {
     return html`${toolbar}<${LoopTable}
-        ...${{ items, admin, paused, reload, check: bulk.check }}
+        ...${{ items, admin, paused, reload, active: bulk.active, check: bulk.check }}
       />`;
   }
   return html`${toolbar}
@@ -263,21 +267,19 @@ export function ReviewLoopsPage() {
     }`;
 }
 
-/** @param {Selection & {admin:boolean,paused?:boolean,check:(row:ReviewLoop)=>Markup}} props - All review loops
+/** @param {Selection & {admin:boolean,paused?:boolean,active:boolean,check:(row:ReviewLoop)=>Markup}} props - All review loops
  * @returns {Markup} Review status and decisions */
-function LoopTable({ items, admin, paused, reload, check }) {
+function LoopTable({ items, admin, paused, reload, active, check }) {
   return html`<${DataTable}
     caption="Review loops"
-    columns=${['Work', 'Status', ACTIONS_COLUMN]}
+    columns=${[active ? SELECT_COLUMN : null, 'Work', 'Status', ACTIONS_COLUMN]}
   >
     ${items.map(
       item =>
         html`<tr key=${item.id}>
+          ${active && html`<td class="select-cell">${admin && item.dismissible && check(item)}</td>`}
           <th scope="row">
-            ${admin && item.dismissible && check(item)}<${JobTitle}
-              job=${item}
-              href=${href(jobPath(item.id))}
-            />
+            <${JobTitle} job=${item} href=${href(jobPath(item.id))} />
           </th>
           <td>
             <${LoopStatus}

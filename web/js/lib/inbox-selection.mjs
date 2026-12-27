@@ -8,7 +8,7 @@ import { toast } from './toast.mjs';
 /** @param {Entry[]|Pages<Entry>} source - Eligible notices
  * @param {Change} change - Personal state writer
  * @param {(row:Entry)=>string} noticeTitle - Display label
- * @returns {{check:(row:Entry)=>Markup,bar:Markup}} Inbox selection controls */
+ * @returns {{active:boolean,check:(row:Entry)=>Markup,bar:Markup}} Inbox selection controls */
 export function useInboxSelection(source, change, noticeTitle) {
   const bulk = useBulk('notifications', source, row => row.key, noticeTitle);
   /** @param {string} label - Name
@@ -49,6 +49,7 @@ export function useInboxSelection(source, change, noticeTitle) {
     };
   }
   return {
+    active: bulk.active,
     /** @param {Entry} row - Visible notice
      * @returns {Markup} Eligible checkbox */
     check: row => !row.review && bulk.check(row),

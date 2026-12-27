@@ -85,16 +85,6 @@
   .alert-line button.alert-toggle {
     flex-basis: 100%;
   }
-  .alert-line:has(input[type='checkbox']) button.alert-toggle {
-    flex-basis: calc(100% - 2.5rem);
-  }
-  .alert-line {
-    gap: 0.3rem;
-    padding-bottom: 0.4rem;
-  }
-  .alert-ref {
-    max-width: 100%;
-  }
   .alert-details tr {
     display: flex;
     flex-wrap: wrap;
@@ -132,10 +122,10 @@
   table-layout: fixed;
   width: 100%;
 }
-.alert-table > table > thead th:first-child {
+.alert-table > table > thead .alert-severity {
   width: 8rem;
 }
-.alert-table > table > thead th:nth-child(3) {
+.alert-table > table > thead .alert-time {
   width: 7rem;
 }
 .alert-table > table > thead th:last-child {
@@ -149,16 +139,60 @@
   white-space: normal;
 }
 @container (max-width:42rem) {
-  .alert-table > table {
-    min-width: 34rem;
+  .alert-table > table,
+  .alert-table > table > tbody,
+  .alert-table :is(.alert-detail-row, .alert-detail-row > td) {
+    display: block;
   }
-  .alert-table > table > thead th:first-child {
-    width: 6rem;
+  .alert-table > table > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
-  .alert-table > table > thead th:nth-child(3) {
-    width: 5rem;
+  .alert-table .alert-row {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.25rem 0.75rem;
+    padding: 0.65rem 0.25rem;
+    border-bottom: 1px solid var(--border);
   }
-  .alert-table > table > thead th:last-child {
-    width: 8rem;
+  .alert-table .alert-row:last-child {
+    border-bottom: 0;
+  }
+  .alert-table .alert-row:has(> .select-cell) {
+    padding-inline-start: 2rem;
+  }
+  .alert-table .alert-row > td {
+    min-width: 0;
+    width: auto;
+    padding: 0;
+    border: 0;
+  }
+  .alert-table .alert-row > .select-cell {
+    position: absolute;
+    inset-inline-start: 0.25rem;
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+  }
+  .alert-table .alert-summary {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .alert-table .alert-line {
+    min-height: 0;
+  }
+  .alert-table .alert-time {
+    text-align: end;
+  }
+  .alert-table .alert-row > .actions-cell {
+    grid-column: 1 / -1;
+    text-align: start;
+  }
+  .alert-table .alert-row > .actions-cell:has(> .row-actions:empty) {
+    display: none;
   }
 }

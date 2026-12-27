@@ -633,3 +633,124 @@ it('stops a selected automatic landing when revoked during final verification', 
   const tips = await subjects(repo);
   assert.deepEqual(tips, ['base', 'target']);
 });
+
+/** @param {Lab} repo - Queue fixture
+ * @param {() => Promise<void>} restore - Change and restore without a worker pass
+ * @param {boolean} final - Make the change during push verification */
+async function checkRestoration(repo, restore, final) {
+  const { ctx, p } = repo;
+  const [visible] = await lanes(ctx);
+  await control(
+    ctx,
+    { action: 'grant', id: p.id, scope: visible.scope },
+    'person:operator',
+    true
+  );
+  if (!final) {
+    await restore();
+  }
+  const { one } = await submitAll(repo, ['one']);
+  if (final) {
+    await reach(repo, one, 'landing');
+    repo.hooks.authorize = restore;
+    await processProject(ctx, p);
+    delete repo.hooks.authorize;
+  }
+  const [current] = await lanes(ctx);
+  assert.equal(current.grant, undefined);
+  await reach(repo, one, 'needs decision');
+  const entry = await entryOf(repo, one);
+  assert.equal(entry.state, 'needs decision', entry.reason);
+  assert.equal(entry.inFlight, undefined);
+  const tips = await subjects(repo);
+  assert.deepEqual(tips, ['base', 'target']);
+
+  const [waiting] = await lanes(ctx);
+  await control(
+    ctx,
+    {
+      action: 'grant',
+      id: p.id,
+      includeWaiting: true,
+      scope: waiting.waitingScope,
+    },
+    'person:operator',
+    true
+  );
+  // Round limits do not affect landing while automatic triage is off.
+  await ctx.services.settings.update('swarm', { review: { softLimit: 3 } });
+  await settle(repo);
+  const landed = await entryOf(repo, one);
+  assert.equal(landed.state, 'landed', landed.reason);
+}
+
+it('restoring inherited rules cannot revive automatic landing', async test => {
+  for (const [name, changed, restored] of /** @type {const} */ ([
+    [
+      'triage',
+      { review: { autoShipWhenTriaged: true } },
+      { review: { autoShipWhenTriaged: false } },
+    ],
+    ['review', { review: { enabled: true } }, { review: { enabled: false } }],
+    [
+      'repair',
+      { mergeQueue: { repair: { models: ['claude'] } } },
+      { mergeQueue: { repair: { models: [] } } },
+    ],
+  ])) {
+    for (const final of [false, true]) {
+      await test.test(
+        `${name} ${final ? 'before push' : 'between passes'}`,
+        async () => {
+          await using t = await createTestServices();
+          const repo = await lab(t, perEntry);
+          const { p } = repo;
+          await t.services.settings.update('swarm', {
+            review: { enabled: false },
+          });
+          const updated = await t.services.projects.update(p.id, {
+            providerOverrides: { ...p.providerOverrides, review: {} },
+          });
+          Object.assign(p, updated);
+          await configure(repo, {
+            approvalMode: 'automatic',
+            autoLandAfterRepair: true,
+            requiredChecks: [],
+          });
+          await checkRestoration(
+            repo,
+            async () => {
+              await t.services.settings.update('swarm', changed);
+              await t.services.settings.update('swarm', restored);
+            },
+            final
+          );
+        }
+      );
+    }
+  }
+});
+
+it('restoring ownership cannot revive a landing grant', async test => {
+  for (const approvalMode of ['standing', 'automatic']) {
+    for (const final of [false, true]) {
+      await test.test(
+        `${approvalMode} ${final ? 'before push' : 'between passes'}`,
+        async () => {
+          await using t = await createTestServices();
+          const repo = await lab(t, perEntry);
+          await addOwner(t, 'second');
+          await configure(repo, { approvalMode, requiredChecks: [] });
+          await checkRestoration(
+            repo,
+            async () => {
+              await t.services.people.update('operator', { roles: ['member'] });
+              await t.services.people.update('operator', { roles: ['owner'] });
+            },
+            final
+          );
+        }
+      );
+    }
+  }
+});

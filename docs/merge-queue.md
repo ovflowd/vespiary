@@ -531,7 +531,9 @@ Confirm the branch and checks with a fresh owner passkey. Saving settings alone 
 Use **Revoke** or `vespiary merge-queue revoke demo --base main` to stop future landings immediately.
 A push already sent cannot be recalled. To prevent an old automatic grant from coming back
 when settings are restored, any project edit or write to the instance's merge queue settings
-ends automatic approval. Confirm the saved rules again.
+ends automatic approval. Changing an inherited review or repair rule that counts for landing
+also ends automatic approval. Restoring the rule or restoring the grant giver's owner role
+cannot bring a grant back, even if the queue was offline. Confirm the saved rules again.
 
 By default, the grant covers work reviewed from that moment, including any earlier work carried
 into a change only if its review also qualifies. **Include waiting work** also covers the earlier

@@ -108,7 +108,16 @@ export async function laneFor(ctx, p, target) {
   let standing = [];
   if (policy.approvalMode !== 'per-entry') {
     const swarm = await ctx.services.settings.get('swarm');
-    standing = standingTerms(policy, swarm, p.providerOverrides.review);
+    let revisions;
+    if (policy.approvalMode === 'automatic') {
+      revisions = await ctx.services.settings.ruleRevisions();
+    }
+    standing = standingTerms(
+      policy,
+      swarm,
+      p.providerOverrides.review,
+      revisions
+    );
   }
   if (policy.approvalMode === 'automatic') {
     // Restoring an earlier policy must never revive an indefinite grant,

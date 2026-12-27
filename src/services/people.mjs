@@ -15,6 +15,7 @@ import {
   PERSON_ROLES,
 } from './constants.mjs';
 import { learnIdentityName, namesOf, normalizeId } from './identity-names.mjs';
+import { endAuthority } from './landing-revisions.mjs';
 import {
   assertAliasesFree,
   assertOwnerLeft,
@@ -390,6 +391,7 @@ const update = async (deps, idOrName, patch, options = {}) => {
     );
 
     if (person.roles.includes('owner') && !roles.includes('owner')) {
+      await endAuthority(deps, person.id);
       await revokeOwnedBy(deps, person.id);
     }
 
@@ -427,6 +429,7 @@ const remove = (deps, personId, options = {}) =>
     );
 
     await forgetRemoved(deps, person, {});
+    await endAuthority(deps, person.id);
     await deps.store.run('DELETE FROM people WHERE id = ?', [person.id]);
 
     const tokens = await revokeOwnedBy(deps, person.id);

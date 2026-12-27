@@ -106,6 +106,25 @@
     border: 0;
     text-align: start;
   }
+  .row-cards tbody tr:has(> .select-cell) {
+    position: relative;
+    padding-inline-start: 2rem;
+  }
+  .row-cards > .card.table-wrap tbody tr:has(> .select-cell),
+  .card.flush > .row-cards tbody tr:has(> .select-cell) {
+    padding-inline-start: 3.1rem;
+  }
+  .row-cards tbody tr > .select-cell {
+    position: absolute;
+    grid-column: auto;
+    inset-inline-start: 0.125rem;
+    inset-block-start: 50%;
+    transform: translateY(-50%);
+  }
+  .row-cards > .card.table-wrap tbody tr > .select-cell,
+  .card.flush > .row-cards tbody tr > .select-cell {
+    inset-inline-start: 1.1rem;
+  }
   .row-cards tbody tr > th[scope='row'] {
     grid-area: 1 / 1;
   }

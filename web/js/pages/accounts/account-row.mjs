@@ -29,6 +29,7 @@ import { AccountToggle } from './account-dialogs.mjs';
 
 /**
  * @typedef {object} AccountRowProps
+ * @property {boolean} [active] - Selection mode
  * @property {Markup} [check] - Selection control
  * @property {any} account - An entry of GET /accounts
  * @property {(() => Promise<boolean>) | null} [onReview] - Accept outstanding terms, or null until terms are known
@@ -165,6 +166,7 @@ const Weight = ({ account, onSettings }) => {
 export const AccountRow = ({
   account,
   onReview,
+  active,
   check,
   windows,
   reload,
@@ -173,8 +175,9 @@ export const AccountRow = ({
   onSettings,
 }) =>
   html`<tr class="agent-account">
+    ${active && html`<td class="select-cell">${check}</td>`}
     <th scope="row">
-      ${check}${account.label}
+      ${account.label}
       <div class="muted small">${accountMethod(account)}</div>
       <${LoginTool} id=${account.provider} />
     </th>

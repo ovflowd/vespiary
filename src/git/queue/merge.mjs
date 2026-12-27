@@ -10,6 +10,7 @@ import { policyFor as reviewPolicyFor } from '#services/review/policy.mjs';
 import { landingRange } from './batch.mjs';
 import { needsReconciliation } from './edit-entry.mjs';
 import { effortsOf } from './entry-work.mjs';
+import { endGrant } from './landing-approval.mjs';
 import { leaseKey } from './lease.mjs';
 import {
   policyFor,
@@ -72,6 +73,7 @@ export async function lanes(ctx) {
       (review.autoQueue || !review.enabled);
     for (const base of defaults.enabled ? defaults.bases : []) {
       const { lane, policy } = await laneWithPolicy(ctx, p, base);
+      await endGrant(ctx, lane);
       const lease = await ctx.services.kv.get(
         'merge.leases',
         leaseKey(p.source, base)

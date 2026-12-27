@@ -116,6 +116,7 @@ export type Lane = {
     until: number;
     since: number;
     automatic?: boolean;
+    authorityRevision?: number;
     covered?: string[];
   };
   digest?: Digest;

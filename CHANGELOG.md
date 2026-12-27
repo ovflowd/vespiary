@@ -5,13 +5,16 @@ All notable changes to Vespiary are listed here.
 ## Unreleased
 
 - Project merge queues can require a passkey per landing, once per window or once until
-  revoked. Owners can select GitHub checks, include waiting reviews and approve pending
+  revoked. Restoring inherited landing rules or an owner's role no longer revives an
+  automatic grant. Owners can select GitHub checks, include waiting reviews and approve pending
   landings together. Existing settings keep their behavior. Upgrade satellites and then
   the primary before saving `automatic` or `requiredChecks`. Older nodes reject these settings.
 
 - The dashboard model picker groups aliases under versioned names and shows context windows
   where known. Saved aliases still work. Nodes can update in either order.
 - The dashboard memory legend wraps without a scrollbar and shows extra jobs behind **+N more**.
+- Alerts explains empty results for each filter. Select mode uses a dedicated checkbox column
+  on desktop and phone layouts.
 
 ## 0.1.1 (2026-12-27)
 

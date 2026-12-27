@@ -1,24 +1,41 @@
 import { html } from '../lib/html.mjs';
-import { FilteredEmpty } from './filtered-empty.mjs';
+import { Empty } from './ui/empty.mjs';
 
 /** @import { Markup } from '../types.d.ts' */
+
+const messages = {
+  All: ['No open alerts', 'New alerts will appear here.'],
+  'Needs action': [
+    'Nothing needs action',
+    'Alerts that need your attention will appear here.',
+  ],
+  Info: [
+    'No informational alerts',
+    'Updates that need no action will appear here.',
+  ],
+  History: [
+    'No past alerts',
+    'Resolved and dismissed alerts will appear here.',
+  ],
+};
+
 /** @param {string} filter - Selected chip
  * @param {string} query - Search text
  * @param {(() => void) | undefined} reset - Reset on the full alerts page
- * @returns {Markup} Markup for the filtered empty.
+ * @returns {Markup} Empty state for the current view.
  */
 export const emptyAlerts = (filter, query, reset) => {
-  const title = 'No matching alerts';
-  if (reset && (query || !['All', 'History'].includes(filter))) {
-    return html`<${FilteredEmpty} title=${title} onReset=${reset} />`;
+  if (!reset) {
+    return html`<p class="muted small">Nothing needs action.</p>`;
   }
-  return html`<p class=${reset ? 'muted' : 'muted small'}>
+  const [title, help] = query
+    ? ['No matching alerts', 'Try a different search or reset your filters.']
+    : (messages[/** @type {keyof typeof messages} */ (filter)] ?? messages.All);
+  return html`<${Empty} icon=${query ? 'search' : 'bell'} title=${title}>
+    <p>${help}</p>
     ${
-      {
-        All: 'No alerts.',
-        'Needs action': 'Nothing needs action.',
-        History: 'No past alerts.',
-      }[filter] ?? title
+      (query || filter === 'Needs action' || filter === 'Info') &&
+      html`<button type="button" onClick=${reset}>Reset filters</button>`
     }
-  </p>`;
+  <//>`;
 };

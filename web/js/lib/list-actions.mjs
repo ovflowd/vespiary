@@ -12,7 +12,7 @@ import { toast } from './toast.mjs';
  * @param {Command[]} commands - Owner operations that also exist on each row
  * @param {()=>unknown} [reload] - Refresh once after the batch
  * @param {any[]} [page] - Visible page of a locally paged list
- * @returns {{bar:Markup,check:(row:any)=>Markup}} Controls for eligible rows */
+ * @returns {{active:boolean,bar:Markup,check:(row:any)=>Markup}} Controls for eligible rows */
 export function useListActions(rows, commands, reload, page) {
   /** @param {any} row - Current record
    * @returns {boolean} Whether a row has an available command */
@@ -58,6 +58,7 @@ export function useListActions(rows, commands, reload, page) {
     };
   });
   return {
+    active: bulk.active && items.length > 0,
     bar:
       items.length > 0 &&
       html`<${BulkActionBar}

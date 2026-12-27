@@ -2,6 +2,7 @@ import { MINUTE_MS } from '#core/constants.mjs';
 import { conflict, forbidden } from '#core/errors.mjs';
 import { onOneLine } from '#core/text.mjs';
 import { decisionDetail } from '#services/decisions.mjs';
+import { authorityRevision } from '#services/landing-revisions.mjs';
 
 import { ownPart } from '../contributors.mjs';
 import { requiredCheckReader } from '../required-reader.mjs';
@@ -65,6 +66,7 @@ export const grantStanding = async (
   if (approvalMode === 'per-entry') {
     throw conflict('Select standing approval in merge queue settings first');
   }
+  const revision = await authorityRevision(ctx.services.kv, actor);
   const held = await holdsRight(ctx, lane, actor);
   if (!held) {
     throw forbidden(NEEDS_OWNER);
@@ -74,6 +76,7 @@ export const grantStanding = async (
   lane.grant = {
     actor,
     since,
+    authorityRevision: revision,
     ...(automatic
       ? { automatic: true, until: Number.MAX_SAFE_INTEGER }
       : { until: since + length * 3600000 }),
