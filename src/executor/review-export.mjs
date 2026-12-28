@@ -1,9 +1,10 @@
-import { mkdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, realpath, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, sep } from 'node:path';
 
 import { REAL_COMMITS_ENV } from '#core/constants.mjs';
 import { readTextFile } from '#core/fs.mjs';
 import { commandFailure, runCommand } from '#core/process.mjs';
+import { runToFile } from '#sources/stream.mjs';
 
 import { SETUP_TIMEOUT_MS } from './constants.mjs';
 import { checkInstallTree } from './review-install.mjs';
@@ -108,7 +109,7 @@ export const settleExport = async ({ spec, files, env }) => {
   }
   if (lines.length) {
     const input = lines.join('');
-    await git([...local, 'update-index', '-z', '--index-info'], input);
+    await git([...local, 'update-index', '-z', '--index-info'], { input });
     await git([...local, 'checkout-index', '-f', '-a', `--prefix=${root}/`]);
   }
   await attachHistory(index, root, review.commit);
@@ -139,20 +140,61 @@ const attachHistory = async ({ git, repo, from, objects }, root, commit) => {
   }
   await writeFile(join(meta, 'HEAD'), `${commit}\n`);
   await git([...local, 'read-tree', commit]);
-  const refs = await git([
-    ...from,
-    'for-each-ref',
-    '--format=create %(refname) %(objectname)',
-    'refs/heads',
-    'refs/remotes',
-    'refs/tags',
-  ]);
-  if (refs) {
-    await git([...local, 'update-ref', '--stdin'], `${refs}\n`);
-  }
+  await copyRefs(git, repo, from);
   await writeFile(join(root, '.git'), 'gitdir: ../index/.git\n', {
     flag: 'wx',
   });
+};
+
+/**
+ * Spool Git's listing to disk and create direct refs in bounded batches.
+ * @param {ReturnType<typeof exportGit>} git - Sandboxed Git
+ * @param {string} repo - Private repository
+ * @param {string[]} from - Source repository arguments
+ */
+const copyRefs = async (git, repo, from) => {
+  const listing = join(repo, 'review-refs');
+  await git(
+    [
+      ...from,
+      'for-each-ref',
+      '--format=%(refname)%09%(objectname)%09%(symref)',
+      'refs/heads',
+      'refs/remotes',
+      'refs/tags',
+    ],
+    { outFile: listing }
+  );
+  {
+    await using file = await open(listing);
+    const local = ['-C', repo];
+    const update = [...local, 'update-ref', '--stdin'];
+    const batch = [];
+    for await (const line of file.readLines({ autoClose: false })) {
+      const [ref, id, symbolic] = line.split('\t');
+      if (symbolic) {
+        // The symref atom follows chains. Read the immediate target.
+        const target = await git([
+          ...from,
+          'symbolic-ref',
+          '--no-recurse',
+          '--',
+          ref,
+        ]);
+        await git([...local, 'symbolic-ref', '--', ref, target]);
+      } else {
+        batch.push(`create ${ref} ${id}\n`);
+        if (batch.length === 4096) {
+          await git(update, { input: batch.join('') });
+          batch.length = 0;
+        }
+      }
+    }
+    if (batch.length) {
+      await git(update, { input: batch.join('') });
+    }
+  }
+  await rm(listing);
 };
 
 /**
@@ -164,7 +206,7 @@ const attachHistory = async ({ git, repo, from, objects }, root, commit) => {
  * @param {string} commit - Full object id
  * @param {string} scratch - Fresh private directory containing export/
  * @param {string} path - Executable search path
- * @returns {Promise<{ git: (args: string[], input?: string) => Promise<string>; repo: string; from: string[]; objects: string; }>} The repository and Git for it
+ * @returns {Promise<{ git: ReturnType<typeof exportGit>; repo: string; from: string[]; objects: string; }>} The repository and Git for it
  */
 const privateIndex = async (source, commit, scratch, path) => {
   const repo = join(scratch, 'index');
@@ -231,7 +273,7 @@ export const materialize = async (source, commit, scratch, path) => {
 /**
  * @param {string} scratch - Writable directory
  * @param {string} path - Executable search path
- * @returns {(args:string[],input?:string)=>Promise<string>} Isolated Git runner
+ * @returns {(args: string[], io?: {input?: string, outFile?: string}) => Promise<string>} Isolated Git runner
  */
 const exportGit = (scratch, path) => {
   const env = {
@@ -243,22 +285,23 @@ const exportGit = (scratch, path) => {
     ...REAL_COMMITS_ENV,
   };
   /** @param {string[]} args - Git command
-   * @param {string} [input] - Its stdin
-   * @returns {Promise<string>} Git stdout with only trailing whitespace removed.
+   * @param {{input?: string, outFile?: string}} [io] - Stdin text or a file for stdout
+   * @returns {Promise<string>} Git stdout without its final newline, if captured
    */
-  return async (args, input) => {
+  return async (args, { input, outFile } = {}) => {
     const git = { command: 'git', args: ['--no-replace-objects', ...args] };
     const boxed = await sandboxedCommand([scratch], git, env);
-    const result = await runCommand(boxed.command, boxed.args, {
-      env,
-      input,
-      timeoutMs: SETUP_TIMEOUT_MS,
-    });
+    const options = { env, timeoutMs: SETUP_TIMEOUT_MS };
+    const running =
+      outFile === undefined
+        ? runCommand(boxed.command, boxed.args, { ...options, input })
+        : runToFile(boxed.command, boxed.args, { ...options, outFile });
+    const result = await running;
     if (result.code !== 0) {
       throw new Error(
         `review export requires working bubblewrap isolation: ${commandFailure(result)}`
       );
     }
-    return result.stdout.trimEnd();
+    return result.stdout.replace(/\n$/, '');
   };
 };

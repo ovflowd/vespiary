@@ -13,6 +13,21 @@ All notable changes to Vespiary are listed here.
   also close a request it escalated. A nudge to a busy orchestrator is queued, not refused.
   Nodes can update in either order.
 
+- Review checks can open exports from repositories with many refs. Exported symbolic refs
+  retain their targets, including the remote's default branch. Nodes can update in either order.
+
+- Dashboard icon buttons share a 44 px target on phone layouts, including beside other controls.
+  Compact controls embedded in fields and inline text keep their own sizing.
+- The dashboard port alert and `vespiary doctor` lead with SSH tunnel and HTTPS reverse proxy
+  guidance. Refreshing the service's port rule requires systemd support, which Ubuntu 24.04's
+  systemd lacks. Nodes can update in either order.
+- Forwarded-message tests identify requests by the event that posted them.
+
+- Close stuck review alerts after the saved work is pushed or a later manual review returns a
+  valid verdict for the same commit, respectively. Review history shows why an attempt failed.
+  Drain a node before planned maintenance to suppress new heartbeat alerts while it is offline.
+  Update the primary first for the alert checks and dashboard.
+
 - Checks in writable review exports can read Git history at the reviewed commit after
   setup. The checkout and Git metadata stay read-only. Nodes can update in either order.
 - Review autopilot requires concrete blocker answers. Converge reviews block wrong results and
@@ -44,7 +59,8 @@ All notable changes to Vespiary are listed here.
 - The dashboard shows reasoning effort on a separate line in the model tooltip.
 - With `keep`, the merge queue can land a fix with its approved history after an earlier
   entry was removed. The fix follows replacements of that entry’s prerequisites and takes its place
-  for waiting jobs. Fresh autopilot reviews cover the whole change even for fixes queued before
+  for waiting jobs. Earlier refusals and approvals still count when jobs enter the queue out of
+  creation order. Fresh autopilot reviews cover the whole change even for fixes queued before
   the upgrade. Update the primary first.
   Request a fresh review for a fix reviewed only against the previous round.
 

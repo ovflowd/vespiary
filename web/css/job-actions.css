@@ -66,6 +66,12 @@
 }
 .jobs-table {
   container: jobs / inline-size;
+  --job-action-height: var(--control-sm);
+}
+@media (max-width: 900px), (pointer: coarse) {
+  .jobs-table {
+    --job-action-height: var(--control-touch);
+  }
 }
 /* The sidebar and the chat take their part of the window, so the columns go by
    the width of the table. */
@@ -185,7 +191,7 @@
     flex: 1 1 0;
     order: 0;
     align-self: start;
-    padding-block-start: calc((var(--control-sm) - 1lh) / 2);
+    padding-block-start: calc((var(--job-action-height) - 1lh) / 2);
   }
   .jobs-table .job-row > .job-title,
   .jobs-table .job-line {
@@ -206,7 +212,7 @@
   .jobs-table .job-state > .badge {
     order: 1;
     align-self: start;
-    margin: calc((var(--control-sm) - 1lh - 0.1rem) / 2) 0 0;
+    margin: calc((var(--job-action-height) - 1lh - 0.1rem) / 2) 0 0;
   }
   .jobs-table .job-row > .actions-cell {
     order: 1;

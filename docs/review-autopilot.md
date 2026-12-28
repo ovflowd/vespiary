@@ -35,6 +35,10 @@ The daemon saves each transition, its audit entry and any queued job together. T
 dashboard follows `job.review` events over SSE. A paused or blocked item leaves other
 branches free to advance.
 
+If a reviewer finishes but its report fails validation, the failed attempt shows why.
+The loop can retry twice with backoff on the same commit, since the failed attempt did not
+produce a usable verdict. These attempts do not count toward the review round limit.
+
 - **Pause loop** holds queued children and future rounds. Running jobs can finish.
   Use **Resume loop** to continue. The equivalent commands are
   `vespiary jobs pause-autopilot JOB_ID` and `vespiary jobs resume-autopilot JOB_ID`.

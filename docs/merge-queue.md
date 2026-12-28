@@ -178,7 +178,8 @@ received while it was out of the queue. Jobs that depended on the removed
 entry now wait for the fix. With `keep`, the approved commits can land together even if
 the earlier one never reached the target.
 Commits between two reviews never join the range. The queue checks those approvals again
-right before the push.
+right before the push. Even if jobs enter the queue out of creation order, the queue
+keeps their replacement history and honors an earlier **Keep parked** decision.
 
 Dependencies must already be queued and must land first. If the reviewed head
 contains the base, the reviewed range starts at or below it and any required

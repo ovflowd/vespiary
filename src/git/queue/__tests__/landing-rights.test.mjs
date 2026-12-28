@@ -13,6 +13,8 @@ import { requiredCheckReader } from '../../required-reader.mjs';
 import { control } from '../control.mjs';
 import { assertMayDismissLanding } from '../landing-decision.mjs';
 import { processProject } from '../processor.mjs';
+import { replaced } from '../range-approval.mjs';
+import { tidy } from '../retention.mjs';
 import { readLane, saveLane } from '../state.mjs';
 import { entriesOf, lab, submitAll } from './queue-lab.mjs';
 
@@ -999,6 +1001,103 @@ for (const driver of DRIVERS) {
       });
       await assertMayDismissLanding(repo.ctx, request, 'person:grace');
     });
+
+    for (const scenario of [
+      'refusal',
+      'history',
+      'revoked',
+      'retention',
+      'cycle',
+    ]) {
+      it(`follows replacements enrolled out of creation order (${scenario})`, async () => {
+        await using t = await createTestServices({ driver });
+        const repo = await longWait(t, ['one'], { mergeMethod: 'keep' });
+        const { ctx, p, work, commit, submit, review } = repo;
+        const first = await entry(repo);
+        const target = await main(repo);
+        if (scenario === 'refusal') {
+          await choose(repo, 'operator', PARK);
+        }
+        await control(ctx, { action: 'remove', id: first.id }, ADA, true);
+        // Create the eventual winner first, but enroll its sibling first.
+        await work('switch', '-qC', 'winner', first.head);
+        await commit('winner', { winner: 'winner\n' });
+        const winner = await submit(first.head, first.id);
+        await work('switch', '-qC', 'sibling', first.head);
+        await commit('sibling', { sibling: 'sibling\n' });
+        const sibling = await submit(first.head, first.id);
+        await review(sibling);
+        await control(ctx, { action: 'remove', id: sibling.id }, ADA, true);
+        await review(winner);
+        await work('switch', '-q', 'winner');
+        if (scenario === 'refusal') {
+          await work('merge', '-q', '--no-edit', target);
+        }
+        await commit('last', { last: 'last\n' });
+        const last = await submit(
+          scenario === 'refusal' ? target : winner.head,
+          winner.id
+        );
+        await review(last);
+        repo.checks.pass = true;
+        if (scenario === 'retention' || scenario === 'cycle') {
+          const lane = await readLane(ctx, p);
+          const tip = lane.entries.find(row => row.id === last.id);
+          assert.ok(tip);
+          if (scenario === 'cycle') {
+            tip.supersededBy = first.id;
+            assert.deepEqual(
+              replaced(lane, tip).map(row => row.id),
+              [winner.id, sibling.id, first.id]
+            );
+          } else {
+            t.clock.advance(2 * 24 * 60 * MINUTE_MS);
+            await tidy(ctx, p, lane, { historyDays: 1, staleDays: 1 });
+            assert.deepEqual(
+              new Set(lane.entries.map(row => row.id)),
+              new Set([first.id, sibling.id, winner.id, last.id])
+            );
+          }
+          return;
+        }
+        if (scenario === 'refusal') {
+          await passes(repo);
+          const rows = await entriesOf(repo);
+          const parked = rows.get(last.id);
+          assert.equal(parked?.state, 'needs decision');
+          assert.match(String(parked.reason), /answered without approving it/);
+        } else {
+          const result = await repo.drain(last.id, {
+            async authorize() {
+              if (scenario === 'revoked') {
+                const approval = await repo.jobs.latestReview(first.id);
+                assert.ok(approval);
+                await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+                  JSON.stringify({
+                    ...approval.metadata,
+                    verdict: 'CHANGES REQUESTED',
+                  }),
+                  approval.id,
+                ]);
+              }
+            },
+          });
+          if (scenario === 'history') {
+            assert.equal(result.entry.state, 'landed', result.entry.reason);
+            const parents = await repo.run('show', '-s', '--format=%P', 'main');
+            assert.equal(parents, `${target} ${last.head}`);
+            return;
+          }
+          assert.equal(result.entry.state, 'failed');
+          assert.match(
+            String(result.entry.reason),
+            /earlier approval in the reviewed range/
+          );
+        }
+        const after = await main(repo);
+        assert.equal(after, target);
+      });
+    }
 
     it('does not land a newer round of work a person said no to', async () => {
       await using t = await createTestServices({ driver });

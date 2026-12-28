@@ -36,22 +36,44 @@ export function currentReplacement(lane, id) {
   return row;
 }
 
+/**
+ * Reviews can enroll in a different order from job creation. Follow the
+ * recorded links, visiting each id once even if a link closes a cycle.
+ * @param {Lane} lane - Stored queue
+ * @param {Entry[]} roots - Entries whose history is needed
+ * @param {boolean} [includeRepairs] - Also retain every repair's review chain
+ * @returns {Map<string, Entry>} Roots followed by their predecessors
+ */
+export function replacementHistory(lane, roots, includeRepairs = false) {
+  const prior = Map.groupBy(lane.entries, row => row.supersededBy);
+  const history = new Map(roots.map(row => [row.id, row]));
+  const byId =
+    includeRepairs && new Map(lane.entries.map(row => [row.id, row]));
+  // Map iteration includes additions. Updating an existing key never revisits it.
+  for (const row of history.values()) {
+    for (const earlier of prior.get(row.id) ?? []) {
+      history.set(earlier.id, earlier);
+    }
+    if (byId) {
+      for (const id of row.gate?.chain ?? []) {
+        const origin = byId.get(id);
+        if (origin) {
+          history.set(id, origin);
+        }
+      }
+    }
+  }
+  return history;
+}
+
 /** @param {Lane} lane - Stored replacement links
  * @param {Entry} entry - Latest approved work
- * @returns {Entry[]} Prior entries linked to this work, newest first.
+ * @returns {Entry[]} Prior entries linked to this work, closest first.
  */
 export function replaced(lane, entry) {
-  const ids = new Set([entry.id]);
-  // An entry can only be replaced by newer work.
-  return lane.entries
-    .toSorted((a, b) => b.id.localeCompare(a.id))
-    .filter(row => {
-      const linked = Boolean(row.supersededBy && ids.has(row.supersededBy));
-      if (linked) {
-        ids.add(row.id);
-      }
-      return linked;
-    });
+  const history = replacementHistory(lane, [entry]);
+  history.delete(entry.id);
+  return [...history.values()];
 }
 
 /** Replacing an entry must not revive an approval that expired or was revoked.

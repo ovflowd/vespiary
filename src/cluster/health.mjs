@@ -227,9 +227,17 @@ const checkNodes = async (ctx, staleAfterMs) => {
   const stale = nodes.filter(
     node => nodeHealth(node, now, staleAfterMs) === 'stale'
   );
-  const staleIds = new Set(stale.map(node => node.id));
+  // Keep tracking an outage already reported, even if the node is drained
+  // during it. A drain alone does not mean that the node came back.
+  const staleIds = new Set(
+    stale
+      .filter(node => !node.draining || knownIds.has(node.id))
+      .map(node => node.id)
+  );
 
-  for (const node of stale.filter(item => !knownIds.has(item.id))) {
+  for (const node of stale.filter(
+    item => !item.draining && !knownIds.has(item.id)
+  )) {
     const minutes = Math.round((now - node.lastSeenAt) / MINUTE_MS);
 
     await alertAbout(ctx, node, {

@@ -6,6 +6,7 @@ import { useKeepFocus } from '../../lib/list-focus.mjs';
 import { ActionButton } from '../buttons/action-button.mjs';
 import { DeniedButton } from '../buttons/denied-button.mjs';
 import { IconActionButton } from '../buttons/icon-action-button.mjs';
+import { IconButton } from '../buttons/icon-button.mjs';
 import { SubmitButton } from '../buttons/submit-button.mjs';
 import { Icon } from '../icons.mjs';
 
@@ -49,6 +50,43 @@ export const IconOnly = {
     class: 'small icon danger',
     label: 'Remove passkey laptop',
     children: html`<${Icon} name="trash" />`,
+  },
+};
+
+/** @type {StoryObj<typeof ActionButton>} */
+export const IconSizes = {
+  render: () =>
+    html`<div class="stack">
+      <div class="row">
+        <${IconButton} icon="edit" label="Edit" bordered />
+        <${IconActionButton} icon="pause" label="Pause" onClick=${slow} />
+        <${ActionButton} class="icon" label="Retry" onClick=${slow}>
+          <${Icon} name="refresh" />
+        <//>
+      </div>
+      <div class="row control-row" data-size="small">
+        <${IconButton} icon="trash" label="Remove" bordered />
+        <${ActionButton} onClick=${slow}>Save<//>
+      </div>
+    </div>`,
+  play: async ({ canvas }) => {
+    const narrow = matchMedia('(max-width: 900px), (pointer: coarse)').matches;
+    for (const [label, desktop] of [
+      ['Edit', 32],
+      ['Pause', 32],
+      ['Retry', 38.4],
+      ['Remove', 32],
+    ]) {
+      const { width, height } = canvas
+        .getByRole('button', { name: String(label) })
+        .getBoundingClientRect();
+      await expect(width).toBeCloseTo(narrow ? 44 : Number(desktop), 1);
+      await expect(height).toBe(width);
+    }
+    const size = canvas
+      .getByRole('button', { name: 'Save' })
+      .getBoundingClientRect();
+    await expect(size.height).toBe(narrow ? 44 : 32);
   },
 };
 
