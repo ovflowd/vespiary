@@ -4,6 +4,8 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Replacing a merge queue grant reconsiders selected landings under the new grant. Covered
+  candidates can land without a manual retry.
 - When a landing grant is off or expired, project settings and the merge queue now explain
   which branch needs an owner’s passkey and how long the grant will last.
 - Project merge queues can require a passkey per landing, once per window or once until

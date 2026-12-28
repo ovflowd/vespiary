@@ -89,6 +89,7 @@ If you already run a 0.3.0 release candidate, [move to 0.1.0](updates.md#move-to
 - [Unified nodes](design/unified-nodes.md) describes the tunnel and [node capabilities](cluster.md#capabilities).
 - [Runner isolation](design/remote-runners.md) explains the separate users and approvals for [remote runners](runners.md).
 - [Git accounts and profiles](design/git-profiles.md) covers per-project [identities and signing](cli.md#git).
+- [Cheap conflict resolution](design/cheap-merges.md) compares replay rules, rerere and git-imerge on real conflicts.
 - [GitHub Actions runners](design/github-actions-runners.md) describes experimental single-job CI runners.
 - [Project sources and integrations](design/project-sources.md) covers repository imports, file snapshots, approved write-back and
   the [Integrations page](cli.md#integrations).

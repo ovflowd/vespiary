@@ -600,6 +600,8 @@ By default, the grant covers work reviewed from that moment, including any earli
 into a change only if its review also qualifies. **Include waiting work** also covers the earlier
 reviews shown in the confirmation. A changed list requires a fresh confirmation. Neither grant
 covers work its giver wrote or queued. An individual decision can still be necessary for a repair.
+When an owner replaces a grant, the queue reconsiders landings selected under the earlier grant
+using the new grant's scope.
 
 The daemon or a signed-in person must have queued each review. If a review requested
 changes on the same commit or in the same series, approve the tested candidate individually.

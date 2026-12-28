@@ -7,7 +7,7 @@ import { authorityRevision } from '#services/landing-revisions.mjs';
 import { ownPart } from '../contributors.mjs';
 import { requiredCheckReader } from '../required-reader.mjs';
 import { landingTip, landingUnits } from './batch.mjs';
-import { holdsRight, NEEDS_OWNER } from './landing-approval.mjs';
+import { holdsRight, NEEDS_OWNER, takeBack } from './landing-approval.mjs';
 import { digest, laneFor, policyFor } from './policy.mjs';
 import { replaced } from './range-approval.mjs';
 import { origins } from './repair-origin.mjs';
@@ -105,12 +105,23 @@ export const grantStanding = async (
       : { until: since + length * 3600000 }),
     ...(includeWaiting && { covered: waitingReviews(lane) }),
   };
+  reconsiderSelected(lane);
 };
 
 /** @param {Entry} entry - Tested candidate
  * @returns {boolean} Whether a person approved exactly this base and candidate */
 const byPerson = ({ approved, approvedBase, approvedHead, base, candidate }) =>
   Boolean(approved && approvedBase === base && approvedHead === candidate);
+
+/** Select landings again under the new grant, keeping their test evidence.
+ * @param {Lane} lane - Queue with the replacement grant */
+function reconsiderSelected(lane) {
+  for (const entry of lane.entries) {
+    if (entry.state === 'landing' && !byPerson(entry)) {
+      takeBack(lane, entry);
+    }
+  }
+}
 
 /** Earlier work that lands with an entry: what its combined range adds, and
  * check repairs, unless the queue found that the entry does not hold them.

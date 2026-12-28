@@ -571,6 +571,54 @@ for (const approvalMode of ['standing', 'automatic']) {
     assert.equal(after.grant, undefined);
   });
 }
+for (const includeWaiting of [true, false]) {
+  it(`reconsiders a selected landing when a replacement grant ${includeWaiting ? 'includes' : 'excludes'} waiting work`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, perEntry);
+    const { ctx, p } = repo;
+    await addOwner(t, 'second');
+    await configure(repo, { approvalMode: 'automatic', requiredChecks: [] });
+    const grant = /** @type {const} */ ({ action: 'grant', id: p.id });
+    const [initial] = await lanes(ctx);
+    await control(
+      ctx,
+      { ...grant, scope: initial.scope },
+      'person:operator',
+      true
+    );
+    const { one } = await submitAll(repo, ['one']);
+    await reach(repo, one, 'landing');
+    const selected = await entryOf(repo, one);
+    assert.equal(selected.actor, 'person:operator');
+
+    t.clock.advance(1000);
+    const [visible] = await lanes(ctx);
+    await control(
+      ctx,
+      {
+        ...grant,
+        includeWaiting,
+        scope: includeWaiting ? visible.waitingScope : visible.scope,
+      },
+      'person:second',
+      true
+    );
+    await processProject(ctx, p);
+    await processProject(ctx, p);
+
+    const entry = await entryOf(repo, one);
+    assert.equal(
+      entry.state,
+      includeWaiting ? 'landed' : 'needs decision',
+      entry.reason
+    );
+    assert.equal(entry.candidate, selected.candidate);
+    assert.equal(entry.actor, includeWaiting ? 'person:second' : undefined);
+    const tip = await repo.run('rev-parse', 'main');
+    assert.equal(tip, includeWaiting ? selected.candidate : selected.base);
+  });
+}
+
 it('checks the selected names again before a push and stops on revocation', async () => {
   await using t = await createTestServices();
   const repo = await lab(t, perEntry);
