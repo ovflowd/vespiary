@@ -123,7 +123,7 @@
 }
 @media (max-width: 900px), (pointer: coarse) {
   .review-chains .row-actions.control-row {
-    --control-height: 2.75rem;
+    --control-height: var(--control-touch);
   }
   .review-chains button.link.small,
   .review-chains + button {
