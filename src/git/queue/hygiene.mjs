@@ -95,6 +95,13 @@ const replace = (lane, old, next) => {
   }
   retire(old, `Replaced by ${next.id}`);
   old.state = 'superseded';
+  redirect(lane, old, next);
+};
+
+/** @param {Lane} lane - Project queue
+ * @param {Entry} old - Prior approval
+ * @param {Entry} next - Live replacement */
+function redirect(lane, old, next) {
   old.supersededBy = next.id;
   next.depends = [...new Set([...next.depends, ...old.depends])].filter(
     id => id !== old.id && id !== next.id
@@ -102,7 +109,32 @@ const replace = (lane, old, next) => {
   for (const item of lane.entries.filter(live)) {
     item.depends = item.depends.map(id => (id === old.id ? next.id : id));
   }
-};
+}
+
+/** Keep removal history intact. Only publish the proposed links together
+ * once every dependency can follow the live replacement without a cycle.
+ * @param {Lane} lane - Project queue
+ * @param {Entry[]} removed - Approvals contributing to the proven range
+ * @param {Entry} next - Live replacement
+ * @returns {boolean} Whether the redirects are safe */
+export function linkRemoved(lane, removed, next) {
+  if (!removed.length) {
+    return true;
+  }
+  const entries = lane.entries.map(e => ({ ...e }));
+  const proposed = { ...lane, entries };
+  const replacement = entries[lane.entries.indexOf(next)];
+  for (const old of removed) {
+    redirect(proposed, entries[lane.entries.indexOf(old)], replacement);
+  }
+  if (cycleBlocked(proposed).length) {
+    return false;
+  }
+  for (const [index, copy] of entries.entries()) {
+    Object.assign(lane.entries[index], copy);
+  }
+  return true;
+}
 
 /** Work that is still approved must not disappear with its repair. It returns
  * to the queue with the attempts it already used.

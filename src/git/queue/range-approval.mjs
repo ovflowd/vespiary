@@ -70,7 +70,7 @@ const approvalStands = async (ctx, p, row, rows) => {
  * @param {Entry} entry - Latest approved work
  * @param {{rows:Entry[],lane?:Lane}} prior - Replaced work and, only during
  * inspection, the queue to link removed predecessors in
- * @returns {Promise<{bases:string[],net:boolean,reworked:boolean}>} Range starts, newest first */
+ * @returns {Promise<{bases:string[],net:boolean,reworked:boolean,removed:Entry[]}>} Range starts, newest first */
 export async function contiguous(ctx, p, entry, prior) {
   const { lane } = prior;
   const rows = [...prior.rows];
@@ -78,6 +78,8 @@ export async function contiguous(ctx, p, entry, prior) {
   const pending = new Set(rows);
   /** @type {string[]} */
   const bases = [];
+  /** @type {Entry[]} */
+  const removed = [];
   let net = false;
   let reworked = false;
   /** @type {Entry|undefined} */
@@ -91,30 +93,33 @@ export async function contiguous(ctx, p, entry, prior) {
       origin = await originalBase(ctx, job);
     }
     if (!origin) {
-      return { bases: [], net: false, reworked: false };
+      return { bases: [], removed: [], net: false, reworked: false };
     }
     const { base } = origin;
     bases.push(base);
     net ||= origin.net;
     reworked ||= origin.reworked;
-    const childId = row.id;
+    if (row.state === 'removed' && !row.supersededBy) {
+      removed.push(row);
+    }
     row = [...pending].find(item => item.head === base);
     // Removal stops that entry landing on its own. Only a continuation
     // of its exact head can use its review. Keep the link for standing
     // grants and the independent approval check before the push.
     const { parent } = origin;
-    if (!row && lane && parent && entry.series) {
+    if (!row && lane && parent) {
       row = lane.entries.find(
         item =>
           item.state === 'removed' &&
           !item.gate?.of &&
           !item.supersededBy &&
+          !rows.includes(item) &&
+          entry.series &&
           item.series === entry.series &&
           item.id === parent &&
           item.head === base
       );
       if (row) {
-        row.supersededBy = childId;
         rows.push(row);
         for (const earlier of replaced(lane, row)) {
           rows.push(earlier);
@@ -130,7 +135,7 @@ export async function contiguous(ctx, p, entry, prior) {
       }
     }
   }
-  return { bases, net, reworked };
+  return { bases, net, reworked, removed };
 }
 
 /** An approval inside a combined range can expire or be revoked while the

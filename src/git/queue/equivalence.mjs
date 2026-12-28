@@ -5,7 +5,14 @@ import { git, gitTry } from '#executor/git.mjs';
 import { isContained } from '#executor/landing-rule.mjs';
 
 import { coverage } from './containment.mjs';
-import { live, prune, retire, supersede, withdraw } from './hygiene.mjs';
+import {
+  linkRemoved,
+  live,
+  prune,
+  retire,
+  supersede,
+  withdraw,
+} from './hygiene.mjs';
 import { access, fetchHistory } from './land.mjs';
 import { noteAnswer, noteOutage, resting } from './landing-pause.mjs';
 import { contiguous, replaced } from './range-approval.mjs';
@@ -117,11 +124,11 @@ export async function contains(options, { source, tip }, entry) {
  * @param {Project} p - Git project
  * @param {Lane} lane - Persisted replacement links
  * @param {Entry[]} entries - Live work
- * @returns {Promise<Map<EntryType, string[]>>}
+ * @returns {Promise<Map<EntryType, {bases:string[],removed:Entry[]}>>}
  * The unresolved boundaries that still need proof.
  */
 async function boundaries(ctx, p, lane, entries) {
-  /** @type {Map<Entry,string[]>} */
+  /** @type {Map<Entry,{bases:string[],removed:Entry[]}>} */
   const unproven = new Map();
   for (const entry of entries) {
     delete entry.unverified;
@@ -138,7 +145,7 @@ async function boundaries(ctx, p, lane, entries) {
     ) {
       continue;
     }
-    const { bases, net, reworked } = await contiguous(ctx, p, entry, {
+    const { bases, net, reworked, removed } = await contiguous(ctx, p, entry, {
       rows,
       lane,
     });
@@ -147,13 +154,13 @@ async function boundaries(ctx, p, lane, entries) {
     if (bases.length < 2) {
       base = bases[0];
       delete entry.range;
-    } else if (entry.range?.bases.join() === bases.join()) {
+    } else if (!removed.length && entry.range?.bases.join() === bases.join()) {
       base = entry.range.base;
     } else {
       delete entry.range;
       delete entry.inspected;
       entry.unverified = 'Reviewed range not verified';
-      unproven.set(entry, bases);
+      unproven.set(entry, { bases, removed });
     }
     if (entry.reviewedBase !== base) {
       delete entry.settled;
@@ -169,17 +176,30 @@ async function boundaries(ctx, p, lane, entries) {
 /** @param {GitOptions} options - Private repo
  * @param {string} source - Pinned remote
  * @param {Entry} entry - Latest approved work
- * @param {string[]} bases - Contiguous boundaries */
-async function prove(options, source, entry, bases) {
-  const { head } = entry;
-  const present = await includesCommit(options, head, head);
-  if (!present) {
-    await git(['fetch', '--no-tags', '--', source, head], options);
+ * @param {{ctx:ModuleContext,lane:Lane,bases:string[],removed:Entry[]}} range - Proposed boundaries and links
+ * @returns {Promise<boolean>} Whether comparison can proceed */
+async function prove(options, source, entry, { ctx, lane, bases, removed }) {
+  try {
+    const { head } = entry;
+    const present = await includesCommit(options, head, head);
+    if (!present) {
+      await git(['fetch', '--no-tags', '--', source, head], options);
+    }
+    const base = await combine(options, head, bases);
+    delete entry.unverified;
+    if (base && !linkRemoved(lane, removed, entry)) {
+      entry.state = 'failed';
+      entry.reason = 'Queue dependency cycle';
+      return false;
+    }
+    entry.reviewedBase = base;
+    entry.range = { bases, base };
+    return true;
+  } catch (error) {
+    entry.unverified = failureText(error);
+    entry.comparedAt = ctx.clock.now();
+    return false;
   }
-  const base = await combine(options, head, bases);
-  entry.reviewedBase = base;
-  entry.range = { bases, base };
-  delete entry.unverified;
 }
 
 /** @param {string} output - Of git ls-remote
@@ -297,13 +317,14 @@ async function inspect(ctx, p, lane, entries) {
     await fetchHistory(options, p.source, lane.base, tip);
     noteAnswer(lane);
     for (const entry of pending) {
-      const bases = unproven.get(entry);
-      if (bases) {
-        try {
-          await prove(options, p.source, entry, bases);
-        } catch (error) {
-          entry.unverified = failureText(error);
-          entry.comparedAt = ctx.clock.now();
+      const range = unproven.get(entry);
+      if (range) {
+        const ready = await prove(options, p.source, entry, {
+          ctx,
+          lane,
+          ...range,
+        });
+        if (!ready) {
           continue;
         }
       }
@@ -355,6 +376,9 @@ export async function rejectDuplicate(ctx, p, lane, job) {
     }
   }
   await inspect(ctx, p, lane, [added]);
+  if (added.state === 'failed') {
+    throw conflict(added.reason ?? 'Queue dependency cycle');
+  }
 }
 
 /** @param {ModuleContext} ctx - Leader

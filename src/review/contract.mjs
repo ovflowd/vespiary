@@ -75,14 +75,23 @@ export const finding = z.strictObject({
 
 /** A fix can be the only approved round that reaches the queue. Review the
  * whole remaining change from the original target whenever it was recorded.
- * @param {Pick<Job,'metadata'|'createdBy'>} work - Reviewed job
+ * @param {Pick<Job,'metadata'|'createdBy'|'autopilot'|'projectId'>} work - Reviewed job
+ * @param {Job} [root] - Trusted work root for pre-upgrade fixes
  * @returns {string | undefined}
  * The base commit to compare against, if available.
  */
-export function reviewBase(work) {
+export function reviewBase(work, root) {
   const { fixCommit, commit, baseCommit, originalBase } = work.metadata;
   if (work.createdBy !== 'review-autopilot' || typeof fixCommit !== 'string') {
     return baseCommit;
+  }
+  if (
+    root &&
+    root.id === work.autopilot?.root &&
+    root.projectId === work.projectId &&
+    root.metadata.baseCommit
+  ) {
+    return root.metadata.baseCommit;
   }
   if (originalBase) {
     return originalBase;

@@ -20,7 +20,9 @@ All notable changes to Vespiary are listed here.
 - Review loop rounds scroll inside the job card and show up to four findings per round,
   with **Show more** opening the rest in a dialog. Closing the dialog preserves follow-up drafts.
 - With `keep`, the merge queue can land a fix with its approved history after an earlier
-  entry was removed. Autopilot reviews now cover the whole change. Update the primary first.
+  entry was removed. The fix inherits that entry’s dependencies and takes its place for
+  waiting jobs. Fresh autopilot reviews cover the whole change even for fixes queued before
+  the upgrade. Update the primary first.
   Request a fresh review for a fix reviewed only against the previous round.
 
 ## 0.1.1 (2026-12-27)

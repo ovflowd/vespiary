@@ -13,15 +13,16 @@ export const version = 1;
  * @param {Job} work - Pinned checkout
  * @param {Policy} policy - Project guidance
  * @param {Round[]} history - Completed attempts
- * @param {boolean} [repair] - Previous attempt failed contract validation
+ * @param {{repair?:boolean,root?:Job}} [options] - Contract retry and original work
  * @returns {string}
  * Reviewer instructions with the appropriate protocol and scope.
  */
-export function reviewPrompt(work, policy, history, repair = false) {
+export function reviewPrompt(work, policy, history, { repair, root } = {}) {
   const valid = history.filter(round => round.reviewedSha);
   const previous = valid.at(-1);
   // The executor computes the diff from the same commit.
-  const boundary = reviewBase(work) ?? work.baseRef ?? 'the default branch';
+  const boundary =
+    reviewBase(work, root) ?? work.baseRef ?? 'the default branch';
   const disputes = previous?.responses?.filter(
     item => item.status === 'disputed'
   );

@@ -449,52 +449,53 @@ for (const revoked of [false, true]) {
   });
 }
 
-it('requires a full autopilot review after a rejected round on a removed approval', async () => {
-  await using t = await createTestServices();
-  const repo = await lab(t, { mergeMethod: 'keep' });
-  const { commit, work, publish, submit, review, drain, jobs, ctx } = repo;
-  const start = await commit('start', { file: 'one\n' });
-  await publish('HEAD');
-  await commit('first', { first: 'first\n' });
-  const first = await submit(start);
-  await review(first);
-  await control(ctx, { action: 'remove', id: first.id }, 'owner', true);
-  await commit('rejected', { temporary: 'rejected\n', second: 'second\n' });
-  const root = await submit(first.head, first.id);
-  await review(root, 'CHANGES REQUESTED');
-  await work('rm', '-q', 'temporary');
-  await commit('fixed', { third: 'third\n' });
-  const fix = await submit(root.head, root.id);
-  const job = await jobs.get(fix.id);
-  const metadata = {
-    ...job.metadata,
-    originalBase: first.head,
-    lastReviewed: root.head,
-  };
-  await t.store.run(
-    "UPDATE jobs SET review_root=?, created_by='review-autopilot', metadata=? WHERE id=?",
-    [root.id, JSON.stringify(metadata), fix.id]
-  );
-  await review(fix);
-  const approval = await jobs.latestReview(fix.id);
-  assert.ok(approval);
-  assert.equal(approval.metadata.reviewBase, first.head);
-  // A review dispatched before the upgrade inspected only the fix.
-  await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
-    JSON.stringify({ ...approval.metadata, reviewBase: root.head }),
-    approval.id,
-  ]);
-  const managed = await jobs.get(fix.id);
-  await assert.rejects(currentApproval(ctx, repo.p, managed), /complete fix/);
-  await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
-    JSON.stringify(approval.metadata),
-    approval.id,
-  ]);
-  const { entry } = await drain(fix.id);
-  assert.equal(entry.state, 'landed', entry.reason);
-  assert.equal(entry.reviewedBase, start);
-  const log = await repo.history();
-  assert.doesNotMatch(log, /rejected/);
-  const files = await repo.run('ls-tree', '--name-only', 'main');
-  assert.equal(files, 'file\nfirst\nsecond\nthird');
-});
+for (const legacy of [false, true]) {
+  it(`requires a full autopilot review after a rejected round on a removed approval (legacy ${legacy})`, async () => {
+    await using t = await createTestServices();
+    const repo = await lab(t, { mergeMethod: 'keep' });
+    const { commit, work, publish, submit, review, drain, jobs, ctx } = repo;
+    const start = await commit('start', { file: 'one\n' });
+    await publish('HEAD');
+    await commit('first', { first: 'first\n' });
+    const first = await submit(start);
+    await review(first);
+    await control(ctx, { action: 'remove', id: first.id }, 'owner', true);
+    await commit('rejected', { temporary: 'rejected\n', second: 'second\n' });
+    const root = await submit(first.head, first.id);
+    await review(root, 'CHANGES REQUESTED');
+    await work('rm', '-q', 'temporary');
+    await commit('fixed', { third: 'third\n' });
+    const fix = await submit(root.head, root.id);
+    const job = await jobs.get(fix.id);
+    const metadata = {
+      ...job.metadata,
+      ...(!legacy && { originalBase: first.head, lastReviewed: root.head }),
+    };
+    await t.store.run(
+      "UPDATE jobs SET review_root=?, created_by='review-autopilot', metadata=? WHERE id=?",
+      [root.id, JSON.stringify(metadata), fix.id]
+    );
+    await review(fix);
+    const approval = await jobs.latestReview(fix.id);
+    assert.ok(approval);
+    assert.equal(approval.metadata.reviewBase, first.head);
+    // A review dispatched before the upgrade inspected only the fix.
+    await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+      JSON.stringify({ ...approval.metadata, reviewBase: root.head }),
+      approval.id,
+    ]);
+    const managed = await jobs.get(fix.id);
+    await assert.rejects(currentApproval(ctx, repo.p, managed), /complete fix/);
+    await t.store.run('UPDATE jobs SET metadata=? WHERE id=?', [
+      JSON.stringify(approval.metadata),
+      approval.id,
+    ]);
+    const { entry } = await drain(fix.id);
+    assert.equal(entry.state, 'landed', entry.reason);
+    assert.equal(entry.reviewedBase, start);
+    const log = await repo.history();
+    assert.doesNotMatch(log, /rejected/);
+    const files = await repo.run('ls-tree', '--name-only', 'main');
+    assert.equal(files, 'file\nfirst\nsecond\nthird');
+  });
+}
