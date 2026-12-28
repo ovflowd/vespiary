@@ -109,7 +109,10 @@ the lane to manual. You can also request reviews manually.
 
 Choose **Add to merge queue** on the job page, or turn on **Queue reviewed work** at the head of
 the queue to add newly approved work by itself. The first configured base gets it. Agents can use `merge_queue_add` to
-add, reorder or remove work in their project. Removal requires confirmation.
+add, reorder or remove work in their project. Explicit removal requires confirmation.
+When a person approves an MCP removal, Vespiary removes that exact entry as part of the decision.
+The request cannot remove a newer review, even if the commit is unchanged. If the entry changed,
+dismiss the stale request and check the queue again.
 Use `merge_queue_list` to see queues. Owners can use `merge_queue_manage` for pause, resume, retry
 and revocation from a client on the server, such as `vespiary mcp`. Like the API, it refuses a
 token.
@@ -162,13 +165,16 @@ History lists the newest departures first. It says whether work landed, was alre
 the target, was replaced or was removed, and an earlier failure moves to the status details.
 Who removed an entry comes from the audit log, so older rows can lack it.
 
-A newer approval in the same parent chain supersedes the previous job and redirects
-dependencies to its replacement. The old row links to the replacement.
+A newer approved fix or rerun in the same review series replaces the earlier job in that queue,
+even when the new job has its own branch. Dependencies follow the replacement. The old row links
+to it in **History**. This happens without a removal request. The replacement still needs its own
+checks and landing authorization. Matching titles or a job's claim to be a rerun are insufficient.
 The replacement also covers the older reviewed range only when its review starts at
 the exact head approved before it and that approval has neither expired nor been revoked.
 Removing an entry stops it from landing on its own. A fix that continues that exact job
 and commit can still use its approval while the queue has the record. When it does,
-the fix inherits the removed entry's prerequisites. Jobs that depended on the removed
+the fix inherits the removed entry's prerequisites and follows any replacements they
+received while it was out of the queue. Jobs that depended on the removed
 entry now wait for the fix. With `keep`, the approved commits can land together even if
 the earlier one never reached the target.
 Commits between two reviews never join the range. The queue checks those approvals again
@@ -212,7 +218,13 @@ missing command by exit code 126 or 127, and by the messages of `make`, `node --
 Yarn, which exit with another code. With other tools that hide the exit code, such as `npx`, it is
 a normal failure.
 
-Set `waitForRequiredCI` to require GitHub checks even when a person approves the candidate.
+Set `waitForRequiredCI` to true to wait for GitHub.com protected status checks before
+asking for per-entry approval and again before pushing. The queue reads every page of
+check runs and commit statuses for the candidate or batch tip. If results are incomplete,
+the queue reports the problem and retries. The setting defaults to false.
+[Observe CI](ci-observe.md) shows job and branch activity independently, so optional
+workflows can still be queued when a change lands.
+
 The queue combines required status checks from classic branch protection and all active rulesets
 that apply to the base branch. If a rule specifies a GitHub App, that app must report the check.
 If either source cannot be read, the queue cannot confirm that CI passed.
@@ -476,6 +488,13 @@ Unsupported conflicts or exhausted attempts park the entry for owner inspection.
 appears once the target, the settings or a new attempt could change the outcome.
 
 ## Authorize landing
+
+With per-entry approval, independent work can pass an entry or batch waiting for a person.
+The queue builds that work on the current target, discarding any preparation based on the
+unapproved commit. A conflict repair stays with the candidate it was prepared against.
+Dependencies still have to land first. Several requests can be open at
+once. When one change lands, the queue withdraws requests for the old base and rebuilds
+those candidates without spending a retry. Each new candidate needs fresh approval.
 
 Inspect the two SHAs, review, integration log and check results. Select **Approve Land**
 and verify with an owner passkey. The decision covers

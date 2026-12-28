@@ -304,8 +304,7 @@ async function decide(ctx, p, { lane, entry: e }, policy) {
   const actors = [];
   for (const entry of units) {
     // The required CI of the tested commit already passed.
-    const rules = { ...policy, waitForRequiredCI: false };
-    await requestLanding(ctx, p, { lane, entry, held }, rules);
+    await requestLanding(ctx, { lane, entry, held }, policy);
     actors.push(approver(lane, entry, now, policy));
   }
   if (held || !actors.every(Boolean)) {

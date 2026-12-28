@@ -12,6 +12,8 @@ import type { Digest } from './digest.mjs';
 import type { Gate } from './gate-repair.mjs';
 import type { Policy } from './repair-policy.mjs';
 
+export type LaneContext = Pick<ModuleContext, 'services' | 'clock'>;
+
 export type Enrollment = {
   project: string;
   id: string;

@@ -10,6 +10,32 @@ import { currentApproval } from './state.mjs';
 /** @import { Entry, Lane } from './types.d.ts' */
 /** @typedef {{base:string,net:boolean,reworked:boolean,parent?:string}} Origin */
 
+/**
+ * @param {Lane} lane - Stored queue
+ * @param {string} id - Historical entry
+ * @returns {Entry | undefined} Last replacement, if every link stays in the series
+ */
+export function currentReplacement(lane, id) {
+  let row = lane.entries.find(item => item.id === id);
+  const seen = new Set();
+  while (row?.supersededBy) {
+    const { state, series, supersededBy } = row;
+    if (
+      seen.has(row.id) ||
+      !['removed', 'superseded'].includes(state) ||
+      !series
+    ) {
+      return;
+    }
+    seen.add(row.id);
+    row = lane.entries.find(item => item.id === supersededBy);
+    if (row?.series !== series) {
+      return;
+    }
+  }
+  return row;
+}
+
 /** @param {Lane} lane - Stored replacement links
  * @param {Entry} entry - Latest approved work
  * @returns {Entry[]} Prior entries linked to this work, newest first.
@@ -63,6 +89,31 @@ const approvalStands = async (ctx, p, row, rows) => {
   }
 };
 
+/**
+ * @param {Lane} lane - Current queue
+ * @param {Entry} entry - New continuation
+ * @param {Origin} origin - Exact parent and reviewed base
+ * @returns {{parent:Entry, terminal:Entry} | undefined} Approval and last removal
+ */
+function removedParent(lane, entry, origin) {
+  const parent = lane.entries.find(item => item.id === origin.parent);
+  if (
+    parent?.state !== 'removed' ||
+    parent.gate?.of ||
+    !entry.series ||
+    parent.series !== entry.series ||
+    parent.head !== origin.base
+  ) {
+    return;
+  }
+  // Check the exact parent's approval, but redirect only the last
+  // removal so intervening replacement links remain auditable.
+  const terminal = currentReplacement(lane, parent.id);
+  if (terminal?.state === 'removed' && !terminal.gate?.of) {
+    return { parent, terminal };
+  }
+}
+
 /** Extend a review only onto the exact head approved before it. Anything
  * between the two was never reviewed, even if both belong to one series.
  * @param {ModuleContext} ctx - Leader
@@ -99,27 +150,16 @@ export async function contiguous(ctx, p, entry, prior) {
     bases.push(base);
     net ||= origin.net;
     reworked ||= origin.reworked;
-    if (row.state === 'removed' && !row.supersededBy) {
-      removed.push(row);
-    }
     row = [...pending].find(item => item.head === base);
     // Removal stops that entry landing on its own. Only a continuation
     // of its exact head can use its review. Keep the link for standing
     // grants and the independent approval check before the push.
-    const { parent } = origin;
-    if (!row && lane && parent) {
-      row = lane.entries.find(
-        item =>
-          item.state === 'removed' &&
-          !item.gate?.of &&
-          !item.supersededBy &&
-          !rows.includes(item) &&
-          entry.series &&
-          item.series === entry.series &&
-          item.id === parent &&
-          item.head === base
-      );
-      if (row) {
+    let terminal;
+    if (!row && lane && origin.parent) {
+      const match = removedParent(lane, entry, origin);
+      if (match && !rows.includes(match.parent)) {
+        row = match.parent;
+        terminal = match.terminal;
         rows.push(row);
         for (const earlier of replaced(lane, row)) {
           rows.push(earlier);
@@ -132,6 +172,9 @@ export async function contiguous(ctx, p, entry, prior) {
       const stands = await approvalStands(ctx, p, row, rows);
       if (!stands) {
         break;
+      }
+      if (terminal) {
+        removed.push(terminal);
       }
     }
   }

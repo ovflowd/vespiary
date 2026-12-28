@@ -1,3 +1,4 @@
+import { applyRemoval } from '#git/queue/removal.mjs';
 import { pingStore } from '#store/index.mjs';
 
 import { createAccountsService } from './accounts.mjs';
@@ -65,9 +66,15 @@ export const createServices = options => {
   const { store, events, log, clock, secrets, paths, nodeId } = options;
   const tx = createTransactor({ store, events, nodeId, clock });
   const deps = { store, events, log, clock, secrets, nodeId, tx };
-  const services = createWorkflowServices(deps, options, (...args) =>
-    verifyDecisionTerms(result, ...args)
-  );
+  const services = createWorkflowServices(deps, options, {
+    /** @param {Parameters<ApprovalsDeps['verifyTerms']>} args - Receipt
+     * @returns {Promise<boolean>} Whether it applies */
+    verifyTerms: (...args) => verifyDecisionTerms(result, ...args),
+    /** @param {Parameters<ApprovalsDeps['removeEntry']>[0]} approval - Confirmed removal
+     * @returns {Promise<void>} */
+    removeEntry: approval =>
+      applyRemoval({ services: result, clock }, approval),
+  });
   const {
     secrets: secretsService,
     settings,
@@ -126,12 +133,12 @@ export const createServices = options => {
  * Wires the project, approval, queue and review services together.
  * @param {ServiceDeps} deps - Shared service dependencies
  * @param {CreateServicesOptions} options - Paths and workflow tuning
- * @param {ApprovalsDeps['verifyTerms']} verifyTerms - Verify the terms workflow
+ * @param {Pick<ApprovalsDeps,'verifyTerms'|'removeEntry'>} actions - Decisions needing the assembled services
  * @returns {Pick<Services, 'settings' | 'projects' | 'accounts' | 'issues' |
  * 'audit' | 'people' | 'secrets' | 'git' | 'approvals' | 'queue' | 'followups'
  * | 'reviews'>} The services that depend on one another.
  */
-const createWorkflowServices = (deps, options, verifyTerms) => {
+const createWorkflowServices = (deps, options, actions) => {
   const { paths } = options;
   const secretsService = createSecretsService(deps);
   const settings = createSettingsService(deps, { secrets: secretsService });
@@ -182,7 +189,7 @@ const createWorkflowServices = (deps, options, verifyTerms) => {
   const kv = createKvService(deps);
   const approvals = createApprovalsService(
     deps,
-    { ...services, kv, queue: queueActions, verifyTerms },
+    { ...services, kv, queue: queueActions, ...actions },
     options.approvals
   );
   const queue = createQueueService(

@@ -144,6 +144,10 @@ Vespiary checks each message in this order:
    `deny`, `denied`, `reject` and `rejected` work. A mention of the bot may stand in front
    (`@bot yes K7Q2`), but no other word or mention: `@Bob approve K7Q2` is no answer of yours.
 
+   To close an approval without answering it, send `dismiss K7Q2`, `/dismiss K7Q2`, or `dismiss` as
+   a reply to its message. Nothing is approved, and whatever waits on it takes that as no. A merge
+   queue landing request is dismissed on the dashboard.
+
 2. **Commands:** `/help`, `/status`, `/queue`, `/jobs`, `/job <id>`, `/cancel <id>`,
    `/prio <id> up|down|top|bottom|<n>`, `/park <id>`, `/resume <id>`, `/clear [project]` (send the returned command to confirm),
    `/link <code>` and the owners' [people commands](#managing-people-from-chat), each allowed by
@@ -203,8 +207,9 @@ Private messages include the following details.
   - `quiet`: approvals, errors, and jobs parked after their last attempt.
   - `normal` (default): also jobs finishing or failing, and warnings.
   - `verbose`: also jobs queued, starting, retried or cancelled, and the agents' progress lines.
-- **Questions, blockers and alerts** from the orchestrator (`notify_humans`) go to the
-  people or roles it names. Use `role:owner` to select owners. A bare `owner` names a person.
+- **Questions, blockers and alerts** from the orchestrator (`notify_humans`) are plain messages
+  and never approvals: a choice the orchestrator needs from you is filed with `decision_request`.
+  They go to the people or roles it names. Use `role:owner` to select owners. A bare `owner` names a person.
   Vespiary resolves names when it queues the message and checks access before sending it privately.
 - **Usage-limit notices**: when a [usage limit](architecture.md#usage-limits) pauses the
   orchestrator and when it resumes, delivered regardless of progress level. Someone who writes

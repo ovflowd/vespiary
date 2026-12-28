@@ -1,6 +1,6 @@
 import { group } from './summary.mjs';
 
-/** @import {ModuleContext} from '#src/types.d.ts' */
+/** @import {LaneContext} from './types.d.ts' */
 /** @import {Lane,Entry} from './merge.mjs' */
 /** @typedef {{since:number,at:number,counts:Record<string,number>}} Digest */
 
@@ -61,7 +61,7 @@ export function flushDigest(lane, now) {
 }
 
 /** Send the finished digest in the transaction that clears it.
- * @param {ModuleContext} ctx - Leader
+ * @param {LaneContext} ctx - Leader
  * @param {Lane} old - Stored queue
  * @param {Lane} next - Updated copy */
 export async function sendDigest(ctx, old, next) {

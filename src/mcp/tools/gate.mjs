@@ -17,6 +17,7 @@ const ONE_SHOT_TTL_MS = 400 * DAY_MS;
 
 /**
  * @typedef {object} GateRequest
+ * @property {string} [decisionKey] - Reuse the pending request for the same operation
  * @property {string} kind - The system approval kind
  * @property {string} [summary] - What humans are asked to approve, in
  * Vespiary's words; needed only to file a new approval
@@ -128,7 +129,7 @@ export const approvalFor = async (call, request) => {
         requestedBy: call.auth.actor,
         requesterId: principalOf(call.auth),
       },
-      { system: true, repeatable: true }
+      { system: true, repeatable: true, decisionKey: request.decisionKey }
     );
 
     await audit(call, 'approval.request', approval.ref, {

@@ -247,6 +247,79 @@ for (const scenario of ['valid', 'cycle', 'revoked']) {
   });
 }
 
+for (const scenario of ['single', 'multiple', 'removed replacement', 'cycle']) {
+  it(`follows replacements of a removed predecessor's prerequisite (${scenario})`, async () => {
+    await using t = await createTestServices();
+    const repo = await setup(t, {
+      mergeMethod: 'keep',
+      approvalMode: 'standing',
+      checks: [],
+    });
+    const { add, ctx, p, base, step } = repo;
+    await control(ctx, { action: 'grant', id: p.id }, 'person:operator', true);
+    const before = await addFile(repo, base, 'before');
+    const prerequisite = await add(before, 'before');
+    const head = await addFile(repo, base, 'first');
+    const first = await add(head, 'first', base, { depends: [prerequisite] });
+    const after = await addFile(repo, base, 'after');
+    const dependent = await add(after, 'after', base, { depends: [first] });
+    await control(ctx, { action: 'remove', id: first }, 'owner', true);
+    const update = await addFile(repo, before, 'update');
+    let current = await add(update, 'update', before, {
+      parentId: prerequisite,
+      depends: scenario === 'cycle' ? [dependent] : [],
+    });
+    if (scenario === 'multiple') {
+      const latest = await addFile(repo, update, 'latest');
+      current = await add(latest, 'latest', update, { parentId: current });
+    }
+    let previous = first;
+    if (scenario === 'removed replacement') {
+      const interim = await addFile(repo, head, 'interim');
+      previous = await add(interim, 'interim', head, { parentId: first });
+      await control(ctx, { action: 'remove', id: previous }, 'owner', true);
+    }
+    const fix = await addFile(repo, head, 'fix');
+    const prior = await readLane(ctx, p);
+    const enroll = () => add(fix, 'fix', head, { parentId: first });
+    if (scenario === 'cycle') {
+      await assert.rejects(enroll(), /dependency cycle/);
+      const unchanged = await readLane(ctx, p);
+      assert.deepEqual(unchanged, prior);
+      return;
+    }
+    const next = await enroll();
+    const { entries } = await readLane(ctx, p);
+    assert.deepEqual(entries.find(e => e.id === first)?.depends, [
+      prerequisite,
+    ]);
+    const links = new Map(entries.map(e => [e.id, e.supersededBy]));
+    if (previous !== first) {
+      assert.equal(links.get(first), previous);
+    }
+    assert.equal(links.get(previous), next);
+    assert.deepEqual(entries.find(e => e.id === next)?.depends, [current]);
+    assert.deepEqual(entries.find(e => e.id === dependent)?.depends, [next]);
+    await control(
+      ctx,
+      { action: 'priority', id: next, priority: 999 },
+      'owner',
+      true
+    );
+    // Once the prerequisite lands the worker can rebase the fix onto it.
+    for (let i = 0; i < 9; i++) {
+      const active = await step(next);
+      if (active.state === 'rebasing') {
+        break;
+      }
+    }
+    const final = await readLane(ctx, p);
+    assert.equal(final.entries.find(e => e.id === current)?.state, 'landed');
+    assert.equal(final.entries.find(e => e.id === next)?.state, 'rebasing');
+    assert.equal(final.entries.find(e => e.id === dependent)?.state, 'waiting');
+  });
+}
+
 for (const depth of [1, 2]) {
   it(`rejects cyclic supersession at dependency depth ${depth}`, async () => {
     await using t = await createTestServices();

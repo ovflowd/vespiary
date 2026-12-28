@@ -4,7 +4,6 @@ import { invalid } from '#core/errors.mjs';
 import { redactUrl } from '#core/url.mjs';
 import { enqueueNotification } from '#messaging/outbox.mjs';
 import { channelsWithWeb } from '#messaging/web-chat.mjs';
-import { clarify } from '#orchestrator/decisions.mjs';
 import { projectJobBranches } from '#services/job-branch.mjs';
 
 import { audit } from './audit.mjs';
@@ -124,8 +123,8 @@ export const peopleTools = [
     description:
       'Send a private message to people over the configured chat channels, never to the group. kind: info (FYI), ' +
       'question (needs an answer; replies come back as requests), blocked (you cannot continue without them), alert ' +
-      '(something is wrong), progress. to: person names or role:owner, role:approver etc. who get it (default: the owners). ' +
-      'Orchestrators use decision_request for all human decisions. Keep notices short and never ask for credentials.',
+      '(something is wrong), progress. It is only a message and never an approval. to: person names or role:owner, role:approver etc. who get it (default: the owners). ' +
+      'Orchestrators use decision_request when a human must choose. Keep notices short and never ask for credentials.',
     access: 'steer',
     input: notifyHumansInput,
     annotations: { destructiveHint: false, openWorldHint: true },
@@ -137,22 +136,6 @@ export const peopleTools = [
      * @returns {Promise<ToolResult>} The text and structured result
      */
     async run(args, call) {
-      if (
-        call.auth.role === 'orchestrator' &&
-        ['question', 'blocked'].includes(args.kind)
-      ) {
-        const approval = await call.services.approvals.createDecision(
-          {
-            ...clarify(args.text),
-            title: 'Orchestrator decision',
-          },
-          { by: call.auth.actor }
-        );
-        const where = approval.dismissed
-          ? 'was dismissed: do not ask it again'
-          : 'is waiting in Approvals';
-        return result(`Decision ${approval.ref} ${where}.`, { approval });
-      }
       const recipients = args.to ?? [];
       if (args.dm && recipients.length === 0) {
         throw invalid('dm needs at least one name or role in to');

@@ -1452,3 +1452,32 @@ describe('messaging router', () => {
     );
   });
 });
+
+describe('dismissing from chat', () => {
+  /** @type {Harness} */
+  let chat;
+  beforeEach(async () => {
+    chat = await createHarness();
+  });
+  afterEach(() => chat.cleanup());
+
+  it('closes the approval named or quoted without approving it', async () => {
+    const named = await announced(chat);
+    await chat.receive({
+      from: PHONES.alice,
+      text: `dismiss ${named.approval.ref}`,
+    });
+    const quoted = await announced(chat);
+    await chat.receive({
+      from: PHONES.alice,
+      text: 'dismiss',
+      quoted: { messageId: quoted.messageId, text: '', fromBot: true },
+    });
+
+    for (const { approval } of [named, quoted]) {
+      const stored = await chat.services.approvals.get(approval.id);
+      assert.equal(stored.state, 'cancelled');
+      assert.equal(stored.dismissed, true);
+    }
+  });
+});

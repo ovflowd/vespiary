@@ -185,7 +185,11 @@ export const nudgeSession = async (ctx, textArg, base, confirmation) => {
   const client = await ctx.client();
   const result = await client.post(`${base()}/nudge`, text ? { text } : {});
 
-  ctx.out.result(result, () => ctx.out.success(confirmation));
+  ctx.out.result(result, ({ queued }) =>
+    ctx.out.success(
+      queued ? 'queued: typed once the orchestrator is free' : confirmation
+    )
+  );
 };
 
 /**

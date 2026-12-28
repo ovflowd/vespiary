@@ -397,7 +397,9 @@ export const createReviewService = deps => ({
    * @returns {Promise<void>} Settles once outdated loops are dismissed.
    */
   observe: (project, branch, head) =>
-    deps.tx.run(() => dismiss(deps, project, branch, head)),
+    deps.tx.run(() =>
+      dismiss({ ...deps, cancelJob: deps.queue.cancel }, project, branch, head)
+    ),
   /**
    * @param {string} id - Series member
    * @returns {ReturnType<typeof control>} The stopped series.
