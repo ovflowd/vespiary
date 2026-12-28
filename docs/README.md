@@ -88,6 +88,7 @@ If you already run a 0.3.0 release candidate, [move to 0.1.0](updates.md#move-to
 
 - [Job tools and skills](design/mcp-skills.md) explains how jobs get approved tools.
 - [Memory design](design/memories.md) covers local retrieval.
+- [A model per step](design/model-per-step.md) proposes how to reduce token use through review.
 - [Several orchestrators](design/multi-orchestrator.md) explains how leases [divide the work](architecture.md#several-orchestrators).
 - [Unified nodes](design/unified-nodes.md) describes the tunnel and [node capabilities](cluster.md#capabilities).
 - [Runner isolation](design/remote-runners.md) explains the separate users and approvals for [remote runners](runners.md).
