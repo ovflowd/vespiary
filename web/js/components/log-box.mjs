@@ -1,5 +1,6 @@
 import { classes, html } from '../lib/html.mjs';
 import { jobWords } from '../lib/job-references.mjs';
+import { diffLanguage, HighlightedCode } from './markdown/code.mjs';
 import { inlineReferences } from './reference-inline.mjs';
 
 /** @import { Ref } from 'preact' */
@@ -13,6 +14,7 @@ import { inlineReferences } from './reference-inline.mjs';
  * @property {string} [empty] - What to show without text, `(empty)` by default
  * @property {boolean} [literal] - Show plain text without resolving references
  * @property {boolean} [references] - Resolve URLs in job output
+ * @property {boolean} [diffs] - Highlight unified diffs
  * @property {boolean} [tall] - Grow to most of the screen before scrolling
  * @property {boolean} [terminal] - Terminal output: keep its own line breaks
  * and shrink the font to fit its widest line, down to a readable size
@@ -40,6 +42,7 @@ export const LogBox = ({
   empty = '(empty)',
   tall,
   references,
+  diffs,
   literal,
   terminal,
   boxRef,
@@ -53,6 +56,14 @@ export const LogBox = ({
           typeof part === 'string' ? jobWords(part) : part
         )
       : jobWords(text);
+  }
+  const language = diffs && !literal ? diffLanguage(text) : undefined;
+  if (language) {
+    content = html`<${HighlightedCode}
+      text=${text}
+      language=${language}
+      fallback=${content}
+    />`;
   }
   return html`<div class=${terminal ? 'terminal-fit' : undefined}>
     <pre

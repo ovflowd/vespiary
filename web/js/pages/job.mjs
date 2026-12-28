@@ -33,7 +33,7 @@ import { JobChanges, showsChanges } from './job/changes.mjs';
 import { JobComments } from './job/comments.mjs';
 import { JobDetails, JobTimeline } from './job/job-details.mjs';
 import { JobHeader, PromptCard } from './job/job-header.mjs';
-import { readJobReport } from './job/job-report.mjs';
+import { fencedDiff, readJobReport } from './job/job-report.mjs';
 import { LogView } from './job/log-view.mjs';
 import { PushNotice } from './job/push-notice.mjs';
 import { UsageAndLoad } from './job/usage-and-load.mjs';
@@ -81,7 +81,7 @@ export const ResultBody = ({ text }) =>
     ? html`<${Markdown}
         anchorPrefix=${RESULT_ANCHOR}
         copyHeadingLinks
-        source=${text}
+        source=${fencedDiff(text) ?? text}
       />`
     : html`<p class="muted log-empty">
         No result yet. The agent writes it when it finishes.

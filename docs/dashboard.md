@@ -285,8 +285,10 @@ A repository listing alone cannot verify the token’s write access. The Project
 automatic pushing is off.
 
 For Claude Code and Codex jobs, **Output** shows a live transcript. Expand a command to see its
-output or **Reasoning** to read the agent's notes. **Raw** shows the original log, which may contain
-credentials that the transcript masks.
+output or **Reasoning** to read the agent's notes. Expanded shell commands have syntax highlighting.
+Unified diffs in command output, plain agent output and job reports show additions in green and
+removals in red. Code blocks over 12,000 characters are shown without highlighting. **Raw** shows
+the original log, which may contain credentials that the transcript masks.
 
 ## Tasks
 

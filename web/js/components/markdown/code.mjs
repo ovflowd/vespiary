@@ -124,18 +124,25 @@ const highlightCode = async (text, language, signal) => {
 };
 
 /**
- * Keeps a fence readable while its optional grammar is loading.
- * @param {{ text: string, language?: string, wrap?: boolean, tools?: boolean }} props - Code and display options
- * @returns {Markup} The code. Unless `tools` is off,
- * it has its controls and is a stop for the keyboard, to scroll it
+ * Recognizes unified diffs by their headers. Arbitrary output can contain
+ * lines starting with plus or minus without being a diff.
+ * @param {string} text - Job output or report
+ * @returns {'diff' | undefined} Its grammar, if recognized
  */
-export const CodeBlock = ({
-  text,
-  language = '',
-  wrap = false,
-  tools = true,
-}) => {
-  const [wrapLines, setWrapLines] = useState(wrap);
+export const diffLanguage = text =>
+  /^(?:diff --git |--- [^\n]+\n\+\+\+ |@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@)/u.test(
+    text
+  )
+    ? 'diff'
+    : undefined;
+
+/**
+ * Highlights a code fragment with the same limits and worker as fenced code.
+ * @param {string} text - Visible source
+ * @param {string} [language] - Grammar name or alias
+ * @returns {Markup} Syntax spans, or null until highlighting succeeds
+ */
+export const useHighlightedCode = (text, language = '') => {
   const [result, setResult] = useState(
     /** @type {{ text: string, language: string, nodes: any[] } | null} */ (
       null
@@ -167,6 +174,35 @@ export const CodeBlock = ({
     return () => controller.abort();
   }, [text, language, canonical]);
 
+  return result?.text === text && result.language === language
+    ? result.nodes
+    : null;
+};
+
+/**
+ * Highlights inline code within the caller's existing layout.
+ * @param {{text: string, language: string, fallback?: Markup}} props - Source,
+ * grammar and readable content while the worker runs
+ * @returns {Markup} Escaped text or syntax spans
+ */
+export const HighlightedCode = ({ text, language, fallback = text }) =>
+  useHighlightedCode(text, language) ?? fallback;
+
+/**
+ * Keeps a fence readable while its optional grammar is loading.
+ * @param {{ text: string, language?: string, wrap?: boolean, tools?: boolean }} props - Code and display options
+ * @returns {Markup} The code. Unless `tools` is off,
+ * it has its controls and is a stop for the keyboard, to scroll it
+ */
+export const CodeBlock = ({
+  text,
+  language = '',
+  wrap = false,
+  tools = true,
+}) => {
+  const [wrapLines, setWrapLines] = useState(wrap);
+  const highlighted = useHighlightedCode(text, language);
+
   return html`<div class="md-code">
     ${
       tools
@@ -188,6 +224,6 @@ export const CodeBlock = ({
       tabindex=${tools ? 0 : undefined}
       aria-label="Code"
       class=${classes(wrapLines && 'md-wrap')}
-    ><code>${result?.text === text && result.language === language ? result.nodes : text}</code></pre>
+    ><code>${highlighted ?? text}</code></pre>
   </div>`;
 };

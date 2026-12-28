@@ -286,6 +286,7 @@ export const LogPanel = ({
         : html`<${LogBox}
             literal=${literal}
             references=${kind === 'output'}
+            diffs=${kind === 'output' && !wanted}
             label=${FILES[kind].label}
             text=${text}
             empty=${error ? '' : '(empty)'}
