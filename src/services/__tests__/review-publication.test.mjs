@@ -10,7 +10,15 @@ import { createLogger } from '#core/logger.mjs';
 import { createSecrets } from '#core/secrets.mjs';
 import { uncommittedNotice } from '#executor/unpushed.mjs';
 import { createServices } from '#services/index.mjs';
-import { by, finding, finish, head, report, setup } from '#test/review.mjs';
+import {
+  approved,
+  by,
+  finding,
+  finish,
+  head,
+  report,
+  setup,
+} from '#test/review.mjs';
 import { createTestServices, TEST_KEY } from '#test/services.mjs';
 
 it('leaves a finished fix without a commit to the owner', async () => {
@@ -73,6 +81,57 @@ it('strict review retries a failed push before scheduling on another node', asyn
   assert.equal(review?.metadata.reviewCommit, head);
   assert.equal(review?.priority, 7);
 });
+
+for (const when of ['before', 'after']) {
+  it(`consumes a strict verdict when pushing resumes ${when} review completion`, async () => {
+    await using t = await createTestServices();
+    const { projects, queue, reviews, jobs, nodes } = t.services;
+    await nodes.register({
+      id: 'node',
+      name: 'worker',
+      role: 'standalone',
+      version: '0',
+    });
+    const project = await projects.create({
+      name: 'strict',
+      sourceKind: 'git',
+      source: 'https://example.org/org/repo.git',
+      pushBranches: true,
+      providerOverrides: { review: { convergence: 'strict' } },
+    });
+    const root = await queue.enqueue(
+      { project: project.id, title: 'work', prompt: 'edit' },
+      by
+    );
+    await finish(t, 'saved', {
+      commit: head,
+      commits: 1,
+      pushed: false,
+      gitError: 'host unavailable',
+    });
+    await projects.update(project.id, { pushBranches: false });
+    await reviews.tick();
+    if (when === 'before') {
+      await projects.update(project.id, { pushBranches: true });
+    }
+    await finish(t, approved);
+    if (when === 'after') {
+      await projects.update(project.id, { pushBranches: true });
+    }
+    t.clock.advance(240_000);
+    await nodes.heartbeat('node');
+    let attempts = 0;
+    await reviews.recoverPushes('node', async id => {
+      attempts += 1;
+      return jobs.get(id);
+    });
+    await reviews.tick();
+    const work = await jobs.get(root.id);
+    assert.equal(attempts, 0);
+    assert.equal(work.autopilot?.status, 'approved');
+    assert.equal(work.autopilot?.approvedSha, head);
+  });
+}
 
 it('keeps deliberately local work on its node after pushing is enabled', async () => {
   await using t = await createTestServices();

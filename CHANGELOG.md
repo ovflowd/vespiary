@@ -4,6 +4,15 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Every approval can be dismissed: chat takes `dismiss <ref>`, and the job review row and node
+  file list have **Dismiss** too. Questions of jobs that ended are withdrawn by themselves.
+  Cards say what each choice does.
+- `notify_humans` questions and blockers are messages again, not approvals. Use
+  `decision_request` for a choice.
+- A request posted by an admin over the CLI, API or MCP waits on the orchestrator, which can
+  also close a request it escalated. A nudge to a busy orchestrator is queued, not refused.
+  Nodes can update in either order.
+
 - Checks in writable review exports can read Git history at the reviewed commit after
   setup. The checkout and Git metadata stay read-only. Nodes can update in either order.
 - Review autopilot requires concrete blocker answers. Converge reviews block wrong results and
@@ -19,7 +28,8 @@ All notable changes to Vespiary are listed here.
   the saved parent branch from a review or fix. Reviews default to priority 1 or the priority
   of the reviewed work, whichever is higher. Blobless clones now load intermediate file
   versions for reviews and fixes with a known base. Update the primary first, then workers.
-  Existing queued jobs keep their priority.
+  Existing queued jobs keep their priority. Reviews already in progress can finish even
+  if pushing is enabled again before the loop reads the verdict.
 - The merge queue now checks GitHub rulesets even when classic checks are disabled and explains
   how to configure a base branch with no required checks. Update the primary first.
 - Review loop rounds scroll inside the job card and show up to four findings per round,

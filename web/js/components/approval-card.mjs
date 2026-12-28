@@ -471,6 +471,8 @@ export const ApprovalCard = ({
   >
     <${Asked} approval=${a} write=${facts.write} />
     ${open && hasApprovalAction(a) && effect.text !== a.summary && html`<${Notice} tone=${effect.tone} title="If you approve"><p>${effect.text}</p><//>`}
+    ${open && !review && html`<p class="muted small">Deny answers no and tells whoever asked. Dismiss closes it without an answer, and whatever waits on it takes that as no.</p>`}
+    ${a.detail?.withdrawn && html`<p class="small">${a.detail.withdrawn}</p>`}
     <${Facts} approval=${a} facts=${facts} />
     ${
       waiting ??

@@ -91,6 +91,7 @@ export const postRequest = defineTool({
       options: args.options,
       timeoutSec: args.timeout_sec,
       requesterId: principalOf(call.auth),
+      fromOwner: !call.auth.personId && call.auth.role === 'admin',
       title: args.title,
       text: args.text,
       source: 'mcp',

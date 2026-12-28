@@ -107,9 +107,13 @@ export const clarify = context => ({
   options: [
     {
       label: NOTE_CHOICE,
-      consequence: 'Return your instructions to the orchestrator.',
+      consequence:
+        'Sends the note you write to the orchestrator. Vespiary does nothing else.',
     },
-    { label: 'Defer', consequence: 'Leave the item parked.' },
+    {
+      label: 'Defer',
+      consequence: 'Leaves things as they are. Nothing is approved or changed.',
+    },
   ],
   default: 'Defer',
 });

@@ -16,6 +16,7 @@ export type DecisionDetail = Pick<
   'context' | 'options' | 'recommendation' | 'default' | 'work_ref'
 > & {
   detected?: boolean;
+  withdrawn?: string;
   choice?: string;
   note?: string;
   /**
@@ -37,6 +38,7 @@ export interface DecisionOrigin {
   principal?: string;
   key?: string;
   detected?: boolean;
+  withdrawn?: string;
   landing?: DecisionDetail['landing'];
 }
 
