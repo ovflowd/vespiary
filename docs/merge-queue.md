@@ -592,7 +592,7 @@ project or its repository. A number above the number of people who can approve i
 raising it while a cluster member runs an older release.
 
 Releases up to 0.1.0 ignore both settings and land on one approval of another person. So do the
-0.3.0 release candidates, which are older than 0.1.0 because the version numbers started again. Set
+original 0.3.0 release candidates through 0.3.0-rc.12, published before version numbering restarted. Set
 the number back to 1 before you return to one of these. A member on such a release that joins or
 comes back later is not kept out: the other members raise an alert, and while it leads, work that
 needs more approvals lands on one.
@@ -669,8 +669,9 @@ Approvals given before and after the target moved count together. They stay only
 what they were given for:
 
 - Something checks the new candidate: the project has a command in `checks`, or
-  `waitForRequiredCI` is on. With neither, an approval holds only on the target it was given on, and
-  the queue asks again.
+  `waitForRequiredCI` is on and the target's protection names a required check. If the queue
+  cannot establish either, an approval holds only on the target it was given on, and the queue
+  asks again.
 - Git applied the reviewed change on its own. If an agent or a regenerate command had to write any
   part of the new candidate, or an agent repaired a failed check, the approvals are gone and the
   queue asks about the new commit. An approval of such a commit holds for that commit only.

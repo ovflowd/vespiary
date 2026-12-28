@@ -8,7 +8,7 @@ import { validRepo } from '#services/issues/references.mjs';
 import { FOLDER_QUEUE } from '#web/lib/folder-queue.mjs';
 
 import { installationBase, relativeRepository } from '../hosts.mjs';
-import { parseRemote, repoWebUrl } from '../remote.mjs';
+import { parseRemote, repositoryHost, repoWebUrl } from '../remote.mjs';
 import { standingTerms } from './standing-terms.mjs';
 
 /** @import { QueueSettingsContext } from './types.d.ts' */
@@ -132,7 +132,7 @@ const remoteOf = source => {
  */
 export function commitRoot(source) {
   const repo = remoteOf(source);
-  if (!repo || !/^[-.a-z0-9]+$/.test(repo.host)) {
+  if (!repo || !/^[-.a-z0-9]+$/.test(repositoryHost(repo.host))) {
     return null;
   }
   const path =
@@ -169,7 +169,6 @@ const publicHosts = new Map([
 
 /** Names that public hosts serve SSH under where port 22 is closed. */
 const sshNames = new Map([
-  ['ssh.github.com', 'github.com'],
   ['altssh.gitlab.com', 'gitlab.com'],
   ['altssh.bitbucket.org', 'bitbucket.org'],
 ]);
@@ -209,7 +208,7 @@ export function repositoryPage(source, accounts = []) {
   const ssh = repo.transport === 'ssh';
   // The port of an SSH address says nothing about the pages.
   const host = ssh ? withoutPort(repo.host) : repo.host;
-  const name = (ssh && sshNames.get(host)) || host;
+  const name = repositoryHost((ssh && sshNames.get(host)) || host);
   const known = publicHosts.get(name);
   if (known) {
     return pageOf(known, `https://${name}`, repo.path);

@@ -60,9 +60,21 @@ export const parseRemote = source => {
 };
 
 /**
+ * The public GitHub host for its well-known web and SSH addresses. Use this
+ * for repository identity and links, leaving the transport host literal.
+ *
+ * @param {string} host - Host, with a possible port on the SSH endpoint
+ * @returns {string} Canonical host for the repository
+ */
+export const repositoryHost = host =>
+  host === 'www.github.com' || /^ssh\.github\.com(?::\d+)?$/.test(host)
+    ? 'github.com'
+    : host;
+
+/**
  * One name for a repository, however its address is written: whatever the
- * transport, login, port, letter case, trailing slash or `.git`. Another host
- * name for the same server, a mirror or a redirect gives another name.
+ * transport, login, port, letter case, trailing slash or `.git`. Known GitHub
+ * aliases share a name; other aliases, mirrors and redirects keep their own.
  *
  * @param {string} source - A project's git source
  * @returns {string} The name, to compare with that of another source
@@ -71,7 +83,7 @@ export const repositoryOf = source => {
   const text = source.toLowerCase();
   const remote = parseRemote(text);
   const address = remote
-    ? `${remote.host.replace(/\.?(?::\d+)?$/, '')}/${remote.path.replaceAll(/\/{2,}/g, '/')}`
+    ? `${repositoryHost(remote.host.replace(/\.?(?::\d+)?$/, ''))}/${remote.path.replaceAll(/\/{2,}/g, '/')}`
     : text.replace(/^file:\/\//, '');
 
   return address.replace(/(?:\/|\.git)+$/, '');
@@ -103,7 +115,8 @@ export const rewriteConfig = (host, transport) => {
  * @param {RepoRef} repo - The repository
  * @returns {string} `https://host/owner/repo`
  */
-export const repoWebUrl = repo => `https://${repo.host}/${repo.path}`;
+export const repoWebUrl = repo =>
+  `https://${repositoryHost(repo.host)}/${repo.path}`;
 
 /**
  * Only SSH may name a login. Query strings can carry signed credentials.

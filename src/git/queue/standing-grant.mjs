@@ -3,7 +3,7 @@ import { conflict, forbidden } from '#core/errors.mjs';
 import { onOneLine } from '#core/text.mjs';
 import { digestRules } from '#services/landing-rules.mjs';
 
-import { requiredCheckReader } from '../required-reader.mjs';
+import { checkReader } from '../required-reader.mjs';
 import {
   holdsRight,
   NEEDS_OWNER,
@@ -51,15 +51,6 @@ export const grantStanding = async (
     rules: digestRules(rules),
   };
 };
-
-/** @param {ModuleContext} ctx - Leader
- * @param {Project} project - Pinned remote
- * @param {string} base - Protected branch
- * @returns {Promise<(sha: string, named?: boolean) => Promise<boolean>>}
- * The check reader scoped to the selected project and base.
- */
-const checkReader = (ctx, project, base) =>
-  (ctx.requiredChecks ?? requiredCheckReader)(ctx, project, base);
 
 const waits = 'The standing approval waits for the required checks of';
 

@@ -151,7 +151,8 @@ const boundToCommit = async (ctx, lane, entry) => {
   }
   const project = await ctx.services.projects.get(lane.project);
   const policy = await policyFor(ctx, project);
-  return checkedAgain(policy)
+  const checked = await checkedAgain(ctx, project, lane.base, policy);
+  return checked
     ? undefined
     : 'Nothing checks this work again once it is rebuilt';
 };

@@ -629,6 +629,38 @@ for (const driver of DRIVERS) {
       assert.deepEqual([...new Set(asked())], [last.candidate]);
     });
 
+    it('asks again after rebuilding when required CI names no check', async () => {
+      await using t = await createUpgradedServices({ driver });
+      const repo = await queued(t, ['one'], {
+        approvalMode: 'per-entry',
+        waitForRequiredCI: true,
+        checks: [],
+      });
+      const { answer } = await github(repo);
+      answer.checks = [];
+      await passes(repo);
+      const before = await entry(repo);
+      assert.equal(before.state, 'needs decision', before.reason);
+      await approve(repo, ADA);
+      await moveTarget(repo);
+
+      const rebuilt = await entry(repo);
+      assert.notEqual(rebuilt.candidate, before.candidate);
+      assert.equal(
+        rebuilt.state,
+        'needs decision',
+        rebuilt.reason ?? 'rebuilt entry state'
+      );
+      assert.notEqual(rebuilt.decisionRef, before.decisionRef);
+      assert.deepEqual(rebuilt.approvals, []);
+      const pending = await open(repo);
+      assert.equal(pending, 1);
+      await approve(repo, ADA);
+      await passes(repo);
+      const landed = await main(repo);
+      assert.equal(landed, rebuilt.candidate);
+    });
+
     for (const waitForRequiredCI of [false, true]) {
       it(`leaves what a person approved as it was, ${waitForRequiredCI ? 'waiting' : 'not waiting'} for required checks`, async () => {
         await using t = await createUpgradedServices({ driver });
@@ -636,7 +668,7 @@ for (const driver of DRIVERS) {
           approvalMode: 'per-entry',
           waitForRequiredCI,
         });
-        /** @type {(boolean|undefined)[]} */
+        /** @type {(boolean|'configured'|undefined)[]} */
         const read = [];
         repo.hooks.required = async (_, named) => {
           read.push(named);

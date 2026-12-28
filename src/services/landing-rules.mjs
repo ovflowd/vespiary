@@ -79,6 +79,7 @@ export const loosensProject = (defaults, before = {}, after = {}) =>
 
 /** The first release with this rule. */
 const FIRST_WITH_RULE = '0.2.0';
+const LAST_OLD_RC = '0.3.0-rc.12';
 
 /** The numbering started again after the 0.3.0 release candidates, so those
  * are older than 0.2.0 although they compare as newer.
@@ -86,8 +87,11 @@ const FIRST_WITH_RULE = '0.2.0';
  * @returns {boolean} Whether it keeps to this rule */
 const knowsRule = version =>
   version === VERSION ||
-  (!version.startsWith('0.3.0-rc.') &&
-    compareVersions(lineOf(version), FIRST_WITH_RULE) >= 0);
+  (compareVersions(lineOf(version), FIRST_WITH_RULE) >= 0 &&
+    !(
+      /^v?0\.3\.0-rc\.\d+(?:\+.*)?$/.test(version) &&
+      compareVersions(version, LAST_OLD_RC) <= 0
+    ));
 
 /** Satellites never lead, so they never land.
  * @template {{role: unknown, version: unknown}} T

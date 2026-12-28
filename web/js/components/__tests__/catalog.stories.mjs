@@ -917,14 +917,28 @@ export const ReviewUnsignedSkill = {
       'Untrusted content. Review instructions, access and scope before approval.'
     );
     await expect(review.querySelector('img')).toBeNull();
-    const files = [...review.querySelectorAll('.md-code pre')];
-    await expect(files.map(pre => pre.textContent)).toEqual(
-      Object.values(guide)
+    const tree = within(review).getByRole('tree', { name: 'Files' });
+    await expect(
+      within(tree).getByRole('treeitem', { name: 'SKILL.md' })
+    ).toHaveAttribute('aria-selected', 'true');
+    await expect(review.querySelectorAll('.md-code pre')).toHaveLength(1);
+    await expect(review.querySelector('pre')?.textContent).toBe(
+      guide['SKILL.md']
     );
-    for (const pre of files) {
-      await expect(pre).toBeVisible();
-    }
-    await expect(review).toHaveTextContent('docs/rating.txt');
+    await userEvent.click(
+      within(tree).getByRole('treeitem', { name: 'rating.txt' })
+    );
+    await expect(review.querySelectorAll('.md-code pre')).toHaveLength(1);
+    await expect(review.querySelector('pre')?.textContent).toBe(
+      guide['docs/rating.txt']
+    );
+    await expect(details.querySelector('pre')?.textContent).toBe(
+      guide['SKILL.md']
+    );
+    await expect(review.scrollWidth).toBeLessThanOrEqual(review.clientWidth);
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
+      innerWidth
+    );
     await userEvent.click(approve);
     await canvas.findByText('Approved', { exact: true });
     await expect(api.post).toHaveBeenLastCalledWith(

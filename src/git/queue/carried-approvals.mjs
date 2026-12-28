@@ -3,10 +3,13 @@
 import { git } from '#executor/git.mjs';
 import { mergesUnaided } from '#executor/landing-rule.mjs';
 
+import { checkReader } from '../required-reader.mjs';
 import { includesCommit } from './reviewed-range.mjs';
 
 /** @import { GitOptions } from '#executor/types.d.ts' */
 /** @import { Run } from '#executor/conflict-hunks.mjs' */
+/** @import { ModuleContext } from '#src/types.d.ts' */
+/** @import { Project } from '#services/types.d.ts' */
 /** @import { Entry } from './types.d.ts' */
 
 /** An approval was given on top of a commit of the target. A target without
@@ -30,10 +33,31 @@ async function onSameHistory(options, base, approvals) {
   return kept;
 }
 
-/** @param {{checks:string[][],waitForRequiredCI:boolean}} policy - Queue settings
- * @returns {boolean} Whether anything checks work again once it is rebuilt */
-export const checkedAgain = ({ checks, waitForRequiredCI }) =>
-  checks.length > 0 || waitForRequiredCI;
+/** @param {ModuleContext} ctx - Leader
+ * @param {Project} project - Pinned remote
+ * @param {string} branch - Protected branch
+ * @param {{checks:string[][],waitForRequiredCI:boolean}} policy - Queue settings
+ * @returns {Promise<boolean>} Whether anything checks work again once it is rebuilt */
+export async function checkedAgain(
+  ctx,
+  project,
+  branch,
+  { checks, waitForRequiredCI }
+) {
+  if (checks.length) {
+    return true;
+  }
+  if (!waitForRequiredCI) {
+    return false;
+  }
+  try {
+    const ready = await checkReader(ctx, project, branch);
+    return await ready('', 'configured');
+  } catch {
+    // Without proof that CI checks anything, the approval stays on its base.
+    return false;
+  }
+}
 
 /** An approval from an earlier target needs a check on the new one, and a change
  * that Git still merges without a merge driver. Else lines land together that
@@ -41,9 +65,9 @@ export const checkedAgain = ({ checks, waitForRequiredCI }) =>
  * @param {GitOptions} options - Private repo with the target and the change
  * @param {string} base - Where the candidate is built
  * @param {Entry} e - Reviewed work
- * @param {Parameters<typeof checkedAgain>[0]} policy - Queue settings
+ * @param {()=>Promise<boolean>} checked - Whether the rebuilt work is checked
  * @returns {Promise<Entry['approvals']>} Those that carry over to this target */
-export async function carriedApprovals(options, base, e, policy) {
+export async function carriedApprovals(options, base, e, checked) {
   if (!e.approvals) {
     return;
   }
@@ -52,7 +76,8 @@ export async function carriedApprovals(options, base, e, policy) {
   if (here.length === kept.length) {
     return kept;
   }
-  if (!checkedAgain(policy)) {
+  const runsChecks = await checked();
+  if (!runsChecks) {
     return here;
   }
   if (!e.reviewedBase) {
