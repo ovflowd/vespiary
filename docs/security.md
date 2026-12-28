@@ -1371,8 +1371,11 @@ With an agent user, a rule in the agent unit and on the agent user's slice keeps
 else that user starts, from listening on this port at any address
 ([The service](deployment/bare-metal.md#the-service)). systemd applies the rule only where it is
 built with BPF, which Ubuntu 24.04's is not, and runs on cgroup v2. Where it has no effect, an alert
-and `vespiary doctor` say that jobs can have the port; neither checks Docker for jobs. A job that
-already listens there keeps the port until it ends, and programs of any other user are not covered.
+and `vespiary doctor` direct you to an SSH tunnel from another machine or an HTTPS reverse proxy
+that forwards to the configured listen address. Reinstalling the Vespiary service can refresh the
+rule only on hosts whose systemd can apply it. On Ubuntu 24.04, use the tunnel or proxy. The alert
+and doctor check the unit for new jobs. A job that already listens there keeps the port until it
+ends, and Docker for jobs and programs of any other user are outside the check.
 
 Jobs and the orchestrator use the address and the CLI uses the admin socket, so they are not
 affected. Whatever you give the name `localhost` is: `VESPIARY_URL`, an MCP client or a reverse

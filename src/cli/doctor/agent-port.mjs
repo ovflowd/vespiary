@@ -8,8 +8,12 @@ import { keepsPort } from '#executor/isolation.mjs';
 
 const CHECK = { id: 'agent-port', label: 'dashboard port' };
 
-const OPEN =
-  'jobs can listen on it at other addresses of this machine. As root, run vespiary install service --systemd-system again. Where systemd is built without BPF, as on Ubuntu 24.04, that does not help (docs/security.md#the-api-port)';
+const OPEN = [
+  'Jobs can listen on it at other addresses of this machine.',
+  'Avoid localhost on this machine. Use an SSH tunnel from a machine that runs no jobs or an HTTPS reverse proxy that forwards to the configured listen address.',
+  'On hosts where systemd supports SocketBindDeny=, refresh the installed rule as root with vespiary install service --systemd-system and restart Vespiary.',
+  'Ubuntu 24.04 ships systemd without BPF support for this rule. Use the tunnel or proxy (docs/security.md#the-api-port).',
+].join(' ');
 
 /**
  * Why the agent unit is not asked.

@@ -254,7 +254,13 @@ const reportPort = async runtime => {
     : {
         level: 'error',
         kind: 'agent_port',
-        text: `Jobs on ${node} can listen on the dashboard's port at other addresses of that machine, and the name localhost can lead there. Run there as root: ${renewUnits(runtime)}. A job that already listens there keeps the port until it ends. So look for one (ss -ltnp 'sport = :${port}', where ${host} is the daemon's own), or cancel the running jobs, before you open http://localhost:${port} there again. This alert closes once new jobs are kept from the port. If it stays open, systemd there cannot do that, as on Ubuntu 24.04. Then use no http://localhost:${port} on that machine, neither in a browser nor in a program. From another machine an SSH tunnel is fine (ssh -L ${port}:${host} ${node}), and so is a proxy with a name of its own that forwards to ${host}, not to localhost.`,
+        text: [
+          `Jobs on ${node} can listen on the dashboard's port at other addresses of that machine. Avoid http://localhost:${port} on that machine.`,
+          `Use an HTTPS reverse proxy that forwards to ${host}, or connect from another machine that runs no jobs through an SSH tunnel (ssh -L ${port}:${host} ${node}, using the node's SSH hostname).`,
+          `Ubuntu 24.04 ships systemd without BPF support for this rule. On these hosts, use the tunnel or proxy.`,
+          `On hosts where systemd supports SocketBindDeny=, you can refresh the installed rule. Run there as root: ${renewUnits(runtime)}.`,
+          `The alert closes once new jobs are kept from the port. A job that already listens there keeps the port until it ends. Check listeners as root (ss -ltnp 'sport = :${port}', where ${host} is the daemon's own) before using localhost on that machine again.`,
+        ].join(' '),
       };
   const { eventsLog, kv } = ctx.services;
   await kv.transaction(async () => {

@@ -72,7 +72,12 @@ describe("the daemon's port and jobs", () => {
     async () => {
       const open = await check();
       assert.equal(open.status, 'warn');
-      assert.match(open.detail, /install service --systemd-system/);
+      assert.match(open.detail, /Avoid localhost on this machine/);
+      assert.match(open.detail, /SSH tunnel.*HTTPS reverse proxy/);
+      assert.match(
+        open.detail,
+        /where systemd supports SocketBindDeny=.*install service --systemd-system/
+      );
       const name = await check({ host: 'localhost' });
       assert.equal(name.status, 'warn');
     }

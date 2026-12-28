@@ -14,6 +14,12 @@ All notable changes to Vespiary are listed here.
   Nodes can update in either order.
 - Review checks can open exports from repositories with many refs. Exported symbolic refs
   retain their targets, including the remote's default branch. Nodes can update in either order.
+- Dashboard icon buttons share a 44 px target on phone layouts, including beside other controls.
+  Compact controls embedded in fields and inline text keep their own sizing.
+- The dashboard port alert and `vespiary doctor` lead with SSH tunnel and HTTPS reverse proxy
+  guidance. Refreshing the service's port rule requires systemd support, which Ubuntu 24.04's
+  systemd lacks. Nodes can update in either order.
+- Forwarded-message tests identify requests by the event that posted them.
 
 - Checks in writable review exports can read Git history at the reviewed commit after
   setup. The checkout and Git metadata stay read-only. Nodes can update in either order.
