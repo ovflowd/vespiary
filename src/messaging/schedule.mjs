@@ -119,6 +119,20 @@ export const repeated = async ({ hub, clock, services }, message, target) => {
   );
 };
 
+/**
+ * @param {Pick<Pending,'target'|'done'>} item - Destination across all routes
+ * @returns {number} Length of the prefix already delivered
+ */
+export const deliveredOffset = ({ target, done }) => {
+  const prefix = `offset:${target}:`;
+  for (const key of done) {
+    if (key.startsWith(prefix)) {
+      return Number(key.slice(prefix.length));
+    }
+  }
+  return 0;
+};
+
 /** Enforce the schedule after resolving a live route, before taking its budget.
  * @param {HubDeps} deps - Leader
  * @param {Batch|undefined} batch - This outbox pass
@@ -144,11 +158,14 @@ export const schedule = async (deps, batch, item) => {
     done.add(target);
     return 'queued';
   }
-  if (frequency === 'immediate' && !silent(deps) && !batch.held) {
-    return 'send';
-  }
   if (frequency === 'immediate') {
-    batch.held = true;
+    if (silent(deps)) {
+      batch.held = true;
+    }
+    // A changed schedule or recovered route must resume the same digest.
+    if (!batch.held && !deliveredOffset(item)) {
+      return 'send';
+    }
   }
   batch.items.push({ ...item, createdAt: batch.createdAt, frequency });
   return 'queued';

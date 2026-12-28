@@ -3,7 +3,13 @@ import { MINUTE_MS } from '#core/constants.mjs';
 import { BODY_LIMITS } from './format.mjs';
 import { postNotice } from './group-notices.mjs';
 import { retryAt, takeBudget } from './notification-budget.mjs';
-import { due, frequencyFor, remember, silent } from './schedule.mjs';
+import {
+  deliveredOffset,
+  due,
+  frequencyFor,
+  remember,
+  silent,
+} from './schedule.mjs';
 
 /** @import { Pending } from './schedule.mjs' */
 /** @import { HubDeps, OutboundMessage } from './types.d.ts' */
@@ -76,7 +82,7 @@ const standalone = (deps, first) =>
       first,
       first.person ? first.message.text : (first.message.groupText ?? '')
     )) &&
-  ![...first.done].some(key => key.startsWith(`offset:${first.target}:`));
+  !deliveredOffset(first);
 
 /** Pack whole originals together. A long original travels alone, with its
  * successful prefix recorded per destination across retries and route changes.
@@ -96,13 +102,11 @@ function* chunks(deps, items) {
   let batch = [];
   for (const originals of lines.values()) {
     const [item] = originals;
-    const { message, person, target, done } = item;
+    const { message, person } = item;
     const line =
       (person && !message.approvalId ? message.text : message.groupText) ??
       'Open Approvals on the dashboard.';
-    const key = `offset:${target}:`;
-    const marker = [...done].find(value => value.startsWith(key));
-    let start = marker ? Number(marker.slice(key.length)) : 0;
+    let start = deliveredOffset(item);
     const combined = `${text}\n${line.slice(start)}`;
     if (batch.length && fits(deps, first, combined)) {
       text = combined;

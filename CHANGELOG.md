@@ -4,6 +4,12 @@ All notable changes to Vespiary are listed here.
 
 ## Unreleased
 
+- Checks in writable review exports can read Git history at the reviewed commit after
+  setup. The checkout and Git metadata stay read-only. Nodes can update in either order.
+- Review autopilot requires concrete blocker answers. Converge reviews block wrong results and
+  violations of recorded decisions on the first pass, and leave missing tests for existing base
+  defects in the report. Update the primary first so it recognizes the new finding classes.
+
 - The dashboard model picker groups aliases under versioned names and shows context windows
   where known. Saved aliases still work. Nodes can update in either order.
 - The dashboard memory legend wraps without a scrollbar and shows extra jobs behind **+N more**.
@@ -11,13 +17,16 @@ All notable changes to Vespiary are listed here.
   on desktop and phone layouts.
 - The merge queue now checks GitHub rulesets even when classic checks are disabled and explains
   how to configure a base branch with no required checks. Update the primary first.
+- Review loop rounds scroll inside the job card and show up to four findings per round,
+  with **Show more** opening the rest in a dialog. Closing the dialog preserves follow-up drafts.
 - **Settings → Messaging → Notifications** controls chat delivery by category, channel and
   destination. Choose immediate delivery, timed digests, daily delivery or silence. Quiet hours
   follow the instance time zone. New configurations send only notices needing attention.
   Existing presets keep their previous coverage. Run `vespiary messaging progress attention`
   to switch. Update the primary and all potential leaders before saving new schedules so an
-  older leader cannot send delayed notices early. Long digests split across messages, and
-  delayed DMs can use another eligible channel. Daily items stay due across quiet hours.
+  older leader cannot send delayed notices early. Long digests split across messages and resume
+  where they stopped even after a switch to immediate delivery. Delayed DMs can use another
+  eligible channel. Daily items stay due across quiet hours.
   Held approvals recheck owner and decision permissions before delivery.
 
 ## 0.1.1 (2026-12-27)

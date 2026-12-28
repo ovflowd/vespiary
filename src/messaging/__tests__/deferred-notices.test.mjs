@@ -3,6 +3,8 @@ import { it } from 'node:test';
 
 import { MINUTE_MS } from '#core/constants.mjs';
 
+import { OUTBOX_NAMESPACE } from '../constants.mjs';
+import { BODY_LIMITS } from '../format.mjs';
 import { enqueueInternal } from '../outbox.mjs';
 import { dms, groups } from './delivery-helpers.mjs';
 import { createHarness, GROUP, PHONES } from './fixtures/harness.mjs';
@@ -99,6 +101,87 @@ for (const route of ['private', 'daily', 'group', 'long']) {
         assert.equal(all.split(line).length, 2);
       }
     }
+  });
+}
+
+for (const scenario of [
+  'DM schedule change',
+  'primary recovery',
+  'group schedule change',
+]) {
+  it(`resumes a partial digest on immediate delivery after ${scenario}`, async t => {
+    const group = scenario === 'group schedule change';
+    const recovery = scenario === 'primary recovery';
+    const h = await createHarness({
+      channels: recovery
+        ? ['wa', 'second'].map(id => ({ id, platform: 'whatsapp' }))
+        : [
+            {
+              id: 'wa',
+              platform: 'whatsapp',
+              group: GROUP,
+              groupMessages: ['progress'],
+            },
+          ],
+      messaging: {
+        web: { enabled: false },
+        rateLimit: { perHour: 1 },
+        notifications: {
+          defaults: { questions: '1m', progress: '1m' },
+          channels: recovery ? { wa: { dm: { questions: 'immediate' } } } : {},
+        },
+      },
+    });
+    t.after(() => h.stop());
+    if (recovery) {
+      t.mock.method(h.platform(), 'sendDm').mock.mockImplementationOnce(fail);
+    }
+    const text = `START ${'a'.repeat(3100)}${'b'.repeat(group ? 4000 : 2000)} END`;
+    const entry = group
+      ? enqueueInternal(
+          h.services,
+          {
+            kind: 'progress',
+            category: 'progress',
+            text: 'private',
+            groupText: text,
+          },
+          h.clock.now()
+        )
+      : question(h, text);
+    const { id } = await entry;
+    await drain(h, 1);
+    const first = group ? groups(h) : dms(h, recovery ? 'second' : 'wa');
+    assert.equal(first.length, 1);
+    const size = BODY_LIMITS.whatsapp;
+    assert.ok(first[0].text.includes(text.slice(0, size)));
+    if (!recovery) {
+      await h.services.settings.update('messaging', {
+        notifications: {
+          defaults: { questions: 'immediate', progress: 'immediate' },
+        },
+      });
+      await h.hub.reconcile();
+    }
+    const alice = await h.services.people.get('Alice');
+    const target = group ? 'group:wa' : `dm:${alice.id}`;
+    let count = recovery ? 0 : 1;
+    for (let offset = size; offset < text.length; offset += size) {
+      const queued = await h.services.kv.get(OUTBOX_NAMESPACE, id);
+      assert.partialDeepStrictEqual(queued, {
+        done: [`offset:${target}:${offset}`],
+      });
+      await drain(h, 61);
+      const sent = group ? groups(h) : dms(h);
+      count++;
+      assert.equal(sent.length, count);
+      assert.doesNotMatch(sent[count - 1].text, /START|private/);
+      assert.ok(
+        sent[count - 1].text.includes(text.slice(offset, offset + size))
+      );
+    }
+    const remaining = await h.services.kv.keys(OUTBOX_NAMESPACE);
+    assert.ok(!remaining.includes(id));
   });
 }
 

@@ -231,7 +231,8 @@ share a digest, checked each minute. Daily items go out at `messaging.progress.d
 delivery. The overview is generated once a day. Choosing an interval for it delays that copy.
 The overview has its own setting and includes job counts and alert summaries.
 Long digests arrive in several messages. If a private delivery fails, Vespiary tries the
-next eligible channel on that channel’s schedule.
+next eligible channel on that channel’s schedule. If the channel or schedule changes partway
+through a long notice, delivery resumes at the first unsent part.
 
 Quiet hours use `instance.timezone` and can cross midnight. From the start until the end,
 **all scheduled notices wait, including approvals and errors**. Equal times turn quiet hours
